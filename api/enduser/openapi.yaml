@@ -108,7 +108,14 @@ info:
     holds. The change is additive. Every other permit member, the denial codes, the consent API
     and the token-exchange response are unchanged.
 
-  version: 2.3.0
+    ## Activity (End-User API 2.4.0)
+
+    `GET /api/me/activity` returns the signed-in user's own activity from the domain event
+    ledger, newest first, in pages. This version returns the event `consent.grant.revoked`. The
+    operation returns `404` when the deployment does not offer activity. The change is additive.
+    Existing operations and schemas are unchanged.
+
+  version: 2.4.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -338,6 +345,219 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /api/me/activity:
+    get:
+      operationId: listMyActivity
+      summary: List the current user's activity
+      description: |
+        Returns the authenticated user's activity, newest first, one bounded page at a time.
+
+        The user comes from the authenticated request only. The operation has no input that
+        selects a user.
+
+        Activity is offered only while the domain event ledger is enabled
+        (`domain_events.enabled`) and the principal policy is owner-matchable. Otherwise every
+        authenticated request returns `404` (before query validation; authentication still runs
+        first). A client uses this response to learn whether activity is offered.
+
+        **Compatibility**:
+
+        - An entry can gain optional members, and `attributes` can gain members. Ignore members
+          that you do not know.
+        - The operation can return event identifiers that you do not know. Show a generic entry
+          or skip it. Do not fail.
+        - A reference can have a `type` that you do not know. Ignore that reference.
+        - An entry describes the past. It does not state whether a related object still exists,
+          and it has no logo and no icon. A page is enough to show a timeline. Read the current
+          state of a related object from that object's own operation, and only for an entry that
+          the user opens or follows.
+        - `next_cursor` is opaque. Do not read or build it. Discard it when you change any
+          parameter other than `limit`. A later version can bind a cursor to its filter values.
+        - The operation can gain query parameters. A version rejects query parameters that it
+          does not define.
+        - An entry has no outcome member in this version. The event identifier gives the meaning
+          of `consent.grant.revoked`.
+        - `occurred_at` is an instant. The operation does not group entries and takes no time
+          zone.
+      tags:
+        - User
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of entries, written in decimal digits without a sign or leading zeros. Any other value or spelling is rejected.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page. Omit it for the newest entries.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: One page of activity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityPage"
+              examples:
+                oneRevocation:
+                  summary: One revocation with its references
+                  value:
+                    data:
+                      - id: 01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:15:00.123456Z"
+                        attributes:
+                          agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          grant_id: 990e8400-e29b-41d4-a716-446655440020
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 550e8400-e29b-41d4-a716-446655440000
+                              display_name: Data Analysis Assistant
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+                fullPage:
+                  summary: A full page of two entries with a cursor for the next page (limit=2)
+                  value:
+                    data:
+                      - id: 01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:25:00.789Z"
+                        attributes:
+                          agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          grant_id: 990e8400-e29b-41d4-a716-446655440022
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 550e8400-e29b-41d4-a716-446655440000
+                              display_name: Data Analysis Assistant
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+                      - id: 01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:20:00.456Z"
+                        attributes:
+                          agent_id: 660e8400-e29b-41d4-a716-446655440001
+                          grant_id: 990e8400-e29b-41d4-a716-446655440021
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 660e8400-e29b-41d4-a716-446655440001
+                              display_name: Document Processor
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+                    next_cursor: AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yNng
+                noActivity:
+                  summary: The user has no activity
+                  value:
+                    data: []
+                cursorOfAnotherUser:
+                  summary: A cursor that another user received gives the reader's own older entries only
+                  value:
+                    data:
+                      - id: 01a23642-d8ba-7f01-a2b3-c4d5e6f7a8b9
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:18:00.25Z"
+                        attributes:
+                          agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          grant_id: 990e8400-e29b-41d4-a716-446655440030
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 550e8400-e29b-41d4-a716-446655440000
+                              display_name: Data Analysis Assistant
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+        "400":
+          description: |
+            The request is not valid: `limit` is not an integer from 1 to 100 written in decimal
+            without a sign or leading zeros, `cursor` is not a cursor of this operation, `limit` or
+            `cursor` is repeated or empty, the request has a query parameter that this operation
+            does not define, or the query string cannot be decoded. The shared authentication
+            middleware can also return `400` with `{"error": "<reason>"}` (no `message`) before
+            the handler runs (for example for an over-long principal).
+
+            A message does not repeat a value of the request. The message for a query parameter
+            that this operation does not define, or for a query string that cannot be decoded,
+            does not name the parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalidCursor:
+                  summary: The cursor is not valid, is empty, or is repeated
+                  value:
+                    error: bad request
+                    message: cursor is not valid
+                invalidLimit:
+                  summary: The limit is not valid, is empty, or is repeated
+                  value:
+                    error: bad request
+                    message: limit must be between 1 and 100
+                unsupportedQueryParameter:
+                  summary: A query parameter that this operation does not define, or an undecodable query string
+                  value:
+                    error: bad request
+                    message: query parameter is not supported
+        "401":
+          description: |
+            No authenticated user. Produced by the shared authentication middleware with
+            `{"error": "<reason>"}` and no `message` member (for example
+            `{"error": "missing or empty principal"}` in header mode).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: missing or empty principal
+        "404":
+          description: Activity is not offered by this deployment. Takes precedence over query validation (`400`) on authenticated requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: not found
+                message: activity is not available
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: |
+            Authentication dependency unavailable (for example the JWT key set cannot be reached).
+            Produced by the shared authentication middleware with `{"error": "<reason>"}` and no
+            `message` member.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/consent/agents:
     get:
       summary: List agents with active delegations
@@ -4981,6 +5201,105 @@ components:
                 example: "AQAB"
 
     # Error Response Schemas
+    ActivityPage:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          description: Entries ordered by `occurred_at` descending, then `id` descending.
+          items:
+            $ref: "#/components/schemas/ActivityEntry"
+        next_cursor:
+          type: string
+          description: Present only when older entries exist. Opaque.
+    ActivityEntry:
+      type: object
+      required:
+        - id
+        - event
+        - occurred_at
+        - attributes
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable identifier of the entry. Canonical lowercase UUID.
+        event:
+          type: string
+          description: |
+            Event identifier. This version returns `consent.grant.revoked`. Later versions add
+            identifiers.
+          example: consent.grant.revoked
+        occurred_at:
+          type: string
+          format: date-time
+          description: The instant of the event in UTC.
+        attributes:
+          type: object
+          description: |
+            Members depend on `event`. A member is absent when the broker did not record it or
+            could not validate it. For `consent.grant.revoked`, see `GrantRevokedActivityAttributes`.
+          additionalProperties: true
+    GrantRevokedActivityAttributes:
+      type: object
+      description: Attributes of a `consent.grant.revoked` entry. Every member is optional.
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+          description: The agent that lost access. Canonical lowercase UUID.
+        grant_id:
+          type: string
+          format: uuid
+          description: The revoked grant. The grant no longer exists. Canonical lowercase UUID.
+        granted_permission_sets:
+          type: array
+          description: |
+            The permission sets that the grant held when it was revoked. Later versions can add
+            members to an element. The `service` references name the services that lost access.
+          items:
+            type: object
+            required:
+              - permission_set_id
+            properties:
+              permission_set_id:
+                type: string
+                format: uuid
+                description: Canonical lowercase UUID.
+        references:
+          type: array
+          maxItems: 64
+          description: |
+            Names of related objects as they were when the event happened. A later rename or
+            deletion does not change them. Select a reference by `type` and `id`. The position has
+            no meaning. An ID in this entry can have no reference.
+          items:
+            $ref: "#/components/schemas/ActivityReference"
+    ActivityReference:
+      type: object
+      required:
+        - type
+        - id
+        - display_name
+      properties:
+        type:
+          type: string
+          description: The kind of object. Later versions add values.
+          enum:
+            - agent
+            - permission_set
+            - service
+        id:
+          type: string
+          format: uuid
+          description: Canonical lowercase UUID.
+        display_name:
+          type: string
+          maxLength: 255
+          description: Operator-defined name of at most 255 bytes. Plain text. Never render it as markup.
     ErrorResponse:
       type: object
       required:

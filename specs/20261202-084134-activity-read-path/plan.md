@@ -40,12 +40,14 @@ No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves eve
 | ID | Item | Where | Status |
 |---|---|---|---|
 | NO-ADR | The feature adds no ADR. The rule for a principal policy change and the end-user pagination convention go into `ARCHITECTURE.md`. | [research R16](./research.md#r16--no-new-adr) | Decided by the maintainer on 2026-12-07 |
-| API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.4.0` (API-005). The contract today is `2.3.0`. Six points need an explicit answer: the list form of `granted_permission_sets`, its elements with `permission_set_id` only, the open `attributes` object, the tag `User`, the messages for a repeated or an empty `limit` or `cursor`, and the availability-before-validation precedence, undecodable-query rejection, and inline middleware error responses (`401`, `400`, `503`). | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Open |
-| SPEC-US3.6 | US3.6 and Journey 2, Step 3 reject any cursor value that the broker cannot read, any limit outside `1..100` or not written in canonical decimal, any repeated or empty `limit` or `cursor`, and any query string that cannot be decoded (FR-014, FR-017, FR-021, [research R6](./research.md#r6--cursor-format), [research R10](./research.md#r10--http-handler)). | [spec.md](./spec.md) | Open |
-| DOC-ENABLED | The description of `domain_events.enabled` in `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the Helm chart (`values.yaml`, `values.schema.json` description only, and `README.md`) also names the activity API. No key, default, schema constraint, or template changes. | [research R15](./research.md#r15--documents-that-change) | Open |
-| SPEC-RULES | Confirm the spec precision rules: Owner-Matchable Principal Policy naming and rollback requirement (FR-007), canonical lowercase UUID spelling (FR-012, FR-022), canonical decimal `limit` spelling (FR-014), availability (`404`) preceding query validation (`400`) on authenticated requests (FR-019, FR-021), Journey 2 wire-form cursor example, and the microsecond precision of the cursor ([research R6](./research.md#r6--cursor-format)). | [spec.md](./spec.md) | Open |
+| API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.4.0` (API-005). The contract today is `2.3.0`. Six points need an explicit answer: the list form of `granted_permission_sets`, its elements with `permission_set_id` only, the open `attributes` object, the tag `User`, the messages for a repeated or an empty `limit` or `cursor`, and the availability-before-validation precedence, undecodable-query rejection, and inline middleware error responses (`401`, `400`, `503`). | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Confirmed by the maintainer on 2026-12-11: the operation, the schemas, the error bodies, version `2.4.0`, and all six points, without a change |
+| SPEC-US3.6 | US3.6 and Journey 2, Step 3 reject any cursor value that the broker cannot read, any limit outside `1..100` or not written in canonical decimal, any repeated or empty `limit` or `cursor`, and any query string that cannot be decoded (FR-014, FR-017, FR-021, [research R6](./research.md#r6--cursor-format), [research R10](./research.md#r10--http-handler)). | [spec.md](./spec.md) | Confirmed by the maintainer on 2026-12-11, without a change |
+| DOC-ENABLED | The description of `domain_events.enabled` in `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the Helm chart (`values.yaml`, `values.schema.json` description only, and `README.md`) also names the activity API. No key, default, schema constraint, or template changes. | [research R15](./research.md#r15--documents-that-change) | Confirmed by the maintainer on 2026-12-11, without a change |
+| SPEC-RULES | Confirm the spec precision rules: Owner-Matchable Principal Policy naming and rollback requirement (FR-007), canonical lowercase UUID spelling (FR-012, FR-022), canonical decimal `limit` spelling (FR-014), availability (`404`) preceding query validation (`400`) on authenticated requests (FR-019, FR-021), Journey 2 wire-form cursor example, and the microsecond precision of the cursor ([research R6](./research.md#r6--cursor-format)). | [spec.md](./spec.md) | Confirmed by the maintainer on 2026-12-11, without a change |
 
-No approval is inferred. Phase 2 starts only after each open item has an answer.
+No approval is inferred. The maintainer gave each answer explicitly on 2026-12-11, and the
+description of [PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675)
+records the confirmation of API-ACTIVITY (API-005).
 
 ## Constitution Check
 
@@ -64,7 +66,7 @@ confirmed non-applicable requirement.
 - [x] **Helm Deployment Contract**: No value, template, or schema-constraint change. The description of `domainEvents.enabled` in the chart `values.yaml`, `values.schema.json` (description only), and `README.md` (including replacing the sentence that says there is no ledger-read API) reflects the activity API.
 - [x] **API Design First**: [contracts/activity-api.md](./contracts/activity-api.md) is the proposed contract. Phase 2 writes it into `api/enduser/openapi.yaml` before any handler code.
 - [x] **API Documentation**: `api/enduser/openapi.yaml`, version `2.4.0`.
-- [ ] **API Changes**: Approval item API-ACTIVITY (Open; pending T001 confirmation in [PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675)).
+- [x] **API Changes**: Approval item API-ACTIVITY, confirmed by the maintainer on 2026-12-11 and recorded in [PR 675](https://github.com/zalando-incubator/agentic-identity-broker/pull/675).
 - [x] **Database Design**: Not applicable. No migration (DB-001).
 - [x] **E2E Acceptance Tests**: Phase 2 writes all 18 scenarios before the implementation.
 - [x] **E2E Test Mapping**: One `It()` for each scenario (table in Testing Strategy).
@@ -347,28 +349,28 @@ precondition (ledger enabled, ledger disabled) → one `It` for each scenario.
 
 **Scenario Mapping**:
 
-| Spec Scenario | Test Description | Data |
-|---|---|---|
-| US1.1 | `It("returns the revocation with IDs and recorded names after the grant is gone")` | Real revocation through the consent API. Two reads give the same single entry, and `helpers.CommittedDomainEvents(db)` before and after the reads returns the same rows (FR-005) |
-| US1.2 | `It("returns only the documented members of the entry")` | Real revocation; `helpers.CommittedDomainEvents(db)` gives the stored principal, actor, trace ID, storage time, and granted capability IDs, and the raw body is searched for each of them and for every other excluded value |
-| US1.3 | `It("returns an empty list without a cursor when the user has no events")` | None |
-| US1.4 | `It("returns 401 without event data when no user is authenticated")` | Real revocation; asserts anonymous request gets middleware `401` body without event data and authenticated request to the same path gets `200` with `data` |
-| US1.5 | `It("keeps the recorded agent name after the agent is renamed and deleted")` | Real revocation, then Admin API rename and delete |
-| US1.6 | `It("returns an entry without references when none were recorded")` | Seeded occurrence without `references` |
-| US2.1 | `It("returns only the reader's own revocation")` | Real revocations of two users |
-| US2.2 | `It("rejects a request that names another user")` | Real revocations of two users |
-| US2.3 | `It("returns neither an event without a principal nor one with a different-case principal")` | Seeded occurrences |
-| US2.4 | `It("hides an event that is not a supported activity event")` | Seeded occurrence with another identifier |
-| US2.5 | `It("returns only the valid reference of a supported type")` | Seeded occurrence with three references |
-| US3.1 | `It("returns each entry one time when the cursor is followed to the end")` | Seeded occurrences at set instants |
-| US3.2 | `It("pages events of the same instant in descending ID order")` | Seeded occurrences with one instant |
-| US3.3 | `It("fills the page with eligible events only")` | Seeded eligible and hidden occurrences |
-| US3.4 | `It("keeps isolation on every page and for a cursor of another user")` | Seeded occurrences of two users |
-| US3.5 | `It("returns the same second page after a new revocation")` | Seeded occurrences, then a real revocation |
-| US3.6 | `It("rejects a cursor that cannot be read and a limit outside 1 to 100")` | Seeded occurrence; a table of values inside the one `It`, with `050`, `+5`, an empty and a repeated value of each parameter, and undecodable query strings (`?limit=5&x=%`, `?limit=5;x=1`, `?limit=%ZZ`) |
-| US4.1 | `It("returns 404 without event data when the ledger is disabled")` | Seeded occurrence, ledger disabled |
+| Spec Scenario | Test Description | Data | Line |
+|---|---|---|---|
+| US1.1 | `It("returns the revocation with IDs and recorded names after the grant is gone")` | Real revocation through the consent API. Two reads give the same single entry, and `helpers.CommittedDomainEvents(db)` before and after the reads returns the same rows (FR-005) | `181` |
+| US1.2 | `It("returns only the documented members of the entry")` | Real revocation; `helpers.CommittedDomainEvents(db)` gives the stored principal, actor, trace ID, storage time, and granted capability IDs, and the raw body is searched for each of them and for every other excluded value | `222` |
+| US1.3 | `It("returns an empty list without a cursor when the user has no events")` | None | `336` |
+| US1.4 | `It("returns 401 without event data when no user is authenticated")` | Real revocation; asserts anonymous request gets middleware `401` body without event data and authenticated request to the same path gets `200` with `data` | `268` |
+| US1.5 | `It("keeps the recorded agent name after the agent is renamed and deleted")` | Real revocation, then Admin API rename and delete | `324` |
+| US1.6 | `It("returns an entry without references when none were recorded")` | Seeded occurrence without `references` | `349` |
+| US2.1 | `It("returns only the reader's own revocation")` | Real revocations of two users | `373` |
+| US2.2 | `It("rejects a request that names another user")` | Real revocations of two users | `386` |
+| US2.3 | `It("returns neither an event without a principal nor one with a different-case principal")` | Seeded occurrences | `398` |
+| US2.4 | `It("hides an event that is not a supported activity event")` | Seeded occurrence with another identifier | `415` |
+| US2.5 | `It("returns only the valid reference of a supported type")` | Seeded occurrence with three references | `438` |
+| US3.1 | `It("returns each entry one time when the cursor is followed to the end")` | Seeded occurrences at set instants | `459` |
+| US3.2 | `It("pages events of the same instant in descending ID order")` | Seeded occurrences with one instant | `501` |
+| US3.3 | `It("fills the page with eligible events only")` | Seeded eligible and hidden occurrences | `527` |
+| US3.4 | `It("keeps isolation on every page and for a cursor of another user")` | Seeded occurrences of two users | `550` |
+| US3.5 | `It("returns the same second page after a new revocation")` | Seeded occurrences, then a real revocation | `479` |
+| US3.6 | `It("rejects a cursor that cannot be read and a limit outside 1 to 100")` | Seeded occurrence; a table of values inside the one `It`, with `050`, `+5`, an empty and a repeated value of each parameter, and undecodable query strings (`?limit=5&x=%`, `?limit=5;x=1`, `?limit=%ZZ`) | `573` |
+| US4.1 | `It("returns 404 without event data when the ledger is disabled")` | Seeded occurrence, ledger disabled | `605` |
 
-Line numbers are added when the file exists (Phase 2).
+The column Line gives the line of each `It` in `tests/e2e/activity_read_path_test.go`.
 
 **Red Phase Requirements**: As in the plan template. No `XIt`, `PIt`, or `Skip()`. Assertions
 target the status, the decoded body, the raw body for values that must be absent, and the

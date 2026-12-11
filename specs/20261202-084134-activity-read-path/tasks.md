@@ -30,8 +30,8 @@ that suite. If a recipe cannot run, report its tests as unvalidated.
 
 **Purpose**: Record the confirmations that implementation depends on (plan.md, Approval Items).
 
-- [ ] T001 Record the maintainer's confirmation of the API contract in `specs/20261202-084134-activity-read-path/plan.md` (Approval Items, API-ACTIVITY) and in the description of PR 675: the operation, schemas, error bodies, version `2.4.0` (the contract today is `2.3.0`), and the six points of `contracts/activity-api.md` (API-005, Principle X)
-- [ ] T002 Record the maintainer's answer to SPEC-US3.6, DOC-ENABLED, and SPEC-RULES in `specs/20261202-084134-activity-read-path/plan.md` (Approval Items) (Principle X, research R6, research R10, research R15)
+- [X] T001 Record the maintainer's confirmation of the API contract in `specs/20261202-084134-activity-read-path/plan.md` (Approval Items, API-ACTIVITY) and in the description of PR 675: the operation, schemas, error bodies, version `2.4.0` (the contract today is `2.3.0`), and the six points of `contracts/activity-api.md` (API-005, Principle X)
+- [X] T002 Record the maintainer's answer to SPEC-US3.6, DOC-ENABLED, and SPEC-RULES in `specs/20261202-084134-activity-read-path/plan.md` (Approval Items) (Principle X, research R6, research R10, research R15)
 
 **Checkpoint**: Each approval item has an answer. No task of Phase 2 or later starts before T001 and T002. No approval is inferred.
 
@@ -43,48 +43,48 @@ that suite. If a recipe cannot run, report its tests as unvalidated.
 
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
-- [ ] T003 Check `specs/20261202-084134-activity-read-path/data-model.md` against the Key Entities and the Other terms of `spec.md`: Activity Entry, Supported Activity Event, Activity Cursor, Owner-Matchable Principal Policy, and their invariants. Correct a difference in `data-model.md` (Principle V)
-- [ ] T004 [P] Add the terms Activity Entry, Supported Activity Event, Activity Cursor, and Owner-Matchable Principal Policy to the glossary of `ARCHITECTURE.md`. Rewrite the Domain Event Ledger glossary entry ("not updates or reads") and the sentence of section 4.3 ("without a reader API"), which say that the ledger has no reader. Add to section 4.3 the owner-scoped reader with its packages `internal/domain/activity` and `internal/adapters/http/handlers/activity`, the rule for a principal policy change covering both forward changes and rollback (research R3), and the pagination convention of the end-user API (research R11). Add the End-User API `2.4.0` paragraph to section 5 (Principles II, IV, and V, FR-007, spec.md Domain Model)
-- [ ] T005 [P] Add the same four terms to the Domain Glossary of `AGENTS.md` (Principle V)
+- [X] T003 Check `specs/20261202-084134-activity-read-path/data-model.md` against the Key Entities and the Other terms of `spec.md`: Activity Entry, Supported Activity Event, Activity Cursor, Owner-Matchable Principal Policy, and their invariants. Correct a difference in `data-model.md` (Principle V)
+- [X] T004 [P] Add the terms Activity Entry, Supported Activity Event, Activity Cursor, and Owner-Matchable Principal Policy to the glossary of `ARCHITECTURE.md`. Rewrite the Domain Event Ledger glossary entry ("not updates or reads") and the sentence of section 4.3 ("without a reader API"), which say that the ledger has no reader. Add to section 4.3 the owner-scoped reader with its packages `internal/domain/activity` and `internal/adapters/http/handlers/activity`, the rule for a principal policy change covering both forward changes and rollback (research R3), and the pagination convention of the end-user API (research R11). Add the End-User API `2.4.0` paragraph to section 5 (Principles II, IV, and V, FR-007, spec.md Domain Model)
+- [X] T005 [P] Add the same four terms to the Domain Glossary of `AGENTS.md` (Principle V)
 
 **Checkpoint**: Domain model and glossary are complete.
 
 ### Phase 2b: Configuration Design [MANDATORY]
 
-- [ ] T006 Confirm that the feature adds no configuration parameter (SC-007). Extend the description of `domain_events.enabled` in `docs/configuration.md` and its CLI flag help text in `cmd/agentic-identity-broker/root.go`: the setting also controls the activity API (FR-019, Principle VII)
-- [ ] T007 [P] Extend the comment of `domain_events.enabled` in `examples/config/domain-events.yaml` in the same way, and check that the entry in `examples/config/README.md` is still correct (FR-019, Principle VII)
-- [ ] T008 [P] Extend the description of `broker.domainEvents.enabled` in `charts/agentic-identity-broker/values.yaml`, `charts/agentic-identity-broker/values.schema.json` (description text only), and `charts/agentic-identity-broker/README.md` (including replacing the sentence "There is no principal-erasure operation or ledger-read API."). Change no value, template, or schema constraint (FR-019, Principle VII)
+- [X] T006 Confirm that the feature adds no configuration parameter (SC-007). Extend the description of `domain_events.enabled` in `docs/configuration.md` and its CLI flag help text in `cmd/agentic-identity-broker/root.go`: the setting also controls the activity API (FR-019, Principle VII)
+- [X] T007 [P] Extend the comment of `domain_events.enabled` in `examples/config/domain-events.yaml` in the same way, and check that the entry in `examples/config/README.md` is still correct (FR-019, Principle VII)
+- [X] T008 [P] Extend the description of `broker.domainEvents.enabled` in `charts/agentic-identity-broker/values.yaml`, `charts/agentic-identity-broker/values.schema.json` (description text only), and `charts/agentic-identity-broker/README.md` (including replacing the sentence "There is no principal-erasure operation or ledger-read API."). Change no value, template, or schema constraint (FR-019, Principle VII)
 
 **Checkpoint**: Configuration text is complete. No key, default, or template changed.
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [ ] T009 Write the operation `listMyActivity`, the schemas, and the examples of `contracts/activity-api.md` into `api/enduser/openapi.yaml`, and raise `info.version` from `2.3.0` to `2.4.0`. Requires T001 (API-001 to API-006, Principles IV and X)
-- [ ] T010 [P] Confirm that `api/admin/openapi.yaml` needs no change (API-001)
+- [X] T009 Write the operation `listMyActivity`, the schemas, and the examples of `contracts/activity-api.md` into `api/enduser/openapi.yaml`, and raise `info.version` from `2.3.0` to `2.4.0`. Requires T001 (API-001 to API-006, Principles IV and X)
+- [X] T010 [P] Confirm that `api/admin/openapi.yaml` needs no change (API-001)
 
 **Checkpoint**: The confirmed contract is in the OpenAPI file.
 
 ### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
-- [ ] T011 Confirm that the feature needs no migration: `migrations/053_create_domain_events.up.sql` already creates `idx_domain_events_principal (principal, occurred_at DESC, id DESC)`, which the query of research R7 uses. Add no file to `migrations/` (DB-001, DB-002, SC-007)
+- [X] T011 Confirm that the feature needs no migration: `migrations/053_create_domain_events.up.sql` already creates `idx_domain_events_principal (principal, occurred_at DESC, id DESC)`, which the query of research R7 uses. Add no file to `migrations/` (DB-001, DB-002, SC-007)
 
 **Checkpoint**: No schema change.
 
 ### Phase 2f: E2E Acceptance Test Design [MANDATORY]
 
-- [ ] T012 Add a helper to `tests/e2e/helpers/domain_events.go` that builds an occurrence with a given principal, identifier, event time, and attributes, and stores it through the production port `DomainEvents().Append` (plan.md Test Data Strategy; no test-only production API)
-- [ ] T013 Create `tests/e2e/activity_read_path_test.go` with `Describe("Activity read path")` and one `It` for each of US1.1 to US1.6, with the descriptions of the plan's scenario mapping and a comment that names each scenario. Each test uses `bootstrap.NewPostgresFixture` and the existing `fixtures.DomainEventConfig`, as `tests/e2e/domain_event_ledger_test.go` does. The file uses no production symbol that Phase 2 does not have. The `It` of US1.1 reads two times, gets the same single entry, and asserts that `helpers.CommittedDomainEvents(db)` returns the same rows before and after the reads (FR-005). The `It` of US1.2 takes the stored principal, actor, trace ID, storage time, and granted capability IDs from `helpers.CommittedDomainEvents(db)` and asserts that the raw body holds none of them. The `It` of US1.4 asserts both that an anonymous request gets the middleware's `401` body with no event data and that an authenticated request to the same path gets `200` with `data`, so the scenario fails red before the route exists (Principle XIII, FR-005)
-- [ ] T014 Add one `It` for each of US2.1 to US2.5 to `tests/e2e/activity_read_path_test.go` (Principle XIII)
-- [ ] T015 Add one `It` for each of US3.1 to US3.6 to `tests/e2e/activity_read_path_test.go`. The value table of US3.6 holds `limit=050`, `limit=+5`, an empty and a repeated value of `limit` and of `cursor`, and undecodable query strings (`?limit=5&x=%`, `?limit=5;x=1`, `?limit=%ZZ`) (Principle XIII, FR-014, FR-021)
-- [ ] T016 Add the `It` for US4.1, in a `Context` with the ledger disabled, to `tests/e2e/activity_read_path_test.go` (Principle XIII)
-- [ ] T017 Run `ginkgo -v --focus "Activity read path" ./tests/e2e/`. Check that all 18 scenarios fail on their assertions, with no `XIt`, `PIt`, or `Skip()`. Record no run output. Write the line numbers into the scenario mapping of `specs/20261202-084134-activity-read-path/plan.md` (Principles VIII and XIII)
-- [ ] T018 Review Journeys 1 to 5 of `specs/20261202-084134-activity-read-path/spec.md` against the scenarios and against `api/enduser/openapi.yaml`: links, HTTP exchanges, and bodies. The feature has no UI wireframe and no JWT output (Principle XIV)
+- [X] T012 Add a helper to `tests/e2e/helpers/domain_events.go` that builds an occurrence with a given principal, identifier, event time, and attributes, and stores it through the production port `DomainEvents().Append` (plan.md Test Data Strategy; no test-only production API)
+- [X] T013 Create `tests/e2e/activity_read_path_test.go` with `Describe("Activity read path")` and one `It` for each of US1.1 to US1.6, with the descriptions of the plan's scenario mapping and a comment that names each scenario. Each test uses `bootstrap.NewPostgresFixture` and the existing `fixtures.DomainEventConfig`, as `tests/e2e/domain_event_ledger_test.go` does. The file uses no production symbol that Phase 2 does not have. The `It` of US1.1 reads two times, gets the same single entry, and asserts that `helpers.CommittedDomainEvents(db)` returns the same rows before and after the reads (FR-005). The `It` of US1.2 takes the stored principal, actor, trace ID, storage time, and granted capability IDs from `helpers.CommittedDomainEvents(db)` and asserts that the raw body holds none of them. The `It` of US1.4 asserts both that an anonymous request gets the middleware's `401` body with no event data and that an authenticated request to the same path gets `200` with `data`, so the scenario fails red before the route exists (Principle XIII, FR-005)
+- [X] T014 Add one `It` for each of US2.1 to US2.5 to `tests/e2e/activity_read_path_test.go` (Principle XIII)
+- [X] T015 Add one `It` for each of US3.1 to US3.6 to `tests/e2e/activity_read_path_test.go`. The value table of US3.6 holds `limit=050`, `limit=+5`, an empty and a repeated value of `limit` and of `cursor`, and undecodable query strings (`?limit=5&x=%`, `?limit=5;x=1`, `?limit=%ZZ`) (Principle XIII, FR-014, FR-021)
+- [X] T016 Add the `It` for US4.1, in a `Context` with the ledger disabled, to `tests/e2e/activity_read_path_test.go` (Principle XIII)
+- [X] T017 Run `ginkgo -v --focus "Activity read path" ./tests/e2e/`. Check that all 18 scenarios fail on their assertions, with no `XIt`, `PIt`, or `Skip()`. Record no run output. Write the line numbers into the scenario mapping of `specs/20261202-084134-activity-read-path/plan.md` (Principles VIII and XIII)
+- [X] T018 Review Journeys 1 to 5 of `specs/20261202-084134-activity-read-path/spec.md` against the scenarios and against `api/enduser/openapi.yaml`: links, HTTP exchanges, and bodies. The feature has no UI wireframe and no JWT output (Principle XIV)
 
 **Checkpoint**: The 18 scenarios are written before the implementation.
 
 ### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
 
-- [ ] T019 Check `specs/20261202-084134-activity-read-path/contracts/observability.md` against `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`: one span, two log records, no metric, no new span attribute namespace. Confirm the two safety tests that it names: a failed read logs no cursor and no `error` value, and the span has no principal (Principle XV, FR-005)
+- [X] T019 Check `specs/20261202-084134-activity-read-path/contracts/observability.md` against `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`: one span, two log records, no metric, no new span attribute namespace. Confirm the two safety tests that it names: a failed read logs no cursor and no `error` value, and the span has no principal (Principle XV, FR-005)
 
 **Checkpoint**: The observability contract agrees with the binding standards.
 

@@ -607,7 +607,7 @@
             "enabled": {
               "type": "boolean",
               "default": false,
-              "description": "Enable ledger writes and retention; disabling leaves existing rows unchanged"
+              "description": "Enable ledger writes, retention, and the activity API (GET /api/me/activity); disabling leaves existing rows unchanged"
             },
             "writeTimeout": {
               "type": "string",
