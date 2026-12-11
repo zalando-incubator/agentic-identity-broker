@@ -299,7 +299,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just telemetry-doc` | Regenerate `docs/reference/telemetry.md` from the code |
 | `just build` | Build Go binary → `./bin/agentic-identity-broker` |
 | `just test` | Fast Go/package tests (no E2E or integration suites) |
-| `just verify` | Full gate: static checks, security scans, tests, integration, then E2E |
+| `just verify` | Full gate: static checks, security scans, tests, integration, E2E, then the living documentation check |
 | `just build-all` | Backend + frontend build |
 | `just test-e2e` | All backend, ExtProc, and frontend E2E suites |
 | `just test-integration` | Default self-contained integration suites |

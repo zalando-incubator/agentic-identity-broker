@@ -89,12 +89,12 @@ ADRs are never "Proposed": give a new ADR the status "Accepted". The pull reques
 Run the gates defined in the [justfile](justfile):
 ```bash
 just check    # Non-mutating format, vet, and lint checks
-just verify   # Security scanning plus test, integration, and E2E checks
+just verify   # Security scanning plus test, integration, E2E, and living documentation checks
 ```
 
 `just check` does not change source files. Use `just fmt` to apply Go formatting fixes.
 `just security` runs the focused gosec, govulncheck, and OSV-Scanner scans.
-`just verify` includes static checks, security scans, Go and frontend tests, CDK and mock tests, both integration layers, and all E2E suites.
+`just verify` includes static checks, security scans, Go and frontend tests, CDK and mock tests, both integration layers, all E2E suites, and the living documentation check (`just living-docs -strict -browser`).
 
 CI selects Go from `go.mod`. `just fmt` and `just fmt-check` use that toolchain's
 `gofmt`, not a separate formatter found on `PATH`; `go vet` also ships with Go.

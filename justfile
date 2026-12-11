@@ -638,8 +638,8 @@ verify-junit:
     fi
     exit "$MERGE_EXIT"
 
-# Run the full local verification gate with security scanning and E2E as the final guard layer
-verify: check security test lint-plugin-test web-test cdk-test mock-sample-agent-test mock-upstream-oauth2-test test-integration-all test-e2e
+# Run the full local verification gate with security scanning, E2E, and the living documentation check as the final guard layers
+verify: check security test lint-plugin-test web-test cdk-test mock-sample-agent-test mock-upstream-oauth2-test test-integration-all test-e2e (living-docs "-strict" "-browser")
     @echo "Verification suite completed"
 
 # Run non-mutating format, vet, and lint checks (no tests)
