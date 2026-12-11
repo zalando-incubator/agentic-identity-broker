@@ -270,7 +270,7 @@ The check is in Phase 3 (T049, wired in T052). This phase adds no code.
 **Testing** (Principle VIII):
 
 - [X] T088 Verify that the tests drove the design of `internal/domain/activity`, `internal/adapters/http/handlers/activity`, and `ListByPrincipal` of the PostgreSQL adapter, that they changed minimally during implementation, and that no Bash script checks code correctness (Principle VIII)
-- [ ] T089 Run `just check` and `just test`. Both pass (Principle VIII, AGENTS.md Development Workflow)
+- [X] T089 Run `just check` and `just test`. Both pass (Principle VIII, AGENTS.md Development Workflow)
 
 **E2E Acceptance Testing** (Principle XIII):
 
