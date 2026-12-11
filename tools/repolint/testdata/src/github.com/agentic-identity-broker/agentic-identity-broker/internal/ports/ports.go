@@ -46,6 +46,19 @@ type SessionRepository interface { // want SessionRepository:"drivenport"
 	Finder
 }
 
+// DefinedFinder defines a new interface type from an existing interface.
+//
+//repolint:drivenport
+type DefinedFinder Finder // want DefinedFinder:"drivenport"
+
+// Duplicate carries the directive twice.
+//
+//repolint:drivenport
+//repolint:drivenport // want `duplicate //repolint:drivenport directive`
+type Duplicate interface { // want Duplicate:"drivenport"
+	Get(ctx context.Context, id string) (string, error)
+}
+
 // SigningKeyManager is a service contract with the same method as a driven port.
 type SigningKeyManager interface {
 	Get(ctx context.Context, id string) (string, error)
@@ -63,12 +76,12 @@ func NewConfig(publicURL string) Config {
 
 // Record is not an interface.
 //
-//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of an interface type declaration`
+//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of a package-level interface type declaration`
 type Record struct{}
 
 // RepositoryAlias is an alias, not an interface declaration.
 //
-//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of an interface type declaration`
+//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of a package-level interface type declaration`
 type RepositoryAlias = AgentRepository
 
 // Misspelled carries an unknown directive.
@@ -78,9 +91,19 @@ type Misspelled interface {
 	Get(ctx context.Context, id string) (string, error)
 }
 
-//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of an interface type declaration`
+//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of a package-level interface type declaration`
 
 // Detached has the directive in a comment that is not its doc comment.
 type Detached interface {
 	Get(ctx context.Context, id string) (string, error)
+}
+
+func localInterface() {
+	// localPort is not a package-level interface declaration.
+	//
+	//repolint:drivenport // want `//repolint:drivenport must be a line of the doc comment of a package-level interface type declaration`
+	type localPort interface {
+		Get(ctx context.Context, id string) (string, error)
+	}
+	var _ localPort
 }

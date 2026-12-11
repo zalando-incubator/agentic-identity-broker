@@ -18,7 +18,7 @@ func TestErrorText(t *testing.T) {
 
 func TestPortBypass(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.PortBypass,
-		brokerInternal+"/ports", brokerInternal+"/adapters/http/handlers", brokerInternal+"/domain/agents")
+		brokerInternal+"/ports", brokerInternal+"/adapters/http", brokerInternal+"/adapters/http/handlers", brokerInternal+"/domain/agents")
 }
 
 func TestRoutingWiring(t *testing.T) {

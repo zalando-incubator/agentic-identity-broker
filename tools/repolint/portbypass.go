@@ -13,7 +13,7 @@ const (
 	portBypassSource = "constitution Principle VI, tools/repolint/portbypass.go"
 
 	// drivenPortDirective marks an interface as a driven port. It must start a line of the doc
-	// comment of an interface type declaration.
+	// comment of a package-level interface type declaration.
 	drivenPortDirective = "//repolint:drivenport"
 	directivePrefix     = "//repolint:"
 
@@ -28,9 +28,9 @@ var PortBypass = &analysis.Analyzer{
 	Name: "portbypass",
 	Doc: `reject driven port use in HTTP adapters
 
-portbypass reports a reference to a method of a driven port in the production code of a package
-under internal/adapters/http/: a call, a method value, or a method expression. A driven port is an
-interface whose doc comment holds the directive line
+portbypass reports a reference to a method of a marked driven port in the production code of a
+package under internal/adapters/http/: a call, a method value, or a method expression. Mark a
+driven port interface with the directive line in its doc comment:
 
   //repolint:drivenport
 
@@ -40,13 +40,15 @@ The mark is exported as a fact, so each package that imports the interface sees 
 
 The method is a method of a driven port when it is selected through a marked interface: the
 receiver, an embedded struct field on the path to the method, or an interface that one of them
-embeds. The marked interface can inherit the method from an unmarked interface that it embeds. A type alias of a marked interface is the same interface. An interface that only has
-the same methods as a driven port, without embedding it, is not a driven port. Other interfaces
-of internal/ports, such as SigningKeyManager or OAuth2Service, are service contracts and are not
-reported.
+embeds. The marked interface can inherit the method from an unmarked interface that it embeds. A
+type alias of a marked interface is the same interface. An interface that only has the same methods
+as a driven port, without embedding it, is not reported. Unmarked interfaces of internal/ports,
+including service contracts such as SigningKeyManager or OAuth2Service and outbound ports outside
+current lint coverage such as CIMDFetcher, are not reported.
 
-portbypass also reports a repolint directive that it does not know, and the drivenport directive
-outside the doc comment of an interface type declaration.
+portbypass also reports a repolint directive that it does not know, a duplicate drivenport
+directive, and the drivenport directive outside the doc comment of a package-level interface type
+declaration.
 
 A handler parses the request, calls a domain service, and maps the result to a response. A
 handler that calls a repository bypasses the rules of the domain service (constitution
@@ -102,16 +104,20 @@ func exportDrivenPorts(pass *analysis.Pass, file *ast.File) {
 			if doc == nil && !gen.Lparen.IsValid() {
 				doc = gen.Doc
 			}
-			directive := findDirective(doc)
-			if directive == nil {
+			directives := findDirectives(doc)
+			if len(directives) == 0 || ts.Assign.IsValid() {
 				continue
 			}
-			if _, isInterface := ts.Type.(*ast.InterfaceType); !isInterface || ts.Assign.IsValid() {
+			obj, ok := pass.TypesInfo.Defs[ts.Name].(*types.TypeName)
+			if !ok || !types.IsInterface(obj.Type()) {
 				continue
 			}
-			if obj, ok := pass.TypesInfo.Defs[ts.Name].(*types.TypeName); ok {
-				placed[directive] = true
-				pass.ExportObjectFact(obj, new(drivenPort))
+			placed[directives[0]] = true
+			pass.ExportObjectFact(obj, new(drivenPort))
+			for _, dup := range directives[1:] {
+				placed[dup] = true
+				pass.Reportf(dup.Pos(), "duplicate %s directive (%s)",
+					drivenPortDirective, portBypassSource)
 			}
 		}
 	}
@@ -121,7 +127,7 @@ func exportDrivenPorts(pass *analysis.Pass, file *ast.File) {
 			switch {
 			case placed[c] || !strings.HasPrefix(word, directivePrefix):
 			case word == drivenPortDirective:
-				pass.Reportf(c.Pos(), "%s must be a line of the doc comment of an interface type declaration (%s)",
+				pass.Reportf(c.Pos(), "%s must be a line of the doc comment of a package-level interface type declaration (%s)",
 					drivenPortDirective, portBypassSource)
 			default:
 				pass.Reportf(c.Pos(), "unknown repolint directive %s; the only directive is %s (%s)",
@@ -137,16 +143,17 @@ func directiveWord(c *ast.Comment) string {
 	return strings.Fields(c.Text)[0]
 }
 
-func findDirective(doc *ast.CommentGroup) *ast.Comment {
+func findDirectives(doc *ast.CommentGroup) []*ast.Comment {
 	if doc == nil {
 		return nil
 	}
+	var found []*ast.Comment
 	for _, c := range doc.List {
 		if directiveWord(c) == drivenPortDirective {
-			return c
+			found = append(found, c)
 		}
 	}
-	return nil
+	return found
 }
 
 // checkPortSelection reports sel when it selects a method of a driven port.

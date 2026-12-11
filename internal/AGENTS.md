@@ -56,8 +56,8 @@ Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add 
 
 Lint also enforces two call rules in production code with `repolint` analyzers:
 
-- `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. A driven port is an interface marked with `//repolint:drivenport`. Read `internal/ports/AGENTS.md`.
-- `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a `New*` function, a struct literal, or `new` of a type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+- `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
+- `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
 
 Domain logic in handlers and anemic domain services need judgment. Lint does not check them.
 

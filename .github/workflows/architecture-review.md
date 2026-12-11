@@ -503,10 +503,10 @@ diff. Work from the diff and the repository at the head SHA. Read
 `just check` already enforces these rules, and CI fails a pull request that
 breaks them. Do not spend your budget on them:
 
-- The `portbypass` analyzer (`tools/repolint/portbypass.go`) rejects a call of
-  a driven port method in `internal/adapters/http/`. A driven port is an
-  interface marked `//repolint:drivenport`: each interface in
-  `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`.
+- The `portbypass` analyzer (`tools/repolint/portbypass.go`) rejects a direct
+  method use of a driven port marked `//repolint:drivenport` in
+  `internal/adapters/http/` (currently each interface in
+  `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`).
 - The `routingwiring` analyzer (`tools/repolint/routingwiring.go`) rejects
   these forms in `internal/adapters/http/routing/`, for a package under
   `internal/` other than `internal/adapters/http/middleware` and
@@ -520,12 +520,16 @@ handler (under `internal/adapters/http/`, `internal/extproc/`, or `cmd/`) and
 each new or changed domain service (under `internal/domain/`), check:
 
 - Does a handler in `internal/extproc/` or `cmd/` call a repository or port
-  directly, or does a handler call a driven port that has no
-  `//repolint:drivenport` mark? → **Port bypass violation**. Note: calling a
-  repository *interface* from a handler is STILL a violation. The hexagonal
-  rule is that handlers must go through *domain services*, not that they must
-  use interfaces. If the pull request adds a driven port interface without the
-  mark, or removes a mark, report that too: the lint no longer sees it.
+  directly, does an HTTP handler call a driven port that has no
+  `//repolint:drivenport` mark, or does an HTTP handler reach a repository
+  indirectly in a way `portbypass` cannot see (through a `ports` helper
+  function such as `ports.WithCapabilityModelWriteLock`, an injected port
+  method value, or a handler-local interface satisfied by a repository)? →
+  **Port bypass violation**. Note: calling a repository *interface* from a
+  handler is STILL a violation. The hexagonal rule is that handlers must go
+  through *domain services*, not that they must use interfaces. If the pull
+  request adds a driven port interface without the mark, or removes a mark,
+  report that too: the lint no longer sees it.
 - Does the handler contain conditional logic beyond input parsing and error
   mapping? → **Domain logic leakage**. If the handler makes decisions about
   business state (checking expiry, validating ownership, orchestrating

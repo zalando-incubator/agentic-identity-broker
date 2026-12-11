@@ -58,12 +58,12 @@ func runRoutingWiring(pass *analysis.Pass) (any, error) {
 					reportConstruction(pass, n, fn.Pkg().Name()+"."+fn.Name())
 				}
 			case *ast.CompositeLit:
-				if named := constructedStruct(pass, pass.TypesInfo.TypeOf(n)); named != nil {
+				if named := constructedStruct(pass, pass.TypesInfo.TypeOf(n), true); named != nil {
 					reportConstruction(pass, n, "a "+types.TypeString(named, packageName)+" literal")
 				}
 			case *ast.CallExpr:
 				if isBuiltinNew(pass, n.Fun) && len(n.Args) == 1 {
-					if named := constructedStruct(pass, pass.TypesInfo.TypeOf(n.Args[0])); named != nil {
+					if named := constructedStruct(pass, pass.TypesInfo.TypeOf(n.Args[0]), false); named != nil {
 						reportConstruction(pass, n, "new("+types.TypeString(named, packageName)+")")
 					}
 				}
@@ -101,11 +101,14 @@ func constructsOutsideRouting(pass *analysis.Pass, pkg *types.Package) bool {
 	return ok && !routingPermitted[rel]
 }
 
-// constructedStruct returns the named struct type of t, or of the type that t points to, when
-// routing must not construct it. The type of an elided composite literal &T{} is *T.
-func constructedStruct(pass *analysis.Pass, t types.Type) *types.Named {
-	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = ptr.Elem()
+// constructedStruct returns the named struct type of t when routing must not construct it.
+// When unwrapPtr is true, it also unwraps a single pointer level for elided composite literals
+// such as []*T{{}}, whose type is *T.
+func constructedStruct(pass *analysis.Pass, t types.Type, unwrapPtr bool) *types.Named {
+	if unwrapPtr {
+		if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
 	}
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {

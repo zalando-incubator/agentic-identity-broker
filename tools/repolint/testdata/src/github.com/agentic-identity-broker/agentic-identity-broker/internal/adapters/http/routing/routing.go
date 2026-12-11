@@ -14,6 +14,8 @@ import (
 
 type localHandler struct{}
 
+type handlerAlias = handlers.Handler
+
 // NewLocal builds a value of this package.
 func NewLocal() *localHandler { return &localHandler{} }
 
@@ -33,7 +35,12 @@ func Setup(mux *http.ServeMux, h *app.Handlers, cfg ports.Config) {
 	_ = app.Handlers{Agents: h.Agents}  // want `routing constructs a app.Handlers literal`
 	_ = new(svc.Service)                // want `routing constructs new\(agents.Service\)`
 	_ = map[string]svc.Service{"a": {}} // want `routing constructs a agents.Service literal`
+	_ = handlerAlias{}                  // want `routing constructs a handlers.Handler literal`
+	_ = &handlerAlias{}                 // want `routing constructs a handlers.Handler literal`
+	_ = new(handlerAlias)               // want `routing constructs new\(handlers.Handler\)`
 
+	_ = new(*app.Handlers)
+	_ = new(h)
 	_ = middleware.NewLimiter(10)
 	_ = middleware.Limiter{Max: 1}
 	_ = ports.NewConfig(cfg.PublicURL)
