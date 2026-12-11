@@ -120,7 +120,8 @@ paths:
         - `valid_until` is not after the time of the request.
 
         A capability that is optional for the agent may need an unlinked service; that service
-        gets no link and the selection is still saved.
+        gets no link and the selection is still saved, even when its Agent ServiceRequirement is
+        mandatory. Required links derive only from mandatory capabilities within granted sets.
 
         An omitted `granted_permission_sets` selects no optional set. An omitted or `null`
         `valid_until` means no expiry and clears a previous one.
@@ -133,7 +134,10 @@ paths:
         `If-Match` is optional. A stale value, or any value when no self-grant exists, answers
         `412` and nothing changes. Without it the last writer wins. An invalid request answers
         `400` even when `If-Match` is stale. A request that yields the saved selection and
-        expiry writes nothing and answers `200` with the same ETag. Treat the ETag as opaque:
+        expiry writes nothing and answers `200` with the same ETag. Selection equality ignores
+        set/capability array order: reordering unchanged declarations or set entries retains the
+        original saved arrays, response bytes, timestamps and ETag after full validation. Expiry
+        equality compares instants, with absence equal only to absence. Treat the ETag as opaque:
         deleting and recreating even an identical grant produces a new ETag, and conditional PUT
         and DELETE using the earlier ETag fail `412`. An unconditional replacement can also return
         `412` if contention prevents a safe write; nothing changes on that failure.
@@ -329,7 +333,7 @@ components:
 
 ### Strong-validator representation boundary (Proposed, A1; analysis I1)
 
-GET and successful PUT serialize only saved UUID selections and saved expiry with the same deterministic encoding and stored array order. They do not include mutable canonical IDs, current declaration ordering or computed status. A canonical-reference preference yields the identical body and ETag, not another representation. Renaming a referenced permission set leaves both unchanged, and the UUID response still round-trips after that rename. Input canonical references remain supported.
+GET and successful PUT serialize only saved UUID selections and saved expiry with the same deterministic encoding and stored array order. They do not include mutable canonical IDs, current declaration ordering or computed status. A canonical-reference preference yields the identical body and ETag, not another representation. Renaming a referenced permission set leaves both unchanged, and the UUID response still round-trips after that rename. Reordering unchanged agent declarations or set capability entries also retains the original saved arrays/bytes: after full validation and precondition checks, equal set UUID membership, per-set capability UUID membership and expiry instant is a no-op irrespective of array order. Input canonical references remain supported.
 
 This keeps the incarnation/version ETag strong: two responses sharing it have identical representation bytes. The main alternative is representation-aware validators that incorporate every referenced-name change and retain incarnation-safe CAS; that adds dependency versioning without improving this saved-selection resource. Other admin resources keep their existing canonical-reference behavior.
 
