@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -32,6 +33,20 @@ type proactiveExchangeResult struct {
 
 func proactiveExchangeForm(upstream *helpers.MockUpstreamOAuth2Server, principal string, agent *storagedomain.Agent) url.Values {
 	return proactiveExchangeFormForClient(upstream, principal, agent, "")
+}
+
+// startProactiveExtProc starts an ExtProc environment that exchanges tokens at the broker under test
+// and connects to it. stop closes the connection and the environment.
+func startProactiveExtProc(brokerURL, clientAssertion string, logger *slog.Logger) (client extprocv3.ExternalProcessorClient, stop func()) {
+	policyPath, err := filepath.Abs("extproc/fixtures/policies/allow_all.rego")
+	Expect(err).NotTo(HaveOccurred())
+	environment, err := bootstrap.NewExtProcEnvironment(brokerURL, clientAssertion, policyPath, logger)
+	Expect(err).NotTo(HaveOccurred())
+	client, connection := extprochelpers.ConnectToExtProc(environment.Address)
+	return client, func() {
+		Expect(connection.Close()).To(Succeed())
+		environment.Close()
+	}
 }
 
 // proactiveExchangeFormForClient names the calling client in the subject token, so two clients of
@@ -345,54 +360,71 @@ var _ = Describe("Proactive Token Refresh", func() {
 					Expect(upstream.GetTokenRequests()).To(HaveLen(1))
 				})
 
-				// US2-S3 from specs/015-extproc-token-exchange/spec.md.
-				It("should forward the current token through ExtProc without caching it", func() {
-					form := proactiveExchangeForm(upstream, principal, agent)
-					policyPath, err := filepath.Abs("extproc/fixtures/policies/allow_all.rego")
-					Expect(err).NotTo(HaveOccurred())
-					environment, err := bootstrap.NewExtProcEnvironment(enduser.BaseURL(), form.Get("client_assertion"), policyPath, logger)
-					Expect(err).NotTo(HaveOccurred())
-					defer environment.Close()
-					client, connection := extprochelpers.ConnectToExtProc(environment.Address)
-					defer func() { Expect(connection.Close()).To(Succeed()) }()
-					request := extprochelpers.NewRequestHeaders().
-						WithTokenExchangeMetadata(form.Get("subject_token"), "https://api.github.com").
-						WithAgentgatewayProtocol("mcp").BuildWithMetadata()
+				Context("through ExtProc", func() {
+					var (
+						form        url.Values
+						client      extprocv3.ExternalProcessorClient
+						stopExtProc func()
+					)
+					JustBeforeEach(func() {
+						form = proactiveExchangeForm(upstream, principal, agent)
+						client, stopExtProc = startProactiveExtProc(enduser.BaseURL(), form.Get("client_assertion"), logger)
+					})
+					AfterEach(func() {
+						if stopExtProc != nil {
+							stopExtProc()
+							stopExtProc = nil
+						}
+					})
 
-					response := extprochelpers.SendRequestHeaders(ctx, client, request)
-					Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer github-token-xyz"))
-					release()
-					Eventually(func() bool {
-						return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
-					}).Should(BeTrue())
-					response = extprochelpers.SendRequestHeaders(ctx, client, request)
-					Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer renewed-github-token"))
-					Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+					// US2-S3 from specs/015-extproc-token-exchange/spec.md.
+					It("should forward the current token through ExtProc without caching it", func() {
+						request := extprochelpers.NewRequestHeaders().
+							WithTokenExchangeMetadata(form.Get("subject_token"), "https://api.github.com").
+							WithAgentgatewayProtocol("mcp").BuildWithMetadata()
+
+						response := extprochelpers.SendRequestHeaders(ctx, client, request)
+						Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer github-token-xyz"))
+						release()
+						Eventually(func() bool {
+							return storedSession(principal).AccessTokenExpiresAt.After(time.Now().Add(30 * time.Minute))
+						}).Should(BeTrue())
+						response = extprochelpers.SendRequestHeaders(ctx, client, request)
+						Expect(extprochelpers.ExtractMutatedAuthorizationHeader(response)).To(Equal("Bearer renewed-github-token"))
+						Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+					})
 				})
 			})
 		})
 
 		Context("and the provider invalidates the previous access token on refresh", func() {
-			var principal string
+			var (
+				principal             string
+				firstForm, secondForm url.Values
+				client                extprocv3.ExternalProcessorClient
+				stopExtProc           func()
+			)
 			BeforeEach(func() {
 				config.TokenRefresh.LookaheadDuration = 2 * time.Second
 				principal = fixtures.DefaultPrincipal().String()
 				seedGrant(principal)
 				upstream.WithInvalidatingRefresh("github-token-xyz")
 			})
+			JustBeforeEach(func() {
+				firstForm = proactiveExchangeForm(upstream, principal, agent)
+				secondForm = proactiveExchangeFormForClient(upstream, principal, agent, "second-client")
+				client, stopExtProc = startProactiveExtProc(enduser.BaseURL(), firstForm.Get("client_assertion"), logger)
+			})
+			AfterEach(func() {
+				if stopExtProc != nil {
+					stopExtProc()
+					stopExtProc = nil
+				}
+			})
 
 			// US1-S7 from specs/029-proactive-token-refresh/spec.md
 			It("should never forward an invalidated token from either of two cache entries", func() {
-				firstForm := proactiveExchangeForm(upstream, principal, agent)
-				secondForm := proactiveExchangeFormForClient(upstream, principal, agent, "second-client")
 				Expect(secondForm.Get("subject_token")).NotTo(Equal(firstForm.Get("subject_token")))
-				policyPath, err := filepath.Abs("extproc/fixtures/policies/allow_all.rego")
-				Expect(err).NotTo(HaveOccurred())
-				environment, err := bootstrap.NewExtProcEnvironment(enduser.BaseURL(), firstForm.Get("client_assertion"), policyPath, logger)
-				Expect(err).NotTo(HaveOccurred())
-				defer environment.Close()
-				client, connection := extprochelpers.ConnectToExtProc(environment.Address)
-				defer func() { Expect(connection.Close()).To(Succeed()) }()
 				firstRequest := extprochelpers.NewRequestHeaders().
 					WithTokenExchangeMetadata(firstForm.Get("subject_token"), "https://api.github.com").
 					WithAgentgatewayProtocol("mcp").BuildWithMetadata()
@@ -414,11 +446,11 @@ var _ = Describe("Proactive Token Refresh", func() {
 					Expect(header).To(HavePrefix("Bearer "))
 					token := strings.TrimPrefix(header, "Bearer ")
 					forwarded = append(forwarded, token)
-					// The pause stands in for the upstream call that carries the token. A refresh
-					// that invalidates the token meanwhile, such as one started by this exchange
+					// The token stays in use for 100ms, standing in for the upstream call that carries
+					// it. A refresh that invalidates it meanwhile, such as one started by this exchange
 					// in the background, would make that call fail.
-					time.Sleep(100 * time.Millisecond)
-					Expect(upstream.IsInvalidated(token)).To(BeFalse(), "request %d forwarded a token that was invalidated while in use: %q", i, token)
+					Consistently(func() bool { return upstream.IsInvalidated(token) }, 100*time.Millisecond, 10*time.Millisecond).
+						Should(BeFalse(), "request %d forwarded a token that was invalidated while in use: %q", i, token)
 				}
 				Expect(forwarded).To(ContainElement("github-token-xyz"))
 				Expect(forwarded).To(ContainElement("renewed-github-token-1"))
