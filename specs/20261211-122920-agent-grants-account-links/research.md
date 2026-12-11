@@ -10,13 +10,13 @@ Each section records a decision, its rationale, and the alternatives considered.
 - ADRs: `20261125-154231-service-accounts-stored-jwt` (decisions 7 and 8), `20261127-190555-capability-model` (§§ 3–5), `045-agent-subject-impersonation`, `048-authzen-delegation-pip`, `20261118-125900-domain-events-as-typed-log-records`, `047-unique-agent-external-id-reconcile`, `013-strongly-typed-entity-ids`, `004-storage-layer-architecture`, `039-concurrent-session-expiry-index`.
 - Domain: `internal/domain/storage/{user_grant,user_session,agent}.go`, `internal/domain/capability/rules.go`, `internal/domain/consent/{service,events}.go`, `internal/domain/agents/{service,reconcile}.go`, `internal/domain/thirdparty/service_account_service.go`, `internal/domain/model/service_account.go`, `internal/domain/oauth2session/{service,background_refresh}.go`.
 - Ports and adapters: `internal/ports/storage.go` (`UserGrantRepository`, `UserSessionRepository`, `UserSessionRefreshRepository`, `ServiceAccountRepository`, `CapabilityModelWriteLock`), `internal/adapters/storage/postgres/{user_grants,user_session,thirdparty_provider,permission_set_repository,capability_model_lock}.go`.
-- Migrations `003`, `004`, `023`, `036`, `050`, `053`, `057`, and `api/admin/openapi.yaml` 4.0.0 (agents, service accounts, `ServiceAccountETag`, `ServiceAccountIfMatch`, `ServiceAccountPreconditionFailed`).
+- Migrations `003`, `004`, `023`, `036`, `050`, `053`, `057` and accepted `058_capability_metadata`, and `api/admin/openapi.yaml` 4.1.0 on the default branch (agents, service accounts, `ServiceAccountETag`, `ServiceAccountIfMatch`, `ServiceAccountPreconditionFailed`). ADR `20261211-142229-capability-object-metadata` reserves migration 058 and Admin API 4.1.0; this feature starts at 059 and adds API 4.2.0 without altering that accepted decision (review F1).
 
 ## R1. Principal kind on grants and sessions (FR-016, DB-002)
 
 **Decision**: Add `principal_kind VARCHAR(16) NOT NULL` with `CHECK (principal_kind IN ('human','agent'))` to `user_grants` and `user_sessions`. The migration adds it with `DEFAULT 'human'`, which classifies every existing row, and then drops the default. The unique constraints become `(principal_kind, principal, agent_id)` and `(principal_kind, principal, service_id)`, and the principal indexes gain the kind as their first column. A second check, `principal_kind <> 'agent' OR principal = agent_id::text`, makes an agent-kind grant always a self-grant.
 
-**Proposed (D1; review F3, retain-schema alternative)**: For agent-kind sessions, a generated `principal_agent_id` UUID references `agents(id) ON DELETE CASCADE`, with a check that `principal = principal_agent_id::text`. This establishes the ownership shape that #473 must inherit: canonical existing-agent UUID owners and deletion cascade, independent of same-text human sessions. #473 must use this shape or introduce a superseding ADR and migration. No machine-session writer or API is enabled here; test SQL is the only agent-session producer. Restricting the CHECK to human until #473 is the main alternative. Retaining the owner shape both satisfies DB-002/FR-016 isolation coverage against the production schema and avoids leaving future session ownership unspecified; it deliberately commits this part of #473's design, not just a fixture convenience.
+**Proposed (D1; review F5, retain-schema alternative)**: For agent-kind sessions, a generated `principal_agent_id` UUID references `agents(id) ON DELETE CASCADE`, with a check that `principal = principal_agent_id::text`. This establishes the ownership shape that #473 must inherit: canonical existing-agent UUID owners and deletion cascade, independent of same-text human sessions. #473 must use this shape or introduce a superseding ADR and migration. No machine-session writer or API is enabled here; test SQL is the only agent-session producer. Restricting the CHECK to human until #473 is the main alternative. Retaining the owner shape both satisfies DB-002/FR-016 isolation coverage against the production schema and avoids leaving future session ownership unspecified; it deliberately commits this part of #473's design, not just a fixture convenience.
 
 In Go, a value type `id.PrincipalKind` (`human`, `agent`) lives next to `id.Principal`. `storage.UserGrant` and `storage.UserSession` gain `PrincipalKind`, and their `Validate` rejects an empty or unknown kind. An agent-kind grant whose principal is not its agent UUID's text is also rejected.
 
@@ -34,7 +34,9 @@ Agent-kind grants are reachable only through the new `ports.AgentGrantRepository
 
 Refresh coalescing keys (`backgroundKey`, the `refreshGroup` key in `oauth2session.Service`) include the kind. Today the kind is always human, so the key changes in shape only. The expiry sweep, background refresh and the `oauth2session.sessions` gauge read human-kind sessions only. An agent-kind session row (from test fixtures, or from #473 later) is therefore never refreshed through a human path and never counted in a human metric.
 
-**Rationale**: A kind parameter on dozens of human call sites would change every caller for no second user. Human-only method contracts keep the selection explicit in SQL, where reviewers and integration tests can see it. Counting every kind in deletion checks fails closed.
+**Enforcement (review F2)**: A reflection-backed integration test in `internal/adapters/storage/postgres/principal_kind_test.go` enumerates the method sets of `UserGrantRepository`, `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository` and `UserSessionHealthRepository`. Match interface/method pairs exactly to registered, executed same-text agent-row matrix cases, including callbacks and mutations, not merely a list of claimed coverage. Fail on missing/stale entries and execute each case against production migrations. All-kind `OwnershipReferenceCounter` cases are separate. A new method cannot silently evade the behavioral isolation suite. The main alternative is a SQL-predicate repolint analyzer; behavioral coverage is recommended because it also verifies inserts, conflict targets and locked callbacks.
+
+**Rationale**: A kind parameter on dozens of human call sites would change every caller for no second user. Human-only method contracts keep the selection explicit in SQL and executable integration coverage. Counting every kind in deletion checks fails closed.
 
 **Alternatives considered**: A `PrincipalRef{Kind, Principal}` parameter on every method was rejected for this step (see the ADR draft, Alternatives). Filtering by kind in Go after loading rows was rejected because a missed filter would leak rows, and uniqueness would still collide in the database.
 
@@ -111,7 +113,7 @@ For each selected set, retain its granted `EffectiveForAgent` entries and feed t
 
 The strong ETag is `"<grant UUID>:<version>"`, where the UUID is the persisted GrantID and the positive decimal version changes on each update. Deletion/recreation allocates a different GrantID, even for an identical body; a validator from any previous incarnation can never match. `storage.GrantRevision` is an internal value object, not another persisted column.
 
-`user_grants.version` (migration `059`) increments on every committed change of any row. The human `Create` upsert also sets `version = version + 1` on conflict, so the column means one thing for both kinds.
+`user_grants.version` (migration `060`) increments on every committed change of any row. The human `Create` upsert also sets `version = version + 1` on conflict, so the column means one thing for both kinds. **Proposed (D4/ADR1; review F4)**: `(GrantID, Version)` is the authoritative persisted revision; `updated_at` is timestamp metadata. #473 must bind agent permits and exchange-result reuse to this pair, not a same-tick-colliding timestamp. Existing human runtime/wire timestamp projections stay unchanged here; migrating them needs later approved contracts/ADR. Keeping the timestamp as authority is the rejected main alternative.
 
 **Rationale**: Follow the service-account stored-version/CAS precedent (`20261125-154231-service-accounts-stored-jwt` decision 7), adding GrantID to distinguish recreation at this stable per-agent resource URI. The repository enforces both ID and version inside the statement, so a stale `If-Match` cannot win a race.
 
@@ -178,17 +180,17 @@ Validation precedes the version check, so an invalid request answers `400` even 
 **Decision**: See [contracts/admin-api.md](contracts/admin-api.md).
 
 - `permission_set_id` and `granted_capability_ids` accept a UUID or a canonical ID, like agent permission-set entries and capability entries do today. Unknown references answer `400`.
-- Responses render UUIDs. With `Prefer: reference-id=canonical`, they render canonical IDs where one exists, as other admin resources do.
+- **Proposed (A1; analysis I1)**: Responses always render saved UUIDs in stored order with deterministic encoding; ignore `Prefer: reference-id=canonical` and return neither `Preference-Applied` nor preference-related `Vary`. GET and successful PUT produce the same bytes at a revision. Renaming a permission set or changing current declaration order cannot change them. Input canonical references remain supported. The alternative is representation-aware validators accounting for referenced-name changes while preserving incarnation-safe CAS; rejected as unnecessary dependency versioning for saved selections.
 - Unknown members, a non-array `granted_permission_sets`, and duplicate sets or IDs answer `400`.
 - `valid_until` is RFC 3339. It is omitted in responses when absent, and `null` is accepted in requests as absent.
 - `If-Match` follows `ServiceAccountIfMatch`'s optional strong-precondition convention, but uses the incarnation-safe `"<grant UUID>:<version>"` validator from R6. A weak or malformed value answers `400`. `If-Match` on an absent self-grant answers `412` (RFC 9110 §13.1.1). `GET` and `PUT` return `ETag`.
 - The body limit is 64 KiB.
 
-**Rationale**: Reusing the existing reference convention is derived from the existing pattern, not a new decision. The read representation is exactly the write representation, so `GET` → `PUT` round trips (Scenario 1.2).
+**Rationale**: UUID/canonical input resolution follows existing domain-service conventions. A UUID-only saved-selection response is an explicit proposed API choice, not a derivation from other resources: it prevents different representations or permission-set renames from sharing a strong validator. The read representation is accepted as a write, so `GET` → `PUT` round trips even after a referenced permission-set rename (Scenario 1.2). The handler receives AgentGrantService for lifecycle calls and only the existing agentService (agents.Service), PermissionSetService and CapabilityService for input reference resolution; storage-backed readers remain inside domain services (review F3).
 
 ## R12. Admin API version and compatibility (API-005)
 
-**Decision**: Admin API `4.0.0` → `4.1.0`. Everything is additive: a new resource, a new response member and a new optional request member. The `409` on account deletion keeps its status and envelope, and its message and description change from "bound by an agent grant" to "linked by an agent". Before this version no link can exist, so omitting the new member on an agent `PUT` changes nothing for existing clients until an administrator sets links (ADR draft, Consequences). The end-user API is unchanged.
+**Decision**: Admin API `4.1.0` → `4.2.0`. Everything is additive: a new resource, a new response member and a new optional request member. The `409` on account deletion keeps its status and envelope, and its message and description change from "bound by an agent grant" to "linked by an agent". Before this version no link can exist, so omitting the new member on an agent `PUT` changes nothing for existing clients until an administrator sets links (ADR draft, Consequences). The end-user API is unchanged.
 
 ## R13. Observability (SR-004, Principle XV)
 
@@ -206,11 +208,11 @@ Validation precedes the version check, so an invalid request answers `400` even 
 
 ## R15. Migrations (DB-002–DB-004)
 
-**Decision**: Three atomic pairs, specified in [contracts/migrations-058-060.md](contracts/migrations-058-060.md):
+**Decision**: Three atomic pairs, specified in [contracts/migrations-059-061.md](contracts/migrations-059-061.md):
 
-- `058_principal_kind` (guarded down);
-- `059_user_grant_version`;
-- `060_agent_service_account_links`.
+- `059_principal_kind` (guarded down);
+- `060_user_grant_version`;
+- `061_agent_service_account_links`.
 
 The migration integration tests cover up, down, re-up, the guard, and the preservation of existing human grants and sessions as human. ADR `039-concurrent-session-expiry-index` is not extended: the index rebuilds are transactional.
 
@@ -220,26 +222,26 @@ The migration integration tests cover up, down, re-up, the guard, and the preser
 
 - It supersedes in part decision 8 of ADR `20261125-154231-service-accounts-stored-jwt`: an agent links an account; the grant owns no link.
 - It extends ADR `20261127-190555-capability-model` (grant identity and lock scope), and supersedes decision 5 for every locked writer's storage-backed capability resolver. Existing cached runtime resolution is unchanged.
-- It leaves ADR `045-agent-subject-impersonation` decision 6 for #473.
+- It leaves ADR `045-agent-subject-impersonation` decision 6 for #473, while requiring that feature's agent permit/result binding to use the authoritative `(GrantID, Version)` revision (D4).
 
 ## R17. E2E harness
 
 **Decision**: All scenarios run in the backend Ginkgo suite on the PostgreSQL clone (`bootstrap.NewAdminTestServer`, `NewEndUserTestServer`).
 
-- **New fixtures**: Journey 4 needs agent-kind session rows. No API creates them in this feature, so `tests/e2e/fixtures/sessions.go` gains a helper that inserts an agent-kind row through SQL into the test database with the canonical UUID of an existing Agent owner. The production generated-owner FK/check remains enabled; do not relax it in fixtures. Owner deletion/cascade tests preserve the same-text human session. The helper is test-only and lives in `tests/`. Pre-upgrade human rows (Scenario 4.3) are seeded at migration version `057` with `bootstrap.NewPostgresFixtureAtVersion`, following `capability_model_upgrade_test.go`.
+- **New fixtures**: Journey 4 needs agent-kind session rows. No API creates them in this feature, so `tests/e2e/fixtures/sessions.go` gains a helper that inserts an agent-kind row through SQL into the test database with the canonical UUID of an existing Agent owner. The production generated-owner FK/check remains enabled; do not relax it in fixtures. Owner deletion/cascade tests preserve the same-text human session. The helper is test-only and lives in `tests/`. Pre-upgrade human rows (Scenario 4.3) are seeded at migration version `058` with `bootstrap.NewPostgresFixtureAtVersion`, following `capability_model_upgrade_test.go`.
 - **Containers**: No container beyond embedded PostgreSQL is needed, so the suite is not `Label("docker")`.
 
 ## R18. Upgrade and rollback boundary (DB-004; analysis U1)
 
-**Proposed (D3)**: Use a stop-the-world broker upgrade across migration `058`. Drain requests and stop **all** old kind-unaware broker instances and broker jobs sharing the database before applying `058`–`060`; only kind-aware binaries compatible with all three migrations may start afterward. There is a planned broker availability interruption, and no rolling mixed-version coexistence or old-binary read-only mode. Failed legacy inserts are not an isolation barrier: old reads and deletes lack kind predicates and can expose or erase agent grants. Migration SQL does not itself enforce the operational drain.
+**Proposed (D3)**: Use a stop-the-world broker upgrade across migration `059`. Drain requests and stop **all** old kind-unaware broker instances and broker jobs sharing the database before applying `059`–`061`; only kind-aware binaries compatible with all three migrations may start afterward. There is a planned broker availability interruption, and no rolling mixed-version coexistence or old-binary read-only mode. Failed legacy inserts are not an isolation barrier: old reads and deletes lack kind predicates and can expose or erase agent grants. Migration SQL does not itself enforce the operational drain.
 
-For binary rollback while retaining schema/data at `060`, keep all brokers stopped until a schema-compatible, kind-aware rollback binary is selected. Never start a pre-058 binary against the new schema, even if self-grants have not yet been created. To return to a kind-unaware release, drain/stop all kind-aware brokers and jobs, preflight the absence of agent-kind grants/sessions before any down migration, then apply `060` down (loses account choices), `059` down and guarded `058` down. Only after reaching `057` may old binaries restart. If preflight/guard fails, retain the kind-aware release or explicitly remove agent-owned rows before retrying; never bypass the guard. Keep brokers stopped throughout schema transitions and after a partial down failure.
+For binary rollback while retaining schema/data at `061`, keep all brokers stopped until a schema-compatible, kind-aware rollback binary is selected. Never start a pre-059 binary against the new schema, even if self-grants have not yet been created. To return to a kind-unaware release, drain/stop all kind-aware brokers and jobs, preflight the absence of agent-kind grants/sessions before any down migration, then apply `061` down (loses account choices), `060` down and guarded `059` down. Only after reaching `058` may old binaries restart. If preflight/guard fails, retain the kind-aware release or explicitly remove agent-owned rows before retrying; never bypass the guard. Keep brokers stopped throughout schema transitions and after a partial down failure.
 
 **Rationale**: A deployment boundary isolates old readers/deleters without adding a second compatibility mechanism. It preserves the same-text guarantee, at the explicit cost of downtime and restricted binary rollback. Record the compatibility warning in release-facing architecture guidance and the validation sequence in quickstart, not as a new operations runbook in `docs/`.
 
 **Main alternative**: Support rolling coexistence through database-enforced isolation (separate restricted roles/views or separate storage) and a compatibility phase before any agent-kind rows are admitted. This adds a deployment/schema mechanism absent from the existing repository patterns and is not selected.
 
-**Transition validation**: Extend Scenario 4.3's historical-057 journey: seed/read human data under the legacy shape, stop legacy servers before migration, migrate with no broker active, start only new production Builder servers, create a colliding self-grant, and verify human isolation. Separately test kind-aware restart at `060`, rollback preflight/guard refusal with agent data, and a stopped-broker down-to-057/restart sequence after cleanup, preserving human data. Do not execute legacy kind-unaware readers against agent-kind production-shaped rows as a supported path.
+**Transition validation**: Extend Scenario 4.3's historical-058 journey: seed/read human data under the legacy shape, stop legacy servers before migration, migrate with no broker active, start only new production Builder servers, create a colliding self-grant, and verify human isolation. Separately test kind-aware restart at `061`, rollback preflight/guard refusal with agent data, and a stopped-broker down-to-058/restart sequence after cleanup, preserving human data. Do not execute legacy kind-unaware readers against agent-kind production-shaped rows as a supported path.
 
 ## Deferred findings (not tasks of this feature)
 

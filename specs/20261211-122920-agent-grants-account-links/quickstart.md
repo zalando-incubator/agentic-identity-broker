@@ -1,6 +1,6 @@
 # Quickstart: Validate Agent Grants and Service-Account Links
 
-**Feature**: `specs/20261211-122920-agent-grants-account-links` | **Spec**: [spec.md](spec.md) | **Contracts**: [contracts/admin-api.md](contracts/admin-api.md), [contracts/migrations-058-060.md](contracts/migrations-058-060.md), [contracts/observability.md](contracts/observability.md)
+**Feature**: `specs/20261211-122920-agent-grants-account-links` | **Spec**: [spec.md](spec.md) | **Contracts**: [contracts/admin-api.md](contracts/admin-api.md), [contracts/migrations-059-061.md](contracts/migrations-059-061.md), [contracts/observability.md](contracts/observability.md)
 
 This guide describes how to validate the feature. Every suite below uses embedded PostgreSQL through `tests/postgrestest`, so it needs no Docker.
 
@@ -34,8 +34,8 @@ just test-integration-postgres
 
 Expected:
 
-- The tests in contracts/migrations-058-060.md § Tests pass.
-- The PostgreSQL repository tests show that every human-kind method ignores agent-kind rows with the same principal text.
+- The tests in contracts/migrations-059-061.md § Tests pass.
+- The PostgreSQL repository tests show that every human-kind method ignores agent-kind rows with the same principal text. A reflection inventory of every human grant/session port method matches the executed isolation matrix exactly, so new or stale methods without behavioral coverage fail.
 - `AgentGrantRepository` incarnation/version predicates hold: create/read/delete/recreate never reuses an ETag, and both old conditional PUT and DELETE fail. Unconditional Save retries use fresh validation and cannot silently update a recreated row.
 - Two-instance cache-warm/scope-change/rewrite tests prove locked reads bypass stale caches. Batched ceiling reads validate one coherent snapshot, not an impossible combination of independently passing ceilings.
 - Both rollback-guard insertion races serialize before either kind column is dropped. Generated session owner references reject invalid owners and cascade without altering same-text human state.
@@ -51,15 +51,15 @@ Expected: every `It` listed in plan.md § Testing Strategy passes. One `It` maps
 
 ## 4. Validate the upgrade and rollback boundary
 
-The proposed D3 transition deliberately interrupts broker availability. Mixed kind-unaware/kind-aware brokers on schema 058 or later are unsupported, including read-only legacy brokers. A failed old insert does not isolate old readers/deleters. Follow contracts/migrations-058-060.md § Upgrade and binary rollback boundary.
+The proposed D3 transition deliberately interrupts broker availability. Mixed kind-unaware/kind-aware brokers on schema 059 or later are unsupported, including read-only legacy brokers. A failed old insert does not isolate old readers/deleters. Follow contracts/migrations-059-061.md § Upgrade and binary rollback boundary.
 
 Validate with the transition tests in `just test-integration-postgres` and Scenario 4.3 in `just test-e2e-backend`:
 
-1. Seed and read human grants/sessions at historical schema 057, including UUID-looking principals. Drain requests and close all legacy-shaped fixture servers/jobs before migration.
-2. With no broker active, apply production migrations 058–060. Start only new kind-aware production Builder servers; create a colliding self-grant and verify human data/content/ciphertext remain unchanged and isolated.
-3. Stop and restart a compatible kind-aware binary at schema 060; both kinds remain isolated. Never test old-binary startup on this schema as a supported rollback.
-4. Verify rollback preflight and the guarded 058 down refuse agent rows. Before any real down sequence, stop every broker/job and preflight agent-row absence, so 060 does not discard account choices before discovering that 058 cannot roll back.
-5. After explicit agent-row cleanup, keep all brokers stopped through 060/059/058 down. At verified schema 057, restart the historical fixture and read preserved human state. If any down step fails, leave brokers stopped pending a compatible recovery. Account links lost by 060 down must be re-established after re-upgrade.
+1. Seed and read human grants/sessions at historical schema 058, including UUID-looking principals. Drain requests and close all legacy-shaped fixture servers/jobs before migration.
+2. With no broker active, apply production migrations 059–061. Start only new kind-aware production Builder servers; create a colliding self-grant and verify human data/content/ciphertext remain unchanged and isolated.
+3. Stop and restart a compatible kind-aware binary at schema 061; both kinds remain isolated. Never test old-binary startup on this schema as a supported rollback.
+4. Verify rollback preflight and the guarded 059 down refuse agent rows. Before any real down sequence, stop every broker/job and preflight agent-row absence, so 061 does not discard account choices before discovering that 059 cannot roll back.
+5. After explicit agent-row cleanup, keep all brokers stopped through 061/060/059 down. At verified schema 058, restart the historical fixture and read preserved human state. If any down step fails, leave brokers stopped pending a compatible recovery. Account links lost by 061 down must be re-established after re-upgrade.
 
 #473 inherits canonical UUID session owners, owner FK and cascade. These transition/isolation fixtures do not authorize a machine-session writer.
 
@@ -70,7 +70,7 @@ Start the broker as described in `CONTRIBUTING.md`. Then follow spec.md Journeys
 1. Create the Platform service, the `platform-triage` account (ceiling `[read, write, drive]`), the Read and Write capabilities, the Reader and Operator sets, and the `triage-bot` agent.
 2. Send `PUT /api/agents/{id}` with `service_account_links`. The response echoes the map.
 3. Send `PUT /api/agents/{id}/self-grant` with the Operator/Write selection. The response is `201` with an opaque ETag such as `"aa0e8400-e29b-41d4-a716-446655440030:1"`, and the body includes Reader/Read. Copy that full ETag; do not parse or construct it.
-4. Send the body back with `If-Match` set to the returned full ETag. The response is `200` with the same ETag.
+4. Read with and without `Prefer: reference-id=canonical`; both return identical saved UUID body bytes/ETags and no `Preference-Applied` or preference-related `Vary`. Rename the Reader permission set's canonical ID to `platform-reader` without changing its UUID/capabilities and repeat both reads: bytes and ETag remain identical. Send the original UUID body back with `If-Match` set to the returned full ETag. The response is `200` with the same bytes and ETag, even when the preference is supplied. Canonical input references still resolve on later writes.
 5. Send `DELETE` with a stale `If-Match`. The response is `412`. Delete with the current ETag, recreate with the same body, then verify both PUT and DELETE with the old incarnation's validator return `412` and preserve the recreated grant. Delete with its new ETag.
 6. Delete the account. The response is `409` until you remove the link from the agent.
 

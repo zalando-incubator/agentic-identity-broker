@@ -1,16 +1,16 @@
-# Contract: Migrations 058–060
+# Contract: Migrations 059–061
 
 **Status**: Proposed. It needs maintainer approval (plan.md, approval item D1) before implementation.
 
-Each pair is atomic: it runs in one transaction and has no `-- migrate:no-transaction` marker. Every query lists its columns. `SET LOCAL lock_timeout = '5s'` opens each file, as migration `057` does. Tests live in `tests/integration/migrations/agent_grants_migration_test.go` and run on embedded PostgreSQL through `tests/postgrestest`.
+Accepted `058_capability_metadata` and Admin API 4.1.0 belong to `20261211-142229-capability-object-metadata` and remain unchanged. This feature follows that baseline with migrations 059–061; a rollback to 058 retains capability metadata (review F1). Each pair is atomic: it runs in one transaction and has no `-- migrate:no-transaction` marker. Every query lists its columns. `SET LOCAL lock_timeout = '5s'` opens each file, as migration `058` does. Tests live in `tests/integration/migrations/agent_grants_migration_test.go` and run on embedded PostgreSQL through `tests/postgrestest`.
 
 ## Upgrade and binary rollback boundary
 
-**Proposed (D3; analysis U1)**: Migration `058` is a no-coexistence boundary. Drain in-flight requests and stop all old kind-unaware broker instances and broker jobs sharing this database before applying `058`–`060`. Only kind-aware binaries compatible with schema `060` may start afterward. A planned broker availability interruption is required. Old readers/deleters do not filter owner kind; failed old inserts alone do not protect agent rows. The migration does not enforce the operational drain, and rolling old/new coexistence is unsupported.
+**Proposed (D3; analysis U1)**: Migration `059` is a no-coexistence boundary. Drain in-flight requests and stop all old kind-unaware broker instances and broker jobs sharing this database before applying `059`–`061`. Only kind-aware binaries compatible with schema `061` may start afterward. A planned broker availability interruption is required. Old readers/deleters do not filter owner kind; failed old inserts alone do not protect agent rows. The migration does not enforce the operational drain, and rolling old/new coexistence is unsupported.
 
-Rollback at schema `060` may use only a schema-compatible, kind-aware binary. To return to an old kind-unaware binary: stop/drain all brokers/jobs; preflight that no agent-kind grants/sessions exist before any down migration; apply `060` down (loses links), `059` down and guarded `058` down; verify schema `057` before restarting the old binary. If the preflight or guard fails, use the kind-aware release or explicitly remove agent rows before retrying; do not bypass the guard. Keep brokers stopped throughout transitions and after any partial down failure. Research R18 records the rationale and rolling-isolation alternative. Quickstart describes transition validation; architecture/release-facing guidance must state this compatibility boundary.
+Rollback at schema `061` may use only a schema-compatible, kind-aware binary. To return to an old kind-unaware binary: stop/drain all brokers/jobs; preflight that no agent-kind grants/sessions exist before any down migration; apply `061` down (loses links), `060` down and guarded `059` down; verify schema `058` before restarting the old binary. If the preflight or guard fails, use the kind-aware release or explicitly remove agent rows before retrying; do not bypass the guard. Keep brokers stopped throughout transitions and after any partial down failure. Research R18 records the rationale and rolling-isolation alternative. Quickstart describes transition validation; architecture/release-facing guidance must state this compatibility boundary.
 
-## 058_principal_kind
+## 059_principal_kind
 
 ### Up
 
@@ -51,7 +51,7 @@ COMMENT ON CONSTRAINT uq_user_grants_kind_principal_agent ON user_grants IS 'One
 COMMENT ON CONSTRAINT user_sessions_kind_principal_service_unique ON user_sessions IS 'One session per owner kind, principal and service.';
 ```
 
-Existing rows get `human` from the transient default. No row is inspected or reclassified (FR-016, Scenario 4.3); their generated owner reference is null. **Proposed (D1; review F3, retain-schema alternative)**: establish agent-kind session ownership now, inherited by #473, with database-enforced owner integrity. Agent-kind principals must be canonical UUID text, refer to an existing agent, and cascade on owner deletion. The generated owner column cannot be supplied independently. #473 must keep this canonical-owner/FK/cascade shape or introduce a superseding ADR and migration. Restricting the session CHECK to human until #473 is the main alternative: it defers that commitment but prevents this feature's same-text session isolation tests from exercising production-schema agent rows. No agent session API or writer is added.
+Existing rows get `human` from the transient default. No row is inspected or reclassified (FR-016, Scenario 4.3); their generated owner reference is null. **Proposed (D1; review F5, retain-schema alternative)**: establish agent-kind session ownership now, inherited by #473, with database-enforced owner integrity. Agent-kind principals must be canonical UUID text, refer to an existing agent, and cascade on owner deletion. The generated owner column cannot be supplied independently. #473 must keep this canonical-owner/FK/cascade shape or introduce a superseding ADR and migration. Restricting the session CHECK to human until #473 is the main alternative: it defers that commitment but prevents this feature's same-text session isolation tests from exercising production-schema agent rows. No agent session API or writer is added.
 
 ### Down (guarded)
 
@@ -68,7 +68,7 @@ BEGIN
     SELECT COUNT(*) INTO agent_grants FROM user_grants WHERE principal_kind = 'agent';
     SELECT COUNT(*) INTO agent_sessions FROM user_sessions WHERE principal_kind = 'agent';
     IF agent_grants > 0 OR agent_sessions > 0 THEN
-        RAISE EXCEPTION 'migration 058 down aborted: % agent grant(s) and % agent session(s) exist; delete agent self-grants and agent sessions before rolling back, because dropping the owner kind would turn them into human state', agent_grants, agent_sessions;
+        RAISE EXCEPTION 'migration 059 down aborted: % agent grant(s) and % agent session(s) exist; delete agent self-grants and agent sessions before rolling back, because dropping the owner kind would turn them into human state', agent_grants, agent_sessions;
     END IF;
 END
 $$;
@@ -78,7 +78,7 @@ The locks are acquired in the listed order **before** either guard SELECT, in th
 
 It drops the generated session-owner foreign key, check, index and column, then restores the previous constraints and indexes (`uq_principal_agent`, `idx_grants_principal`, `idx_grants_active (principal, agent_id)`, `user_sessions_principal_service_unique`, `idx_user_sessions_principal`, `idx_user_sessions_principal_service`) and drops the checks and columns. With only human rows left, the previous unique constraints cannot be violated.
 
-## 059_user_grant_version
+## 060_user_grant_version
 
 ### Up
 
@@ -97,7 +97,7 @@ ALTER TABLE user_grants DROP CONSTRAINT chk_user_grants_version;
 ALTER TABLE user_grants DROP COLUMN version;
 ```
 
-## 060_agent_service_account_links
+## 061_agent_service_account_links
 
 ### Up
 
@@ -138,13 +138,13 @@ Dropping links removes no access: before #473, no runtime path reads them. The r
 
 | Test | Asserts |
 |---|---|
-| `TestPrincipalKindMigrationClassifiesExistingRowsAsHuman` | Grants and sessions seeded at `057`, including a principal whose text is a UUID, are `human` after `058`. Grant content, `granted_permission_sets`, `valid_until` and session ciphertext are unchanged. |
+| `TestPrincipalKindMigrationClassifiesExistingRowsAsHuman` | Grants and sessions seeded at `058`, including a principal whose text is a UUID, are `human` after `059`. Grant content, `granted_permission_sets`, `valid_until` and session ciphertext are unchanged. |
 | `TestPrincipalKindAllowsSameTextHumanAndAgentRows` | A human row and an agent row with the same principal and agent (grants) or service (sessions) coexist. A second row of the same kind violates uniqueness. Agent fixtures name an existing owner. |
 | `TestAgentSessionOwnerIntegrity` | Agent session principals must be canonical existing-agent UUIDs; malformed/noncanonical/missing owners fail. Human UUID-looking principals need no Agent. Generated owner references cannot be overridden; deleting an owner cascades only its agent sessions, preserving same-text human sessions. |
 | `TestPrincipalKindRejectsAgentGrantForAnotherAgent` | `chk_user_grants_agent_self_grant` refuses `principal <> agent_id::text` for agent rows. An insert without a kind fails (no default). |
-| `TestPrincipalKindDownRefusesAgentRows` | Grant-only and session-only cases each fail with the guard message and leave version `058` unchanged. After the agent rows are deleted, down succeeds and up–down–up preserves human data, restoring exactly the old constraints/indexes. |
+| `TestPrincipalKindDownRefusesAgentRows` | Grant-only and session-only cases each fail with the guard message and leave version `059` unchanged. After the agent rows are deleted, down succeeds and up–down–up preserves human data, restoring exactly the old constraints/indexes. |
 | `TestPrincipalKindDownSerializesAgentGrantInsert` / `TestPrincipalKindDownSerializesAgentSessionInsert` | Synchronize two real connections for each table and each ordering: an insert held open before lock acquisition must commit before the guard, which then refuses down; once down holds both locks with an empty guard, a concurrent agent-kind insert cannot commit before DDL ends and then fails against the old schema. Assert no agent row is reclassified human, locks hold through column removal, and failure/timeout leaves the schema/data intact. Test helpers use SQL only in tests, not production hooks. |
-| `TestPrincipalKindStoppedBrokerTransition` | The historical-057 fixture is closed before migration; with all fixture servers stopped, apply production 058–060, start only new kind-aware Builder servers and preserve human rows while adding a same-text self-grant. Pair with Scenario 4.3; do not treat legacy access to the upgraded schema as supported. |
-| `TestPrincipalKindRollbackTransition` | A kind-aware restart at 060 preserves both kinds. Preflight/guard refuse a return to the kind-unaware schema while agent rows exist without altering human data. After explicit cleanup and stopped-broker 060/059/058 down, the 057 shape is restored and historical human reads work before the legacy-shaped fixture restarts. No mixed-version fixture overlap. |
+| `TestPrincipalKindStoppedBrokerTransition` | The historical-058 fixture is closed before migration; with all fixture servers stopped, apply production 059–061, start only new kind-aware Builder servers and preserve human rows while adding a same-text self-grant. Pair with Scenario 4.3; do not treat legacy access to the upgraded schema as supported. |
+| `TestPrincipalKindRollbackTransition` | A kind-aware restart at 061 preserves both kinds. Preflight/guard refuse a return to the kind-unaware schema while agent rows exist without altering human data. After explicit cleanup and stopped-broker 061/060/059 down, the 058 shape is restored and historical human reads work before the legacy-shaped fixture restarts. No mixed-version fixture overlap. |
 | `TestUserGrantVersionMigration` | Existing rows get version 1. Down and up repeat cleanly. |
 | `TestAgentServiceAccountLinksMigration` | A link to another service's account is refused. Deleting a linked account is refused (`23503`). Deleting the agent cascades. Down drops the table, and up recreates it. |

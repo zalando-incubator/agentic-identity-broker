@@ -1,8 +1,8 @@
-# Contract: Admin API 4.1.0 — Agent Self-Grants and Service-Account Links
+# Contract: Admin API 4.2.0 — Agent Self-Grants and Service-Account Links
 
 **Status**: Proposed; it needs maintainer approval (plan.md, approval item A1) before implementation. Implementation copies these fragments into `api/admin/openapi.yaml` before any handler code (Principles IV and X).
 
-**Version**: `info.version` `4.0.0` → `4.1.0`. Every change is additive. The end-user API does not change.
+**Version**: `info.version` `4.1.0` → `4.2.0`. Every change is additive. The end-user API does not change.
 
 ## 1. `service_account_links` on agents
 
@@ -65,21 +65,17 @@ paths:
         as saved, including the mandatory entries the broker added. An expired self-grant is
         still returned with its `valid_until` until it is replaced or deleted. The body can be
         sent back unchanged as a replacement while it is still valid against the current agent,
-        permission-set, capability, link and ceiling definitions.
+        permission-set, capability, link and ceiling definitions. Responses always use saved UUID
+        references. `Prefer: reference-id=canonical` is not supported on this resource and is
+        ignored; no `Preference-Applied` or preference-related `Vary` header is returned.
       operationId: getAgentSelfGrant
       tags: [Agents]
-      parameters:
-        - $ref: '#/components/parameters/PreferCanonicalReferences'
       responses:
         '200':
           description: The saved self-grant.
           headers:
             ETag:
               $ref: '#/components/headers/AgentSelfGrantETag'
-            Preference-Applied:
-              $ref: '#/components/headers/PreferenceApplied'
-            Vary:
-              $ref: '#/components/headers/VaryPrefer'
           content:
             application/json:
               schema:
@@ -147,7 +143,6 @@ paths:
       tags: [Agents]
       parameters:
         - $ref: '#/components/parameters/AgentSelfGrantIfMatch'
-        - $ref: '#/components/parameters/PreferCanonicalReferences'
       requestBody:
         required: true
         content:
@@ -261,13 +256,13 @@ components:
       properties:
         permission_set_id:
           type: string
-          description: UUID or canonical ID of a permission set the agent declares. Responses use UUIDs unless canonical references are preferred.
+          description: Requests accept a UUID or canonical ID of a permission set the agent declares; responses always use the saved UUID, ignoring canonical-reference preferences.
         granted_capability_ids:
           type: array
           description: |
             UUIDs or canonical IDs of capabilities effective for the agent within this set. In a
             request, omitted or empty means only the set's mandatory capabilities. In a response
-            it is the complete saved list and never empty.
+            it is the complete saved UUID list and never empty, ignoring canonical-reference preferences.
           items:
             type: string
           uniqueItems: true
@@ -290,7 +285,7 @@ components:
       properties:
         granted_permission_sets:
           type: array
-          description: Saved entries in the agent's declaration order; capability IDs in each set's order.
+          description: Saved UUID entries in stored order, with capability UUIDs in stored order; never re-sorted or re-resolved against current declarations or canonical names.
           items:
             allOf:
               - $ref: '#/components/schemas/AgentSelfGrantEntry'
@@ -332,6 +327,12 @@ components:
             message: self-grant version does not match
 ```
 
+### Strong-validator representation boundary (Proposed, A1; analysis I1)
+
+GET and successful PUT serialize only saved UUID selections and saved expiry with the same deterministic encoding and stored array order. They do not include mutable canonical IDs, current declaration ordering or computed status. A canonical-reference preference yields the identical body and ETag, not another representation. Renaming a referenced permission set leaves both unchanged, and the UUID response still round-trips after that rename. Input canonical references remain supported.
+
+This keeps the incarnation/version ETag strong: two responses sharing it have identical representation bytes. The main alternative is representation-aware validators that incorporate every referenced-name change and retain incarnation-safe CAS; that adds dependency versioning without improving this saved-selection resource. Other admin resources keep their existing canonical-reference behavior.
+
 ## 3. Service-account deletion
 
 `DELETE /api/services/{service-id}/service-accounts/{service-account-id}`:
@@ -353,4 +354,4 @@ components:
 | API-002, FR-009–FR-011 | § 1, § 3 |
 | API-003 | status codes in § 2 and § 3 |
 | API-004 | ETag, `If-Match`, examples, messages and absence semantics in §§ 1–3 |
-| API-005 | version 4.1.0, approval item A1 |
+| API-005 | version 4.2.0, approval item A1 |

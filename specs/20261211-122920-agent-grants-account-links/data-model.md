@@ -8,7 +8,7 @@
 
 | Value | Meaning |
 |---|---|
-| `human` | A principal authenticated by the configured pre-authentication source. Every row that existed before migration `058` has this kind. |
+| `human` | A principal authenticated by the configured pre-authentication source. Every row that existed before migration `059` has this kind. |
 | `agent` | An agent acting as itself. The principal is the agent UUID's canonical lowercase text. |
 
 - `Validate()` rejects any other value, including the empty string. There is no zero-value default and no parsing from a principal string.
@@ -26,6 +26,10 @@ A pair `(service_id, service_account_id)` owned by an agent. It is a reference t
 ### Strong grant version
 
 An `int64` ≥ 1 stored in `user_grants.version`. The strong ETag is `"<grant UUID>:<version>"`. Internal value object `storage.GrantRevision` has `GrantID id.GrantID` (required, nonzero) and `Version int64` (≥ 1). The pair distinguishes incarnations after delete/recreate. A new row always receives a fresh GrantID.
+
+**Proposed (D4/ADR1; review F4)**: `(GrantID, Version)` is the authoritative persisted grant revision for both kinds; `UpdatedAt` remains timestamp metadata, not an alternative revision. #473 must bind agent permits and exchange-result reuse to this pair, including the incarnation, rather than to `updated_at`. This feature changes no existing human AuthZEN/ExtProc wire or runtime binding; replacing those timestamp-based projections requires that later feature's approved contract/ADR. The main alternative is treating `updated_at` as the authoritative revision and accepting same-tick collisions; rejected because it cannot distinguish all committed changes.
+
+Self-grant GET/PUT always encode saved UUID references and stored array order deterministically. Canonical preferences are ignored for this resource. A permission-set rename cannot change the bytes or ETag; neither current declaration order nor resolver output may affect rendering (A1; analysis I1).
 
 ## Entities
 
@@ -53,7 +57,7 @@ Read model `consent.AgentGrantView`:
 - `Grant *storage.UserGrant`
 - `ETag string`
 
-The handler renders `granted_permission_sets` and `valid_until`.
+The handler renders only stored UUID `granted_permission_sets` and saved `valid_until`, using the same deterministic encoding on GET and PUT.
 
 ### UserSession (changed, `internal/domain/storage/user_session.go`)
 
@@ -110,13 +114,13 @@ erDiagram
 
 ## Database changes
 
-Full SQL and guard behavior are in [contracts/migrations-058-060.md](contracts/migrations-058-060.md).
+Full SQL and guard behavior are in [contracts/migrations-059-061.md](contracts/migrations-059-061.md).
 
 | Migration | Change |
 |---|---|
-| `058_principal_kind` | Adds `principal_kind` to `user_grants` and `user_sessions`, sets existing rows to `human` and drops the default. Adds kind checks and the agent self-grant check, and rebuilds the unique constraints and principal indexes with the kind. Adds the generated session-owner reference/check/index. Down locks both owner tables against writes before checking for agent-kind rows and refuses rollback if any exist; it holds those locks through restoring constraints and dropping kind/owner columns. |
-| `059_user_grant_version` | Adds `user_grants.version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1)`. |
-| `060_agent_service_account_links` | Adds `UNIQUE (id, service_id)` on `service_accounts` and creates `agent_service_account_links` with the primary key `(agent_id, service_id)`. The agent foreign key cascades, and the composite account foreign key is `RESTRICT`. Adds an index on `service_account_id`. |
+| `059_principal_kind` | Adds `principal_kind` to `user_grants` and `user_sessions`, sets existing rows to `human` and drops the default. Adds kind checks and the agent self-grant check, and rebuilds the unique constraints and principal indexes with the kind. Adds the generated session-owner reference/check/index. Down locks both owner tables against writes before checking for agent-kind rows and refuses rollback if any exist; it holds those locks through restoring constraints and dropping kind/owner columns. |
+| `060_user_grant_version` | Adds `user_grants.version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1)`. |
+| `061_agent_service_account_links` | Adds `UNIQUE (id, service_id)` on `service_accounts` and creates `agent_service_account_links` with the primary key `(agent_id, service_id)`. The agent foreign key cascades, and the composite account foreign key is `RESTRICT`. Adds an index on `service_account_id`. |
 
 The view `user_grant_included_services` is unchanged. Its readers join `user_grants`, and that join applies the kind filter where one is needed (research R2).
 
@@ -133,7 +137,9 @@ The view `user_grant_included_services` is unchanged. Its readers join `user_gra
 | `UserSessionRepository`, `UserSessionRefreshRepository`, `UserSessionExpiryRepository`, `UserSessionHealthRepository` | Every remaining method is human-only after extracting CountByService, including by-ID access, mutations and locked callbacks. Agent rows behave as absence, not as human rows; wrong-kind input fails validation. |
 | `ServiceAccountRepository` | `Delete` maps a link foreign-key violation to `ErrorKindConflict` wrapping `ports.ErrServiceAccountLinked`. The domain maps it to `ErrServiceAccountLinked`. |
 
-Each port stays within the constitution's limit of 5–7 methods.
+Each port stays within the constitution's limit of 5–7 methods. End the doc comment of each new or extracted driven port (`AgentGrantRepository`, `ServiceAccountCeilingReader`, `OwnershipReferenceCounter`, `ServiceAccountLinkRepository`) with `//repolint:drivenport`, preserving markers on changed existing ports. Builder gives the self-grant handler `consent.AgentGrantService` for lifecycle calls, and only the existing `agentService` (`agents.Service`), `PermissionSetService` and `CapabilityService` for input reference resolution. Never inject a repository, storage factory or driven-port resolver into that handler (review F3).
+
+A reflection-backed inventory test enumerates every method of the human grant/session ports above and requires an executed same-text agent-row isolation matrix case for each interface/method pair. Adding or removing a method without reconciling its behavioral case fails the test; all-kind counts are tested separately through `OwnershipReferenceCounter` (review F2).
 
 ## Domain services
 
