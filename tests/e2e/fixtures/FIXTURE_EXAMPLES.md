@@ -179,10 +179,14 @@ Expect(fixtures.SeedPlaceholderGrantData(ctx, store, serviceID)).To(Succeed())
 ```
 
 The capability for the placeholder service holds the scope `read`. The capability for any other covered service holds no
-scopes. If a test needs specific scopes on that service, set them:
+scopes. `SetCapabilityScopes` changes only a capability that exists. To cover another service with specific scopes, store
+the service, seed its capability, and then set the scopes:
 
 ```go
-Expect(fixtures.SetCapabilityScopes(ctx, store, fixtures.PlaceholderPermissionSetID, otherServiceID, []string{"repo", "user"})).To(Succeed())
+other := fixtures.GitHubService()
+Expect(store.Services().Create(ctx, other)).To(Succeed())
+Expect(fixtures.SeedPlaceholderGrantData(ctx, store, other.ID)).To(Succeed())
+Expect(fixtures.SetCapabilityScopes(ctx, store, fixtures.PlaceholderPermissionSetID, other.ID, []string{"repo", "user"})).To(Succeed())
 ```
 
 ### ActiveGrant(principal, agentID, serviceID, scopes)
@@ -210,10 +214,10 @@ grant := fixtures.ActiveGrant("user@example.com", agentID, serviceID, []string{"
 With another service, the entry also holds the capability for that service:
 
 ```go
-grant := fixtures.ActiveGrant("user@example.com", agentID, otherServiceID, nil)
+grant := fixtures.ActiveGrant("user@example.com", agentID, other.ID, nil)
 // GrantedPermissionSets[0].GrantedCapabilityIDs:
-//   [CapabilityIDFor(PlaceholderPermissionSetID, PlaceholderServiceID),
-//    CapabilityIDFor(PlaceholderPermissionSetID, otherServiceID)]  // no scopes until SetCapabilityScopes
+//   [CapabilityIDFor(PlaceholderPermissionSetID, PlaceholderServiceID),  // read
+//    CapabilityIDFor(PlaceholderPermissionSetID, other.ID)]              // repo and user, after SetCapabilityScopes
 ```
 
 **Domain Validation**: ✓ Passes (ValidUntil is in the future)
@@ -222,6 +226,7 @@ grant := fixtures.ActiveGrant("user@example.com", agentID, otherServiceID, nil)
 ```go
 agent := fixtures.ValidAgent()
 Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
+Expect(store.Agents().Create(ctx, agent)).To(Succeed())
 grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID, fixtures.PlaceholderServiceID, nil)
 Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 ```
