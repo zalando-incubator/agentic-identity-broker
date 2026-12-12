@@ -285,6 +285,10 @@ func (m *MockServiceRepository) Update(ctx context.Context, entity *model.Thirdp
 	return nil
 }
 
+func (m *MockServiceRepository) UpdateWithClientIdentityChange(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error {
+	return nil
+}
+
 func (m *MockServiceRepository) Delete(ctx context.Context, serviceID id.ServiceID) error {
 	return nil
 }

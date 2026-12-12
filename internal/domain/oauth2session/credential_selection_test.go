@@ -258,6 +258,13 @@ func (h *credentialSessionHarness) seedSession(t *testing.T, principal id.Princi
 	return session
 }
 
+func assertClientIDInvalidated(t *testing.T, err error) {
+	t.Helper()
+	require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+	require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
+	assert.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+}
+
 func assertCredentialSourceReason(t *testing.T, err error, reason model.CredentialSourceReason) {
 	t.Helper()
 	require.ErrorIs(t, err, model.ErrCredentialSourceUnavailable)

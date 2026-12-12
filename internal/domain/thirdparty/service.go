@@ -640,6 +640,18 @@ func (s *ThirdpartyOAuth2ProviderService) GetForTokenAcquisition(ctx context.Con
 	return decrypted, nil
 }
 
+// GetWithoutSecret reads a service entity without decrypting its stored client secret.
+func (s *ThirdpartyOAuth2ProviderService) GetWithoutSecret(ctx context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	entity, err := s.repo.Get(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	if entity == nil || entity.ID != serviceID {
+		return nil, ErrProviderConfiguration
+	}
+	return entity, nil
+}
+
 // DiscoveryStatusView exposes only the stored discovery state, never credentials.
 type DiscoveryStatusView struct {
 	Status        string

@@ -343,6 +343,11 @@ type UserGrantRepository interface {
 //
 // One session per (principal, service_id) pair.
 //
+// Every returned session carries ClientIdentitySuperseded, computed in the same read from the
+// service's client identity and change history (storage.ClientIdentitySuperseded). Usability
+// filters and counts treat a superseded or persisted-invalidated session as unusable. A session
+// read never locks a service or history row.
+//
 //repolint:drivenport
 type UserSessionRepository interface {
 	// Create creates a new user session.
@@ -357,6 +362,9 @@ type UserSessionRepository interface {
 	// CreateIfAbsent inserts a first connection without replacing a competing callback's session.
 	// Returns the inserted session or the existing winner.
 	// It returns the same NotFound and Conflict errors as Create.
+	//
+	// A new row and an upsert replacement store the session's ClientIdentityEpoch and
+	// ClientIDInvalidatedAt, which is nil for every new connection.
 	CreateIfAbsent(ctx context.Context, session *storage.UserSession) (*storage.UserSession, error)
 
 	// Get retrieves a session by ID.
@@ -405,6 +413,16 @@ type UserSessionRepository interface {
 // Only a new callback generation may replace the established upstream client identity.
 // A nil session means the principal has no session for that service.
 //
+// The adapter persists ClientIDInvalidatedAt and ClientIdentityEpoch. A callback can set
+// ClientIDInvalidatedAt. Only a new callback generation can clear it or change the epoch;
+// otherwise the adapter keeps the stored values and returns the merged session. The session that
+// the callback receives carries a ClientIdentitySuperseded value read after the row lock was
+// acquired, so it reflects every client-identity change committed while the call waited for the
+// lock. The same post-lock read fills ServiceBinding (service version, credential source,
+// canonical ID). A callback persists a file-detected ClientIDInvalidatedAt only when that binding
+// and the callback generation match the ones its comparison used. The lock never covers a service
+// or history row.
+//
 //repolint:drivenport
 type UserSessionRefreshRepository interface {
 	WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error)
@@ -412,6 +430,11 @@ type UserSessionRefreshRepository interface {
 
 // UserSessionExpiryRepository lists sessions due for a bounded admin sweep.
 // Sessions without a recorded access-token expiry are never returned.
+//
+// Every returned session carries ClientIdentitySuperseded, computed in the same read from the
+// service's client identity and change history (storage.ClientIdentitySuperseded). Usability
+// filters and counts treat a superseded or persisted-invalidated session as unusable. A session
+// read never locks a service or history row.
 //
 //repolint:drivenport
 type UserSessionExpiryRepository interface {
@@ -427,6 +450,10 @@ type UserSessionExpiryRepository interface {
 
 // UserSessionHealthRepository counts stored sessions for session-health metrics.
 // It reads metadata columns only and never returns or decrypts token material.
+//
+// Counts treat a session as not refreshable when storage.ClientIdentitySuperseded holds for it,
+// computed in the same read from the service's client identity and change history, or when it
+// records a Client-ID Invalidation. The read never locks a service or history row.
 //
 //repolint:drivenport
 type UserSessionHealthRepository interface {

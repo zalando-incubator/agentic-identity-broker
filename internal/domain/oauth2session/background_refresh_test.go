@@ -281,10 +281,12 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 			service, store, _ := newBackgroundFixture(t, session)
 			var providerLookups atomic.Int32
 			service.providerService = thirdparty.NewThirdpartyOAuth2ProviderService(
-				operationProviderRepository{get: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+				operationProviderRepository{get: func(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 					providerLookups.Add(1)
-					return nil, errors.New("unexpected provider lookup")
-				}}, operationEncryption{}, operationBranchKeyManager{}, nil, false, service.logger,
+					return &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, ClientID: "client", Secret: model.NewEncryptedSecret([]byte("not-decrypted"))}, nil
+				}}, operationEncryption{decrypt: func(context.Context, []byte, map[string]string) ([]byte, error) {
+					return nil, errors.New("unexpected client secret decryption")
+				}}, operationBranchKeyManager{}, nil, false, service.logger,
 			)
 			service.background = newBackgroundRefresher(service, 1)
 			defer func() { assert.NoError(t, service.Close(context.Background())) }()
@@ -301,7 +303,7 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 				assert.Equal(t, "old-unrefreshable-user", token)
 			}
 			require.NoError(t, service.Close(context.Background()))
-			assert.Zero(t, providerLookups.Load())
+			assert.Equal(t, int32(1), providerLookups.Load(), "the release reads the service once, without its client secret")
 			assertBackgroundMetrics(t, reader, map[string]int64{
 				"oauth2session.proactive_refresh.triggered": 0,
 				"oauth2session.proactive_refresh.dropped":   0,

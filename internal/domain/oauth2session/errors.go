@@ -56,6 +56,9 @@ var (
 
 	// ErrRefreshNotAvailable indicates the session has no usable refresh token.
 	ErrRefreshNotAvailable = errors.New("no valid refresh token available for session")
+
+	// ErrClientIDInvalidated marks a session whose established client ID was superseded.
+	ErrClientIDInvalidated = errors.New("session client ID invalidated")
 )
 
 // RefreshRejectedError reports that the third-party service's token endpoint answered a refresh request
@@ -115,6 +118,10 @@ const (
 	// so the user must reconnect to the service. The broker records the rejection and stops refreshing the session
 	// until the user reconnects.
 	DetailRefreshRejected ErrorDetail = "refresh_rejected"
+	// DetailClientIDInvalidated means the service's client ID no longer matches the one that
+	// established the session, so the user must reconnect to the service. The session stays
+	// unusable even if the client ID changes back.
+	DetailClientIDInvalidated ErrorDetail = "client_id_invalidated"
 	// DetailProviderClientRejected means the provider answered with a 4xx `invalid_client` or `unauthorized_client`
 	// error, so fix the client credentials or the client registration of the service.
 	DetailProviderClientRejected ErrorDetail = "provider_client_rejected"
@@ -220,7 +227,7 @@ func NewErrorMetadata(operation Operation, detail ErrorDetail) ErrorMetadata {
 	}
 	metadata := ErrorMetadata{operation: operation, detail: detail, dependency: DependencyNone}
 	switch detail {
-	case DetailSessionMissing, DetailAccessTokenExpired, DetailRefreshUnavailable:
+	case DetailSessionMissing, DetailAccessTokenExpired, DetailRefreshUnavailable, DetailClientIDInvalidated:
 		metadata.kind, metadata.dependency = KindSession, DependencySessionRepository
 	case DetailRefreshRejected, DetailProviderRejected, DetailProviderResponseInvalid:
 		metadata.kind, metadata.dependency = KindProvider, DependencyProvider

@@ -89,7 +89,11 @@ func TestCredentialIdentity_RecordedIdentityIsEnforcedInBothSources(t *testing.T
 					assert.Equal(t, originalAccess, persisted.EncryptedAccessToken)
 					assert.Equal(t, originalRefresh, persisted.EncryptedRefreshToken)
 				}
-				assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
+				if source == model.CredentialSourceStored && operation != "callback" && operation != "direct refresh" {
+					assertClientIDInvalidated(t, err)
+				} else {
+					assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
+				}
 				assert.Empty(t, h.endpoint.captured(t))
 				after, getErr := h.records.Get(context.Background(), provider.ID)
 				require.NoError(t, getErr)
@@ -171,7 +175,11 @@ func TestCredentialIdentity_SourceTransitionsPreserveAndCheckEstablishedIdentity
 						if identity == "missing" {
 							reason = model.CredentialSourceReasonIdentityMissing
 						}
-						assertCredentialSourceReason(t, err, reason)
+						if identity == "mismatching" && initial == model.CredentialSourceFilesystem && operation != "callback" {
+							assertClientIDInvalidated(t, err)
+						} else {
+							assertCredentialSourceReason(t, err, reason)
+						}
 						assert.Empty(t, h.endpoint.captured(t))
 					}
 					if operation != "callback" {

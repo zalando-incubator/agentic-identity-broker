@@ -231,7 +231,8 @@ const (
 	// not read them during refresh.
 	DetailCredentialSourceUnavailable FailureDetail = "credential_source_unavailable" // #nosec G101 -- diagnostic detail code, not a credential.
 	// DetailCredentialIdentityChanged means the service's configured client ID differs from the one that the session
-	// recorded, or the session recorded none, so the user must reconnect.
+	// recorded, or the session recorded none, or an Admin update changed the service's client ID after the session was
+	// established (a Client-ID Invalidation, which a later change back does not undo), so the user must reconnect.
 	DetailCredentialIdentityChanged FailureDetail = "credential_identity_changed" // #nosec G101 -- diagnostic detail code, not a credential.
 	// DetailSessionScopeInsufficient means the user's stored session lacks scopes that the grant gives the agent for
 	// the service, so the user must reconnect the service, which helps only if the service registration requests those

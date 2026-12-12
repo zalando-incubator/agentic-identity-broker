@@ -1672,14 +1672,15 @@ func (s *OAuth2SessionService) GetSessionWithAgents(
 //
 // Encapsulated logic:
 // 1. Fetch session from repository
-// 2. Check if access token is expired
-// 3. If expired, refresh using refresh token (if available)
-// 4. Update session with new tokens
+// 2. Read the service without decrypting its client secret
+// 3. Refuse a Client-ID Invalidation before any decryption or provider request
+// 4. Check if access token is expired; if so, refresh using the refresh token (if available)
 // 5. Decrypt and return valid access token along with session metadata
 //
 // Error cases:
 //   - ErrSessionNotFound: No session exists for principal+service (T075)
-//   - ErrReauthenticationRequired: Provider rejected the refresh token, or access expired without one (T076)
+//   - ErrClientIDInvalidated: The session's established client ID is no longer current
+//   - ErrReauthenticationRequired: Client-ID Invalidation, provider rejected the refresh token, or access expired without one (T076)
 //   - ErrRefreshFailed: Upstream provider rejected refresh request
 //   - OperationError preserves retrieval, decryption, and persistence causes with bounded metadata
 //
@@ -1695,18 +1696,74 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 			resultErr = callerCanceledError(ctx, OperationSessionLookup, resultErr)
 		}
 	}()
+	session, err := s.findSessionForRelease(ctx, principal, serviceID)
+	if err != nil {
+		return nil, "", err
+	}
+	service, err := s.providerService.GetWithoutSecret(ctx, serviceID)
+	if err != nil {
+		operation := OperationSessionLookup
+		if !session.HasValidAccessToken() {
+			operation = OperationRefresh
+		}
+		return nil, "", tokenAcquisitionError(ctx, operation, err)
+	}
+	return s.releaseAccessToken(ctx, principal, service, session, true)
+}
+
+// GetValidAccessTokenForService is GetValidAccessToken for a service entity that the caller
+// already resolved, so the release reads no second service entity. A Client-ID Invalidation is
+// checked before any decryption or provider request.
+func (s *OAuth2SessionService) GetValidAccessTokenForService(
+	ctx context.Context,
+	principal id.Principal,
+	service *model.ThirdpartyOAuth2ProviderEntity,
+) (resultSession *storage.UserSession, resultToken string, resultErr error) {
+	defer func() {
+		if resultErr != nil && ctx.Err() != nil {
+			resultErr = callerCanceledError(ctx, OperationSessionLookup, resultErr)
+		}
+	}()
+	if service == nil {
+		return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailConfiguration, ErrInvalidConfiguration)
+	}
+	session, err := s.findSessionForRelease(ctx, principal, service.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	return s.releaseAccessToken(ctx, principal, service, session, true)
+}
+
+func (s *OAuth2SessionService) findSessionForRelease(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailCallerCanceled, err)
+		return nil, sessionOperationError(ctx, OperationSessionLookup, DetailCallerCanceled, err)
 	}
 	session, err := s.sessionRepo.FindByPrincipalAndService(ctx, principal, serviceID)
 	if err != nil {
 		if ports.IsNotFoundErr(err) {
-			return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, errors.Join(ErrSessionNotFound, err))
+			return nil, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, errors.Join(ErrSessionNotFound, err))
 		}
-		return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailRepositoryUnavailable, err)
+		return nil, sessionOperationError(ctx, OperationSessionLookup, DetailRepositoryUnavailable, err)
 	}
 	if session == nil {
-		return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+		return nil, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+	}
+	return session, nil
+}
+
+// releaseAccessToken releases the session's access token, refreshing it when it expired. A
+// recipient of a shared refresh flight consumes the result only for the session it read; it
+// re-evaluates the current session once when reevaluate is true.
+func (s *OAuth2SessionService) releaseAccessToken(
+	ctx context.Context,
+	principal id.Principal,
+	service *model.ThirdpartyOAuth2ProviderEntity,
+	session *storage.UserSession,
+	reevaluate bool,
+) (*storage.UserSession, string, error) {
+	serviceID := service.ID
+	if session.ClientIDInvalidated() {
+		return nil, "", clientIDInvalidatedError(ctx, OperationSessionLookup)
 	}
 	if session.RefreshRejected() {
 		return nil, "", refreshUnavailableError(ctx, session, nil)
@@ -1754,6 +1811,19 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 			return nil, "", outcome.Err
 		}
 		current := flight.session
+		if current.ClientIDInvalidated() {
+			return nil, "", clientIDInvalidatedError(ctx, OperationRefresh)
+		}
+		if current.ID != session.ID || current.CallbackID != session.CallbackID {
+			if !reevaluate {
+				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
+			}
+			latest, err := s.findSessionForRelease(ctx, principal, serviceID)
+			if err != nil {
+				return nil, "", err
+			}
+			return s.releaseAccessToken(ctx, principal, service, latest, false)
+		}
 		if current.RefreshRejected() {
 			return nil, "", refreshUnavailableError(ctx, current, nil)
 		}
@@ -1790,6 +1860,12 @@ func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, princip
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
 		if current == nil {
 			return false, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+		}
+		if current.ClientIDInvalidated() {
+			if trigger == RefreshTriggerBackground || trigger == RefreshTriggerSweep {
+				return false, nil
+			}
+			return false, clientIDInvalidatedError(ctx, OperationRefresh)
 		}
 		if current.RefreshRejected() {
 			if trigger == RefreshTriggerBackground || trigger == RefreshTriggerSweep {
@@ -1845,6 +1921,12 @@ func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, princip
 	return current, refreshed, provider, nil
 }
 
+// clientIDInvalidatedError reports a Client-ID Invalidation. It joins ErrRefreshNotAvailable so
+// forced refresh keeps its 409 refresh_unavailable mapping.
+func clientIDInvalidatedError(ctx context.Context, operation Operation) error {
+	return sessionOperationError(ctx, operation, DetailClientIDInvalidated, errors.Join(ErrClientIDInvalidated, ErrReauthenticationRequired, ErrRefreshNotAvailable))
+}
+
 func refreshUnavailableError(ctx context.Context, current *storage.UserSession, threshold *time.Time) error {
 	if current.RefreshRejected() {
 		return sessionOperationError(ctx, OperationRefresh, DetailRefreshRejected, errors.Join(ErrRefreshRejected, ErrReauthenticationRequired))
@@ -1862,7 +1944,7 @@ func refreshUnavailableError(ctx context.Context, current *storage.UserSession, 
 func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Context, principal id.Principal, serviceID id.ServiceID, threshold time.Time) (bool, error) {
 	needsRefresh := false
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
-		if current == nil || current.RefreshRejected() || !current.AccessTokenExpiresBy(threshold) {
+		if current == nil || current.ClientIDInvalidated() || current.RefreshRejected() || !current.AccessTokenExpiresBy(threshold) {
 			return false, nil
 		}
 		if !current.CanRefresh() {
@@ -2122,8 +2204,10 @@ func tokenAcquisitionError(ctx context.Context, operation Operation, cause error
 
 // ServiceSessionSnapshot verifies the principal's session for one service through
 // GetValidAccessToken, so an expired access token is refreshed once under the existing
-// single-flight and row locking. Only a provider invalid_grant persists unusability, through
-// the existing refresh-expiry marker; transient failures write nothing.
+// single-flight and row locking. A provider invalid_grant persists unusability through the
+// refresh-rejection marker, and a different client ID read from the service's credential file
+// persists a Client-ID Invalidation; both, and a derived invalidation, are definitively unusable.
+// Transient failures write nothing.
 func (s *OAuth2SessionService) ServiceSessionSnapshot(ctx context.Context, principal id.Principal, serviceID id.ServiceID) servicescope.SessionSnapshot {
 	session, _, err := s.GetValidAccessToken(ctx, principal, serviceID)
 	if err != nil {
@@ -2145,7 +2229,7 @@ func usabilityFromError(err error) servicescope.Usability {
 	switch operationErr.Metadata().Detail() {
 	case DetailSessionMissing:
 		return servicescope.UsabilityMissing
-	case DetailAccessTokenExpired, DetailRefreshUnavailable, DetailRefreshRejected:
+	case DetailAccessTokenExpired, DetailRefreshUnavailable, DetailRefreshRejected, DetailClientIDInvalidated:
 		return servicescope.UsabilityUnusableDefinitive
 	case DetailCredentialSourceUnavailable:
 		var sourceErr *model.CredentialSourceError

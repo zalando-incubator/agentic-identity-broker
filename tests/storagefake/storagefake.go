@@ -238,6 +238,17 @@ func (r *providerRepository) Update(_ context.Context, entity *model.ThirdpartyO
 	return nil
 }
 
+func (r *providerRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, _ id.ClientID, _ time.Time) error {
+	if err := r.Update(ctx, entity, &expectedVersion); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entity.ClientIdentityEpoch = r.byID[entity.ID].ClientIdentityEpoch + 1
+	r.byID[entity.ID] = entity.Copy()
+	return nil
+}
+
 func (r *providerRepository) List(context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

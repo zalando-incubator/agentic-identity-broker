@@ -31,6 +31,8 @@ func sessionDiagnostic(err error) Diagnostic {
 		detail = DetailRefreshUnavailable
 	case oauth2session.DetailRefreshRejected:
 		detail = DetailRefreshRejected
+	case oauth2session.DetailClientIDInvalidated:
+		detail = DetailCredentialIdentityChanged
 	case oauth2session.DetailProviderClientRejected:
 		detail = DetailProviderClientRejected
 	case oauth2session.DetailProviderRejected:

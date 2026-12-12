@@ -83,6 +83,11 @@ func (m *MockProviderRepository) Update(ctx context.Context, entity *model.Third
 	return args.Error(0)
 }
 
+func (m *MockProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	args := m.Called(ctx, entity, expectedVersion, current, changedAt)
+	return args.Error(0)
+}
+
 func (m *MockProviderRepository) RecordDiscoveryFailure(ctx context.Context, serviceID id.ServiceID, version int64, completedAt time.Time, code string) error {
 	args := m.Called(ctx, serviceID, version, completedAt, code)
 	return args.Error(0)

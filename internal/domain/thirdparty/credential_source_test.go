@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -80,6 +81,15 @@ func (r *credentialSourceRepository) Update(_ context.Context, entity *model.Thi
 	proposed.Version = previous.Version + 1
 	r.rows[entity.ID] = proposed.Copy()
 	*entity = proposed
+	return nil
+}
+
+func (r *credentialSourceRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, _ id.ClientID, _ time.Time) error {
+	if err := r.Update(ctx, entity, &expectedVersion); err != nil {
+		return err
+	}
+	entity.ClientIdentityEpoch = r.rows[entity.ID].ClientIdentityEpoch + 1
+	r.rows[entity.ID] = entity.Copy()
 	return nil
 }
 

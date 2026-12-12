@@ -104,12 +104,20 @@ func (r *testSessionRepository) create(ctx context.Context, session *storage.Use
 	return cloneTestSession(stored), nil
 }
 
+// read returns a copy with ClientIdentitySuperseded derived as the PostgreSQL reads do; a value
+// that a test stored directly is kept.
+func (r *testSessionRepository) read(session *storage.UserSession) *storage.UserSession {
+	current := cloneTestSession(session)
+	current.ClientIdentitySuperseded = current.ClientIdentitySuperseded || r.providers.clientIdentitySuperseded(current)
+	return current
+}
+
 func (r *testSessionRepository) Get(_ context.Context, sessionID id.SessionID) (*storage.UserSession, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, session := range r.sessions {
 		if session.ID == sessionID {
-			return cloneTestSession(session), nil
+			return r.read(session), nil
 		}
 	}
 	return nil, storage.NewStorageError("GetSession", storage.ErrorKindNotFound, ports.ErrNotFound, "session not found")
@@ -122,7 +130,7 @@ func (r *testSessionRepository) FindByPrincipalAndService(_ context.Context, pri
 	if session == nil {
 		return nil, nil
 	}
-	return cloneTestSession(session), nil
+	return r.read(session), nil
 }
 
 func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
@@ -139,13 +147,24 @@ func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal
 	if current == nil {
 		return nil, nil
 	}
-	session := cloneTestSession(current)
+	session := r.read(current)
+	if r.providers != nil {
+		r.providers.mu.RLock()
+		if provider := r.providers.providers[serviceID]; provider != nil {
+			session.ServiceBinding = &storage.ServiceBindingSnapshot{Version: provider.Version, CredentialSource: provider.CredentialSource, CanonicalID: provider.CanonicalID}
+		}
+		r.providers.mu.RUnlock()
+	}
 	updated, err := refresh(ctx, session)
 	if err != nil {
 		return nil, err
 	}
 	if session.CallbackID == current.CallbackID {
 		session.UpstreamClientID = cloneTestValue(current.UpstreamClientID)
+		session.ClientIdentityEpoch = current.ClientIdentityEpoch
+		if current.ClientIDInvalidatedAt != nil {
+			session.ClientIDInvalidatedAt = cloneTestValue(current.ClientIDInvalidatedAt)
+		}
 	}
 	if updated {
 		if err := ctx.Err(); err != nil {
@@ -154,9 +173,15 @@ func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal
 		if err := session.Validate(); err != nil {
 			return nil, err
 		}
+		stored := cloneTestSession(session)
+		stored.ServiceBinding = nil
+		stored.ClientIdentitySuperseded = current.ClientIdentitySuperseded && session.CallbackID == current.CallbackID
 		r.mu.Lock()
-		r.sessions[key] = cloneTestSession(session)
+		r.sessions[key] = stored
 		r.mu.Unlock()
+		if session.CallbackID != current.CallbackID {
+			session.ClientIdentitySuperseded = r.providers.clientIdentitySuperseded(session)
+		}
 	}
 	return session, nil
 }
@@ -206,7 +231,8 @@ func (r *testSessionRepository) CountByService(_ context.Context, serviceID id.S
 func (r *testSessionRepository) sessionsFor(principal id.Principal, activeOnly bool) []*storage.UserSession {
 	r.mu.RLock()
 	var sessions []*storage.UserSession
-	for key, session := range r.sessions {
+	for key, stored := range r.sessions {
+		session := r.read(stored)
 		if key.principal == principal && (!activeOnly || !session.RequiresReauthentication()) {
 			sessions = append(sessions, session)
 		}
@@ -287,6 +313,8 @@ func cloneTestSession(session *storage.UserSession) *storage.UserSession {
 	copy.UpstreamClientID = cloneTestValue(session.UpstreamClientID)
 	copy.AccessTokenExpiresAt = cloneTestValue(session.AccessTokenExpiresAt)
 	copy.RefreshRejectedAt = cloneTestValue(session.RefreshRejectedAt)
+	copy.ClientIDInvalidatedAt = cloneTestValue(session.ClientIDInvalidatedAt)
+	copy.ServiceBinding = cloneTestValue(session.ServiceBinding)
 	copy.EncryptedAccessToken = slices.Clone(session.EncryptedAccessToken)
 	copy.EncryptedRefreshToken = slices.Clone(session.EncryptedRefreshToken)
 	copy.Scope = slices.Clone(session.Scope)

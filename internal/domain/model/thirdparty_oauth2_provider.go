@@ -155,9 +155,32 @@ type ThirdpartyOAuth2ProviderEntity struct {
 	DiscoveryStatus              DiscoveryStatus
 	ProtectedResources           []string
 	Version                      int64
-	ServiceRequirements          []ServiceRequirement
-	CreatedAt                    time.Time
-	UpdatedAt                    time.Time
+	// ClientIdentityEpoch counts changes of the effective stored client ID. Only
+	// UpdateWithClientIdentityChange writes it; request input and responses ignore it.
+	ClientIdentityEpoch int64
+	ServiceRequirements []ServiceRequirement
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// ClientIdentityChange is one recorded change of a service's effective stored client ID.
+type ClientIdentityChange struct {
+	Epoch     int64 // > 0, unique per service, increases by 1 per change
+	ClientID  id.ClientID
+	ChangedAt time.Time
+}
+
+// EffectiveClientIDChange reports whether an update from previous to proposed changes the
+// effective stored client ID at commit, and returns the new stored client ID. Callers pass
+// entities after credential-source defaulting and CIMD derivation.
+func EffectiveClientIDChange(previous, proposed *ThirdpartyOAuth2ProviderEntity) (id.ClientID, bool) {
+	if proposed.CredentialSource == CredentialSourceFilesystem {
+		return "", false
+	}
+	if previous.CredentialSource == CredentialSourceFilesystem {
+		return proposed.ClientID, true
+	}
+	return proposed.ClientID, previous.ClientID != proposed.ClientID
 }
 
 // IsPublicClient reports whether the provider uses no token-endpoint client authentication.

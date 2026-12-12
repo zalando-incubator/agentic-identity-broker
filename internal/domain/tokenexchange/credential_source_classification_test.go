@@ -143,7 +143,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 
 			agentID, svcID, psID := id.NewAgentID(), id.NewServiceID(), id.NewPermissionSetID()
 			canonicalID := "filesystem-provider"
-			repo := &resolvingServiceRepository{MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
+			repo := &resolvingServiceRepository{MockServiceRepository: MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
 				ID: svcID, CanonicalID: &canonicalID, DisplayName: "Example Service",
 				CredentialSource: model.CredentialSourceFilesystem, Secret: model.NewAbsentSecret(),
 				ProtectedResources: []string{"https://api.example.com/resource"},
