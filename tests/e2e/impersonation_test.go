@@ -183,7 +183,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		canonicalAudience = imperAudience + "/" + canonicalID
 		Expect(testStorage.Agents().Create(context.Background(), targetAgent)).To(Succeed())
 		Expect(testStorage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
-			"user-1", targetAgent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"},
+			"user-1", targetAgent.ID, fixtures.PlaceholderServiceID, []string{"read"},
 		))).To(Succeed())
 		Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForServiceWithScopes(
 			"user-1", fixtures.PlaceholderServiceID, []string{"read"},
@@ -286,7 +286,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 
 	seedDelegation := func(subject string) {
 		Expect(testStorage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
-			subject, targetAgent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"},
+			subject, targetAgent.ID, fixtures.PlaceholderServiceID, []string{"read"},
 		))).To(Succeed())
 		Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForServiceWithScopes(
 			subject, fixtures.PlaceholderServiceID, []string{"read"},
@@ -721,7 +721,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 		It("should reject an expired subject delegation without revealing its prior existence", func() {
 			config := validConfig()
 			expiredGrant := fixtures.ActiveGrant(
-				"expired-user", targetAgent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"},
+				"expired-user", targetAgent.ID, fixtures.PlaceholderServiceID, []string{"read"},
 			)
 			Expect(testStorage.UserGrants().Create(context.Background(), expiredGrant)).To(Succeed())
 			Expect(bootstrap.SetGrantValidUntil(context.Background(), testStorage, expiredGrant.ID, time.Now().UTC().Add(-time.Hour))).To(Succeed())
@@ -763,7 +763,7 @@ var _ = Describe("OAuth2 User Impersonation", func() {
 			}}
 			Expect(testStorage.Agents().Update(context.Background(), targetAgent)).To(Succeed())
 			Expect(testStorage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
-				principal, targetAgent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"},
+				principal, targetAgent.ID, fixtures.PlaceholderServiceID, []string{"read"},
 			))).To(Succeed())
 			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForServiceWithScopes(
 				principal, fixtures.PlaceholderServiceID, []string{"read"},

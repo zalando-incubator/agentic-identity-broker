@@ -93,7 +93,7 @@ func TestAgentFixtures(t *testing.T) {
 func TestGrantFixtures(t *testing.T) {
 	principalEmail := "test@example.com"
 	agentID := id.NewAgentID()
-	serviceID := id.NewServiceID().String()
+	serviceID := id.NewServiceID()
 
 	t.Run("ActiveGrant", func(t *testing.T) {
 		g := ActiveGrant(principalEmail, agentID, serviceID, []string{"read", "write"})
@@ -259,7 +259,7 @@ func TestFixtureDeterminism(t *testing.T) {
 
 	// Grants should get fresh UUIDs each time
 	grantAgentID := id.NewAgentID()
-	grantServiceID := id.NewServiceID().String()
+	grantServiceID := id.NewServiceID()
 	g1 := ActiveGrant("user@example.com", grantAgentID, grantServiceID, []string{"read"})
 	g2 := ActiveGrant("user@example.com", grantAgentID, grantServiceID, []string{"read"})
 	if g1.ID == g2.ID {

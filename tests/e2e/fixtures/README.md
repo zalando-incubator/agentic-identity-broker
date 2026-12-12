@@ -96,24 +96,24 @@ if err := fixtures.SeedPlaceholderGrantData(ctx, store, serviceID); err != nil {
 }
 
 // Active grant (expires in 1 hour)
-grant := fixtures.ActiveGrant("user@example.com", agent.ID, serviceID.String(), []string{"read"})
+grant := fixtures.ActiveGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 // grant.IsActive() == true
 
 // Expired grant (expired 1 hour ago)
-grant := fixtures.ExpiredGrant("user@example.com", agent.ID, serviceID.String(), []string{"read"})
+grant := fixtures.ExpiredGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 // grant.IsActive() == false
 
 // Grant with custom expiration
-grant := fixtures.GrantExpiringIn("user@example.com", agent.ID, serviceID.String(), []string{"read"}, 24*time.Hour)
+grant := fixtures.GrantExpiringIn("user@example.com", agent.ID, serviceID, []string{"read"}, 24*time.Hour)
 // grant.IsActive() == true (expires in 24 hours)
 
 // Grant that never expires
-grant := fixtures.IndefiniteGrant("user@example.com", agent.ID, serviceID.String(), []string{"read"})
+grant := fixtures.IndefiniteGrant("user@example.com", agent.ID, serviceID, []string{"read"})
 // grant.ValidUntil == nil
 // grant.IsActive() == true (indefinitely)
 
 // Grant valid for 30 days
-grant := fixtures.GrantWithService("user@example.com", agent.ID, serviceID.String(), []string{"read"})
+grant := fixtures.GrantWithService("user@example.com", agent.ID, serviceID, []string{"read"})
 
 // Grant with the primary and secondary placeholder permission sets
 grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
@@ -121,8 +121,7 @@ grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
 
 **Available Grant Fixtures:**
 
-`agentID` is an `id.AgentID`. Pass the typed ID of the agent; do not parse a string in the fixture.
-`serviceID` is the string form of the service ID.
+`agentID` is an `id.AgentID` and `serviceID` is an `id.ServiceID`. Pass typed IDs; do not parse strings in the fixture.
 
 Each grant holds the placeholder permission set with its capability for `serviceID`. The fixtures do not store the `scopes` argument.
 The stored capability determines scope coverage: `SeedPlaceholderGrantData` seeds it with the `read` scope. Use `SetCapabilityScopes` to change it.

@@ -130,7 +130,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 		return session
 	}
 	seedGrant := func(principal string) {
-		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, serviceID.String(), []string{"repo", "user"}))).To(Succeed())
+		Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, serviceID, []string{"repo", "user"}))).To(Succeed())
 	}
 
 	BeforeEach(func() {

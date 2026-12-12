@@ -199,7 +199,7 @@ resp, _ := server.AuthenticatedGET(
 ### ExpiredGrant("user@example.com", agentID)
 
 ```go
-grant := fixtures.ExpiredGrant("user@example.com", "550e8400-e29b-41d4-a716-446655440000", fixtures.GitHubService().ID.String(), []string{"repo", "user"})
+grant := fixtures.ExpiredGrant("user@example.com", id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"), fixtures.GitHubService().ID, []string{"repo", "user"})
 // Output:
 // UserGrant {
 //   ID:         "aa54i945-j74g-86i9-f251-9911000aa555"  // Fresh UUID

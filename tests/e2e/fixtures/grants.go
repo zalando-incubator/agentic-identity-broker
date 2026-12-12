@@ -173,19 +173,12 @@ func IncludedServices(ctx context.Context, store *storageadapter.Adapter, grant 
 func placeholderEntry(extra ...id.ServiceID) storagedomain.GrantedPermissionSetEntry {
 	includedServiceIDs := []id.ServiceID{PlaceholderServiceID}
 	for _, serviceID := range extra {
-		if !slices.Contains(includedServiceIDs, serviceID) {
-			includedServiceIDs = append(includedServiceIDs, serviceID)
+		if serviceID.IsZero() || slices.Contains(includedServiceIDs, serviceID) {
+			continue
 		}
+		includedServiceIDs = append(includedServiceIDs, serviceID)
 	}
 	return GrantEntry(PlaceholderPermissionSetID, includedServiceIDs...)
-}
-
-func placeholderEntryForService(serviceID string) storagedomain.GrantedPermissionSetEntry {
-	parsedServiceID, err := id.ParseServiceID(serviceID)
-	if err != nil {
-		return placeholderEntry()
-	}
-	return placeholderEntry(parsedServiceID)
 }
 
 func isConflictError(err error) bool {
@@ -345,7 +338,7 @@ func SeedGrantSessions(ctx context.Context, store *storageadapter.Adapter, grant
 // ValidUntil is set to 1 hour in the future.
 // Call SeedPlaceholderGrantData with the referenced service ID when the grant will
 // be resolved through paths that look up permission set scopes (e.g. token exchange).
-func ActiveGrant(principal string, agentID id.AgentID, serviceID string, scopes []string) *storagedomain.UserGrant {
+func ActiveGrant(principal string, agentID id.AgentID, serviceID id.ServiceID, scopes []string) *storagedomain.UserGrant {
 	now := time.Now().UTC()
 	validUntil := now.Add(1 * time.Hour)
 
@@ -354,7 +347,7 @@ func ActiveGrant(principal string, agentID id.AgentID, serviceID string, scopes 
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntryForService(serviceID)},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntry(serviceID)},
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -362,7 +355,7 @@ func ActiveGrant(principal string, agentID id.AgentID, serviceID string, scopes 
 
 // ExpiredGrant returns a user grant that has already expired.
 // ValidUntil is set to 1 hour in the past.
-func ExpiredGrant(principal string, agentID id.AgentID, serviceID string, scopes []string) *storagedomain.UserGrant {
+func ExpiredGrant(principal string, agentID id.AgentID, serviceID id.ServiceID, scopes []string) *storagedomain.UserGrant {
 	now := time.Now().UTC()
 	validUntil := now.Add(-1 * time.Hour)
 
@@ -371,7 +364,7 @@ func ExpiredGrant(principal string, agentID id.AgentID, serviceID string, scopes
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntryForService(serviceID)},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntry(serviceID)},
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -379,7 +372,7 @@ func ExpiredGrant(principal string, agentID id.AgentID, serviceID string, scopes
 
 // GrantExpiringIn returns a user grant that expires in the specified duration.
 // Useful for testing edge cases like grants expiring soon.
-func GrantExpiringIn(principal string, agentID id.AgentID, serviceID string, scopes []string, duration time.Duration) *storagedomain.UserGrant {
+func GrantExpiringIn(principal string, agentID id.AgentID, serviceID id.ServiceID, scopes []string, duration time.Duration) *storagedomain.UserGrant {
 	now := time.Now().UTC()
 	validUntil := now.Add(duration)
 
@@ -388,7 +381,7 @@ func GrantExpiringIn(principal string, agentID id.AgentID, serviceID string, sco
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntryForService(serviceID)},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntry(serviceID)},
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -396,7 +389,7 @@ func GrantExpiringIn(principal string, agentID id.AgentID, serviceID string, sco
 
 // IndefiniteGrant returns a user grant that never expires (ValidUntil is nil).
 // Indefinite grants remain active until explicitly revoked.
-func IndefiniteGrant(principal string, agentID id.AgentID, serviceID string, scopes []string) *storagedomain.UserGrant {
+func IndefiniteGrant(principal string, agentID id.AgentID, serviceID id.ServiceID, scopes []string) *storagedomain.UserGrant {
 	now := time.Now().UTC()
 
 	return &storagedomain.UserGrant{
@@ -404,7 +397,7 @@ func IndefiniteGrant(principal string, agentID id.AgentID, serviceID string, sco
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            nil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntryForService(serviceID)},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntry(serviceID)},
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
@@ -432,7 +425,7 @@ func GrantWithMultipleServices(principal string, agentID id.AgentID) *storagedom
 }
 
 // GrantWithService returns a user grant covering the supplied service ID.
-func GrantWithService(principal string, agentID id.AgentID, serviceID string, scopes []string) *storagedomain.UserGrant {
+func GrantWithService(principal string, agentID id.AgentID, serviceID id.ServiceID, scopes []string) *storagedomain.UserGrant {
 	now := time.Now().UTC()
 	validUntil := now.Add(30 * 24 * time.Hour) // 30 days
 
@@ -441,7 +434,7 @@ func GrantWithService(principal string, agentID id.AgentID, serviceID string, sc
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntryForService(serviceID)},
+		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{placeholderEntry(serviceID)},
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}

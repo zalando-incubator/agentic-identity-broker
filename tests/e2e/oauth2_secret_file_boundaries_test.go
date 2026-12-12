@@ -534,7 +534,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 				agent := fixtures.ValidAgent()
 				agentID = agent.ID
 				Expect(journey.Storage.Agents().Create(ctx, agent)).To(Succeed())
-				grant := fixtures.ActiveGrant(journey.Principal, agent.ID, serviceID.String(), []string{"profile"})
+				grant := fixtures.ActiveGrant(journey.Principal, agent.ID, serviceID, []string{"profile"})
 				Expect(journey.Storage.UserGrants().Create(ctx, grant)).To(Succeed())
 			})
 

@@ -100,7 +100,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
 					alpha.ID,
-					fixtures.GitHubService().ID.String(),
+					fixtures.GitHubService().ID,
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
@@ -129,7 +129,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
 					alpha.ID,
-					fixtures.GitHubService().ID.String(),
+					fixtures.GitHubService().ID,
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
@@ -381,7 +381,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
 					alpha.ID,
-					fixtures.GitHubService().ID.String(),
+					fixtures.GitHubService().ID,
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
@@ -441,7 +441,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
 					alpha.ID,
-					githubService.ID.String(),
+					githubService.ID,
 					[]string{"repo", "user"},
 				)
 				Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
@@ -616,7 +616,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
 					alpha.ID,
-					githubService.ID.String(),
+					githubService.ID,
 					[]string{"repo", "user"},
 				)
 				Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
@@ -767,7 +767,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			grant := fixtures.ActiveGrant(
 				fixtures.DefaultPrincipal().String(),
 				agent.ID,
-				fixtures.GitHubService().ID.String(),
+				fixtures.GitHubService().ID,
 				[]string{"read"},
 			)
 			Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
