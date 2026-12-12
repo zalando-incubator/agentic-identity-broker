@@ -21,8 +21,29 @@ Content-Type: application/json
 Accept: application/json
 ```
 
-ExtProc omits the `Authorization` header if `credential_file` is not set. It sends the trace
-context headers of the existing outbound client. It sends no other header from the tool call.
+ExtProc omits the `Authorization` header if `credential_file` is not set.
+
+### Trace headers
+
+The client of the decision endpoint does not use the global propagator of the service. While
+telemetry is enabled, it writes exactly one trace header: the W3C `traceparent` of its own client
+span. While telemetry is disabled, it writes no trace header. It never writes `tracestate`,
+`baggage`, `ot-baggage-*`, `ot-tracer-*`, `b3`, `x-b3-*`, or another propagation header, also if
+the incoming call had them and also if `telemetry.traces.propagators` lists other propagators.
+The span of the request keeps its parent, thus the trace stays connected.
+
+The incoming `tracestate` can carry vendor state that the caller selected, and the incoming
+baggage can carry identity or session data. ExtProc extracts both from each incoming request
+with the default propagators (`tracecontext`, `ottrace`, `b3multi`, `baggage`). Without this
+rule, the shared outbound transport would write them into the decision request after the client
+builds its headers, and the data of the caller would reach the decision endpoint although the
+body obeys FR-019.
+
+### Other headers
+
+ExtProc copies no header from the tool call. The request has only the headers of the example
+above, `traceparent` as stated, and the transport headers `Content-Length`, `User-Agent`, and
+`Accept-Encoding` of the Go HTTP client.
 
 | Body field | Value |
 |---|---|
@@ -73,10 +94,16 @@ ExtProc accepts only the status 200 with a JSON body of a maximum of 256 KiB.
 | `model` | The answering model. ExtProc gives it to the policy. agentgateway returns the value of the provider without a change. |
 | `answers[]` | ExtProc finds each answer by its `name`. The list sequence is not important. |
 | `answers[].type` | `predicate`, `score`, or `refusal`. A different type makes the answer invalid. |
-| `predicate.probability` | A number from 0 to 1. |
-| `score.probabilities[]` | One entry for each level, with `value` (the index), `label`, and `probability`. The total of the probabilities differs from 1 by a maximum of 0.01 (FR-030). |
+| `predicate.probability` | Required. A JSON number from 0 to 1. The value `0` is valid. |
+| `score.probabilities[]` | One entry for each level, with `value` (the index), `label`, and `probability`. `value` is a required JSON integer. `probability` is a required JSON number from 0 to 1, and `0` is valid. The total of the probabilities differs from 1 by a maximum of 0.01 (FR-030). |
 | `score.score`, `score.confidence` | Numbers. ExtProc gives them to the policy without a change. |
 | `usage` | ExtProc ignores it. |
+
+A required number that is absent, `null`, or of a different JSON type makes its answer invalid.
+ExtProc must tell these cases apart from an explicit `0`. A Go numeric field gets the value 0
+without a decode error for an absent field and for `null`, thus the decoder uses a type that
+records the presence, for example a pointer or `json.RawMessage`. An answer with an absent or
+`null` probability is invalid, and the assessment is `incomplete`, never `complete`.
 
 A `refusal` answer has only `type` and `name`. A System One upstream has no refusal. The gateway
 then returns no entry for the question, and the answer is missing.

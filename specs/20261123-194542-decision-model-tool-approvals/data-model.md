@@ -54,6 +54,7 @@ The source is a `tools/list` result as the client sees it through the gateway (D
 
 | Field | Type | Rules |
 |---|---|---|
+| `scope` | local key | Part of the key. The principal, the agent UUID, the resource URI, and the granted permission sets of the token exchange on the stream of the listing (D-02). Required: a listing without a successful exchange is not stored. A call uses only a definition with the scope of its own exchange. The scope is not in the context, the policy input, or a signal. |
 | `target_server_name` | string | From the gateway metadata. Part of the key. |
 | `name` | string | Required. Maximum 255 characters. Part of the key. The name as the client sees it. On a route with two or more MCP targets, the gateway adds the target name as a prefix, for example `drive_drive.share_file` (D-02). |
 | `description` | string | Optional. If the listing has none, the `tool` section of the context has no description. |
@@ -64,7 +65,8 @@ The store keeps a maximum of 10,000 definitions. One definition has a maximum of
 canonical JSON. This limit is fixed, and `max_context_bytes` does not change it (FR-020). If the store is full, it removes the definition with the oldest listing time. A
 larger definition replaces the stored entry with a marker. The status of a call to that tool is
 then `context_too_large`. A listing that ExtProc cannot read removes all definitions of its target
-server (D-02).
+server in its scope (D-02). Each scope keeps its own copy of a definition, and each copy counts
+toward the limit.
 
 ### Assessment Context
 

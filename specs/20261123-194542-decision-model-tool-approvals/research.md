@@ -58,13 +58,24 @@ direction of issue #206. A gateway webhook moves the policy contract out of this
 `target_server_name`. It keeps the stream state of these requests from the request phase to the
 response phase. It copies each response chunk into a bounded buffer and returns the chunk to the
 gateway without a change. At the end of the stream, it parses the result and stores each tool
-definition in memory. The key is the target server name and the tool name as the client sees it.
+definition in memory. The key is the definition scope of the listing, the target server name,
+and the tool name as the client sees it.
+
+The definition scope is a local key from the verified identity and the authorization context of
+the exchange: the principal, the agent UUID, the resource URI, and the granted permission sets
+of the token exchange result on the same stream. A listing has a definition scope only after a
+successful token exchange on its stream. ExtProc does not store a listing without one. A call
+uses the definition scope of its own token exchange. If ExtProc cannot build that scope, or no
+definition of the tool has that scope, the status is `definition_missing`. A definition is never
+used for a call with a different scope. The scope is not in the assessment context, the model
+request, the policy input, or a signal.
 
 The parser accepts `text/event-stream` and `application/json`. In an event stream, it uses the
 `data` line of the JSON-RPC response that has the identifier of the request. It ignores unknown
 result fields. A listing with a cursor adds or replaces only the tools on that page.
 
-ExtProc removes all stored definitions of a target server if a listing response is not usable. A
+ExtProc removes all stored definitions of a target server in the definition scope of the
+listing if a listing response is not usable. A
 response is not usable with an error status, a content encoding, an oversized body, or a body
 that ExtProc cannot parse. Calls to the tools of that server then have the status
 `definition_missing` until a valid listing arrives. Thus, a
@@ -101,10 +112,12 @@ two targets on one route apart, and the names in `tools/list` and in `tools/call
 
 **Risks**:
 
-- Definitions apply to all users of one instance. A server can return a different listing for each user. The latest listing applies, and the system does not report a change (D-18).
+- A server can return a different listing for each user or each authorization (the MCP specification permits this). Thus, a definition applies only to calls with the same definition scope. Without the scope, the schema or description from the listing of one user could go into the context of a different user, and the policy would get answers about the wrong operation. Inside one scope, the latest listing applies, and the system does not report a change (D-18).
+- Each definition scope learns its definitions from its own listing. A call of a user, an agent, or a grant that has no listing yet has the status `definition_missing` and waits for a person. A change of the granted permission sets also starts a new scope. Each scope keeps its own copy of a definition, and all copies count toward the store limit.
 - If an operator adds a second target to a route, the tool names of the first target get a prefix. Each tool of that route then has no definition until a new listing, and a policy rule for the old tool name does not apply. The calls wait for a person.
 - On a route with two or more MCP targets, the target server name is the `mcp_server` value of the route. It is not the name of one server. The `server` section of the context thus names the route. The verification case "two targets on one route" used `mcp_server: 'workspace-mcp'` for two servers.
 - After a start, an instance knows no definitions.
+- agentgateway sends a full listing page in one gRPC message. The gRPC receive limit of ExtProc must thus cover `max_listing_bytes` ([contracts/assessment-configuration.md](contracts/assessment-configuration.md), "gRPC receive limit").
 - The tests used `mcp-go` servers only. A server that sends the result as an event stream with other events before the result was not tested. The parser looks for the response with the request identifier and thus does not depend on the event sequence.
 
 **Alternatives considered**: An ExtMCP guardrail processor gets parsed MCP data. But it needs a
@@ -208,7 +221,8 @@ An answer is invalid in these cases:
 
 - An unknown name or a duplicate name
 - A wrong type
-- A probability that is not between 0 and 1
+- A probability that is absent, `null`, not a JSON number, or not between 0 and 1. An explicit `0` is valid.
+- A level `value` or a level `probability` that is absent, `null`, or not a JSON number
 - A wrong number of levels
 - A set of level `value` entries that is not exactly `0` to `n-1`, each one time
 - A level `label` that is not equal to the label of that level in the question set
@@ -250,6 +264,18 @@ The first evaluation ignores the outcome and denies as today. The second evaluat
 only for an error or a timeout. A `deny` result and an undefined result deny the call. Tests use
 the two real backends for each outcome. The record "opa authorization decision"
 gets three attributes for the second evaluation (D-12).
+
+"The same policy" means the same policy revision, not only the same entry point. The prepared
+query of a local policy path does not change after startup, thus its two evaluations always use
+one revision. The SDK path of an OPA configuration file calls `Decision` separately for each
+evaluation, and ADR 028 permits a background bundle activation at each time. A new bundle can
+thus become active during the broker read or the model request, and the two results can come from
+two revisions. ExtProc reads the bundle revisions from the provenance of each SDK decision result
+(`DecisionResult.Provenance.Bundles`). Automatic forwarding requires the same set of bundle names
+and the same revision for each bundle in the two results, and no empty revision (FR-041). If this
+condition is false, the call waits for a person. The second result still gives the description
+and the risk level, because a person decides. An operator who uses bundles without a manifest
+revision thus gets no automatic approval; the guide must state that a revision is necessary.
 
 **Rationale**: `OPAInput` is a map, thus the added key needs no interface change. The system
 conditions are in Go code, thus a policy cannot disable them (FR-043).
@@ -355,7 +381,7 @@ without a new write path. One record then shows the action and the answers that 
 **Consequences**:
 
 - The answers are in a record in each policy mode. The decision log of the policy engine also has them, with the full policy input, but only if ExtProc uses an OPA configuration file that enables that log.
-- The record has no argument value, as issue #206 asks. The decision log has the arguments, and the operator can mask `/input/mcp/arguments` in the configuration of the policy engine.
+- The record has no argument value, as issue #206 asks. The decision log has the arguments in three places of the input: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw body string `/input/attributes/request/http/body`. The operator must mask all three, in each evaluation, to keep the argument values out of that log. The mask is in [contracts/observability.md](contracts/observability.md).
 - The record does not have the answering model. That value comes from the response of the decision endpoint, and section 6.2 of `coding-standards/LOGGING.md` permits only values that configuration bounds. The decision log has it.
 - A write error of the record does not change the outcome of a call, as today.
 - The feature needs no change of `coding-standards/LOGGING.md`.

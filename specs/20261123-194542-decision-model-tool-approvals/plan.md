@@ -187,7 +187,7 @@ model request (Principle XIII).
 | US1.3 | The mode `disabled`: the startup event `assessment.question_set.loaded` has `mode: disabled`. The model double gets no request, and the create request equals the request of today byte for byte. |
 | US1.4 | The `shadow` mode: one model request, the create request equals the request of today, and the decision record of the second evaluation has the answers. |
 | US2.1 | One model request with the default questions, the organization values, the server name, the listed definition, and the tool name and the arguments as the agent sent them. |
-| US2.2 | The request body has no principal, agent identifier, session identifier, credential, risk level, policy description, or other tool. |
+| US2.2 | The request body has no principal, agent identifier, session identifier, credential, risk level, policy description, or other tool. With telemetry enabled and synthetic `baggage` and `tracestate` on the tool call, the headers that the endpoint double received have `traceparent` and no other propagation header, and no synthetic value. |
 | US2.3 | Arguments that make the context larger than the limit: no model request, and the call waits in each mode. In each mode apart from `disabled`, the decision record of the second evaluation has `assessment_status: context_too_large`. |
 | US2.4 | A server without a listing: no model request, and the decision record of the second evaluation has `assessment_status: definition_missing`. The create request equals the request of today. |
 | US2.5 | Two requests with equal bytes for the questions and the first three sections. The injected text is only in `call`. |

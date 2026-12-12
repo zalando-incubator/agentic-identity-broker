@@ -101,6 +101,15 @@ func (s *verifyExtProcStream) responseBodyChunks() [][]byte {
 	return chunks
 }
 
+func (s *verifyExtProcStream) responseBodyEnded() bool {
+	for _, m := range s.snapshot() {
+		if m.kind == "response_body" && m.endOfStream {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *verifyExtProcStream) firstHeaders(kind string) map[string]string {
 	for _, m := range s.snapshot() {
 		if m.kind == kind {
@@ -570,6 +579,16 @@ func verifyToolNames(result map[string]any) []string {
 	return names
 }
 
+func verifyCallName(body []byte) string {
+	var request struct {
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	Expect(json.Unmarshal(body, &request)).To(Succeed(), "the tools/call body must be one JSON-RPC request: %s", body)
+	return request.Params.Name
+}
+
 func verifyChunkSizes(chunks [][]byte) []int {
 	sizes := make([]int, len(chunks))
 	for i, c := range chunks {
@@ -725,19 +744,23 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 
 			stream := recorder.streamWithRequestBody(id)
 			Expect(stream).NotTo(BeNil())
-			Eventually(func() []string { return stream.kinds() }).Should(ContainElement("response_body"))
-			Expect(bytes.Join(stream.responseBodyChunks(), nil)).To(Equal(listed.body))
+			Eventually(stream.responseBodyEnded).Should(BeTrue(), "ExtProc must get the end of the response body")
+			joined := bytes.Join(stream.responseBodyChunks(), nil)
+			Expect(joined).To(Equal(listed.body))
 
 			upstream := driveUpstream.withMethod("tools/list")
+			responseHeaders := stream.firstHeaders("response_headers")
 			AddReportEntry(protocol+" gzip: request accept-encoding at ExtProc", stream.firstHeaders("request_headers")["accept-encoding"])
-			AddReportEntry(protocol+" gzip: response content-encoding at ExtProc", stream.firstHeaders("response_headers")["content-encoding"])
+			AddReportEntry(protocol+" gzip: response content-encoding at ExtProc", responseHeaders["content-encoding"])
 			AddReportEntry(protocol+" gzip: response content-encoding at client", listed.headers.Get("Content-Encoding"))
 			last := upstream[len(upstream)-1]
 			AddReportEntry(protocol+" gzip: upstream request accept-encoding", last.requestHeaders.Get("Accept-Encoding"))
 			AddReportEntry(protocol+" gzip: upstream response content-encoding", last.responseHeaders.Get("Content-Encoding"))
 			Expect(last.responseHeaders.Get("Content-Encoding")).To(Equal("gzip"), "the upstream must compress the probe response")
-			result := verifyJSONRPCResult(stream.firstHeaders("response_headers")["content-type"], stream.responseBodyChunks()[0], id)
+			Expect(responseHeaders).NotTo(HaveKey("content-encoding"), "ExtProc must get the listing without a content encoding")
+			result := verifyJSONRPCResult(responseHeaders["content-type"], joined, id)
 			Expect(result).NotTo(BeNil(), "ExtProc must get a readable listing when the upstream compresses its response")
+			Expect(verifyToolNames(result)).To(ContainElement("drive.share_file"))
 		})
 
 		It("delivers large listings in chunks and passes nextCursor pages through (MCP "+protocol+")", NodeTimeout(2*time.Minute), func(ctx SpecContext) {
@@ -800,23 +823,19 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			AddReportEntry(protocol+" two targets: response chunk sizes", verifyChunkSizes(stream.responseBodyChunks()))
 			AddReportEntry(protocol+" two targets: wiki upstream tools/list requests so far", len(wikiUpstream.withMethod("tools/list")))
 
-			var shareName string
-			for _, n := range names {
-				if strings.HasSuffix(n, "drive.share_file") {
-					shareName = n
-				}
-			}
-			Expect(shareName).NotTo(BeEmpty())
+			const shareName = "drive_drive.share_file"
+			Expect(names).To(ContainElements(shareName, "wiki_wiki.read_page"), "each target must add its prefixed tool names to the listing")
 			callID := "verify-call-multi-" + protocol
 			upstreamBefore := len(driveUpstream.withMethod("tools/call"))
 			called := client.call(ctx, callID, "tools/call", map[string]any{"name": shareName, "arguments": map[string]any{"file_id": "1Zx9QpL0aB3", "role": "reader", "grantee_domain": "example.com"}}, nil)
 			Expect(called.status).To(Equal(http.StatusOK), "tools/call must succeed: %s", called.body)
 			callStream := recorder.streamWithRequestBody(callID)
 			Expect(callStream).NotTo(BeNil())
-			Expect(string(callStream.requestBody())).To(ContainSubstring(shareName), "ExtProc must see the client-side tool name in tools/call")
+			Expect(verifyCallName(callStream.requestBody())).To(Equal(shareName), "ExtProc must see the client-side tool name in tools/call")
 			Expect(string(called.body)).To(ContainSubstring("shared"), "the client must get the result of this call")
 			upstreamCalls := driveUpstream.withMethod("tools/call")
 			Expect(upstreamCalls).To(HaveLen(upstreamBefore+1), "this call must reach the drive upstream once")
+			Expect(verifyCallName(upstreamCalls[len(upstreamCalls)-1].requestBody)).To(Equal("drive.share_file"), "the drive upstream must get its own tool name")
 			AddReportEntry(protocol+" two targets: tools/call name at ExtProc", shareName)
 			AddReportEntry(protocol+" two targets: tools/call body at upstream", string(upstreamCalls[len(upstreamCalls)-1].requestBody))
 		})

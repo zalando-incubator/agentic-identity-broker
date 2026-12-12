@@ -61,8 +61,9 @@ If the permit deadline of `adrs/048-authzen-delegation-pip.md` passes before the
 evaluation, no second record exists, and the call gets HTTP 503 (FR-046). The `assessment.outcome`
 of the span and the counter is then `denied`, because the call does not proceed.
 
-Two cases have no row. In the last row, if a permanent denial applied at that time, the system
-denied the call, and the record does not show this. Also in the last row, if the permit deadline
+Three cases have no row. In the last row, if a permanent denial applied at that time, the system
+denied the call, and the record does not show this. Also in the last row, if the two evaluations
+did not use the same known policy revision (D-05), the call waited for a person. Also in the last row, if the permit deadline
 of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
 `extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
 
@@ -77,7 +78,22 @@ A policy must not write argument values or assessment data into its `reasons`.
 
 - If the OPA configuration enables decision logs, OPA writes the full input and the result of each evaluation. For the second evaluation, the input contains `assessment` and `mcp.arguments`. An operator can use the log for an analysis outside the product.
 - OPA writes decision logs only if ExtProc uses an OPA configuration file. With a local policy path, no decision log exists. The decision record of ExtProc exists in each case.
-- The operator decides who can read the log and whether to mask a part of it, for example `/input/mcp/arguments`.
+- The operator decides who can read the log and whether to mask a part of it.
+- The input has the arguments of a call in three places: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw request body in the string `/input/attributes/request/http/body`. The input builder of ExtProc writes the second and the third for each evaluation, not only for the second evaluation. A mask that removes only `/input/mcp/arguments` thus leaves the values in the log. This mask removes all three:
+
+```rego
+package system.log
+
+mask contains "/input/mcp/arguments"
+
+mask contains "/input/parsed_body/params/arguments"
+
+mask contains "/input/attributes/request/http/body"
+```
+
+The mask applies to each evaluation, thus also to the first evaluation of a call. It removes the
+full raw body, because a mask cannot remove a part of a string. A policy that reads the raw body
+still gets it: the mask changes only the log event.
 
 ## Data that no signal contains
 

@@ -19,11 +19,29 @@ change.
 | `authorization.assessment.credential_file` | path | none | Optional. The file has a maximum of 4 KiB. |
 | `authorization.assessment.request_timeout` | duration | `500ms` | More than 0, maximum `2s`. |
 | `authorization.assessment.max_context_bytes` | integer | `16384` | 1,024 to 262,144. The limit is for the full context. One tool definition has a fixed limit of 16 KiB, and this key does not change it (FR-020). |
-| `authorization.assessment.max_listing_bytes` | integer | `1048576` | 1,024 to 8,388,608. For a larger `tools/list` response, ExtProc removes the stored definitions of that server (D-02). |
+| `authorization.assessment.max_listing_bytes` | integer | `1048576` | 1,024 to 8,388,608. For a larger `tools/list` response, ExtProc removes the stored definitions of that server (D-02). The gRPC receive limit covers this value (see "gRPC receive limit"). |
 | `authorization.assessment.organization.name` | string | none | Required while assessment is enabled. Maximum 200 characters. |
 | `authorization.assessment.organization.description` | string | none | Required while assessment is enabled. Maximum 1,000 characters. |
 | `authorization.assessment.organization.internal_domains` | list of strings | none | Required while assessment is enabled. 1 to 50 entries. Each entry is a lowercase DNS name. |
 | `authorization.assessment.questions` | list of questions | the default question set (section 2) | 1 to 16 entries. A list in the configuration replaces the full default list. |
+
+### gRPC receive limit
+
+The gRPC server of ExtProc limits the size of one received message.
+`grpcServerOptions` in `cmd/extproc-token-exchange/root.go` sets the limit today from
+`authorization.max_body_size` plus 64 KiB of framing overhead, and never below the gRPC default
+of 4 MiB. agentgateway sends a full listing page in one `response_body` message (D-02). Without a
+change, a page of 5 MiB fails in gRPC before ExtProc can read it or return it, also with
+`max_listing_bytes` at 8 MiB. Many small chunks do not show this, because the limit applies to
+each message.
+
+While assessment is enabled, the receive limit is the larger of `authorization.max_body_size`
+and `max_listing_bytes`, plus the same framing overhead, and never below 4 MiB. The two
+application limits stay independent: a request body still has the limit
+`authorization.max_body_size`, and a listing still has the limit `max_listing_bytes`. A listing
+that is larger than `max_listing_bytes` but inside the receive limit removes the definitions of
+its server in its scope, and the client gets its bytes without a change. A message larger than
+the receive limit fails in gRPC, as each message does today.
 
 The schema has no key for an individual target server or tool (FR-016). The keys use the existing
 loader of `internal/extproc/config/`. Its source order is CLI flags, `EXTPROC_` environment
