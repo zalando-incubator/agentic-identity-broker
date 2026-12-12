@@ -267,17 +267,26 @@ only for an error or a timeout. A `deny` result and an undefined result deny the
 the two real backends for each outcome. The record "opa authorization decision"
 gets three attributes for the second evaluation (D-12).
 
-"The same policy" means the same policy revision, not only the same entry point. The prepared
-query of a local policy path does not change after startup, thus its two evaluations always use
-one revision. The SDK path of an OPA configuration file calls `Decision` separately for each
-evaluation, and ADR 028 permits a background bundle activation at each time. A new bundle can
-thus become active during the broker read or the model request, and the two results can come from
-two revisions. ExtProc reads the bundle revisions from the provenance of each SDK decision result
-(`DecisionResult.Provenance.Bundles`). Automatic forwarding requires the same set of bundle names
-and the same revision for each bundle in the two results, and no empty revision (FR-041). If this
-condition is false, the call waits for a person. The second result still gives the description
-and the risk level, because a person decides. An operator who uses bundles without a manifest
-revision thus gets no automatic approval; the guide must state that a revision is necessary.
+"The same policy" means the same activated policy and data, not only the same entry point. The
+prepared query of a local policy path does not change after startup, thus its two evaluations
+always use the same content. The SDK path of an OPA configuration file calls `Decision`
+separately for each evaluation, and ADR 028 permits a background bundle activation at each time.
+A new bundle can thus become active during the broker read or the model request.
+
+The manifest revision of a bundle does not prove the content. The bundle server writes it, it is
+optional, and OPA activates a bundle when its ETag changes, without a comparison of the revision.
+Content can thus change under an unchanged revision, and the provenance of two decision results
+(`DecisionResult.Provenance.Bundles`) can show the same revision for two policies.
+
+ExtProc thus supplies the store of the SDK (`sdk.Options.Store`, an in-memory store) and
+registers an `OnCommit` trigger that increments a local commit count. Each bundle activation and
+each data change is a commit of that store. The in-memory store runs its triggers while it holds
+the write lock, before a reader can see the commit. ExtProc reads the count before the first
+evaluation and after the second evaluation. An equal count proves that both evaluations read the
+same policy and data. Automatic forwarding requires an equal count (FR-041). A different count,
+or a count that ExtProc cannot read, makes the condition false, and the call waits for a person.
+A commit after the second evaluation also makes it false; this is a safe false result. The
+second result still gives the description and the risk level, because a person decides.
 
 **Rationale**: `OPAInput` is a map, thus the added key needs no interface change. The system
 conditions are in Go code, thus a policy cannot disable them (FR-043).
@@ -528,9 +537,10 @@ questions that each operator must write gives no default.
 
 **Decision**: The feature does not record cases, measure a model, or tune questions and
 thresholds. It has no evaluation run, no case set, no evaluation record, and no fingerprint. A
-call proceeds automatically if four conditions are true: the mode is `auto_approve`, the policy
-result after the assessment is `allow`, the assessment status is `complete`, and no permanent denial
-applies in the approval state that ExtProc holds at forward time (FR-041).
+call proceeds automatically if five conditions are true: the mode is `auto_approve`, the policy
+result after the assessment is `allow`, the assessment status is `complete`, no permanent denial
+applies in fresh approval state that ExtProc holds at forward time, and no policy or data change
+occurred between the two evaluations (FR-041, D-05).
 
 **Rationale**: The model answers are an input of the policy. Thus, the decision logs of the
 policy engine already show the call, the answers, and the decision, if the operator enables these

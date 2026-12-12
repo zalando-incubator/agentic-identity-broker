@@ -62,8 +62,8 @@ evaluation, no second record exists, and the call gets HTTP 503 (FR-046). The `a
 of the span and the counter is then `denied`, because the call does not proceed.
 
 Three cases have no row. In the last row, if a permanent denial applied at that time, the system
-denied the call, and the record does not show this. Also in the last row, if the two evaluations
-did not use the same known policy revision (D-05), the call waited for a person. Also in the last row, if the permit deadline
+denied the call, and the record does not show this. Also in the last row, if the policy or the
+data changed between the two evaluations (D-05), the call waited for a person. Also in the last row, if the permit deadline
 of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
 `extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
 
