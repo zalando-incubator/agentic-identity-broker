@@ -68,8 +68,8 @@ func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope 
 	return service
 }
 
-// upgradeBroker is the production broker started on a database migrated from 053 to 058, the
-// capability conversion in 055–057 plus the capability metadata columns the broker reads.
+// upgradeBroker is the production broker started on a database migrated from 053 to 060, the
+// capability conversion in 055–057 plus the later columns the broker reads.
 type upgradeBroker struct {
 	*capabilityEnv
 	clientAssertion string
@@ -158,25 +158,27 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		_, err = db.ExecContext(ctx, journey2LegacySet)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(legacy.Agents().Create(ctx, agent)).To(Succeed())
-		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
-		}
 		Expect(legacy.Close(ctx)).To(Succeed())
 		_, err = db.ExecContext(ctx, journey2LegacyGrants, id.NewGrantID().String(), id.NewGrantID().String())
 		Expect(err).NotTo(HaveOccurred())
 
-		By("applying the production migrations up to 058")
-		Expect(postgres.MigrateTo(58)).To(Succeed())
+		By("applying the production migrations up to 060")
+		Expect(postgres.MigrateTo(60)).To(Succeed())
 		version, dirty, err := postgres.MigrationVersion()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(version).To(Equal(uint(58)))
+		Expect(version).To(Equal(uint(60)))
 		Expect(dirty).To(BeFalse())
 
 		By("starting the dual servers on the migrated store")
 		env.store, err = storageadapter.NewAdapter(&config.Storage, logger)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { Expect(env.store.Close(context.Background())).To(Succeed()) })
+		// Current session writes need the client identity columns of 059; the capability
+		// conversion in 055–057 does not read or change sessions.
+		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
+			Expect(env.store.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
+			Expect(env.store.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
+		}
 		builder, err := bootstrap.NewTestServerBuilder(config, env.store, bootstrap.NewServerFactory(config, logger), logger)
 		Expect(err).NotTo(HaveOccurred())
 		env.enduser, err = builder.Build()
