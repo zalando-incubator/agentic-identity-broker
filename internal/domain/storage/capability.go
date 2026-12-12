@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/canonical"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 )
 
 // CapabilityServiceScope pairs one service with the scopes a capability needs on it.
@@ -26,6 +27,8 @@ type Capability struct {
 	Description   string                   `json:"description"`
 	ReadOnly      bool                     `json:"read_only"`
 	ServiceScopes []CapabilityServiceScope `json:"service_scopes"`
+	// ObjectMetadata is Admin-only and has no runtime effect.
+	ObjectMetadata model.ObjectMetadata `json:"-"`
 }
 
 // ServiceIDs returns the capability's services in definition order.
@@ -54,8 +57,10 @@ type CapabilityGroup struct {
 	Name         string               `json:"name"`
 	Description  string               `json:"description"`
 	Capabilities []Capability         `json:"capabilities"`
-	CreatedAt    time.Time            `json:"created_at"`
-	UpdatedAt    time.Time            `json:"updated_at"`
+	// ObjectMetadata is Admin-only and has no runtime effect.
+	ObjectMetadata model.ObjectMetadata `json:"-"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
 }
 
 // CapabilityEntry references a capability with a requirement type, in a permission set or an
@@ -97,6 +102,9 @@ func (g *CapabilityGroup) validateCommon() error {
 	if err := validateNameAndDescription(g.Name, g.Description); err != nil {
 		return err
 	}
+	if err := g.ObjectMetadata.Validate(); err != nil {
+		return err
+	}
 	if len(g.Capabilities) == 0 {
 		return errors.New("at least one capability is required")
 	}
@@ -129,6 +137,9 @@ func (c *Capability) validate() error {
 		return err
 	}
 	if err := validateNameAndDescription(c.Name, c.Description); err != nil {
+		return err
+	}
+	if err := c.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
 	if len(c.ServiceScopes) == 0 {

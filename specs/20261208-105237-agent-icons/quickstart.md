@@ -16,7 +16,7 @@ go test ./internal/domain/model/... ./internal/domain/storage/... ./internal/dom
   ./internal/adapters/http/handlers/admin/... ./internal/adapters/http/handlers/consent/... \
   ./internal/adapters/http/handlers/approval/...
 (cd web && npm run test -- --run src/components/icons src/components/services src/components/consent/DelegationCard src/components/approvals src/pages/AgentGrantDetailPage)
-just test-integration-postgres   # migration 058 up/down/up, repository round-trips
+just test-integration-postgres   # migration 059 up/down/up, repository round-trips
 just test-e2e-backend test-e2e-frontend   # agent_icons_test.go suites, including the restart case
 just telemetry-doc            # expect no telemetry change
 ```

@@ -68,7 +68,7 @@ Icon source never enters logs, spans, metrics, mutation logs, domain-event refer
 
 There is no new dependency, configuration, feature flag, asset server, or builder wiring. Each Agent read carries up to 64 KiB more. Delegation lists repeat the source once for each listed Agent. Approval lists do not change size.
 
-The Admin API minor version rises to 4.1.0 and the End-User API minor version rises from 2.3.0 to 2.4.0, with a new Agent icon changelog entry. Version 2.3.0 already describes granted capabilities and cannot also identify the new icon contract. Wire changes are additive or deprecations only; no logo member is removed before 3.0.0. The SPA removes its dormant CIMD remote-logo path.
+The Admin API minor version rises from 4.1.0 to 4.2.0 and the End-User API minor version rises from 2.3.0 to 2.4.0, with a new Agent icon changelog entry. Version 2.3.0 already describes granted capabilities and cannot also identify the new icon contract. Wire changes are additive or deprecations only; no logo member is removed before 3.0.0. The SPA removes its dormant CIMD remote-logo path.
 
 A rollback migration drops the column and loses only Agent artwork.
 

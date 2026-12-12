@@ -38,5 +38,5 @@ func (plugin) GetLoadMode() string {
 
 // Analyzers returns one analyzer for each rule family.
 func Analyzers() []*analysis.Analyzer {
-	return []*analysis.Analyzer{ErrorText, TestCanFail}
+	return []*analysis.Analyzer{ErrorText, PortBypass, RoutingWiring, TestCanFail}
 }

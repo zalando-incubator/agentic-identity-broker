@@ -23,8 +23,8 @@ var (
 )
 
 const (
-	capabilityGroupColumns = `id, canonical_id, name, description, created_at, updated_at`
-	capabilityColumns      = `id, group_id, canonical_id, name, description, read_only`
+	capabilityGroupColumns = `id, canonical_id, name, description, labels, annotations, created_at, updated_at`
+	capabilityColumns      = `id, group_id, canonical_id, name, description, read_only, labels, annotations`
 )
 
 // CapabilityRepository stores capability groups, their capabilities and capability service
@@ -56,6 +56,10 @@ func (r *CapabilityRepository) Create(ctx context.Context, group *storage.Capabi
 	assignCapabilityIDs(group)
 	now := time.Now().UTC()
 
+	labels, annotations, err := marshalObjectMetadata(group.ObjectMetadata)
+	if err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to marshal metadata")
+	}
 	tx, err := r.adapter.db.BeginTx(ctxTimeout, nil)
 	if err != nil {
 		return capabilityStorageError(operation, err)
@@ -63,8 +67,8 @@ func (r *CapabilityRepository) Create(ctx context.Context, group *storage.Capabi
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctxTimeout,
-		`INSERT INTO capability_groups (id, canonical_id, name, description, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)`,
-		group.ID, group.CanonicalID, group.Name, group.Description, now); err != nil {
+		`INSERT INTO capability_groups (id, canonical_id, name, description, labels, annotations, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
+		group.ID, group.CanonicalID, group.Name, group.Description, labels, annotations, now); err != nil {
 		return capabilityStorageError(operation, err)
 	}
 	for position := range group.Capabilities {
@@ -164,11 +168,15 @@ func (r *CapabilityRepository) updateInSerializableTx(ctx context.Context, group
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	labels, annotations, err := marshalObjectMetadata(group.ObjectMetadata)
+	if err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to marshal metadata")
+	}
 	now := time.Now().UTC()
 	var createdAt time.Time
 	err = tx.QueryRowContext(ctx,
-		`UPDATE capability_groups SET canonical_id = $2, name = $3, description = $4, updated_at = $5 WHERE id = $1 RETURNING created_at`,
-		group.ID, group.CanonicalID, group.Name, group.Description, now).Scan(&createdAt)
+		`UPDATE capability_groups SET canonical_id = $2, name = $3, description = $4, labels = $5, annotations = $6, updated_at = $7 WHERE id = $1 RETURNING created_at`,
+		group.ID, group.CanonicalID, group.Name, group.Description, labels, annotations, now).Scan(&createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "capability group not found")
 	}
@@ -211,9 +219,13 @@ func (r *CapabilityRepository) updateInSerializableTx(ctx context.Context, group
 			}
 			continue
 		}
+		capabilityLabels, capabilityAnnotations, err := marshalObjectMetadata(capability.ObjectMetadata)
+		if err != nil {
+			return storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to marshal metadata")
+		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE capabilities SET position = $2, canonical_id = $3, name = $4, description = $5, read_only = $6, updated_at = $7 WHERE id = $1`,
-			capability.ID, position, capability.CanonicalID, capability.Name, capability.Description, capability.ReadOnly, now); err != nil {
+			`UPDATE capabilities SET position = $2, canonical_id = $3, name = $4, description = $5, read_only = $6, labels = $7, annotations = $8, updated_at = $9 WHERE id = $1`,
+			capability.ID, position, capability.CanonicalID, capability.Name, capability.Description, capability.ReadOnly, capabilityLabels, capabilityAnnotations, now); err != nil {
 			return capabilityStorageError(operation, err)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM capability_service_scopes WHERE capability_id = $1`, capability.ID); err != nil {
@@ -410,8 +422,12 @@ func (r *CapabilityRepository) loadGroups(ctx context.Context, q queryer, operat
 	var groupIDs []id.CapabilityGroupID
 	for rows.Next() {
 		group := &storage.CapabilityGroup{}
-		if err := rows.Scan(&group.ID, &group.CanonicalID, &group.Name, &group.Description, &group.CreatedAt, &group.UpdatedAt); err != nil {
+		var labels, annotations []byte
+		if err := rows.Scan(&group.ID, &group.CanonicalID, &group.Name, &group.Description, &labels, &annotations, &group.CreatedAt, &group.UpdatedAt); err != nil {
 			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to scan capability group")
+		}
+		if group.ObjectMetadata, err = restoreObjectMetadata(operation, labels, annotations); err != nil {
+			return nil, err
 		}
 		groups = append(groups, group)
 		groupIDs = append(groupIDs, group.ID)
@@ -447,8 +463,12 @@ func (r *CapabilityRepository) loadCapabilities(ctx context.Context, q queryer, 
 	var ids []id.CapabilityID
 	for rows.Next() {
 		var capability storage.Capability
-		if err := rows.Scan(&capability.ID, &capability.GroupID, &capability.CanonicalID, &capability.Name, &capability.Description, &capability.ReadOnly); err != nil {
+		var labels, annotations []byte
+		if err := rows.Scan(&capability.ID, &capability.GroupID, &capability.CanonicalID, &capability.Name, &capability.Description, &capability.ReadOnly, &labels, &annotations); err != nil {
 			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to scan capability")
+		}
+		if capability.ObjectMetadata, err = restoreObjectMetadata(operation, labels, annotations); err != nil {
+			return nil, err
 		}
 		capabilities = append(capabilities, capability)
 		ids = append(ids, capability.ID)
@@ -488,10 +508,14 @@ func (r *CapabilityRepository) loadCapabilities(ctx context.Context, q queryer, 
 }
 
 func insertCapability(ctx context.Context, tx *sql.Tx, operation string, capability *storage.Capability, position int, now time.Time) error {
+	labels, annotations, err := marshalObjectMetadata(capability.ObjectMetadata)
+	if err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to marshal metadata")
+	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`,
-		capability.ID, capability.GroupID, position, capability.CanonicalID, capability.Name, capability.Description, capability.ReadOnly, now); err != nil {
+		`INSERT INTO capabilities (id, group_id, position, canonical_id, name, description, read_only, labels, annotations, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+		capability.ID, capability.GroupID, position, capability.CanonicalID, capability.Name, capability.Description, capability.ReadOnly, labels, annotations, now); err != nil {
 		return capabilityStorageError(operation, err)
 	}
 	return insertCapabilityServiceScopes(ctx, tx, operation, capability)

@@ -68,7 +68,8 @@ func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope 
 	return service
 }
 
-// upgradeBroker is the production broker started on a database migrated from 053 to 057.
+// upgradeBroker is the production broker started on a database migrated from 053 to 059, the
+// capability conversion in 055–057 plus the metadata and agent-icon columns the broker reads.
 type upgradeBroker struct {
 	*capabilityEnv
 	clientAssertion string
@@ -165,11 +166,11 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		_, err = db.ExecContext(ctx, journey2LegacyGrants, id.NewGrantID().String(), id.NewGrantID().String())
 		Expect(err).NotTo(HaveOccurred())
 
-		By("applying the production migrations up to 057")
-		Expect(postgres.MigrateTo(57)).To(Succeed())
+		By("applying the production migrations up to 059")
+		Expect(postgres.MigrateTo(59)).To(Succeed())
 		version, dirty, err := postgres.MigrationVersion()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(version).To(Equal(uint(57)))
+		Expect(version).To(Equal(uint(59)))
 		Expect(dirty).To(BeFalse())
 
 		By("starting the dual servers on the migrated store")
