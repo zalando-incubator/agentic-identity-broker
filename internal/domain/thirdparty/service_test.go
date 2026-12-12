@@ -194,7 +194,10 @@ func (m *functionFieldProviderRepository) Update(ctx context.Context, entity *mo
 
 func (m *functionFieldProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
 	if m.updateWithClientIdentityChangeFn == nil {
-		return errors.New("unexpected repository UpdateWithClientIdentityChange call")
+		if m.updateFn == nil {
+			return errors.New("unexpected repository UpdateWithClientIdentityChange call")
+		}
+		return m.updateFn(ctx, entity, &expectedVersion)
 	}
 	return m.updateWithClientIdentityChangeFn(ctx, entity, expectedVersion, current, changedAt)
 }
@@ -1688,7 +1691,7 @@ func TestThirdpartyOAuth2ProviderService_Update_WithNewSecret(t *testing.T) {
 	ctx := context.Background()
 	svcID := id.NewServiceID()
 	entity := minimalValidEntity(svcID, model.NewPlaintextSecret("new-secret"))
-	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
+	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, ClientID: entity.ClientID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
 
 	mockEnc.On("Encrypt", ctx, []byte("new-secret"), map[string]string{"service_id": svcID.String()}).
 		Return([]byte("new-encrypted"), nil)
@@ -1718,7 +1721,7 @@ func TestThirdpartyOAuth2ProviderService_Update_ProvisionsBranchKey(t *testing.T
 	ctx := context.Background()
 	svcID := id.NewServiceID()
 	entity := minimalValidEntity(svcID, model.NewPlaintextSecret("new-secret"))
-	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
+	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, ClientID: entity.ClientID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
 
 	var callSeq atomic.Int32 // incremented by each call; used to verify ordering
 
@@ -1761,7 +1764,7 @@ func TestThirdpartyOAuth2ProviderService_Update_BranchKeyProvisioningFailure_Abo
 	ctx := context.Background()
 	svcID := id.NewServiceID()
 	entity := minimalValidEntity(svcID, model.NewPlaintextSecret("new-secret"))
-	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
+	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, ClientID: entity.ClientID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
 
 	mockBKM.On("Create", ctx, serviceSubject(svcID)).Return("", fmt.Errorf("DynamoDB unavailable"))
 

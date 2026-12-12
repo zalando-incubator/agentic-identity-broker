@@ -175,7 +175,7 @@ func TestCredentialIdentity_SourceTransitionsPreserveAndCheckEstablishedIdentity
 						if identity == "missing" {
 							reason = model.CredentialSourceReasonIdentityMissing
 						}
-						if identity == "mismatching" && initial == model.CredentialSourceFilesystem && operation != "callback" {
+						if identity != "matching" && initial == model.CredentialSourceFilesystem && operation != "callback" {
 							assertClientIDInvalidated(t, err)
 						} else {
 							assertCredentialSourceReason(t, err, reason)
@@ -239,7 +239,11 @@ func TestCredentialIdentity_LegacyAbsenceAllowedOnlyForNeverTransitionedStored(t
 					assert.Equal(t, "legacy-client", requests[0].clientID)
 					assert.Equal(t, "stored-secret", requests[0].secret)
 				} else {
-					assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMissing)
+					if history == "stored filesystem stored round trip" && operation != "callback" {
+						assertClientIDInvalidated(t, err)
+					} else {
+						assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMissing)
+					}
 					assert.Empty(t, h.endpoint.captured(t))
 				}
 				if operation != "callback" {

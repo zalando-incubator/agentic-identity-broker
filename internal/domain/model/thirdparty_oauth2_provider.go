@@ -1064,9 +1064,10 @@ func (e *ThirdpartyOAuth2ProviderEntity) Copy() *ThirdpartyOAuth2ProviderEntity 
 			AuthorizeEndpoint: e.Endpoints.AuthorizeEndpoint,
 			JWKsURI:           e.Endpoints.JWKsURI,
 		},
-		CreatedAt: e.CreatedAt,
-		UpdatedAt: e.UpdatedAt,
-		Version:   e.Version,
+		CreatedAt:           e.CreatedAt,
+		UpdatedAt:           e.UpdatedAt,
+		Version:             e.Version,
+		ClientIdentityEpoch: e.ClientIdentityEpoch,
 	}
 	if e.CanonicalID != nil {
 		canonicalID := *e.CanonicalID

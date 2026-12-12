@@ -22,9 +22,10 @@ import (
 // clientIdentityStore is a migrated database with the production session repository and a plain
 // connection for seeding rows and for concurrent transactions.
 type clientIdentityStore struct {
-	ctx      context.Context
-	sessions *postgres.PostgresUserSessionRepository
-	db       *sql.DB
+	ctx       context.Context
+	sessions  *postgres.PostgresUserSessionRepository
+	providers *postgres.PostgresThirdpartyOAuth2ProviderRepository
+	db        *sql.DB
 }
 
 func newClientIdentityStore(t *testing.T) *clientIdentityStore {
@@ -44,7 +45,7 @@ func newClientIdentityStore(t *testing.T) *clientIdentityStore {
 	db, err := sql.Open("pgx", connStr)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return &clientIdentityStore{ctx: ctx, sessions: postgres.NewUserSessionRepository(adapter), db: db}
+	return &clientIdentityStore{ctx: ctx, sessions: postgres.NewUserSessionRepository(adapter), providers: postgres.NewPostgresThirdpartyOAuth2ProviderRepository(adapter), db: db}
 }
 
 // seedService inserts a stored service with clientID, or a filesystem service when clientID is
@@ -55,13 +56,13 @@ func (s *clientIdentityStore) seedService(t *testing.T, clientID id.ClientID, hi
 	var err error
 	if clientID.IsZero() {
 		_, err = s.db.ExecContext(s.ctx, `INSERT INTO thirdparty_oauth2_services
-			(id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes)
-			VALUES ($1, $2, 'Filesystem', NULL, NULL, 'filesystem', 'standard', 'https://provider.example.test', '[]')`,
+			(id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, token_endpoint, authorize_endpoint, scopes)
+			VALUES ($1, $2, 'Filesystem', NULL, NULL, 'filesystem', 'standard', 'https://provider.example.test', 'https://provider.example.test/token', 'https://provider.example.test/authorize', '[]')`,
 			serviceID, "fs-"+serviceID.String()[:8])
 	} else {
 		_, err = s.db.ExecContext(s.ctx, `INSERT INTO thirdparty_oauth2_services
-			(id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes)
-			VALUES ($1, 'Stored', $2, decode('0102', 'hex'), 'stored', 'standard', 'https://provider.example.test', '[]')`,
+			(id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, token_endpoint, authorize_endpoint, scopes)
+			VALUES ($1, 'Stored', $2, decode('0102', 'hex'), 'stored', 'standard', 'https://provider.example.test', 'https://provider.example.test/token', 'https://provider.example.test/authorize', '[]')`,
 			serviceID, clientID.String())
 	}
 	require.NoError(t, err)
@@ -113,6 +114,24 @@ func (s *clientIdentityStore) seedSession(t *testing.T, principal id.Principal, 
 		established, seed.epoch, seed.invalidatedAt)
 	require.NoError(t, err)
 	return sessionID
+}
+
+// history returns the service's change-history rows in epoch order.
+func (s *clientIdentityStore) history(t *testing.T, serviceID id.ServiceID) []model.ClientIdentityChange {
+	t.Helper()
+	rows, err := s.db.QueryContext(s.ctx, `SELECT epoch, client_id, changed_at FROM service_client_identity_changes WHERE service_id = $1 ORDER BY epoch`, serviceID)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var changes []model.ClientIdentityChange
+	for rows.Next() {
+		var change model.ClientIdentityChange
+		var clientID string
+		require.NoError(t, rows.Scan(&change.Epoch, &clientID, &change.ChangedAt))
+		change.ClientID = id.ClientID(clientID)
+		changes = append(changes, change)
+	}
+	require.NoError(t, rows.Err())
+	return changes
 }
 
 func clientIDPointer(value string) *id.ClientID {

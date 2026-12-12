@@ -1,0 +1,84 @@
+package oauth2session_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+)
+
+func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequest(t *testing.T) {
+	invalidatedAt := time.Now().Add(-time.Hour)
+	for _, tc := range []struct {
+		name   string
+		mutate func(*storage.UserSession)
+	}{
+		{name: "persisted invalidation", mutate: func(s *storage.UserSession) { s.ClientIDInvalidatedAt = &invalidatedAt }},
+		{name: "derived invalidation", mutate: func(s *storage.UserSession) { s.UpstreamClientID = new(id.ClientID("previous-client")) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			service, _, sessions, _, _, services := setupServiceWithConfig(t, nil)
+			principal := id.Principal("force@example.com")
+			serviceID := id.NewServiceID()
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			defer upstream.Close()
+			provider := createTestService(serviceID)
+			provider.Endpoints.TokenEndpoint = upstream.URL
+			require.NoError(t, services.Create(ctx, provider))
+			storeClientIdentitySession(t, sessions, principal, serviceID, -time.Minute, tc.mutate)
+
+			summary, err := service.ForceRefreshSession(ctx, principal, serviceID)
+
+			assert.Nil(t, summary)
+			require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+			require.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable)
+			require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
+			assert.Zero(t, calls.Load())
+		})
+	}
+}
+
+func TestSessionSweepNeverEvaluatesAnInvalidatedSession(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		t.Run(map[bool]string{false: "real run", true: "dry run"}[dryRun], func(t *testing.T) {
+			f := newSweepFixture(t)
+			var upstreamCalls atomic.Int32
+			f.provider(func(w http.ResponseWriter, _ *http.Request) {
+				upstreamCalls.Add(1)
+				sweepSuccess(w)
+			})
+			expired := time.Now().Add(-time.Minute)
+			invalidatedAt := time.Now().Add(-time.Hour)
+			for n, hasRefresh := range map[int]bool{1: true, 2: false} {
+				session := f.seed(n, &expired, nil, hasRefresh)
+				session.ClientIDInvalidatedAt = &invalidatedAt
+				require.NoError(t, f.repo.Create(context.Background(), session))
+			}
+			f.seed(3, &expired, nil, true)
+
+			result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{DryRun: dryRun})
+
+			require.NoError(t, err)
+			assertSweepCounts(t, result, 1, 0, 0, dryRun)
+			if dryRun {
+				assert.Zero(t, upstreamCalls.Load())
+			} else {
+				assert.Equal(t, int32(1), upstreamCalls.Load(), "only the current session is refreshed")
+			}
+		})
+	}
+}

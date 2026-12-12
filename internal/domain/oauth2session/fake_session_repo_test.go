@@ -282,7 +282,7 @@ func (r *testSessionRepository) ListExpiringSessions(ctx context.Context, thresh
 	r.mu.RLock()
 	var due []*storage.UserSession
 	for _, session := range r.sessions {
-		if session.RefreshRejected() || session.AccessTokenExpiresAt == nil || session.AccessTokenExpiresAt.After(threshold) {
+		if session.RefreshRejected() || r.read(session).ClientIDInvalidated() || session.AccessTokenExpiresAt == nil || session.AccessTokenExpiresAt.After(threshold) {
 			continue
 		}
 		if !cursor.ID.IsZero() && compareTestSessionExpiry(session, cursor.AccessTokenExpiresAt, cursor.ID) <= 0 {

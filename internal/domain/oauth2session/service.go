@@ -608,10 +608,11 @@ func (s *OAuth2SessionService) exchangeCodeWithRetry(
 	config *oauth2.Config,
 	service *model.ThirdpartyOAuth2ProviderEntity,
 	established *id.ClientID,
+	establishedDigest string,
 	code string,
 	verifier string,
 	authorizationParams map[string]string,
-) (resultToken *oauth2.Token, resultErr error) {
+) (resultToken *oauth2.Token, usedClientID id.ClientID, resultErr error) {
 	defer func() {
 		if resultErr != nil && ctx.Err() != nil && ctx.Value(sharedRefreshContextKey{}) != true {
 			resultErr = callerCanceledError(ctx, OperationCodeExchange, resultErr)
@@ -619,7 +620,7 @@ func (s *OAuth2SessionService) exchangeCodeWithRetry(
 	}()
 	client, err := s.tokenHTTPClient(service)
 	if err != nil {
-		return nil, sessionOperationError(ctx, OperationCodeExchange, DetailConfiguration, errors.Join(ErrInvalidConfiguration, err))
+		return nil, "", sessionOperationError(ctx, OperationCodeExchange, DetailConfiguration, errors.Join(ErrInvalidConfiguration, err))
 	}
 	var lastErr error = NewOperationError(NewErrorMetadata(OperationCodeExchange, DetailConfiguration), ErrInvalidConfiguration)
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
@@ -636,18 +637,18 @@ func (s *OAuth2SessionService) exchangeCodeWithRetry(
 		for name, values := range params {
 			opts = append(opts, oauth2.SetAuthURLParam(name, values[0]))
 		}
-		clientID, clientSecret, err := s.selectCredentials(ctx, service, credentialOperationExchange, established)
+		clientID, clientSecret, err := s.selectCredentials(ctx, service, credentialOperationExchange, established, establishedDigest)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if service.IsCIMDConfidentialClient() {
 			if s.cimdAssertionSigner == nil {
-				return nil, NewOperationError(NewErrorMetadata(OperationCodeExchange, DetailConfiguration).WithDependency(DependencySigning), ports.ErrCIMDKeyUnavailable)
+				return nil, "", NewOperationError(NewErrorMetadata(OperationCodeExchange, DetailConfiguration).WithDependency(DependencySigning), ports.ErrCIMDKeyUnavailable)
 			}
 			assertion, err := s.cimdAssertionSigner.SignClientAssertion(ctx, service.ClientID, service.Endpoints.TokenEndpoint)
 			if err != nil {
 				failure := sessionOperationError(ctx, OperationCodeExchange, DetailProviderUnavailable, errors.Join(ports.ErrCIMDKeyUnavailable, err))
-				return nil, failure.WithMetadata(failure.Metadata().WithDependency(DependencySigning))
+				return nil, "", failure.WithMetadata(failure.Metadata().WithDependency(DependencySigning))
 			}
 			opts = append(opts,
 				oauth2.SetAuthURLParam("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
@@ -658,7 +659,7 @@ func (s *OAuth2SessionService) exchangeCodeWithRetry(
 		config.ClientSecret = clientSecret
 		token, err := config.Exchange(ctx, code, opts...)
 		if err == nil {
-			return token, nil
+			return token, clientID, nil
 		}
 		if service.CredentialSource == model.CredentialSourceFilesystem && credentialProviderRejected(err) {
 			s.auditCredentialProviderRejection(ctx, service.ID, credentialOperationExchange)
@@ -669,11 +670,11 @@ func (s *OAuth2SessionService) exchangeCodeWithRetry(
 			lastErr = safeTokenExchangeError(err)
 		}
 		if (service.IsCIMDConfidentialClient() || service.Discovery.ClientMethod == model.ClientBootstrapDCR) && tokenExchangeErrorIsPermanent(err) {
-			return nil, lastErr
+			return nil, "", lastErr
 		}
 
 		if ctx.Err() != nil {
-			return nil, sessionOperationError(ctx, OperationCodeExchange, DetailCallerCanceled, errors.Join(lastErr, ctx.Err()))
+			return nil, "", sessionOperationError(ctx, OperationCodeExchange, DetailCallerCanceled, errors.Join(lastErr, ctx.Err()))
 		}
 		if attempt == s.config.MaxRetries-1 || !shouldRetryTokenExchange(err) {
 			break
@@ -693,11 +694,11 @@ func (s *OAuth2SessionService) exchangeCodeWithRetry(
 		case <-time.After(delay):
 			// Continue to next retry
 		case <-ctx.Done():
-			return nil, sessionOperationError(ctx, OperationCodeExchange, DetailCallerCanceled, errors.Join(lastErr, ctx.Err()))
+			return nil, "", sessionOperationError(ctx, OperationCodeExchange, DetailCallerCanceled, errors.Join(lastErr, ctx.Err()))
 		}
 	}
 
-	return nil, lastErr
+	return nil, "", lastErr
 }
 
 // =============================================================================
@@ -746,7 +747,7 @@ func (s *OAuth2SessionService) initiateOAuth2Flow(
 		s.logger.ErrorContext(ctx, "failed to fetch service for authorization", "service_id", serviceID, "oauth2_session", failure.Metadata())
 		return nil, failure
 	}
-	clientID, clientSecret, err := s.selectCredentials(ctx, service, credentialOperationInitiation, nil)
+	clientID, clientSecret, err := s.selectCredentials(ctx, service, credentialOperationInitiation, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -788,6 +789,8 @@ func (s *OAuth2SessionService) initiateOAuth2Flow(
 	}
 	if credentialSourceEligible(service) {
 		claims.UpstreamClientID = &clientID
+	} else {
+		claims.UpstreamClientIDHash = clientIDDigest(clientID)
 	}
 
 	// Encrypt state token
@@ -856,6 +859,8 @@ func (s *OAuth2SessionService) createSession(
 	token *oauth2.Token,
 	scope []string,
 	claims *OAuth2StateTokenClaims,
+	established *id.ClientID,
+	clientIdentityEpoch int64,
 ) (*storage.UserSession, error) {
 	// Bind ciphertext to the service so tokens cannot be decrypted under another service's context.
 	encryptionContext := domainencryption.NewServiceBranchKeySubject(serviceID).EncryptionContext()
@@ -893,7 +898,9 @@ func (s *OAuth2SessionService) createSession(
 			return false, nil
 		}
 		current.CallbackID = uuid.NewString()
-		current.UpstreamClientID = claims.UpstreamClientID
+		current.UpstreamClientID = established
+		current.ClientIdentityEpoch = clientIdentityEpoch
+		current.ClientIDInvalidatedAt = nil
 		current.EncryptedRefreshToken = encryptedRefresh
 		current.RefreshRejectedAt = nil
 		current.EncryptedAccessToken = encryptedAccess
@@ -924,7 +931,8 @@ func (s *OAuth2SessionService) createSession(
 		CallbackID:            uuid.NewString(),
 		ExpectedIssuerURI:     claims.IssuerURI,
 		ExpectedResource:      claims.Resource,
-		UpstreamClientID:      claims.UpstreamClientID,
+		UpstreamClientID:      established,
+		ClientIdentityEpoch:   clientIdentityEpoch,
 		EncryptedAccessToken:  encryptedAccess,
 		EncryptedRefreshToken: encryptedRefresh,
 		TokenType:             tokenType,
@@ -1005,7 +1013,7 @@ func (s *OAuth2SessionService) HandleCallback(
 
 	// Exchange authorization code for tokens (with retry)
 	s.logger.InfoContext(ctx, "exchanging authorization code for token", "service_id", req.ServiceID, "operation", OperationCodeExchange)
-	token, err := s.exchangeCodeWithRetry(ctx, cfg, service, claims.UpstreamClientID, req.Code, claims.PKCEVerifier, service.AuthorizationParams)
+	token, exchangeClientID, err := s.exchangeCodeWithRetry(ctx, cfg, service, claims.UpstreamClientID, claims.UpstreamClientIDHash, req.Code, claims.PKCEVerifier, service.AuthorizationParams)
 	if err != nil {
 		if errors.Is(err, model.ErrCredentialSourceUnavailable) {
 			return nil, err
@@ -1048,7 +1056,11 @@ func (s *OAuth2SessionService) HandleCallback(
 	}
 
 	// Create and store session
-	session, err := s.createSession(ctx, principal, req.ServiceID, token, scopes, claims)
+	var established *id.ClientID
+	if claims.UpstreamClientID != nil || claims.UpstreamClientIDHash != "" {
+		established = &exchangeClientID
+	}
+	session, err := s.createSession(ctx, principal, req.ServiceID, token, scopes, claims, established, service.ClientIdentityEpoch)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "failed to create session from token", "service_id", req.ServiceID, "oauth2_session", sessionFailureMetadata(err))
 		return nil, fmt.Errorf("failed to create session: %w", err)
@@ -1117,7 +1129,7 @@ func (s *OAuth2SessionService) RefreshAccessToken(
 		return nil, sessionOperationError(ctx, OperationRefresh, DetailRefreshUnavailable, ErrRefreshNotAvailable)
 	}
 
-	clientID, clientSecret, err := s.selectCredentials(ctx, entity, credentialOperationRefresh, established)
+	clientID, clientSecret, err := s.selectCredentials(ctx, entity, credentialOperationRefresh, established, "")
 	if err != nil {
 		if isCIMDClient {
 			s.auditCIMDTokenAcquisition(ctx, entity.ID, "refresh", "rejected")

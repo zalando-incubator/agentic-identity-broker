@@ -1014,7 +1014,14 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 		entity.ProtectedResources = persisted.ProtectedResources
 		expectedVersion = &persisted.Version
 	}
-	if err := s.repo.Update(ctx, entity, expectedVersion); err != nil {
+	basis := persisted
+	if discovered {
+		basis = persistedDiscovery
+	}
+	if *expectedVersion != basis.Version {
+		return storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")
+	}
+	if err := s.storeUpdate(ctx, basis, entity, *expectedVersion); err != nil {
 		if !discovered && entity.IsCIMDClient() {
 			s.auditCIMD(ctx, entity, "update", "rejected")
 		}
@@ -1034,6 +1041,16 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 	}
 	s.logger.InfoContext(ctx, "provider updated", "event", "service.thirdparty.provider_updated", "service_id", entity.ID, "display_name", entity.DisplayName, "public_client", entity.IsPublicClient())
 	return nil
+}
+
+// storeUpdate writes the update and, when it changes the effective stored client ID of basis,
+// records the Client Identity Epoch increment and its change-history row in the same write.
+func (s *ThirdpartyOAuth2ProviderService) storeUpdate(ctx context.Context, basis, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	current, changed := model.EffectiveClientIDChange(basis, entity)
+	if changed {
+		return s.repo.UpdateWithClientIdentityChange(ctx, entity, expectedVersion, current, time.Now().UTC())
+	}
+	return s.repo.Update(ctx, entity, &expectedVersion)
 }
 
 // List retrieves all providers and decrypts confidential secrets.

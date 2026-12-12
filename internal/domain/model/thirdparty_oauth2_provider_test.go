@@ -1526,3 +1526,9 @@ func TestEffectiveClientIDChange(t *testing.T) {
 		})
 	}
 }
+
+func TestThirdpartyOAuth2ProviderEntity_CopyKeepsClientIdentityEpoch(t *testing.T) {
+	entity := &ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), ClientIdentityEpoch: 3}
+
+	assert.Equal(t, int64(3), entity.Copy().ClientIdentityEpoch)
+}

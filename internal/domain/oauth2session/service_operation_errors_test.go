@@ -383,7 +383,7 @@ func TestExchangeAndRefreshLogsOmitURLAndCredentialMaterial(t *testing.T) {
 				service.config.MaxRetries = 2
 				service.config.RetryBaseDelay = time.Nanosecond
 				cfg := &oauth2.Config{ClientID: provider.ClientID.String(), Endpoint: oauth2.Endpoint{TokenURL: endpoint, AuthStyle: oauth2.AuthStyleInParams}}
-				_, err = service.exchangeCodeWithRetry(context.Background(), cfg, provider, nil, "sentinel-code", "sentinel-verifier", nil)
+				_, _, err = service.exchangeCodeWithRetry(context.Background(), cfg, provider, nil, "", "sentinel-code", "sentinel-verifier", nil)
 				require.ErrorIs(t, err, cause)
 				assert.NotContains(t, err.Error(), "sentinel-")
 			} else {

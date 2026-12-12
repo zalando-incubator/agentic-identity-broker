@@ -2,6 +2,8 @@ package oauth2session
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,13 +24,22 @@ func credentialSourceEligible(entity *model.ThirdpartyOAuth2ProviderEntity) bool
 	return !entity.IsPublicClient() && !entity.IsCIMDConfidentialClient() && entity.Flavor != model.OAuth2FlavorGoogle
 }
 
+// clientIDDigest is the fixed-size digest that authorization state seals for the service kinds
+// that do not seal the full client ID.
+func clientIDDigest(clientID id.ClientID) string {
+	sum := sha256.Sum256([]byte(clientID))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 // selectCredentials acquires credentials for one operation without changing the provider.
-// Only initiation may establish a new identity; exchange and refresh must retain theirs.
+// Only initiation may establish a new identity; exchange and refresh must retain theirs, given
+// as the full established client ID or, for a callback, the sealed digest of it.
 func (s *OAuth2SessionService) selectCredentials(
 	ctx context.Context,
 	entity *model.ThirdpartyOAuth2ProviderEntity,
 	operation string,
 	established *id.ClientID,
+	establishedDigest string,
 ) (clientID id.ClientID, clientSecret string, err error) {
 	candidate := *entity
 	if candidate.CredentialSource == "" && !candidate.CredentialSourceProvided {
@@ -80,18 +91,33 @@ func (s *OAuth2SessionService) selectCredentials(
 		}
 	}
 
-	if credentialSourceEligible(&candidate) && operation != credentialOperationInitiation {
-		if established == nil {
-			if candidate.CredentialSource != model.CredentialSourceStored || candidate.CredentialSourceTransitioned {
-				return "", "", model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMissing)
-			}
-		} else if established.IsZero() {
-			return "", "", model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMissing)
-		} else if clientID != *established {
-			return "", "", model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMismatch)
+	if operation != credentialOperationInitiation {
+		if err := checkEstablishedIdentity(&candidate, clientID, established, establishedDigest); err != nil {
+			return "", "", err
 		}
 	}
 	return clientID, clientSecret, nil
+}
+
+// checkEstablishedIdentity compares the selected client ID with the established identity for
+// every service kind. Without one, only kinds that never sealed an identity and legacy,
+// never-transitioned stored services proceed.
+func checkEstablishedIdentity(candidate *model.ThirdpartyOAuth2ProviderEntity, clientID id.ClientID, established *id.ClientID, establishedDigest string) error {
+	switch {
+	case established != nil && established.IsZero():
+		return model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMissing)
+	case established != nil:
+		if clientID != *established {
+			return model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMismatch)
+		}
+	case establishedDigest != "":
+		if clientIDDigest(clientID) != establishedDigest {
+			return model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMismatch)
+		}
+	case credentialSourceEligible(candidate) && (candidate.CredentialSource != model.CredentialSourceStored || candidate.CredentialSourceTransitioned):
+		return model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMissing)
+	}
+	return nil
 }
 
 func (s *OAuth2SessionService) auditCredentialSourceFailure(ctx context.Context, serviceID id.ServiceID, operation string, err error) {
