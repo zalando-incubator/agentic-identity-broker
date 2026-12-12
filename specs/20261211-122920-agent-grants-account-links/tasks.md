@@ -16,7 +16,7 @@ T017 extracts shared declaration/mandatory-set checks and T084 splits human core
 
 ## Phase 1: Setup
 
-- [ ] T001 Move the maintainer-approved `specs/20261211-122920-agent-grants-account-links/adrs/20261211-130600-agent-self-grants-and-service-account-links.md` to `adrs/20261211-130600-agent-self-grants-and-service-account-links.md`, preserve Accepted status and adjust its relative links; do not amend any ADR already merged on the default branch (Principle II; plan § Approval Items, ADR1).
+- [X] T001 Move the maintainer-approved `specs/20261211-122920-agent-grants-account-links/adrs/20261211-130600-agent-self-grants-and-service-account-links.md` to `adrs/20261211-130600-agent-self-grants-and-service-account-links.md`, preserve Accepted status and adjust its relative links; do not amend any ADR already merged on the default branch (Principle II; plan § Approval Items, ADR1).
 
 ## 🔒 Phase 2: Design Preconditions (Blocking Prerequisites) [MANDATORY]
 
