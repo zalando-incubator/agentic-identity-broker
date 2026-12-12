@@ -21,12 +21,18 @@ describe('CIMDConsentSummary', () => {
     expect(screen.getByText(/wants to access/)).toBeInTheDocument();
   });
 
-  it('renders logo when agentLogoUrl is provided', () => {
-    render(<CIMDConsentSummary {...baseProps} agentLogoUrl="https://example.com/logo.png" />);
-    const img = screen.getByRole('img');
-    expect(img).toHaveAttribute('src', 'https://example.com/logo.png');
-    expect(img).toHaveAttribute('alt', 'My Agent logo');
-    expect(img).toHaveAttribute('referrerpolicy', 'no-referrer');
+  it('renders only non-artwork information even with legacy and client logo inputs', () => {
+    const legacyProps = {
+      agentLogoUrl: 'https://legacy.example.com/logo.png',
+      logo_uri: 'https://client.example.com/logo.png',
+    };
+    const { container } = render(<CIMDConsentSummary {...baseProps} {...legacyProps} />);
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('agent.example.com')).toBeVisible();
+    expect(screen.getByText('My Agent')).toBeVisible();
+    expect(screen.getByText('GitHub')).toBeVisible();
+    expect(screen.getByText(/wants to access/)).toBeVisible();
   });
 
   it('renders without logo when agentLogoUrl is not provided', () => {

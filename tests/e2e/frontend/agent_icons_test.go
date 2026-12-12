@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/pages"
@@ -49,6 +50,8 @@ type agentIconBrowserJourney struct {
 	browserRequests atomic.Int64
 	executions      atomic.Int64
 	navigations     atomic.Int64
+	cimdToken       string
+	logoRequests    atomic.Int64
 }
 
 func (j *agentIconBrowserJourney) adminJSON(method, path string, body map[string]any, status int) map[string]any {
@@ -262,6 +265,26 @@ func (j *agentIconBrowserJourney) all(index int, source, state string) {
 	}
 }
 
+func (j *agentIconBrowserJourney) cimdDetail(source string, failImage bool) {
+	GinkgoHelper()
+	j.fresh(pages.AgentIconDetail, 0, source, func() error {
+		return j.consent.NavigateToAgentWithSessionToken(j.ctx, j.agents[0].ID, j.cimdToken)
+	})
+	j.expectIdentity(pages.AgentIconDetail, 0, source)
+	if failImage {
+		Expect(j.icons.FailImage(pages.AgentIconDetail, j.agents[0].Name)).To(Succeed())
+		j.expectIdentity(pages.AgentIconDetail, 0, "")
+	}
+	j.controls(pages.AgentIconDetail, 0)
+	summary, err := j.icons.ReadCIMDSummary()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(summary.Text).To(ContainSubstring("cimd-example.com"))
+	Expect(summary.Text).To(ContainSubstring(j.agents[0].Name))
+	Expect(summary.Text).To(ContainSubstring("Test Service " + fixtures.PlaceholderServiceID.String()))
+	Expect(summary.Images).To(BeZero(), "CIMD information is not a fourth artwork surface")
+	Consistently(func() int64 { return j.logoRequests.Load() }, 500*time.Millisecond, 25*time.Millisecond).Should(BeZero(), "client logo must never be fetched")
+}
+
 func (j *agentIconBrowserJourney) expectListInitials() {
 	GinkgoHelper()
 	Expect(j.list.NavigateToToolAuthorizations(j.ctx)).To(Succeed())
@@ -299,6 +322,16 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		j.approval = pages.NewApprovalPage(GetTestPage(), GetFrontendURL())
 		j.list = pages.NewToolAuthorizationsPage(GetTestPage(), GetFrontendURL())
 		j.icons = pages.NewAgentIconsPage(GetTestPage(), GetFrontendURL())
+		logoURI := GetFrontendURL() + "/agent-icons-client-logo.png"
+		j.cimdToken = newCIMDSessionToken(id.MustParseAgentID(j.agents[0].ID), "https://cimd-example.com/callback", &ports.SessionCIMDMetadata{
+			ClientID: "https://cimd-example.com/client_metadata.json", ClientName: "Client-asserted name",
+			RedirectURIs: []string{"https://cimd-example.com/callback"}, LogoURI: logoURI,
+		})
+		GetTestPage().OnRequest(func(request playwright.Request) {
+			if request.URL() == logoURI {
+				j.logoRequests.Add(1)
+			}
+		})
 	})
 
 	Context("when an operator assigns artwork to existing Agents", func() {
@@ -309,6 +342,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				j.expectIdentity(surface, 0, "")
 				j.screenshot(surface, 0, "before_assignment")
 			}
+			j.cimdDetail("", false)
 			j.write(0, agentIconSquare, false)
 			j.expectAdmin(0, agentIconSquare)
 			for _, surface := range []pages.AgentIconSurface{pages.AgentIconOverview, pages.AgentIconDetail} {
@@ -317,6 +351,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				j.controls(surface, 0)
 				j.screenshot(surface, 0, "configured")
 			}
+			j.cimdDetail(agentIconSquare, false)
 		})
 
 		// Scenario 1.3 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
@@ -402,6 +437,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 					Expect(j.approval.TakeScreenshot(j.ctx, "agent_icons_failed_approval_denied")).To(Succeed())
 				}
 			}
+			j.cimdDetail(agentIconSquare, true)
 		})
 
 		// Scenario 2.3 from specs/20261208-105237-agent-icons/spec.md (User Story 2).

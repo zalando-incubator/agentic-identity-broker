@@ -35,6 +35,11 @@ type AgentIconIdentity struct {
 	Embeddings  int              `json:"embeddings"`
 }
 
+type AgentIconCIMDSummary struct {
+	Text   string
+	Images int
+}
+
 type AgentIconsPage struct{ *Page }
 
 func NewAgentIconsPage(page playwright.Page, baseURL string) *AgentIconsPage {
@@ -134,6 +139,21 @@ func (p *AgentIconsPage) MandatoryPermissionAvailable(permission, service string
 		return false, err
 	}
 	return card.GetByLabel(service+" (required)", playwright.LocatorGetByLabelOptions{Exact: playwright.Bool(true)}).IsVisible()
+}
+
+func (p *AgentIconsPage) ReadCIMDSummary() (AgentIconCIMDSummary, error) {
+	var result AgentIconCIMDSummary
+	summary := p.GetPlaywrightPage().GetByText("wants to access").Locator("xpath=../..")
+	if err := summary.WaitFor(); err != nil {
+		return result, err
+	}
+	var err error
+	result.Text, err = summary.InnerText()
+	if err != nil {
+		return result, err
+	}
+	result.Images, err = summary.Locator("img").Count()
+	return result, err
 }
 
 func (p *AgentIconsPage) RememberDocument() error {

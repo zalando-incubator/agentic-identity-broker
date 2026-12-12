@@ -6,7 +6,6 @@ import { CIMDAdvancedDetails } from './CIMDAdvancedDetails';
 interface CIMDSectionProps {
   cimdMeta: CIMDMetadata;
   agentDisplayName: string;
-  agentLogoUrl?: string;
   services: ThirdpartyService[];
 }
 
@@ -19,7 +18,7 @@ function isLocalhostURI(uri: string): boolean {
   }
 }
 
-export function CIMDSection({ cimdMeta, agentDisplayName, agentLogoUrl, services }: CIMDSectionProps) {
+export function CIMDSection({ cimdMeta, agentDisplayName, services }: CIMDSectionProps) {
   const isLocalhostRedirect = isLocalhostURI(cimdMeta.redirect_uri);
   const accessTarget =
     services
@@ -37,7 +36,6 @@ export function CIMDSection({ cimdMeta, agentDisplayName, agentLogoUrl, services
         domain={cimdMeta.verified_domain}
         agentName={agentDisplayName}
         accessTarget={accessTarget}
-        agentLogoUrl={agentLogoUrl}
       />
       {isLocalhostRedirect && (
         <CIMDLocalhostWarning agentDisplayName={agentDisplayName} />

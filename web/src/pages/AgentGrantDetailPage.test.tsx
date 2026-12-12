@@ -209,11 +209,12 @@ describe('AgentGrantDetailPage', () => {
       expect(header).not.toBeNull();
       expect(header.querySelector('img[src^="https:"]')).toBeNull();
       expect(container.querySelector(`img[src="${cimdMeta.logo_uri}"]`)).toBeNull();
+      expect(container.querySelector(`img[src="${mockAgent.logoUrl}"]`)).toBeNull();
       const summary = screen.getByText(/wants to access/).parentElement!;
       expect(summary).toHaveTextContent('Research Assistant');
       expect(summary).toHaveTextContent('GitHub');
       expect(summary).toHaveTextContent('client.example.com');
-      expect(summary.parentElement!.querySelector('img')).toHaveAttribute('src', mockAgent.logoUrl);
+      expect(summary.parentElement!.querySelector('img')).toBeNull();
       expect(summary.parentElement!.querySelector('img[src^="data:"]')).toBeNull();
       expect(screen.getByText('Advanced Details')).toBeVisible();
     };

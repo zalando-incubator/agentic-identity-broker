@@ -769,7 +769,6 @@ export function AgentGrantDetailPage() {
             <CIMDSection
               cimdMeta={cimdMeta}
               agentDisplayName={agent.displayName}
-              agentLogoUrl={agent.logoUrl}
               services={services}
             />
           )}
