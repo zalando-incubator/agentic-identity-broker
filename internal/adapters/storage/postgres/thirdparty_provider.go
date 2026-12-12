@@ -198,7 +198,11 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) GetCanonicalIDs(ctx context
 	return canonicalIDs, nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) (err error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
+	return r.update(ctx, entity, expectedVersion)
+}
+
+func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.update.thirdparty_provider", "UpdateThirdpartyOAuth2Provider")
 	defer func() { endSpan(err) }()
 
