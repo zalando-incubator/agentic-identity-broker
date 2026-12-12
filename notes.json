@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 659
+    "investigation_after": 660
   },
   "issues": [
     {
@@ -378,12 +378,6 @@
       "note": "Posted shared OTLP-only constructor/wrapper plan; preserve typed ledger marker, principal/error policy, nested attrs and integer precision. Existing cross-sink test covers references only. Telemetry/ID race tests pass; fix candidate after capacity, no implementation."
     },
     {
-      "number": 687,
-      "state": "deferred",
-      "updated_at": "2026-12-09",
-      "note": "Submitted bug label. Main Agent/Permission Set name validators count bytes; capability names live in unmerged stack. Unicode 255/256 boundary fix candidate after capacity; no duplicate PR."
-    },
-    {
       "number": 688,
       "state": "deferred",
       "updated_at": "2026-12-09",
@@ -414,28 +408,22 @@
       "note": "Read current project and maintainer analyzer-doc convention proposal. #676 already supplies plugin and errortext; no duplicate implementation or reply to policy discussion. Continue remaining subissues."
     },
     {
-      "number": 655,
-      "state": "deferred",
-      "updated_at": "2026-12-10",
-      "note": "Live #676 implements repolint and plugin tooling; read body/diff. Leave issue open until merge; no duplicate fix or independent PR validation claim."
-    },
-    {
-      "number": 657,
-      "state": "commented",
-      "updated_at": "2026-12-10",
-      "note": "Verified seven placeholders plus two interface checks. Posted #709 cleanup coordination, package-level conformance and callback/helper-fact reachability fixtures; distinguish #707/#708 assertion quality. No analyzer implementation."
-    },
-    {
-      "number": 658,
-      "state": "commented",
-      "updated_at": "2026-12-11",
-      "note": "Posted driven-storage versus domain-service classification, declaration facts and alias/embedding/method-value fixtures. Routing needs middleware/stdlib allowance and explicit composite-literal scope. Existing repolint plugin on main; no analyzer implemented."
-    },
-    {
       "number": 659,
       "state": "commented",
       "updated_at": "2026-12-11",
       "note": "Posted folded SQL/tokenizer negative controls, object-based cross-ID and MustParse selection, generated UUID bridge and invalid-constant panic-test exception. Existing ID and plugin race tests pass; no analyzer implemented."
+    },
+    {
+      "number": 660,
+      "state": "commented",
+      "updated_at": "2026-12-12",
+      "note": "Posted receiver RegisterRoutes, regex-parameter normalization and Method/With/conditional fixtures. Empty health/ready reservations are not operations; actual server routes must be included. No analyzer or route-count agreement claimed."
+    },
+    {
+      "number": 722,
+      "state": "commented",
+      "updated_at": "2026-12-12",
+      "note": "Latest CI govulncheck reports six reachable stdlib advisories on Go1.27.4; fixes require1.27.5. Root selection unchanged by #723. Posted aligned toolchain/custom-linter patch plan; local verify exit137, no exploit or clean scan."
     }
   ],
   "fixes": [
@@ -488,12 +476,12 @@
       "note": "Verified published draft #665 and actual f32b0a73 head. Both check runs/statuses show CI and external test pipelines pass; approval pending. Submitted summary repair for escaped temporary link; do not duplicate fix/comments."
     },
     {
-      "issue": 670,
-      "pr": 682,
-      "branch": "repo-assist/eng-minimatch-patch-20261208-ca179e90cf49a5fb",
+      "issue": 687,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-687-unicode-name-limits",
       "status": "open",
-      "updated_at": "2026-12-11",
-      "note": "Superseded by merged #719: main override and both affected lock records now 11.0.12. Submitted close recommendation, not a conflict update/downgrade. #670 closed; subsequent Security failure #722 is separate and uninvestigated. Remove record once draft closes."
+      "updated_at": "2026-12-12",
+      "note": "Committed 1b11de76; final draft declaration uses aw_unicode687. Four name validators count runes. Red/green boundary/race tests, check/build pass; telemetry unchanged. Verify exits137 at govulncheck. Verify live PR next run; do not duplicate."
     }
   ],
   "checks": [
@@ -516,58 +504,58 @@
       "follow_up": null
     },
     {
-      "area": "ci",
-      "checked_at": "2026-12-08",
-      "result": "Latest scheduled Security 47904899892 reaches OSV: one low minimatch advisory fixed in 11.0.10. Local just verify timed out at 180s during scanning after static gate; remaining full-gate stages unrun.",
-      "follow_up": "Complete Security rerun still required; no green scan claim."
-    },
-    {
-      "area": "build",
-      "checked_at": "2026-12-08",
-      "result": "Production and VITE_COVERAGE=1 frontend builds pass. Unchanged documentation site builds after npm ci, with CSS minimizer warning. No backend source changes or new broker build.",
-      "follow_up": null
-    },
-    {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-11",
-      "result": "Eight live PRs; read both check/status channels and all comments/reviews/threads. No code failures reported. #424/#432/#448/#456 dirty with prior blockers; #682 newly dirty but superseded by merged #719. Submitted closure recommendation, no pushes.",
-      "follow_up": "Approvals remain pending; #420/#448 need restricted classification labels. Close #682 instead of resolving its dependency conflicts."
-    },
-    {
       "area": "code",
-      "checked_at": "2026-12-11",
-      "result": "Investigated #658/#659 against current port/handler/routing/SQL/ID sources and existing repolint. Submitted concrete scope and fixture guidance; no source changes or new analyzers in maintenance-only mode.",
-      "follow_up": "Resume at #660; #656 and #670 now closed, remove stale guidance actions."
+      "checked_at": "2026-12-12",
+      "result": "#687: four name limits now count Unicode code points; exact count/index diagnostics covered. #660 route extraction needs receiver calls, Method/With, regex-parameter normalization and actual health/ready routes.",
+      "follow_up": "Resume issue investigation after #660; no route analyzer implemented."
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-11",
-      "result": "Maintained just test override passes typed-ID suite uncached with race detector. just lint-plugin-test passes both telemetrylint and repolint with race detection. No new regression tests, full gate, PostgreSQL, browser or scanner result claimed.",
+      "checked_at": "2026-12-12",
+      "result": "Unicode 255/256 boundary tests red before fix, green after. Maintained just test override passes storage/agents/permissionset/capability packages uncached with race detection. No PostgreSQL/browser/E2E rerun.",
+      "follow_up": null
+    },
+    {
+      "area": "build",
+      "checked_at": "2026-12-12",
+      "result": "just build passes; just telemetry-doc succeeds with no diff. Working tree clean after focused four-file commit.",
+      "follow_up": null
+    },
+    {
+      "area": "tooling",
+      "checked_at": "2026-12-12",
+      "result": "Standalone just check passes: zero lint issues and 111 deliberate violations rejected. Earlier initial check timed out after linter output; successful rerun supersedes it.",
+      "follow_up": null
+    },
+    {
+      "area": "ci",
+      "checked_at": "2026-12-12",
+      "result": "just verify passes static gate and gosec (zero findings), then govulncheck terminates exit137. Later stages not reached. Live Security #722 reports six reachable stdlib advisories on Go1.27.4.",
+      "follow_up": "Align Go selections to patched toolchain and rerun complete scan; no new suppression."
+    },
+    {
+      "area": "dependencies",
+      "checked_at": "2026-12-12",
+      "result": "#723 module bundle does not change root Go1.27.4 selection; posted #722 toolchain fix guidance. #682 no longer open and removed from fixes; #719 remains merged. No dependency bundle or second PR.",
       "follow_up": null
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-11",
-      "result": "Scanned all open issues using overlapping oldest/newest lists and all open PR labels; none unlabelled. Rechecked 71 monthly action targets/comments; #656/#670 closed. No new checked-off actions or human acknowledgement.",
+      "checked_at": "2026-12-12",
+      "result": "144 open issues from overlapping oldest/newest lists; reread 72 monthly action comment threads and current summary. Removed closed #682/#657/#658 actions. No new checked-off monthly items.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-11",
-      "result": "Latest release v0.2.24 (Dec10) includes #718 typed-error classification. #719 subsequently merged. No release PR in maintenance-only mode.",
+      "checked_at": "2026-12-12",
+      "result": "Latest release v0.2.30 includes current #731 capability metadata change. No separate release proposal; keep name-limit correction as focused bug PR.",
       "follow_up": null
     },
     {
-      "area": "dependencies",
-      "checked_at": "2026-12-11",
-      "result": "Merged #719 supersedes #682: current main pins minimatch 11.0.12 in existing override and two lock records. Closed #670 removed from memory. Later Security failure #722 exists; not diagnosed this run.",
-      "follow_up": "Maintainer close recommendation submitted to #682; do not downgrade."
-    },
-    {
-      "area": "tooling",
-      "checked_at": "2026-12-11",
-      "result": "Main includes repolint errortext plugin and maintained lint-plugin-test recipe; both plugin modules pass race tests. rg unavailable, used standard grep/find. No full static gate or new lint enforcement claimed.",
-      "follow_up": null
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-12",
+      "result": "Seven live Repo Assist PRs before one planned draft; scheduled limit one. #682 closed; remove superseded closure priority. Existing conflict/publication holds retained; no new head-check assessment or pushes.",
+      "follow_up": "Verify new #687 draft publication and summary link next run."
     }
   ],
   "completed_actions": [
@@ -607,13 +595,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #659",
-      "note": "Continue #660 route/OpenAPI extraction. #656 closed via #718; #657 has active #721. #658/#659 now have concrete analyzer fixture plans. Maintenance-only; no duplicate implementation."
-    },
-    {
-      "task": 6,
-      "item": "Close superseded minimatch draft #682",
-      "note": "Merged #719 installs 11.0.12 in the exact override and two lockfile records; closure recommended on PR. Do not merge older 11.0.10 or spend integration work on it. New scan issue #722 is separate."
+      "item": "Resume oldest-first investigation after #660",
+      "note": "Continue #661 AST guard migration. #657/#658 closed; #659 active #733. #660 now has route extractor fixtures. #687 has prepared draft; verify publication before another fix."
     }
   ]
 }
