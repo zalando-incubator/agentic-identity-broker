@@ -1,0 +1,260 @@
+//go:build integration
+
+package migrations
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+)
+
+const (
+	clientIdentityStoredService     = "59000000-0000-0000-0000-000000000001"
+	clientIdentityFilesystemService = "59000000-0000-0000-0000-000000000002"
+	clientIdentityMismatchedSession = "59000000-0000-0000-0000-000000000101"
+	clientIdentityCurrentSession    = "59000000-0000-0000-0000-000000000102"
+	clientIdentityLegacySession     = "59000000-0000-0000-0000-000000000103"
+	clientIdentityFileSession       = "59000000-0000-0000-0000-000000000104"
+	clientIdentityRejectedSession   = "59000000-0000-0000-0000-000000000105"
+	clientIdentityRejectedAt        = "2026-01-02 03:04:05+00"
+)
+
+// clientIdentityMigrationFixture is a database at migration 058 with a stored service whose
+// client ID is B, a filesystem service, and sessions established with A, B, no client ID, and a
+// file client ID. Every access token is unexpired.
+func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
+	t.Helper()
+	pg := bootstrap.RequireSharedPostgres(t)
+	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "client_identity_58", func(t *testing.T, name string) {
+		pg.ApplyMigrationsUpTo(t, name, 58)
+	})
+	db, err := sql.Open("pgx", url)
+	require.NoError(t, err)
+	dir, err := filepath.Abs(filepath.Join("..", "..", "..", "migrations"))
+	require.NoError(t, err)
+	f := &MigrationTestFramework{db: db, connStr: url, dbName: name, migrationsDir: dir, cleanup: cleanup}
+	t.Cleanup(func() { f.Cleanup(t) })
+	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO thirdparty_oauth2_services
+		(id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes)
+		VALUES
+		('`+clientIdentityStoredService+`', 'stored-service', 'Stored', 'B', decode('0102','hex'), 'stored', 'standard', 'https://provider.example.test', '[]'),
+		('`+clientIdentityFilesystemService+`', 'filesystem-service', 'Filesystem', NULL, NULL, 'filesystem', 'standard', 'https://provider.example.test', '[]');
+		INSERT INTO user_sessions (id, principal, service_id, encrypted_access_token, access_token_expires_at, upstream_client_id, refresh_token_expires_at)
+		VALUES
+		('`+clientIdentityMismatchedSession+`', 'mismatched@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', NULL),
+		('`+clientIdentityCurrentSession+`', 'current@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'B', NULL),
+		('`+clientIdentityLegacySession+`', 'legacy@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
+		('`+clientIdentityFileSession+`', 'file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', NULL),
+		('`+clientIdentityRejectedSession+`', 'rejected@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', '`+clientIdentityRejectedAt+`');`))
+	return f
+}
+
+func clientIdentityColumns(t *testing.T, f *MigrationTestFramework) string {
+	t.Helper()
+	columns, err := f.QuerySQL(t, `SELECT COALESCE(string_agg(table_name || '.' || column_name || ':' || data_type || ':' || is_nullable || ':' || COALESCE(column_default, ''), ',' ORDER BY table_name, column_name), '')
+		FROM information_schema.columns
+		WHERE table_schema = 'public'
+		  AND ((table_name IN ('thirdparty_oauth2_services', 'user_sessions') AND column_name IN ('client_identity_epoch', 'client_id_invalidated_at'))
+		    OR table_name = 'service_client_identity_changes')`)
+	require.NoError(t, err)
+	return columns
+}
+
+func sessionClientIdentityState(t *testing.T, f *MigrationTestFramework, sessionID string) (upstream sql.NullString, epoch sql.NullInt64, invalidatedAt sql.NullTime) {
+	t.Helper()
+	err := f.db.QueryRowContext(context.Background(), `SELECT upstream_client_id, client_identity_epoch, client_id_invalidated_at FROM user_sessions WHERE id = $1`, sessionID).
+		Scan(&upstream, &epoch, &invalidatedAt)
+	require.NoError(t, err)
+	return upstream, epoch, invalidatedAt
+}
+
+func refreshTokenExpiresAt(t *testing.T, f *MigrationTestFramework, sessionID string) sql.NullTime {
+	t.Helper()
+	var value sql.NullTime
+	require.NoError(t, f.db.QueryRowContext(context.Background(), `SELECT refresh_token_expires_at FROM user_sessions WHERE id = $1`, sessionID).Scan(&value))
+	return value
+}
+
+const clientIdentityColumnsAfter059 = "service_client_identity_changes.changed_at:timestamp with time zone:NO:," +
+	"service_client_identity_changes.client_id:text:NO:," +
+	"service_client_identity_changes.epoch:bigint:NO:," +
+	"service_client_identity_changes.service_id:uuid:NO:," +
+	"thirdparty_oauth2_services.client_identity_epoch:bigint:NO:0," +
+	"user_sessions.client_id_invalidated_at:timestamp with time zone:YES:," +
+	"user_sessions.client_identity_epoch:bigint:YES:"
+
+func TestClientIdentityMigrationUpDownUp(t *testing.T) {
+	f := clientIdentityMigrationFixture(t)
+	require.NoError(t, f.Up(t, 60))
+	assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+
+	keys, err := f.QuerySQL(t, `SELECT string_agg(c.contype::text || ':' || pg_get_constraintdef(c.oid), ' | ' ORDER BY c.contype, pg_get_constraintdef(c.oid))
+		FROM pg_constraint c WHERE c.conrelid = 'service_client_identity_changes'::regclass`)
+	require.NoError(t, err)
+	assert.Contains(t, keys, "p:PRIMARY KEY (service_id, epoch)")
+	assert.Contains(t, keys, "f:FOREIGN KEY (service_id) REFERENCES thirdparty_oauth2_services(id) ON DELETE CASCADE")
+	assert.Contains(t, keys, "c:CHECK ((epoch > 0))")
+	assert.Contains(t, keys, "c:CHECK ((client_id <> ''::text))")
+
+	t.Run("060 marks only pre-existing mismatched stored-service sessions and infers no client ID", func(t *testing.T) {
+		for _, tc := range []struct {
+			session  string
+			upstream sql.NullString
+			marked   bool
+		}{
+			{clientIdentityMismatchedSession, sql.NullString{String: "A", Valid: true}, true},
+			{clientIdentityCurrentSession, sql.NullString{String: "B", Valid: true}, false},
+			{clientIdentityLegacySession, sql.NullString{}, false},
+			{clientIdentityFileSession, sql.NullString{String: "X", Valid: true}, false},
+			{clientIdentityRejectedSession, sql.NullString{String: "A", Valid: true}, true},
+		} {
+			upstream, epoch, invalidatedAt := sessionClientIdentityState(t, f, tc.session)
+			assert.Equal(t, tc.upstream, upstream, tc.session)
+			assert.False(t, epoch.Valid, "existing sessions read as epoch 0 (NULL): %s", tc.session)
+			assert.Equal(t, tc.marked, invalidatedAt.Valid, tc.session)
+		}
+		epoch, err := f.QuerySQL(t, `SELECT string_agg(client_identity_epoch::text, ',') FROM thirdparty_oauth2_services`)
+		require.NoError(t, err)
+		assert.Equal(t, "0,0", epoch)
+		history, err := f.CountRows(t, "service_client_identity_changes")
+		require.NoError(t, err)
+		assert.Zero(t, history)
+	})
+
+	t.Run("060 DOWN keeps the marker and 060 UP is idempotent", func(t *testing.T) {
+		_, _, marked := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
+		require.True(t, marked.Valid)
+		require.NoError(t, f.Down(t, 59))
+		_, _, kept := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
+		assert.Equal(t, marked, kept)
+		require.NoError(t, f.Up(t, 60))
+		_, _, again := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
+		assert.Equal(t, marked, again, "a re-run keeps the first marking time")
+	})
+
+	t.Run("history cascades with its service", func(t *testing.T) {
+		require.NoError(t, f.ExecuteSQL(t, `INSERT INTO thirdparty_oauth2_services
+			(id, display_name, client_id, client_secret_encrypted, credential_source, oauth2_flavor, issuer_uri, scopes)
+			VALUES ('59000000-0000-0000-0000-000000000003', 'Disposable', 'D', decode('01','hex'), 'stored', 'standard', 'https://provider.example.test', '[]');
+			INSERT INTO service_client_identity_changes (service_id, epoch, client_id, changed_at)
+			VALUES ('59000000-0000-0000-0000-000000000003', 1, 'D', now());
+			DELETE FROM thirdparty_oauth2_services WHERE id = '59000000-0000-0000-0000-000000000003';`))
+		history, err := f.CountRows(t, "service_client_identity_changes")
+		require.NoError(t, err)
+		assert.Zero(t, history)
+	})
+
+	require.NoError(t, f.Down(t, 58))
+	assert.Empty(t, clientIdentityColumns(t, f))
+	require.NoError(t, f.Up(t, 60))
+	assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+	version, dirty, err := f.Version(t)
+	require.NoError(t, err)
+	assert.Equal(t, uint(60), version)
+	assert.False(t, dirty)
+}
+
+// TestClientIdentityMigrationQuiescedRollbackFailsClosed checks that the previous release, whose
+// release path checks only refresh_token_expires_at (RefreshRejected), treats every invalidated
+// session as rejected after 060 DOWN and 059 DOWN, and that an observed rejection is kept.
+func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
+	f := clientIdentityMigrationFixture(t)
+	require.NoError(t, f.Up(t, 60))
+	_, _, mismatchedMarker := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
+	require.True(t, mismatchedMarker.Valid)
+
+	// The stored client ID changed B → C → B: only history (rule (b)) invalidates the B session.
+	fileMarker := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO service_client_identity_changes (service_id, epoch, client_id, changed_at)
+		VALUES ('`+clientIdentityStoredService+`', 1, 'C', now()), ('`+clientIdentityStoredService+`', 2, 'B', now());
+		UPDATE thirdparty_oauth2_services SET client_identity_epoch = 2 WHERE id = '`+clientIdentityStoredService+`';`))
+	_, err := f.db.ExecContext(context.Background(), `UPDATE user_sessions SET client_id_invalidated_at = $1 WHERE id = $2`, fileMarker, clientIdentityFileSession)
+	require.NoError(t, err)
+	_, _, currentMarker := sessionClientIdentityState(t, f, clientIdentityCurrentSession)
+	require.False(t, currentMarker.Valid, "the B session must be invalidated by history only")
+
+	require.NoError(t, f.Down(t, 59))
+	require.NoError(t, f.Down(t, 58))
+	readTime := time.Now()
+	assert.Empty(t, clientIdentityColumns(t, f))
+
+	historyOnly := refreshTokenExpiresAt(t, f, clientIdentityCurrentSession)
+	require.True(t, historyOnly.Valid, "a history-only invalidation must become a refresh rejection")
+	assert.False(t, historyOnly.Time.After(readTime))
+
+	file := refreshTokenExpiresAt(t, f, clientIdentityFileSession)
+	require.True(t, file.Valid, "a file marker must become a refresh rejection")
+	assert.True(t, fileMarker.Equal(file.Time))
+
+	mismatched := refreshTokenExpiresAt(t, f, clientIdentityMismatchedSession)
+	require.True(t, mismatched.Valid)
+	assert.True(t, mismatchedMarker.Time.Equal(mismatched.Time))
+
+	legacy := refreshTokenExpiresAt(t, f, clientIdentityLegacySession)
+	assert.True(t, legacy.Valid, "a session without an Established Client ID is superseded by any later change")
+
+	rejected := refreshTokenExpiresAt(t, f, clientIdentityRejectedSession)
+	require.True(t, rejected.Valid)
+	expectedRejection, err := time.Parse("2006-01-02 15:04:05-07", clientIdentityRejectedAt)
+	require.NoError(t, err)
+	assert.True(t, expectedRejection.Equal(rejected.Time), "an observed refresh rejection must stay unchanged")
+
+	unexpired, err := f.CountRows(t, "user_sessions", "access_token_expires_at > now()")
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), unexpired, "the fold-in changes no access token")
+}
+
+// holdSessionRowLock locks one user_sessions row FOR UPDATE, as a refresh does across its
+// provider call, and returns a function that commits the holding transaction.
+func holdSessionRowLock(t *testing.T, f *MigrationTestFramework) func() {
+	t.Helper()
+	traffic, err := f.db.BeginTx(context.Background(), nil)
+	require.NoError(t, err)
+	_, err = traffic.ExecContext(context.Background(), `SELECT id FROM user_sessions WHERE id = $1 FOR UPDATE`, clientIdentityCurrentSession)
+	require.NoError(t, err)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			require.NoError(t, traffic.Commit())
+		}
+	}
+	t.Cleanup(release)
+	return release
+}
+
+func TestClientIdentityMigrationRetriesTheExclusiveLock(t *testing.T) {
+	t.Run("succeeds when a session row lock ends within the retry budget", func(t *testing.T) {
+		f := clientIdentityMigrationFixture(t)
+		release := holdSessionRowLock(t, f)
+		timer := time.AfterFunc(1500*time.Millisecond, release)
+		defer timer.Stop()
+		started := time.Now()
+		require.NoError(t, f.Up(t, 59))
+		assert.GreaterOrEqual(t, time.Since(started), time.Second, "the migration must have waited for the row lock")
+		assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+	})
+
+	t.Run("fails with lock_not_available and keeps the 058 schema when the lock outlasts the budget", func(t *testing.T) {
+		f := clientIdentityMigrationFixture(t)
+		release := holdSessionRowLock(t, f)
+		started := time.Now()
+		err := f.Up(t, 59)
+		require.ErrorContains(t, err, "could not obtain lock on relation")
+		elapsed := time.Since(started)
+		assert.GreaterOrEqual(t, elapsed, 9*time.Second, "the migration must retry for about ten seconds")
+		assert.Less(t, elapsed, 15*time.Second)
+		assert.Empty(t, clientIdentityColumns(t, f), "contention must roll back every schema change")
+		release()
+		require.NoError(t, f.Force(t, 58))
+		require.NoError(t, f.Up(t, 60))
+		assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+	})
+}

@@ -108,7 +108,16 @@ info:
     holds. The change is additive. Every other permit member, the denial codes, the consent API
     and the token-exchange response are unchanged.
 
-  version: 2.3.0
+    ## Client-ID Session Invalidation (End-User API 3.0.0)
+
+    Replaces `2.3.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
+    established with another client ID: third-party token exchange returns `400 invalid_grant` with
+    the service-specific recovery `error_uri` even when the stored access token has not expired, and
+    `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` (including
+    on first detection of a changed filesystem client-ID file, which returned `500 internal_error` in
+    `2.x`). Response shapes do not change.
+
+  version: 3.0.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -1443,9 +1452,11 @@ paths:
         "409":
           description: |
             The session cannot be refreshed. `refresh_unavailable` means no refresh token is
-            stored. `refresh_rejected` means the provider already rejected the stored refresh
-            token with `invalid_grant`; the broker does not contact the provider again and the
-            user must log in to the service again.
+            stored, or the session was invalidated by a service client-ID change (no provider
+            refresh request is sent even if a refresh token is stored; reconnect the service to
+            obtain a new session). `refresh_rejected` means the provider already rejected the stored
+            refresh token with `invalid_grant`; the broker does not contact the provider again and
+            the user must log in to the service again.
           content:
             application/json:
               schema:
@@ -5043,10 +5054,15 @@ components:
           type: boolean
           description: |
             True when the broker cannot obtain another access token for this session: the
-            provider rejected the stored refresh token with `invalid_grant`, or the access token
-            expired and no refresh token is stored. A recorded rejection takes effect even while
-            the stored access token has not expired. An expired access token with a stored,
-            not-rejected refresh token does not require reauthentication.
+            provider rejected the stored refresh token with `invalid_grant`, the access token
+            expired and no refresh token is stored, or the broker recorded that the service's
+            client ID changed after the session was established. A credential-file change is
+            recorded when the session is next used (token request, refresh, or sweep). A recorded
+            rejection or client-ID change takes effect even while the stored access token has not
+            expired. A client-ID change stays in effect if the client ID later changes back. An
+            expired access token with a stored, not-rejected
+            refresh token does not require reauthentication. Connect the service again to clear
+            this state.
         is_expired:
           type: boolean
           deprecated: true

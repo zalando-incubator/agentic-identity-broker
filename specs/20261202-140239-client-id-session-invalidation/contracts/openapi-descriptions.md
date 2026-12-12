@@ -1,6 +1,6 @@
 # Contract: OpenAPI Description Changes (API Draft)
 
-**Feature**: [../spec.md](../spec.md) | **Status**: Draft, needs maintainer confirmation (Principles IV, X)
+**Feature**: [../spec.md](../spec.md) | **Status**: Confirmed by the maintainer on 2026-12-12 (T013; Principles IV, X)
 
 No schema, parameter, or response shape changes.
 

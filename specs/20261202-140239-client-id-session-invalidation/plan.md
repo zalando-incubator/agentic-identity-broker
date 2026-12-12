@@ -86,15 +86,15 @@ marking), 1 new port method, 1 new table, 2 OpenAPI updates (End-User `3.0.0`, A
 | Domain model (fields, value object, derived rule; no new aggregate or typed ID) | Done: [data-model.md](data-model.md) |
 | Glossary terms | Designed (data-model §4). Phase 2 adds them to `ARCHITECTURE.md` and the root `AGENTS.md`. |
 | Configuration design | Not applicable: no parameter (spec, Configuration Requirements) |
-| API design | End-User major bump (`2.3.0 → 3.0.0`) and Admin patch (`4.1.0 → 4.1.1`) proposed; maintainer confirmation pending in this PR (T013). |
+| API design | Confirmed (T013): the PR maintainer and author of zalando-incubator/agentic-identity-broker#618 confirmed the End-User major bump (`2.3.0 → 3.0.0`), the Admin patch (`4.1.0 → 4.1.1`), and the wording of [contracts/openapi-descriptions.md](contracts/openapi-descriptions.md) on 2026-12-12, in the implementation session that answers the T013 question of the PR description. |
 | Database design | Done: data-model §5, migrations `059` and `060` (re-check the numbers at implementation) |
 | Persistence design choice | Done: epoch plus change history, not a transactional bulk session update and not epoch only (research §4, §13) |
 | E2E design (1:1 mapping) | Done: table below |
 | Frontend Playwright and screenshots | Designed: US3.3 row below. No `web/` change. |
 | ADR | Designed: research §11. Written and accepted in Phase 2. |
 
-**Gate outcome**: No violation, and no complexity exception is needed. The only open blocking item is
-the maintainer's API confirmation, which the Phase 2 tasks record before implementation.
+**Gate outcome**: No violation, and no complexity exception is needed. The maintainer's API
+confirmation, the only blocking item, is recorded above (T013).
 
 **Post-design re-check (Phase 1)**: The contracts keep the response shapes, the hexagonal boundaries,
 the existing recovery link, and the existing audit records. The new port method makes every recorded

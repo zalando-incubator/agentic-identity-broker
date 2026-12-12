@@ -236,6 +236,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. `20261210-160625-embedded-postgres-test-servers` supersedes the PostgreSQL container for Go tests. |
 | 20261211-142229 | `adrs/20261211-142229-capability-object-metadata.md` | Labels and annotations on Capability Groups and Capabilities: full replacement on group writes, `capabilities[<index>]:`-prefixed fixed messages, shared 512 KiB body limit, migration `058`, Admin API 4.1.0, no runtime effect; partly supersedes `20261127-190555-capability-model` |
 | 20261210-160625 | `adrs/20261210-160625-embedded-postgres-test-servers.md` | Go tests start embedded PostgreSQL 17 through `tests/postgrestest` from a prefetched cache, without Docker; a start failure fails the test; `TEST_POSTGRES_RUN_AS` for `root` callers. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
+| 20261212-221836 | `adrs/20261212-221836-client-id-session-invalidation.md` | Client-ID Invalidation: Established Client ID for every kind, Client Identity Epoch with append-only change history, derived check before release and refresh, persisted file detection at use, migrations `059`/`060` (quiesced rollback only), End-User API 3.0.0, Admin API 4.1.1; partly supersedes `041-oauth2-client-secret-file-overrides` and `046-observed-refresh-token-rejection` |
 
 ## Domain Glossary
 
@@ -284,6 +285,9 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Label** | Identifying key/value in Object Metadata: Kubernetes qualified-name key, empty or 1–63-character value, at most 64; matched literally; `agenticidentitybroker.dev` prefix reserved. |
 | **Annotation** | Non-identifying key/value in Object Metadata: label key rules, UTF-8 value without U+0000, at most 65,536 decoded bytes per object. |
 | **Refresh Rejection** | Observed terminal provider `invalid_grant` for a stored refresh token (`UserSession.RefreshRejectedAt`). The broker never predicts refresh-token expiry. |
+| **Established Client ID** | The non-secret client ID that obtained a UserSession's tokens (`UpstreamClientID`). Recorded for every service kind at authorization. Only a new authorization callback replaces it. |
+| **Client Identity Epoch** | Per-service counter that increases by one, with one append-only change-history row (the new stored client ID and its time), each time an Admin update changes the service's effective stored client ID. A session records the epoch under which it was established. |
+| **Client-ID Invalidation** | UserSession state in which its Established Client ID is no longer current: derived from the Client Identity Epoch and change history after an Admin change, or recorded when the broker reads a different file client ID at use. It blocks release, refresh, and consent use until the user reconnects or terminates the session, and survives a revert of the client ID. |
 | **Service Account** | Provider-issued machine credential attached to one ThirdpartyOAuth2Service for life, with a Ceiling; ID and Kind fixed, `canonical_id` unique within the service and renamable. Stored encrypted under the service's `service_id` context, never returned; a service holding one cannot be deleted. |
 | **Kind** | How a Service Account obtains tokens; selects the accepted Credential Formats; fixed after creation. First kind: `jwt_bearer`. |
 | **Credential Format** | Shape of a Service Account secret within its Kind; discriminates the encrypted credential document. First format: `signed_jwt`, a JWT signed outside the broker, checked for form only and never verified. |
@@ -293,7 +297,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Virtual Service Scope** | Broker-only `<public URL>/sessions/<canonical-id-or-UUID>` requesting a usable, grant-covered third-party session; never a provider scope or an implicit permission selection. |
 | **Requested Service Set** | Deduplicated services named by the virtual scopes of an authorization or refresh request, without changing permanent Agent requirements. |
 | **Service-Scope Binding** | Scope-string-to-service-UUID map sealed in the `session_token` continuation; pins service identity through consent re-entry. Never persisted on codes or refresh tokens. |
-| **Session Usability** | Verified effective provider scopes and established client identity with valid or successfully refreshed access: usable, missing, definitively unusable, or transiently unverifiable. Stored refreshability alone is not verification. |
+| **Session Usability** | Verified effective provider scopes and established client identity with valid or successfully refreshed access: usable, missing, definitively unusable (including a refresh rejection or a Client-ID Invalidation), or transiently unverifiable. Stored refreshability alone is not verification. |
 
 ## Development Workflow
 

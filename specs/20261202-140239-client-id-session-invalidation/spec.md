@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft — planned and tasked; the API description confirmation (`tasks.md` T013) is pending, and no implementation approval is recorded
+**Status**: Implemented — the API description confirmation (`tasks.md` T013) is recorded in `plan.md`
 
 **Input**: User description: "I need sessions to get invalidated after service client-id change" — [Issue #388 — Invalidate tokens after service client-id change](https://github.com/zalando-incubator/agentic-identity-broker/issues/388)
 
