@@ -134,6 +134,15 @@ the failed exchange, complete the provider login, and repeat the agent's request
 - **Filesystem file changes back before first use**: When the file changes from A to B and back to A
   before any token request for a session, the broker never observes B for that session, and the
   session stays usable with A. The broker detects file changes at use; it does not watch files.
+- **Replicas with divergent mounts**: While one replica's mount shows B and another's still shows A,
+  the lagging replica can release a token of an unmarked session established with A, and it can
+  invalidate a session newly established with B; that user reconnects once more after the mounts
+  agree. Operators shorten the window by publishing the pair with a rolling restart and by keeping
+  the session sweep off until every replica shows the new pair.
+- **Rollback to the previous release**: The previous release ignores the change history and the
+  persisted invalidation. Rollback is supported only when no broker replica serves traffic until
+  the migration rollback has folded both into the refresh-rejection state. An image-only rollback
+  that keeps the new schema is not supported.
 - **Source transitions**: A stored-to-filesystem transition does not read files and invalidates
   nothing at commit. The first use compares sessions with the file's client ID. A session without a
   recorded client ID is invalidated at that first use (FR-005). A
@@ -393,7 +402,7 @@ and `scope` `https://broker.example.com/sessions/zalando-platform`.
 
 **Recording the establishing client ID**
 
-- **FR-001**: Every newly established session MUST record the full client ID that the broker used to obtain its tokens, while sealing a fixed-size digest (SHA-256) of the initiating client ID in the authorization state token so long client IDs (such as stateless DCR public clients) stay within the state token size cap. For the kinds whose state token carried the full client ID before this feature, the state token MUST keep carrying it, so a callback served by a previous release during a rollout or rollback still finds the identity. This applies to every service kind (shared-secret, static public, CIMD, and Google-flavor) across every supported credential source (`stored` for all kinds; `filesystem` where supported by the service validation rules). Refresh MUST NOT change the recorded client ID. Only a new authorization callback can replace it. During a rolling upgrade, a callback whose state token was minted by a previous release without a sealed client-ID digest or legacy sealed client ID creates a legacy session without an Established Client ID, which the next client-ID change invalidates (FR-002, FR-005). (US1.3, US3.1)
+- **FR-001**: Every newly established session MUST record the full client ID that the broker used for its successful code exchange (for a filesystem-sourced service, the value read from the client-ID file for that exchange). The authorization state token MUST bind the initiating client ID: for the kinds whose state token carried the full client ID before this feature, it keeps carrying only that full client ID, so their state tokens do not grow and a callback served by a previous release still finds the identity; for the other kinds, it carries a fixed-size digest (SHA-256), so long client IDs (such as stateless DCR public clients) stay within the state token size cap. This applies to every service kind (shared-secret, static public, CIMD, and Google-flavor) across every supported credential source (`stored` for all kinds; `filesystem` where supported by the service validation rules). Refresh MUST NOT change the recorded client ID. Only a new authorization callback can replace it. During a rolling upgrade, a callback whose state token was minted by a previous release without a sealed client-ID digest or legacy sealed client ID creates a legacy session without an Established Client ID, which the next client-ID change invalidates (FR-002, FR-005). (US1.3, US3.1)
 
 **Invalidation through the Admin API**
 
@@ -403,7 +412,7 @@ and `scope` `https://broker.example.com/sessions/zalando-platform`.
 
 **Invalidation through credential files**
 
-- **FR-005**: Before the broker releases a stored access token or refreshes a session of a filesystem-sourced service (using the service credential source resolved at the start of the request), it MUST read the current client ID under the existing credential-file rules. When the read succeeds, the broker MUST compare the file value with the session's recorded client ID; on a difference, or when the session has no recorded client ID, the broker MUST invalidate the session. A read failure follows FR-006. (US2.1, US2.2, US2.5)
+- **FR-005**: Before the broker releases a stored access token or refreshes a session of a filesystem-sourced service (using the service credential source resolved at the start of the request), it MUST read the current client ID under the existing credential-file rules. When the read succeeds, the broker MUST compare the file value with the session's recorded client ID; on a difference, or when the session has no recorded client ID, the broker MUST invalidate the session. A read failure follows FR-006. Each broker replica acts on the file value that its own mount shows. The broker MUST persist the invalidation only when the service credential source and version and the session's callback generation that the comparison used are still current under the session lock; otherwise it MUST write nothing. (US2.1, US2.2, US2.5; Edge Cases)
 - **FR-006**: If the client ID cannot be read, the broker MUST release no token, MUST return the existing `credential_source_unavailable` infrastructure failure without a recovery URI, and MUST NOT invalidate the session. (US2.3)
 - **FR-007**: A matching client ID MUST let the operation continue, including after a secret-only rotation. (US2.4)
 
@@ -488,7 +497,7 @@ unchanged. Invalidation is always on and cannot be disabled (Constitution I).
 ### API Requirements
 
 - **API-001**: The End-User API response shapes do not change, and `api/enduser/openapi.yaml` bumps its major version (`2.3.0 → 3.0.0`, Constitution Principle X) because two released behaviors change on existing routes: an unexpired, unrejected session after an Admin client-ID change now returns `400 invalid_grant` instead of releasing its token, and `POST /api/third-party/{serviceId}/session/refresh` on a filesystem client-ID mismatch returns `409 refresh_unavailable` instead of `500 internal_error`. The `UserSessionSummary.requires_reauthentication` description MUST name recorded client-ID invalidation as a cause (noting that a credential-file change is recorded at next use), and the `POST /api/third-party/{serviceId}/session/refresh` `409 refresh_unavailable` description MUST state that it also applies to client-ID-invalidated sessions even when a refresh token is stored.
-- **API-002**: The Admin API request and response shapes do not change. In `api/admin/openapi.yaml`, the `PUT /api/services/{service-id}` description MUST state which updates invalidate sessions, and the `POST /api/sessions/sweep` description and its `failed` field description MUST state that first detection of a changed client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
+- **API-002**: The Admin API request and response shapes do not change. In `api/admin/openapi.yaml`, the `PUT /api/services/{service-id}` description MUST state which updates invalidate sessions, and the `POST /api/sessions/sweep` Selection, Processing, and Dry run descriptions and its `skipped` and `failed` field descriptions MUST state how client-ID invalidation changes candidate selection and counts, including that first detection of a changed client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
 - **API-003**: The token-exchange and impersonation error responses and their `error_uri` targets do not change.
 
 ### Database Requirements
@@ -518,7 +527,7 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
 ### Measurable Outcomes
 
 - **SC-001**: After an Admin API client-ID change, the broker returns 0 tokens obtained with the previous client ID for token requests that start after the update response. The acceptance suite verifies this for every service kind.
-- **SC-002**: After a mounted client-ID change, the broker returns 0 tokens obtained with the previous client ID, starting with the first token request that follows the publication.
+- **SC-002**: After a mounted client-ID change, each broker replica returns 0 tokens obtained with the previous client ID, starting with the first token request that the replica serves after its mount shows the new pair. The fleet-wide guarantee starts when every replica's mount shows the new pair (FR-005, Edge Cases).
 - **SC-003**: An affected user regains access with one link or Login click and one provider sign-in, with no other steps. The agent's next request succeeds.
 - **SC-004**: 100% of sessions on unaffected services, and 100% of user grants, keep working without change.
 - **SC-005**: Invalidated sessions cause 0 provider refresh requests.

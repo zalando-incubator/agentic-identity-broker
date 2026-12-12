@@ -45,10 +45,10 @@ The broker evaluates the steps in order. The first step that applies decides.
 | 1 | No session | Existing `session_missing` behavior |
 | 2 | Session is client-ID invalidated: derived (superseded) or persisted | `client_id_invalidated`. No decryption, no provider request. |
 | 3 | Service is `filesystem` and `ReadClientID` fails (missing binding, not found, permission denied, empty, too large, not regular, read failed) | Existing `credential_source_unavailable` server error without `error_uri`. Nothing is written (US2.3). |
-| 4 | Service is `filesystem` and the file value differs from the Established Client ID, or none is recorded | Persist `client_id_invalidated_at` on this session under the session lock if the callback generation is unchanged; if a newer callback generation committed before the lock, leave the new session untouched and return `client_id_invalidated` for this request without retrying. |
+| 4 | Service is `filesystem` and the file value differs from the Established Client ID, or none is recorded | Persist `client_id_invalidated_at` on this session under the session lock only if the post-lock read shows the compared callback generation and the compared service binding (version, credential source, canonical ID). If a newer callback generation committed before the lock, leave the new session untouched and return `client_id_invalidated` without retrying. If the service binding changed, write nothing and re-evaluate the request once from step 1 with a fresh session and service read; a second stale binding returns the step 3 failure without writing. |
 | 5 | Otherwise | Existing behavior: release a valid token, or refresh. For a `filesystem` service at refresh, an `identity_mismatch` or `identity_missing` result persists the invalidation as in step 4 only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start, keeps the existing `session.oauth2.credential_source_failed` (`operation=refresh`) log, and returns `client_id_invalidated` (joining `ErrClientIDInvalidated`, `ErrReauthenticationRequired`, and `ErrRefreshNotAvailable`). On a previously transitioned `stored` service, a legacy session without a recorded client ID keeps its existing non-persistent refresh refusal (`041-oauth2-client-secret-file-overrides`) so its still-valid access token stays releasable until a client-ID change. |
 
-Steps 3 and 4 use the service credential source resolved at the start of the request. Step 3 reads
+Steps 3 and 4 use the service credential source resolved at the start of the request. Each replica reads its own mount: while mounts disagree after a publication, the result depends on the replica that serves the request (FR-005, SC-002). Step 3 reads
 only the client-ID file. In `refreshLockedSession`, a `filesystem` service runs steps 3 and 4
 (`ReadClientID` and comparison) before the `CanRefresh` check and before `ReadPair`, so a changed
 client-ID file is detected and persisted even when the secret file is missing or no refresh token
@@ -59,7 +59,7 @@ session sweep all use these steps. Forced refresh joins `ErrClientIDInvalidated`
 refresh token is stored (documented in `contracts/openapi-descriptions.md`). Background refresh and
 the sweep skip a session that is already invalidated at step 2 and count no failure; on a due
 filesystem session whose client-ID file changed, a real sweep's first detection at step 4/5 persists
-`client_id_invalidated_at` and counts the candidate as `failed`, and later sweeps exclude it.
+`client_id_invalidated_at` and counts the candidate as `failed`, and later sweeps exclude it. A due candidate without a refresh token reaches `checkUnrefreshableSweepCandidate` instead of `refreshLockedSession`; its locked, still-due branch runs steps 3 and 4 with the credential source and binding from the post-lock read, without a provider lookup or secret read, before it returns unavailable. A dry run reads no file and writes nothing. Selection and counts follow [openapi-descriptions.md](openapi-descriptions.md) §2.
 
 Virtual Service Scope evaluation (`ServiceSessionSnapshot` via `GetValidAccessToken`) also applies
 steps 3 and 4 for `filesystem` services: a client-ID mismatch or missing Established Client ID maps
@@ -70,7 +70,7 @@ to `unusable_definitive`, and a `ReadClientID` failure maps to `unverifiable_tra
 Every flight recipient that receives a session from a refresh started by another request checks
 `ClientIDInvalidated()` on the returned session before it decrypts anything (closing the case where
 another request persisted a file-detected invalidation before the flight locked the row and a
-background flight returned that row with a nil error). Every request that starts after an Admin
+background flight returned that row with a nil error). Because the flight key is principal and service, a recipient also consumes the result only when its session ID and callback generation match the session that the recipient read; otherwise it discards the result without decrypting and re-evaluates the current session. `GetValidAccessTokenForService` and `GetValidAccessToken` both apply this. Every request that starts after an Admin
 client-ID change commits reads the committed epoch and history on its first session read and rejects
 at step 2 without joining any refresh flight, so no token obtained by an earlier flight is released
 to requests starting after the Admin update response.
@@ -123,12 +123,11 @@ The session list never reads credential files. It reports the recorded state.
 
 The existing authorize flow with the current client ID replaces the session in place: a new callback
 generation, the new Established Client ID, the current Client Identity Epoch, cleared
-`client_id_invalidated_at` and refresh rejection, and new tokens. Initiation seals a fixed-size
-SHA-256 digest of the initiating client ID in the state token (preserving full-ID recording on the
-session without exceeding the 6,000-byte state limit for long public/DCR client IDs), and keeps
-sealing the full client ID for the kinds sealed before this feature so a previous-release pod can
-serve the callback during a rollout or rollback; a callback
-whose sealed digest differs from the current client ID at callback fails before code exchange, as
+`client_id_invalidated_at` and refresh rejection, and new tokens. Initiation keeps sealing only the full client ID for the kinds sealed before this feature (so a
+previous-release pod can serve the callback and existing state tokens do not grow) and seals a
+fixed-size SHA-256 digest of the initiating client ID for the other kinds (so long public/DCR client
+IDs stay within the 6,000-byte state limit). The session records the client ID that the successful
+code exchange used. A callback whose sealed identity differs from the current client ID at callback fails before code exchange, as
 `041-oauth2-client-secret-file-overrides` already defines, now for every service kind. Terminate
 deletes the session as before.
 

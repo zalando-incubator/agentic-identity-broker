@@ -80,19 +80,44 @@ Append to the `PUT /api/services/{service-id}` description:
   protected resources invalidate nothing. A rejected update invalidates nothing.
 ```
 
-Update `POST /api/sessions/sweep` operation description (failed-candidates paragraph) and its response schema `failed` field description:
+Update the `POST /api/sessions/sweep` operation description (**Selection**, **Processing**, and
+**Dry run** paragraphs) and the response `skipped` and `failed` field descriptions:
 
 ```yaml
-  # Operation description (failed candidates):
-  Failed candidates leave stored tokens unchanged, except that a provider `invalid_grant`
-  records refresh rejection and the first detection of a changed client-ID file on a due
-  filesystem session persists client-ID invalidation (later sweeps exclude the session).
+  # Selection (append):
+  Sessions that are client-ID invalidated, whether recorded or derived from a client-ID
+  change of their service, are not candidates. They appear in no count, and the provider is
+  not contacted until the user reconnects.
+
+  # Processing (append):
+  A candidate that becomes client-ID invalidated after it was selected (for example, by a
+  concurrent client-ID change or by a detection on another replica) is counted as `skipped`.
+  For a candidate of a `filesystem` service, the broker first reads the client-ID file. When
+  it differs from the client ID that established the session, the broker records client-ID
+  invalidation, counts the candidate as `failed`, and sends no provider request; later
+  sweeps exclude the session. This applies with or without a stored refresh token.
+
+  # Dry run (append):
+  A dry run reads no client-ID file. It classifies candidates by their recorded state, so a
+  client-ID file change that no request has detected yet is not reported.
+
+  # Response `skipped` field description:
+  Candidates that no longer needed a refresh when evaluated (already refreshed by another
+  request or replica, deleted, or client-ID invalidated during the sweep).
 
   # Response `failed` field description:
-  Number of due candidates whose refresh failed. Stored tokens stay unchanged; a provider
-  `invalid_grant` records refresh rejection, and first detection of a changed client-ID
-  file on a filesystem session records client-ID invalidation so later sweeps exclude it.
+  Candidates that needed a refresh but could not be refreshed (refresh token missing or
+  expired, upstream error, provider misconfiguration, or first detection of a changed
+  client-ID file on a `filesystem` service, which records client-ID invalidation so later
+  sweeps exclude the session). Apart from these records, their stored sessions are unchanged.
 ```
+
+**Version note for T013**: These descriptions change observable counts but not the response
+shape. Previously invalidated sessions leave `total_evaluated`, a concurrent invalidation moves a
+candidate to `skipped`, and a real sweep's first file detection is `failed` with a recorded state
+change. The proposal stays a patch (`4.1.1`), because sessions that require reauthentication
+already leave the candidate set after a recorded refresh rejection. The maintainer decides between
+this patch and a minor bump in T013 (Principle X).
 
 ## 3. Not changed
 

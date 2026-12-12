@@ -14,30 +14,31 @@ services (`internal/domain/oauth2session/credentials.go`). `createSession` copie
 into the session. Refresh never changes it. The PostgreSQL adapter keeps it unchanged unless the callback
 generation changes (`WithLockedSession` in `internal/adapters/storage/postgres/user_session.go`).
 
-**Decision**: Reuse `UpstreamClientID` as the **Established Client ID** on `UserSession`. In the
-authorization state JWE, seal a fixed-size SHA-256 digest (`UpstreamClientIDHash`) of the
-initiating client ID for every service kind (FR-001) so long static/DCR public client IDs (which
+**Decision**: Reuse `UpstreamClientID` as the **Established Client ID** on `UserSession`. In the authorization state JWE, keep sealing the full `UpstreamClientID`, and nothing more, for the
+kinds that `credentialSourceEligible` seals today: their state tokens do not grow, and a callback
+that a previous-release pod serves during a rollout or an image-only rollback still finds the
+identity (§6). For the other kinds, seal a fixed-size SHA-256 digest (`UpstreamClientIDHash`) of the
+initiating client ID (FR-001), so long static/DCR public client IDs (which
 `migrations/048_widen_thirdparty_client_id` widened to `TEXT` and which today are not sealed) never
-push the compact JWE past `maxProviderStateBytes` (6,000 bytes). Keep sealing the full
-`UpstreamClientID` for the kinds that `credentialSourceEligible` seals today, so a callback that a
-previous-release pod serves during a rollout or an image-only rollback still finds the identity
-(§6). This adds no size risk: those kinds already seal the full ID today. At callback, compare the sealed
-digest with the digest of the client ID used for code exchange (keeping backward-compatible support
-for legacy `UpstreamClientID` state claims during a rolling upgrade) and record the full
-Established Client ID on `UserSession.UpstreamClientID`. Extend the session-to-refresh identity
-comparison in `selectCredentials` to every kind. Keep the `041-oauth2-client-secret-file-overrides`
+push the compact JWE past `maxProviderStateBytes` (6,000 bytes). At callback, compare the sealed
+full ID, or the sealed digest with the digest of the client ID used for code exchange. Record on
+`UserSession.UpstreamClientID` the client ID that the successful exchange used: `selectCredentials`
+returns it, and for a filesystem service it is the file value read for that exchange, because a
+filesystem entity carries no `ClientID` (`thirdparty_provider_record.go`). Extend the
+session-to-refresh identity comparison in `selectCredentials` to every kind. Keep the `041-oauth2-client-secret-file-overrides`
 legacy rule: a session with no recorded client ID stays usable on a stored service whose
 `credential_source_transitioned` marker is false and whose client ID has not changed since.
 
 **Rationale**: The session column, the persistence rule, and the comparison already exist, while a
 fixed-size digest in the JWE avoids regressing login for services with multi-kilobyte public client
-IDs. The previous release decodes state claims with `json.Unmarshal` into a struct, so it ignores
-the new digest claim and still reads the full `upstream_client_id` that eligible kinds keep sealing.
+IDs. Sealing one claim per kind keeps existing state tokens at their current size, so a long redirect or consent continuation that fits today still fits. The previous release decodes state claims with `json.Unmarshal` into a struct, so it reads the full `upstream_client_id` that eligible kinds keep sealing and ignores the digest claim of the other kinds.
 
 **Alternative considered**: Seal only the digest for every kind. Rejected: a previous-release pod
 reads only `upstream_client_id`, so a callback it serves for a state minted by this release would
 see no identity. It would fail with `identity_missing` on filesystem and transitioned services and
-create a session without a client ID on other stored services.
+create a session without a client ID on other stored services. Seal the digest next to the full ID
+for the kinds sealed today. Rejected: it grows existing state tokens, so a flow near the 6,000-byte
+limit today could fail.
 
 **Alternatives considered**: A new `established_client_id` column. Rejected: it duplicates
 `upstream_client_id` and needs a backfill that DB-002 forbids.
@@ -161,6 +162,14 @@ reverts (FR-010) because it derives from durable, append-only data.
 - Compare only the current client ID. Rejected: a revert would re-enable sessions (US1.8).
 - Asynchronous batch invalidation after the commit. Rejected: reads would still need a check until
   the batch finishes, so it adds a job without removing the read-time rule.
+- Bounded state instead of the history scan: the service keeps the latest change epoch `E`, the
+  latest recorded ID `L` (kept across filesystem intervals), and the latest epoch `D` whose ID
+  differed from `L`; rule (b) becomes `s < D OR (s < E AND established IS DISTINCT FROM L)` for a
+  session epoch `s` (null as 0). A review comparison matched the history scan on 334,612 cases
+  (0–8 changes over three IDs, every session epoch, a missing or known ID). Not adopted: the
+  history grows by one row per client-ID change, rule (b) reads it with a primary-key range probe,
+  and the scan states the rule directly, which keeps the ADR and the parity test simple. The
+  bounded form remains a compatible replacement, with the history scan as its test oracle.
 
 ## 5. Detecting a file client-ID change at use (FR-005–FR-007)
 
@@ -195,9 +204,29 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
   row's callback generation matches the refresh start, and `refreshLockedSession` returns
   `DetailClientIDInvalidated` after commit. Legacy missing-identity refusals on previously
   transitioned `stored` services remain non-persistent.
-- The persisted write happens in `WithLockedSession` only when the locked row has the same callback
-  generation as the compared row. If a newer callback generation committed before the lock, the new
-  session stays untouched and the request returns `client_id_invalidated` without retrying.
+- The persisted write happens in `WithLockedSession` only when the post-lock read shows the same
+  callback generation as the compared row and the same service version, credential source, and
+  canonical ID as the service binding that the comparison used (the locked read projects these
+  service columns into `ServiceBinding`). A newer callback generation means the user reconnected:
+  the new session stays untouched and the request returns `client_id_invalidated` without
+  retrying. A changed service binding means the comparison used a stale service, for example an
+  Admin switch from filesystem A to stored B followed by a reconnect on B before the first session
+  read: the request writes nothing and re-evaluates once from a fresh session and service read; a
+  second stale binding returns the transient `credential_source_unavailable` failure without
+  writing.
+- Detection is per replica. Each replica acts on its own mount. While mounts disagree after a
+  publication, a lagging replica can release a token of an unmarked session established with the
+  previous client ID, and it can invalidate a session newly established with the new one; that
+  user reconnects once more after the mounts agree. A fleet-wide cutover would need a shared
+  record of the published client ID, which the spec rules out (no Admin write, no file watcher).
+  Operators shorten the window by publishing the pair with a rolling restart and by keeping the
+  session sweep off until every replica shows the new pair (`charts/agentic-identity-broker/README.md`).
+- The session sweep reaches `refreshLockedSession` only for candidates that `CanRefresh()`. A
+  candidate without a refresh token goes through `checkUnrefreshableSweepCandidate`. In its locked,
+  still-due branch and before it returns unavailable, it runs steps 3 and 4 for a `filesystem`
+  service with the credential source and binding from `ServiceBinding`, without a provider lookup
+  or a secret read. A first detection persists the invalidation and counts `failed`; the next
+  sweep excludes the session. A dry run reads no file and writes nothing.
 **Rationale**: A file change has no Admin write to record, so detection stays per session and per
 use, as the spec assumes. The write touches one row. The edge case "file changes back before first
 use" keeps its specified result, because nothing records a file change that no session observed.
@@ -269,6 +298,17 @@ token and sends no refresh. Reusing `refresh_token_expires_at` for rollback only
 `adrs/046-observed-refresh-token-rejection.md` and is superseded in the new ADR. `059` DOWN is a
 bulk write. Run it in a maintenance window. It does not delete sessions.
 
+**Rollback order**: The chart's migration job runs only as a `pre-install` and `pre-upgrade` hook
+(`charts/agentic-identity-broker/templates/job-migrate.yaml`), so a Helm rollback or an image-only
+rollback keeps the new schema and runs no DOWN. The previous release's `GetValidAccessToken`
+checks only `RefreshRejected()` before it releases a valid access token, so it would release tokens
+of sessions that only the history or the marker invalidates. The supported rollback is therefore
+quiesced: scale every broker replica to zero, run `060` DOWN and `059` DOWN, then start the previous
+image. No replica serves traffic between the fold-in and the start of the previous image, so no
+invalidation is missed. The migration test checks that, after DOWN, a history-only invalidation and
+a file marker, each with an unexpired access token, satisfy the previous release's
+refresh-rejection check. An image-only rollback is not supported; the ADR and the chart note say so.
+
 **Alternatives considered**: Reuse `refresh_token_expires_at` for the persisted part, as `046-observed-refresh-token-rejection` did.
 Rejected: it would report `refresh_rejected` instead of `credential_identity_changed` (FR-009), and
 it would break the glossary meaning of **Refresh Rejection**.
@@ -307,7 +347,13 @@ is acceptable for its scheduled cadence.
   request that already read the session before a same-epoch file invalidation can still join a
   refresh flight started by another request; after the flight returns, the recipient checks
   `ClientIDInvalidated()` on the returned session before it decrypts anything (covering a
-  background flight that returned an invalidated locked row with a nil error).
+  background flight that returned an invalidated locked row with a nil error). The flight key is
+  principal and service only, so a recipient also compares the returned session's ID and callback
+  generation with the session that it read. On a mismatch (for example, an A refresh that committed
+  and paused before publishing its result while the user reconnected on B and a request on the
+  already-due B session joined the flight), it discards the result without decrypting and
+  re-evaluates the current session. `GetValidAccessTokenForService` and `GetValidAccessToken` both
+  apply this check.
 - A refresh that is in progress when a change commits can store tokens. The derived rule makes the
   session unusable for every later read, so those tokens are never released after the Admin response.
   The refresh's locked callback also checks the superseded value that its locked read computed, so a
@@ -363,11 +409,11 @@ when the broker returns a transient error such as an unreadable client-ID file).
 **Decision**: New ADR `adrs/<UTC creation stamp>-client-id-session-invalidation.md`, accepted in the
 same PR (Principle II). It records:
 
-- client-ID recording for every kind (with a fixed-size SHA-256 digest sealed in authorization state for every kind, and the full client ID still sealed for the kinds sealed before this feature, for callbacks served by a previous release);
+- client-ID recording for every kind (the full client ID alone sealed in authorization state for the kinds sealed before this feature, a fixed-size SHA-256 digest for the others, and the client ID of the successful exchange recorded on the session);
 - the Client Identity Epoch, the change history, and the derived rules (a)–(b);
 - the check before release and the persisted invalidation from detection at use;
 - the new session detail and its `usabilityFromError` mapping;
-- the deployment consequence (including `059` `NOWAIT` schema migration and `060` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, and `059` DOWN fold-in (§6);
+- the deployment consequence (including `059` `NOWAIT` schema migration and `060` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, the quiesced rollback order with image-only rollback unsupported, and `059` DOWN fold-in (§6); the per-replica file cutover and the service-binding guard on persisted writes (§5); the flight-result binding (§8);
 - the End-User API 3.0.0 breaking-change rationale and Admin API 4.1.1 patch rationale (§12);
 - the rejected bulk-update design and its reasons (§13).
 
@@ -398,8 +444,7 @@ the previous binary reports `refresh_rejected` for those sessions). It does not 
 - **Admin API (`4.1.0 → 4.1.1`, patch bump)**: Existing request, response, status, and conflict
   contracts are unchanged. `PUT /api/services/{service-id}` gains the change matrix from
   [contracts/session-invalidation.md](contracts/session-invalidation.md) §1, and
-  `POST /api/sessions/sweep` and its `failed` field document that first detection of a changed
-  client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
+  `POST /api/sessions/sweep` documents the Selection, Processing, Dry run, `skipped`, and `failed` changes of [contracts/openapi-descriptions.md](contracts/openapi-descriptions.md) §2. They change observable counts without changing the response shape; the maintainer weighs them in the version decision (T013).
 
 Maintainer confirmation of the wording and versions is recorded in `plan.md` before publishing both
 OpenAPI documents (Principles IV, X).
