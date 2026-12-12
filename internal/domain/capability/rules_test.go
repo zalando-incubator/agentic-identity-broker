@@ -47,6 +47,61 @@ func effective(capability storage.Capability, requirement storage.RequirementTyp
 	return EffectiveCapability{CapabilityID: capability.ID, RequirementType: requirement}
 }
 
+func TestUndeclaredSets(t *testing.T) {
+	first, second, unknown := id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID()
+	declared := []storage.AgentPermissionSetEntry{
+		{PermissionSetID: first, RequirementType: mandatory},
+		{PermissionSetID: second, RequirementType: optional},
+	}
+	tests := []struct {
+		name     string
+		declared []storage.AgentPermissionSetEntry
+		selected []id.PermissionSetID
+		want     []id.PermissionSetID
+	}{
+		{"empty inputs", nil, nil, nil},
+		{"no selection", declared, nil, nil},
+		{"declared mandatory and optional", declared, []id.PermissionSetID{second, first}, nil},
+		{"no declarations", nil, []id.PermissionSetID{unknown}, []id.PermissionSetID{unknown}},
+		{"undeclared in selection order", declared, []id.PermissionSetID{unknown, first, unknown}, []id.PermissionSetID{unknown, unknown}},
+		{"duplicate declared selection remains valid", declared, []id.PermissionSetID{first, first}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, UndeclaredSets(tt.declared, tt.selected))
+		})
+	}
+}
+
+func TestMissingMandatorySets(t *testing.T) {
+	first, second, optionalID, unknown := id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID()
+	declared := []storage.AgentPermissionSetEntry{
+		{PermissionSetID: first, RequirementType: mandatory},
+		{PermissionSetID: optionalID, RequirementType: optional},
+		{PermissionSetID: second, RequirementType: mandatory},
+	}
+	tests := []struct {
+		name     string
+		declared []storage.AgentPermissionSetEntry
+		selected []id.PermissionSetID
+		want     []id.PermissionSetID
+	}{
+		{"empty inputs", nil, nil, nil},
+		{"missing in declaration order", declared, nil, []id.PermissionSetID{first, second}},
+		{"one missing", declared, []id.PermissionSetID{second}, []id.PermissionSetID{first}},
+		{"optional omission allowed", declared, []id.PermissionSetID{second, first}, nil},
+		{"unknown selection cannot fill mandatory sets", declared, []id.PermissionSetID{unknown}, []id.PermissionSetID{first, second}},
+		{"duplicate selection does not change presence", declared, []id.PermissionSetID{first, first}, []id.PermissionSetID{second}},
+		{"optional only needs no selection", declared[1:2], nil, nil},
+		{"repeated mandatory declaration preserves order", append(declared, declared[0]), nil, []id.PermissionSetID{first, second, first}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, MissingMandatorySets(tt.declared, tt.selected))
+		})
+	}
+}
+
 func TestEffective(t *testing.T) {
 	f := newFixture()
 	ps := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))

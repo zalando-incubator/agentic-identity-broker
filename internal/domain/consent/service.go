@@ -651,23 +651,17 @@ func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *s
 		declaredPS[aps.PermissionSetID] = aps.RequirementType
 	}
 
-	// Build set of granted PS IDs
-	grantedPSSet := make(map[id.PermissionSetID]bool, len(entries))
+	grantedPSIDs := make([]id.PermissionSetID, 0, len(entries))
 	for _, entry := range entries {
-		if _, ok := declaredPS[entry.PermissionSetID]; !ok {
-			return fmt.Errorf("%w: permission set %s is not declared by the agent", ErrGrantValidation, entry.PermissionSetID)
-		}
-		grantedPSSet[entry.PermissionSetID] = true
+		grantedPSIDs = append(grantedPSIDs, entry.PermissionSetID)
+	}
+	if undeclared := capability.UndeclaredSets(agent.PermissionSets, grantedPSIDs); len(undeclared) > 0 {
+		return fmt.Errorf("%w: permission set %s is not declared by the agent", ErrGrantValidation, undeclared[0])
 	}
 
-	// Check all mandatory PSes are present
 	var missingMandatory []string
-	for _, aps := range agent.PermissionSets {
-		if aps.RequirementType == storage.RequirementTypeMandatory {
-			if !grantedPSSet[aps.PermissionSetID] {
-				missingMandatory = append(missingMandatory, aps.PermissionSetID.String())
-			}
-		}
+	for _, setID := range capability.MissingMandatorySets(agent.PermissionSets, grantedPSIDs) {
+		missingMandatory = append(missingMandatory, setID.String())
 	}
 	if len(missingMandatory) > 0 {
 		return fmt.Errorf("%w: %v", ErrMissingMandatoryPS, missingMandatory)

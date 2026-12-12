@@ -19,6 +19,36 @@ var (
 	ErrDefinitionMissing = errors.New("capability definition missing")
 )
 
+// UndeclaredSets returns selected IDs absent from declared, in selection order.
+func UndeclaredSets(declared []storage.AgentPermissionSetEntry, selected []id.PermissionSetID) []id.PermissionSetID {
+	declaredIDs := make(map[id.PermissionSetID]bool, len(declared))
+	for _, entry := range declared {
+		declaredIDs[entry.PermissionSetID] = true
+	}
+	var undeclared []id.PermissionSetID
+	for _, setID := range selected {
+		if !declaredIDs[setID] {
+			undeclared = append(undeclared, setID)
+		}
+	}
+	return undeclared
+}
+
+// MissingMandatorySets returns absent mandatory IDs in declaration order, without filling them.
+func MissingMandatorySets(declared []storage.AgentPermissionSetEntry, selected []id.PermissionSetID) []id.PermissionSetID {
+	selectedIDs := make(map[id.PermissionSetID]bool, len(selected))
+	for _, setID := range selected {
+		selectedIDs[setID] = true
+	}
+	var missing []id.PermissionSetID
+	for _, entry := range declared {
+		if entry.RequirementType == storage.RequirementTypeMandatory && !selectedIDs[entry.PermissionSetID] {
+			missing = append(missing, entry.PermissionSetID)
+		}
+	}
+	return missing
+}
+
 // Definitions indexes capability definitions by ID.
 type Definitions map[id.CapabilityID]storage.Capability
 
