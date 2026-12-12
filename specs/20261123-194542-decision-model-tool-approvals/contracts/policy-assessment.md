@@ -2,8 +2,9 @@
 
 **Feature**: [spec.md](../spec.md) | **Decisions**: [research.md](../research.md) D-01, D-04, D-05, D-16
 
-**Approval status**: Draft. The stakeholder must approve this contract before implementation
-(API-006, Principle X).
+**Approval status**: Approved by the stakeholder on 2026-12-12 (API-006, Principle X), including
+re-confirmation of post-approval amendments (optional finite `score` and `confidence` with
+`confidence` in 0 to 1) on 2026-12-12 (T020).
 
 This contract extends `specs/020-extproc-opa-authorization/contracts/opa-input-schema.md` and
 `specs/026-extproc-approval-sync/contracts/opa-input-approval.md`. All existing input keys and
@@ -53,7 +54,7 @@ The input never contains approval records (FR-034).
 | `answers.*.type` | `predicate`, `score` | Always present in an entry. The value is the type of the question in the question set, not the type that the response names. |
 | `answers.*.probability` | number from 0 to 1 | Only for an answered `predicate`. |
 | `answers.*.probabilities` | list of numbers | Only for an answered `score`. ExtProc puts each probability at the position of its level `value`. Index 0 is the level with the least risk. |
-| `answers.*.score`, `answers.*.confidence` | number | Only for an answered `score`. Do not use them alone for automatic approval (R-17). |
+| `answers.*.score`, `answers.*.confidence` | optional finite number | Only for an answered `score`, and only when present (non-null) in the response. `confidence`, when present, is from 0 to 1. Do not use them alone for automatic approval (R-17). |
 
 A higher value always shows more risk (FR-027).
 
@@ -105,11 +106,11 @@ policy a second time and then uses the result of the first evaluation for each c
 | `allow`, and one condition of FR-041 is false | The system uses `approval_required`. The description and the risk level come from the `approval_context` of the `allow` result, or from the first evaluation if it has none. |
 | `ciba_required` or an unknown action | The system denies the call, as before this feature. |
 | An evaluation error or an evaluation timeout | The system uses the result of the first evaluation, with its description and its risk level. The call waits for a person (D-05). |
-| The grant context of `adrs/048-authzen-delegation-pip.md` is enabled, and the permit deadline passed before the second evaluation | The system returns HTTP 503 and does not evaluate the policy a second time. It creates no pending approval (ADR 048 §3, FR-046). |
+| The grant context of `adrs/048-authzen-delegation-pip.md` is enabled, and the permit deadline passed before the second evaluation | The system returns HTTP 503 and does not evaluate the policy a second time. It creates no pending approval (`048-authzen-delegation-pip` §3, FR-046). |
 | `allow`, all conditions of FR-041 are true, and the permit deadline passed before the forward | The system returns HTTP 503 and does not forward the call (FR-046). |
 | An undefined result | The system denies the call, as before this feature. |
 
-The permit deadline rows apply in each mode apart from `disabled`, the `shadow` mode included, because each policy evaluation with delegation input needs a valid permit (ADR 048 §3). The fallback after an evaluation error does not apply to an expired permit.
+The permit deadline rows apply in each mode apart from `disabled`, the `shadow` mode included, because each policy evaluation with delegation input needs a valid permit (`048-authzen-delegation-pip` §3). The fallback after an evaluation error does not apply to an expired permit.
 
 The authorizer reports the outcome of an evaluation apart from the action: a result, an
 undefined result, an error, or a timeout. Before this feature, an error and a timeout have the
@@ -122,7 +123,8 @@ waits for a person keeps the approval state of the last read from the broker.
 
 The system sends the description and the risk level to the broker in the existing fields of the
 create request, with the existing rules. It adds no other value of the assessment to that request
-(FR-038). A policy result cannot stop the creation of a pending approval.
+(FR-038). After the system selects a pending approval, no field of the result changes or stops
+the create request.
 
 In the first evaluation, an `allow` result lets the call proceed without an assessment, as
 before this feature.

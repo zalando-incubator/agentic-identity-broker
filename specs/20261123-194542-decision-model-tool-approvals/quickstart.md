@@ -9,12 +9,14 @@ the [plan](plan.md), the [data model](data-model.md), and the [contracts](contra
 - Docker or Podman for the agentgateway cases. The agentgateway cases are in the ExtProc suite and use agentgateway `v1.7.0` (D-14).
 - No account at a model provider. All automated checks use test doubles for the decision endpoint.
 
-The feature changes no page and no database schema. Thus, the checks need no browser and no
-PostgreSQL instance.
+The feature changes no page and no database schema, thus the checks need no browser. The
+`tests/e2e/` suites (`just test-e2e-backend` and `just test-e2e-docker`) prefetch and start an
+embedded PostgreSQL server.
 
 The verification of D-02, D-03, D-07, D-14, and D-15 is complete. The section "Verification record" in
-[research.md](research.md) gives the results. One gate stays before behavior changes: the
-approved contracts. The pinned agentgateway release is `v1.7.0` (T005). Phase 1 runs the
+[research.md](research.md) gives the results. The stakeholder approved the three contracts of
+API-006 and re-confirmed the post-approval amendments on 2026-12-12 (T020). The pinned
+agentgateway release is `v1.7.0` (T005). Phase 1 runs the
 verification cases again.
 
 ## Commands
@@ -25,6 +27,7 @@ While you implement, run the related package tests. After each Go or test change
 ```sh
 just check
 just test
+just test-e2e-backend
 just test-e2e-extproc
 just test-e2e-docker
 ```
@@ -51,7 +54,7 @@ removes the learned definitions (D-02). Thus, the cases obey these rules:
 1. **Guidance (Journey 1).** Start ExtProc in the `guidance` mode with the example configuration and the example policy. The configuration has the organization values, and it sets no questions. Send the listing. The example policy allows the session setup and the listing. Send the external editor share. Make sure that the decision endpoint double received one request with the four context sections and the five default questions. Make sure that the request does not contain an identity. Make sure that the `call` section of the request has the tool name and the four arguments as the agent sent them. Make sure that the create request at the broker double has the risk level `critical` and the description "Share a Drive file with a party outside the organization". Make sure that the create request has no field that the request of today does not have.
 2. **No model request for other calls.** Start a clean case and send the listing. Send a call that the policy allows and a call that the policy denies. Make sure that the double received no request. In a separate clean case, put a permanent denial for the external editor share into the broker snapshot, send the listing, and send that share. Make sure that the double received no request and that the call is denied.
 3. **Failures (Journey 3).** Run one clean case for each failure of the double: a late answer, a refusal, a missing answer, an invalid probability, an omitted probability, a `null` probability, an HTTP error, and a closed connection. In each case, send the listing and the external editor share. Make sure that the double received exactly one request, that a pending approval exists, and that the create request has the description "Share a Drive file" and the risk level `medium`.
-4. **Second identical call.** Start a clean case and send the listing. Send the external editor share. Make sure that the double received one request and the broker double one create request. Publish the pending record of that create request in the approval snapshot of the broker double. Send the same share again before the approval expires. Make sure that the double still has one request, that the broker double got no second create request, and that the two responses contain the same approval URL.
+4. **Second identical call.** Start a clean case and send the listing. Send the external editor share. Make sure that the double received one request and the broker double one create request. Publish the pending record of that create request in the approval snapshot of the broker double. Send the same share again before the approval expires. Make sure that the double still has one request, that the second create request at the broker double carries the first-evaluation description and the same arguments, and that the two responses contain the same approval URL. The D-07 case in `tests/e2e/approval_api_test.go` (`just test-e2e-backend`) proves broker idempotency and URL reuse.
 5. **Automatic approval (Journey 2).** Start a clean case with ExtProc in the `auto_approve` mode, and send the listing after the start. Send the internal reader share. Make sure that the tool double received the call and the broker double received no create request. Make sure that the record "opa authorization decision" exists two times for the call, the second time with the action `allow` and the answers. Make sure that it has no argument value.
 6. **Stops of automatic approval.** Run one clean case for each change, each with the listing after the start of ExtProc and the internal reader share of step 5: the `guidance` mode; a refusal for one question; arguments that make the context larger than the limit; a grantee domain `example.com.attacker.test`; no grantee domain; and `transfer_ownership: true`. In each case, make sure that the tool double received no call and that the call waits for a person.
 7. **Disabled and shadow.** Run two clean cases with the same listing and the same external editor share, with the same file ID. In the first, set `authorization.assessment.mode` to `disabled`. Make sure that the double received no request. In the second, set the mode to `shadow`. Make sure that the double received one request. Make sure that the create requests of the two cases are equal and are the same as before this feature. Make sure that the second record "opa authorization decision" of the `shadow` case has the answers.

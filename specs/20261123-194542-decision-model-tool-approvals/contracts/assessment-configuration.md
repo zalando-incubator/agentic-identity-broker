@@ -2,8 +2,7 @@
 
 **Feature**: [spec.md](../spec.md) | **Decisions**: [research.md](../research.md) D-17, D-18
 
-**Approval status**: Draft. The stakeholder must approve this contract before implementation
-(API-006).
+**Approval status**: Approved by the stakeholder on 2026-12-12 (API-006, Principle X); post-approval amendments (`credential_file` startup validation rules) re-confirmed and scoped Principle VII exception keeping `authorization.assessment.questions` YAML-only explicitly approved on 2026-12-12 (T020).
 
 ## 1. ExtProc configuration keys
 
@@ -16,7 +15,7 @@ change.
 | `authorization.assessment.mode` | string | `disabled` | `disabled`, `shadow`, `guidance`, or `auto_approve` (FR-009). Assessment is enabled if the mode is not `disabled`. An enabled mode requires `authorization.enabled` and `tool_approvals.enabled`. |
 | `authorization.assessment.endpoint` | URL | none | Required while assessment is enabled. HTTPS, or HTTP if `oauth2.tls.allow_http` is true. That development setting does not examine the host. With it, the context and the credential can go to each configured host without transport protection. |
 | `authorization.assessment.model` | string | none | Required while assessment is enabled. |
-| `authorization.assessment.credential_file` | path | none | Optional. The file has a maximum of 4 KiB. |
+| `authorization.assessment.credential_file` | path | none | Optional. Regular file, readable at startup while enabled, maximum 4 KiB, non-empty after trimming leading/trailing ASCII whitespace, and containing no embedded CR or LF characters. |
 | `authorization.assessment.request_timeout` | duration | `500ms` | More than 0, maximum `2s`. |
 | `authorization.assessment.max_context_bytes` | integer | `16384` | 1,024 to 262,144. The limit is for the full context. One tool definition has a fixed limit of 16 KiB, and this key does not change it (FR-020). |
 | `authorization.assessment.max_listing_bytes` | integer | `1048576` | 1,024 to 8,388,608. For a larger `tools/list` response, ExtProc removes the stored definitions of that server (D-02). The gRPC receive limit covers this value (see "gRPC receive limit"). |
@@ -53,8 +52,10 @@ Each key of the table with a single value has a CLI flag with the name of the ke
 `EXTPROC_` environment variable, as the existing keys have (Principle VII). The list
 `organization.internal_domains` has a string-list flag and an environment variable with
 comma-separated values. The key `questions` is a structured list. It is a YAML value only and has
-no flag, as the existing structured keys `telemetry.exporter.headers` and
-`telemetry.resource_attributes`. The ADR of the feature records this boundary.
+no flag or `EXTPROC_` environment variable, as the existing structured keys
+`telemetry.exporter.headers` and `telemetry.resource_attributes`. The ADR of the feature and
+`plan.md` Complexity Tracking record this boundary, and this scoped Principle VII exception was
+explicitly approved on 2026-12-12 (T020).
 
 Path values obey the existing rule for `authorization.policy.config_file`: no `..` segment, and
 the path must be a file that exists at startup. A directory is not permitted, because each value

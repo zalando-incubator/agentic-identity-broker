@@ -62,11 +62,15 @@ The source is a `tools/list` result as the client sees it through the gateway (D
 | `annotations` | JSON object | Optional. The system keeps the object as the server listed it. It adds no default hint value. |
 
 The store keeps a maximum of 10,000 definitions. One definition has a maximum of 16 KiB of
-canonical JSON. This limit is fixed, and `max_context_bytes` does not change it (FR-020). If the store is full, it removes the definition with the oldest listing time. A
-larger definition replaces the stored entry with a marker. The status of a call to that tool is
-then `context_too_large`. A listing that ExtProc cannot read removes all definitions of its target
-server in its scope (D-02). Each scope keeps its own copy of a definition, and each copy counts
-toward the limit.
+canonical JSON. This limit is fixed, and `max_context_bytes` does not change it (FR-020). If the
+store is full, it removes the definition with the oldest listing time. A larger definition
+replaces the stored entry with a marker. The status of a call to that tool is then
+`context_too_large`. A valid complete listing (no request cursor and no `nextCursor` in the
+response) replaces the stored definitions of that target server in its scope, removing any
+previously stored tool in that scope that the listing omits. A paginated listing (request cursor
+or `nextCursor` present) adds or replaces only the tools on that page in its scope. A listing
+that ExtProc cannot read removes all definitions of its target server in its scope (D-02). Each
+scope keeps its own copy of a definition, and each copy counts toward the limit.
 
 ### Assessment Context
 
@@ -91,12 +95,12 @@ Rules:
 | Field | Type | Rules |
 |---|---|---|
 | `status` | enumeration | One value of D-04. |
-| `model` | string | The `model` value of the response. Absent in the policy input if no response arrived. |
+| `model` | string | The `model` value of the response. A valid value is non-empty, maximum 100 characters, and contains no control characters (D-04). Absent in the policy input if no response arrived or if the response `model` value is invalid (`contracts/policy-assessment.md`, section 2). |
 | `answers.<name>.status` | enumeration | `answered`, `refused`, `missing`, or `invalid`. Each question of the set has an entry for each assessment status. Without a response, the value is `missing`. |
 | `answers.<name>.type` | `predicate` or `score` | The type of the question in the question set. Each entry has it, for each answer status. |
-| `answers.<name>.probability` | number | Only for an answered `predicate`. |
-| `answers.<name>.probabilities` | list of numbers | Only for an answered `score`. The list has one value for each level. |
-| `answers.<name>.score`, `answers.<name>.confidence` | number | Only for an answered `score`. The values of the response, without a change. |
+| `answers.<name>.probability` | number | Only for an answered `predicate`. Number from 0 to 1 inclusive (FR-030). |
+| `answers.<name>.probabilities` | list of numbers | Only for an answered `score`. One value from 0 to 1 inclusive for each level in level-index order; the total differs from 1 by a maximum of 0.01 (FR-030, D-04). |
+| `answers.<name>.score`, `answers.<name>.confidence` | optional finite number | Only for an answered `score`, and only when present (non-null) in the response. If present with a non-number or non-finite value, or if `confidence` is outside 0 to 1, the answer is `invalid`. Valid values pass through without a change. |
 
 ## Broker types
 
@@ -108,7 +112,7 @@ and the risk level of the policy result in the existing fields (FR-035, FR-038).
 | Data | Lifetime |
 |---|---|
 | Organization Context, Question Set | From startup to stop of the ExtProc process |
-| Tool Definition | From a listing to the next listing of that tool, or to removal from the full store |
+| Tool Definition | From a listing to the next listing of that tool, to a valid complete listing of that server that omits it, to an unusable listing of that server, or to eviction from the full store |
 | Assessment Context, Assessment, raw model response | One tool call |
 
 The feature adds no state transition to `ToolApproval`.

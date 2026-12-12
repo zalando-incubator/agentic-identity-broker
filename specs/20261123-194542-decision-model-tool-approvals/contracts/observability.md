@@ -123,15 +123,24 @@ The feature writes no separate record for one call.
 
 | Span name | Kind | Parent | Attributes |
 |---|---|---|---|
-| `extproc.assessment` | Internal | The span of the request | `assessment.status`, `assessment.outcome` |
+| `extproc.assessment` | Internal | The span of the request | `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason` (only when `assessment.status` is `unavailable`), `error.type` (only when `assessment.status` is `timeout` or `unavailable`) |
+
+The span `extproc.assessment` starts when ExtProc begins an assessment attempt (after the first
+evaluation returns `approval_required` and the gate finds no existing human decision or matching
+pending approval). It ends after the system rules ([policy-assessment.md](policy-assessment.md),
+section 4) select the call outcome, before `Gate.CreatePending` runs and before ExtProc forwards
+the call to the target server.
 
 The feature adds no client span. The outbound client of ExtProc (`internal/telemetryhttp`)
 already starts the client span `http.request` for each request. For the model request, that span
 is a child of `extproc.assessment`. It has the HTTP attributes, and it gets the error status for
 a transport error and for an HTTP error status.
 
-The span `extproc.assessment` has the error status only for `unavailable` and `timeout`. The
-other statuses are not errors of the span.
+The span `extproc.assessment` sets `codes.Error` and `error.type` only for `timeout` and
+`unavailable` (`coding-standards/OPENTELEMETRY.md`, section 3.4). `error.type` is `timeout` when
+`assessment.status` is `timeout`, and equals `assessment.unavailable_reason` (`endpoint` or
+`concurrency_limited`) when `assessment.status` is `unavailable`. The other statuses do not set
+`codes.Error` or `error.type`.
 
 ## Metrics
 
@@ -140,7 +149,7 @@ constructor.
 
 | Instrument | Kind | Unit | Attributes | Recorded |
 |---|---|---|---|---|
-| `extproc.assessment.requests` | Counter | `{assessment}` | `assessment.status`, `assessment.outcome` | One time for each assessed call |
+| `extproc.assessment.requests` | Counter | `{assessment}` | `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason` (only when `assessment.status` is `unavailable`) | One time for each assessed call |
 | `extproc.assessment.model_request.duration` | Histogram | `s` | `assessment.status` | One time for each model request |
 | `extproc.assessment.tool_definitions` | Gauge | `{definition}` | none | The number of definitions in the store |
 | `extproc.assessment.listings` | Counter | `{listing}` | `assessment.listing_result` | One time for each observed `tools/list` response |
@@ -151,11 +160,19 @@ Attribute values:
 |---|---|
 | `assessment.status` | The six statuses of D-04 |
 | `assessment.outcome` | `automatic_approval`, `human_review`, `denied` |
+| `assessment.unavailable_reason` | `endpoint`, `concurrency_limited` (present only when `assessment.status` is `unavailable`) |
 | `assessment.listing_result` | `stored`, `too_large`, `not_parsed`, `ignored` |
+
+`assessment.outcome` records the outcome that the system rules select before `Gate.CreatePending`
+or the upstream forward runs:
+
+- `automatic_approval`: all conditions of FR-041 hold, no permanent denial in the local cache applies, and (when grant context is enabled) the permit deadline has not passed before the forward.
+- `human_review`: the call proceeds to `Gate.CreatePending`. This includes every `shadow`-mode call whose permit has not expired, every non-denied `guidance`-mode call, and every downgraded `allow` or fallback call. If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
+- `denied`: outside `shadow` mode, the second evaluation returns `deny`, an undefined result, or an unsupported action; or a local permanent denial blocks an automatic approval (FR-042); or an expired permit returns HTTP 503 before the second evaluation or before the forward (FR-046).
 
 | Listing response | `assessment.listing_result` | Stored definitions |
 |---|---|---|
-| Usable | `stored` | The tools of the page are added or replaced |
+| Usable | `stored` | A complete listing (no request cursor and no `nextCursor`) replaces the stored definitions of that server; a paginated listing adds or replaces only the tools on that page |
 | Larger than `max_listing_bytes` | `too_large` | All definitions of the server are removed |
 | Error status, content encoding, or a body that ExtProc cannot parse | `not_parsed` | All definitions of the server are removed |
 | No target server name in the gateway metadata | `ignored` | No change |
@@ -166,17 +183,19 @@ metric attributes.
 ## Telemetry reference
 
 Section 10 of `coding-standards/OPENTELEMETRY.md` applies to the span `extproc.assessment` and
-to the keys `assessment.status`, `assessment.outcome`, and `assessment.listing_result`:
+to the keys `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason`, and
+`assessment.listing_result`:
 
-- Each of them has a description in `docs/reference/telemetry-descriptions.yaml`.
-- Each value of the three keys is a typed string constant with a doc comment that says when ExtProc sets it.
+- Each of them has a description in `docs/reference/telemetry-descriptions.yaml` (`error.type` already has an entry there).
+- Each value of the four keys and each `error.type` value of `extproc.assessment` is a typed string constant with a doc comment that says when ExtProc sets it.
 - `docs/reference/telemetry.md` is regenerated with `just telemetry-doc`. `TestReferenceIsCurrent` fails while the page is out of date.
 
 The namespace `assessment` in section 4.1 of that standard refers to this contract.
 
 Useful signals for an operator:
 
-- A high share of `timeout` or `unavailable` shows a problem with the decision endpoint.
+- A high share of `timeout` or `unavailable` with `assessment.unavailable_reason=endpoint` shows a problem with the decision endpoint.
+- A high share of `unavailable` with `assessment.unavailable_reason=concurrency_limited` shows saturation of the local limit of 64 parallel model requests.
 - A high share of `definition_missing` after a start shows that agents do not list tools through this instance.
 
 ## Broker

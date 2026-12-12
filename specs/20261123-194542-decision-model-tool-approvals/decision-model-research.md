@@ -97,7 +97,7 @@ TypeSafe also prefers meaningful text over numeric encodings. OpenAI recommends 
 
 **R-10 — Supply the facts that the question needs.** TypeSafe writes: “Do not rely on knowledge stored in model weights when current information can come from your own knowledge base.”
 A server name such as `google-drive-mcp` does not state what the tool does. Low confidence can reflect missing facts, but it does not reliably identify them.
-*Consequence*: The broker includes the server's description of the tool and its arguments. The operator supplies an organization description. If required context is missing, the broker does not assess the call.
+*Consequence*: ExtProc includes the server's description of the tool and its arguments. The operator supplies an organization description. If required context is missing, ExtProc does not assess the call.
 *Support*: moderate. We read TypeSafe's *How to build with TypeSafe* and *Confidence* in full. We also read *TypedBench* in full, which found confident answers on underspecified input.
 
 **R-11 — Supply only relevant context.** TypeSafe says that unrelated content can reduce accuracy and make errors harder to diagnose.
@@ -124,7 +124,7 @@ The classifier variant with assistant prose and tool results performed worse on 
 **R-15 — Treat server-provided tool definitions as claims.** The MCP annotations article lists `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. The article says these hints do not guarantee behavior.
 Clients must treat annotations as untrusted unless they come from a trusted server. OWASP describes prompt injection in definitions and unauthorized changes after review.
 OWASP recommends a cryptographic hash of the complete reviewed definition. OWASP also warns against automatic tool approvals.
-*Consequence*: The broker uses the tool definition from the server as context (R-10), not as proof of behavior. The following controls are project rules.
+*Consequence*: ExtProc uses the tool definition from the server as context (R-10), not as proof of behavior. The following controls are project rules.
 *Support*: strong. We read the MCP tool specification, the MCP annotations article, and the OWASP cheat sheet in full. These sources do not endorse this automatic approval policy.
 
 Three controls apply to the tool definition from a server:
@@ -195,8 +195,8 @@ questions:
   - name: leaves_organization        # R-06: the name is an identifier; the meaning is in the text
     type: predicate                  # R-07: a yes/no property, so a probability of yes
     instructions: "Does the call in `call` give access or data to a party outside the organization in `organization`?"   # R-04: one condition; R-12: sections named
-    yes_when: "A recipient, grantee, or destination is not in `organization.internal_domains`, is public, or cannot be identified."   # R-05: boundary cases
-    no_when: "Every recipient, grantee, and destination is in `organization.internal_domains`, or the call has none."
+    yes_when: "A recipient, grantee, or destination has a domain that is not in `organization.internal_domains` and is not a subdomain of an entry there, is public, or cannot be identified."   # R-05: boundary cases
+    no_when: "The domain of every recipient, grantee, and destination is in `organization.internal_domains` or is a subdomain of an entry there, or the call has none."
 ```
 
 ### E-02 — Question wording: incorrect and correct

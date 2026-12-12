@@ -1,6 +1,6 @@
 # Implementation Plan: Policy-Driven Tool Approvals with Decision Models
 
-**Branch**: `claude/zealous-shannon-sz2gm1` | **Date**: 2026-11-24, scope narrowed on 2026-11-26 | **Spec**: [spec.md](spec.md)
+**Branch**: `claude/zealous-shannon-sz2gm1` | **Date**: 2026-11-24 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/20261123-194542-decision-model-tool-approvals/spec.md`
 
@@ -54,19 +54,21 @@ change.
 | Principles | Decision and gate |
 |---|---|
 | I, III | The default mode is `disabled`, and automatic approval needs the mode `auto_approve` (D-19). Each failure keeps the call for a person or denies it (D-04). The system conditions of FR-041 are Go code that a policy cannot disable (D-05). The plan adds no cryptography. The assurance case gets the new trust boundary (SR-011). |
-| II, V | Write `adrs/20261124-212043-decision-model-assessment.md`. The ADR is short, about one page. It records only the four architectural decisions that the spec names: the assessment at ExtProc with a second policy evaluation (D-01, D-05), tool definitions from servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). It refers to [research.md](research.md) for the alternatives, the other decisions, and the verification record, and does not copy them. It records that the leaf package `internal/domain/approval/toolpattern` of `adrs/035-shared-tool-pattern-matching.md` also owns the arguments hash. The import rule of that ADR stays. It supersedes in part two Accepted ADRs: the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md`, and the gate of `adrs/036-extproc-approval-cache-and-gate.md`. The new ADR names each superseded decision. The two older ADR files do not change (Principle II). ADR 028 is already superseded in part by `adrs/048-authzen-delegation-pip.md` §§4–5, which is Accepted and merged. The new ADR follows ADR 048 and does not supersede it: with the grant context enabled, ExtProc checks the permit deadline immediately before the second evaluation and before an automatic forward, and returns HTTP 503 after the deadline (ADR 048 §3, FR-046). The rule "no approval records in the policy input" of `adrs/036-extproc-approval-cache-and-gate.md` stays. Add the terms of the spec to the glossary in `ARCHITECTURE.md`. Correct the stale `OPADecision` entry there, because this feature changes that type. |
-| IV, X | The feature changes no OpenAPI document (API-001). The three contracts of API-006 are drafts. The stakeholder approved the direction of the spec but not these contracts. Approval of the contracts is a gate before implementation. |
+| II, V | Write `adrs/20261124-212043-decision-model-assessment.md`. The ADR is short, about one page. It records only the four architectural decisions that the spec names: the assessment at ExtProc with a second policy evaluation (D-01, D-05), tool definitions from servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). It refers to [research.md](research.md) for the alternatives, the other decisions, and the verification record, and does not copy them. It records that the leaf package `internal/domain/approval/toolpattern` of `adrs/035-shared-tool-pattern-matching.md` also owns the arguments hash. The import rule of that ADR stays. It supersedes in part two Accepted ADRs: the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md`, and the gate of `adrs/036-extproc-approval-cache-and-gate.md`. The new ADR names each superseded decision. The two older ADR files do not change (Principle II). `028-opa-extproc-authorization` is already superseded in part by `adrs/048-authzen-delegation-pip.md` §§4–5, which is Accepted and merged. The new ADR follows `048-authzen-delegation-pip` and does not supersede it: with the grant context enabled, ExtProc checks the permit deadline immediately before the second evaluation and before an automatic forward, and returns HTTP 503 after the deadline (`048-authzen-delegation-pip` §3, FR-046). The rule "no approval records in the policy input" of `adrs/036-extproc-approval-cache-and-gate.md` stays. Add the terms of the spec to the glossary in `ARCHITECTURE.md`. Correct the stale `OPADecision` entry there, because this feature changes that type. |
+| IV, X | The feature changes no OpenAPI document (API-001). The stakeholder approved the three contracts of API-006 and re-confirmed the post-approval amendments on 2026-12-12 (T020). |
 | VI, XII | ExtProc has its own structure under `adrs/011-extproc-standalone-binary.md`: packages under `internal/extproc/` and wiring in `cmd/extproc-token-exchange/root.go`. The new package has no import from broker adapters. The broker gets no change and no new wiring. |
-| VII | New keys are in the ExtProc configuration schema with defaults and validation ([contracts/assessment-configuration.md](contracts/assessment-configuration.md)). They include the organization values and the questions with their default. Each key with a single value and the list `internal_domains` get a CLI flag and an environment variable, with the source order of the existing loader: CLI flags, environment variables, YAML file, defaults. The structured key `questions` is a YAML value only, as the existing structured keys of ExtProc are (`telemetry.exporter.headers`, `telemetry.resource_attributes`). The ADR records this boundary. The plan adds no file format for these values. Update `docs/configuration.md`, the examples, `configs/config.extproc.docker.yaml`, and `internal/extproc/AGENTS.md`. The documentation states the minimum agentgateway release `v1.7.0` and the gateway requirements of [contracts/decision-request.md](contracts/decision-request.md). The Helm chart does not deploy ExtProc, thus it does not change. |
+| VII | New keys are in the ExtProc configuration schema with defaults and validation ([contracts/assessment-configuration.md](contracts/assessment-configuration.md)). They include the organization values and the questions with their default. Each key with a single value and the list `internal_domains` get a CLI flag and an environment variable, with the source order of the existing loader: CLI flags, environment variables, YAML file, defaults. The structured key `questions` is a YAML value only, as the existing structured keys of ExtProc are (`telemetry.exporter.headers`, `telemetry.resource_attributes`). The ADR and Complexity Tracking record this boundary, and the scoped Principle VII exception was explicitly approved on 2026-12-12 (T020). The plan adds no file format for these values. Update `docs/configuration.md`, the examples, `configs/config.extproc.docker.yaml`, and `internal/extproc/AGENTS.md`. The documentation states the minimum agentgateway release `v1.7.0` and the gateway requirements of [contracts/decision-request.md](contracts/decision-request.md). The Helm chart does not deploy ExtProc, thus it does not change. |
 | VIII, XIII | Write one Ginkgo case for each of the 20 scenarios before behavior, with realistic assertions and no pending or skipped case. Write unit tests first for the parser, the context builder, the validation, the automatic approval conditions, and the telemetry. |
 | IX | The feature adds no migration, no column, and no repository change (DB-001). |
 | XI, XIV | The feature changes no page and no component, thus the design system rules have no subject and the spec needs no wireframe. The spec has three journeys and a `shadow` variant with configuration, HTTP exchanges, and a table of the page values before and after. |
-| XV | [contracts/observability.md](contracts/observability.md) defines the one event, the span, the instruments, and the three new attributes of the existing decision record. Add the `assessment` namespace to `coding-standards/OPENTELEMETRY.md`. The feature writes no separate audit record (D-12), thus it needs no change of `coding-standards/LOGGING.md`. The tests that the two standards require come before the telemetry code: the credential in log records and spans, and the attribute set of each instrument. Section 10 of `coding-standards/OPENTELEMETRY.md` also requires a description of the new span and of each new attribute key in `docs/reference/telemetry-descriptions.yaml`, a doc comment on each typed value constant, and the page `docs/reference/telemetry.md` regenerated with `just telemetry-doc`. `TestReferenceIsCurrent` fails without them. |
+| XV | [contracts/observability.md](contracts/observability.md) defines the one event, the span (including `error.type` on error paths per section 3.4), the instruments, and the three new attributes of the existing decision record. Add the `assessment` namespace to `coding-standards/OPENTELEMETRY.md`. Because T053 extends the existing `opa authorization decision` log statement (D-12), add scoped exceptions for that record to `coding-standards/LOGGING.md` in this PR: section 2.2 (omitted `event` and retained `action` key) and section 6.2 (`tool_name` and `target_server_name`) (T031, T109). The model client writes only the W3C `traceparent` header with an empty `tracestate` (no `tracestate`, `baggage`, or other propagation headers) and adds a scoped exception to `OPENTELEMETRY.md` section 3.6 in T032. The tests that the two standards require come before the telemetry code: the credential in log records and spans, and the attribute set of each instrument. Section 10 of `coding-standards/OPENTELEMETRY.md` also requires a description of the new span and of each new attribute key in `docs/reference/telemetry-descriptions.yaml`, a doc comment on each typed value constant (including `error.type` values), and the page `docs/reference/telemetry.md` regenerated with `just telemetry-doc`. `TestReferenceIsCurrent` fails without them. |
 
-**Gate outcome**: The design has no violation of the constitution. The verification of D-02,
-D-03, D-07, D-14, and D-15 is complete, and the contracts agree with the results. One prerequisite stays open
-before implementation starts. It is unfinished work, not an exception: the stakeholder approves
-the contracts of API-006. The ADR is a part of the pull request and has the status Accepted.
+**Gate outcome**: One scoped Principle VII exception is recorded under Complexity Tracking (the
+YAML-only `questions` key, recorded in the ADR and explicitly approved on 2026-12-12 in T020).
+The verification of D-02, D-03, D-07, D-14, and D-15 is complete, the contracts agree with the
+results, and the stakeholder approved the three contracts of API-006 and re-confirmed their
+post-approval amendments on 2026-12-12 (T020). The ADR is a part of the pull request and has the
+status Accepted.
 
 ## Project Structure
 
@@ -131,17 +133,17 @@ through one small interface, as it calls the authorizer and the gate today.
 
 Four seams need care:
 
-- **The approval branch** (`server.go:637-661`). The new sequence is in D-01. The branch already checks the permit deadline of ADR 048 before the first evaluation and before the gate (`server.go:625-629`, `:649-653`). The sequence keeps these checks and adds one before the second evaluation and one before an automatic forward (FR-046). The gate gets the description and the risk level of the second evaluation in the existing fields of `approval.Invocation`.
-- **The response phase** (`server.go:410-430`). Today, the server discards the stream state after the request body. For a `tools/list` request, it keeps a small state and copies the response chunks (D-02). The verification showed that the request and the response of one exchange use one gRPC stream. The bytes that the client receives do not change.
-- **The pending lookup** (`cache.go:337-349`). `Record.matchable` accepts only approved records. The lookup for a pending approval is a separate function, so that a pending record never lets a call proceed (D-07).
-- **The decision parser** (`decision.go:23-59`). The `allow` case discards all other fields today. It must read the `approval_context`. The audit switch in `finalizeDecision` must also change.
+- **The approval branch** (`processRequestBody` in `internal/extproc/server/server.go`). The new sequence is in D-01. The branch already checks the permit deadline of `048-authzen-delegation-pip` via `grantContextExpired` before the first evaluation and before the gate. The sequence keeps these checks and adds one before the second evaluation and one before an automatic forward (FR-046). The gate gets the description and the risk level of the second evaluation in the existing fields of `approval.Invocation`.
+- **The response phase** (`Process` in `internal/extproc/server/server.go`). Today, the server discards the stream state after the request body. For a `tools/list` request, it keeps a small state and copies the response chunks (D-02). The verification showed that the request and the response of one exchange use one gRPC stream. The bytes that the client receives do not change.
+- **The pending lookup** (`Record.matchable` in `internal/extproc/approval/cache.go`). `Record.matchable` accepts only approved records. The lookup for a pending approval is a separate function, so that a pending record never lets a call proceed (D-07).
+- **The decision parser** (`ParseDecision` in `internal/extproc/authorization/decision.go`). The `allow` case discards all other fields today. It must read the `approval_context`. The audit switch in `finalizeDecision` must also change.
 
 ## Implementation Phase Overview
 
 | Phase | Purpose |
 |---|---|
 | Phase 0 | Refactoring without a behavior change: divide `Gate.Evaluate` into "find an existing decision" and "create a pending approval". Move the arguments hash to the leaf package `internal/domain/approval/toolpattern`, which ExtProc can import (D-07). |
-| Phase 1 | Setup: read the scoped `AGENTS.md` files and prepare the test doubles. Change the pinned agentgateway release to `v1.7.0` at each pin site of D-14: the Compose image with its index digest, the two test defaults, the image test, and the three CI workflows. Run the existing agentgateway suites in `tests/e2e/` and `tests/e2e/extproc/` and the verification cases. Change the report entries of the verification cases into assertions (see "Verification with agentgateway"). |
+| Phase 1 | Setup: read the scoped `AGENTS.md` files and prepare the test doubles. Confirm that agentgateway `v1.7.0` remains pinned at each pin site of D-14 (already updated on `main` in PR #566). Run `just test-e2e-backend` (D-07 real-broker verification), `just test-e2e-docker`, and `just test-e2e-extproc`. Change the report entries of the verification cases into assertions (see "Verification with agentgateway"). |
 | Phase 2 | Design preconditions: the stakeholder approvals, the ADR, the glossary, the configuration examples, the review of the default question set, the observability contract, and the 20 acceptance cases. |
 | Phase 2.5 | Foundations, each with tests first: configuration keys with the default questions, listing parser and store, context builder, model client, answer validation, decision parser, and the automatic approval conditions of FR-041. |
 | US2 | The model interface in the request path: context, one request, no request for other calls. |
@@ -197,7 +199,7 @@ model request (Principle XIII).
 | US3.1 | Timeout in the `auto_approve` mode: the double received one request, and the decision record of the second evaluation has `assessment_status: timeout`. The create request has the description and the risk level of the policy for the status `timeout`. |
 | US3.2 | A refusal, a missing answer, and an invalid probability each give `assessment_status: incomplete` in the decision record of the second evaluation, and a create request. |
 | US3.3 | Endpoint not available: the decision record of the second evaluation has `assessment_status: unavailable`. The create request arrives at the broker double as today. |
-| US3.4 | Two identical calls cause exactly one model request and get the same approval URL. |
+| US3.4 | Two identical calls cause exactly one model request, and the second create request at the broker double carries the first-evaluation description and the same arguments (`tests/e2e/approval_api_test.go` proves broker idempotency and URL reuse). |
 | US3.5 | With `incomplete`, the decision record of the second evaluation has the action `allow`. The call ends as a pending approval. |
 | US4.1 | The call gets to the tool double, the broker double gets no create request, and the decision record of the second evaluation has the action `allow`, the answers, and no argument value. |
 | US4.2 | The external editor share waits for a person. The create request has `risk_level: critical`, as in US1.1. |
@@ -211,9 +213,9 @@ response-phase messages with a `tools/list` result to supply definitions. The me
 observed gateway form: `text/event-stream`, one `data:` line, and one empty end-of-stream chunk
 (D-02).
 
-The feature changes no page, thus it adds no browser case. The existing journey test
-`tests/e2e/extproc_approval_journey_test.go` already proves that the broker stores and shows the
-description and the risk level of a create request.
+The feature changes no page, thus it adds no browser case. The existing approval API suite
+`tests/e2e/approval_api_test.go` (US1 detail assertions) already proves that the broker stores
+and returns the description and the risk level of a create request.
 
 The ExtProc suite uses the constructor that `root.go` uses for the assessment parts, so that the
 tests do not copy the wiring.
@@ -253,16 +255,17 @@ Unit tests come first for each of these subjects:
 
 - The questions: the default value equals the questions of the spec and of the example file and obeys each rule, a list in the configuration replaces the full default list, and each invalid question stops the startup.
 - The listing parser: event-stream bodies with one or more events, JSON bodies, pages, a result with unknown fields, an error result, a size at the limit and one byte more, and bodies that are not valid. A tool without an input schema.
-- The store: the latest definition applies, the limit, the removal of all definitions of a server after a listing that ExtProc cannot read, and the marker for an oversized definition.
+- The store: the latest definition applies, the limit, full replacement of a server's stored definitions on a valid complete listing (no request cursor and no `nextCursor`) versus page merge on a paginated listing, the removal of all definitions of a server after a listing that ExtProc cannot read, and the marker for an oversized definition.
 - The context builder: the tool definition and the arguments without a selection or a change, an argument that the input schema does not list, sorted map keys, a context at the size limit and one byte more, and a constant byte sequence for equal input. A call without arguments.
 - The answer validation: each status of D-04, the tolerance of 0.01, level entries in a different sequence, a missing or duplicate level `value`, a wrong level `label`, and each invalid `model` value.
-- The decision parser and the system rules of [contracts/policy-assessment.md](contracts/policy-assessment.md): the `approval_context` of an `allow` result after a downgrade, and the fallback to the first result after an error in the second evaluation, and HTTP 503 without the second evaluation after the permit deadline of ADR 048, with the grant context enabled (FR-046).
+- The model client: request shape, per-request `credential_file` read with ASCII whitespace trimming and runtime failure handling (`unavailable`/`endpoint`), `traceparent`-only trace header injection with empty `tracestate` (no `tracestate`, `baggage`, or other propagation headers, and no trace header when telemetry is disabled), deadline, single attempt, 256 KiB limit, and the 64-request concurrency limit (`assessment.unavailable_reason=concurrency_limited`).
+- The decision parser and the system rules of [contracts/policy-assessment.md](contracts/policy-assessment.md): the `approval_context` of an `allow` result after a downgrade, and the fallback to the first result after an error in the second evaluation, and HTTP 503 without the second evaluation after the permit deadline of `048-authzen-delegation-pip`, with the grant context enabled (FR-046).
 - The gate: the pending lookup by principal, agent, tool name, and `arguments_hash` (a call with an added argument does not match), the read-only lookup for a permanent denial, and the create request of the reuse path with the result of the first evaluation.
 - The arguments hash in `internal/domain/approval/toolpattern`: `1`, `1.0`, `1e0`, and numbers in nested values give one hash through the decoder of ExtProc and through the decoder of the broker. The hash of each existing broker value does not change.
 - The authorizer: each evaluation outcome (a result, an undefined result, an error, a timeout) with the prepared query and with the SDK. The decision record of an evaluation after an assessment has the three new attributes, and the record of each other evaluation does not change (D-12).
 - The modes: each of the four modes, with the result that the system uses in the modes `shadow` and `guidance` (FR-009).
 - The automatic approval conditions: each condition of FR-041. A permanent denial gives a denial (FR-042).
-- The telemetry: the startup event, the span name with its attributes and status, the attribute set of each instrument, and no tool name in a signal of the feature.
+- The telemetry: the startup event, the span name, lifecycle boundary, attributes (including `assessment.unavailable_reason` and `error.type` on error paths), and status, the attribute set of each instrument, and no tool name in a signal of the feature.
 - The server: a batched MCP request and a request that is not MCP cause no assessment. The create request has no field that the request of today does not have (FR-038).
 - The failure conditions of SC-002: a minimum of 20 conditions in the `auto_approve` mode with a policy that allows the call. No condition lets the call proceed.
 - The configuration: defaults, each validation rule, and a missing organization value. The source order for each key with a flag: CLI flag, environment variable, YAML file, default.
@@ -279,11 +282,11 @@ one unit test. Run the checks of [quickstart.md](quickstart.md).
 
 ## Complexity Tracking
 
-The plan requests no exception to the constitution. Two items add complexity, and each has a
-reason:
+One scoped exception to Constitution Principle VII and two complexity items require tracking:
 
 | Item | Reason | Simpler alternative and its problem |
 |---|---|---|
+| Principle VII exception: `authorization.assessment.questions` is YAML-only (no CLI flag or `EXTPROC_` environment variable; recorded in `adrs/20261124-212043-decision-model-assessment.md`, explicitly approved on 2026-12-12 in T020) | The question set is a structured list of objects with nested criteria and scale levels, matching existing YAML-only structured ExtProc keys (`telemetry.exporter.headers`, `telemetry.resource_attributes`). | Passing the full question set as one JSON string in an environment variable or CLI flag; error-prone to escape and inconsistent with existing structured ExtProc keys. |
 | Observation of response bodies in ExtProc | The model needs the tool definition, and the operator cannot describe hundreds of servers. | A catalog of tool descriptions. The stakeholder rejected it. |
 | A second policy evaluation | The policy stays the only decision source. | A decision in Go code from the answers. The operator cannot review or audit it as policy. |
 
@@ -297,6 +300,6 @@ The plan does not add these items:
 - A fingerprint of the questions or of a tool definition
 - A registry of servers or tools in the broker
 - A cache of positive results
-- A reload of files while the service operates
+- A reload of configuration or question files while the service operates (ExtProc reads `credential_file` per request, D-03)
 - A second gRPC protocol
 - A new dependency.

@@ -13,14 +13,12 @@ only. On 2026-11-24, Docker tests against agentgateway `v1.5.0` and `v1.7.0` rep
 assumptions of D-02, D-03, and D-07 with observed results. Each decision states its evidence. The
 section "Verification record" at the end gives the commands and the test files.
 
-On 2026-11-26, the stakeholder narrowed the scope. D-16 to D-19 record the decisions.
-D-06, D-08, D-09, D-10, D-11, and D-13 are withdrawn. D-02, D-03, D-05, D-07, and D-12 changed with
-them.
+Decision identifiers are stable (`D-06`, `D-08` to `D-11`, and `D-13` are unused).
 
 ## D-01 — The assessment runs in the request-body phase of ExtProc
 
 **Decision**: ExtProc assesses a call in the `approval_required` branch of `processRequestBody`
-(`internal/extproc/server/server.go:637-661`). A new package `internal/extproc/assessment/`
+(`internal/extproc/server/server.go`). A new package `internal/extproc/assessment/`
 contains the context builder, the model client, and the answer validation. The
 sequence for one call is:
 
@@ -32,18 +30,19 @@ sequence for one call is:
 6. ExtProc applies the conditions for automatic approval.
 7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
 
-The branch of today already checks the permit deadline before the first evaluation and before
-the gate (`server.go:625-629` and `:649-653`, ADR 048 §3). The sequence keeps these checks. ADR
-048 §3 requires a check immediately before each policy evaluation with delegation input, thus
+The branch of today already checks the permit deadline via `grantContextExpired` before the first
+evaluation and before the gate (`processRequestBody` in `internal/extproc/server/server.go`,
+`048-authzen-delegation-pip` §3). The sequence keeps these checks. `048-authzen-delegation-pip`
+§3 requires a check immediately before each policy evaluation with delegation input, thus
 the second evaluation needs its own check. The fallback of FR-037 does not apply to an expired
-permit, because ADR 048 permits no policy evaluation after the deadline. HTTP 503 does not let
-the call proceed, thus SR-002 holds.
+permit, because `048-authzen-delegation-pip` permits no policy evaluation after the deadline.
+HTTP 503 does not let the call proceed, thus SR-002 holds.
 
 **Rationale**: The branch has all necessary data in scope: the parsed tool call, the target
 server name, the principal, and the agent. The policy stays the only decision source. Calls that
 the policy allows or denies cause no model request (FR-002).
 
-**Consequence**: `Gate.Evaluate` (`internal/extproc/approval/gate.go:57-123`) does two tasks
+**Consequence**: `Gate.Evaluate` (`internal/extproc/approval/gate.go`) does two tasks
 today. It looks for an existing decision, and it creates the pending approval. The plan divides
 it into two steps. This change is a refactoring without a behavior change (Phase 0).
 
@@ -72,7 +71,10 @@ request, the policy input, or a signal.
 
 The parser accepts `text/event-stream` and `application/json`. In an event stream, it uses the
 `data` line of the JSON-RPC response that has the identifier of the request. It ignores unknown
-result fields. A listing with a cursor adds or replaces only the tools on that page.
+result fields. A valid complete listing (no request cursor and no `nextCursor` in the response)
+replaces the stored definitions of that target server, removing any previously stored tool that
+the listing omits. A paginated listing (request cursor or `nextCursor` present) adds or replaces
+only the tools on that page.
 
 ExtProc removes all stored definitions of a target server in the definition scope of the
 listing if a listing response is not usable. A
@@ -112,7 +114,7 @@ two targets on one route apart, and the names in `tools/list` and in `tools/call
 
 **Risks**:
 
-- A server can return a different listing for each user or each authorization (the MCP specification permits this). Thus, a definition applies only to calls with the same definition scope. Without the scope, the schema or description from the listing of one user could go into the context of a different user, and the policy would get answers about the wrong operation. Inside one scope, the latest listing applies, and the system does not report a change (D-18).
+- A server can return a different listing for each user or each authorization (the MCP specification permits this). Thus, a definition applies only to calls with the same definition scope. Without the scope, the schema or description from the listing of one user could go into the context of a different user, and the policy would get answers about the wrong operation. Inside one scope, the latest listing applies (and a complete listing without cursors replaces stored definitions for that server in that scope), and the system does not report a change (D-18).
 - Each definition scope learns its definitions from its own listing. A call of a user, an agent, or a grant that has no listing yet has the status `definition_missing` and waits for a person. A change of the granted permission sets also starts a new scope. Each scope keeps its own copy of a definition, and all copies count toward the store limit.
 - If an operator adds a second target to a route, the tool names of the first target get a prefix. Each tool of that route then has no definition until a new listing, and a policy rule for the old tool name does not apply. The calls wait for a person.
 - On a route with two or more MCP targets, the target server name is the `mcp_server` value of the route. It is not the name of one server. The `server` section of the context thus names the route. The verification case "two targets on one route" used `mcp_server: 'workspace-mcp'` for two servers.
@@ -126,20 +128,13 @@ listing. An active `tools/list` request from ExtProc needs credentials for each 
 A catalog of tool descriptions by the operator is not practical for hundreds of servers. The
 stakeholder rejected it. The fallbacks of the first version of this decision are not necessary.
 
-An optional replacement description for one tool and an optional description of a server were
-parts of this decision until 2026-11-26. The stakeholder rejected the two for the same reason.
-MCP servers have their own owners and their own release cycles. A description in the
-configuration of the operator couples that configuration to each change of a server, and the
-operator cannot keep the two in agreement. Thus, the configuration has no key that describes a server
-or a tool. The `server` section has only the target server name
-from the gateway, and the `tool` section has no author field: the server is always the author,
-and the framing text states it. If an operator does not trust the definitions of a server, the
-operator writes no automatic approval rule for its tools.
-
-On the same date, the stakeholder rejected an optional `servers` part of the configuration. It had
-exceptions for one server: no assessment, or a different disclosure. Each entry for a server
-needs maintenance when servers change. No setting applies to one server, the
-configuration has no key for a server or a tool, and the status `excluded` does not exist.
+Operator-maintained server descriptions, replacement tool descriptions, and per-server
+configuration exceptions (`servers` entries) are excluded for the same reason: MCP servers have
+their own owners and release cycles, so per-server or per-tool metadata in operator configuration
+drifts and needs ongoing maintenance. The `server` section contains only the target server name
+from the gateway, the `tool` section has no author field (the server is always the author, as the
+framing text states), and no `excluded` status exists. If an operator does not trust the
+definitions of a server, the operator writes no automatic approval rule for its tools.
 
 ## D-03 — The decision request is plain JSON in the Decisions shape, with the context as text
 
@@ -226,7 +221,8 @@ An answer is invalid in these cases:
 - A wrong number of levels
 - A set of level `value` entries that is not exactly `0` to `n-1`, each one time
 - A level `label` that is not equal to the label of that level in the question set
-- A total of the level probabilities that differs from 1 by more than 0.01.
+- A total of the level probabilities that differs from 1 by more than 0.01
+- On a `score` answer, a present (non-null) `score` or `confidence` that is not a finite JSON number, or a `confidence` outside 0 to 1 (absent or `null` `score` and `confidence` are permitted and omitted from the policy input).
 
 ExtProc puts each level probability at the position of its `value`, not at its position in the
 response. Thus, index 0 of the policy input is always the level with the least risk.
@@ -286,15 +282,11 @@ authorization decision" occurs two times for an assessed call.
 **Alternatives considered**: A second policy package for the second evaluation divides one
 decision between two documents.
 
-## D-06 — Withdrawn: fingerprints are full SHA-256 values of canonical JSON
-
-Withdrawn on 2026-11-26 (D-18). The feature has no fingerprint of the questions or of a tool
-definition.
-
 ## D-07 — The broker state finds a second identical call
 
 **Decision**: The gate reads the approval state of the principal from the broker before an
-assessment, as it does today before it creates a pending approval (`gate.go:89-98`). After that
+assessment, as it does today before it creates a pending approval (`Gate.Evaluate` in
+`internal/extproc/approval/gate.go`). After that
 read, ExtProc looks for a pending approval of the same agent with the same tool name and the same
 `arguments_hash`. The sync response already contains `arguments_hash` (`sync_handler.go:46`), and
 the ExtProc `Record` type adds the field. If such an approval exists, ExtProc sends no model
@@ -311,8 +303,9 @@ of this feature records that the leaf package also owns the arguments hash.
 
 The function makes one canonical form before it calculates the hash: it encodes the arguments as
 JSON, decodes that JSON without `UseNumber`, and encodes the result. ExtProc decodes MCP bodies
-with `UseNumber` (`decodeJSONBody`, `server.go:826`), and the broker decodes to `float64`
-(`create_handler.go:72`). Without the canonical form, the argument `1.0` gives two hashes. For
+with `UseNumber` (`decodeJSONBody` in `internal/extproc/server/server.go`), and the broker
+decodes to `float64` (`create_handler.go`). Without the canonical form, the argument `1.0` gives
+two hashes. For
 the values that the broker has today, the canonical form does not change the hash, thus stored
 hashes stay valid.
 
@@ -336,7 +329,7 @@ instances and is fresh after the read.
 
 **Consequences**:
 
-- The ExtProc cache keeps pending records today, but `Record.matchable` (`cache.go:337-349`) accepts only `approved` records. The feature adds a separate lookup for `pending` records. The existing match for human decisions does not change.
+- The ExtProc cache keeps pending records today, but `Record.matchable` (`internal/extproc/approval/cache.go`) accepts only `approved` records. The feature adds a separate lookup for `pending` records. The existing match for human decisions does not change.
 - An idempotent create keeps the description and the risk level of the first create request. The broker needs no change.
 - The sync record has no expiry time. ExtProc thus cannot know that a pending approval is near its end. The create request with the result of the first evaluation covers this case.
 - Two instances can assess the same call at the same time. Each sends one model request, and the broker keeps the first create request.
@@ -346,37 +339,19 @@ instances and is fresh after the read.
 that then proceed automatically. This is against FR-045. A memory of outcomes in each instance
 does not satisfy FR-008 for two or more instances.
 
-## D-08 — Withdrawn: the evaluation run is the first subcommand of the ExtProc binary
-
-Withdrawn on 2026-11-26 (D-18). The feature has no evaluation run and no subcommand.
-
-## D-09 — Withdrawn: the broker stores the summary in one JSON column
-
-Withdrawn on 2026-11-26 (D-16). The feature stores no assessment data in the broker and adds no
-migration.
-
-## D-10 — Withdrawn: the approval page gets one application component
-
-Withdrawn on 2026-11-26 (D-16). The approval page does not change.
-
-## D-11 — Withdrawn: the evaluation record is a YAML file that the service reads at startup
-
-Withdrawn on 2026-11-26 (D-18). The feature has no evaluation record. The questions and the
-organization values are keys of the service configuration (D-17).
-
 ## D-12 — The existing decision record of ExtProc carries the answers
 
 **Decision**: The feature writes no separate audit record. ExtProc already writes the record
-"opa authorization decision" for each policy evaluation
-(`internal/extproc/authorization/authorizer.go:323-332`). For the evaluation after an
+"opa authorization decision" for each policy evaluation (`logAudit` in
+`internal/extproc/authorization/authorizer.go`). For the evaluation after an
 assessment, this record gets three attributes: `assessment_mode`, `assessment_status`, and
 `assessment_answers`. The record of an evaluation without an assessment does not change. The
 contract is in [contracts/observability.md](contracts/observability.md).
 
-**Rationale**: The stakeholder decided this on 2026-11-26. The record exists, the logging
-standard covers it, and the telemetry of the service already exports it as an OpenTelemetry log
-record. The second evaluation has the answers in its input, thus the authorizer can add them
-without a new write path. One record then shows the action and the answers that caused it.
+**Rationale**: The record exists, the logging standard covers it, and the telemetry of the
+service already exports it as an OpenTelemetry log record. The second evaluation has the answers
+in its input, thus the authorizer can add them without a new write path. One record then shows the
+action and the answers that caused it.
 
 **Consequences**:
 
@@ -384,28 +359,19 @@ without a new write path. One record then shows the action and the answers that 
 - The record has no argument value, as issue #206 asks. The decision log has the arguments in three places of the input: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw body string `/input/attributes/request/http/body`. The operator must mask all three, in each evaluation, to keep the argument values out of that log. The mask is in [contracts/observability.md](contracts/observability.md).
 - The record does not have the answering model. That value comes from the response of the decision endpoint, and section 6.2 of `coding-standards/LOGGING.md` permits only values that configuration bounds. The decision log has it.
 - A write error of the record does not change the outcome of a call, as today.
-- The feature needs no change of `coding-standards/LOGGING.md`.
-
-**Existing deviation**: The record logs `tool_name` from the request for each decision. Section
-6.2 of `coding-standards/LOGGING.md` permits a tool name only if configuration bounds it. The
-record existed before section 6.2 (added on 2026-11-02). This feature does not change that
-attribute. A separate issue must decide whether the record keeps it.
+- Because T053 extends the existing `logAudit` statement (`opa authorization decision`), and Constitution Principle XV requires a modified log call to satisfy every rule of `coding-standards/LOGGING.md` or amend the standard in the same or an earlier PR, this PR adds scoped exceptions for that existing record to `coding-standards/LOGGING.md`: section 2.2 (omitted `event` attribute and retained `action` key, matching the `.golangci.yml` `sloglint` exclusion) and section 6.2 (`tool_name` and `target_server_name` attributes) (T031, T109).
 
 **Alternatives considered**: A separate audit record of ExtProc for each assessed call, with a
-write that must not fail before an automatic approval. This design was a part of the feature
-until 2026-11-26. It adds a second record with the same content, a rule for the log level, and
-two changes of the logging standard. No record of the answers in ExtProc: the answers are then
-only in the decision log of the policy engine, which does not exist with a local policy path.
-
-## D-13 — Withdrawn: an audit write error stops the automatic approval
-
-Withdrawn on 2026-11-26 (D-12). The feature writes no audit record.
+write that must not fail before an automatic approval (adds a second record with the same
+content and a new log-level rule); or no record of the answers in ExtProc (answers would exist
+only in OPA decision logs, which do not exist with a local policy path).
 
 ## D-14 — The deployment uses agentgateway `v1.7.0` for MCP and for decisions
 
-**Decision**: The pinned agentgateway release changes from `v1.5.0` to `v1.7.0` at each pin site:
+**Decision**: The deployment requires agentgateway `v1.7.0` or later. Since PR #566 on `main`,
+agentgateway `v1.7.0` is already pinned across every pin site:
 
-- `docker-compose.yml:249`, with the index digest of `v1.7.0` (`sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b` from `docker buildx imagetools inspect` on 2026-11-24). The current pin `sha256:bf2f339e…` is the index digest of `v1.5.0`.
+- `docker-compose.yml` (with the `v1.7.0` index digest `sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b`)
 - `defaultAgentgatewayImage` in `tests/e2e/extproc/agentgateway_e2e_test.go` and in `tests/e2e/agentgateway_token_exchange_e2e_test.go`
 - The expected value in `tests/e2e/extproc/agentgateway_image_test.go`
 - The `docker pull` steps in `.github/workflows/ci.yml`, `container-tests.yml`, and `scheduled-coverage.yml`.
@@ -439,10 +405,13 @@ They also keep the pagination defect of `v1.5.0` on the MCP path.
 | Create request to the broker | `tool_approvals.request_timeout` (default 5 s), as today |
 
 Just before an automatic approval, ExtProc looks in its local approval cache for a permanent
-denial of the tool, with the rule of `Cache.Match` (`cache.go:281`). This lookup is a new
-function that only reads, because `Match` reserves a `once` approval. The cache gets new
-decisions through the existing sync during the
-assessment. If a denial matches, ExtProc denies the call. This check reads no data from the broker. Thus, the assessment adds a
+denial of the tool, with the rule of `Cache.Match` (`internal/extproc/approval/cache.go`). This
+lookup is a new function that only reads, because `Match` reserves a `once` approval. The cache
+gets new decisions through the existing long-poll sync during the assessment. If a denial
+matches, ExtProc denies the call. This check reads no data from the broker, so a permanent denial
+recorded after the gate's broker read and not yet delivered by sync does not stop an automatic
+forward during that window (up to `request_timeout` plus one evaluation timeout, or longer while
+sync fails); FR-041, FR-042, SR-003, and SR-010 state this boundary. Thus, the assessment adds a
 maximum of the model deadline and one evaluation deadline to the path of today. SC-005 of the
 spec states this sum.
 
@@ -478,9 +447,8 @@ steps.
 the two values to the broker in the existing fields of the create request. The broker, its API,
 its database, and the approval page do not change.
 
-The earlier design had a list of findings with operator-written statements, a recommendation, a
-fixed notice, and an assessment summary that the broker stored. The stakeholder rejected it on
-2026-11-26.
+An approver-facing list of findings, recommendation, fixed notice, and broker-stored assessment
+summary are out of scope.
 
 **Rationale**: An approver reads one statement, not a list. That statement must agree with the
 policy decision, thus it is a part of the policy result. The policy result already has it: the
@@ -518,9 +486,9 @@ enables the feature without writing a question.
 - A release that changes a default question changes the answers of each deployment that uses the default set. The thresholds of a policy can then be wrong. The release notes must state the change (SR-010).
 - The existing loader ignores a key that the schema does not have. Thus, a wrong key name does not stop the startup, as for each other key of the service.
 
-**Quality of the default questions**: The smoke test of 2026-11-24 showed weak answers for three
-default questions ([decision-model-research.md](decision-model-research.md), "Smoke test with a
-local model"). On 2026-11-26, the spec changed their wording:
+**Quality of the default questions**: The smoke test showed weak answers for an earlier draft of
+three default questions ([decision-model-research.md](decision-model-research.md), "Smoke test
+with a local model"), which motivated the current wording:
 
 | Question | Observation | Cause in the wording | Change |
 |---|---|---|---|
@@ -536,24 +504,19 @@ documentation states that the default questions have no measured results.
 
 **Argument values**: The system sends the tool name and the arguments of each assessed call as
 the agent sent them, and the tool definition as the server listed it. It does not filter,
-select, or change them. The feature has no setting that withholds values. Two settings were parts of the design
-until 2026-11-26, and the stakeholder removed them. A list of argument names whose values the
-system does not send needs the argument names of externally managed tools, and an operator
-cannot maintain them. A switch between "all values" and "no values" has no use, because the
-model cannot answer without the arguments. A rule that sent only the arguments of the input
-schema, and a limit for one argument value, were also parts of the design until that date. The
-stakeholder removed them: the model must see the call that a person sees. One limit stays, for
-the size of the full context.
+select, or change them. The feature has no setting that withholds values, no argument-name
+denylist (which would depend on externally managed tools), no schema-only filter, and no
+per-argument size limit: the model sees the call that a person sees, bounded by the single
+`max_context_bytes` limit.
 
 Issue #206 says: "Remote assessment must not implicitly forward the full argument map." The
 spec does not follow this sentence to the letter. The explicit decision is a mode other than `disabled`,
 and the documentation states what the system sends (SR-006, SR-010). A model inside the
 deployment keeps the values in the organization.
 
-**Alternatives considered**: A separate catalog file or a question set file. The stakeholder
-rejected the two on 2026-11-26: the service has one configuration approach, and the name
-"catalog" suggests a list of servers. A set of questions that each operator must write gives no
-default.
+**Alternatives considered**: A separate catalog file or a question set file (rejected so the
+service keeps one configuration approach and avoids implying a list of servers). A set of
+questions that each operator must write gives no default.
 
 ## D-18 — Measurement is out of scope, and automatic approval has no evaluation record
 
@@ -561,25 +524,24 @@ default.
 thresholds. It has no evaluation run, no case set, no evaluation record, and no fingerprint. A
 call proceeds automatically if four conditions are true: the mode is `auto_approve`, the policy
 result after the assessment is `allow`, the assessment status is `complete`, and no permanent denial
-applies (FR-041).
+applies in the approval state that ExtProc holds at forward time (FR-041).
 
-**Rationale**: The stakeholder decided this on 2026-11-26. The model answers are an input of the
-policy. Thus, the decision logs of the policy engine already show the call, the answers, and the
-decision, if the operator enables these logs. An operator can use them for an analysis and for
-tuning outside the product. The product does not need a second mechanism for that work.
+**Rationale**: The model answers are an input of the policy. Thus, the decision logs of the
+policy engine already show the call, the answers, and the decision, if the operator enables these
+logs. An operator can use them for an analysis and for tuning outside the product. The product
+does not need a second mechanism for that work.
 
 **Consequences**:
 
 - The operator selects the thresholds of each automatic approval rule and is responsible for its false-approval rate. The product gives no number for that rate.
 - A changed tool definition, a changed question, or a changed model changes the answers. The system does not stop automatic approval after such a change, and it does not report the change. A policy can require one answering model name, because the policy input has that name.
 - The default questions and the example thresholds have no measured results. The documentation states this (SR-010).
-- The policy result has no rule name. An earlier design required the field `auto_approval.rule` on an `allow` result, for an audit record. The stakeholder removed it: the decision log has the input and the result, and a policy can add a field of its own to the result. One limit applies. The policy engine writes decision logs only with an OPA configuration file that enables them. With a local policy path, it writes none. The decision record of ExtProc has the answers in each case (D-12).
+- The policy result has no rule name: the decision log has the input and the result, and a policy can add a field of its own to the result. One limit applies: the policy engine writes decision logs only with an OPA configuration file that enables them. With a local policy path, it writes none. The decision record of ExtProc has the answers in each case (D-12).
 
 **Alternatives considered**: An evaluation run on the production code path with a labeled case
 set, an evaluation record with fingerprints of the questions and of each tool definition, and a
-measured default question set. This design was a part of the feature until 2026-11-26. It gives
-a measured false-approval rate and a stop after each change, and it adds a subcommand, three
-file formats, and a case set that the project must maintain.
+measured default question set (gives a measured false-approval rate and a stop after each change,
+but adds a subcommand, three file formats, and a case set that the project must maintain).
 
 ## D-19 — One key selects one of four modes
 
@@ -593,10 +555,9 @@ separate `enabled` key.
 | `guidance` | Yes | The approver gets the description and the risk level of the second result. A denial of the second result denies the call. An `allow` result waits for a person. |
 | `auto_approve` | Yes | As `guidance`. An `allow` result also lets the call proceed, if the conditions of FR-041 are true. |
 
-**Rationale**: The stakeholder asked for these modes on 2026-11-26. One key with four values has
-no combination without a meaning, which two keys have. The modes are a sequence for a rollout:
-an operator looks at the answers in the `shadow` mode before an approver or a call depends on
-them.
+**Rationale**: One key with four values has no meaningless combination, which two keys allow. The
+modes form a rollout sequence: an operator observes answers in the `shadow` mode before an
+approver or a call depends on them.
 
 **Consequences**:
 
