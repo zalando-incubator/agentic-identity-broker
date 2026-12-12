@@ -1,11 +1,43 @@
 package fixtures
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
+
+// SessionSQLExecutor permits seeding through a test database or transaction.
+type SessionSQLExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// SeedAgentKindSession inserts only an agent-kind session; production constraints remain enabled.
+func SeedAgentKindSession(ctx context.Context, db SessionSQLExecutor, owner id.AgentID, session *storage.UserSession) error {
+	if owner.IsZero() || session == nil || session.Principal.String() != owner.String() {
+		return fmt.Errorf("agent session principal must equal its canonical Agent owner UUID")
+	}
+	if err := session.Validate(); err != nil {
+		return err
+	}
+	if session.EncryptionContext.ServiceID != session.ServiceID {
+		return fmt.Errorf("agent session encryption context must name its service")
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO user_sessions (
+  id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token,
+  token_type, access_token_expires_at, refresh_token_expires_at, scope, encryption_context,
+  initiated_at, created_at, updated_at, callback_id, upstream_client_id
+ ) VALUES ($1, 'agent', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		session.ID, owner.String(), session.ServiceID, session.EncryptedAccessToken, session.EncryptedRefreshToken,
+		session.TokenType, session.AccessTokenExpiresAt, session.RefreshRejectedAt, pq.Array(session.Scope), session.EncryptionContext,
+		session.InitiatedAt, session.CreatedAt, session.UpdatedAt, session.CallbackID, session.UpstreamClientID)
+	return err
+}
 
 // GitHubSessionForPrincipal returns a fixture for an active GitHub OAuth2 session.
 func GitHubSessionForPrincipal(principal string) *storage.UserSession {
