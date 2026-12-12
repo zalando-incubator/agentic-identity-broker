@@ -1,0 +1,185 @@
+# Contract: Observability (logs, metrics, traces)
+
+**Feature**: [spec.md](../spec.md) FR-060 to FR-062, SR-007 | **Decisions**: [research.md](../research.md) D-12
+
+Operators make alerts from these names. After release, a new name for an event, a span, an
+instrument, or an attribute is a breaking change.
+
+This contract obeys `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`. The
+implementation adds the namespace `assessment` to the namespace table in section 4.1 of
+`coding-standards/OPENTELEMETRY.md`. It adds the instruments to "What is Instrumented" in
+`docs/configuration.md`.
+
+## The record of an assessed call
+
+The feature writes no separate audit record (FR-060, D-12). It uses the existing decision record
+of ExtProc.
+
+### The existing decision record of ExtProc
+
+ExtProc already writes the record "opa authorization decision" for each policy evaluation
+(`internal/extproc/authorization/authorizer.go`). It occurs two times for an assessed call: one
+time for each evaluation.
+
+| Attribute | Value | Present |
+|---|---|---|
+| `action` | The action of the policy result | Each evaluation, as today |
+| `reasons` | The reasons of a denial | Each evaluation, as today |
+| `tool_name`, `method`, `protocol`, `target_server_name` | The dimensions of the request | Each evaluation, as today |
+| `duration_ms`, `result_code` | The duration and the result of the evaluation | Each evaluation, as today |
+| `assessment_mode` | `shadow`, `guidance`, or `auto_approve` | New. Only for the evaluation after an assessment |
+| `assessment_status` | A status of D-04 | New. Only for the evaluation after an assessment |
+| `assessment_answers` | A group with the question name as the key. The value is the probability, or the list of level probabilities, or the answer state if no value exists | New. Only for the evaluation after an assessment |
+
+The record of an evaluation without an assessment does not change. The question names are
+values of the configuration. The record does not have the answering model, because that value
+comes from the response of the decision endpoint and no configuration bounds it
+(`coding-standards/LOGGING.md`, section 6.2).
+
+In the `shadow` mode, the `action` of the second record is the action that the policy returns
+with the answers. The system does not use it (FR-009).
+
+The `action` of the record is the action of the policy result. It is not the outcome of the
+call, because the system applies its rules after the authorizer writes the record
+([policy-assessment.md](policy-assessment.md), section 4). The table shows how to find the
+outcome from the second record (FR-060).
+
+| `assessment_mode` | `result_code` | `action` | `assessment_status` | Outcome of the call |
+|---|---|---|---|---|
+| `shadow` | each value | each value | each value | The outcome of the first record |
+| `guidance` or `auto_approve` | `error` or `timeout` | `deny` | each value | Waits for a person, with the result of the first evaluation |
+| `guidance` or `auto_approve` | each other value | each action apart from `allow` and `approval_required` | each value | Denied |
+| `guidance` or `auto_approve` | `ok` | `approval_required` | each value | Waits for a person |
+| `guidance` | `ok` | `allow` | each value | Waits for a person |
+| `auto_approve` | `ok` | `allow` | not `complete` | Waits for a person |
+| `auto_approve` | `ok` | `allow` | `complete` | Proceeds without a person |
+
+A call that waits for a person is denied if the broker cannot create the pending approval, as
+before this feature.
+
+If the permit deadline of `adrs/048-authzen-delegation-pip.md` passes before the second
+evaluation, no second record exists, and the call gets HTTP 503 (FR-046). The `assessment.outcome`
+of the span and the counter is then `denied`, because the call does not proceed.
+
+Three cases have no row. In the last row, if a permanent denial applied at that time, the system
+denied the call, and the record does not show this. Also in the last row, if the two evaluations
+did not use the same known policy revision (D-05), the call waited for a person. Also in the last row, if the permit deadline
+of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
+`extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
+
+The record already goes through OpenTelemetry. The logger of ExtProc has a bridge to the
+OpenTelemetry log pipeline, which is active if `telemetry.enabled` and `telemetry.logs.enabled`
+are true. Each evaluation also has the existing span `extproc.opa.evaluate`. The span gets no new
+attribute.
+
+A policy must not write argument values or assessment data into its `reasons`.
+
+### The decision log of OPA
+
+- If the OPA configuration enables decision logs, OPA writes the full input and the result of each evaluation. For the second evaluation, the input contains `assessment` and `mcp.arguments`. An operator can use the log for an analysis outside the product.
+- OPA writes decision logs only if ExtProc uses an OPA configuration file. With a local policy path, no decision log exists. The decision record of ExtProc exists in each case.
+- The operator decides who can read the log and whether to mask a part of it.
+- The input has the arguments of a call in three places: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw request body in the string `/input/attributes/request/http/body`. The input builder of ExtProc writes the second and the third for each evaluation, not only for the second evaluation. A mask that removes only `/input/mcp/arguments` thus leaves the values in the log. This mask removes all three:
+
+```rego
+package system.log
+
+mask contains "/input/mcp/arguments"
+
+mask contains "/input/parsed_body/params/arguments"
+
+mask contains "/input/attributes/request/http/body"
+```
+
+The mask applies to each evaluation, thus also to the first evaluation of a call. It removes the
+full raw body, because a mask cannot remove a part of a string. A policy that reads the raw body
+still gets it: the mask changes only the log event.
+
+## Data that no signal contains
+
+This contract applies to the signals that ExtProc writes for this feature and to the new
+attributes of the existing decision record. None of them contains these items:
+
+- An argument value or an argument name
+- The assessment context or a part of it
+- Text from a tool definition
+- Question text or criteria
+- The request body or the response body of the model request
+- The credential for the decision endpoint
+- A principal.
+
+The feature adds no tool name to a signal. The existing decision record keeps its `tool_name`
+attribute (D-12).
+
+## Structured log events
+
+| `event` | Level | Written by | Attributes |
+|---|---|---|---|
+| `assessment.question_set.loaded` | INFO | ExtProc at startup, in each mode | `question_count`, `mode` (one of the four modes, including `disabled`) |
+
+The feature writes no separate record for one call.
+
+## Spans
+
+| Span name | Kind | Parent | Attributes |
+|---|---|---|---|
+| `extproc.assessment` | Internal | The span of the request | `assessment.status`, `assessment.outcome` |
+
+The feature adds no client span. The outbound client of ExtProc (`internal/telemetryhttp`)
+already starts the client span `http.request` for each request. For the model request, that span
+is a child of `extproc.assessment`. It has the HTTP attributes, and it gets the error status for
+a transport error and for an HTTP error status.
+
+The span `extproc.assessment` has the error status only for `unavailable` and `timeout`. The
+other statuses are not errors of the span.
+
+## Metrics
+
+All instruments use the existing meter `extproc`. ExtProc makes each instrument one time in a
+constructor.
+
+| Instrument | Kind | Unit | Attributes | Recorded |
+|---|---|---|---|---|
+| `extproc.assessment.requests` | Counter | `{assessment}` | `assessment.status`, `assessment.outcome` | One time for each assessed call |
+| `extproc.assessment.model_request.duration` | Histogram | `s` | `assessment.status` | One time for each model request |
+| `extproc.assessment.tool_definitions` | Gauge | `{definition}` | none | The number of definitions in the store |
+| `extproc.assessment.listings` | Counter | `{listing}` | `assessment.listing_result` | One time for each observed `tools/list` response |
+
+Attribute values:
+
+| Attribute | Values |
+|---|---|
+| `assessment.status` | The six statuses of D-04 |
+| `assessment.outcome` | `automatic_approval`, `human_review`, `denied` |
+| `assessment.listing_result` | `stored`, `too_large`, `not_parsed`, `ignored` |
+
+| Listing response | `assessment.listing_result` | Stored definitions |
+|---|---|---|
+| Usable | `stored` | The tools of the page are added or replaced |
+| Larger than `max_listing_bytes` | `too_large` | All definitions of the server are removed |
+| Error status, content encoding, or a body that ExtProc cannot parse | `not_parsed` | All definitions of the server are removed |
+| No target server name in the gateway metadata | `ignored` | No change |
+
+The number of attribute combinations is constant. A target server name and a tool name are not
+metric attributes.
+
+## Telemetry reference
+
+Section 10 of `coding-standards/OPENTELEMETRY.md` applies to the span `extproc.assessment` and
+to the keys `assessment.status`, `assessment.outcome`, and `assessment.listing_result`:
+
+- Each of them has a description in `docs/reference/telemetry-descriptions.yaml`.
+- Each value of the three keys is a typed string constant with a doc comment that says when ExtProc sets it.
+- `docs/reference/telemetry.md` is regenerated with `just telemetry-doc`. `TestReferenceIsCurrent` fails while the page is out of date.
+
+The namespace `assessment` in section 4.1 of that standard refers to this contract.
+
+Useful signals for an operator:
+
+- A high share of `timeout` or `unavailable` shows a problem with the decision endpoint.
+- A high share of `definition_missing` after a start shows that agents do not list tools through this instance.
+
+## Broker
+
+The broker adds no event, no instrument, and no attribute. The record "approval created" does
+not change.
