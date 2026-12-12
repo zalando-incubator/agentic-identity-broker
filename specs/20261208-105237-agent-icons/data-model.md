@@ -81,6 +81,6 @@ erDiagram
 
 **SVG Icon**: Optional exact permitted SVG source with one shared acceptance policy and an image-only rendering boundary; Agent Icon and Service Icon are owner-specific uses, with no independent asset identity.
 
-**Service Icon**: SVG Icon owned by a ThirdpartyOAuth2Service; current service artwork for consent and session summaries, independent of user sessions and connection state. Retain the existing architecture glossary definition and add the missing root `AGENTS.md` glossary entry.
+**Service Icon**: SVG Icon owned by a ThirdpartyOAuth2Service; current service artwork for consent and session summaries, independent of user sessions and connection state, with no independent identity or lifecycle. Render only as URI-encoded `<img>` data images, not inline SVG or active documents. Rebase the `ARCHITECTURE.md` §12 entry on this shared SVG Icon concept and keep the root `AGENTS.md` entry aligned.
 
 **Agent Icon**: Optional SVG Icon owned by an Agent: absent, or the exact permitted SVG source, never an empty string. It has no identity or lifecycle of its own and carries no authority. Delegation, Agent detail, and approval detail responses use the current Agent value, never a grant or approval snapshot. It renders only as a URI-encoded `<img>` data image.

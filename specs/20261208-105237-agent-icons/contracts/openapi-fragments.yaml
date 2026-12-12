@@ -105,6 +105,9 @@ enduser:
       Introduces owner-neutral IconSvg; ServiceIconSvg remains a compatible wrapper.
       Deprecates unpopulated logoUrl members in favor of iconSvg/icon_svg; removal targets 3.0.0.
       AgentDetail retains its mixed-casing compatibility fields. Approval lists are unchanged.
+      Agent Icon has three 2.x wire aliases: iconSvg, icon_svg, and agent_icon_svg.
+      Align these on agent_icon_svg with the 3.0.0 logoUrl removal target; no rename in 2.4.0.
+      CIMDMetadata.logo_uri is retained client-asserted informational metadata, never Agent identity artwork.
   components:
     schemas:
       IconSvg:
@@ -145,6 +148,14 @@ enduser:
           Clients tolerate omitted/null source and replace prior metadata on fresh responses.
           Keep the visible name, original fallback, and usable controls; changed source retries.
           No revision token, cache lifetime change, or public/shared cache is added.
+      CIMDMetadata:
+        properties:
+          logo_uri:
+            description: |
+              Client-asserted informational logo URI from the client metadata document.
+              Never Agent identity artwork: it cannot override operator SVG or supply an
+              absent, loading, or failed icon fallback, and the CIMD section renders no artwork.
+              Retained without deprecation; type, optionality, and value delivery are unchanged.
       AgentDelegation:
         properties:
           logoUrl:

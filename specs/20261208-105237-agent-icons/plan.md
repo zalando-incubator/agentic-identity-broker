@@ -8,7 +8,7 @@
 
 Store optional SVG source on the existing Agent aggregate. Accept it through the three existing Admin Agent write operations. Omission preserves it on updates, and `null` removes it. Return it from the Admin `Agent` representation. Project the current value into three existing authenticated end-user responses: the delegation overview, Agent detail, and the single-approval detail. The SPA renders it only as a URI-encoded `<img>` data image, through the source-keyed image component of the service-icon feature. Each surface uses its existing initial as the sole fallback, never a legacy remote logo. The separate CIMD information section keeps its non-artwork information but loses its legacy remote-logo path.
 
-The feature reuses the accepted service-icon document policy and rendering boundary. It adds no endpoint, dependency, configuration, or asset service. The design is in [contracts/agent-icons.md](contracts/agent-icons.md), and the rationale is in [research.md](research.md). The decision record is ADR [20261210-150016-agent-icons-image-mode](20261210-150016-agent-icons-image-mode.md), a feature-local revision of the unmerged ADR already introduced in this PR. Publish the revised ADR only after AP-03 sign-off.
+The feature reuses the accepted service-icon document policy and rendering boundary. It adds no endpoint, dependency, configuration, or asset service. The design is in [contracts/agent-icons.md](contracts/agent-icons.md), and the rationale is in [research.md](research.md). The decision record is ADR [20261210-150016-agent-icons-image-mode](20261210-150016-agent-icons-image-mode.md), the feature-local working copy of the unmerged ADR already introduced in this PR. T072 publishes the reviewed text and requires byte-identical working and published copies before merge; AP-03 covers the one full revision (research R12).
 
 ## Technical Context
 
@@ -29,7 +29,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: The Agent aggregate owns the Agent Icon value object (see [data-model.md](data-model.md)). There is no new entity or event.
-- [x] **Domain Concepts**: The implementation adds the owner-neutral "SVG Icon" and owner-specific "Agent Icon" terms from data-model.md to both glossaries. Preserve the existing `ARCHITECTURE.md` Service Icon definition and add the missing Service Icon entry to root `AGENTS.md`. Owner-specific schema names share one policy via proposed neutral `IconSvg`; retain `ServiceIconSvg` as a compatible wrapper (research R1).
+- [x] **Domain Concepts**: The implementation adds the owner-neutral "SVG Icon" and owner-specific "Agent Icon" terms from data-model.md to both glossaries. Rebase the `ARCHITECTURE.md` §12 Service Icon definition on SVG Icon and align it with the root `AGENTS.md` entry (T075). Owner-specific schema names share one policy via proposed neutral `IconSvg`; retain `ServiceIconSvg` as a compatible wrapper (research R1).
 - [x] **Entity IDs**: Not applicable. There is no new entity and no new UUID key.
 - [x] **Configuration Design**: Not applicable. The feature has no runtime configuration. Icons are Admin API data.
 - [x] **Config Examples**: Not applicable. `examples/config/` does not change.
@@ -48,7 +48,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 
 - [x] **Security-First**: Validation always runs and has no toggle. Delivery is image-only. Authentication does not change. Source never enters any signal.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` gets the glossary term, the Agent Icon trust-boundary note next to Service Icon, and a §10 ADR index row naming the partial supersession.
-- [x] **ADRs**: ADR `20261210-150016-agent-icons-image-mode` (status Accepted, approval item AP-03): publish the feature-local revision over the unmerged copy in `adrs/` after approval, with rows in both `ARCHITECTURE.md` §10 and root `AGENTS.md` ADR indexes.
+- [x] **ADRs**: ADR `20261210-150016-agent-icons-image-mode` (status Accepted, approval item AP-03): publish one reviewed feature-local working copy over the unmerged copy in `adrs/`, require byte-identical copies before merge, and name all three narrow partial supersessions in both `ARCHITECTURE.md` §10 and root `AGENTS.md` ADR indexes (T072).
 - [x] **Library-First Security**: The validator uses only the standard library. The feature has no cryptography.
 - [x] **Zalando Guidelines**: Changes are additive optional members, follow current wire casing (explicitly document AgentDetail's legacy mixed-casing exception), and bump the minor versions.
 - [x] **End-User Docs**: `docs/api/enduser-api.md` gets an Agent icon section beside the service-icon section.
@@ -56,15 +56,15 @@ The feature reuses the accepted service-icon document policy and rendering bound
 - [x] **Hexagonal Architecture**: Handlers parse presence. The `agents` domain service enforces the merge and validation. The repository persists. Read models come from domain services.
 - [x] **Persistence Patterns**: Explicit SQL columns in every Agent query. The existing `AgentRepository` port is unchanged.
 
-**Post-design re-check (Phase 1)**: All gates pass except the sign-off gate. The feature needs no constitutional exception. The 1 MiB body cap partly supersedes `20261127-130441-object-labels-annotations`, and the separate Capability Group constant partly supersedes the shared-cap statement of `20261211-142229-capability-object-metadata` decision 5 while keeping its 512 KiB value. ADR `20261210-150016-agent-icons-image-mode` records both (Principle II).
+**Post-design re-check (Phase 1)**: All gates pass except the sign-off gate. The feature needs no constitutional exception. The 1 MiB body cap partly supersedes `20261127-130441-object-labels-annotations`, and the separate Capability Group constant partly supersedes the shared-cap statement of `20261211-142229-capability-object-metadata` decision 5 while keeping its 512 KiB value. ADR `20261210-150016-agent-icons-image-mode` records both and deliberately partly supersedes the `20261119-211813-service-icons-image-mode` statement that existing agent images keep their present behavior, only for `logoUrl` deprecation and removal of the CIMD remote-logo path; its acceptance policy, service artwork, user avatars, and SPA headers are unchanged (Principle II).
 
 ## Approval Items
 
 | ID | Type | Decision | Details |
 |----|------|----------|---------|
 | AP-01 | API | Proposed: Admin `icon_svg` on Agent create, ID-addressed update, reconcile, detail, and list. Omission preserves the icon on updates, `null` removes it, the no-op comparison includes it, the neutral `IconSvg` base retains compatible owner-specific schemas, and the Admin API becomes 4.2.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:5-58 |
-| AP-02 | API | Proposed: end-user `AgentDelegation.iconSvg`, Agent detail `data.agent.icon_svg`, and `agent_icon_svg` only on `GET /api/approvals/{id}` through `ToolApprovalSingleDetail` (lists retain the base). Use neutral `IconSvg`; deprecate both unpopulated `logoUrl` members throughout 2.x with removal targeted at 3.0.0, not this feature, and document AgentDetail mixed casing. SVG-or-initial on the three identity blocks; remove the CIMD section's legacy logo path. The End-User API becomes 2.4.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:60-98 |
-| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap, and `20261211-142229-capability-object-metadata` decision 5 only on the Capability Group cap being shared with Agent writes (its 512 KiB value is retained) | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-100 |
+| AP-02 | API | Proposed: end-user `AgentDelegation.iconSvg`, Agent detail `data.agent.icon_svg`, and `agent_icon_svg` only on `GET /api/approvals/{id}` through `ToolApprovalSingleDetail` (lists retain the base). Use neutral `IconSvg`; deprecate both unpopulated `logoUrl` members throughout 2.x with removal targeted at 3.0.0, not this feature, and document AgentDetail mixed casing. SVG-or-initial on the three identity blocks; remove the CIMD section's legacy logo path. Retain `CIMDMetadata.logo_uri` as client-asserted informational metadata, never identity artwork, without deprecation or value changes. Document the three Agent Icon wire aliases and their alignment on `agent_icon_svg` with the 3.0.0 logo removal target, with no rename now. The End-User API becomes 2.4.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:60-112 |
+| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap, and `20261211-142229-capability-object-metadata` decision 5 only on the Capability Group cap being shared with Agent writes (its 512 KiB value is retained). Also partly supersedes only the agent-image-behavior statement of `20261119-211813-service-icons-image-mode` for `logoUrl` deprecation and removal of the CIMD remote-logo path; acceptance policy, service artwork, user avatars, and SPA headers are unchanged | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-102 |
 | AP-04 | Decision | Proposed persisted schema change: migration `059_agent_icon_svg` adds a nullable `agents.icon_svg` with a 1–65,536 octet check. A rollback drops the icons | specs/20261208-105237-agent-icons/data-model.md:40-56 |
 | AP-05 | Decision | Proposed: raise only Agent ID-addressed and collection `PUT` body caps from 512 KiB to 1 MiB; keep Capability Groups independently capped at 512 KiB | specs/20261208-105237-agent-icons/research.md:30-34 |
 
@@ -76,7 +76,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 specs/20261208-105237-agent-icons/
 ├── spec.md
 ├── plan.md                                   # this file
-├── 20261210-150016-agent-icons-image-mode.md   # revision awaiting AP-03 sign-off
+├── 20261210-150016-agent-icons-image-mode.md   # working copy; byte-identical to published ADR before merge
 ├── research.md
 ├── data-model.md
 ├── quickstart.md
@@ -127,7 +127,7 @@ tests/integration/migrations/agent_icons_migration_test.go
 - **Admin adapter**: `AgentRequest` gets `IconSVG *string` and an unexported `iconSVGProvided`, decoded in `AgentRequest.UnmarshalJSON` through the `**string` pattern of `ServiceRequest.UnmarshalJSON`. Only icon value and presence move to that decoder; existing `canonical_id`, `client_id`, and `external_id` raw-map presence checks stay unchanged (research R3 and Out-of-scope findings). Icon duplicates are case-insensitive, document-order last-wins, including final null; strict metadata scanning is unchanged. Reconcile uses the same decoding for icon presence that it uses for the value. `toAgent` copies the value. `AgentResponse` gets `IconSVG *string json:"icon_svg,omitempty"`. `maxAgentWriteBody` becomes `1 << 20`, and its comment cites both maxima. Decouple `capability_groups_handler.go` with its own `maxCapabilityGroupWriteBody = 512 << 10` so that resource retains its existing bound.
 - **Storage adapter**: `icon_svg` is added to the explicit column lists of create, get, get-by-IDs, list, external-ID, client-ID and canonical lookups, and update. Repository tests check round-trip, `NULL`, and the check constraint; after persisting a replacement and again after NULL removal, close/reopen the adapter on the same migrated database and verify the exact current value and an untouched peer's source and identity (SC-005).
 - **End-user read models**: `GetAgentDelegations` sets `IconSVG` from the batch-loaded Agent. The Agent detail handler sets `AgentMetadata.IconSVG`. `enrichApproval` sets `AgentIconSVG`. `enrichApprovals` leaves it nil.
-- **SPA**: Extract `SvgIcon` (source-keyed load/error state, `alt=""`, `aria-hidden`, `object-contain`). `ServiceIcon` and `AgentIcon` wrap it. The three surfaces pass their existing placeholder as the fallback, with the size of that placeholder. `DelegationCard`'s memo comparison adds `iconSvg`. The consent API mapping adds `iconSvg: responseData.agent.icon_svg`. The types add `iconSvg?: string | null` to `AgentDelegation` and `AgentDetail`, and `agent_icon_svg?: string | null` to a new `ToolApprovalSingleDetail` extending `ToolApprovalDetail`; only the detail API uses the subtype. Mark the legacy logo members deprecated with removal targeted at 3.0.0, keep them unpopulated in 2.x, and do not pass them as fallbacks. Operator SVG or initial is the rule even when CIMD `logo_uri` is present. Remove the `agentLogoUrl` input from `CIMDSection`, its page call, and `CIMDConsentSummary`, including the summary's remote-image branch. Keep non-artwork CIMD information unchanged and add no artwork there.
+- **SPA**: Extract `SvgIcon` (source-keyed load/error state, `alt=""`, `aria-hidden`, `object-contain`). `ServiceIcon` and `AgentIcon` wrap it. The three surfaces pass their existing placeholder as the fallback, with the size of that placeholder. `DelegationCard`'s memo comparison adds `iconSvg`. The consent API mapping adds `iconSvg: responseData.agent.icon_svg`. The types add `iconSvg?: string | null` to `AgentDelegation` and `AgentDetail`, and `agent_icon_svg?: string | null` to a new `ToolApprovalSingleDetail` extending `ToolApprovalDetail`; only the detail API uses the subtype. Mark the legacy logo members deprecated with removal targeted at 3.0.0, keep them unpopulated in 2.x, and do not pass them as fallbacks. Operator SVG or initial is the rule even when CIMD `logo_uri` is present. Remove the `agentLogoUrl` input from `CIMDSection`, its page call, and `CIMDConsentSummary`, including the summary's remote-image branch. Keep non-artwork CIMD information unchanged and add no artwork there. T073 documents `CIMDMetadata.logo_uri` as client-asserted informational metadata, never Agent identity artwork, without deprecation or delivery changes, and publishes the canonical Agent Icon wire-alias table and 3.0.0 alignment target without renaming any 2.4.0 field. T074 replaces the stale consent `logo_url` TODO with a concise `logoUrl` deprecation note pointing to IconSVG, without adding another field.
 
 ## Implementation Phase Overview
 
@@ -158,21 +158,19 @@ tests/integration/migrations/agent_icons_migration_test.go
 
 | Spec Scenario | E2E Test Location | Test Description |
 |---------------|-------------------|------------------|
-| 1.1 | `tests/e2e/agent_icons_test.go` | `It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart")` |
-| 1.2 | `tests/e2e/frontend/agent_icons_test.go` | `It("should show a newly set icon beside the unchanged name on the delegation overview and Agent detail [US1.2]")` |
-| 1.3 | `tests/e2e/frontend/agent_icons_test.go` | `It("should show the requesting Agent icon on the tool-approval detail with unchanged arguments and decisions [US1.3]")` |
-| 1.4 | `tests/e2e/frontend/agent_icons_test.go` | `It("should replace one Agent icon on every surface while another Agent keeps its own [US1.4]")` |
-| 1.5 | `tests/e2e/agent_icons_test.go` | `It("should keep UUID and icon on external-ID reconciliation and treat its replay as a no-op")` |
-| 1.6 | `tests/e2e/agent_icons_test.go` | `It("should preserve an omitted icon on ID-addressed update reconciliation and replay without reconciliation writes")` |
-| 2.1 | `tests/e2e/frontend/agent_icons_test.go` | `It("should show existing initial fallbacks for Agents created or reconciled without an icon [US2.1]")` |
-| 2.2 | `tests/e2e/frontend/agent_icons_test.go` | `It("should show the existing fallback and keep page actions working after an image load failure [US2.2]")` |
-| 2.3 | `tests/e2e/frontend/agent_icons_test.go` | `It("should load a replacement icon after an earlier load failure [US2.3]")` |
-| 2.4 | `tests/e2e/frontend/agent_icons_test.go` | `It("should return every surface to its fallback after explicit removal [US2.4]")` |
-| 3.1 | `tests/e2e/agent_icons_test.go` | `It("should refuse invalid oversized and prohibited icons on every Agent write path without creating or changing an Agent")` |
-| 3.2 | `tests/e2e/frontend/agent_icons_test.go` | `It("should keep accepted external references inert with no requests script execution or navigation [US3.2]")` |
-| 3.3 | `tests/e2e/agent_icons_test.go` | `It("should withhold icon bytes from unauthenticated and non-owning callers and from approval lists")` |
-
-*Note: Phase 2 replaces the file locations with line numbers once the tests exist.*
+| 1.1 | `tests/e2e/agent_icons_test.go:225` | `It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart")` |
+| 1.2 | `tests/e2e/frontend/agent_icons_test.go:339` | `It("should show a newly set icon beside the unchanged name on the delegation overview and Agent detail [US1.2]")` |
+| 1.3 | `tests/e2e/frontend/agent_icons_test.go:358` | `It("should show the requesting Agent icon on the tool-approval detail with unchanged arguments and decisions [US1.3]")` |
+| 1.4 | `tests/e2e/frontend/agent_icons_test.go:373` | `It("should replace one Agent icon on every surface while another Agent keeps its own [US1.4]")` |
+| 1.5 | `tests/e2e/agent_icons_test.go:252` | `It("should keep UUID and icon on external-ID reconciliation and treat its replay as a no-op")` |
+| 1.6 | `tests/e2e/agent_icons_test.go:281` | `It("should preserve an omitted icon on ID-addressed update reconciliation and replay without reconciliation writes")` |
+| 2.1 | `tests/e2e/frontend/agent_icons_test.go:387` | `It("should show existing initial fallbacks for Agents created or reconciled without an icon [US2.1]")` |
+| 2.2 | `tests/e2e/frontend/agent_icons_test.go:418` | `It("should show the existing fallback and keep page actions working after an image load failure [US2.2]")` |
+| 2.3 | `tests/e2e/frontend/agent_icons_test.go:444` | `It("should load a replacement icon after an earlier load failure [US2.3]")` |
+| 2.4 | `tests/e2e/frontend/agent_icons_test.go:465` | `It("should return every surface to its fallback after explicit removal [US2.4]")` |
+| 3.1 | `tests/e2e/agent_icons_test.go:310` | `It("should refuse invalid oversized and prohibited icons on every Agent write path without creating or changing an Agent")` |
+| 3.2 | `tests/e2e/frontend/agent_icons_test.go:511` | `It("should keep accepted external references inert with no requests script execution or navigation [US3.2]")` |
+| 3.3 | `tests/e2e/agent_icons_test.go:381` | `It("should withhold icon bytes from unauthenticated and non-owning callers and from approval lists")` |
 
 **Red Phase Requirements**: Every `It` asserts concrete members (`icon_svg`, `iconSvg`, `agent_icon_svg`), stored state, `updated_at` equality, log absence, or rendered `img` `src`, `alt`, `complete`, and `naturalWidth`. No placeholder assertions, no `XIt`, `PIt`, or `Skip()`, and no red-phase comments.
 
@@ -211,7 +209,7 @@ tests/integration/migrations/agent_icons_migration_test.go
 
 ## Complexity Tracking
 
-No constitutional violation. The only deviations from accepted ADRs concern request body caps: the Agent cap rises to 1 MiB (`20261127-130441-object-labels-annotations`), and the Capability Group cap, unchanged at 512 KiB, no longer shares the Agent constant (`20261211-142229-capability-object-metadata` decision 5). ADR `20261210-150016-agent-icons-image-mode` records both as partial supersessions (AP-03, AP-05).
+No constitutional violation. The only deviations from accepted ADRs concern request body caps: the Agent cap rises to 1 MiB (`20261127-130441-object-labels-annotations`), and the Capability Group cap, unchanged at 512 KiB, no longer shares the Agent constant (`20261211-142229-capability-object-metadata` decision 5). ADR `20261210-150016-agent-icons-image-mode` records both as partial supersessions (AP-03, AP-05), plus the narrow supersession of the service-icons ADR's agent-image-behavior statement. No other service-icon behavior changes.
 
 ## Design Review — 2026-12-10
 
