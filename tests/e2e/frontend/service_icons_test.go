@@ -65,9 +65,10 @@ func serviceIconVisualDocuments(resourceOrigin, raster string) []string {
 }
 
 type iconBrowserService struct {
-	ID      string
-	Name    string
-	Request map[string]any
+	ID        string
+	ServiceID id.ServiceID
+	Name      string
+	Request   map[string]any
 }
 
 type iconBrowserJourney struct {
@@ -129,10 +130,10 @@ func (j *iconBrowserJourney) seed(sources []string) {
 		created := j.adminJSON(http.MethodPost, "/api/services", body, http.StatusCreated)
 		serviceID, ok := created["id"].(string)
 		Expect(ok).To(BeTrue())
-		j.services = append(j.services, iconBrowserService{ID: serviceID, Name: name, Request: body})
+		j.services = append(j.services, iconBrowserService{ID: serviceID, ServiceID: id.MustParseServiceID(serviceID), Name: name, Request: body})
 	}
-	first := id.MustParseServiceID(j.services[0].ID)
-	second := id.MustParseServiceID(j.services[1].ID)
+	first := j.services[0].ServiceID
+	second := j.services[1].ServiceID
 	permissionID := id.NewPermissionSetID()
 	createPermissionSet(j.ctx, permissionID, "Original document access", "Required and optional live service requirements", []fixtures.SetService{
 		{ServiceID: first, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory},
@@ -154,7 +155,7 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, grant)).To(Succeed())
 	for _, service := range j.services {
-		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), id.MustParseServiceID(service.ID), []string{"read"}))).To(Succeed())
+		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), service.ServiceID, []string{"read"}))).To(Succeed())
 	}
 }
 
@@ -495,7 +496,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 			sources := []string{j.visuals[0], j.visuals[0]}
 			j.open(sources)
 			before := j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)
-			stored, err := GetTestStorage().Services().Get(j.ctx, id.MustParseServiceID(j.services[0].ID))
+			stored, err := GetTestStorage().Services().Get(j.ctx, j.services[0].ServiceID)
 			Expect(err).NotTo(HaveOccurred())
 			storedBefore, err := json.Marshal(stored)
 			Expect(err).NotTo(HaveOccurred())
@@ -532,7 +533,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 				By("rejecting " + example.name + " without partial metadata or credential changes")
 				j.update(0, map[string]any{"icon_svg": example.source, "display_name": "Must not persist", "client_secret": "must-not-persist", "discovery": discovery}, http.StatusBadRequest)
 				Expect(j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)).To(Equal(before))
-				stored, err = GetTestStorage().Services().Get(j.ctx, id.MustParseServiceID(j.services[0].ID))
+				stored, err = GetTestStorage().Services().Get(j.ctx, j.services[0].ServiceID)
 				Expect(err).NotTo(HaveOccurred())
 				storedAfter, err := json.Marshal(stored)
 				Expect(err).NotTo(HaveOccurred())
@@ -758,7 +759,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 						})
 						Expect(j.sessionIcons.KeyboardActivate(pages.ServiceIconDetail, service.ID, service.Name, "Terminate session with "+service.Name)).To(Succeed())
 						Expect(j.sessions.WaitForSuccessMessage(j.ctx, "Session terminated successfully.")).To(Succeed())
-						Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), id.MustParseServiceID(service.ID), []string{"read"}))).To(Succeed())
+						Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), service.ServiceID, []string{"read"}))).To(Succeed())
 					}
 				}
 				for index := range j.services {

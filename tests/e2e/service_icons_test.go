@@ -208,7 +208,7 @@ var _ = Describe("Service icons", func() {
 		agent.PermissionSets = []storagedomain.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storagedomain.RequirementTypeMandatory}}
 		agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: svcID, RequirementType: storagedomain.RequirementTypeMandatory, RequiredScopes: []string{"profile"}}}
 		Expect(store.Agents().Create(ctx, agent)).To(Succeed())
-		session = fixtures.SessionForServiceWithScopes(principal, id.MustParseServiceID(serviceID), []string{"profile"})
+		session = fixtures.SessionForServiceWithScopes(principal, svcID, []string{"profile"})
 		Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
 		grant = fixtures.ActiveGrant(principal, agent.ID, serviceID, []string{"profile"})
 		grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionSetID, svcID)}
