@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -34,8 +35,8 @@ func (ps *PermissionSet) validateCommon() error {
 	if ps.Name == "" {
 		return errors.New("name is required")
 	}
-	if len(ps.Name) > 255 {
-		return fmt.Errorf("name exceeds 255 characters (got %d)", len(ps.Name))
+	if count := utf8.RuneCountInString(ps.Name); count > 255 {
+		return fmt.Errorf("name exceeds 255 characters (got %d)", count)
 	}
 	if ps.Description == "" {
 		return errors.New("description is required")

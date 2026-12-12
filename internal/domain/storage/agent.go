@@ -93,7 +93,7 @@ func (a *Agent) validateFields() error {
 	if a.DisplayName == "" {
 		return errors.New("display_name is required")
 	}
-	if len(a.DisplayName) > 255 {
+	if utf8.RuneCountInString(a.DisplayName) > 255 {
 		return errors.New("display_name exceeds 255 characters")
 	}
 	if a.Description == "" {
