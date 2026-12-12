@@ -30,6 +30,8 @@ func queries(d db, table string) {
 	d.Query(`UPDATE agents SET name = $1 RETURNING id, *`)                                              // want `wildcard projection ", \*"`
 	d.Query(`SELECT a.id, "s".* FROM agents a JOIN services "s" ON true`)                               // want `wildcard projection "\\"s\\".\*"`
 	d.Query(`SELECT (t).* FROM (SELECT ROW(1, 2) AS t) x`)                                              // want `wildcard projection "\).\*"`
+	d.Query(`SELECT t.* FROM t`)                                                                        // want `wildcard projection "t.\*"`
+	d.Query(`SELECT 3 OPERATOR(pg_catalog.*) 4, t.* FROM t`)                                            // want `wildcard projection "t.\*"`
 	d.Query(`SELECT DISTINCT ON (principal) * FROM user_sessions`)                                      // want `wildcard projection "\) \*"`
 	d.Query(`SELECT DISTINCT * FROM user_sessions`)                                                     // want `wildcard projection "DISTINCT \*"`
 	d.Query(`WITH recent AS (SELECT * FROM user_sessions) SELECT id FROM recent`)                       // want `wildcard projection "SELECT \*"`
@@ -47,6 +49,7 @@ func queries(d db, table string) {
 	d.Query(`SELECT count( * ) FROM agents WHERE EXISTS (SELECT 1 FROM grants)`)
 	d.Query(`SELECT price * quantity, 2*3, (a + b) * c, x.y * 2 FROM orders`)
 	d.Query(`SELECT id FROM agents WHERE name ~* 'a*' AND note !~* $1`)
+	d.Query(`SELECT 3 OPERATOR(pg_catalog.*) 4, 2 operator("pg_catalog".*) 5, 6 OPERATOR(a.b.*) 7`)
 	d.Query(`SELECT id, 'SELECT * FROM t' AS text, "*" FROM agents -- SELECT * FROM t
 		/* RETURNING * /* nested */ t.* */`)
 	d.Query(`SELECT $$SELECT * FROM t$$, $body$ t.* $body$, E'it\'s * ok', 1.5 * 2 FROM agents`)

@@ -191,7 +191,7 @@ func isWildcardStar(tokens []sqlToken, i int) bool {
 	prev := tokens[i-1]
 	switch {
 	case prev.kind == sqlPunct && prev.text == ".":
-		return true
+		return !inOperatorName(tokens, i)
 	case prev.kind == sqlPunct && prev.text == ",":
 		return true
 	case prev.kind == sqlWord:
@@ -203,6 +203,17 @@ func isWildcardStar(tokens []sqlToken, i int) bool {
 		return closesDistinctOn(tokens, i-1)
 	}
 	return false
+}
+
+// inOperatorName reports whether the star at tokens[i] ends the qualified operator name of an
+// OPERATOR(schema.*) construct, such as OPERATOR(pg_catalog.*), which multiplies.
+func inOperatorName(tokens []sqlToken, i int) bool {
+	j := i - 1
+	for j >= 1 && tokens[j].text == "." && (tokens[j-1].kind == sqlWord || tokens[j-1].kind == sqlQuoted) {
+		j -= 2
+	}
+	return j >= 1 && j < i-1 && tokens[j].kind == sqlPunct && tokens[j].text == "(" &&
+		tokens[j-1].kind == sqlWord && strings.EqualFold(tokens[j-1].text, "OPERATOR")
 }
 
 // closesDistinctOn reports whether the parenthesis at tokens[closeAt] closes DISTINCT ON (...).
