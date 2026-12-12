@@ -123,8 +123,9 @@ grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
 
 `agentID` is an `id.AgentID` and `serviceID` is an `id.ServiceID`. Pass typed IDs; do not parse strings in the fixture.
 
-Each grant holds the placeholder permission set with its capability for `serviceID`. The fixtures do not store the `scopes` argument.
-The stored capability determines scope coverage: `SeedPlaceholderGrantData` seeds it with the `read` scope. Use `SetCapabilityScopes` to change it.
+Each grant holds the placeholder permission set with its capabilities for the placeholder service and for `serviceID`. The fixtures do not store the `scopes` argument.
+The stored capabilities determine scope coverage. `SeedPlaceholderGrantData(ctx, store, serviceID)` gives the capability for `fixtures.PlaceholderServiceID` the scope `read`, and the capability for any other covered service no scopes.
+To give that service specific scopes, call `SetCapabilityScopes(ctx, store, fixtures.PlaceholderPermissionSetID, serviceID, scopes)`. See [FIXTURE_EXAMPLES.md](FIXTURE_EXAMPLES.md#grant-fixtures) for the stored capability IDs.
 
 - `ActiveGrant(principal, agentID, serviceID, scopes)` - Active for 1 hour
 - `ExpiredGrant(principal, agentID, serviceID, scopes)` - Expired 1 hour ago

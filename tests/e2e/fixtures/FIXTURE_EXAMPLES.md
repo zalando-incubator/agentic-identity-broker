@@ -35,8 +35,8 @@ principal := fixtures.AnotherPrincipal()
 **Use Case**: Testing with different principals
 ```go
 // Different users can have different grants
-grant1 := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agentID)
-grant2 := fixtures.ActiveGrant(fixtures.AnotherPrincipal().String(), agentID)
+grant1 := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agentID, fixtures.PlaceholderServiceID, nil)
+grant2 := fixtures.ActiveGrant(fixtures.AnotherPrincipal().String(), agentID, fixtures.PlaceholderServiceID, nil)
 // user@example.com and another-user@example.com have different grants
 ```
 
@@ -158,26 +158,62 @@ agent := fixtures.AgentWithURLs()
 
 ## Grant Fixtures
 
-### ActiveGrant("user@example.com", agentID)
+Every grant fixture takes typed IDs: `agentID` is an `id.AgentID` and `serviceID` is an `id.ServiceID`.
+The examples use these values:
 
 ```go
-grant := fixtures.ActiveGrant("user@example.com", "550e8400-e29b-41d4-a716-446655440000")
+agentID := id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000")
+serviceID := fixtures.PlaceholderServiceID // 00000000-0000-0000-0000-000000000002
+```
+
+A grant stores permission sets and capability IDs, not scopes. The fixtures ignore their `scopes` argument.
+Each grant except `GrantWithMultipleServices` holds the placeholder permission set
+(`fixtures.PlaceholderPermissionSetID`, `00000000-0000-0000-0000-000000000001`) with its capability for the placeholder
+service and, if `serviceID` is another service, its capability for `serviceID`.
+`fixtures.CapabilityIDFor(setID, serviceID)` returns these deterministic capability IDs.
+
+The stored capability determines which scopes the grant covers. Seed it with `SeedPlaceholderGrantData` before you store the grant:
+
+```go
+Expect(fixtures.SeedPlaceholderGrantData(ctx, store, serviceID)).To(Succeed())
+```
+
+The capability for the placeholder service holds the scope `read`. The capability for any other covered service holds no
+scopes. If a test needs specific scopes on that service, set them:
+
+```go
+Expect(fixtures.SetCapabilityScopes(ctx, store, fixtures.PlaceholderPermissionSetID, otherServiceID, []string{"repo", "user"})).To(Succeed())
+```
+
+### ActiveGrant(principal, agentID, serviceID, scopes)
+
+```go
+grant := fixtures.ActiveGrant("user@example.com", agentID, serviceID, []string{"read"})
 // Output:
 // UserGrant {
-//   ID:         "9943h834-i63f-75h8-e140-880099884444"  // Fresh UUID
+//   ID:         "9943b834-a63f-45b8-a140-880099884444"  // Fresh UUID
 //   Principal:  "user@example.com"
 //   AgentID:    "550e8400-e29b-41d4-a716-446655440000"
 //   ValidUntil: &2025-01-05T19:40:00Z  // 1 hour from now
-//   DelegatedOAuth2Tokens: [
+//   GrantedPermissionSets: [
 //     {
-//       ThirdpartyOAuth2ServiceID: "github-service"
-//       Scopes: ["repo", "user"]
+//       PermissionSetID:      "00000000-0000-0000-0000-000000000001"
+//       GrantedCapabilityIDs: ["b7216581-96aa-588b-8e96-a17bc45b05f5"]  // placeholder service, scope read
 //     }
 //   ]
 //   CreatedAt:  2025-01-05T18:40:00Z
 //   UpdatedAt:  2025-01-05T18:40:00Z
 // }
 // grant.IsActive() = true
+```
+
+With another service, the entry also holds the capability for that service:
+
+```go
+grant := fixtures.ActiveGrant("user@example.com", agentID, otherServiceID, nil)
+// GrantedPermissionSets[0].GrantedCapabilityIDs:
+//   [CapabilityIDFor(PlaceholderPermissionSetID, PlaceholderServiceID),
+//    CapabilityIDFor(PlaceholderPermissionSetID, otherServiceID)]  // no scopes until SetCapabilityScopes
 ```
 
 **Domain Validation**: ✓ Passes (ValidUntil is in the future)
@@ -185,119 +221,74 @@ grant := fixtures.ActiveGrant("user@example.com", "550e8400-e29b-41d4-a716-44665
 **Use Case**: Testing successful authorization with grant
 ```go
 agent := fixtures.ValidAgent()
-grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID)
-storage.UserGrants().Create(ctx, grant)
-
-resp, _ := server.AuthenticatedGET(
-    "/oauth2/authorize?client_id="+agent.ClientID+"&...",
-    fixtures.DefaultPrincipal(),
-    nil,
-)
-// Should proxy to upstream (grant exists and is active)
+Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
+grant := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), agent.ID, fixtures.PlaceholderServiceID, nil)
+Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 ```
 
-### ExpiredGrant("user@example.com", agentID)
+### ExpiredGrant(principal, agentID, serviceID, scopes)
 
 ```go
-grant := fixtures.ExpiredGrant("user@example.com", id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"), fixtures.GitHubService().ID, []string{"repo", "user"})
-// Output:
-// UserGrant {
-//   ID:         "aa54i945-j74g-86i9-f251-9911000aa555"  // Fresh UUID
-//   Principal:  "user@example.com"
-//   AgentID:    "550e8400-e29b-41d4-a716-446655440000"
-//   ValidUntil: &2025-01-05T17:40:00Z  // 1 hour ago
-//   DelegatedOAuth2Tokens: [
-//     {
-//       ThirdpartyOAuth2ServiceID: "github-service"
-//       Scopes: ["repo", "user"]
-//     }
-//   ]
-//   CreatedAt:  2025-01-05T18:40:00Z
-//   UpdatedAt:  2025-01-05T18:40:00Z
-// }
+grant := fixtures.ExpiredGrant("user@example.com", agentID, serviceID, nil)
+// Same GrantedPermissionSets as ActiveGrant.
+// ValidUntil: &2025-01-05T17:40:00Z  // 1 hour ago
 // grant.IsActive() = false
 ```
 
 **Use case**: Testing expired grant rejection. For a persisted E2E scenario, [create an active grant and backdate it](README.md#testing-grant-expiration).
 
-### GrantExpiringIn("user@example.com", agentID, 24*time.Hour)
+### GrantExpiringIn(principal, agentID, serviceID, scopes, duration)
 
 ```go
-grant := fixtures.GrantExpiringIn("user@example.com", agentID, 24*time.Hour)
-// Output:
-// UserGrant {
-//   ID:         "bb65j056-k85h-97j0-g362-aa22111bb666"  // Fresh UUID
-//   Principal:  "user@example.com"
-//   AgentID:    "550e8400-e29b-41d4-a716-446655440000"
-//   ValidUntil: &2025-01-06T18:40:00Z  // 24 hours from now
-//   DelegatedOAuth2Tokens: [
-//     {
-//       ThirdpartyOAuth2ServiceID: "github-service"
-//       Scopes: ["repo", "user"]
-//     }
-//   ]
-//   CreatedAt:  2025-01-05T18:40:00Z
-//   UpdatedAt:  2025-01-05T18:40:00Z
-// }
+grant := fixtures.GrantExpiringIn("user@example.com", agentID, serviceID, nil, 24*time.Hour)
+// Same GrantedPermissionSets as ActiveGrant.
+// ValidUntil: &2025-01-06T18:40:00Z  // 24 hours from now
 // grant.IsActive() = true
 ```
 
 **Use Case**: Testing custom expiration durations
 ```go
 // Grant expiring in 30 seconds (test edge case)
-grant := fixtures.GrantExpiringIn(principal, agentID, 30*time.Second)
+grant := fixtures.GrantExpiringIn(principal, agentID, serviceID, nil, 30*time.Second)
 ```
 
-### IndefiniteGrant("user@example.com", agentID)
+### IndefiniteGrant(principal, agentID, serviceID, scopes)
 
 ```go
-grant := fixtures.IndefiniteGrant("user@example.com", "550e8400-e29b-41d4-a716-446655440000")
-// Output:
-// UserGrant {
-//   ID:         "cc76k167-l96i-08k1-h473-bb33222cc777"  // Fresh UUID
-//   Principal:  "user@example.com"
-//   AgentID:    "550e8400-e29b-41d4-a716-446655440000"
-//   ValidUntil: nil  // No expiration
-//   DelegatedOAuth2Tokens: [
-//     {
-//       ThirdpartyOAuth2ServiceID: "github-service"
-//       Scopes: ["repo", "user"]
-//     }
-//   ]
-//   CreatedAt:  2025-01-05T18:40:00Z
-//   UpdatedAt:  2025-01-05T18:40:00Z
-// }
+grant := fixtures.IndefiniteGrant("user@example.com", agentID, serviceID, nil)
+// Same GrantedPermissionSets as ActiveGrant.
+// ValidUntil: nil  // No expiration
 // grant.IsActive() = true (always)
 ```
 
-**Use Case**: Testing permanent grants
+**Use Case**: Testing permanent grants. The grant never expires unless it is revoked.
+
+### GrantWithService(principal, agentID, serviceID, scopes)
+
 ```go
-grant := fixtures.IndefiniteGrant(principal, agentID)
-// Grant never expires unless explicitly revoked
+grant := fixtures.GrantWithService("user@example.com", agentID, serviceID, nil)
+// Same GrantedPermissionSets as ActiveGrant.
+// ValidUntil: 30 days from now
 ```
 
-### GrantWithMultipleServices("user@example.com", agentID)
+### GrantWithMultipleServices(principal, agentID)
 
 ```go
 grant := fixtures.GrantWithMultipleServices("user@example.com", agentID)
 // Output:
 // UserGrant {
-//   ID:         "dd87l278-m07j-19l2-i584-cc44333dd888"  // Fresh UUID
+//   ID:         "dd87a278-b07c-49d2-a584-cc44333dd888"  // Fresh UUID
 //   Principal:  "user@example.com"
 //   AgentID:    "550e8400-e29b-41d4-a716-446655440000"
-//   ValidUntil: &2025-01-06T18:40:00Z
-//   DelegatedOAuth2Tokens: [
+//   ValidUntil: &2025-01-06T18:40:00Z  // 24 hours from now
+//   GrantedPermissionSets: [
 //     {
-//       ThirdpartyOAuth2ServiceID: "github-service"
-//       Scopes: ["repo", "user"]
+//       PermissionSetID:      "00000000-0000-0000-0000-000000000001"
+//       GrantedCapabilityIDs: ["b7216581-96aa-588b-8e96-a17bc45b05f5"]  // service ...0002, scope read
 //     },
 //     {
-//       ThirdpartyOAuth2ServiceID: "google-service"
-//       Scopes: ["calendar", "drive"]
-//     },
-//     {
-//       ThirdpartyOAuth2ServiceID: "microsoft-service"
-//       Scopes: ["mail.read", "calendar.read"]
+//       PermissionSetID:      "00000000-0000-0000-0000-000000000003"
+//       GrantedCapabilityIDs: ["5cdd1368-206e-5aad-a53e-70a3c787c1ad"]  // service ...0004, scope write
 //     }
 //   ]
 //   CreatedAt:  2025-01-05T18:40:00Z
@@ -305,11 +296,8 @@ grant := fixtures.GrantWithMultipleServices("user@example.com", agentID)
 // }
 ```
 
-**Use Case**: Testing multiple delegated services
-```go
-grant := fixtures.GrantWithMultipleServices(principal, agentID)
-// Agent can access GitHub, Google, and Microsoft services
-```
+**Use Case**: Testing a grant with two permission sets on two services. `SeedPlaceholderGrantData` seeds both sets and
+both services.
 
 ## Configuration Fixtures
 
@@ -464,8 +452,8 @@ agent1 := fixtures.ValidAgent()
 agent2 := fixtures.ValidAgent()
 agent1.ID == agent2.ID  // false: different UUIDs
 
-grant1 := fixtures.ActiveGrant("user@example.com", "agent-1")
-grant2 := fixtures.ActiveGrant("user@example.com", "agent-1")
+grant1 := fixtures.ActiveGrant("user@example.com", agentID, fixtures.PlaceholderServiceID, nil)
+grant2 := fixtures.ActiveGrant("user@example.com", agentID, fixtures.PlaceholderServiceID, nil)
 grant1.ID == grant2.ID  // false: different UUIDs
 ```
 
