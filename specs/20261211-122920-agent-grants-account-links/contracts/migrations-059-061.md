@@ -2,7 +2,7 @@
 
 **Status**: Proposed. It needs maintainer approval (plan.md, approval item D1) before implementation.
 
-Accepted `058_capability_metadata` and Admin API 4.1.0 belong to `20261211-142229-capability-object-metadata` and remain unchanged. This feature follows that baseline with migrations 059–061; a rollback to 058 retains capability metadata (review F1). Each pair is atomic: it runs in one transaction and has no `-- migrate:no-transaction` marker. Every query lists its columns. `SET LOCAL lock_timeout = '5s'` opens each file, as migration `058` does. Tests live in `tests/integration/migrations/agent_grants_migration_test.go` and run on embedded PostgreSQL through `tests/postgrestest`.
+Accepted `058_capability_metadata` and Admin API 4.1.0 belong to `20261211-142229-capability-object-metadata` and remain unchanged. This feature follows that baseline with migrations 059–061; a rollback to 058 retains capability metadata (review F1). Each pair is atomic: it runs in one transaction and has no `-- migrate:no-transaction` marker. Every query lists its columns. `SET LOCAL lock_timeout = '5s'` opens each 059–061 file. Migration `058` instead uses `SET LOCAL statement_timeout = '1s'` and `ACCESS EXCLUSIVE` locks with `NOWAIT` in both directions. Tests live in `tests/integration/migrations/agent_grants_migration_test.go` and run on embedded PostgreSQL through `tests/postgrestest`.
 
 ## Upgrade and binary rollback boundary
 
