@@ -269,15 +269,15 @@ provider login, and repeat the agent's request (US3.1–US3.5).
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T077 [P] [US3] Add reconnect tests in `internal/domain/oauth2session/service_reconnect_regression_test.go`: a new callback generation writes the new `UpstreamClientID`, the current epoch, `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together, and the next release succeeds (FR-013; invariant 3)
-- [ ] T078 [P] [US3] Add invariant 3 cases to `internal/adapters/storage/postgres/user_session_callback_test.go` (FR-013; Principle IX)
-- [ ] T079 [P] [US3] Add tests that a superseded or persisted-invalidated session is unusable for the consent check and the consent listing in `internal/domain/consent/check_test.go` (FR-012; US3.4)
+- [X] T077 [P] [US3] Add reconnect tests in `internal/domain/oauth2session/service_reconnect_regression_test.go`: a new callback generation writes the new `UpstreamClientID`, the current epoch, `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together, and the next release succeeds (FR-013; invariant 3)
+- [X] T078 [P] [US3] Add invariant 3 cases to `internal/adapters/storage/postgres/user_session_callback_test.go` (FR-013; Principle IX)
+- [X] T079 [P] [US3] Add tests that a superseded or persisted-invalidated session is unusable for the consent check and the consent listing in `internal/domain/consent/check_test.go` (FR-012; US3.4)
 
 ### Implementation for User Story 3
 
-- [ ] T080 [US3] Ensure a new callback generation clears `ClientIDInvalidatedAt` (setting `nil`) in `HandleCallback` / `createSession` in `internal/domain/oauth2session/service.go` alongside the epoch write from T065 and the PostgreSQL upsert writes from T045 (`data-model.md` `UserSession.ClientIDInvalidatedAt`; FR-013; invariant 3)
-- [ ] T081 [US3] Trace the consent check, consent listing, consent submission, impersonation, and `ServiceSessionSnapshot` / `usabilityFromError` paths in `internal/domain/consent/`, `internal/domain/oauth2/`, `internal/domain/oauth2session/`, and `internal/domain/impersonation/` and confirm that each classifies invalidated sessions as definitively unusable. Correct only a path that bypasses them. AuthZEN evaluation (`internal/domain/tokenexchange/evaluation.go`) decides on the grant only and reads no session per `adrs/048-authzen-delegation-pip.md`, so it is out of scope (`contracts/session-invalidation.md` §4) (FR-012; US3.4)
-- [ ] T082 [US3] Run `go test -count=1 -race ./internal/domain/...`, `just test-integration-postgres`, `just web-build`, `ginkgo -v --label-filter="client-id-session-invalidation && US3 && !docker" ./tests/e2e/`, and `just test-e2e-frontend` (plus a single-worker `E2E_CAPTURE_SCREENSHOTS=true` capture run per `tests/e2e/frontend/AGENTS.md`). US3.1–US3.5 pass, and `tests/e2e/frontend/coverage/screenshots/sessions_client_id_invalidated_login_required.png` exists, and the backend story filter selects 4 cases (SC-003, SC-004)
+- [X] T080 [US3] Ensure a new callback generation clears `ClientIDInvalidatedAt` (setting `nil`) in `HandleCallback` / `createSession` in `internal/domain/oauth2session/service.go` alongside the epoch write from T065 and the PostgreSQL upsert writes from T045 (`data-model.md` `UserSession.ClientIDInvalidatedAt`; FR-013; invariant 3)
+- [X] T081 [US3] Trace the consent check, consent listing, consent submission, impersonation, and `ServiceSessionSnapshot` / `usabilityFromError` paths in `internal/domain/consent/`, `internal/domain/oauth2/`, `internal/domain/oauth2session/`, and `internal/domain/impersonation/` and confirm that each classifies invalidated sessions as definitively unusable. Correct only a path that bypasses them. AuthZEN evaluation (`internal/domain/tokenexchange/evaluation.go`) decides on the grant only and reads no session per `adrs/048-authzen-delegation-pip.md`, so it is out of scope (`contracts/session-invalidation.md` §4) (FR-012; US3.4)
+- [X] T082 [US3] Run `go test -count=1 -race ./internal/domain/...`, `just test-integration-postgres`, `just web-build`, `ginkgo -v --label-filter="client-id-session-invalidation && US3 && !docker" ./tests/e2e/`, and `just test-e2e-frontend` (plus a single-worker `E2E_CAPTURE_SCREENSHOTS=true` capture run per `tests/e2e/frontend/AGENTS.md`). US3.1–US3.5 pass, and `tests/e2e/frontend/coverage/screenshots/sessions_client_id_invalidated_login_required.png` exists, and the backend story filter selects 4 cases (SC-003, SC-004)
 
 **Checkpoint**: All user stories work and are testable independently
 
@@ -289,64 +289,64 @@ provider login, and repeat the agent's request (US3.1–US3.5).
 
 ### Documentation and generated references
 
-- [ ] T083 [P] State in `docs/configuration.md`, at `third_party_oauth2.credential_files`, that the broker reads the client-ID file before each token release from a filesystem-sourced service and treats a different or missing established client ID as a reason to reconnect (FR-005; Principle VII)
-- [ ] T084 [P] Describe which service updates require users to reconnect, that a revert does not restore sessions, and how users reconnect in `docs/guides/manage-agents-and-services.md`, and update `docs/operations/session-sweep.md` so it documents that first detection of a changed client-ID file on a due filesystem session counts as `failed` without a provider call, later sweeps exclude the session, and the user must reconnect; document the new selection, `skipped` and `failed` counts, the candidates without a refresh token, and that a dry run reads no client-ID file (FR-002–FR-005, FR-010, FR-013; API-002)
-- [ ] T085 [P] Add client-ID invalidation as a cause of `credential_identity_changed` with `invalid_grant` and the recovery `error_uri` in `docs/reference/token-exchange.md`, and add a short End-User API 3.0.0 client-ID invalidation & breaking-change note to `docs/api/enduser-api.md` (FR-009; API-001; Principle IV)
-- [ ] T086 [P] Add the paragraph of `research.md` §10 to `docs/reference/extproc-token-cache.md`: after a service client-ID change, a cached provider token stays in use until its fresh expiry (`expiresAt`, capped by `cache.max_ttl`), ended by the first non-transient `400 invalid_grant` recovery error with `error_uri` (`staleUntil` applies only to transient broker failures such as an unreadable client-ID file) (FR-016)
-- [ ] T086a [P] Add the rolling-upgrade rollout note from `research.md` §6 to `charts/agentic-identity-broker/README.md`: after migrations `059` (metadata-only DDL after a bounded `NOWAIT` lock retry of about 10 seconds; advise running the upgrade outside a session sweep, and add a `059 UP: contention or timeout` row to the existing migration recovery table: intact `058` schema, `migrate force 58`, then retry outside a sweep) and `060` (marking `UPDATE` after exclusive locks release, with expected lock/runtime notes) run, operators must not change service client IDs until every pod runs the new release. Add that a user who reconnects through an old pod during the rollout keeps a recorded client-ID invalidation and must reconnect once more after the rollout, so the rollout should finish promptly (`research.md` §6). Add the supported rollback order: scale every broker replica to zero, run `060` DOWN and `059` DOWN, then start the previous image; a Helm rollback or image-only rollback that keeps the new schema is not supported, because the migration job runs only on install and upgrade. Add the client-ID file publication guidance: publish the pair with a rolling restart, keep the session sweep off until every replica shows the new pair, and expect users who reconnect while mounts disagree to reconnect once more (`research.md` §5, §6) (FR-002, FR-013; SC-001, SC-003)
-- [ ] T087 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed. Confirm that it lists `client_id_invalidated` and `token_release` (Principle XV; AGENTS.md Development Workflow)
+- [X] T083 [P] State in `docs/configuration.md`, at `third_party_oauth2.credential_files`, that the broker reads the client-ID file before each token release from a filesystem-sourced service and treats a different or missing established client ID as a reason to reconnect (FR-005; Principle VII)
+- [X] T084 [P] Describe which service updates require users to reconnect, that a revert does not restore sessions, and how users reconnect in `docs/guides/manage-agents-and-services.md`, and update `docs/operations/session-sweep.md` so it documents that first detection of a changed client-ID file on a due filesystem session counts as `failed` without a provider call, later sweeps exclude the session, and the user must reconnect; document the new selection, `skipped` and `failed` counts, the candidates without a refresh token, and that a dry run reads no client-ID file (FR-002–FR-005, FR-010, FR-013; API-002)
+- [X] T085 [P] Add client-ID invalidation as a cause of `credential_identity_changed` with `invalid_grant` and the recovery `error_uri` in `docs/reference/token-exchange.md`, and add a short End-User API 3.0.0 client-ID invalidation & breaking-change note to `docs/api/enduser-api.md` (FR-009; API-001; Principle IV)
+- [X] T086 [P] Add the paragraph of `research.md` §10 to `docs/reference/extproc-token-cache.md`: after a service client-ID change, a cached provider token stays in use until its fresh expiry (`expiresAt`, capped by `cache.max_ttl`), ended by the first non-transient `400 invalid_grant` recovery error with `error_uri` (`staleUntil` applies only to transient broker failures such as an unreadable client-ID file) (FR-016)
+- [X] T086a [P] Add the rolling-upgrade rollout note from `research.md` §6 to `charts/agentic-identity-broker/README.md`: after migrations `059` (metadata-only DDL after a bounded `NOWAIT` lock retry of about 10 seconds; advise running the upgrade outside a session sweep, and add a `059 UP: contention or timeout` row to the existing migration recovery table: intact `058` schema, `migrate force 58`, then retry outside a sweep) and `060` (marking `UPDATE` after exclusive locks release, with expected lock/runtime notes) run, operators must not change service client IDs until every pod runs the new release. Add that a user who reconnects through an old pod during the rollout keeps a recorded client-ID invalidation and must reconnect once more after the rollout, so the rollout should finish promptly (`research.md` §6). Add the supported rollback order: scale every broker replica to zero, run `060` DOWN and `059` DOWN, then start the previous image; a Helm rollback or image-only rollback that keeps the new schema is not supported, because the migration job runs only on install and upgrade. Add the client-ID file publication guidance: publish the pair with a rolling restart, keep the session sweep off until every replica shows the new pair, and expect users who reconnect while mounts disagree to reconnect once more (`research.md` §5, §6) (FR-002, FR-013; SC-001, SC-003)
+- [X] T087 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed. Confirm that it lists `client_id_invalidated` and `token_release` (Principle XV; AGENTS.md Development Workflow)
 
 #### Design Phase Verification [MANDATORY]
 
-- [ ] T088 Verify that every task traces to an approved requirement, acceptance scenario, or applicable binding constraint (Feature Scope)
-- [ ] T089 Verify the three glossary terms in `ARCHITECTURE.md` §12 and the root `AGENTS.md` (Principle V)
-- [ ] T090 Verify that no configuration parameter, example, or Helm value changed, as recorded in T012 (Principle VII)
+- [X] T088 Verify that every task traces to an approved requirement, acceptance scenario, or applicable binding constraint (Feature Scope)
+- [X] T089 Verify the three glossary terms in `ARCHITECTURE.md` §12 and the root `AGENTS.md` (Principle V)
+- [X] T090 Verify that no configuration parameter, example, or Helm value changed, as recorded in T012 (Principle VII)
 - [ ] T091 Verify that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` match the confirmed descriptions and versions, and that the PR description references the T013 confirmation (Principles IV, X)
-- [ ] T092 Verify that migrations `059` and `060` and their test match `data-model.md` §5 (Principle IX)
-- [ ] T093 Verify the design-system review of T018 and that no `web/` file changed (Principle XI)
-- [ ] T094 Verify that Journeys 1 and 2 in `spec.md` link their scenarios and match the contracts, and that both rendered SVGs exist (Principle XIV)
-- [ ] T095 Verify the 17 backend and 1 browser E2E scenarios: one `It()` per scenario, spec comments, `Describe` → `Context` → `It`, realistic expectations, no `XIt`, `PIt`, `Skip()`, placeholders, or red-phase comments (Principle XIII)
-- [ ] T096 Verify that `contracts/observability.md` lists every new value and that no new instrument exists (Principle XV)
+- [X] T092 Verify that migrations `059` and `060` and their test match `data-model.md` §5 (Principle IX)
+- [X] T093 Verify the design-system review of T018 and that no `web/` file changed (Principle XI)
+- [X] T094 Verify that Journeys 1 and 2 in `spec.md` link their scenarios and match the contracts, and that both rendered SVGs exist (Principle XIV)
+- [X] T095 Verify the 17 backend and 1 browser E2E scenarios: one `It()` per scenario, spec comments, `Describe` → `Context` → `It`, realistic expectations, no `XIt`, `PIt`, `Skip()`, placeholders, or red-phase comments (Principle XIII)
+- [X] T096 Verify that `contracts/observability.md` lists every new value and that no new instrument exists (Principle XV)
 
 #### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope**:
-- [ ] T097 Verify that unrelated remediation is excluded and that user-approved issue URLs appear only under a non-checkbox Future Work note
+- [X] T097 Verify that unrelated remediation is excluded and that user-approved issue URLs appear only under a non-checkbox Future Work note
 
 **API & Documentation** (Principles IV, X):
-- [ ] T098 Verify that response shapes are unchanged across End-User and Admin APIs, that Admin API statuses and error codes are unchanged (`4.1.1`), and that the two confirmed End-User `3.0.0` behavioral transitions (unexpired session after Admin client-ID change → `400 invalid_grant`; forced refresh on filesystem client-ID mismatch → `409 refresh_unavailable`) match `api/enduser/openapi.yaml` and `docs/api/enduser-api.md` (API-001–API-003)
+- [X] T098 Verify that response shapes are unchanged across End-User and Admin APIs, that Admin API statuses and error codes are unchanged (`4.1.1`), and that the two confirmed End-User `3.0.0` behavioral transitions (unexpired session after Admin client-ID change → `400 invalid_grant`; forced refresh on filesystem client-ID mismatch → `409 refresh_unavailable`) match `api/enduser/openapi.yaml` and `docs/api/enduser-api.md` (API-001–API-003)
 
 **Architecture & Documentation** (Principle II):
-- [ ] T099 Verify that the new ADR is Accepted and agrees with the final code, that neither `041-oauth2-client-secret-file-overrides` nor `046-observed-refresh-token-rejection` was amended in place, and that `ARCHITECTURE.md` §3, §4, §5, §10, and §12 and the root `AGENTS.md` are current
+- [X] T099 Verify that the new ADR is Accepted and agrees with the final code, that neither `041-oauth2-client-secret-file-overrides` nor `046-observed-refresh-token-rejection` was amended in place, and that `ARCHITECTURE.md` §3, §4, §5, §10, and §12 and the root `AGENTS.md` are current
 - [ ] T100 Write the deployment consequence (`research.md` §6: migration `059` runs metadata-only DDL after a bounded `NOWAIT` lock retry; run the upgrade outside a session sweep; migration `060` UP marks pre-existing mismatched stored-service sessions so they stop releasing tokens once every pod runs the new release; operators must not change service client IDs during a rolling upgrade until every pod runs the new release; a reconnect served by an old pod during the rollout keeps a recorded invalidation, so the user reconnects once more afterwards; `059` DOWN is a bulk write for a maintenance window; rollback is quiesced and image-only rollback is unsupported; client-ID file publication takes effect per replica) into the PR description
 
 **Configuration** (Principle VII):
-- [ ] T101 Verify that the feature reads credential files only through the existing `third_party_oauth2.credential_files` binding and adds no ExtProc or Helm values/templates change (FR-016)
+- [X] T101 Verify that the feature reads credential files only through the existing `third_party_oauth2.credential_files` binding and adds no ExtProc or Helm values/templates change (FR-016)
 
 **Database & Persistence** (Principle IX):
-- [ ] T102 [P] Verify that migrations `059` and `060` are the next sequential numbers and atomic in both directions
+- [X] T102 [P] Verify that migrations `059` and `060` are the next sequential numbers and atomic in both directions
 - [ ] T103 [P] Run `just test-integration-postgres` on embedded PostgreSQL (see Format: PostgreSQL-backed runs; `adrs/20261210-160625-embedded-postgres-test-servers.md`). A PostgreSQL start failure is a failure of this task. Migration, parity, projection, recording, lock, and post-commit rejection (T058a) tests pass
 
 **Security** (Principles I, III):
-- [ ] T105 Verify that invalidation has no switch (SR-001), every uncertain state releases no token (SR-002), the check precedes decryption (SR-004), and no cryptography changed
-- [ ] T106 [P] Verify the absence assertions of T021, T022, and T071 for tokens, secrets, file paths, and file contents in every signal, and for Established Client IDs in token-request paths and signals added by this feature (the existing Admin `oauth2 service updated` log is allowed) (SR-003)
+- [X] T105 Verify that invalidation has no switch (SR-001), every uncertain state releases no token (SR-002), the check precedes decryption (SR-004), and no cryptography changed
+- [X] T106 [P] Verify the absence assertions of T021, T022, and T071 for tokens, secrets, file paths, and file contents in every signal, and for Established Client IDs in token-request paths and signals added by this feature (the existing Admin `oauth2 service updated` log is allowed) (SR-003)
 
 **Coding Standards** (Principle XV):
-- [ ] T107 Verify every changed log call and span against the `LOGGING.md` and `OPENTELEMETRY.md` review checklists, and that no lint check is disabled or suppressed without a same-line `//nolint:<linter> // <reason>` that the code cannot avoid
+- [X] T107 Verify every changed log call and span against the `LOGGING.md` and `OPENTELEMETRY.md` review checklists, and that no lint check is disabled or suppressed without a same-line `//nolint:<linter> // <reason>` that the code cannot avoid
 
 **Architecture Patterns** (Principles VI, XII):
-- [ ] T108 Verify that the change decision lives in `internal/domain/thirdparty` and `internal/domain/model`, the derived rule in `internal/domain/storage`, the use checks in `internal/domain/oauth2session`, that no handler and no builder changed, and that adapters only record and project
+- [X] T108 Verify that the change decision lives in `internal/domain/thirdparty` and `internal/domain/model`, the derived rule in `internal/domain/storage`, the use checks in `internal/domain/oauth2session`, that no handler and no builder changed, and that adapters only record and project
 
 **Testing** (Principle VIII):
-- [ ] T109 Verify that tests drove the implementation, changed minimally during implementation, and that no Bash script checks correctness
-- [ ] T110 Run `just check` and `just test`
+- [X] T109 Verify that tests drove the implementation, changed minimally during implementation, and that no Bash script checks correctness
+- [X] T110 Run `just check` and `just test`
 
 **E2E Acceptance Testing** (Principle XIII):
 - [ ] T111 Run `just test-e2e-backend` (web build, PostgreSQL prefetch, and `ginkgo --label-filter="!performance && !docker" ./tests/e2e/`) and `just test-e2e-frontend` (with a single-worker `E2E_CAPTURE_SCREENSHOTS=true` capture run per `tests/e2e/frontend/AGENTS.md`); all suites pass, and `tests/e2e/frontend/coverage/screenshots/sessions_client_id_invalidated_login_required.png` exists (`.github/workflows/screenshots.yml` publishes to `tests/e2e/screenshots/`)
 - [ ] T112 Run the full gate in `CONTRIBUTING.md` (`just verify`) and record the result, including any stage the environment cannot run
 
 **Frontend** (Principle XI):
-- [ ] T113 Verify that the reused "Login required" state needs no new component, token, or CSS, and that the screenshot shows the badge and Login action
+- [X] T113 Verify that the reused "Login required" state needs no new component, token, or CSS, and that the screenshot shows the badge and Login action
 
 ---
 

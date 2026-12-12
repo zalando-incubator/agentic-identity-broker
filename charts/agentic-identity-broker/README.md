@@ -171,6 +171,8 @@ Publish each replacement pair together through fresh immutable targets. Never mo
 
 Authorization initiation reads only the client-ID file. Metadata reads resolve neither file. Same-client secret rotation requires no restart or registration update. A changed client ID requires new connections for old codes or sessions. Provider validity overlap remains an operator responsibility, not an uninterrupted-rotation guarantee.
 
+Each replica reads its own mount. Before a replica releases or refreshes a token, it compares the client-ID file with the client ID that obtained the session. A different value stops the session until the user reconnects. To publish a new client ID, publish the pair with a rolling restart, and keep the session sweep off until every replica shows the new pair. While mounts disagree, the result depends on the replica that serves a request: a user who reconnects during that time can need to reconnect once more.
+
 ### OPA Impersonation Policies
 
 Impersonation rules can select `authorization.type: opa` instead of `cel`. Every OPA rule shares the one engine under `broker.oauth2AuthorizationServer.impersonation.opa`, which the chart copies verbatim (snake_case) like the rest of the `impersonation` block. Its `policy` sets exactly one of `config_file` (an OPA bootstrap file for managed bundles) and `path` (a local bundle directory read once at startup); The engine block is optional while no rule selects OPA, so it can be rolled out before any rule uses it. The readiness probe (`/ready`) fails until the engine admits its first policy revision; `startup_timeout` (default `30s`) bounds that wait, after which the broker exits. Each OPA rule sets only `authorization.opa.{package,decision,evaluation_timeout}`. The schema rejects a rule that mixes `cel` and `opa` blocks. See `examples/config/impersonation-opa.yaml`.
@@ -520,6 +522,7 @@ On failure, leave the old Deployment running and inspect migration logs and actu
 |---|---|---|
 | 040 UP: contention or timeout | Intact 039 columns, constraints, and data | `migrate force 39`, then retry the upgrade separately |
 | 041 UP: contention or invalid legacy data | Intact 040 columns and all three CHECKs still `NOT VALID`; data unchanged | Resolve contention or repair invalid data explicitly, `migrate force 40`, then rerun validation |
+| 059 UP: contention or timeout | Intact 058 schema; no client-identity columns or change-history table | `migrate force 58`, then retry the upgrade outside a session sweep |
 
 The migration Job defaults to `backoffLimit: 0`. A failed migration can leave dirty metadata, so automatic Job retries cannot recover it. If inspection finds a different schema, stop and reconcile it before forcing any version. Never force 41 after failed validation.
 
@@ -532,6 +535,19 @@ The migration Job defaults to `backoffLimit: 0`. A failed migration can leave di
 5. Retain schema 040 and the transition evidence. Returning to stored does not permit a database downgrade: migration 040 DOWN still rejects transitioned rows.
 
 An earlier compatibility release can instead exclude NULL-client-ID rows from every provider lookup and listing query. Those services must return not-found and fail closed. Converting NULL to an empty string is not sufficient. This branch does not change already-released binaries.
+
+### Client-ID invalidation migrations 059 and 060
+
+Migration 059 adds the client-identity columns and the change-history table. It is metadata-only DDL. It takes exclusive locks on the service and session tables with `NOWAIT` and retries for about 10 seconds. A session sweep or a proactive refresh holds session row locks during provider calls, so run the upgrade outside a session sweep. If 059 fails, use the `059 UP` row of the recovery table above.
+
+Migration 060 runs after 059 releases its exclusive locks. It marks existing sessions of stored services whose recorded client ID already differs from the service's client ID. The `UPDATE` takes row locks on those sessions only and scans the session table once. When every pod runs the new release, those sessions release no token, and their users must reconnect.
+
+During the rollout:
+
+- Do not change a service's client ID until every pod runs the new release. An old pod records no client-ID change and continues to release tokens of the old client.
+- A user who reconnects through an old pod keeps a recorded client-ID invalidation and must reconnect once more after the rollout. Finish the rollout promptly.
+
+The supported rollback is quiesced: scale every broker replica to zero, run 060 DOWN and 059 DOWN, then start the previous image. 059 DOWN marks every invalidated session as refresh-rejected so that the previous release releases no token for it. A Helm rollback or an image-only rollback that keeps the new schema is not supported, because the migration Job runs only on install and upgrade.
 
 ### Security: Separate Migration Image
 

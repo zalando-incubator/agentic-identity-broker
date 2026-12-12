@@ -231,6 +231,29 @@ jq '. + {credential_source:"stored", client_id:env.PROVIDER_CLIENT_ID, client_se
 For protected-resource replacement, retain the existing strong `If-Match` requirement. A source transition never changes established client identities.
 Matching recorded identities can continue. Different or missing identities require a new connection after a transition, including a return to stored.
 
+## Change a service's client ID
+
+Each user session records the client ID that obtained its tokens. When that client ID is no longer current, the session stops working, and the user must reconnect the service.
+
+These changes stop the affected sessions:
+
+- An Admin API update that changes the client ID that the broker stores for the service. This applies to every service kind, including a switch between stored and filesystem credentials.
+- For a filesystem service, a client-ID file that contains a different value when the broker next uses the session.
+
+These changes keep sessions working:
+
+- A secret rotation that keeps the client ID.
+- An Admin API update that sends the same client ID again.
+
+A revert does not restore a stopped session. If you change the client ID back to its earlier value, the user must still reconnect.
+
+The broker does not delete stopped sessions. A stopped session releases no token, and the broker sends no refresh request for it. The user can reconnect in one of these ways:
+
+- On the Sessions page, the service shows **Login required**. Select **Login** to connect the service again.
+- An agent that requests a token receives `400 invalid_grant` with an `error_uri`. Open that URL to connect the service again.
+
+The user can also terminate the session and then connect the service again.
+
 ## Register a broker-hosted outbound CIMD confidential service
 
 Use `private_key_jwt` when the broker must authenticate to the provider without a shared secret. This is **outbound CIMD client authentication**: the broker acts as the client of the third-party authorization server. It is separate from inbound CIMD client resolution for agents that authenticate to the broker.

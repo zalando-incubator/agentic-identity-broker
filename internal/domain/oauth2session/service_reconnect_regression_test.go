@@ -114,3 +114,39 @@ func TestReconnectLockedFailurePreservesCredentialsWithoutUpsert(t *testing.T) {
 		})
 	}
 }
+
+func TestReconnectClearsClientIDInvalidationAndRecordsTheNewIdentityTogether(t *testing.T) {
+	service, provider, stored := newOperationTestService(t, io.Discard)
+	ctx := context.Background()
+	previous := id.ClientID("previous-client")
+	invalidatedAt := time.Now().Add(-time.Minute)
+	stored.UpstreamClientID = &previous
+	stored.ClientIdentityEpoch = 1
+	stored.ClientIDInvalidatedAt = &invalidatedAt
+	stored.RefreshRejectedAt = &invalidatedAt
+	stored.CallbackID = "previous-generation"
+	service.refreshRepo = operationRefreshRepository(func(ctx context.Context, _ id.Principal, _ id.ServiceID, update func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+		current := *stored
+		changed, err := update(ctx, &current)
+		if changed && err == nil {
+			*stored = current
+		}
+		return &current, err
+	})
+	_, _, err := service.GetValidAccessTokenForService(ctx, stored.Principal, provider)
+	require.ErrorIs(t, err, ErrClientIDInvalidated)
+
+	established := id.ClientID("public-client")
+	_, err = service.createSession(ctx, stored.Principal, provider.ID, &oauth2.Token{AccessToken: "reconnected-access", Expiry: time.Now().Add(time.Hour)}, []string{"repo"},
+		&OAuth2StateTokenClaims{SessionID: stored.ID, SessionCallbackID: "previous-generation"}, &established, 3)
+
+	require.NoError(t, err)
+	assert.NotEqual(t, "previous-generation", stored.CallbackID)
+	assert.Equal(t, &established, stored.UpstreamClientID)
+	assert.Equal(t, int64(3), stored.ClientIdentityEpoch)
+	assert.Nil(t, stored.ClientIDInvalidatedAt)
+	assert.Nil(t, stored.RefreshRejectedAt)
+	_, token, err := service.GetValidAccessTokenForService(ctx, stored.Principal, provider)
+	require.NoError(t, err)
+	assert.Equal(t, "reconnected-access", token)
+}

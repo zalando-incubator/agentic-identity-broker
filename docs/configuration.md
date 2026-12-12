@@ -148,6 +148,10 @@ export IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CREDENTIAL_FILES='{"corporate-api":{"c
 ```
 
 Configuration validates types, canonical IDs, and paths without opening files. Unavailable files do not prevent startup or metadata operations.
+
+Before the broker releases or refreshes a token of a filesystem-sourced service, it reads the client-ID file and compares it with the client ID that obtained the session's tokens.
+If the values differ, or the session has no recorded client ID, the session stops working. The user must reconnect the service. A later revert of the file does not restore the session.
+If the client-ID file cannot be read, the request fails with a server error, and the session stays unchanged.
 Unknown-ID bindings create no services. Each filesystem service uses only its own exact canonical-ID binding.
 The broker infers no binding from a service UUID, display name, client ID, or filename.
 

@@ -50,6 +50,10 @@ Other exchange errors do not delete the previous entry.
 A rejection represented by `BrokerExchangeError` returns an error for that call, but does not generally erase the old token.
 Source: [error population and propagation in `TokenExchanger.Exchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go).
 
+After a service client-ID change, a cached provider token stays in use until its fresh expiry (`expiresAt`, capped by `cache.max_ttl`).
+The first exchange after that expiry receives the broker's non-transient `400 invalid_grant` recovery error with `error_uri`, which replaces the entry immediately.
+`staleUntil` applies only when the broker returns a transient error, such as `500 server_error` for an unreadable client-ID file.
+
 ## Retention, capacity, and cleanup
 
 The sweep runs on a ticker with interval `max(cache.default_ttl / 2, 1s)`.
