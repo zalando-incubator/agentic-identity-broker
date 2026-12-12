@@ -12,12 +12,16 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
 const (
 	credentialOperationInitiation = "authorization_initiation"
 	credentialOperationExchange   = "code_exchange"
 	credentialOperationRefresh    = "refresh"
+	// credentialOperationTokenRelease is the release of a stored access token, where the broker
+	// compares a filesystem service's client-ID file with the session's Established Client ID.
+	credentialOperationTokenRelease = "token_release"
 )
 
 func credentialSourceEligible(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
@@ -120,12 +124,77 @@ func checkEstablishedIdentity(candidate *model.ThirdpartyOAuth2ProviderEntity, c
 	return nil
 }
 
+// compareFileClientID runs steps 3 and 4 of a client-ID check at use for a filesystem service
+// (contracts/session-invalidation.md §2). It reads only the client-ID file and returns the
+// identity reason when the file value differs from the Established Client ID or none is
+// recorded. A read failure returns the credential source error.
+func (s *OAuth2SessionService) compareFileClientID(canonicalID *string, established *id.ClientID) (model.CredentialSourceReason, error) {
+	if canonicalID == nil {
+		return "", model.NewCredentialSourceError(model.CredentialSourceReasonMissingBinding)
+	}
+	binding, ok := s.config.CredentialFiles[*canonicalID]
+	if !ok {
+		return "", model.NewCredentialSourceError(model.CredentialSourceReasonMissingBinding)
+	}
+	if s.credentialFileReader == nil {
+		return "", model.NewCredentialSourceError(model.CredentialSourceReasonReadFailed)
+	}
+	clientID, err := s.credentialFileReader.ReadClientID(binding.ClientIDFile)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case established == nil || established.IsZero():
+		return model.CredentialSourceReasonIdentityMissing, nil
+	case id.ClientID(clientID) != *established:
+		return model.CredentialSourceReasonIdentityMismatch, nil
+	}
+	return "", nil
+}
+
+// fileIdentityReason reports the identity reason of a credential source error from a pair read.
+func fileIdentityReason(err error) model.CredentialSourceReason {
+	var sourceError *model.CredentialSourceError
+	if errors.As(err, &sourceError) && (sourceError.Reason == model.CredentialSourceReasonIdentityMismatch || sourceError.Reason == model.CredentialSourceReasonIdentityMissing) {
+		return sourceError.Reason
+	}
+	return ""
+}
+
+// serviceBindingMatches reports whether the post-lock service binding is the one that a
+// file-detected comparison used.
+func serviceBindingMatches(binding *storage.ServiceBindingSnapshot, service *model.ThirdpartyOAuth2ProviderEntity) bool {
+	if binding == nil || service == nil {
+		return false
+	}
+	if binding.Version != service.Version || effectiveCredentialSource(binding.CredentialSource) != effectiveCredentialSource(service.CredentialSource) {
+		return false
+	}
+	if binding.CanonicalID == nil || service.CanonicalID == nil {
+		return binding.CanonicalID == nil && service.CanonicalID == nil
+	}
+	return *binding.CanonicalID == *service.CanonicalID
+}
+
+func effectiveCredentialSource(source model.CredentialSource) model.CredentialSource {
+	if source == "" {
+		return model.CredentialSourceStored
+	}
+	return source
+}
+
 func (s *OAuth2SessionService) auditCredentialSourceFailure(ctx context.Context, serviceID id.ServiceID, operation string, err error) {
 	reason := model.CredentialSourceReasonReadFailed
 	var sourceError *model.CredentialSourceError
 	if errors.As(err, &sourceError) {
 		reason = sourceError.Reason
 	}
+	s.auditCredentialSourceReason(ctx, serviceID, operation, reason, err)
+}
+
+// auditCredentialSourceReason records a credential source failure. err supplies only the bounded
+// failure metadata.
+func (s *OAuth2SessionService) auditCredentialSourceReason(ctx context.Context, serviceID id.ServiceID, operation string, reason model.CredentialSourceReason, err error) {
 	s.logger.ErrorContext(ctx, "oauth2 credential source unavailable",
 		"event", "session.oauth2.credential_source_failed",
 		"service_id", serviceID,

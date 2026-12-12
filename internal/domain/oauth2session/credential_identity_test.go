@@ -89,7 +89,7 @@ func TestCredentialIdentity_RecordedIdentityIsEnforcedInBothSources(t *testing.T
 					assert.Equal(t, originalAccess, persisted.EncryptedAccessToken)
 					assert.Equal(t, originalRefresh, persisted.EncryptedRefreshToken)
 				}
-				if source == model.CredentialSourceStored && operation != "callback" && operation != "direct refresh" {
+				if operation != "callback" && operation != "direct refresh" {
 					assertClientIDInvalidated(t, err)
 				} else {
 					assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
@@ -175,7 +175,7 @@ func TestCredentialIdentity_SourceTransitionsPreserveAndCheckEstablishedIdentity
 						if identity == "missing" {
 							reason = model.CredentialSourceReasonIdentityMissing
 						}
-						if identity != "matching" && initial == model.CredentialSourceFilesystem && operation != "callback" {
+						if operation != "callback" {
 							assertClientIDInvalidated(t, err)
 						} else {
 							assertCredentialSourceReason(t, err, reason)
@@ -239,7 +239,7 @@ func TestCredentialIdentity_LegacyAbsenceAllowedOnlyForNeverTransitionedStored(t
 					assert.Equal(t, "legacy-client", requests[0].clientID)
 					assert.Equal(t, "stored-secret", requests[0].secret)
 				} else {
-					if history == "stored filesystem stored round trip" && operation != "callback" {
+					if operation != "callback" {
 						assertClientIDInvalidated(t, err)
 					} else {
 						assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMissing)
@@ -269,10 +269,10 @@ func TestCredentialIdentity_FileClientChangeBlocksOldContextsAndNewConnectionRep
 	_, err := h.service.HandleCallback(context.Background(), principal, &oauth2session.HandleCallbackRequest{ServiceID: provider.ID, Code: "old-A-code", State: oldFlow.StateToken})
 	assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
 	_, err = h.service.ForceRefreshSession(context.Background(), principal, provider.ID)
-	assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
+	assertClientIDInvalidated(t, err)
 	h.expire(t, principal, provider.ID)
 	_, _, err = h.service.GetValidAccessToken(context.Background(), principal, provider.ID)
-	assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
+	assertClientIDInvalidated(t, err)
 	require.Len(t, h.endpoint.captured(t), 1, "old contexts must produce no additional provider authentication")
 	newFlow := h.initiate(t, principal, provider.ID)
 	claims, err := h.service.ValidateStateToken(t.Context(), newFlow.StateToken, principal, provider.ID)
@@ -343,8 +343,13 @@ func TestCredentialIdentity_EmptyRecordedIdentityIsNotLegacyAbsence(t *testing.T
 				&testGrantRepository{}, &testAgentRepository{}, newTestEncryption(t),
 				h.endpoint.server.Client(), jweService, config, slog.Default()).WithCredentialFileReader(h.reader)
 			_, err = h.service.ForceRefreshSession(context.Background(), principal, provider.ID)
-			assertCredentialSourceNotProviderFailure(t, err, model.CredentialSourceReasonIdentityMissing)
-			assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailCredentialSourceUnavailable)
+			if source == model.CredentialSourceFilesystem {
+				assertClientIDInvalidated(t, err)
+				assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailClientIDInvalidated)
+			} else {
+				assertCredentialSourceNotProviderFailure(t, err, model.CredentialSourceReasonIdentityMissing)
+				assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailCredentialSourceUnavailable)
+			}
 			assert.Empty(t, h.endpoint.captured(t))
 		})
 	}
