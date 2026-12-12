@@ -49,10 +49,12 @@ Read `internal/domain/id/id_test.go` for parse, zero-value, and serialization te
 8. Log a `Principal` as the typed value, not `String()`. The principal policy in `coding-standards/LOGGING.md` section 5 depends on the type.
 9. Set a `Principal` on a span only with `Principal.SpanAttribute(key)` under a `.principal` key. Read `coding-standards/OPENTELEMETRY.md` section 4.3.
 
-Lint enforces rules 1 and 2 and the type separation of `adrs/013-strongly-typed-entity-ids.md` with `repolint` analyzers in `tools/repolint/typedid.go`:
+Lint enforces rule 1, part of rule 2, and the type separation of `adrs/013-strongly-typed-entity-ids.md` with `repolint` analyzers in `tools/repolint/typedid.go`:
 
-- `mustparseid` rejects `MustParseXxxID` in `internal/` and `cmd/` outside test files. In other support code, such as `tests/e2e/fixtures`, it rejects a call whose argument is not a constant. A fixture that receives an ID takes the typed ID as its parameter.
+- `mustparseid` rejects `MustParseXxxID` in `internal/` and `cmd/` outside test files. In other support files that are not `_test.go` files, such as `tests/e2e/fixtures`, it rejects a call whose argument is not a constant. A fixture that receives an ID takes the typed ID as its parameter.
+  Lint does not check that a constant argument is a valid UUID, and it does not check `_test.go` files. Tests and review cover those parts of rule 2.
 - `idconversion` rejects a conversion from one typed ID to a different typed ID, also through `uuid.UUID` or `string`, such as `id.AgentID(uuid.UUID(serviceID))`. It checks test files too. Conversions from `uuid.UUID` or `string` to a typed ID stay permitted.
+  To correct a finding, get the ID of the target entity or correct the type of the value. Do not parse the string form of the other ID: the parse succeeds with the same UUID.
 
 ## Adding a New Entity ID
 

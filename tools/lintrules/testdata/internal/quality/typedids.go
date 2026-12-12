@@ -7,5 +7,5 @@ func DefaultAgent() id.AgentID {
 }
 
 func AgentForService(serviceID id.ServiceID) id.AgentID {
-	return id.AgentID(serviceID) // want repolint `^idconversion: conversion from id\.ServiceID to id\.AgentID; use the ID of the right entity or parse its string form \(ADR 013-strongly-typed-entity-ids, tools/repolint/typedid\.go\)$`
+	return id.AgentID(serviceID) // want repolint `^idconversion: conversion from id\.ServiceID to id\.AgentID; get the ID of the target entity or correct the type of the value, and do not parse the other ID \(ADR 013-strongly-typed-entity-ids, tools/repolint/typedid\.go\)$`
 }

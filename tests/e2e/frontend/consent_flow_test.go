@@ -70,7 +70,7 @@ var _ = Describe("Consent Flow", func() {
 		// Step 3: Create a grant linking the agent to the current user
 		// This makes the agent appear in the user's consent page with delegated services/scopes
 		principal := fixtures.DefaultPrincipal().String()
-		grant := fixtures.IndefiniteGrant(principal, id.MustParseAgentID(testAgentID), "550e8400-e29b-41d4-a716-446655440000", []string{"repo", "user"})
+		grant := fixtures.IndefiniteGrant(principal, agent.ID, "550e8400-e29b-41d4-a716-446655440000", []string{"repo", "user"})
 		err = GetTestStorage().UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test grant")
 

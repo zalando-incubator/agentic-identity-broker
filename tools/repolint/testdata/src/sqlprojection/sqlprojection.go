@@ -39,6 +39,10 @@ func queries(d db, table string) {
 	d.Query("SELECT * FROM " + table)                                                                   // want `wildcard projection "SELECT \*"`
 	d.Query(fmt.Sprintf("SELECT * FROM %s", table))                                                     // want `wildcard projection "SELECT \*"`
 
+	d.Query(`SET LOCAL statement_timeout = '2s'; SELECT * FROM agents`) // want `wildcard projection "SELECT \*"`
+	d.Query(`SELECT 1; ` + `UPDATE agents SET name = $1 RETURNING *;`)  // want `wildcard projection "RETURNING \*"`
+
+	d.Query(`SET application_name = 'x; SELECT * FROM agents'; SELECT COUNT(*) FROM agents`)
 	d.Query(`SELECT COUNT(*) FROM agents`)
 	d.Query(`SELECT count( * ) FROM agents WHERE EXISTS (SELECT 1 FROM grants)`)
 	d.Query(`SELECT price * quantity, 2*3, (a + b) * c, x.y * 2 FROM orders`)

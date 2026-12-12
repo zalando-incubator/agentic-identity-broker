@@ -35,7 +35,8 @@ folds, so a query built from concatenated constants is checked as one statement 
 at the largest constant expression. A constant that holds a complete statement is reported at its
 declaration and not again where it is used.
 
-A string is an SQL statement when its first word, after white space, comments, and opening
+The string can hold several statements separated by semicolons, such as a SET command before a
+query. A statement is checked when its first word, after white space, comments, and opening
 parentheses, is SELECT, WITH, INSERT, UPDATE, DELETE, MERGE, CREATE, or EXPLAIN, in any case. The
 check skips string literals, quoted identifiers, dollar-quoted strings, and comments in the
 statement. COUNT(*), multiplication, and operators that contain a star, such as ~*, are
@@ -57,11 +58,12 @@ func runSQLProjection(pass *analysis.Pass) (any, error) {
 			if !ok {
 				return true
 			}
-			if !isConstantReference(pass, expr) && !reportedThroughConstant(pass, expr) {
-				if wildcard, found := sqlWildcardProjection(value); found {
-					pass.Reportf(expr.Pos(), "SQL statement has the wildcard projection %q; list the result columns (%s)",
-						wildcard, sqlProjectionSource)
-				}
+			if isConstantReference(pass, expr) || !strings.Contains(value, "*") {
+				return false
+			}
+			if wildcard, found := sqlWildcardProjection(value); found && !reportedThroughConstant(pass, expr) {
+				pass.Reportf(expr.Pos(), "SQL statement has the wildcard projection %q; list the result columns (%s)",
+					wildcard, sqlProjectionSource)
 			}
 			return false
 		})
@@ -134,18 +136,31 @@ type sqlToken struct {
 	text string
 }
 
-// sqlWildcardProjection returns the first wildcard projection in s, with the token before it,
-// when s is an SQL statement.
+// sqlWildcardProjection returns the first wildcard projection in s, with the token before it. s
+// can hold several statements separated by semicolons. Only the statements that isSQLStatement
+// accepts are checked.
 func sqlWildcardProjection(s string) (string, bool) {
 	tokens := tokenizeSQL(s)
+	for start := 0; start < len(tokens); {
+		end := start
+		for end < len(tokens) && (tokens[end].kind != sqlPunct || tokens[end].text != ";") {
+			end++
+		}
+		if wildcard, found := statementWildcard(tokens[start:end]); found {
+			return wildcard, true
+		}
+		start = end + 1
+	}
+	return "", false
+}
+
+func statementWildcard(tokens []sqlToken) (string, bool) {
 	if !isSQLStatement(tokens) {
 		return "", false
 	}
 	for i, tok := range tokens {
-		if tok.kind == sqlOperator && tok.text == "*" && i > 0 {
-			if isWildcardStar(tokens, i) {
-				return wildcardSnippet(tokens, i), true
-			}
+		if tok.kind == sqlOperator && tok.text == "*" && i > 0 && isWildcardStar(tokens, i) {
+			return wildcardSnippet(tokens, i), true
 		}
 	}
 	return "", false

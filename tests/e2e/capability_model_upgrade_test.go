@@ -57,8 +57,8 @@ const journey2LegacyGrants = `
 		 '2026-11-27 09:00:00', '2026-11-27 09:30:00');
 `
 
-func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
-	service := fixtures.ServiceWithID(id.MustParseServiceID(serviceID))
+func journey2Service(serviceID id.ServiceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
+	service := fixtures.ServiceWithID(serviceID)
 	service.CanonicalID = ptr.To(canonicalID)
 	service.DisplayName = name
 	service.ProtectedResources = []string{resource}
@@ -139,8 +139,8 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		By("seeding Journey 2 before the upgrade, at migration 053")
 		legacy, err := storageadapter.NewAdapter(&config.Storage, logger)
 		Expect(err).NotTo(HaveOccurred())
-		github := journey2Service(journey2GitHubID, "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
-		slack := journey2Service(journey2SlackID, "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
+		github := journey2Service(id.MustParseServiceID(journey2GitHubID), "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
+		slack := journey2Service(id.MustParseServiceID(journey2SlackID), "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
 		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
 			Expect(legacy.Services().Create(ctx, service)).To(Succeed())
 		}

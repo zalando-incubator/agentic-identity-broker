@@ -147,10 +147,10 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	}
 	Expect(GetTestStorage().Agents().Create(j.ctx, agent)).To(Succeed())
 	j.agentID = agent.ID.String()
-	otherGrant := fixtures.IndefiniteGrant(fixtures.AnotherPrincipal().String(), id.MustParseAgentID(j.agentID), first.String(), []string{"read"})
+	otherGrant := fixtures.IndefiniteGrant(fixtures.AnotherPrincipal().String(), agent.ID, first.String(), []string{"read"})
 	otherGrant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, otherGrant)).To(Succeed())
-	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), id.MustParseAgentID(j.agentID), first.String(), []string{"read"})
+	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), agent.ID, first.String(), []string{"read"})
 	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, grant)).To(Succeed())
 	for _, service := range j.services {

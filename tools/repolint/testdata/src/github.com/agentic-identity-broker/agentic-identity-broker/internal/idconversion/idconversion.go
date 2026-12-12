@@ -11,7 +11,7 @@ type agentAlias = id.AgentID
 type localID uuid.UUID
 
 func direct(serviceID id.ServiceID) id.AgentID {
-	return id.AgentID(serviceID) // want `conversion from id.ServiceID to id.AgentID; use the ID of the right entity or parse its string form`
+	return id.AgentID(serviceID) // want `conversion from id.ServiceID to id.AgentID; get the ID of the target entity or correct the type of the value, and do not parse the other ID`
 }
 
 func alias(serviceID id.ServiceID) agentAlias {

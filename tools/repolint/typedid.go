@@ -52,8 +52,9 @@ the type checker, so aliases and parenthesized expressions are checked.
 A conversion to the same type, from uuid.UUID, from string, and from a typed ID to uuid.UUID or
 string is permitted. Typed IDs exist so that the compiler rejects an ID of one entity where the ID
 of another is expected (ADR 013-strongly-typed-entity-ids). A conversion between them removes
-that protection. Use the ID of the right entity, or parse its string form. Test files are checked
-too.`,
+that protection. Get the ID of the target entity, or correct the type of the parameter or field
+that holds the value. Do not parse the string form of the other ID: the parse succeeds with the
+same UUID and keeps the mix-up. Parse only raw input at a boundary. Test files are checked too.`,
 	Run: runIDConversion,
 }
 
@@ -153,7 +154,7 @@ func runIDConversion(pass *analysis.Pass) (any, error) {
 				return true
 			}
 			if sourceID := convertedTypedID(pass, call.Args[0]); sourceID != nil && !types.Identical(sourceID, targetID) {
-				pass.Reportf(call.Pos(), "conversion from %s to %s; use the ID of the right entity or parse its string form (%s)",
+				pass.Reportf(call.Pos(), "conversion from %s to %s; get the ID of the target entity or correct the type of the value, and do not parse the other ID (%s)",
 					types.TypeString(sourceID, packageName), types.TypeString(targetID, packageName), idConversionSource)
 			}
 			return true

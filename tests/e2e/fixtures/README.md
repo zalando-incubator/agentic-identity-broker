@@ -72,13 +72,13 @@ agent := fixtures.AgentWithURLs()
 **Agent Properties:**
 ```go
 type Agent struct {
-    ID                   string     // Generated UUID
-    ClientID             string     // Unique client identifier
-    DisplayName          string     // Required, max 255 chars
-    Description          string     // Required, max 1000 chars
-    GovernanceURL        *string    // Optional, validated URL
-    UserDocumentationURL *string    // Optional, validated URL
-    AgentInterfaceURL    *string    // Optional, validated URL
+    ID                   id.AgentID   // Generated UUID
+    ClientID             *id.ClientID // Optional, unique client identifier
+    DisplayName          string       // Required, max 255 chars
+    Description          string       // Required, max 1000 chars
+    GovernanceURL        *string      // Optional, validated URL
+    UserDocumentationURL *string      // Optional, validated URL
+    AgentInterfaceURL    *string      // Optional, validated URL
     CreatedAt            time.Time
     UpdatedAt            time.Time
 }
@@ -89,28 +89,31 @@ type Agent struct {
 Represent user permissions delegated to agents for OAuth2 services.
 
 ```go
-// serviceID is the string UUID of a seeded service, such as fixtures.PlaceholderServiceID.String().
-// Call SeedPlaceholderGrantData with that service ID before a grant is resolved.
+// Seed the placeholder permission set, its capability and the service before a grant is resolved.
+serviceID := fixtures.PlaceholderServiceID
+if err := fixtures.SeedPlaceholderGrantData(ctx, store, serviceID); err != nil {
+    return err
+}
 
 // Active grant (expires in 1 hour)
-grant := fixtures.ActiveGrant("user@example.com", agent.ID, serviceID, []string{"read"})
+grant := fixtures.ActiveGrant("user@example.com", agent.ID, serviceID.String(), []string{"read"})
 // grant.IsActive() == true
 
 // Expired grant (expired 1 hour ago)
-grant := fixtures.ExpiredGrant("user@example.com", agent.ID, serviceID, []string{"read"})
+grant := fixtures.ExpiredGrant("user@example.com", agent.ID, serviceID.String(), []string{"read"})
 // grant.IsActive() == false
 
 // Grant with custom expiration
-grant := fixtures.GrantExpiringIn("user@example.com", agent.ID, serviceID, []string{"read"}, 24*time.Hour)
+grant := fixtures.GrantExpiringIn("user@example.com", agent.ID, serviceID.String(), []string{"read"}, 24*time.Hour)
 // grant.IsActive() == true (expires in 24 hours)
 
 // Grant that never expires
-grant := fixtures.IndefiniteGrant("user@example.com", agent.ID, serviceID, []string{"read"})
+grant := fixtures.IndefiniteGrant("user@example.com", agent.ID, serviceID.String(), []string{"read"})
 // grant.ValidUntil == nil
 // grant.IsActive() == true (indefinitely)
 
 // Grant valid for 30 days
-grant := fixtures.GrantWithService("user@example.com", agent.ID, serviceID, []string{"repo", "user"})
+grant := fixtures.GrantWithService("user@example.com", agent.ID, serviceID.String(), []string{"read"})
 
 // Grant with the primary and secondary placeholder permission sets
 grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
@@ -119,6 +122,10 @@ grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
 **Available Grant Fixtures:**
 
 `agentID` is an `id.AgentID`. Pass the typed ID of the agent; do not parse a string in the fixture.
+`serviceID` is the string form of the service ID.
+
+Each grant holds the placeholder permission set with its capability for `serviceID`. The fixtures do not store the `scopes` argument.
+The stored capability determines scope coverage: `SeedPlaceholderGrantData` seeds it with the `read` scope. Use `SetCapabilityScopes` to change it.
 
 - `ActiveGrant(principal, agentID, serviceID, scopes)` - Active for 1 hour
 - `ExpiredGrant(principal, agentID, serviceID, scopes)` - Expired 1 hour ago
@@ -130,18 +137,18 @@ grant := fixtures.GrantWithMultipleServices("user@example.com", agent.ID)
 **Grant Properties:**
 ```go
 type UserGrant struct {
-    ID                    string         // Generated UUID
-    Principal             string         // User identifier
-    AgentID               string         // Agent reference
+    ID                    id.GrantID     // Generated UUID
+    Principal             id.Principal   // User identifier
+    AgentID               id.AgentID     // Agent reference
     ValidUntil            *time.Time     // Expiration (nil = indefinite)
-    DelegatedOAuth2Tokens []DelegatedToken
+    GrantedPermissionSets []GrantedPermissionSetEntry
     CreatedAt             time.Time
     UpdatedAt             time.Time
 }
 
-type DelegatedToken struct {
-    ThirdpartyOAuth2ServiceID string
-    Scopes                    []string
+type GrantedPermissionSetEntry struct {
+    PermissionSetID      id.PermissionSetID
+    GrantedCapabilityIDs []id.CapabilityID
 }
 ```
 
