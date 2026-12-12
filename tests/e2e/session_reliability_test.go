@@ -62,7 +62,7 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		Expect(fixtures.SeedPlaceholderGrantData(ctx, testStorage, githubID)).To(Succeed())
 		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 		tokenFixtures = generateTokenFixtures(mockUpstream, principal, agent)
-		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), githubID.String(), []string{"repo", "user"}))).To(Succeed())
+		Expect(testStorage.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, githubID.String(), []string{"repo", "user"}))).To(Succeed())
 	})
 
 	AfterEach(func() {

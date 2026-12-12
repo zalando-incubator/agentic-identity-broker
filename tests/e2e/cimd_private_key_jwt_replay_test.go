@@ -180,7 +180,7 @@ var _ = Describe("CIMD private_key_jwt assertion replay protection", func() {
 			UpdatedAt:      now,
 			PermissionSets: fixtures.DefaultPermissionSets(),
 		}
-		Expect(storageA.Services().Create(ctx, fixtures.ServiceWithID(fixtures.PlaceholderServiceID.String()))).To(Succeed())
+		Expect(storageA.Services().Create(ctx, fixtures.ServiceWithID(fixtures.PlaceholderServiceID))).To(Succeed())
 		Expect(fixtures.SeedPermissionSet(ctx, storageA, &domainstorage.PermissionSet{
 			ID:          fixtures.PlaceholderPermissionSetID,
 			Name:        "Replay E2E Permission Set",

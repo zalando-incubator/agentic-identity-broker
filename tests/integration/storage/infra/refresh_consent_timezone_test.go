@@ -36,7 +36,7 @@ func TestRefreshConsentEuropeBerlin(t *testing.T) {
 	require.NoError(t, store.Agents().Create(ctx, agent))
 	principal := fixtures.DefaultPrincipal().String()
 	now := time.Now().UTC()
-	grant := fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+	grant := fixtures.ActiveGrant(principal, agent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"})
 	grant.CreatedAt, grant.UpdatedAt = now.Add(-time.Hour), now.Add(-time.Hour)
 	validUntil := now.Add(time.Hour)
 	grant.ValidUntil = &validUntil

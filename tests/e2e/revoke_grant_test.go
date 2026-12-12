@@ -88,7 +88,7 @@ var _ = Describe("Revoke Agent Grant", func() {
 		Expect(err).ToNot(HaveOccurred(), "Failed to create another test agent")
 
 		// Create an active grant for (principal, agent) — the grant to be revoked
-		grant := fixtures.ActiveGrant(principal, agent.ID.String(), service.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant(principal, agent.ID, service.ID.String(), []string{"repo", "user"})
 		err = testStorage.UserGrants().Create(ctx, grant)
 		Expect(err).ToNot(HaveOccurred(), "Failed to create test grant")
 

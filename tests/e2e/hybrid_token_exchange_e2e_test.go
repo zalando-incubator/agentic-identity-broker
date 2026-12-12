@@ -63,7 +63,7 @@ var _ = Describe("Hybrid Mode Token Exchange Validation", func() {
 		agent.RedirectURIs = []string{localAgentRedirectURI}
 		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 
-		grant := fixtures.ActiveGrant(principal, agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant(principal, agent.ID, githubService.ID.String(), []string{"repo", "user"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).To(Succeed())
 
 		session := fixtures.GitHubSessionForPrincipal(principal)
@@ -317,7 +317,7 @@ var _ = Describe("Token Exchange Client-Assertion JWKS Override", func() {
 		agent.RedirectURIs = []string{localAgentRedirectURI}
 		Expect(testStorage.Agents().Create(ctx, agent)).To(Succeed())
 
-		grant := fixtures.ActiveGrant(principal, agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant(principal, agent.ID, githubService.ID.String(), []string{"repo", "user"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).To(Succeed())
 
 		session := fixtures.GitHubSessionForPrincipal(principal)

@@ -100,7 +100,7 @@ var _ = Describe("Admin agent list filtered by external ID", func() {
 		server, err = bootstrap.NewAdminTestServer(application, logger)
 		Expect(err).NotTo(HaveOccurred())
 
-		service := fixtures.ServiceWithID(id.NewServiceID().String())
+		service := fixtures.ServiceWithID(id.NewServiceID())
 		Expect(testStorage.Services().Create(context.Background(), service)).To(Succeed())
 		permissionID = id.NewPermissionSetID()
 		canonical := "github-read"

@@ -159,7 +159,7 @@ func (j *grantContextJourney) reauthorizeReader() {
 func broadGrantContext(f *authzenFixture) {
 	f.Agent.ServiceRequirements[0].RequiredScopes = []string{"read:repo", "write:repo"}
 	f.SaveAgent()
-	session := fixtures.SessionForServiceWithScopes(f.Principal.String(), f.Repo.ID.String(), []string{"read:repo", "write:repo"})
+	session := fixtures.SessionForServiceWithScopes(f.Principal.String(), f.Repo.ID, []string{"read:repo", "write:repo"})
 	session.EncryptedAccessToken = fixtures.EncryptedToken(f.Repo.ID.String(), "SYNTHETIC_PROVIDER_TOKEN_RW")
 	Expect(f.Storage.UserSessions().Create(context.Background(), session)).To(Succeed())
 }

@@ -101,7 +101,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 				Capabilities: capabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}),
 			}}
 			capabilityID := capabilities.ID(psID, serviceID)
-			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID.String(), []string{"read"})))
+			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID, []string{"read"})))
 			psService := permissionset.NewPermissionSetService(permissionSets, grants, logger)
 			t.Cleanup(psService.Close)
 			svc := consent.NewService(agents, nil, barrier, sessions, nil, psService, logger).WithCapabilities(capabilities)
@@ -323,7 +323,7 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabi
 	t.Helper()
 	ctx := t.Context()
 	entry := grant.GrantedPermissionSets[0]
-	ungranted := fixtures.ServiceWithID(id.NewServiceID().String())
+	ungranted := fixtures.ServiceWithID(id.NewServiceID())
 	ungranted.ProtectedResources = nil
 	agents := newInMemoryAgentRepo()
 	operatorAgent := &storage.Agent{
@@ -348,7 +348,7 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabi
 	require.NoError(t, psRepo.Update(ctx, ps, nil))
 
 	providers := newInMemoryProviderRepo()
-	provider := fixtures.ServiceWithID(serviceID.String())
+	provider := fixtures.ServiceWithID(serviceID)
 	require.NoError(t, providers.Create(ctx, provider))
 	require.NoError(t, providers.Create(ctx, ungranted))
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(providers, unusedGrantAuditEncryption{}, &noop.BranchKeyManager{}, nil, false, logger)

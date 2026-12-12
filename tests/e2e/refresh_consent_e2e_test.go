@@ -123,9 +123,9 @@ var _ = Describe("Continuing consent for local refresh", func() {
 				Expect(fixtures.SeedPlaceholderGrantData(ctx, store)).To(Succeed())
 				agent = fixtures.LocalAgent()
 				Expect(store.Agents().Create(ctx, agent)).To(Succeed())
-				grant = fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+				grant = fixtures.ActiveGrant(principal, agent.ID, fixtures.PlaceholderServiceID.String(), []string{"read"})
 				Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
-				Expect(store.UserSessions().Create(ctx, fixtures.SessionForService(principal, fixtures.PlaceholderServiceID.String()))).To(Succeed())
+				Expect(store.UserSessions().Create(ctx, fixtures.SessionForService(principal, fixtures.PlaceholderServiceID))).To(Succeed())
 				config := fixtures.LocalConfig()
 				if mode == "hybrid" {
 					config = fixtures.HybridConfig(os.Getenv(e2eUpstreamBaseURLEnv))

@@ -73,6 +73,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 	var (
 		ctx         context.Context
 		consentPage *pages.ConsentPage
+		agentID     id.AgentID
 		testAgentID string
 	)
 
@@ -112,7 +113,8 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		// - GitHub is mandatory (always required)
 		// - Google and Microsoft are optional (user can toggle)
 		agent := fixtures.ValidAgent()
-		testAgentID = agent.ID.String()
+		agentID = agent.ID
+		testAgentID = agentID.String()
 		agent.PermissionSets = []storage.AgentPermissionSetEntry{
 			{
 				PermissionSetID: psMandatoryID,
@@ -279,7 +281,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		principal := fixtures.DefaultPrincipal().String()
 
 		// Create a grant with the mandatory PS's service already included
-		grant := fixtures.IndefiniteGrant(principal, testAgentID, psGitHubServiceID.String(), []string{"repo", "user"})
+		grant := fixtures.IndefiniteGrant(principal, agentID, psGitHubServiceID.String(), []string{"repo", "user"})
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(psMandatoryID, psGitHubServiceID),
 		}
@@ -287,7 +289,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test grant")
 
 		// Create a user session to simulate the service being connected
-		session := fixtures.SessionForService(principal, psGitHubServiceID.String())
+		session := fixtures.SessionForService(principal, psGitHubServiceID)
 		err = GetTestStorage().UserSessions().Create(ctx, session)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test session")
 
@@ -354,12 +356,12 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		principal := fixtures.DefaultPrincipal().String()
 
 		// Create user session for GitHub (the mandatory service)
-		session := fixtures.SessionForService(principal, psGitHubServiceID.String())
+		session := fixtures.SessionForService(principal, psGitHubServiceID)
 		err := GetTestStorage().UserSessions().Create(ctx, session)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test session for GitHub")
 
 		// Create a grant referencing the mandatory PS with GitHub connected
-		grant := fixtures.IndefiniteGrant(principal, testAgentID, psGitHubServiceID.String(), []string{"repo", "user"})
+		grant := fixtures.IndefiniteGrant(principal, agentID, psGitHubServiceID.String(), []string{"repo", "user"})
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(psMandatoryID, psGitHubServiceID),
 		}
@@ -643,6 +645,7 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 	var (
 		ctx         context.Context
 		consentPage *pages.ConsentPage
+		agentID     id.AgentID
 		testAgentID string
 	)
 
@@ -685,7 +688,8 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 		agent := fixtures.ValidAgent()
 		agent.DisplayName = "Mixed SR Agent"
 		agent.Description = "Agent with mixed mandatory and optional service requirements"
-		testAgentID = agent.ID.String()
+		agentID = agent.ID
+		testAgentID = agentID.String()
 		agent.PermissionSets = []storage.AgentPermissionSetEntry{
 			{PermissionSetID: psMandatoryID, RequirementType: storage.RequirementTypeMandatory},
 			{PermissionSetID: psOptionalID, RequirementType: storage.RequirementTypeOptional},
@@ -788,16 +792,16 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 		principal := fixtures.DefaultPrincipal().String()
 
 		// Create sessions for mandatory services (GitHub, Google) to enable the approve button
-		githubSession := fixtures.SessionForService(principal, psGitHubServiceID.String())
+		githubSession := fixtures.SessionForService(principal, psGitHubServiceID)
 		err := GetTestStorage().UserSessions().Create(ctx, githubSession)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create GitHub session")
 
-		googleSession := fixtures.SessionForService(principal, psGoogleServiceID.String())
+		googleSession := fixtures.SessionForService(principal, psGoogleServiceID)
 		err = GetTestStorage().UserSessions().Create(ctx, googleSession)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create Google session")
 
 		// Create grant with mandatory PS + both mandatory services
-		grant := fixtures.IndefiniteGrant(principal, testAgentID, psGitHubServiceID.String(), []string{"repo"})
+		grant := fixtures.IndefiniteGrant(principal, agentID, psGitHubServiceID.String(), []string{"repo"})
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(psMandatoryID, psGitHubServiceID, psSlackServiceID),
 		}

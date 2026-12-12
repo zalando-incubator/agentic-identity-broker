@@ -88,7 +88,7 @@ func newTrustAnchorEnv() *trustAnchorEnv {
 	e.agent.RedirectURIs = []string{localAgentCallback}
 	Expect(e.storage.Agents().Create(ctx, e.agent)).To(Succeed())
 
-	grant := fixtures.ActiveGrant(e.principal, e.agent.ID.String(), github.ID.String(), []string{"repo", "user"})
+	grant := fixtures.ActiveGrant(e.principal, e.agent.ID, github.ID.String(), []string{"repo", "user"})
 	Expect(e.storage.UserGrants().Create(ctx, grant)).To(Succeed())
 	Expect(e.storage.UserSessions().Create(ctx, fixtures.GitHubSessionForPrincipal(e.principal))).To(Succeed())
 	return e

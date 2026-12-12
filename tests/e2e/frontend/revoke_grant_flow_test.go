@@ -70,7 +70,7 @@ var _ = Describe("Revoke Grant Flow", func() {
 
 		// Step 3: Create an active grant for the default principal (user has consented)
 		principal := fixtures.DefaultPrincipal().String()
-		grant := fixtures.IndefiniteGrant(principal, testAgentID, "550e8400-e29b-41d4-a716-446655440000", []string{"repo", "user"})
+		grant := fixtures.IndefiniteGrant(principal, agent.ID, "550e8400-e29b-41d4-a716-446655440000", []string{"repo", "user"})
 		err = GetTestStorage().UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test grant")
 

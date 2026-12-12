@@ -70,7 +70,7 @@ var _ = Describe("Consent Flow", func() {
 		// Step 3: Create a grant linking the agent to the current user
 		// This makes the agent appear in the user's consent page with delegated services/scopes
 		principal := fixtures.DefaultPrincipal().String()
-		grant := fixtures.IndefiniteGrant(principal, testAgentID, "550e8400-e29b-41d4-a716-446655440000", []string{"repo", "user"})
+		grant := fixtures.IndefiniteGrant(principal, agent.ID, "550e8400-e29b-41d4-a716-446655440000", []string{"repo", "user"})
 		err = GetTestStorage().UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test grant")
 
@@ -82,12 +82,12 @@ var _ = Describe("Consent Flow", func() {
 		BeforeEach(func() {
 			// Create two optional services using fixtures; customize only the IDs to avoid
 			// conflicts with the service created in the outer BeforeEach (…440000).
-			githubService := fixtures.ServiceWithID("550e8400-e29b-41d4-a716-446655440001")
+			githubService := fixtures.ServiceWithID(id.MustParseServiceID("550e8400-e29b-41d4-a716-446655440001"))
 			githubService.ProtectedResources = []string{"https://api.github.example.com/consent-flow-optional"}
 			err := GetTestStorage().Services().Create(ctx, githubService)
 			Expect(err).NotTo(HaveOccurred(), "Failed to create optional GitHub service")
 
-			gitlabService := fixtures.ServiceWithID("550e8400-e29b-41d4-a716-446655440002")
+			gitlabService := fixtures.ServiceWithID(id.MustParseServiceID("550e8400-e29b-41d4-a716-446655440002"))
 			gitlabService.ProtectedResources = []string{"https://api.gitlab.example.com/consent-flow-optional"}
 			err = GetTestStorage().Services().Create(ctx, gitlabService)
 			Expect(err).NotTo(HaveOccurred(), "Failed to create optional GitLab service")
@@ -97,8 +97,8 @@ var _ = Describe("Consent Flow", func() {
 				{ServiceID: gitlabService.ID, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
 			})
 			principal := fixtures.DefaultPrincipal().String()
-			Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForService(principal, githubService.ID.String()))).To(Succeed())
-			Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForService(principal, gitlabService.ID.String()))).To(Succeed())
+			Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForService(principal, githubService.ID))).To(Succeed())
+			Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForService(principal, gitlabService.ID))).To(Succeed())
 
 			// Create agent with both services as OPTIONAL requirements.
 			// Use AnotherAgent() to avoid client_id conflict with the outer BeforeEach

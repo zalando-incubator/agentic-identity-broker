@@ -52,7 +52,7 @@ var _ = Describe("US4: Authorization Code Flow with PKCE (local mode)", func() {
 
 		// Create a grant for the principal so consent is satisfied.
 		// Grant must include at least one GrantedPermissionSetEntry.
-		grant := fixtures.ActiveGrant("test@example.com", agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant("test@example.com", agent.ID, githubService.ID.String(), []string{"repo", "user"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
 		Expect(fixtures.SeedPlaceholderPermissionSet(ctx, testStorage, githubService.ID)).To(Succeed())
 		Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())
@@ -497,7 +497,7 @@ var _ = Describe("US4b: Authorization Code Flow — LocalClient as public client
 		agent.RedirectURIs = []string{"http://localhost:9999/callback"}
 		Expect(testStorage.Agents().Create(ctx, agent)).ToNot(HaveOccurred())
 
-		grant := fixtures.ActiveGrant("test@example.com", agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant("test@example.com", agent.ID, githubService.ID.String(), []string{"repo", "user"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
 		Expect(fixtures.SeedPlaceholderPermissionSet(ctx, testStorage, githubService.ID)).To(Succeed())
 		Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())
@@ -626,7 +626,7 @@ var _ = Describe("OAuth2 Token Claims (principal profile)", func() {
 		agent = fixtures.LocalAgent()
 		agent.RedirectURIs = []string{"http://localhost:9999/callback"}
 		Expect(testStorage.Agents().Create(ctx, agent)).ToNot(HaveOccurred())
-		grant := fixtures.ActiveGrant("test@example.com", agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant("test@example.com", agent.ID, githubService.ID.String(), []string{"repo", "user"})
 		Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
 		Expect(fixtures.SeedPlaceholderPermissionSet(ctx, testStorage, githubService.ID)).To(Succeed())
 		Expect(fixtures.SeedGrantSessions(ctx, testStorage, grant)).To(Succeed())

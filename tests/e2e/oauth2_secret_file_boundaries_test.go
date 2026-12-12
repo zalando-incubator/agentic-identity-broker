@@ -534,7 +534,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 				agent := fixtures.ValidAgent()
 				agentID = agent.ID
 				Expect(journey.Storage.Agents().Create(ctx, agent)).To(Succeed())
-				grant := fixtures.ActiveGrant(journey.Principal, agent.ID.String(), serviceID.String(), []string{"profile"})
+				grant := fixtures.ActiveGrant(journey.Principal, agent.ID, serviceID.String(), []string{"profile"})
 				Expect(journey.Storage.UserGrants().Create(ctx, grant)).To(Succeed())
 			})
 
@@ -848,7 +848,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 		Context("with a pre-feature stored service and missing established identity", func() {
 			BeforeEach(func() {
 				serviceID = id.NewServiceID()
-				legacy := fixtures.ServiceWithID(serviceID.String())
+				legacy := fixtures.ServiceWithID(serviceID)
 				legacy.CanonicalID = &canonicalID
 				legacy.ClientID = id.ClientID(fixtures.CredentialClientID)
 				legacy.Secret = fixtures.EncryptedSecret(serviceID.String(), fixtures.CredentialClientSecret)

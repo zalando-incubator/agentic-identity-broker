@@ -432,7 +432,7 @@ var _ = Describe("Session Metrics", func() {
 					Expect(fixtures.SeedPlaceholderGrantData(ctx, store, calendar)).To(Succeed())
 					agent = fixtures.ValidAgent()
 					Expect(store.Agents().Create(ctx, agent)).To(Succeed())
-					Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID.String(), calendar.String(), []string{"repo", "user"}))).To(Succeed())
+					Expect(store.UserGrants().Create(ctx, fixtures.ActiveGrant(principal, agent.ID, calendar.String(), []string{"repo", "user"}))).To(Succeed())
 					due := fixtures.GitHubSessionForPrincipal(principal)
 					soon := time.Now().Add(2 * time.Minute)
 					due.AccessTokenExpiresAt = &soon
