@@ -3,6 +3,7 @@ package repolint
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strings"
 
@@ -21,6 +22,9 @@ var sqlStatementKeywords = map[string]bool{
 	"MERGE":   true,
 	"CREATE":  true,
 	"EXPLAIN": true,
+	"COPY":    true,
+	"PREPARE": true,
+	"DECLARE": true,
 }
 
 // SQLProjection reports SQL statements with a wildcard projection.
@@ -37,7 +41,8 @@ declaration and not again where it is used.
 
 The string can hold several statements separated by semicolons, such as a SET command before a
 query. A statement is checked when its first word, after white space, comments, and opening
-parentheses, is SELECT, WITH, INSERT, UPDATE, DELETE, MERGE, CREATE, or EXPLAIN, in any case. The
+parentheses, is SELECT, WITH, INSERT, UPDATE, DELETE, MERGE, CREATE, EXPLAIN, COPY, PREPARE, or
+DECLARE, in any case. The
 check skips string literals, quoted identifiers, dollar-quoted strings, and comments in the
 statement. COUNT(*), multiplication, and operators that contain a star, such as ~*, are
 permitted, and so is EXISTS (SELECT 1 ...).
@@ -61,7 +66,7 @@ func runSQLProjection(pass *analysis.Pass) (any, error) {
 			if isConstantReference(pass, expr) || !strings.Contains(value, "*") {
 				return false
 			}
-			if wildcard, found := sqlWildcardProjection(value); found && !reportedThroughConstant(pass, expr) {
+			if wildcard, found := sqlWildcardProjection(value, reportedConstantRanges(pass, expr)); found {
 				pass.Reportf(expr.Pos(), "SQL statement has the wildcard projection %q; list the result columns (%s)",
 					wildcard, sqlProjectionSource)
 			}
@@ -100,25 +105,55 @@ func referencedConstant(pass *analysis.Pass, expr ast.Expr) (*types.Const, bool)
 	return c, ok
 }
 
-// reportedThroughConstant reports whether expr uses a constant whose value is already a statement
-// with a wildcard projection. That constant is reported at its declaration.
-func reportedThroughConstant(pass *analysis.Pass, expr ast.Expr) bool {
-	found := false
-	ast.Inspect(expr, func(n ast.Node) bool {
-		e, ok := n.(ast.Expr)
-		if found || !ok {
-			return !found
+type byteRange struct {
+	start int
+	end   int
+}
+
+// reportedConstantRanges returns the byte ranges in the folded value of expr that come from a
+// referenced constant whose own value is already a statement with a wildcard projection. Those
+// constants are reported at their declaration, while wildcards outside their ranges are still
+// reported on expr.
+func reportedConstantRanges(pass *analysis.Pass, expr ast.Expr) []byteRange {
+	var ranges []byteRange
+	collectReportedRanges(pass, expr, 0, &ranges)
+	return ranges
+}
+
+func collectReportedRanges(pass *analysis.Pass, expr ast.Expr, pos int, ranges *[]byteRange) int {
+	expr = ast.Unparen(expr)
+	if c, ok := referencedConstant(pass, expr); ok && c.Val().Kind() == constant.String {
+		val := constant.StringVal(c.Val())
+		if _, found := sqlWildcardProjection(val, nil); found {
+			*ranges = append(*ranges, byteRange{start: pos, end: pos + len(val)})
 		}
-		c, ok := referencedConstant(pass, e)
-		if !ok {
+		return pos + len(val)
+	}
+	if bin, ok := expr.(*ast.BinaryExpr); ok && bin.Op == token.ADD {
+		pos = collectReportedRanges(pass, bin.X, pos, ranges)
+		return collectReportedRanges(pass, bin.Y, pos, ranges)
+	}
+	val, ok := constantString(pass, expr)
+	if !ok {
+		return pos
+	}
+	if call, ok := expr.(*ast.CallExpr); ok {
+		if _, isConv := conversionTarget(pass, call); isConv {
+			if argVal, ok := constantString(pass, call.Args[0]); ok && argVal == val {
+				return collectReportedRanges(pass, call.Args[0], pos, ranges)
+			}
+		}
+	}
+	return pos + len(val)
+}
+
+func inByteRanges(pos int, ranges []byteRange) bool {
+	for _, r := range ranges {
+		if pos >= r.start && pos < r.end {
 			return true
 		}
-		if c.Val().Kind() == constant.String {
-			_, found = sqlWildcardProjection(constant.StringVal(c.Val()))
-		}
-		return false
-	})
-	return found
+	}
+	return false
 }
 
 type sqlTokenKind int
@@ -134,19 +169,20 @@ const (
 type sqlToken struct {
 	kind sqlTokenKind
 	text string
+	pos  int
 }
 
-// sqlWildcardProjection returns the first wildcard projection in s, with the token before it. s
-// can hold several statements separated by semicolons. Only the statements that isSQLStatement
-// accepts are checked.
-func sqlWildcardProjection(s string) (string, bool) {
+// sqlWildcardProjection returns the first wildcard projection in s outside suppressed byte ranges,
+// with the token before it. s can hold several statements separated by semicolons. Only the
+// statements that isSQLStatement accepts are checked.
+func sqlWildcardProjection(s string, suppressed []byteRange) (string, bool) {
 	tokens := tokenizeSQL(s)
 	for start := 0; start < len(tokens); {
 		end := start
 		for end < len(tokens) && (tokens[end].kind != sqlPunct || tokens[end].text != ";") {
 			end++
 		}
-		if wildcard, found := statementWildcard(tokens[start:end]); found {
+		if wildcard, found := statementWildcard(tokens[start:end], suppressed); found {
 			return wildcard, true
 		}
 		start = end + 1
@@ -154,12 +190,12 @@ func sqlWildcardProjection(s string) (string, bool) {
 	return "", false
 }
 
-func statementWildcard(tokens []sqlToken) (string, bool) {
+func statementWildcard(tokens []sqlToken, suppressed []byteRange) (string, bool) {
 	if !isSQLStatement(tokens) {
 		return "", false
 	}
 	for i, tok := range tokens {
-		if tok.kind == sqlOperator && tok.text == "*" && i > 0 && isWildcardStar(tokens, i) {
+		if tok.kind == sqlOperator && tok.text == "*" && i > 0 && !inByteRanges(tok.pos, suppressed) && isWildcardStar(tokens, i) {
 			return wildcardSnippet(tokens, i), true
 		}
 	}
@@ -195,6 +231,9 @@ func isWildcardStar(tokens []sqlToken, i int) bool {
 	case prev.kind == sqlPunct && prev.text == ",":
 		return true
 	case prev.kind == sqlWord:
+		if i >= 2 && tokens[i-2].kind == sqlPunct && tokens[i-2].text == "." {
+			return false
+		}
 		switch strings.ToUpper(prev.text) {
 		case "SELECT", "DISTINCT", "ALL", "RETURNING":
 			return true
@@ -248,7 +287,7 @@ func tokenizeSQL(s string) []sqlToken {
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f':
 			i++
 		case strings.HasPrefix(s[i:], "--"):
-			end := strings.IndexByte(s[i:], '\n')
+			end := strings.IndexAny(s[i:], "\n\r")
 			if end < 0 {
 				return tokens
 			}
@@ -257,31 +296,31 @@ func tokenizeSQL(s string) []sqlToken {
 			i = skipBlockComment(s, i)
 		case c == '\'':
 			end := skipQuoted(s, i, '\'', false)
-			tokens = append(tokens, sqlToken{sqlLiteral, s[i:end]})
+			tokens = append(tokens, sqlToken{sqlLiteral, s[i:end], i})
 			i = end
 		case (c == 'E' || c == 'e') && i+1 < len(s) && s[i+1] == '\'' && !precededByWord(s, i):
 			end := skipQuoted(s, i+1, '\'', true)
-			tokens = append(tokens, sqlToken{sqlLiteral, s[i:end]})
+			tokens = append(tokens, sqlToken{sqlLiteral, s[i:end], i})
 			i = end
 		case c == '"':
 			end := skipQuoted(s, i, '"', false)
-			tokens = append(tokens, sqlToken{sqlQuoted, s[i:end]})
+			tokens = append(tokens, sqlToken{sqlQuoted, s[i:end], i})
 			i = end
 		case c == '$' && dollarTag(s, i) != "":
 			tag := dollarTag(s, i)
 			end := strings.Index(s[i+len(tag):], tag)
 			if end < 0 {
-				return append(tokens, sqlToken{sqlLiteral, s[i:]})
+				return append(tokens, sqlToken{sqlLiteral, s[i:], i})
 			}
 			end += i + 2*len(tag)
-			tokens = append(tokens, sqlToken{sqlLiteral, s[i:end]})
+			tokens = append(tokens, sqlToken{sqlLiteral, s[i:end], i})
 			i = end
 		case isSQLWordChar(c) || (c == '.' && i+1 < len(s) && isDigit(s[i+1])):
 			end := i + 1
 			for end < len(s) && (isSQLWordChar(s[end]) || (s[end] == '.' && isDigit(s[i]) && !strings.Contains(s[i:end], "."))) {
 				end++
 			}
-			tokens = append(tokens, sqlToken{sqlWord, s[i:end]})
+			tokens = append(tokens, sqlToken{sqlWord, s[i:end], i})
 			i = end
 		case strings.IndexByte(sqlOperatorChars, c) >= 0:
 			end := i + 1
@@ -289,10 +328,10 @@ func tokenizeSQL(s string) []sqlToken {
 				!strings.HasPrefix(s[end:], "--") && !strings.HasPrefix(s[end:], "/*") {
 				end++
 			}
-			tokens = append(tokens, sqlToken{sqlOperator, s[i:end]})
+			tokens = append(tokens, sqlToken{sqlOperator, s[i:end], i})
 			i = end
 		default:
-			tokens = append(tokens, sqlToken{sqlPunct, s[i : i+1]})
+			tokens = append(tokens, sqlToken{sqlPunct, s[i : i+1], i})
 			i++
 		}
 	}

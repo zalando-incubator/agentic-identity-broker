@@ -17,6 +17,11 @@ const (
 )
 
 const filtered = allSessions + ` WHERE principal = $1`
+const (
+	wrappedOuter = `SELECT a.* FROM (` + allSessions + `) a`               // want `wildcard projection "a.\*"`
+	chainedOuter = filtered + ` UNION ALL SELECT u.* FROM user_sessions u` // want `wildcard projection "u.\*"`
+	chainedOnly  = filtered + ` ORDER BY id`
+)
 
 func queries(d db, table string) {
 	d.Query(listSessions)
@@ -37,6 +42,10 @@ func queries(d db, table string) {
 	d.Query(`WITH recent AS (SELECT * FROM user_sessions) SELECT id FROM recent`)                       // want `wildcard projection "SELECT \*"`
 	d.Query(`DELETE FROM agents WHERE EXISTS (SELECT * FROM grants WHERE grants.agent_id = agents.id)`) // want `wildcard projection "SELECT \*"`
 	d.Query("-- list\n/* every session */ (SELECT * FROM user_sessions)")                               // want `wildcard projection "SELECT \*"`
+	d.Query("-- list\rSELECT * FROM user_sessions")                                                     // want `wildcard projection "SELECT \*"`
+	d.Query(`COPY (SELECT * FROM user_sessions) TO STDOUT`)                                             // want `wildcard projection "SELECT \*"`
+	d.Query(`PREPARE list_all AS SELECT * FROM user_sessions`)                                          // want `wildcard projection "SELECT \*"`
+	d.Query(`DECLARE c CURSOR FOR SELECT * FROM user_sessions`)                                         // want `wildcard projection "SELECT \*"`
 	d.Query(`SELECT */* all */ FROM user_sessions`)                                                     // want `wildcard projection "SELECT \*"`
 	d.Query("SELECT * FROM " + table)                                                                   // want `wildcard projection "SELECT \*"`
 	d.Query(fmt.Sprintf("SELECT * FROM %s", table))                                                     // want `wildcard projection "SELECT \*"`
@@ -48,6 +57,7 @@ func queries(d db, table string) {
 	d.Query(`SELECT COUNT(*) FROM agents`)
 	d.Query(`SELECT count( * ) FROM agents WHERE EXISTS (SELECT 1 FROM grants)`)
 	d.Query(`SELECT price * quantity, 2*3, (a + b) * c, x.y * 2 FROM orders`)
+	d.Query(`SELECT m.all * 2, m.select * 2 FROM metrics m`)
 	d.Query(`SELECT id FROM agents WHERE name ~* 'a*' AND note !~* $1`)
 	d.Query(`SELECT 3 OPERATOR(pg_catalog.*) 4, 2 operator("pg_catalog".*) 5, 6 OPERATOR(a.b.*) 7`)
 	d.Query(`SELECT id, 'SELECT * FROM t' AS text, "*" FROM agents -- SELECT * FROM t
