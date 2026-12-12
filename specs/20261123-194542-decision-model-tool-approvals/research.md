@@ -417,18 +417,26 @@ They also keep the pagination defect of `v1.5.0` on the MCP path.
 | Model request | `authorization.assessment.request_timeout` (default 500 ms, maximum 2 s) |
 | Permit deadline of the grant context, if enabled | `requestStart + min(max-age, max_staleness)` of `adrs/048-authzen-delegation-pip.md` §3, checked before the second evaluation and before an automatic forward (FR-046) |
 | Second policy evaluation | `authorization.evaluation_timeout` (default 100 ms) |
+| Broker read for stale approval state before an automatic forward (FR-042) | The rest of the assessment budget, and at most `tool_approvals.request_timeout` |
 | Create request to the broker | `tool_approvals.request_timeout` (default 5 s), as today |
 
 Just before an automatic approval, ExtProc looks in its local approval cache for a permanent
 denial of the tool, with the rule of `Cache.Match` (`internal/extproc/approval/cache.go`). This
 lookup is a new function that only reads, because `Match` reserves a `once` approval. The cache
 gets new decisions through the existing long-poll sync during the assessment. If a denial
-matches, ExtProc denies the call. This check reads no data from the broker, so a permanent denial
-recorded after the gate's broker read and not yet delivered by sync does not stop an automatic
-forward during that window (up to `request_timeout` plus one evaluation timeout, or longer while
-sync fails); FR-041, FR-042, SR-003, and SR-010 state this boundary. Thus, the assessment adds a
-maximum of the model deadline and one evaluation deadline to the path of today. SC-005 of the
-spec states this sum.
+matches, ExtProc denies the call. For fresh cache state, this check reads no data from the
+broker, so a permanent denial recorded after the gate's broker read and not yet delivered by
+sync does not stop an automatic forward during that window (up to `request_timeout` plus one
+evaluation timeout); FR-041, FR-042, SR-003, and SR-010 state this boundary.
+
+If the state of the principal and agent is older than `tool_approvals.max_staleness`, ExtProc
+reads the broker once (FR-042). The assessment budget is `authorization.assessment.request_timeout`
+plus one `authorization.evaluation_timeout`, counted from the start of the model request. The read
+gets the rest of that budget as its deadline, and at most `tool_approvals.request_timeout`. If no
+budget remains, ExtProc sends no read. A read that fails, times out, or cannot start makes the
+condition false, and the call waits for a person. Thus, the assessment adds a maximum of the
+model deadline and one evaluation deadline to the path of today, also with a stale cache. SC-005
+of the spec states this sum.
 
 **Evidence**: agentgateway has no message timeout for ExtProc. The ExtProc policy of `v1.5.0` and
 `v1.7.0` has no timeout field (`crates/agentgateway/src/http/ext_proc.rs`, struct `ExtProc`). In
