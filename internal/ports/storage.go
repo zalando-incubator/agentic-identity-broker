@@ -119,6 +119,8 @@ type DomainEventOwnerRecord struct {
 }
 
 // DomainEventOwnerReader reads the occurrences of one owner, outside any transaction in ctx.
+//
+//repolint:drivenport
 type DomainEventOwnerReader interface {
 	// ListByPrincipal returns at most Limit records whose principal equals Principal and whose
 	// event is in Events, ordered by OccurredAt descending and then ID descending. An empty
