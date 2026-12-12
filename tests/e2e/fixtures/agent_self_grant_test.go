@@ -81,6 +81,12 @@ func TestSeedAgentSelfGrantCast(t *testing.T) {
 	require.Equal(t, driveID, cast.DriveReadID.String())
 	require.Equal(t, []string{"/api/services", "/api/services/" + castIDs[0] + "/service-accounts", "/api/capability-groups", "/api/permission-sets", "/api/permission-sets", "/api/agents"}, admin.paths)
 	require.Equal(t, len(admin.paths), admin.closed)
+	require.Equal(t, "https://platform.example.com", admin.bodies[0]["issuer_uri"])
+	require.Equal(t, map[string]any{
+		"token_endpoint":     "https://platform.example.com/token",
+		"authorize_endpoint": "https://platform.example.com/authorize",
+	}, admin.bodies[0]["endpoints"])
+	require.Equal(t, map[string]any{"enable_discovery": false}, admin.bodies[0]["discovery"])
 	require.Equal(t, []any{"read", "write", "drive"}, admin.bodies[1]["scopes"])
 	require.Equal(t, "signed_jwt", admin.bodies[1]["credential"].(map[string]any)["format"])
 	require.Equal(t, []any{map[string]any{"capability_id": readID, "requirement_type": "mandatory"}}, admin.bodies[3]["capabilities"])

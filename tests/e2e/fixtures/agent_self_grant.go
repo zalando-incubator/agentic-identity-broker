@@ -10,6 +10,8 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
+const agentGrantPlatformOrigin = "https://platform.example.com"
+
 // AgentSelfGrantCast names the shared cast of the agent-grant example journeys.
 type AgentSelfGrantCast struct {
 	AgentID     id.AgentID
@@ -119,8 +121,8 @@ func AgentGrantPlatformBody() map[string]any {
 	}
 	return map[string]any{
 		"canonical_id": "platform", "display_name": "Platform", "client_id": "platform-client", "token_endpoint_auth_method": "none",
-		"issuer_uri": "https://platform.example.com", "discovery": map[string]bool{"enable_discovery": false},
-		"endpoints": map[string]string{"token_endpoint": "https://platform.example.com/token", "authorize_endpoint": "https://platform.example.com/authorize"},
+		"issuer_uri": agentGrantPlatformOrigin, "discovery": map[string]bool{"enable_discovery": false},
+		"endpoints": map[string]string{"token_endpoint": agentGrantPlatformOrigin + "/token", "authorize_endpoint": agentGrantPlatformOrigin + "/authorize"},
 		"scopes":    scopes,
 	}
 }

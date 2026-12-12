@@ -347,20 +347,18 @@ var _ = Describe("Principal kind isolation", func() {
 		accountCredential = fixtures.ServiceAccountTokenT1()
 		account := admin(http.MethodPost, "/api/services/"+fixture.ServiceID.String()+"/service-accounts",
 			fixtures.ServiceAccountCreateBody("platform-triage", []string{"read"}, accountCredential), http.StatusCreated)
-		var created struct {
-			Data struct {
-				ID string `json:"id"`
-			} `json:"data"`
-		}
-		Expect(json.Unmarshal(account.Body, &created)).To(Succeed())
-		Expect(created.Data.ID).NotTo(BeEmpty())
+		created, err := account.Object()
+		Expect(err).NotTo(HaveOccurred())
+		accountID, ok := created["id"].(string)
+		Expect(ok).To(BeTrue())
+		Expect(accountID).NotTo(BeEmpty())
 		Expect(storedState("human")).To(Equal(humanBefore))
 		Expect(storedState("agent")).To(Equal(agentBefore))
 		admin(http.MethodPut, "/api/agents/"+fixture.AgentID.String(), map[string]any{
 			"display_name": "Triage bot", "description": "Triages platform issues", "external_id": "platform/triage-bot",
 			"redirect_uris":         []string{"https://client.example.com/cb"},
 			"permission_sets":       []fixtures.AgentPermissionSetBody{{PermissionSetID: fixture.SetID.String(), RequirementType: "mandatory"}},
-			"service_account_links": map[string]string{fixture.ServiceID.String(): created.Data.ID},
+			"service_account_links": map[string]string{fixture.ServiceID.String(): accountID},
 		}, http.StatusOK)
 		Expect(storedState("human")).To(Equal(humanBefore))
 		Expect(storedState("agent")).To(Equal(agentBefore))
