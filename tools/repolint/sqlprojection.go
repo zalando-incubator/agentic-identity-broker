@@ -138,13 +138,32 @@ func collectReportedRanges(pass *analysis.Pass, expr ast.Expr, pos int, ranges *
 		return pos
 	}
 	if call, ok := expr.(*ast.CallExpr); ok {
-		if _, isConv := conversionTarget(pass, call); isConv {
-			if argVal, ok := constantString(pass, call.Args[0]); ok && argVal == val {
-				return collectReportedRanges(pass, call.Args[0], pos, ranges)
-			}
+		if arg, ok := selectedConstantArg(pass, call, val); ok {
+			return collectReportedRanges(pass, arg, pos, ranges)
 		}
 	}
 	return pos + len(val)
+}
+
+// selectedConstantArg returns the argument whose constant value is the value val of call, when
+// call is a conversion or a call of the builtin min or max.
+func selectedConstantArg(pass *analysis.Pass, call *ast.CallExpr, val string) (ast.Expr, bool) {
+	if _, isConv := conversionTarget(pass, call); !isConv {
+		ident, ok := ast.Unparen(call.Fun).(*ast.Ident)
+		if !ok {
+			return nil, false
+		}
+		builtin, ok := pass.TypesInfo.Uses[ident].(*types.Builtin)
+		if !ok || (builtin.Name() != "min" && builtin.Name() != "max") {
+			return nil, false
+		}
+	}
+	for _, arg := range call.Args {
+		if argVal, ok := constantString(pass, arg); ok && argVal == val {
+			return arg, true
+		}
+	}
+	return nil, false
 }
 
 func inByteRanges(pos int, ranges []byteRange) bool {

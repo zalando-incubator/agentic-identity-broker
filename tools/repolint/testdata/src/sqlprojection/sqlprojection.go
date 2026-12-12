@@ -23,6 +23,12 @@ const (
 	chainedOnly  = filtered + ` ORDER BY id`
 )
 
+const (
+	selectedMax = max(allSessions, "")
+	selectedMin = min(`SELECT x FROM y`, allSessions)
+	selectedOut = max(allSessions, "") + ` UNION ALL SELECT v.* FROM v` // want `wildcard projection "v.\*"`
+)
+
 func queries(d db, table string) {
 	d.Query(listSessions)
 	d.Query(allSessions)
