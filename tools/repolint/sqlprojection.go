@@ -25,6 +25,8 @@ var sqlStatementKeywords = map[string]bool{
 	"COPY":    true,
 	"PREPARE": true,
 	"DECLARE": true,
+	"VALUES":  true,
+	"TABLE":   true,
 }
 
 // SQLProjection reports SQL statements with a wildcard projection.
@@ -41,11 +43,10 @@ declaration and not again where it is used.
 
 The string can hold several statements separated by semicolons, such as a SET command before a
 query. A statement is checked when its first word, after white space, comments, and opening
-parentheses, is SELECT, WITH, INSERT, UPDATE, DELETE, MERGE, CREATE, EXPLAIN, COPY, PREPARE, or
-DECLARE, in any case. The
-check skips string literals, quoted identifiers, dollar-quoted strings, and comments in the
-statement. COUNT(*), multiplication, and operators that contain a star, such as ~*, are
-permitted, and so is EXISTS (SELECT 1 ...).
+parentheses, is SELECT, WITH, INSERT, UPDATE, DELETE, MERGE, CREATE, EXPLAIN, COPY, PREPARE,
+DECLARE, VALUES, or TABLE, in any case. The check skips string literals, quoted identifiers,
+dollar-quoted strings, and comments in the statement. COUNT(*), multiplication, and operators that
+contain a star, such as ~*, are permitted, and so is EXISTS (SELECT 1 ...).
 
 A wildcard projection hides the columns that the code depends on and changes the result when the
 schema changes. List the result columns. Test files are checked too.`,
