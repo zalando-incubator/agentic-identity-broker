@@ -54,7 +54,7 @@ The source is a `tools/list` result as the client sees it through the gateway (D
 
 | Field | Type | Rules |
 |---|---|---|
-| `scope` | local key | Part of the key. The principal, the agent UUID, the resource URI, and the granted permission sets of the token exchange on the stream of the listing (D-02). Required: a listing without a successful exchange is not stored. A call uses only a definition with the scope of its own exchange. The scope is not in the context, the policy input, or a signal. |
+| `scope` | local key | Part of the key. The SHA-256 digest of the canonical JSON of the principal, the agent UUID, and the resource URI of the token exchange on the stream of the listing, with the grant ID, the grant update time, the sorted granted capability IDs, and the sorted effective scopes of the permit if the grant context is enabled, or else with the local identifier of the exchange result (D-02). Required: a listing without a successful exchange is not stored. A call uses only a definition with the scope of its own exchange. The scope is not in the context, the policy input, or a signal. |
 | `target_server_name` | string | From the gateway metadata. Part of the key. |
 | `name` | string | Required. Maximum 255 characters. Part of the key. The name as the client sees it. On a route with two or more MCP targets, the gateway adds the target name as a prefix, for example `drive_drive.share_file` (D-02). |
 | `description` | string | Optional. If the listing has none, the `tool` section of the context has no description. |
