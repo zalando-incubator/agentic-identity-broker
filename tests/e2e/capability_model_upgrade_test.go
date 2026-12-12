@@ -16,7 +16,6 @@ import (
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
@@ -43,6 +42,21 @@ const journey2LegacySet = `
 	INSERT INTO permission_set_service_scopes (permission_set_id, service_id, scopes, requirement_type) VALUES
 		('` + journey2SetID + `', '` + journey2GitHubID + `', '["repo:read"]', 'mandatory'),
 		('` + journey2SetID + `', '` + journey2SlackID + `', '["chat:write"]', 'optional');
+`
+
+// journey2LegacyAgent is the pre-capability Ops Copilot agent seeded directly at migration 053
+// so seeding stays independent of columns added by later migrations (such as 059 icon_svg).
+const journey2LegacyAgent = `
+	INSERT INTO agents
+		(id, client_id, display_name, description, service_requirements, permission_sets,
+		 redirect_uris, allowed_scopes, created_at, updated_at)
+	VALUES
+		('` + journey2AgentID + `', 'test-client-valid', 'Ops Copilot',
+		 'Triages incidents across repositories and team chat',
+		 '[{"service_id":"` + journey2GitHubID + `","requirement_type":"mandatory","required_scopes":["` + journey2GitHubScope + `"]},{"service_id":"` + journey2SlackID + `","requirement_type":"optional","required_scopes":["` + journey2SlackScope + `"]}]',
+		 '[{"permission_set_id":"` + journey2SetID + `","requirement_type":"mandatory"}]',
+		 ARRAY['https://client.example.com/cb'], ARRAY[]::text[],
+		 '2026-11-27 08:00:00', '2026-11-27 08:00:00');
 `
 
 // journey2LegacyGrants are two pre-capability grants: Alice consented with GitHub only, Bob with GitHub
@@ -144,20 +158,13 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
 			Expect(legacy.Services().Create(ctx, service)).To(Succeed())
 		}
-		agent := fixtures.ValidAgent()
-		agent.ID = id.MustParseAgentID(journey2AgentID)
-		agent.DisplayName, agent.Description = "Ops Copilot", "Triages incidents across repositories and team chat"
-		agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID(journey2SetID), RequirementType: storage.RequirementTypeMandatory}}
-		agent.ServiceRequirements = []storage.ServiceRequirement{
-			{ServiceID: github.ID, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{journey2GitHubScope}},
-			{ServiceID: slack.ID, RequirementType: storage.RequirementTypeOptional, RequiredScopes: []string{journey2SlackScope}},
-		}
 		db, err := sql.Open("pgx", postgres.ConnectionURL)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		_, err = db.ExecContext(ctx, journey2LegacySet)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(legacy.Agents().Create(ctx, agent)).To(Succeed())
+		_, err = db.ExecContext(ctx, journey2LegacyAgent)
+		Expect(err).NotTo(HaveOccurred())
 		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
 			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
 			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
