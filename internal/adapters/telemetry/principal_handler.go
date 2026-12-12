@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 // reservedPrincipalKeys carry principals as plain strings, for callers such as
@@ -27,6 +28,30 @@ type principalPolicyHandler struct {
 // principalPolicy renders each principal in log records and in span attributes, so that a
 // change to redaction or pseudonymisation reaches both signals. The current policy is identity.
 var principalPolicy = identityPrincipalPolicy
+
+// principalPolicyOwnerMatchable declares that principalPolicy is deterministic and one-to-one, so
+// that a stored principal identifies exactly one user. The activity API serves a user their ledger
+// rows only while this is true. A change of principalPolicy sets it to false in the same change:
+// a row holds no mark of the policy that rendered it, so a value from one policy can equal the
+// value of another person under the other policy. The change that sets it to true again must
+// first decide how rows of the earlier policy are matched and how an older build is kept from
+// reading rows of the new policy after a rollback. See ARCHITECTURE.md section 4.3.
+const principalPolicyOwnerMatchable = true
+
+type declaredPrincipalPolicy struct{}
+
+// PrincipalPolicy returns the policy that the handler and the span exporter apply.
+func PrincipalPolicy() ports.PrincipalPolicy {
+	return declaredPrincipalPolicy{}
+}
+
+func (declaredPrincipalPolicy) Render(principal id.Principal) string {
+	return principalPolicy(principal.String())
+}
+
+func (declaredPrincipalPolicy) OwnerMatchable() bool {
+	return principalPolicyOwnerMatchable
+}
 
 // NewPrincipalPolicyHandler renders every id.Principal attribute and every
 // string attribute under a reserved principal key through the principal

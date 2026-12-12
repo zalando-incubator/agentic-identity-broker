@@ -62,6 +62,7 @@ type Adapter struct {
 	domainEvents           ports.DomainEventAppender
 	domainEventRetention   ports.DomainEventRetention
 	domainEventReferences  ports.DomainEventReferenceReader
+	domainEventOwners      ports.DomainEventOwnerReader
 }
 
 // NewAdapter creates a PostgreSQL storage adapter based on configuration.
@@ -139,6 +140,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		domainEvents:           pgAdapter,
 		domainEventRetention:   pgAdapter,
 		domainEventReferences:  pgAdapter,
+		domainEventOwners:      pgAdapter,
 	}, nil
 }
 
@@ -343,4 +345,8 @@ func (a *Adapter) DomainEventRetention() ports.DomainEventRetention {
 
 func (a *Adapter) DomainEventReferences() ports.DomainEventReferenceReader {
 	return a.domainEventReferences
+}
+
+func (a *Adapter) DomainEventOwners() ports.DomainEventOwnerReader {
+	return a.domainEventOwners
 }

@@ -294,6 +294,10 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Requested Service Set** | Deduplicated services named by the virtual scopes of an authorization or refresh request, without changing permanent Agent requirements. |
 | **Service-Scope Binding** | Scope-string-to-service-UUID map sealed in the `session_token` continuation; pins service identity through consent re-entry. Never persisted on codes or refresh tokens. |
 | **Session Usability** | Verified effective provider scopes and established client identity with valid or successfully refreshed access: usable, missing, definitively unusable, or transiently unverifiable. Stored refreshability alone is not verification. |
+| **Activity Entry** | Owner-facing view of one Domain Event Occurrence in a response of `GET /api/me/activity`: ID, event identifier, event time, and the attributes that the Supported Activity Event allows. Never the stored document. |
+| **Supported Activity Event** | Event identifier with its allowed entry attributes, owned by `internal/domain/activity`; narrows the Domain Event Definition and never widens it. First and only: `consent.grant.revoked`. |
+| **Activity Cursor** | Opaque position in a user's activity (event time and ID of the last entry of a page). Holds no identity and no authorization. |
+| **Owner-Matchable Principal Policy** | Principal policy declared deterministic and one-to-one (`ports.PrincipalPolicy.OwnerMatchable`). Activity is served only under such a policy; a policy change sets the declaration to false in the same change. |
 
 ## Development Workflow
 

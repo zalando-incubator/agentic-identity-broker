@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,6 +283,140 @@ func TestDomainEventGetReferencesSingleQueryAndSpans(t *testing.T) {
 			assert.Equal(t, parent.SpanID(), span.Parent().SpanID())
 			for _, attribute := range span.Attributes() {
 				assert.NotContains(t, string(attribute.Key), "principal")
+			}
+		})
+	}
+}
+
+func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
+	eventID := id.NewDomainEventID()
+	occurredAt := time.Date(2026, time.December, 2, 10, 20, 0, 456000000, time.UTC)
+	before := &ports.DomainEventPosition{OccurredAt: occurredAt.Add(time.Hour), ID: id.NewDomainEventID()}
+	columns := []string{"id", "event", "occurred_at", "attributes"}
+	for _, test := range []struct {
+		name        string
+		query       ports.DomainEventOwnerQuery
+		config      signingKeyRepoTestConfig
+		wantQueries int
+		wantRecords []ports.DomainEventOwnerRecord
+		wantError   bool
+		status      codes.Code
+		errorType   string
+		outcome     string
+	}{
+		{
+			name:  "first page",
+			query: ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
+			config: signingKeyRepoTestConfig{queryColumns: columns, queryRows: [][]driver.Value{
+				{eventID.String(), "test.ledger.recorded", occurredAt, []byte(`{"agent_id":"a"}`)},
+			}},
+			wantQueries: 1,
+			wantRecords: []ports.DomainEventOwnerRecord{{
+				ID: eventID, Event: "test.ledger.recorded", OccurredAt: occurredAt, Attributes: map[string]any{"agent_id": "a"},
+			}},
+		},
+		{
+			name:        "cursor page",
+			query:       ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Before: before, Limit: 2},
+			config:      signingKeyRepoTestConfig{queryColumns: columns},
+			wantQueries: 1,
+		},
+		{
+			name:  "empty event list skips the query",
+			query: ports.DomainEventOwnerQuery{Principal: "rendered:owner", Limit: 2},
+		},
+		{
+			name:      "empty principal",
+			query:     ports.DomainEventOwnerQuery{Events: []string{"test.ledger.recorded"}, Limit: 2},
+			wantError: true,
+			outcome:   "validation",
+		},
+		{
+			name:      "limit below one",
+			query:     ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}},
+			wantError: true,
+			outcome:   "validation",
+		},
+		{
+			name: "position with a sub-microsecond remainder",
+			query: ports.DomainEventOwnerQuery{
+				Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2,
+				Before: &ports.DomainEventPosition{OccurredAt: occurredAt.Add(time.Nanosecond), ID: eventID},
+			},
+			wantError: true,
+			outcome:   "validation",
+		},
+		{
+			name:        "deadline",
+			query:       ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
+			config:      signingKeyRepoTestConfig{queryErr: context.DeadlineExceeded},
+			wantQueries: 1,
+			wantError:   true,
+			status:      codes.Error,
+			errorType:   "timeout",
+		},
+		{
+			name:        "connection",
+			query:       ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Before: before, Limit: 2},
+			config:      signingKeyRepoTestConfig{queryErr: &pgconn.PgError{Code: "08006"}},
+			wantQueries: 1,
+			wantError:   true,
+			status:      codes.Error,
+			errorType:   "connection",
+		},
+		{
+			name:  "stored document that is not an object",
+			query: ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
+			config: signingKeyRepoTestConfig{queryColumns: columns, queryRows: [][]driver.Value{
+				{eventID.String(), "test.ledger.recorded", occurredAt, []byte(`[`)},
+			}},
+			wantQueries: 1,
+			wantError:   true,
+			status:      codes.Error,
+			errorType:   "unknown",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := recordStorageSpans(t)
+			var queries []string
+			cfg := test.config
+			cfg.recordedQueries = &queries
+			adapter := newUnitTestSigningKeyRepo(t, cfg).adapter
+			parent := trace.NewSpanContext(trace.SpanContextConfig{
+				TraceID: trace.TraceID{5}, SpanID: trace.SpanID{6}, TraceFlags: trace.FlagsSampled,
+			})
+			records, err := adapter.ListByPrincipal(trace.ContextWithSpanContext(t.Context(), parent), test.query)
+			if test.wantError {
+				var storageErr *storage.StorageError
+				require.ErrorAs(t, err, &storageErr)
+				assert.Equal(t, "ListByPrincipal", storageErr.Operation)
+				assert.Nil(t, records)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, records, len(test.wantRecords))
+				for i, want := range test.wantRecords {
+					assert.Equal(t, want.ID, records[i].ID)
+					assert.Equal(t, want.Event, records[i].Event)
+					assert.True(t, want.OccurredAt.Equal(records[i].OccurredAt))
+					assert.Equal(t, want.Attributes, records[i].Attributes)
+				}
+			}
+			require.Len(t, queries, test.wantQueries)
+			if test.wantQueries == 1 {
+				assert.Contains(t, queries[0], "SELECT id, event, occurred_at, attributes")
+				assert.Contains(t, queries[0], "FROM domain_events")
+				assert.Contains(t, queries[0], "ORDER BY occurred_at DESC, id DESC")
+				assert.Equal(t, test.query.Before != nil, strings.Contains(queries[0], "(occurred_at, id) <"))
+				assert.NotContains(t, queries[0], "IS NULL")
+				assert.NotContains(t, queries[0], "rendered:owner")
+			}
+			span := requireOneStorageSpan(t, recorder, "storage.list_by_principal.domain_event")
+			assertStorageSpanResult(t, span, test.status, test.errorType, test.outcome)
+			assert.Equal(t, "ListByPrincipal", spanAttributes(span)["db.operation"])
+			assert.Equal(t, parent.SpanID(), span.Parent().SpanID())
+			for _, attribute := range span.Attributes() {
+				assert.NotContains(t, string(attribute.Key), "principal")
+				assert.NotEqual(t, "rendered:owner", attribute.Value.AsString())
 			}
 		})
 	}
