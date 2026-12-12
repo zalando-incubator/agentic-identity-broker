@@ -37,8 +37,12 @@ func newRoutingStorage(t *testing.T, seed routingStorageSeed) *storagefake.Stora
 	store.Repos.Agents = &routingAgentRepository{agent: seed.agent}
 	store.Repos.PermissionSets = &routingPermissionSetRepository{set: seed.set}
 	store.Repos.Capabilities = routingCapabilities
-	store.Repos.UserGrants = &routingGrantRepository{}
-	store.Repos.UserSessions = routingSessionRepository{session: seed.session}
+	grants := &routingGrantRepository{}
+	sessions := &routingSessionRepository{session: seed.session}
+	store.Repos.UserGrants = grants
+	store.Repos.UserGrantQueries = grants
+	store.Repos.UserSessions = sessions
+	store.Repos.UserSessionQueries = sessions
 	if seed.provider != nil {
 		require.NoError(t, store.Repos.Services.Create(t.Context(), seed.provider.Copy()))
 	}
@@ -126,4 +130,32 @@ func (r *routingGrantRepository) FindByPrincipalAndAgent(_ context.Context, prin
 		return r.grant.Copy(), nil
 	}
 	return nil, nil
+}
+
+func (r *routingGrantRepository) ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error) {
+	panic("unexpected ListByPrincipalAndAgent")
+}
+
+func (r *routingGrantRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *routingGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
+	panic("unexpected CountAgentsByPrincipalAndServiceID")
+}
+
+func (r *routingGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+	panic("unexpected ListByPrincipalAndServiceID")
+}
+
+func (r *routingSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *routingSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}
+
+func (r *routingSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
 }

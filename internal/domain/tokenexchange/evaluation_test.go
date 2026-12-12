@@ -157,7 +157,7 @@ func (f *evaluationFixture) newService(t *testing.T) *AccessEvaluationService {
 	providerService := newTestProviderService(f.serviceRepo)
 	psService := permissionset.NewPermissionSetService(f.psRepo, f.grantRepo, slog.Default())
 	t.Cleanup(psService.Close)
-	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, nil, nil, nil, slog.Default())
+	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, f.grantRepo, nil, nil, nil, nil, slog.Default())
 	resolver, err := NewGrantResolver(jwtValidator, celEvaluator, providerService, consentService, psService, f.agentRepo, "https://broker.example.com/")
 	require.NoError(t, err)
 	svc, err := NewAccessEvaluationService(resolver.WithCapabilities(f.capabilities), f.canonical)

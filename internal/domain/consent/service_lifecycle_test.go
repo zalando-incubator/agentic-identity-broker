@@ -93,7 +93,7 @@ func TestService_RevocationInvalidatesRefreshSessions(t *testing.T) {
 					refreshRepo = failingConsentRefreshRepo{refresh, failureErr}
 				}
 				var logs bytes.Buffer
-				svc := NewService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+				svc := NewService(nil, nil, grantRepo, grants, nil, nil, refreshRepo, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 				var err error
 				if userFacing {
 					err = svc.RevokeConsentForPrincipal(ctx, principal, agentID)
@@ -168,7 +168,7 @@ func TestService_ExpiredGrantRenewalInvalidatesRefreshSessions(t *testing.T) {
 				refreshRepo = failingConsentRefreshRepo{refresh, failureErr}
 			}
 			var logs bytes.Buffer
-			svc := NewService(agents, nil, grants, sessions, refreshRepo, psService, slog.New(slog.NewJSONHandler(&logs, nil))).WithCapabilities(capabilities)
+			svc := NewService(agents, nil, grants, grants, sessions, sessions, refreshRepo, psService, slog.New(slog.NewJSONHandler(&logs, nil))).WithCapabilities(capabilities)
 			inclusions := []ServiceInclusion{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
 			grant, _, err := svc.GrantConsent(ctx, &GrantRequest{Principal: principal, AgentID: agentID, GrantedPermissionSets: inclusions})
 			if tc.fail {

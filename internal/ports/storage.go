@@ -221,6 +221,8 @@ type AgentCanonicalIDRepository interface {
 // UserGrantRepository defines storage operations for user grant entities.
 // Grants represent users delegating permissions to agents for third-party services.
 // One grant per user-agent pair (upsert semantics).
+//
+//repolint:drivenport
 type UserGrantRepository interface {
 	// Create creates a new user grant or updates existing grant for same principal+agent (upsert).
 	// The grant ID should be generated before calling this method.
@@ -251,18 +253,6 @@ type UserGrantRepository interface {
 	// It is safe to delete non-existent grants (idempotent).
 	Delete(ctx context.Context, id id.GrantID) error
 
-	// ListByPrincipalAndAgent retrieves all grants for a principal and specific agent.
-	// Includes expired grants; callers filter active grants when needed.
-	// Returns an empty slice if no grants exist (not an error).
-	// Returns StorageError for connection/timeout issues.
-	ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error)
-
-	// FindByPrincipalAndAgent retrieves the grant for a principal and agent (if exists).
-	// Returns nil if no grant exists (checked by caller to distinguish from error).
-	// Returns StorageError with Kind=NotFound if grant not found.
-	// Returns StorageError for connection/timeout issues.
-	FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error)
-
 	// DeleteByAgent deletes all grants associated with an agent.
 	// Used during cascade deletion when agent is deleted (FR-021).
 	// Returns error if storage operation fails.
@@ -274,6 +264,23 @@ type UserGrantRepository interface {
 	// Absence returns StorageError wrapping ports.ErrNotFound, never raw sql.ErrNoRows.
 	// This revocation operation is not idempotent and returns no snapshot on error.
 	DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error)
+}
+
+// UserGrantQueryRepository queries user grants.
+//
+//repolint:drivenport
+type UserGrantQueryRepository interface {
+	// ListByPrincipalAndAgent retrieves all grants for a principal and specific agent.
+	// Includes expired grants; callers filter active grants when needed.
+	// Returns an empty slice if no grants exist (not an error).
+	// Returns StorageError for connection/timeout issues.
+	ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error)
+
+	// FindByPrincipalAndAgent retrieves the grant for a principal and agent (if exists).
+	// Returns nil if no grant exists (checked by caller to distinguish from error).
+	// Returns StorageError with Kind=NotFound if grant not found.
+	// Returns StorageError for connection/timeout issues.
+	FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error)
 
 	// ListByPrincipal retrieves all active grants for a principal across all agents.
 	// Filters expired grants (valid_until < NOW()).
@@ -290,13 +297,23 @@ type UserGrantRepository interface {
 	// Returns empty slice if no matching grants exist.
 	// Returns StorageError for connection/timeout issues.
 	ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error)
+}
 
+// PermissionSetGrantReferenceCounter counts grants protecting permission-set deletion.
+//
+//repolint:drivenport
+type PermissionSetGrantReferenceCounter interface {
 	// CountGrantsReferencingPermissionSet counts user grants whose granted_permission_sets
 	// array contains an entry with the given permission set ID.
 	// Used for permission set deletion protection — blocks deletion if count > 0.
 	// Returns the count of user grants referencing this permission set.
 	CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error)
+}
 
+// CapabilityGrantReferenceCounter counts active grants protecting capability deletion.
+//
+//repolint:drivenport
+type CapabilityGrantReferenceCounter interface {
 	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability
 	// in any granted permission-set entry. Used for capability deletion protection.
 	CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
@@ -318,6 +335,8 @@ type UserGrantRepository interface {
 // - Used by OAuth2SessionService.Decrypt* methods as Additional Authenticated Data (AAD)
 //
 // One session per (principal, service_id) pair.
+//
+//repolint:drivenport
 type UserSessionRepository interface {
 	// Create creates a new user session.
 	// Uses upsert semantics: if session exists for (principal, service_id), replaces tokens.
@@ -341,6 +360,21 @@ type UserSessionRepository interface {
 	// Returns nil if no session exists (not an error).
 	FindByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error)
 
+	// Delete deletes a session by ID.
+	// Returns error if storage operation fails.
+	// Idempotent: safe to delete non-existent session.
+	Delete(ctx context.Context, id id.SessionID) error
+
+	// DeleteByPrincipalAndService deletes the session for a principal and service.
+	// Returns error if storage operation fails.
+	// Idempotent: safe to delete non-existent session.
+	DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) error
+}
+
+// UserSessionQueryRepository queries user session metadata and active sessions.
+//
+//repolint:drivenport
+type UserSessionQueryRepository interface {
 	// ListByPrincipal retrieves all sessions for a principal, including expired ones.
 	// Used for user-visible session lists (DELETE /api/third-party/sessions).
 	// Returns empty slice if no sessions exist (not an error).
@@ -356,17 +390,12 @@ type UserSessionRepository interface {
 	// Used for FR-020 consent submission validation.
 	// Returns empty slice if no active sessions exist (not an error).
 	ListActiveByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error)
+}
 
-	// Delete deletes a session by ID.
-	// Returns error if storage operation fails.
-	// Idempotent: safe to delete non-existent session.
-	Delete(ctx context.Context, id id.SessionID) error
-
-	// DeleteByPrincipalAndService deletes the session for a principal and service.
-	// Returns error if storage operation fails.
-	// Idempotent: safe to delete non-existent session.
-	DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) error
-
+// ServiceSessionReferenceCounter counts sessions protecting service identity and deletion.
+//
+//repolint:drivenport
+type ServiceSessionReferenceCounter interface {
 	// CountByService counts every session referencing a service, including expired ones.
 	// Used to block deletion, issuer changes, and effective-audience changes.
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)

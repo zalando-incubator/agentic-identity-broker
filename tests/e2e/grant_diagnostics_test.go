@@ -432,7 +432,7 @@ func (f *grantDiagnosticsFixture) PostConsent(validUntil *time.Time, services []
 		"valid_until":             validUntil,
 		"granted_permission_sets": map[string][]string{f.PermissionSet.ID.String(): serviceIDs},
 	}, http.StatusCreated)
-	grant, err := f.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), f.Principal, f.Agent.ID)
+	grant, err := f.Storage.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), f.Principal, f.Agent.ID)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(grant).NotTo(BeNil())
 	data, ok := body["data"].(map[string]any)
@@ -564,7 +564,7 @@ var _ = Describe("Grant Denial Classification", func() {
 	DescribeTable("[GD-C1] preserves the OAuth denial and classifies the authorization limit before session retrieval",
 		func(configure func(*grantDiagnosticsFixture), detail string) {
 			configure(fixture)
-			sessions, err := fixture.Storage.UserSessions().ListByPrincipal(context.Background(), fixture.Principal)
+			sessions, err := fixture.Storage.UserSessionQueries().ListByPrincipal(context.Background(), fixture.Principal)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(sessions).To(BeEmpty(), "denial fixture deliberately has no token-vault sessions")
 
@@ -709,7 +709,7 @@ var _ = Describe("Grant Observation Context", func() {
 			Expect(f.Storage.UserGrants().Update(context.Background(), f.Grant)).To(Succeed())
 		}, http.StatusForbidden, "grant_expired", true, true),
 		Entry("missing session retains all previously resolved grant context", func(f *grantDiagnosticsFixture) {
-			sessions, err := f.Storage.UserSessions().ListByPrincipal(context.Background(), f.Principal)
+			sessions, err := f.Storage.UserSessionQueries().ListByPrincipal(context.Background(), f.Principal)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(sessions).To(BeEmpty())
 		}, http.StatusBadRequest, "session_missing", true, true),

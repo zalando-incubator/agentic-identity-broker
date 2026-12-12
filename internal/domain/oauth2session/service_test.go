@@ -2091,7 +2091,7 @@ func TestListUserSessions_BatchesProvidersAndPreservesExpiredSessions(t *testing
 			AccessTokenExpiresAt: &past,
 		}))
 	}
-	svc := oauth2session.NewOAuth2SessionService(providerService, sessions, sessions,
+	svc := oauth2session.NewOAuth2SessionService(providerService, sessions, sessions, sessions,
 		&testGrantRepository{}, nil, nil, nil, nil, oauth2session.DefaultConfig(), slog.Default())
 	summaries, err := svc.ListUserSessions(ctx, principal)
 	require.NoError(t, err)
@@ -2119,7 +2119,7 @@ func setupServiceWithConfig(
 	t *testing.T,
 	configure func(*oauth2session.Config),
 	sharedClient ...*http.Client,
-) (*oauth2session.OAuth2SessionService, *testProviderRepository, ports.UserSessionRepository, *testGrantRepository, *testAgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
+) (*oauth2session.OAuth2SessionService, *testProviderRepository, *testSessionRepository, *testGrantRepository, *testAgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
 	if len(sharedClient) > 0 {
 		return setupServiceWithHTTPClient(t, configure, sharedClient[0])
@@ -2132,7 +2132,7 @@ func setupServiceWithHTTPClient(
 	configure func(*oauth2session.Config),
 	httpClient *http.Client,
 	loggers ...*slog.Logger,
-) (*oauth2session.OAuth2SessionService, *testProviderRepository, ports.UserSessionRepository, *testGrantRepository, *testAgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
+) (*oauth2session.OAuth2SessionService, *testProviderRepository, *testSessionRepository, *testGrantRepository, *testAgentRepository, *thirdparty.ThirdpartyOAuth2ProviderService) {
 	t.Helper()
 	logger := slog.Default()
 	if len(loggers) > 0 {
@@ -2176,7 +2176,7 @@ func setupServiceWithHTTPClient(
 
 	svc := oauth2session.NewOAuth2SessionService(
 		providerService,
-		sessionRepo,
+		sessionRepo, sessionRepo,
 		sessionRepo,
 		grantRepo,
 		agentRepo,
@@ -2343,7 +2343,7 @@ func newStoredDCRSessionService(t *testing.T, tokenClient *http.Client, provider
 	config.MaxRetries = 3
 	config.RetryBaseDelay = time.Millisecond
 	service := oauth2session.NewOAuth2SessionService(
-		providerService, sessions, sessions, &testGrantRepository{}, &testAgentRepository{},
+		providerService, sessions, sessions, sessions, &testGrantRepository{}, &testAgentRepository{},
 		encryption, rejectingTokenHTTPClient(), domjwe.New(key), config, slog.Default(),
 	).WithDiscoveryTokenHTTPClient(tokenClient)
 	return service, repo, providerService
@@ -2919,7 +2919,7 @@ func TestHandleCallback_PKCEValidationFailure_EmitsAuditLog(t *testing.T) {
 
 	service := oauth2session.NewOAuth2SessionService(
 		providerService,
-		sessionRepo,
+		sessionRepo, sessionRepo,
 		sessionRepo,
 		grantRepo,
 		agentRepo,

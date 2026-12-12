@@ -40,7 +40,7 @@ func TestListUserSessions_ScopesResultsToPrincipal(t *testing.T) {
 			tc.want = append(tc.want, sessionID)
 		}
 	}
-	service := createOAuth2SessionService(t, providers, sessions, newInMemoryGrantRepo(), nil, nil, oauth2session.DefaultConfig())
+	service := createOAuth2SessionService(t, providers, sessions, sessions, sessions, newInMemoryGrantRepo(), nil, nil, oauth2session.DefaultConfig())
 	for _, tc := range testCases {
 		t.Run(tc.principal.String(), func(t *testing.T) {
 			listed, err := service.ListUserSessions(ctx, tc.principal)

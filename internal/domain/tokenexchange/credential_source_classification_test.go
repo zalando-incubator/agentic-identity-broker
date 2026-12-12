@@ -186,7 +186,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			var logs strings.Builder
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			thirdpartyService := newTestProviderService(repo)
-			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, nil, nil,
+			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, sessionRepo, nil, nil,
 				&MockEncryption{}, &http.Client{Timeout: time.Second}, nil, config, logger).WithCredentialFileReader(credentialfile.New())
 			jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
 			require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				capabilities: testCapabilities,
 				jwtValidator: jwtValidator, celEvaluator: celEvaluator, providerService: thirdpartyService,
 				oauth2SessionService: sessionService, agentRepository: agentRepo,
-				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, nil, nil, nil, logger),
+				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, grantRepo, nil, nil, nil, nil, logger),
 				permissionSetService: permissionset.NewPermissionSetService(psRepo, grantRepo, logger),
 			}
 			claims := map[string]interface{}{

@@ -117,7 +117,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 
 func (f *sweepFixture) resetService(config oauth2session.Config, encryption ports.EncryptionPort) {
 	f.service = oauth2session.NewOAuth2SessionService(
-		f.providers, f.repo, f.refresh, nil, nil, encryption,
+		f.providers, f.repo, f.repo, f.refresh, nil, nil, encryption,
 		&http.Client{Timeout: 10 * time.Second}, nil, config,
 		slog.New(slog.NewJSONHandler(f.logs, nil)),
 	)

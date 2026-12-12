@@ -96,7 +96,7 @@ func newRequestedConsentFixture(t *testing.T) *requestedConsentFixture {
 	f.grants.grants[existing.ID] = existing
 	f.snapshots = requestedSnapshotReader{identity: {Usability: servicescope.UsabilityUsable, Scopes: []string{"profile"}}}
 	f.services = &requestedServiceLookup{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{f.github: {ID: f.github, CanonicalID: &canonical, DisplayName: "GitHub Production", IconSVG: &requestedGitHubIcon}}}
-	f.svc = newTestService(agents, nil, f.grants, sessions, &mockConsentRefreshRepo{}, sets, slog.New(slog.DiscardHandler)).
+	f.svc = newTestService(agents, nil, f.grants, f.grants, sessions, sessions, &mockConsentRefreshRepo{}, sets, slog.New(slog.DiscardHandler)).
 		WithRequestedServices(servicescope.NewResolver(f.services, sets, testCapabilities, "https://broker.example.com"), servicescope.NewEvaluator(sets, testCapabilities, f.snapshots))
 	return f
 }

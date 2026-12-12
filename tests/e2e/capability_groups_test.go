@@ -167,7 +167,7 @@ func (e *capabilityEnv) consent(agentID id.AgentID, included map[string][]string
 
 // storedGrant returns the user's stored grant for the agent, or nil when there is none.
 func (e *capabilityEnv) storedGrant(agentID id.AgentID) *storage.UserGrant {
-	grant, err := e.store.UserGrants().FindByPrincipalAndAgent(context.Background(), e.user, agentID)
+	grant, err := e.store.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), e.user, agentID)
 	if err != nil {
 		return nil
 	}

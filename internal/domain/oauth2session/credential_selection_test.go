@@ -156,7 +156,7 @@ type credentialSessionHarness struct {
 	service   *oauth2session.OAuth2SessionService
 	providers *thirdparty.ThirdpartyOAuth2ProviderService
 	records   *testProviderRepository
-	sessions  ports.UserSessionRepository
+	sessions  *testSessionRepository
 	reader    *credentialReaderSpy
 	endpoint  *credentialTokenEndpoint
 }

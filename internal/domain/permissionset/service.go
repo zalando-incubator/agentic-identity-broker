@@ -26,7 +26,7 @@ type psCacheEntry struct {
 // Includes TTL caching, validation, and deletion protection.
 type Service struct {
 	repo         ports.PermissionSetRepository
-	grantRepo    ports.UserGrantRepository
+	grantRepo    ports.PermissionSetGrantReferenceCounter
 	capabilities capability.Resolver
 	agents       ports.AgentPermissionSetReferenceRepository
 	writeLock    ports.CapabilityModelWriteLock
@@ -44,7 +44,7 @@ const defaultCacheTTL = 60 * time.Second
 
 // NewPermissionSetService creates a new PermissionSetService with TTL caching.
 // Background eviction goroutine is started automatically.
-func NewPermissionSetService(repo ports.PermissionSetRepository, grantRepo ports.UserGrantRepository, logger *slog.Logger) *Service {
+func NewPermissionSetService(repo ports.PermissionSetRepository, grantRepo ports.PermissionSetGrantReferenceCounter, logger *slog.Logger) *Service {
 	s := &Service{
 		repo:      repo,
 		grantRepo: grantRepo,

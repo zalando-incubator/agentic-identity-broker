@@ -138,8 +138,8 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 			svc := newTestService(
 				&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 				nil,
-				grantRepo,
-				sessionRepo,
+				grantRepo, grantRepo,
+				sessionRepo, sessionRepo,
 				&mockConsentRefreshRepo{},
 				psService,
 				slog.Default(),

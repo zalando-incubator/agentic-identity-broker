@@ -720,3 +720,11 @@ func newConnectedSessionRepo(t *testing.T, grant *storage.UserGrant) ports.UserS
 	}
 	return repo
 }
+
+func (r *inMemoryGrantRepo) ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *inMemoryGrantRepo) CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error) {
+	panic("unexpected CountGrantsReferencingPermissionSet")
+}

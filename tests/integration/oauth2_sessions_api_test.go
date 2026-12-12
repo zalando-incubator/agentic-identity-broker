@@ -80,7 +80,7 @@ func TestListSessions_Success(t *testing.T) {
 	service2 := createOAuth2SessionService(
 		t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil, // encryption not needed for this test
 		nil, // jweKey not needed for this test
@@ -128,7 +128,7 @@ func TestListSessions_MissingPrincipal(t *testing.T) {
 	service := createOAuth2SessionService(
 		t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		nil,
@@ -161,7 +161,7 @@ func TestListSessions_EmptySessions(t *testing.T) {
 	service := createOAuth2SessionService(
 		t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		nil,
@@ -235,7 +235,7 @@ func TestAuthorizeEndpoint_Success(t *testing.T) {
 	service := createOAuth2SessionService(
 		t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil, // encryption not needed for authorize endpoint
 		jweKey,
@@ -293,7 +293,7 @@ func TestAuthorizeEndpoint_MissingPrincipal(t *testing.T) {
 	service := createOAuth2SessionService(
 		t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		nil,
@@ -332,7 +332,7 @@ func TestAuthorizeEndpoint_ServiceNotFound(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -399,7 +399,7 @@ func TestAuthorizeEndpoint_InvalidRedirectURI(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -482,7 +482,7 @@ func TestAuthorizeEndpoint_VerifyAuthorizationURL(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -580,7 +580,7 @@ func TestCallbackEndpoint_Success(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil, // Will need mock encryption for full test
 		jweKey,
@@ -619,7 +619,7 @@ func TestCallbackEndpoint_MissingPrincipal(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		nil,
@@ -654,7 +654,7 @@ func TestCallbackEndpoint_InvalidStateToken(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -722,7 +722,7 @@ func TestCallbackEndpoint_OAuth2Error(t *testing.T) {
 
 			service := createOAuth2SessionService(t,
 				serviceRepo,
-				sessionRepo,
+				sessionRepo, sessionRepo, sessionRepo,
 				grantRepo,
 				nil,
 				jweKey,
@@ -775,7 +775,7 @@ func TestCallbackEndpoint_MissingCode(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -810,7 +810,7 @@ func TestCallbackEndpoint_MissingState(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		nil,
@@ -909,7 +909,7 @@ func TestDeleteSession_SuccessfullyTerminatesSessionWithStatusOK(t *testing.T) {
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -942,7 +942,7 @@ func TestDeleteSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -975,7 +975,7 @@ func TestDeleteSession_ReturnsUnauthorizedWhenXRemoteUserMissing(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		nil,
@@ -1045,7 +1045,7 @@ func TestDeleteSession_ReturnsForbiddenWhenPrincipalDoesntMatch(t *testing.T) {
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -1117,7 +1117,7 @@ func TestDeleteSession_VerifiesSessionDeletedFromDatabase(t *testing.T) {
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -1187,7 +1187,7 @@ func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 	jweKey := createTestJWEKey(t)
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		jweKey,
@@ -1263,7 +1263,7 @@ func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		createTestJWEKey(t),
@@ -1297,7 +1297,7 @@ func TestRefreshSession_ReturnsNotFoundWhenSessionDoesntExist(t *testing.T) {
 	grantRepo := newInMemoryGrantRepo()
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		createTestJWEKey(t),
@@ -1341,7 +1341,7 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		createTestJWEKey(t),
@@ -1402,7 +1402,7 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		createTestJWEKey(t),
@@ -1463,7 +1463,7 @@ func TestRefreshSession_ReturnsNotFoundForCrossPrincipalRequest(t *testing.T) {
 
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		createTestJWEKey(t),
@@ -1533,7 +1533,7 @@ func TestRefreshSession_ReturnsBadGatewayWhenProviderRefreshFails(t *testing.T) 
 	cfg.RetryBaseDelay = time.Millisecond
 	service := createOAuth2SessionService(t,
 		serviceRepo,
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		nil,
 		createTestJWEKey(t),
@@ -1653,7 +1653,7 @@ func newSessionTestRouter(t *testing.T) (*chi.Mux, ports.UserSessionRepository) 
 	service := createOAuth2SessionService(
 		t,
 		newInMemoryProviderRepo(),
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		newInMemoryGrantRepo(),
 		nil,
 		nil,
@@ -1720,7 +1720,7 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 	service := createOAuth2SessionServiceWithAgentRepository(
 		t,
 		newInMemoryProviderRepo(),
-		sessionRepo,
+		sessionRepo, sessionRepo, sessionRepo,
 		grantRepo,
 		agentRepo,
 		nil,
@@ -1796,28 +1796,26 @@ func assertSessionError(t *testing.T, w *httptest.ResponseRecorder, status int, 
 func createOAuth2SessionService(
 	t *testing.T,
 	serviceRepo ports.ThirdpartyOAuth2ProviderRepository,
-	sessionRepo interface {
-		ports.UserSessionRepository
-		ports.UserSessionRefreshRepository
-	},
-	grantRepo ports.UserGrantRepository,
+	sessionRepo ports.UserSessionRepository,
+	sessionQueries ports.UserSessionQueryRepository,
+	refreshRepo ports.UserSessionRefreshRepository,
+	grantRepo ports.UserGrantQueryRepository,
 	encryption ports.EncryptionPort,
 	jweKey jwk.Key,
 	config oauth2session.Config,
 ) *oauth2session.OAuth2SessionService {
 	t.Helper()
 	agentRepo := newInMemoryAgentRepo()
-	return createOAuth2SessionServiceWithAgentRepository(t, serviceRepo, sessionRepo, grantRepo, agentRepo, encryption, jweKey, config)
+	return createOAuth2SessionServiceWithAgentRepository(t, serviceRepo, sessionRepo, sessionQueries, refreshRepo, grantRepo, agentRepo, encryption, jweKey, config)
 }
 
 func createOAuth2SessionServiceWithAgentRepository(
 	t *testing.T,
 	serviceRepo ports.ThirdpartyOAuth2ProviderRepository,
-	sessionRepo interface {
-		ports.UserSessionRepository
-		ports.UserSessionRefreshRepository
-	},
-	grantRepo ports.UserGrantRepository,
+	sessionRepo ports.UserSessionRepository,
+	sessionQueries ports.UserSessionQueryRepository,
+	refreshRepo ports.UserSessionRefreshRepository,
+	grantRepo ports.UserGrantQueryRepository,
 	agentRepo ports.AgentRepository,
 	encryption ports.EncryptionPort,
 	jweKey jwk.Key,
@@ -1839,8 +1837,8 @@ func createOAuth2SessionServiceWithAgentRepository(
 
 	return oauth2session.NewOAuth2SessionService(
 		providerService,
-		sessionRepo,
-		sessionRepo,
+		sessionRepo, sessionQueries,
+		refreshRepo,
 		grantRepo,
 		agentRepo,
 		encryption,

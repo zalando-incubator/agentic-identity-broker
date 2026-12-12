@@ -66,9 +66,9 @@ func observationFixture(t *testing.T) (*TokenExchangeService, *TokenExchangeRequ
 	svc := &TokenExchangeService{
 		capabilities: testCapabilities,
 		jwtValidator: validator, celEvaluator: evaluator, providerService: providers, agentRepository: agentRepo,
-		consentService:       consent.NewService(agentRepo, providers, grants, nil, nil, nil, slog.Default()),
+		consentService:       consent.NewService(agentRepo, providers, grants, grants, nil, nil, nil, nil, slog.Default()),
 		permissionSetService: ps,
-		oauth2SessionService: oauth2session.NewOAuth2SessionService(nil, sessions, nil, nil, nil, &MockEncryption{}, nil, nil, oauth2session.Config{CallbackBaseURL: "https://broker.example.com"}, slog.Default()),
+		oauth2SessionService: oauth2session.NewOAuth2SessionService(nil, sessions, sessions, nil, nil, nil, &MockEncryption{}, nil, nil, oauth2session.Config{CallbackBaseURL: "https://broker.example.com"}, slog.Default()),
 		config:               &ports.TokenExchangeConfig{},
 	}
 	claims := map[string]interface{}{"iss": "https://issuer.example.com", "aud": "broker", "sub": "human", "agent_id": agentID.String(), "exp": future.Unix(), "iat": time.Now().Unix()}

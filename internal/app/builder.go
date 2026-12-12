@@ -77,6 +77,11 @@ type Storage interface {
 	ServiceAccounts() ports.ServiceAccountRepository
 	UserGrants() ports.UserGrantRepository
 	UserSessions() ports.UserSessionRepository
+	UserGrantQueries() ports.UserGrantQueryRepository
+	UserSessionQueries() ports.UserSessionQueryRepository
+	ServiceSessionReferences() ports.ServiceSessionReferenceCounter
+	PermissionSetGrantReferences() ports.PermissionSetGrantReferenceCounter
+	CapabilityGrantReferences() ports.CapabilityGrantReferenceCounter
 	SessionRefresh() ports.UserSessionRefreshRepository
 	SessionExpiry() ports.UserSessionExpiryRepository
 	SessionHealth() ports.UserSessionHealthRepository
@@ -560,7 +565,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	if b.storage.PermissionSets() != nil {
 		app.PermissionSetService = permissionset.NewPermissionSetService(
 			b.storage.PermissionSets(),
-			b.storage.UserGrants(),
+			b.storage.PermissionSetGrantReferences(),
 			b.logger,
 		)
 		// Stop the background eviction goroutine on graceful shutdown.
@@ -591,7 +596,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.logger,
 		).WithCIMDPublicURL(b.config.Server.EndUser.PublicURL).
 			WithDCRClientName(b.config.ThirdPartyOAuth2.ClientName).
-			WithUserSessions(b.storage.UserSessions()).
+			WithUserSessions(b.storage.ServiceSessionReferences()).
 			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter()).
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
@@ -602,7 +607,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
 			b.storage.Capabilities(),
-			b.storage.UserGrants(),
+			b.storage.CapabilityGrantReferences(),
 			app.ProviderService,
 			b.logger,
 		).WithWriteLock(b.storage.CapabilityModelWriteLock())
@@ -659,7 +664,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.Agents(),
 			app.ProviderService,
 			b.storage.UserGrants(),
+			b.storage.UserGrantQueries(),
 			b.storage.UserSessions(),
+			b.storage.UserSessionQueries(),
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
@@ -808,7 +815,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		}
 
 		authorizationService = oauth2service.NewAuthorizationService(
-			b.storage.UserGrants(),
+			b.storage.UserGrantQueries(),
 			b.storage.UserSessions(),
 			clientResolver,
 			oauth2Config,
@@ -888,8 +895,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	app.OAuth2SessionService = oauth2session.NewOAuth2SessionService(
 		app.ProviderService,
 		b.storage.UserSessions(),
+		b.storage.UserSessionQueries(),
 		b.storage.SessionRefresh(),
-		b.storage.UserGrants(),
+		b.storage.UserGrantQueries(),
 		b.storage.Agents(),
 		encryptor,
 		upstreamClient,

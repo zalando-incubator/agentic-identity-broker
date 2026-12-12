@@ -96,8 +96,8 @@ func TestGetValidAccessToken_ConcurrentJoinersDecryptRotatingRefresh(t *testing.
 	const callers = 8
 	reads := make(chan struct{}, callers)
 	service := oauth2session.NewOAuth2SessionService(
-		providers, observedSessionReads{UserSessionRepository: sessions, reads: reads},
-		sessions.(ports.UserSessionRefreshRepository), nil, nil, enc, &http.Client{}, nil,
+		providers, observedSessionReads{UserSessionRepository: sessions, reads: reads}, sessions,
+		sessions, nil, nil, enc, &http.Client{}, nil,
 		oauth2session.DefaultConfig(), slog.Default(),
 	)
 	type result struct {
@@ -391,7 +391,7 @@ func (s *refreshLogSink) waitForEvent(t *testing.T, event string) {
 
 type loggedRefreshFixture struct {
 	service   *oauth2session.OAuth2SessionService
-	sessions  ports.UserSessionRepository
+	sessions  *testSessionRepository
 	session   *storage.UserSession
 	principal id.Principal
 	serviceID id.ServiceID
@@ -422,7 +422,7 @@ func newLoggedRefreshFixture(t *testing.T, endpoint string, accessExpiry time.Ti
 		InitiatedAt: time.Now(), CreatedAt: time.Now(),
 	}
 	require.NoError(t, sessions.Create(ctx, session))
-	refreshRepo := sessions.(ports.UserSessionRefreshRepository)
+	var refreshRepo ports.UserSessionRefreshRepository = sessions
 	if len(wrap) > 0 {
 		refreshRepo = wrap[0](refreshRepo)
 	}
@@ -432,7 +432,7 @@ func newLoggedRefreshFixture(t *testing.T, endpoint string, accessExpiry time.Ti
 	if configure != nil {
 		configure(&config)
 	}
-	service := oauth2session.NewOAuth2SessionService(providers, sessions, witness, grants, agents, encryption,
+	service := oauth2session.NewOAuth2SessionService(providers, sessions, sessions, witness, grants, agents, encryption,
 		&http.Client{}, nil, config, slog.New(slog.NewJSONHandler(logs, nil)))
 	return loggedRefreshFixture{service: service, sessions: sessions, session: session, principal: principal, serviceID: serviceID, logs: logs}
 }
@@ -654,7 +654,7 @@ func TestSweepRefreshSuccessEvent_FollowsCommittedUpdate(t *testing.T) {
 	}))
 	defer upstream.Close()
 	fixture := newLoggedRefreshFixture(t, upstream.URL, time.Now().Add(time.Minute), nil, nil)
-	sweeper := oauth2session.NewSessionSweepService(fixture.sessions.(ports.UserSessionExpiryRepository), fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
+	sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
 	result, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 	require.NoError(t, err)
 	assertSweepCounts(t, result, 1, 0, 0, false)
@@ -687,7 +687,7 @@ func TestSweepRefreshFailureEvent_ClassifiesEachFailedCandidate(t *testing.T) {
 			}))
 			defer upstream.Close()
 			fixture := newLoggedRefreshFixture(t, upstream.URL, time.Now().Add(time.Minute), nil, nil)
-			sweeper := oauth2session.NewSessionSweepService(fixture.sessions.(ports.UserSessionExpiryRepository), fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
+			sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
 			result, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 			require.NoError(t, err)
 			assertSweepCounts(t, result, 0, 0, 1, false)
@@ -740,7 +740,7 @@ func TestRefreshFailureEvent_CommitFailureNeverReportsSuccess(t *testing.T) {
 				assert.Equal(t, "old-access", token)
 				fixture.logs.waitForEvent(t, "session.oauth2.refresh_failed")
 			case oauth2session.RefreshTriggerSweep:
-				sweeper := oauth2session.NewSessionSweepService(fixture.sessions.(ports.UserSessionExpiryRepository), fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
+				sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
 				_, err := sweeper.Sweep(ctx, oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 				assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailPersistenceFailed)
 			}

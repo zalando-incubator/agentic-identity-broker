@@ -48,7 +48,7 @@ func (s *Service) RequestedServiceCoverage(ctx context.Context, principal id.Pri
 		return nil, fmt.Errorf("failed to get agent: %w", err)
 	}
 	var selection []storage.GrantedPermissionSetEntry
-	grant, err := s.grantRepo.FindByPrincipalAndAgent(ctx, principal, agentID)
+	grant, err := s.grantQueries.FindByPrincipalAndAgent(ctx, principal, agentID)
 	if err != nil && !errors.Is(err, ports.ErrNotFound) {
 		return nil, fmt.Errorf("failed to find existing grant: %w", err)
 	}

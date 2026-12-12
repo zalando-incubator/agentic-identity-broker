@@ -300,3 +300,7 @@ func cloneTestValue[T any](value *T) *T {
 	copy := *value
 	return &copy
 }
+
+func (r *testSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}

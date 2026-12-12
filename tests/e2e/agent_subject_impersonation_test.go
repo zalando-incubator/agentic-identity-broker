@@ -167,10 +167,10 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		return token
 	}
 	assertNoState := func(principal string) {
-		grants, err := store.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), target.ID)
+		grants, err := store.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), target.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(grants).To(BeEmpty())
-		sessions, err := store.UserSessions().ListByPrincipal(ctx, id.Principal(principal))
+		sessions, err := store.UserSessionQueries().ListByPrincipal(ctx, id.Principal(principal))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(sessions).To(BeEmpty())
 	}
@@ -407,7 +407,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 				seedGrant(other.ID.String(), false)
 				assertDenied(requestFor(other.ID.String()), false)
 				assertNoState(target.ID.String())
-				grants, err := store.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(other.ID.String()), target.ID)
+				grants, err := store.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(other.ID.String()), target.ID)
 				Expect(err).NotTo(HaveOccurred())
 				for _, grant := range grants {
 					Expect(store.UserGrants().Delete(ctx, grant.ID)).To(Succeed())

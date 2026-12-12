@@ -107,8 +107,8 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			consentSvc := consent.NewService(
 				agentRepo,
 				newTestProviderService(&MockServiceRepository{}),
-				grantRepo,
-				nil,
+				grantRepo, grantRepo,
+				nil, nil,
 				nil,
 				nil,
 				slog.Default(),
@@ -126,7 +126,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			}
 			oauth2SessionService := oauth2session.NewOAuth2SessionService(
 				nil,
-				sessionRepo,
+				sessionRepo, sessionRepo,
 				nil,
 				nil,
 				nil,
@@ -229,7 +229,7 @@ func TestResolveEffectiveScopes_RejectsRemovedDeclaration(t *testing.T) {
 		capabilities:         testCapabilities,
 		permissionSetService: psService,
 		oauth2SessionService: oauth2session.NewOAuth2SessionService(
-			nil, nil, nil, nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			oauth2session.Config{CallbackBaseURL: "https://broker.example.com/"}, slog.New(slog.DiscardHandler),
 		),
 	}

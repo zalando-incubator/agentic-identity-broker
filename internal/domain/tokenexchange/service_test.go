@@ -139,20 +139,20 @@ func (m *MockPermissionSetRepository) CountPermissionSetsForService(ctx context.
 
 // newMockConsentService creates a consent.Service with mock repositories for testing
 func newMockConsentService() *consent.Service {
+	grantStore := &MockGrantRepository{
+		grant: &storagedomain.UserGrant{
+			ID:         id.NewGrantID(),
+			Principal:  id.Principal("test-principal"),
+			AgentID:    id.NewAgentID(),
+			ValidUntil: func() *time.Time { t := time.Now().Add(24 * time.Hour); return &t }(),
+			CreatedAt:  time.Now(),
+			UpdatedAt:  time.Now(),
+		},
+	}
 	return consent.NewService(
 		&MockAgentRepository{},
-		newTestProviderService(&MockServiceRepository{}),
-		&MockGrantRepository{
-			grant: &storagedomain.UserGrant{
-				ID:         id.NewGrantID(),
-				Principal:  id.Principal("test-principal"),
-				AgentID:    id.NewAgentID(),
-				ValidUntil: func() *time.Time { t := time.Now().Add(24 * time.Hour); return &t }(),
-				CreatedAt:  time.Now(),
-				UpdatedAt:  time.Now(),
-			},
-		},
-		nil,
+		newTestProviderService(&MockServiceRepository{}), grantStore, grantStore,
+		nil, nil,
 		nil,
 		nil,
 		slog.Default(),
@@ -1459,11 +1459,11 @@ func newServiceForStep9TestWithAuthz(t *testing.T, keySet jwk.Set, agentRepo por
 	}
 	providerRepo := &MockServiceRepository{service: providerEntity}
 
+	grantStore := &MockGrantRepository{err: ports.ErrNotFound}
 	consentSvc := consent.NewService(
 		&MockAgentRepository{},
-		newTestProviderService(&MockServiceRepository{}),
-		&MockGrantRepository{err: ports.ErrNotFound},
-		nil,
+		newTestProviderService(&MockServiceRepository{}), grantStore, grantStore,
+		nil, nil,
 		nil,
 		nil,
 		slog.Default(),
@@ -1674,8 +1674,8 @@ func TestExchange_PSAgentNoSRs_EmptyGrantGuard(t *testing.T) {
 	consentSvc := consent.NewService(
 		agentRepo,
 		newTestProviderService(&MockServiceRepository{}),
-		grantRepo,
-		nil,
+		grantRepo, grantRepo,
+		nil, nil,
 		nil,
 		nil,
 		slog.Default(),
@@ -2184,6 +2184,7 @@ type exchangeFixtureConfig struct {
 	coverage        grantCoverage
 	callbackBaseURL string
 	sessionRepo     ports.UserSessionRepository
+	sessionQueries  ports.UserSessionQueryRepository
 	refreshRepo     ports.UserSessionRefreshRepository
 	encryption      ports.EncryptionPort
 	tokenEndpoint   string
@@ -2269,7 +2270,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 	psRepo := &MockPermissionSetRepository{psMap: psMap}
 	psService := permissionset.NewPermissionSetService(psRepo, grantRepo, slog.Default())
 	t.Cleanup(psService.Close)
-	consentSvc := consent.NewService(agentRepo, newTestProviderService(&MockServiceRepository{}), grantRepo, nil, nil, nil, slog.Default())
+	consentSvc := consent.NewService(agentRepo, newTestProviderService(&MockServiceRepository{}), grantRepo, grantRepo, nil, nil, nil, nil, slog.Default())
 
 	provider := &model.ThirdpartyOAuth2ProviderEntity{
 		ID:                 requestedServiceID,
@@ -2283,7 +2284,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 	sessionConfig.CallbackBaseURL = cfg.callbackBaseURL
 	oauth2SessionService := oauth2session.NewOAuth2SessionService(
 		newTestProviderService(&fixedProviderRepository{MockServiceRepository{service: provider}}),
-		cfg.sessionRepo,
+		cfg.sessionRepo, cfg.sessionQueries,
 		cfg.refreshRepo,
 		nil,
 		nil,
@@ -2768,4 +2769,12 @@ func TestExchange_GrantedPermissionSetsDerivedFromCapabilities(t *testing.T) {
 	raw, err := json.Marshal(response)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "capabilit")
+}
+
+func (r *MockSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storagedomain.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}
+
+func (r *MockSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
 }

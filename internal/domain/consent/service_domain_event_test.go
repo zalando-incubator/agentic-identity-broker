@@ -101,7 +101,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 					return lookupCtx.Err()
 				},
 			}
-			service := newTestService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
+			service := newTestService(nil, nil, grantRepo, grants, nil, nil, refreshRepo, nil, slog.New(capture)).
 				WithEventReferenceReader(refReader)
 			if tc.capabilityErr != nil {
 				service.WithCapabilities(failingResolver{err: tc.capabilityErr})
@@ -186,7 +186,7 @@ func TestConsentRevocationSkipsReferencesWithoutInfoSink(t *testing.T) {
 			return nil
 		},
 	}
-	service := NewService(nil, nil, grants, nil, refreshRepo, nil, slog.New(logger)).
+	service := NewService(nil, nil, grants, grants, nil, nil, refreshRepo, nil, slog.New(logger)).
 		WithEventReferenceReader(refReader)
 	require.ErrorIs(t, service.RevokeConsentForPrincipal(t.Context(), grant.Principal, grant.AgentID), cleanupErr)
 	assert.NotContains(t, grants.grants, grant.ID)

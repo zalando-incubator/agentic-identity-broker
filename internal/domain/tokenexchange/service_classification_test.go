@@ -98,7 +98,7 @@ func TestExchangeRepositoryCancellationUsesMatchingCallerCause(t *testing.T) {
 }
 
 type cancelingClassificationGrantRepo struct {
-	ports.UserGrantRepository
+	ports.UserGrantQueryRepository
 	cancel context.CancelFunc
 }
 
@@ -111,7 +111,7 @@ func TestExchangeCallerCancellationDuringGrantLookupPreservesStage(t *testing.T)
 	fixture := newExchangeFixture(t, exchangeFixtureConfig{coverage: grantCoversRequested, sessionRepo: &MockSessionRepository{}, encryption: &MockEncryption{}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	fixture.svc.consentService = consent.NewService(fixture.svc.agentRepository, fixture.svc.providerService, cancelingClassificationGrantRepo{cancel: cancel}, nil, nil, nil, slog.Default())
+	fixture.svc.consentService = consent.NewService(fixture.svc.agentRepository, fixture.svc.providerService, nil, cancelingClassificationGrantRepo{cancel: cancel}, nil, nil, nil, nil, slog.Default())
 	_, err := fixture.svc.Exchange(ctx, fixture.req)
 	var failure *TokenExchangeError
 	require.ErrorAs(t, err, &failure)

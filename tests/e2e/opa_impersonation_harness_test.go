@@ -367,9 +367,9 @@ func (j *opaImpersonation) lastAudit() map[string]any {
 // agentHumanState counts the grants and sessions whose principal is the target agent's UUID.
 func (j *opaImpersonation) agentHumanState() int {
 	principal := id.Principal(j.agent.ID.String())
-	grants, err := j.storage.UserGrants().ListByPrincipalAndAgent(context.Background(), principal, j.agent.ID)
+	grants, err := j.storage.UserGrantQueries().ListByPrincipalAndAgent(context.Background(), principal, j.agent.ID)
 	Expect(err).NotTo(HaveOccurred())
-	sessions, err := j.storage.UserSessions().ListByPrincipal(context.Background(), principal)
+	sessions, err := j.storage.UserSessionQueries().ListByPrincipal(context.Background(), principal)
 	Expect(err).NotTo(HaveOccurred())
 	return len(grants) + len(sessions)
 }

@@ -189,11 +189,12 @@ func (s *OAuth2SessionService) tokenHTTPClient(entity *model.ThirdpartyOAuth2Pro
 type OAuth2SessionService struct {
 	providerService          *thirdparty.ThirdpartyOAuth2ProviderService // Domain service that handles encryption/decryption
 	sessionRepo              ports.UserSessionRepository
+	sessionQueries           ports.UserSessionQueryRepository
 	refreshRepo              ports.UserSessionRefreshRepository
 	refreshGroup             singleflight.Group
 	background               *backgroundRefresher
-	grantRepo                ports.UserGrantRepository // For dependent agents
-	agentRepo                ports.AgentRepository     // For agent display names
+	grantRepo                ports.UserGrantQueryRepository // For dependent agents
+	agentRepo                ports.AgentRepository          // For agent display names
 	encryption               ports.EncryptionPort
 	httpClient               *http.Client // For upstream OAuth2 token endpoint calls
 	discoveryTokenHTTPClient *http.Client // Guarded client for protected-resource discovery token requests
@@ -264,8 +265,9 @@ func NewConfigFromPorts(portsCfg ports.ThirdPartyOAuth2Config, refreshCfg ports.
 func NewOAuth2SessionService(
 	providerService *thirdparty.ThirdpartyOAuth2ProviderService,
 	sessionRepo ports.UserSessionRepository,
+	sessionQueries ports.UserSessionQueryRepository,
 	refreshRepo ports.UserSessionRefreshRepository,
-	grantRepo ports.UserGrantRepository,
+	grantRepo ports.UserGrantQueryRepository,
 	agentRepo ports.AgentRepository,
 	encryption ports.EncryptionPort,
 	httpClient *http.Client,
@@ -302,6 +304,7 @@ func NewOAuth2SessionService(
 	service := &OAuth2SessionService{
 		providerService: providerService,
 		sessionRepo:     sessionRepo,
+		sessionQueries:  sessionQueries,
 		refreshRepo:     refreshRepo,
 		grantRepo:       grantRepo,
 		agentRepo:       agentRepo,
@@ -1461,7 +1464,7 @@ func (s *OAuth2SessionService) ListUserSessions(
 	ctx context.Context,
 	principal id.Principal,
 ) ([]*storage.UserSessionSummary, error) {
-	summaries, err := s.sessionRepo.ListSummariesByPrincipal(ctx, principal)
+	summaries, err := s.sessionQueries.ListSummariesByPrincipal(ctx, principal)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "failed to list sessions", "principal", principal, "error", err)
 		return nil, err

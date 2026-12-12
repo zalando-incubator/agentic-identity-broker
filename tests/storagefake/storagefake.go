@@ -26,6 +26,11 @@ type Repositories struct {
 	ServiceAccounts                ports.ServiceAccountRepository
 	UserGrants                     ports.UserGrantRepository
 	UserSessions                   ports.UserSessionRepository
+	UserGrantQueries               ports.UserGrantQueryRepository
+	UserSessionQueries             ports.UserSessionQueryRepository
+	ServiceSessionReferences       ports.ServiceSessionReferenceCounter
+	PermissionSetGrantReferences   ports.PermissionSetGrantReferenceCounter
+	CapabilityGrantReferences      ports.CapabilityGrantReferenceCounter
 	SessionRefresh                 ports.UserSessionRefreshRepository
 	SessionExpiry                  ports.UserSessionExpiryRepository
 	SessionHealth                  ports.UserSessionHealthRepository
@@ -63,19 +68,28 @@ func New() *Storage {
 	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
 	events := &domainEventRepository{}
 	return &Storage{Repos: Repositories{
-		Users:                 struct{ ports.UserRepository }{},
-		Agents:                agentRepository{},
-		Services:              providers,
-		DiscoveryStatusWriter: providers,
-		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
-		UserGrants:            struct{ ports.UserGrantRepository }{},
-		UserSessions:          sessions,
-		SessionRefresh:        sessions,
-		SessionExpiry:         sessions,
-		SessionHealth:         sessions,
-		ToolApprovals:         approvals,
-		ToolApprovalQueries:   approvals,
-		ToolApprovalMetrics:   approvals,
+		Users:                    struct{ ports.UserRepository }{},
+		Agents:                   agentRepository{},
+		Services:                 providers,
+		DiscoveryStatusWriter:    providers,
+		ServiceAccounts:          struct{ ports.ServiceAccountRepository }{},
+		UserGrants:               struct{ ports.UserGrantRepository }{},
+		UserSessions:             sessions,
+		UserGrantQueries:         struct{ ports.UserGrantQueryRepository }{},
+		UserSessionQueries:       sessions,
+		ServiceSessionReferences: sessions,
+		PermissionSetGrantReferences: struct {
+			ports.PermissionSetGrantReferenceCounter
+		}{},
+		CapabilityGrantReferences: struct {
+			ports.CapabilityGrantReferenceCounter
+		}{},
+		SessionRefresh:      sessions,
+		SessionExpiry:       sessions,
+		SessionHealth:       sessions,
+		ToolApprovals:       approvals,
+		ToolApprovalQueries: approvals,
+		ToolApprovalMetrics: approvals,
 		ApprovalSyncState: struct {
 			ports.ApprovalSyncStateRepository
 		}{},
@@ -113,9 +127,22 @@ func (s *Storage) Services() ports.ThirdpartyOAuth2ProviderRepository   { return
 func (s *Storage) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
 	return s.Repos.DiscoveryStatusWriter
 }
-func (s *Storage) ServiceAccounts() ports.ServiceAccountRepository    { return s.Repos.ServiceAccounts }
-func (s *Storage) UserGrants() ports.UserGrantRepository              { return s.Repos.UserGrants }
-func (s *Storage) UserSessions() ports.UserSessionRepository          { return s.Repos.UserSessions }
+func (s *Storage) ServiceAccounts() ports.ServiceAccountRepository  { return s.Repos.ServiceAccounts }
+func (s *Storage) UserGrants() ports.UserGrantRepository            { return s.Repos.UserGrants }
+func (s *Storage) UserSessions() ports.UserSessionRepository        { return s.Repos.UserSessions }
+func (s *Storage) UserGrantQueries() ports.UserGrantQueryRepository { return s.Repos.UserGrantQueries }
+func (s *Storage) UserSessionQueries() ports.UserSessionQueryRepository {
+	return s.Repos.UserSessionQueries
+}
+func (s *Storage) ServiceSessionReferences() ports.ServiceSessionReferenceCounter {
+	return s.Repos.ServiceSessionReferences
+}
+func (s *Storage) PermissionSetGrantReferences() ports.PermissionSetGrantReferenceCounter {
+	return s.Repos.PermissionSetGrantReferences
+}
+func (s *Storage) CapabilityGrantReferences() ports.CapabilityGrantReferenceCounter {
+	return s.Repos.CapabilityGrantReferences
+}
 func (s *Storage) SessionRefresh() ports.UserSessionRefreshRepository { return s.Repos.SessionRefresh }
 func (s *Storage) SessionExpiry() ports.UserSessionExpiryRepository   { return s.Repos.SessionExpiry }
 func (s *Storage) SessionHealth() ports.UserSessionHealthRepository   { return s.Repos.SessionHealth }
@@ -692,4 +719,24 @@ func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.
 // ListExpiringSessions reports no sessions: proactive refresh has nothing to do in wiring tests.
 func (*sessionRepository) ListExpiringSessions(context.Context, time.Time, domstorage.SessionExpiryCursor, int) ([]*domstorage.UserSession, error) {
 	return nil, nil
+}
+
+func (r *sessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*domstorage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *sessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*domstorage.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}
+
+func (r *sessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
+}
+
+func (r *sessionRepository) ListActiveByPrincipal(ctx context.Context, principal id.Principal) ([]*domstorage.UserSession, error) {
+	panic("unexpected ListActiveByPrincipal")
+}
+
+func (r *sessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (int, error) {
+	panic("unexpected CountByService")
 }

@@ -15,7 +15,7 @@ import (
 )
 
 type consentGrantStore struct {
-	ports.UserGrantRepository
+	ports.UserGrantQueryRepository
 	grant *storage.UserGrant
 	err   error
 }

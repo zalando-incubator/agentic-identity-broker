@@ -100,7 +100,7 @@ func TestSessionDetailReflectsExpiryDuringProviderLookup(t *testing.T) {
 			EncryptedAccessToken: []byte("ciphertext"), AccessTokenExpiresAt: &expiry,
 			TokenType: "Bearer",
 		}))
-		service := oauth2session.NewOAuth2SessionService(providerService, sessions, sessions,
+		service := oauth2session.NewOAuth2SessionService(providerService, sessions, sessions, sessions,
 			&testGrantRepository{}, nil, nil, nil, nil, oauth2session.DefaultConfig(), slog.Default())
 		detail, err := service.GetSessionWithAgents(ctx, principal, provider.ID)
 		require.NoError(t, err)

@@ -162,7 +162,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 			Expect(upstream.Query().Get("scope")).To(Equal("openid"))
 			Expect(upstream.Query().Get("state")).To(Equal("incremental-ui"))
 
-			grant, err := GetTestStorage().UserGrants().FindByPrincipalAndAgent(ctx, id.Principal(principal), cast.Agent.ID)
+			grant, err := GetTestStorage().UserGrantQueries().FindByPrincipalAndAgent(ctx, id.Principal(principal), cast.Agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			var granted []id.PermissionSetID
 			for _, entry := range grant.GrantedPermissionSets {

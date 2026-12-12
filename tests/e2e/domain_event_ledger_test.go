@@ -170,7 +170,7 @@ var _ = Describe("Domain event ledger", func() {
 
 		JustBeforeEach(func() {
 			var err error
-			snapshot, err = store.UserGrants().FindByPrincipalAndAgent(context.Background(), id.NewPrincipal(fixtures.DefaultPrincipal().String()), agent.ID)
+			snapshot, err = store.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), id.NewPrincipal(fixtures.DefaultPrincipal().String()), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(store.RefreshTokenSessions().Create(context.Background(), &storagedomain.RefreshTokenSession{
 				Signature: "cleanup-failure-signature", RequestID: "cleanup-failure-request",

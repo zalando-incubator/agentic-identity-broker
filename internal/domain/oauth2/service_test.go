@@ -45,7 +45,7 @@ func newTestSessionTokenService() *sessiontoken.Service {
 
 // newTestAuthorizationService connects every service, as FR-020 guarantees for included
 // services at consent time. Tests of session state use newTestAuthorizationServiceWithSessions.
-func newTestAuthorizationService(agentRepo ports.AgentRepository, grantRepo ports.UserGrantRepository, cfg *OAuth2Config) ports.OAuth2Service {
+func newTestAuthorizationService(agentRepo ports.AgentRepository, grantRepo ports.UserGrantQueryRepository, cfg *OAuth2Config) ports.OAuth2Service {
 	return NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 }
 
@@ -57,7 +57,7 @@ func newConnectedSessionRepository() *MockSessionRepository {
 	return repo
 }
 
-func newTestAuthorizationServiceWithSessions(agentRepo ports.AgentRepository, grantRepo ports.UserGrantRepository, sessionRepo ports.UserSessionRepository, cfg *OAuth2Config) ports.OAuth2Service {
+func newTestAuthorizationServiceWithSessions(agentRepo ports.AgentRepository, grantRepo ports.UserGrantQueryRepository, sessionRepo ports.UserSessionRepository, cfg *OAuth2Config) ports.OAuth2Service {
 	return NewAuthorizationService(grantRepo, sessionRepo, NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 }
 

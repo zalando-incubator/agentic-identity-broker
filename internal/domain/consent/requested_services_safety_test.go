@@ -48,7 +48,7 @@ func TestRequestedServiceSubmissionDependencySafety(t *testing.T) {
 				permissions = unsafeConsentPermissions{cause: cause}
 			}
 			svc := f.svc
-			service := newTestService(svc.agentRepo, nil, svc.grantRepo, svc.sessionRepo, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil))).
+			service := newTestService(svc.agentRepo, nil, svc.grantRepo, svc.grantQueries, svc.sessionRepo, svc.sessionQueries, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil))).
 				WithRequestedServices(servicescope.NewResolver(lookup, svc.psService, testCapabilities, "https://broker.example.com"), servicescope.NewEvaluator(permissions, testCapabilities, f.snapshots))
 			before := f.grants.firstGrant().Copy()
 			grant, _, err := service.GrantConsent(context.Background(), f.request(f.readSet))
@@ -77,7 +77,7 @@ func TestRequestedServiceSubmissionSecurityRecord(t *testing.T) {
 			f := newRequestedConsentFixture(t)
 			var logs bytes.Buffer
 			svc := f.svc
-			service := newTestService(svc.agentRepo, nil, svc.grantRepo, svc.sessionRepo, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil)))
+			service := newTestService(svc.agentRepo, nil, svc.grantRepo, svc.grantQueries, svc.sessionRepo, svc.sessionQueries, svc.refreshRepo, svc.psService, slog.New(slog.NewJSONHandler(&logs, nil)))
 			if reason != "unevaluable" {
 				service = service.WithRequestedServices(svc.requestedServices, svc.serviceEvaluator)
 			}

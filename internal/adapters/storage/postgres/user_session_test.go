@@ -526,7 +526,7 @@ func TestUserSessionRefreshDoesNotWaitForProviderConnectionInsideTransaction(t *
 	}))
 	service := oauth2session.NewOAuth2SessionService(
 		thirdparty.NewThirdpartyOAuth2ProviderService(NewPostgresThirdpartyOAuth2ProviderRepository(adapter), encryption, &noop.BranchKeyManager{}, nil, false, slog.Default()),
-		sessions, sessions, nil, nil, encryption, &http.Client{Timeout: time.Second}, nil, oauth2session.DefaultConfig(), slog.Default(),
+		sessions, sessions, sessions, nil, nil, encryption, &http.Client{Timeout: time.Second}, nil, oauth2session.DefaultConfig(), slog.Default(),
 	)
 	adapter.db.SetMaxOpenConns(1)
 	refreshCtx, cancel := context.WithTimeout(ctx, 2*time.Second)

@@ -326,8 +326,8 @@ func TestCredentialIdentity_EmptyRecordedIdentityIsNotLegacyAbsence(t *testing.T
 			config := oauth2session.DefaultConfig()
 			config.CallbackBaseURL = "https://broker.example.com"
 			config.CredentialFiles = map[string]ports.CredentialFileBinding{"empty-identity": binding}
-			h.service = oauth2session.NewOAuth2SessionService(h.providers, h.sessions,
-				emptyIdentityRefreshRepository{h.sessions.(ports.UserSessionRefreshRepository)},
+			h.service = oauth2session.NewOAuth2SessionService(h.providers, h.sessions, h.sessions,
+				emptyIdentityRefreshRepository{h.sessions},
 				&testGrantRepository{}, &testAgentRepository{}, newTestEncryption(t),
 				h.endpoint.server.Client(), jweService, config, slog.Default()).WithCredentialFileReader(h.reader)
 			_, err = h.service.ForceRefreshSession(context.Background(), principal, provider.ID)

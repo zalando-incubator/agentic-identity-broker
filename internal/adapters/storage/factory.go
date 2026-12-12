@@ -32,36 +32,41 @@ type signingKeyAdapter interface {
 // Adapters implement repository interfaces (UserRepository, etc.)
 // This struct is returned by NewAdapter factory function.
 type Adapter struct {
-	lifecycle              lifecycleAdapter
-	users                  ports.UserRepository
-	agents                 ports.AgentRepository
-	providers              ports.ThirdpartyOAuth2ProviderRepository
-	discoveryStatusWriter  ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
-	userGrants             ports.UserGrantRepository
-	userSessions           ports.UserSessionRepository
-	sessionRefresh         ports.UserSessionRefreshRepository
-	sessionExpiry          ports.UserSessionExpiryRepository
-	sessionHealth          ports.UserSessionHealthRepository
-	toolApprovals          ports.ToolApprovalRepository
-	toolApprovalQueries    ports.ToolApprovalQueryRepository
-	toolApprovalMetrics    ports.ToolApprovalMetricsRepository
-	approvalSyncState      ports.ApprovalSyncStateRepository
-	permissionSets         ports.PermissionSetRepository
-	capabilityGroups       ports.CapabilityGroupRepository
-	capabilities           ports.CapabilityRepository
-	agentReferences        ports.AgentPermissionSetReferenceRepository
-	capabilityModelLock    ports.CapabilityModelWriteLock
-	brokerCredentials      ports.ClientCredentialRepository
-	signingKeys            signingKeyAdapter
-	refreshTokenSessions   ports.RefreshTokenSessionRepository
-	transactions           ports.StorageTransactionManager
-	authorizationCodes     ports.AuthorizationCodeRepository
-	pkceSessions           ports.PKCESessionRepository
-	clientAssertionReplays ports.ClientAssertionReplayRepository
-	serviceAccounts        ports.ServiceAccountRepository
-	domainEvents           ports.DomainEventAppender
-	domainEventRetention   ports.DomainEventRetention
-	domainEventReferences  ports.DomainEventReferenceReader
+	lifecycle                    lifecycleAdapter
+	users                        ports.UserRepository
+	agents                       ports.AgentRepository
+	providers                    ports.ThirdpartyOAuth2ProviderRepository
+	discoveryStatusWriter        ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	userGrants                   ports.UserGrantRepository
+	userGrantQueries             ports.UserGrantQueryRepository
+	permissionSetGrantReferences ports.PermissionSetGrantReferenceCounter
+	capabilityGrantReferences    ports.CapabilityGrantReferenceCounter
+	userSessions                 ports.UserSessionRepository
+	userSessionQueries           ports.UserSessionQueryRepository
+	serviceSessionReferences     ports.ServiceSessionReferenceCounter
+	sessionRefresh               ports.UserSessionRefreshRepository
+	sessionExpiry                ports.UserSessionExpiryRepository
+	sessionHealth                ports.UserSessionHealthRepository
+	toolApprovals                ports.ToolApprovalRepository
+	toolApprovalQueries          ports.ToolApprovalQueryRepository
+	toolApprovalMetrics          ports.ToolApprovalMetricsRepository
+	approvalSyncState            ports.ApprovalSyncStateRepository
+	permissionSets               ports.PermissionSetRepository
+	capabilityGroups             ports.CapabilityGroupRepository
+	capabilities                 ports.CapabilityRepository
+	agentReferences              ports.AgentPermissionSetReferenceRepository
+	capabilityModelLock          ports.CapabilityModelWriteLock
+	brokerCredentials            ports.ClientCredentialRepository
+	signingKeys                  signingKeyAdapter
+	refreshTokenSessions         ports.RefreshTokenSessionRepository
+	transactions                 ports.StorageTransactionManager
+	authorizationCodes           ports.AuthorizationCodeRepository
+	pkceSessions                 ports.PKCESessionRepository
+	clientAssertionReplays       ports.ClientAssertionReplayRepository
+	serviceAccounts              ports.ServiceAccountRepository
+	domainEvents                 ports.DomainEventAppender
+	domainEventRetention         ports.DomainEventRetention
+	domainEventReferences        ports.DomainEventReferenceReader
 }
 
 // NewAdapter creates a PostgreSQL storage adapter based on configuration.
@@ -104,41 +109,47 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 	toolApprovalRepo := postgres.NewToolApprovalRepository(pgAdapter)
 	signingKeys := postgres.NewSigningKeyRepo(pgAdapter)
 	sessions := postgres.NewUserSessionRepository(pgAdapter)
+	grants := postgres.NewUserGrantRepository(pgAdapter)
 	providerRepo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(pgAdapter)
 	capabilities := postgres.NewCapabilityRepository(pgAdapter)
 	agents := postgres.NewAgentRepository(pgAdapter)
 
 	return &Adapter{
-		lifecycle:              pgAdapter,
-		users:                  pgAdapter,
-		agents:                 agents,
-		providers:              providerRepo,
-		discoveryStatusWriter:  providerRepo,
-		userGrants:             postgres.NewUserGrantRepository(pgAdapter),
-		userSessions:           sessions,
-		sessionRefresh:         sessions,
-		sessionExpiry:          sessions,
-		sessionHealth:          sessions,
-		toolApprovals:          toolApprovalRepo,
-		toolApprovalQueries:    toolApprovalRepo,
-		toolApprovalMetrics:    toolApprovalRepo,
-		approvalSyncState:      postgres.NewApprovalSyncStateRepository(pgAdapter),
-		permissionSets:         postgres.NewPermissionSetRepository(pgAdapter),
-		capabilityGroups:       capabilities,
-		capabilities:           capabilities,
-		agentReferences:        agents,
-		capabilityModelLock:    postgres.NewCapabilityModelLock(pgAdapter),
-		brokerCredentials:      postgres.NewClientCredentialRepo(pgAdapter),
-		signingKeys:            signingKeys,
-		authorizationCodes:     postgres.NewAuthorizationCodeRepo(pgAdapter),
-		refreshTokenSessions:   postgres.NewRefreshTokenSessionRepo(pgAdapter),
-		transactions:           pgAdapter,
-		pkceSessions:           postgres.NewPKCESessionRepo(pgAdapter),
-		clientAssertionReplays: postgres.NewClientAssertionReplayRepo(pgAdapter),
-		serviceAccounts:        postgres.NewServiceAccountRepository(pgAdapter),
-		domainEvents:           pgAdapter,
-		domainEventRetention:   pgAdapter,
-		domainEventReferences:  pgAdapter,
+		lifecycle:                    pgAdapter,
+		users:                        pgAdapter,
+		agents:                       agents,
+		providers:                    providerRepo,
+		discoveryStatusWriter:        providerRepo,
+		userGrants:                   grants,
+		userGrantQueries:             grants,
+		permissionSetGrantReferences: grants,
+		capabilityGrantReferences:    grants,
+		userSessionQueries:           sessions,
+		serviceSessionReferences:     sessions,
+		userSessions:                 sessions,
+		sessionRefresh:               sessions,
+		sessionExpiry:                sessions,
+		sessionHealth:                sessions,
+		toolApprovals:                toolApprovalRepo,
+		toolApprovalQueries:          toolApprovalRepo,
+		toolApprovalMetrics:          toolApprovalRepo,
+		approvalSyncState:            postgres.NewApprovalSyncStateRepository(pgAdapter),
+		permissionSets:               postgres.NewPermissionSetRepository(pgAdapter),
+		capabilityGroups:             capabilities,
+		capabilities:                 capabilities,
+		agentReferences:              agents,
+		capabilityModelLock:          postgres.NewCapabilityModelLock(pgAdapter),
+		brokerCredentials:            postgres.NewClientCredentialRepo(pgAdapter),
+		signingKeys:                  signingKeys,
+		authorizationCodes:           postgres.NewAuthorizationCodeRepo(pgAdapter),
+		refreshTokenSessions:         postgres.NewRefreshTokenSessionRepo(pgAdapter),
+		transactions:                 pgAdapter,
+		pkceSessions:                 postgres.NewPKCESessionRepo(pgAdapter),
+		clientAssertionReplays:       postgres.NewClientAssertionReplayRepo(pgAdapter),
+		serviceAccounts:              postgres.NewServiceAccountRepository(pgAdapter),
+		domainEvents:                 pgAdapter,
+		domainEventRetention:         pgAdapter,
+		domainEventReferences:        pgAdapter,
 	}, nil
 }
 
@@ -220,6 +231,31 @@ func (a *Adapter) UserGrants() ports.UserGrantRepository {
 // Used for user session CRUD operations.
 func (a *Adapter) UserSessions() ports.UserSessionRepository {
 	return a.userSessions
+}
+
+// UserGrantQueries returns the user-grant query port.
+func (a *Adapter) UserGrantQueries() ports.UserGrantQueryRepository {
+	return a.userGrantQueries
+}
+
+// UserSessionQueries returns the user-session query port.
+func (a *Adapter) UserSessionQueries() ports.UserSessionQueryRepository {
+	return a.userSessionQueries
+}
+
+// ServiceSessionReferences returns the service session reference counter.
+func (a *Adapter) ServiceSessionReferences() ports.ServiceSessionReferenceCounter {
+	return a.serviceSessionReferences
+}
+
+// PermissionSetGrantReferences returns the permission-set grant reference counter.
+func (a *Adapter) PermissionSetGrantReferences() ports.PermissionSetGrantReferenceCounter {
+	return a.permissionSetGrantReferences
+}
+
+// CapabilityGrantReferences returns the capability grant reference counter.
+func (a *Adapter) CapabilityGrantReferences() ports.CapabilityGrantReferenceCounter {
+	return a.capabilityGrantReferences
 }
 
 // SessionRefresh returns the refresh transaction interface for user sessions.

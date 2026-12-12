@@ -118,7 +118,7 @@ func (j *grantContextJourney) narrowConsent() *storage.UserGrant {
 	DeferCleanup(func() { _ = resp.Body.Close() })
 	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
 	Expect(resp.Body.Close()).To(Succeed())
-	grant, err := j.broker.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), j.broker.Principal, j.broker.Agent.ID)
+	grant, err := j.broker.Storage.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), j.broker.Principal, j.broker.Agent.ID)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(grant.ID).To(Equal(j.broker.Grant.ID))
 	Expect(grant.UpdatedAt.After(j.broker.Grant.UpdatedAt)).To(BeTrue())
@@ -388,7 +388,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 
 		// Scenario US3.1 from specs/054-authzen-delegation-pip/spec.md
 		It("resolves concurrently with exchange and gives body policy the documented direct context members", func() {
-			grant, err := j.broker.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), j.broker.Principal, j.broker.Agent.ID)
+			grant, err := j.broker.Storage.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), j.broker.Principal, j.broker.Agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			headersResp, bodyResp := j.BodyCallWith(authzenRepoResource, map[string]string{
 				"x-expected-grant-id":     grant.ID.String(),
