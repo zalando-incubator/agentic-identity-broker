@@ -30,8 +30,8 @@ func TestActivityServicePagesThroughPostgres(t *testing.T) {
 	const total = 250
 	want := make([]stored, 0, total)
 	for n := range total {
-		// Groups of five events share one instant, so pages end inside a group.
-		occurredAt := ownerReaderInstant.Add(-time.Duration(n/5) * time.Millisecond)
+		// Groups of seven put each 50-entry page boundary inside a timestamp tie.
+		occurredAt := ownerReaderInstant.Add(-time.Duration(n/7) * time.Millisecond)
 		eventID := appendOwnerEvent(t, store, revoked, &alice, &alice, occurredAt, map[string]any{
 			"agent_id": "0f9d4c2e-1111-4222-8333-444455556666",
 		})

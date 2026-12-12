@@ -1722,17 +1722,11 @@ func impersonationIssuerPath(rule, issuer int) string {
 	return fmt.Sprintf("oauth2_authorization_server.impersonation.rules[%d].trusted_issuers[%d]", rule, issuer)
 }
 
-// newImpersonationJWKSFactory returns the prebuilt provider of a local key source, and otherwise
-// shares a cached remote JWKS provider across rules with the same issuer and JWKS settings,
-// discovering the JWKS URI when it is not configured.
 // newActivityHandler builds the activity read path over the principal policy that renders the
 // stored principals.
 func (b *Builder) newActivityHandler(policy ports.PrincipalPolicy) (*activity.ListHandler, error) {
-	reader := b.storage.DomainEventOwners()
-	if reader == nil {
-		return nil, fmt.Errorf("domain event owner reader is required for the activity API")
-	}
-	service, err := domainactivity.NewService(reader, policy, domainevent.Definitions(), b.config.DomainEvents.Enabled)
+	service, err := domainactivity.NewService(
+		b.storage.DomainEventOwners(), policy, domainevent.Definitions(), b.config.DomainEvents.Enabled)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create activity service: %w", err)
 	}
@@ -1744,6 +1738,9 @@ func (b *Builder) newActivityHandler(policy ports.PrincipalPolicy) (*activity.Li
 	return activity.NewListHandler(service, b.logger), nil
 }
 
+// newImpersonationJWKSFactory returns the prebuilt provider of a local key source, and otherwise
+// shares a cached remote JWKS provider across rules with the same issuer and JWKS settings,
+// discovering the JWKS URI when it is not configured.
 func (b *Builder) newImpersonationJWKSFactory(
 	httpClient *http.Client,
 	local map[impersonationSourceKey]tokenexchange.JWKSProvider,

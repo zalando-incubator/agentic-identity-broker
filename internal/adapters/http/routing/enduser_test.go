@@ -222,6 +222,7 @@ func TestSetupEnduserRoutes_ActivityRequiresPrincipal(t *testing.T) {
 			router.ServeHTTP(authenticated, authenticatedReq)
 			require.Equal(t, test.status, authenticated.Code, authenticated.Body.String())
 			require.JSONEq(t, test.body, authenticated.Body.String())
+			require.Equal(t, "no-store", authenticated.Header().Get("Cache-Control"))
 
 			for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 				writeReq := httptest.NewRequest(method, "/api/me/activity", nil)

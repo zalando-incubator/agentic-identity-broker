@@ -101,6 +101,7 @@ func requireJSON(t *testing.T, recorder *httptest.ResponseRecorder, status int, 
 	t.Helper()
 	require.Equal(t, status, recorder.Code, recorder.Body.String())
 	assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", recorder.Header().Get("Cache-Control"), "a shared cache must not keep an owner's page")
 	require.JSONEq(t, body, recorder.Body.String())
 }
 
@@ -217,13 +218,15 @@ func TestListFailureIsGenericAndLogged(t *testing.T) {
 			var output bytes.Buffer
 			capture := &recordingHandler{}
 			logs := telemetry.NewContextHandler(telemetry.NewMultiHandler(slog.NewJSONHandler(&output, nil), capture))
-			request := authenticated("/api/me/activity")
+			request := authenticated("/api/me/activity?limit=2&cursor=" + exampleCursor)
 			holder := security.NewCaptureHolder(security.TransportCapture{TraceID: "0123456789abcdef0123456789abcdef"})
 			request = request.WithContext(security.WithCaptureHolder(request.Context(), holder))
 
 			recorder := serve(t, service, logs, request)
 
 			requireJSON(t, recorder, http.StatusInternalServerError, internalBody)
+			require.Len(t, service.requests, 1)
+			assert.Equal(t, exampleCursor, service.requests[0].Cursor, "the read used the request cursor")
 			assert.NotContains(t, recorder.Body.String(), "data", "no partial page")
 			assert.NotContains(t, recorder.Body.String(), "row-quote-marker")
 

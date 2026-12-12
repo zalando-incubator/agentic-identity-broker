@@ -24,6 +24,10 @@ follows it exactly. `info.version` rises from `2.3.0` to `2.4.0`.
       authenticated request returns `404` (before query validation; authentication still runs
       first). A client uses this response to learn whether activity is offered.
 
+      **Caching**: Every response that the activity handler writes (`200`, `404`, `500`, and
+      the handler's `400`) has `Cache-Control: no-store`. A response is for one user and one
+      moment. Do not store it in a shared cache.
+
       **Compatibility**:
 
       - An entry can gain optional members, and `attributes` can gain members. Ignore members
@@ -65,6 +69,12 @@ follows it exactly. `info.version` rises from `2.3.0` to `2.4.0`.
     responses:
       "200":
         description: One page of activity
+        headers:
+          Cache-Control:
+            description: Always `no-store`. A page is for the authenticated user only.
+            schema:
+              type: string
+              example: no-store
         content:
           application/json:
             schema:
@@ -94,12 +104,31 @@ follows it exactly. `info.version` rises from `2.3.0` to `2.4.0`.
               error: missing or empty principal
       "404":
         description: Activity is not offered by this deployment. Takes precedence over query validation (`400`) on authenticated requests.
+        headers:
+          Cache-Control:
+            description: Always `no-store`, so that the answer does not outlive a change of the deployment.
+            schema:
+              type: string
+              example: no-store
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/ErrorResponse"
       "500":
-        $ref: "#/components/responses/InternalServerError"
+        description: The read failed. The response holds no entry.
+        headers:
+          Cache-Control:
+            description: Always `no-store`.
+            schema:
+              type: string
+              example: no-store
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ErrorResponse"
+            example:
+              error: internal server error
+              message: an unexpected error occurred
       "503":
         description: |
           Authentication dependency unavailable (for example the JWT key set cannot be reached).

@@ -71,6 +71,7 @@ The entries are ordered from the newest to the oldest.
 
 - `limit` sets the maximum number of entries of a page. It is an integer from 1 to 100. The default is 50. Write it in decimal digits without a sign or leading zeros.
 - `next_cursor` is present when older entries exist. Send its value as `cursor` to read the next page. When `next_cursor` is absent, you have the last page.
+- A page that you read with a cursor can be empty. Then no older entries remain. Keep the entries that you show.
 - A cursor is opaque. Do not read it or build it. You can change `limit` between pages.
 - An entry that is stored while you read does not move the entries of later pages. Each entry appears one time.
 
@@ -89,7 +90,14 @@ Host: broker.example.com
 | `401` | | The request has no authenticated user. |
 | `404` | `activity is not available` | This deployment does not offer activity. |
 
-An empty `data` list means that the user has no activity. A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
+An empty `data` list has two meanings:
+
+- On the first page (a request without `cursor`), the user has no visible activity.
+- On a page that you read with a cursor, no older entries remain. Keep the entries that you show.
+
+A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
+
+The responses of this operation have `Cache-Control: no-store`. Do not store them in a shared cache.
 
 ## Authorization Redirect URIs
 

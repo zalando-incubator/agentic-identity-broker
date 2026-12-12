@@ -175,6 +175,8 @@ func writeJSON(w http.ResponseWriter, statusCode int, data any) {
 		statusCode = http.StatusInternalServerError
 		body = []byte(`{"error":"internal server error","message":"an unexpected error occurred"}`)
 	}
+	// A shared cache must not keep an owner's page or the availability answer.
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	_, _ = w.Write(body)
