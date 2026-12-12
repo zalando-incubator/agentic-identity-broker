@@ -325,7 +325,7 @@ provider login, and repeat the agent's request (US3.1–US3.5).
 
 **Database & Persistence** (Principle IX):
 - [X] T102 [P] Verify that migrations `059` and `060` are the next sequential numbers and atomic in both directions
-- [ ] T103 [P] Run `just test-integration-postgres` on embedded PostgreSQL (see Format: PostgreSQL-backed runs; `adrs/20261210-160625-embedded-postgres-test-servers.md`). A PostgreSQL start failure is a failure of this task. Migration, parity, projection, recording, lock, and post-commit rejection (T058a) tests pass
+- [X] T103 [P] Run `just test-integration-postgres` on embedded PostgreSQL (see Format: PostgreSQL-backed runs; `adrs/20261210-160625-embedded-postgres-test-servers.md`). A PostgreSQL start failure is a failure of this task. Migration, parity, projection, recording, lock, and post-commit rejection (T058a) tests pass
 
 **Security** (Principles I, III):
 - [X] T105 Verify that invalidation has no switch (SR-001), every uncertain state releases no token (SR-002), the check precedes decryption (SR-004), and no cryptography changed
@@ -342,8 +342,8 @@ provider login, and repeat the agent's request (US3.1–US3.5).
 - [X] T110 Run `just check` and `just test`
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T111 Run `just test-e2e-backend` (web build, PostgreSQL prefetch, and `ginkgo --label-filter="!performance && !docker" ./tests/e2e/`) and `just test-e2e-frontend` (with a single-worker `E2E_CAPTURE_SCREENSHOTS=true` capture run per `tests/e2e/frontend/AGENTS.md`); all suites pass, and `tests/e2e/frontend/coverage/screenshots/sessions_client_id_invalidated_login_required.png` exists (`.github/workflows/screenshots.yml` publishes to `tests/e2e/screenshots/`)
-- [ ] T112 Run the full gate in `CONTRIBUTING.md` (`just verify`) and record the result, including any stage the environment cannot run
+- [X] T111 Run `just test-e2e-backend` (web build, PostgreSQL prefetch, and `ginkgo --label-filter="!performance && !docker" ./tests/e2e/`) and `just test-e2e-frontend` (with a single-worker `E2E_CAPTURE_SCREENSHOTS=true` capture run per `tests/e2e/frontend/AGENTS.md`); all suites pass, and `tests/e2e/frontend/coverage/screenshots/sessions_client_id_invalidated_login_required.png` exists (`.github/workflows/screenshots.yml` publishes to `tests/e2e/screenshots/`)
+- [X] T112 Run the full gate in `CONTRIBUTING.md` (`just verify`) and record the result, including any stage the environment cannot run
 
 **Frontend** (Principle XI):
 - [X] T113 Verify that the reused "Login required" state needs no new component, token, or CSS, and that the screenshot shows the badge and Login action
