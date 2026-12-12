@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 **Date**: 2026-12-10
-**Supersedes (in part)**: 20261127-130441-object-labels-annotations (512 KiB Agent PUT body cap)
+**Supersedes (in part)**: 20261127-130441-object-labels-annotations (512 KiB Agent PUT body cap); 20261211-142229-capability-object-metadata decision 5 (Capability Group cap shared with Agent writes; its 512 KiB value is retained)
 **Extends**: 047-unique-agent-external-id-reconcile decision 2 (preserved omitted members)
 
 **Revision scope**: Feature-local revision of the ADR introduced by this PR, for AP-03 review. Implementation replaces the unmerged `adrs/20261210-150016-agent-icons-image-mode.md` with this text only after supplied approval covers it; the Status line is the constitution-required ADR status, not a record of maintainer sign-off.
@@ -14,6 +14,8 @@ Operators need recognizable Agent artwork on the delegation overview, the Agent 
 `20261119-211813-service-icons-image-mode` defines an SVG acceptance policy and an image-only rendering boundary for services. That decision covers only the third-party service. It does not cover Agents. The specification requires an explicit decision to reuse that policy for Agents (SR-001).
 
 `20261127-130441-object-labels-annotations` sets a 512 KiB body cap for Agent ID-addressed `PUT` and collection `PUT`. The cap admits the largest annotation map when every byte is sent as a six-byte `\u00XX` escape (393,216 bytes). A maximum-size icon sent the same way needs another 393,216 bytes. A valid definition with both members at their limits does not fit in 512 KiB.
+
+`20261211-142229-capability-object-metadata` decision 5 keeps the Capability Group request body at the 512 KiB cap that it shares with Agent writes. Raising the Agent cap must not raise the Capability Group cap with it.
 
 The feature contract is [agent-icons.md](contracts/agent-icons.md). The research record is [research.md](research.md).
 
@@ -40,7 +42,7 @@ Admin `AgentCreateRequest` and `AgentUpdateRequest` accept `icon_svg`. The `Agen
 
 The handler detects member presence with the same `encoding/json` key matching that sets the value. A body with differently cased or duplicate keys therefore cannot set the value without also counting as present. The reconciliation no-op comparison includes the icon. A replay with the same icon, an omitted icon, or a repeated removal of an absent icon writes nothing, records no mutation log, and keeps `updated_at`. Responses omit an absent icon. This is an additive policy for one member. It does not change the omission rules of other Agent members.
 
-The Agent ID-addressed `PUT` and collection `PUT` body caps rise from 512 KiB to 1 MiB. A definition with a maximum annotation map and a maximum icon, both fully escaped, needs 786,432 bytes for these two members. This partly supersedes the 512 KiB Agent cap of `20261127-130441-object-labels-annotations`. Capability Group writes keep a separate `maxCapabilityGroupWriteBody = 512 << 10` instead of reusing `maxAgentWriteBody`; their 512 KiB cap must not rise as a side effect. Boundary tests decode a valid Capability Group body at 512 KiB and refuse one byte more, independently of the Agent 1 MiB boundary. The Service Account caps and the uncapped `POST /api/agents` read are unchanged.
+The Agent ID-addressed `PUT` and collection `PUT` body caps rise from 512 KiB to 1 MiB. A definition with a maximum annotation map and a maximum icon, both fully escaped, needs 786,432 bytes for these two members. This partly supersedes the 512 KiB Agent cap of `20261127-130441-object-labels-annotations`. Capability Group writes keep a separate `maxCapabilityGroupWriteBody = 512 << 10` instead of reusing `maxAgentWriteBody`; their 512 KiB cap must not rise as a side effect. This partly supersedes decision 5 of `20261211-142229-capability-object-metadata` only where it says that the Capability Group cap is shared with Agent writes; the Capability Group cap stays 512 KiB, and the rest of that decision is unchanged. Boundary tests decode a valid Capability Group body at 512 KiB and refuse one byte more, independently of the Agent 1 MiB boundary. The Service Account caps and the uncapped `POST /api/agents` read are unchanged.
 
 ### End-user projections
 
@@ -92,6 +94,7 @@ A rollback migration drops the column and loses only Agent artwork.
 
 - [20261119-211813-service-icons-image-mode](../../adrs/20261119-211813-service-icons-image-mode.md)
 - [20261127-130441-object-labels-annotations](../../adrs/20261127-130441-object-labels-annotations.md)
+- [20261211-142229-capability-object-metadata](../../adrs/20261211-142229-capability-object-metadata.md)
 - [047-unique-agent-external-id-reconcile](../../adrs/047-unique-agent-external-id-reconcile.md)
 - [20261204-150000-postgres-only-storage](../../adrs/20261204-150000-postgres-only-storage.md)
 - [SVG secure animated mode](https://www.w3.org/TR/SVG2/conform.html#secure-animated-mode)

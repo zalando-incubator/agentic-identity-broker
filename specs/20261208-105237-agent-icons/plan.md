@@ -56,7 +56,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 - [x] **Hexagonal Architecture**: Handlers parse presence. The `agents` domain service enforces the merge and validation. The repository persists. Read models come from domain services.
 - [x] **Persistence Patterns**: Explicit SQL columns in every Agent query. The existing `AgentRepository` port is unchanged.
 
-**Post-design re-check (Phase 1)**: All gates pass except the sign-off gate. The feature needs no constitutional exception. The 1 MiB body cap partly supersedes `20261127-130441-object-labels-annotations` and is recorded in ADR `20261210-150016-agent-icons-image-mode` (Principle II).
+**Post-design re-check (Phase 1)**: All gates pass except the sign-off gate. The feature needs no constitutional exception. The 1 MiB body cap partly supersedes `20261127-130441-object-labels-annotations`, and the separate Capability Group constant partly supersedes the shared-cap statement of `20261211-142229-capability-object-metadata` decision 5 while keeping its 512 KiB value. ADR `20261210-150016-agent-icons-image-mode` records both (Principle II).
 
 ## Approval Items
 
@@ -64,7 +64,7 @@ The feature reuses the accepted service-icon document policy and rendering bound
 |----|------|----------|---------|
 | AP-01 | API | Proposed: Admin `icon_svg` on Agent create, ID-addressed update, reconcile, detail, and list. Omission preserves the icon on updates, `null` removes it, the no-op comparison includes it, the neutral `IconSvg` base retains compatible owner-specific schemas, and the Admin API becomes 4.2.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:5-58 |
 | AP-02 | API | Proposed: end-user `AgentDelegation.iconSvg`, Agent detail `data.agent.icon_svg`, and `agent_icon_svg` only on `GET /api/approvals/{id}` through `ToolApprovalSingleDetail` (lists retain the base). Use neutral `IconSvg`; deprecate both unpopulated `logoUrl` members throughout 2.x with removal targeted at 3.0.0, not this feature, and document AgentDetail mixed casing. SVG-or-initial on the three identity blocks; remove the CIMD section's legacy logo path. The End-User API becomes 2.4.0 | specs/20261208-105237-agent-icons/contracts/agent-icons.md:60-98 |
-| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-97 |
+| AP-03 | ADR | `20261210-150016-agent-icons-image-mode`: reuse the service-icon policy and image-only boundary for Agents. Partly supersedes `20261127-130441-object-labels-annotations` on the Agent body cap, and `20261211-142229-capability-object-metadata` decision 5 only on the Capability Group cap being shared with Agent writes (its 512 KiB value is retained) | specs/20261208-105237-agent-icons/20261210-150016-agent-icons-image-mode.md:1-100 |
 | AP-04 | Decision | Proposed persisted schema change: migration `059_agent_icon_svg` adds a nullable `agents.icon_svg` with a 1–65,536 octet check. A rollback drops the icons | specs/20261208-105237-agent-icons/data-model.md:40-56 |
 | AP-05 | Decision | Proposed: raise only Agent ID-addressed and collection `PUT` body caps from 512 KiB to 1 MiB; keep Capability Groups independently capped at 512 KiB | specs/20261208-105237-agent-icons/research.md:30-34 |
 
@@ -211,7 +211,7 @@ tests/integration/migrations/agent_icons_migration_test.go
 
 ## Complexity Tracking
 
-No constitutional violation. The only deviation from an accepted ADR, the Agent body cap, is recorded in ADR `20261210-150016-agent-icons-image-mode` as a partial supersession (AP-03, AP-05).
+No constitutional violation. The only deviations from accepted ADRs concern request body caps: the Agent cap rises to 1 MiB (`20261127-130441-object-labels-annotations`), and the Capability Group cap, unchanged at 512 KiB, no longer shares the Agent constant (`20261211-142229-capability-object-metadata` decision 5). ADR `20261210-150016-agent-icons-image-mode` records both as partial supersessions (AP-03, AP-05).
 
 ## Design Review — 2026-12-10
 
