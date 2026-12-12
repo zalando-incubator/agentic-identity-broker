@@ -62,7 +62,7 @@ func incrementalAuthorizationSchema(t *testing.T, compiler *jsonschema.Compiler,
 
 func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
-	assert.Equal(t, "2.3.0", document["info"].(map[string]any)["version"])
+	assert.Equal(t, "2.4.0", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")
@@ -85,6 +85,104 @@ func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	var body any
 	require.NoError(t, json.Unmarshal(example, &body))
 	assert.NoError(t, incrementalAuthorizationSchema(t, compiler, "ServiceSessionDetailResponse").Validate(body))
+}
+
+func TestAgentIconsRevisionContract(t *testing.T) {
+	document, _ := incrementalAuthorizationContract(t)
+	info := document["info"].(map[string]any)
+	assert.Equal(t, "2.4.0", info["version"])
+	assert.Contains(t, info["description"], "Agent Icons (End-User API 2.4.0)")
+	assert.Contains(t, info["description"], "Granted Capabilities (End-User API 2.3.0)")
+	assert.Contains(t, info["description"], "context.granted_capabilities")
+	schemas := document["components"].(map[string]any)["schemas"].(map[string]any)
+	for _, member := range []struct{ schema, field string }{
+		{"AgentDelegation", "iconSvg"},
+		{"AgentDetail", "icon_svg"},
+		{"ToolApprovalSingleDetail", "agent_icon_svg"},
+	} {
+		t.Run(member.schema, func(t *testing.T) {
+			owner := schemas[member.schema].(map[string]any)
+			if member.schema == "ToolApprovalSingleDetail" {
+				owner = owner["allOf"].([]any)[1].(map[string]any)
+			}
+			property := owner["properties"].(map[string]any)[member.field].(map[string]any)
+			assert.Equal(t, []any{map[string]any{"$ref": "#/components/schemas/IconSvg"}}, property["allOf"])
+			required, _ := owner["required"].([]any)
+			assert.NotContains(t, required, member.field)
+		})
+	}
+	assert.Contains(t, schemas["AgentDetail"].(map[string]any)["description"], "Mixed-casing compatibility")
+	for _, member := range []struct{ schema, replacement string }{
+		{"AgentDelegation", "iconSvg"},
+		{"AgentDetail", "icon_svg"},
+	} {
+		t.Run(member.schema+"_legacy_logo", func(t *testing.T) {
+			owner := schemas[member.schema].(map[string]any)
+			logo := owner["properties"].(map[string]any)["logoUrl"].(map[string]any)
+			assert.Equal(t, true, logo["deprecated"])
+			assert.Equal(t, "string", logo["type"])
+			assert.Equal(t, "uri", logo["format"])
+			assert.Equal(t, true, logo["nullable"])
+			assert.NotContains(t, owner["required"], "logoUrl")
+			for _, phrase := range []string{member.replacement, "unpopulated", "2.x", "3.0.0", "not 2.4.0"} {
+				assert.Contains(t, logo["description"], phrase)
+			}
+		})
+	}
+}
+
+func TestAgentIconsCompatibleSchemaContract(t *testing.T) {
+	var neutral map[string]any
+	for _, api := range []string{"admin", "enduser"} {
+		t.Run(api, func(t *testing.T) {
+			encoded, err := os.ReadFile("../../api/" + api + "/openapi.yaml")
+			require.NoError(t, err)
+			var document map[string]any
+			require.NoError(t, yaml.Unmarshal(encoded, &document))
+			schemas := document["components"].(map[string]any)["schemas"].(map[string]any)
+			value, ok := schemas["IconSvg"]
+			require.True(t, ok, "missing owner-neutral IconSvg")
+			base := value.(map[string]any)
+			constraints := make(map[string]any)
+			for key, value := range base {
+				if key != "description" && key != "example" {
+					constraints[key] = value
+				}
+			}
+			assert.Equal(t, map[string]any{"type": "string", "nullable": true, "minLength": 1}, constraints,
+				"retain effective service constraints; decoded byte bounds are not character bounds")
+			if neutral == nil {
+				neutral = base
+			} else {
+				assert.Equal(t, neutral, base, "both APIs publish the same owner-neutral policy")
+			}
+			root := credentialSchemaValue(t, document).(map[string]any)
+			credentialOpenAPINullable(root)
+			compiler := jsonschema.NewCompiler()
+			const location = "https://broker.test/icon-contract.json"
+			require.NoError(t, compiler.AddResource(location, root))
+			names := []string{"ServiceIconSvg"}
+			if api == "admin" {
+				names = append(names, "AgentIconSvg")
+			}
+			for _, name := range names {
+				t.Run(name, func(t *testing.T) {
+					wrapper := schemas[name].(map[string]any)
+					assert.Equal(t, []any{map[string]any{"$ref": "#/components/schemas/IconSvg"}}, wrapper["allOf"])
+					for key := range wrapper {
+						assert.Contains(t, []string{"allOf", "description", "example"}, key, "wrapper must not alter effective constraints")
+					}
+					schema, err := compiler.Compile(location + "#/components/schemas/" + name)
+					require.NoError(t, err)
+					assert.NoError(t, schema.Validate(nil))
+					assert.NoError(t, schema.Validate(`<svg xmlns="http://www.w3.org/2000/svg"/>`))
+					require.Error(t, schema.Validate(""))
+					require.Error(t, schema.Validate(12))
+					require.Error(t, schema.Validate(map[string]any{}))
+				})
+			}
+		})
+	}
 }
 
 func TestIncrementalAuthorizationSessionDetailContract(t *testing.T) {

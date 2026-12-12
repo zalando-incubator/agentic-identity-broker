@@ -198,7 +198,8 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 
 ## Agent Icons
 
-Agent artwork is optional display data in the End-User API `2.3.0` contract.
+Agent artwork is optional display data added in the End-User API `2.4.0` contract.
+The existing `2.3.0` granted-capabilities contract remains unchanged.
 Operators manage exact SVG source through the existing Admin Agent definition writes;
 clients do not fetch an image URL or a separate asset endpoint.
 
@@ -207,6 +208,14 @@ clients do not fetch an image URL or a separate asset endpoint.
 | `GET /api/consent/agents` → `data[]` | `iconSvg` | Current icon of each delegated Agent |
 | `GET /api/consent/agents/{agent-id}` → `data.agent` | `icon_svg` | Current icon of this Agent |
 | `GET /api/approvals/{id}` → `data` | `agent_icon_svg` | Current icon of the requesting Agent; single detail only |
+
+All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
+publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
+are compatible wrappers with unchanged effective constraints.
+
+`AgentDetail` is a mixed-casing compatibility object: `icon_svg` follows current
+snake_case Agent metadata such as `display_name` and `governance_url`, while the legacy
+`logoUrl` member remains camelCase. Unrelated existing schema/wire casing drift is unchanged.
 
 These members contain the exact accepted SVG document, not a URL and not a grant or
 approval snapshot. The server omits absent source. Clients must accept either omission
@@ -290,10 +299,11 @@ On the delegation card, Agent header, and approval detail, use only operator SVG
 the existing initial while absent, loading, or failed. Preserve the existing sizes
 (`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
 Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
-are deprecated in favor of `iconSvg` and `icon_svg`. The broker does not populate them;
-they are neither SVG-source aliases nor browser fallbacks. Client-asserted
-`cimd_metadata.logo_uri` also never supplies these identity blocks. The separate CIMD
-information section remains unchanged and does not display `logo_uri` or Agent SVG.
+are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
+throughout 2.x; removal targets End-User API `3.0.0`, not `2.4.0`. They are neither
+SVG-source aliases nor browser fallbacks. Client-asserted `cimd_metadata.logo_uri` also
+never supplies these identity blocks. The separate CIMD information section displays
+no artwork from `logoUrl`, `logo_uri`, or Agent SVG; its non-artwork information is unchanged.
 
 ## Service Icons
 

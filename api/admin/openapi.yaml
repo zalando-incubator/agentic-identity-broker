@@ -4516,15 +4516,20 @@ components:
 
     AgentIconSvg:
       allOf:
-        - $ref: '#/components/schemas/ServiceIconSvg'
+        - $ref: '#/components/schemas/IconSvg'
       description: |
-        Optional exact SVG document owned by an Agent, using the ServiceIconSvg acceptance policy.
+        Optional exact SVG document owned by an Agent, using the owner-neutral IconSvg acceptance policy.
         Non-null source contains 1–65,536 decoded UTF-8 bytes and is retained exactly.
         Render only as a URI-encoded image (an `<img>` data URI), never inline markup or a document.
         A number, object, array, empty or whitespace-only string, URL, path, or data URI is invalid.
       example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
 
     ServiceIconSvg:
+      allOf:
+        - $ref: '#/components/schemas/IconSvg'
+      description: Retained service-owned schema name; unchanged SVG Icon policy.
+
+    IconSvg:
       type: string
       nullable: true
       minLength: 1
