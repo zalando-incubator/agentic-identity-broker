@@ -540,7 +540,7 @@ An earlier compatibility release can instead exclude NULL-client-ID rows from ev
 
 Migration 059 adds the client-identity columns and the change-history table. It is metadata-only DDL. It takes exclusive locks on the service and session tables with `NOWAIT` and retries for about 10 seconds. A session sweep or a proactive refresh holds session row locks during provider calls, so run the upgrade outside a session sweep. If 059 fails, use the `059 UP` row of the recovery table above.
 
-Migration 060 runs after 059 releases its exclusive locks. It marks existing sessions of stored services whose recorded client ID already differs from the service's client ID. The `UPDATE` takes row locks on those sessions only and scans the session table once. When every pod runs the new release, those sessions release no token, and their users must reconnect.
+Migration 060 runs after 059 releases its exclusive locks. It marks existing sessions of stored services whose recorded client ID already differs from the service's client ID. It also marks existing sessions without a recorded client ID on stored services that previously used file-based credentials. The `UPDATE` takes row locks on those sessions only and scans the session table once. When every pod runs the new release, those sessions release no token, and their users must reconnect.
 
 During the rollout:
 

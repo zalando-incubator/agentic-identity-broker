@@ -86,9 +86,10 @@ function returns `true` when either rule holds:
 | (a) | source is `stored`, `established != nil`, and `*established != service.ClientID` |
 | (b) | some change has `Epoch > sessionEpoch` and a `ClientID` that differs from `established` (`nil` differs from every value) |
 
-Legacy sessions without an Established Client ID on a previously transitioned stored service are not
-superseded at release until an Admin client-ID change writes a history row (they continue to be
-refused at code exchange and refresh as today under `041-oauth2-client-secret-file-overrides`).
+Neither rule supersedes a legacy session without an Established Client ID on a previously
+transitioned stored service until an Admin client-ID change writes a history row. Migration `060` UP
+marks these sessions at deployment (§5), because their tokens may come from the previous file client
+ID. This release records an Established Client ID for every new session.
 
 PostgreSQL projection, used in the session column list and the usability predicates (`s` is
 `user_sessions`):
@@ -188,7 +189,8 @@ pattern (`migrations/040_add_oauth2_credential_source_and_client_identity.up.sql
 in `059` after `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`, retried a bounded number of times
 (unlike `040`, which tries once), and the marking table scan runs in `060` after `059` releases its exclusive locks. Rule (a) already
 treats pre-existing mismatched stored-service sessions as superseded until a later client-ID change,
-so splitting `059` and `060` leaves no exposure window.
+so splitting `059` and `060` leaves no exposure window for them. Transitioned legacy sessions release
+tokens until `060` commits, as they did before the upgrade.
 
 #### Migration `059_client_identity_epoch` (schema)
 
@@ -275,14 +277,18 @@ SET client_id_invalidated_at = now()
 FROM thirdparty_oauth2_services svc
 WHERE svc.id = s.service_id
   AND svc.credential_source = 'stored'
-  AND s.upstream_client_id IS NOT NULL
-  AND svc.client_id IS DISTINCT FROM s.upstream_client_id
+  AND (
+    (s.upstream_client_id IS NOT NULL AND svc.client_id IS DISTINCT FROM s.upstream_client_id)
+    OR (s.upstream_client_id IS NULL AND svc.credential_source_transitioned))
   AND s.client_id_invalidated_at IS NULL;
 ```
 
 Runs after `059` releases its exclusive locks so only refreshes and reconnects of the rows it marks
-can wait for the scan. It marks only pre-existing mismatched sessions on stored services so
+can wait for the scan. It marks pre-existing mismatched sessions on stored services so
 deployment-time invalidation is durable even if the client ID later changes to that value (FR-010).
+It also marks pre-existing sessions without a recorded client ID on stored services that were
+transitioned from file-based credentials, because their tokens may come from the previous file
+client ID. Sessions without a recorded client ID on never-transitioned stored services stay usable.
 No client ID is inferred (DB-002). Re-running UP is idempotent.
 
 

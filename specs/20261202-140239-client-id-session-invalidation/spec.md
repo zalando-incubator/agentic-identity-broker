@@ -38,6 +38,11 @@ service. Sessions for other services and all user delegations stay unchanged.
 - Q: When a session on a filesystem-sourced service has no recorded client ID (a legacy session, or one created before a stored-to-filesystem transition), what happens at its next use? → A: The broker treats it as a mismatch. It invalidates the session, returns the recovery `error_uri`, and releases no token.
 - Q: Does the feature need its own audit record, for example with an invalidated-session count? → A: No. The existing audit logging under `coding-standards/LOGGING.md` is sufficient. The feature defines no dedicated audit record and no count.
 
+### Session 2026-12-13
+
+- Q: Is the ExtProc cache window (FR-016) acceptable for issue #388, which asks for sessions to become unusable immediately? → A: Yes. The issue owner accepted the window that `cache.max_ttl` bounds.
+- Q: May a legacy session without a recorded client ID on a previously transitioned stored service keep releasing its access token until the next client-ID change? → A: No. Migration `060` invalidates these sessions at deployment, because no rule can tell which client issued their tokens. Sessions without a recorded client ID on never-transitioned stored services stay usable.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario requires one corresponding E2E scenario under `tests/e2e/`
@@ -547,9 +552,10 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
 - File changes are detected at use, not by watching files. One extra read of the small client-ID
   file before each token release from a filesystem-sourced service is acceptable.
 - The session list reports the recorded state. It does not read credential files.
-- Sessions of a stored service without a recorded client ID stay usable for token release until the
-  service's client ID changes (previously transitioned stored services continue to refuse them at
-  code exchange and refresh under `041-oauth2-client-secret-file-overrides`). This keeps the existing legacy behavior.
+- Sessions of a never-transitioned stored service without a recorded client ID stay usable for token
+  release until the service's client ID changes. This keeps the existing legacy behavior. On a
+  previously transitioned stored service, migration `060` invalidates these sessions at deployment,
+  because their tokens may come from the previous file client ID.
 - Reusing `credential_identity_changed` keeps clients and dashboards stable. No new error code is
   added.
 - **Dependency — ADR**: This feature supersedes the affected parts of

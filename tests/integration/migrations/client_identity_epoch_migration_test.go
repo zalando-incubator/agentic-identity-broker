@@ -17,19 +17,24 @@ import (
 )
 
 const (
-	clientIdentityStoredService     = "59000000-0000-0000-0000-000000000001"
-	clientIdentityFilesystemService = "59000000-0000-0000-0000-000000000002"
-	clientIdentityMismatchedSession = "59000000-0000-0000-0000-000000000101"
-	clientIdentityCurrentSession    = "59000000-0000-0000-0000-000000000102"
-	clientIdentityLegacySession     = "59000000-0000-0000-0000-000000000103"
-	clientIdentityFileSession       = "59000000-0000-0000-0000-000000000104"
-	clientIdentityRejectedSession   = "59000000-0000-0000-0000-000000000105"
-	clientIdentityRejectedAt        = "2026-01-02 03:04:05+00"
+	clientIdentityStoredService              = "59000000-0000-0000-0000-000000000001"
+	clientIdentityFilesystemService          = "59000000-0000-0000-0000-000000000002"
+	clientIdentityTransitionedService        = "59000000-0000-0000-0000-000000000004"
+	clientIdentityMismatchedSession          = "59000000-0000-0000-0000-000000000101"
+	clientIdentityCurrentSession             = "59000000-0000-0000-0000-000000000102"
+	clientIdentityLegacySession              = "59000000-0000-0000-0000-000000000103"
+	clientIdentityFileSession                = "59000000-0000-0000-0000-000000000104"
+	clientIdentityRejectedSession            = "59000000-0000-0000-0000-000000000105"
+	clientIdentityTransitionedLegacySession  = "59000000-0000-0000-0000-000000000106"
+	clientIdentityTransitionedCurrentSession = "59000000-0000-0000-0000-000000000107"
+	clientIdentityRejectedAt                 = "2026-01-02 03:04:05+00"
 )
 
 // clientIdentityMigrationFixture is a database at migration 058 with a stored service whose
 // client ID is B, a filesystem service, and sessions established with A, B, no client ID, and a
-// file client ID. Every access token is unexpired.
+// file client ID. A stored service with client ID T that was transitioned from file-based
+// credentials has a session without a client ID and one established with T. Every access token
+// is unexpired.
 func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
 	t.Helper()
 	pg := bootstrap.RequireSharedPostgres(t)
@@ -47,13 +52,18 @@ func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
 		VALUES
 		('`+clientIdentityStoredService+`', 'stored-service', 'Stored', 'B', decode('0102','hex'), 'stored', 'standard', 'https://provider.example.test', '[]'),
 		('`+clientIdentityFilesystemService+`', 'filesystem-service', 'Filesystem', NULL, NULL, 'filesystem', 'standard', 'https://provider.example.test', '[]');
+		INSERT INTO thirdparty_oauth2_services
+		(id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, credential_source_transitioned, oauth2_flavor, issuer_uri, scopes)
+		VALUES ('`+clientIdentityTransitionedService+`', 'transitioned-service', 'Transitioned', 'T', decode('0102','hex'), 'stored', true, 'standard', 'https://provider.example.test', '[]');
 		INSERT INTO user_sessions (id, principal, service_id, encrypted_access_token, access_token_expires_at, upstream_client_id, refresh_token_expires_at)
 		VALUES
 		('`+clientIdentityMismatchedSession+`', 'mismatched@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', NULL),
 		('`+clientIdentityCurrentSession+`', 'current@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'B', NULL),
 		('`+clientIdentityLegacySession+`', 'legacy@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
 		('`+clientIdentityFileSession+`', 'file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', NULL),
-		('`+clientIdentityRejectedSession+`', 'rejected@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', '`+clientIdentityRejectedAt+`');`))
+		('`+clientIdentityRejectedSession+`', 'rejected@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', '`+clientIdentityRejectedAt+`'),
+		('`+clientIdentityTransitionedLegacySession+`', 'transitioned-legacy@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
+		('`+clientIdentityTransitionedCurrentSession+`', 'transitioned-current@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', 'T', NULL);`))
 	return f
 }
 
@@ -104,7 +114,7 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 	assert.Contains(t, keys, "c:CHECK ((epoch > 0))")
 	assert.Contains(t, keys, "c:CHECK ((client_id <> ''::text))")
 
-	t.Run("060 marks only pre-existing mismatched stored-service sessions and infers no client ID", func(t *testing.T) {
+	t.Run("060 marks pre-existing mismatched and transitioned legacy stored-service sessions and infers no client ID", func(t *testing.T) {
 		for _, tc := range []struct {
 			session  string
 			upstream sql.NullString
@@ -115,6 +125,8 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 			{clientIdentityLegacySession, sql.NullString{}, false},
 			{clientIdentityFileSession, sql.NullString{String: "X", Valid: true}, false},
 			{clientIdentityRejectedSession, sql.NullString{String: "A", Valid: true}, true},
+			{clientIdentityTransitionedLegacySession, sql.NullString{}, true},
+			{clientIdentityTransitionedCurrentSession, sql.NullString{String: "T", Valid: true}, false},
 		} {
 			upstream, epoch, invalidatedAt := sessionClientIdentityState(t, f, tc.session)
 			assert.Equal(t, tc.upstream, upstream, tc.session)
@@ -123,7 +135,7 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 		}
 		epoch, err := f.QuerySQL(t, `SELECT string_agg(client_identity_epoch::text, ',') FROM thirdparty_oauth2_services`)
 		require.NoError(t, err)
-		assert.Equal(t, "0,0", epoch)
+		assert.Equal(t, "0,0,0", epoch)
 		history, err := f.CountRows(t, "service_client_identity_changes")
 		require.NoError(t, err)
 		assert.Zero(t, history)
@@ -170,6 +182,8 @@ func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 	require.NoError(t, f.Up(t, 60))
 	_, _, mismatchedMarker := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
 	require.True(t, mismatchedMarker.Valid)
+	_, _, transitionedMarker := sessionClientIdentityState(t, f, clientIdentityTransitionedLegacySession)
+	require.True(t, transitionedMarker.Valid)
 
 	// The stored client ID changed B → C → B: only history (rule (b)) invalidates the B session.
 	fileMarker := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
@@ -198,6 +212,11 @@ func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 	require.True(t, mismatched.Valid)
 	assert.True(t, mismatchedMarker.Time.Equal(mismatched.Time))
 
+	transitioned := refreshTokenExpiresAt(t, f, clientIdentityTransitionedLegacySession)
+	require.True(t, transitioned.Valid, "a marked transitioned legacy session must become a refresh rejection")
+	assert.True(t, transitionedMarker.Time.Equal(transitioned.Time))
+	assert.False(t, refreshTokenExpiresAt(t, f, clientIdentityTransitionedCurrentSession).Valid, "a session established with the current client ID stays usable")
+
 	legacy := refreshTokenExpiresAt(t, f, clientIdentityLegacySession)
 	assert.True(t, legacy.Valid, "a session without an Established Client ID is superseded by any later change")
 
@@ -209,7 +228,7 @@ func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 
 	unexpired, err := f.CountRows(t, "user_sessions", "access_token_expires_at > now()")
 	require.NoError(t, err)
-	assert.Equal(t, int64(5), unexpired, "the fold-in changes no access token")
+	assert.Equal(t, int64(7), unexpired, "the fold-in changes no access token")
 }
 
 // holdSessionRowLock locks one user_sessions row FOR UPDATE, as a refresh does across its

@@ -114,9 +114,10 @@ the update already takes, so it never waits for a session (§13).
 | (a) Current mismatch | Service source is `stored`, the session has an Established Client ID, and it differs from the stored `client_id` | US1.1–US1.3, US1.7 (A sessions) |
 | (b) Departure since establishment | A history row of the service has `epoch > session epoch` (a missing session epoch counts as 0) and a `client_id` that differs from the Established Client ID (a missing one differs from every value) | US1.4, US1.8, filesystem-to-stored transitions |
 
-Legacy sessions without an Established Client ID on a previously transitioned stored service are not
-invalidated at release by a deployment rule; they continue to be refused at code exchange and refresh
-as today under `041-oauth2-client-secret-file-overrides` until an Admin client-ID change writes a history row.
+Neither rule supersedes a legacy session without an Established Client ID on a previously
+transitioned stored service until an Admin client-ID change writes a history row. Migration `060` UP
+marks these sessions at deployment (§6), because their tokens may come from the previous file client
+ID.
 
 A session is unusable when it is superseded **or** has a persisted `client_id_invalidated_at` from
 detection at use (§5) or migration `060` UP (§6).
@@ -203,7 +204,8 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
   only when the comparison used a provider read taken after the session lock or when the locked
   row's callback generation matches the refresh start, and `refreshLockedSession` returns
   `DetailClientIDInvalidated` after commit. Legacy missing-identity refusals on previously
-  transitioned `stored` services remain non-persistent.
+  transitioned `stored` services remain non-persistent at refresh; migration `060` marks the
+  legacy sessions that exist at deployment.
 - The persisted write happens in `WithLockedSession` only when the post-lock read shows the same
   callback generation as the compared row and the same service version, credential source, and
   canonical ID as the service binding that the comparison used (the locked read projects these
@@ -255,17 +257,20 @@ locks):
 No client-ID inference (DB-002). Existing services start at epoch 0 with no history. To keep
 deployment-time invalidation durable across a later revert (FR-010), migration `060` UP sets
 `client_id_invalidated_at = now()` on pre-existing stored-service sessions whose `upstream_client_id`
-is non-null and already differs from `svc.client_id`. Splitting `059` and `060` avoids holding an
+is non-null and already differs from `svc.client_id`, and on pre-existing sessions without an
+`upstream_client_id` on stored services whose `credential_source_transitioned` marker is set. Splitting `059` and `060` avoids holding an
 `ACCESS EXCLUSIVE` lock across the `user_sessions` scan while live refreshes hold `FOR UPDATE` row
-locks; rule (a) already treats those sessions as superseded until a later client-ID change, so the
-split leaves no exposure window. The history primary key serves rule (b). It needs no other index.
+locks; rule (a) already treats the mismatched sessions as superseded until a later client-ID change,
+so the split leaves no exposure window for them. Transitioned legacy sessions release tokens until
+`060` commits, as they did before the upgrade. The history primary key serves rule (b). It needs no other index.
 The table grows by one row per effective client-ID change. The feature does not prune it.
 
 **Deployment consequence**: Existing stored-service sessions whose Established Client ID already
 differs from the stored client ID have `client_id_invalidated_at` set by migration `060` and stop
 releasing tokens once every pod runs the new release (old pods ignore `client_id_invalidated_at`
-until replaced; today those sessions fail at refresh but still release a valid access token). This
-follows the feature's intent. The ADR and the release notes state it.
+until replaced; today those sessions fail at refresh but still release a valid access token).
+Migration `060` also marks sessions without a recorded client ID on previously transitioned stored
+services, with the same effect. This follows the feature's intent. The ADR and the release notes state it.
 
 **Rolling upgrade**: Migrations `059` and `060` run before pods roll. While old and new pods share
 the database, an Admin client-ID change served by an old pod increments no epoch and writes no

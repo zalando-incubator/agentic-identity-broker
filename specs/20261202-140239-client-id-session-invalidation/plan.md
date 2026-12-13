@@ -39,7 +39,7 @@ telemetry values, and the OpenAPI version and description draft.
 **Primary Dependencies**: The existing chi, sqlx/pgx v5, `golang.org/x/oauth2`, slog, and
 OpenTelemetry stack. No new module.
 **Storage**: Two atomic migrations (`059` schema after a bounded `NOWAIT` lock retry under a `15s` `statement_timeout`, and
-`060` marking `UPDATE` for pre-existing mismatched stored-service sessions): `client_identity_epoch`
+`060` marking `UPDATE` for pre-existing mismatched and transitioned legacy stored-service sessions): `client_identity_epoch`
 on `thirdparty_oauth2_services`, the new append-only table `service_client_identity_changes`, and
 `client_identity_epoch` and `client_id_invalidated_at` on `user_sessions`. The existing
 `upstream_client_id` column holds the Established Client ID. PostgreSQL is the only storage adapter
@@ -98,8 +98,8 @@ confirmation, the only blocking item, is recorded above (T013).
 
 **Post-design re-check (Phase 1)**: The contracts keep the response shapes, the hexagonal boundaries,
 the existing recovery link, and the existing audit records. The new port method makes every recorded
-client-ID change explicit. FR-003 holds: a stored-to-filesystem commit records nothing, and legacy
-sessions on previously transitioned stored services keep existing `041-oauth2-client-secret-file-overrides` behavior until a client-ID change.
+client-ID change explicit. FR-003 holds: a stored-to-filesystem commit records nothing, and migration `060`
+marks legacy sessions without a recorded client ID on previously transitioned stored services.
 
 ## Project Structure
 
@@ -290,7 +290,7 @@ predict.
 `tests/postgrestest`, run with `just test-integration-postgres` under
 `adrs/20261210-160625-embedded-postgres-test-servers.md`; a start failure fails the run):
 
-- Migrations `059` and `060`: UP, DOWN, and UP on the production chain. `060` UP marks pre-existing mismatched stored-service sessions; `060` DOWN leaves them intact; `059` DOWN copies persisted and derived invalidations without overwriting an existing rejection, so a history-only invalidation and a file marker with unexpired access tokens both satisfy the previous release's refresh-rejection check.
+- Migrations `059` and `060`: UP, DOWN, and UP on the production chain. `060` UP marks pre-existing mismatched stored-service sessions and sessions without a recorded client ID on previously transitioned stored services; `060` DOWN leaves them intact; `059` DOWN copies persisted and derived invalidations without overwriting an existing rejection, so a history-only invalidation and a file marker with unexpired access tokens both satisfy the previous release's refresh-rejection check.
 - Parity: the shared `ClientIdentitySuperseded` case table against the SQL expression.
 - `UpdateWithClientIdentityChange`: epoch and history on success; nothing on version conflict, issuer-guard conflict, or validation failure; `Update` never changes the epoch.
 - Locking & post-commit rejection: the update commits while another transaction holds a session row `FOR UPDATE`; a locked session read does not lock the service row; a request starting after `UpdateWithClientIdentityChange` commits is rejected at its first session read with `client_id_invalidated` and no token released (T058a).
