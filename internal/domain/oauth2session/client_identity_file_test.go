@@ -495,6 +495,8 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 
 	requireSessionChanged(t, err, f.logs.String())
 	assert.Contains(t, f.logs.String(), `"failure_detail":"session_changed"`)
+	assert.Contains(t, f.logs.String(), `"level":"WARN","msg":"oauth2 session refresh failed"`, "a reconnect race is not a broker failure")
+	assert.NotContains(t, f.logs.String(), `"level":"ERROR"`)
 	stored := f.stored(t)
 	assert.Equal(t, "callback-B", stored.CallbackID)
 	assert.Nil(t, stored.ClientIDInvalidatedAt, "a refresh that started from the replaced generation writes nothing")

@@ -53,6 +53,7 @@ func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequestOrSecretD
 			require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
 			assert.Zero(t, calls.Load())
 			assert.NotContains(t, logs.String(), "service.thirdparty.secret_decrypted", "an invalidated session needs no client secret")
+			assert.Contains(t, logs.String(), `"level":"WARN","msg":"oauth2 session refresh failed","event":"session.oauth2.refresh_failed"`, "a fail-closed denial logs at WARN")
 		})
 	}
 }

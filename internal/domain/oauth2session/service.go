@@ -2271,7 +2271,14 @@ func (s *OAuth2SessionService) logRefreshFailure(ctx context.Context, principal 
 	if client.known {
 		attrs = append(attrs, "public_client", client.public)
 	}
-	s.logger.ErrorContext(ctx, "oauth2 session refresh failed", attrs...)
+	level := slog.LevelError
+	switch sessionFailureMetadata(err).Detail() {
+	case DetailClientIDInvalidated, DetailSessionChanged:
+		// A fail-closed denial and a reconnect race are not broker failures.
+		level = slog.LevelWarn
+	default:
+	}
+	s.logger.Log(ctx, level, "oauth2 session refresh failed", attrs...)
 }
 
 // GetSessionWithValidToken retrieves session metadata plus a valid access token.
