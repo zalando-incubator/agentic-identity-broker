@@ -534,7 +534,7 @@ func TestBackgroundRefresh_ShortLivedOnDemandRenewalIsNotRepeated(t *testing.T) 
 	require.True(t, shared.refreshed)
 	require.True(t, shared.session.AccessTokenExpiresBy(time.Now().Add(5*time.Minute)))
 	pool := newBackgroundRefresher(service, 1)
-	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, 5*time.Minute, shared)
+	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, backgroundDue{lookahead: 5 * time.Minute, observed: *session.AccessTokenExpiresAt}, shared)
 	require.NoError(t, err)
 	require.True(t, continued.refreshed)
 	require.NoError(t, pool.Close(context.Background()))
@@ -557,7 +557,7 @@ func TestBackgroundRefresh_OnDemandNoOpStillRefreshesInsideLookahead(t *testing.
 	require.False(t, changed)
 	require.EqualValues(t, 0, requests.Load())
 	pool := newBackgroundRefresher(service, 1)
-	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, 5*time.Minute,
+	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, backgroundDue{lookahead: 5 * time.Minute, observed: *session.AccessTokenExpiresAt},
 		refreshFlightResult{session: current, refreshed: changed, trigger: RefreshTriggerOnDemand})
 	require.NoError(t, err)
 	require.True(t, continued.refreshed)
@@ -680,12 +680,14 @@ func TestBackgroundRefresh_AdmittedRequestJoinsOnDemandNoOpAndRenews(t *testing.
 
 func TestBackgroundRefresh_JoinedFlightOfAnotherGenerationNeitherRenewsNorFailsTheWorkersSession(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		rejectA  bool
-		wantAErr bool
+		name             string
+		rejectA          bool
+		wantAErr         bool
+		renewedMeanwhile bool
 	}{
 		{name: "older generation renewed"},
 		{name: "older generation rejected", rejectA: true, wantAErr: true},
+		{name: "own generation renewed meanwhile", renewedMeanwhile: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -743,17 +745,29 @@ func TestBackgroundRefresh_JoinedFlightOfAnotherGenerationNeitherRenewsNorFailsT
 				require.NoError(t, err)
 				assert.Equal(t, "access-b", token)
 				synctest.Wait()
+				wantToken, wantNewer := []byte("sealed:renewed-b"), int32(1)
+				if tc.renewedMeanwhile {
+					// Another request of the worker's generation renews the token before the worker
+					// evaluates its session. The new token is still within the lookahead.
+					renewed := *newer
+					shortLived := time.Now().Add(3 * time.Minute)
+					renewed.EncryptedAccessToken, renewed.AccessTokenExpiresAt = []byte("sealed:short-b"), &shortLived
+					record.mu.Lock()
+					record.session = &renewed
+					record.mu.Unlock()
+					wantToken, wantNewer = renewed.EncryptedAccessToken, 0
+				}
 				close(afterCommit)
 				olderErr := <-olderDone
 				require.NoError(t, pool.Close(context.Background()))
 
 				assert.Equal(t, tc.wantAErr, olderErr != nil, "older generation result: %v", olderErr)
 				assert.EqualValues(t, 1, olderRequests.Load())
-				assert.EqualValues(t, 1, newerRequests.Load(), "the worker must renew its own generation once")
+				assert.Equal(t, wantNewer, newerRequests.Load(), "the worker renews only the token its request observed, once")
 				stored, err := store.find(context.Background(), newer.Principal, newer.ServiceID)
 				require.NoError(t, err)
 				assert.Equal(t, "callback-b", stored.CallbackID)
-				assert.Equal(t, []byte("sealed:renewed-b"), stored.EncryptedAccessToken)
+				assert.Equal(t, wantToken, stored.EncryptedAccessToken)
 				assert.Nil(t, stored.RefreshRejectedAt, "the older generation's rejection must not reach the newer session")
 				assertBackgroundMetrics(t, reader, map[string]int64{
 					"oauth2session.proactive_refresh.triggered": 1,
