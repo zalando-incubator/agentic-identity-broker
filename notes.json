@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 660
+    "investigation_after": 661
   },
   "issues": [
     {
@@ -424,6 +424,12 @@
       "state": "commented",
       "updated_at": "2026-12-12",
       "note": "Latest CI govulncheck reports six reachable stdlib advisories on Go1.27.4; fixes require1.27.5. Root selection unchanged by #723. Posted aligned toolchain/custom-linter patch plan; local verify exit137, no exploit or clean scan."
+    },
+    {
+      "number": 661,
+      "state": "commented",
+      "updated_at": "2026-12-13",
+      "note": "Posted 12-principal-fixture parity, event append alignment/reassignment/closure negatives, and builder absence/duplicate/nested-factory invariants. Logging rules telemetrylint; architecture repolint. Existing fixture and builder race tests pass; no analyzer or full guard run."
     }
   ],
   "fixes": [
@@ -477,11 +483,11 @@
     },
     {
       "issue": 687,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-687-unicode-name-limits",
+      "pr": 734,
+      "branch": "repo-assist/fix-issue-687-unicode-name-limits-782aa3a55ff3171c",
       "status": "open",
-      "updated_at": "2026-12-12",
-      "note": "Committed 1b11de76; final draft declaration uses aw_unicode687. Four name validators count runes. Red/green boundary/race tests, check/build pass; telemetry unchanged. Verify exits137 at govulncheck. Verify live PR next run; do not duplicate."
+      "updated_at": "2026-12-13",
+      "note": "Verified published draft #734 at c8e53a8f. Check runs and commit statuses pass code/test pipelines; approval pending and required classification missing. No duplicate fix or branch update."
     }
   ],
   "checks": [
@@ -501,18 +507,6 @@
       "area": "docs",
       "checked_at": "2026-12-05",
       "result": "#647: removed only unsupported indeterminate-state claim from Checkbox header. Source and stories have no built-in mixed-state API; no broader feature or behavior change. Focused Prettier/ESLint and whitespace checks pass.",
-      "follow_up": null
-    },
-    {
-      "area": "code",
-      "checked_at": "2026-12-12",
-      "result": "#687: four name limits now count Unicode code points; exact count/index diagnostics covered. #660 route extraction needs receiver calls, Method/With, regex-parameter normalization and actual health/ready routes.",
-      "follow_up": "Resume issue investigation after #660; no route analyzer implemented."
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-12",
-      "result": "Unicode 255/256 boundary tests red before fix, green after. Maintained just test override passes storage/agents/permissionset/capability packages uncached with race detection. No PostgreSQL/browser/E2E rerun.",
       "follow_up": null
     },
     {
@@ -540,22 +534,34 @@
       "follow_up": null
     },
     {
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-13",
+      "result": "Eight live PRs: verified #734 c8e53a8f publication. Both check/status channels pass code/tests; classification fails #420/#448/#734, approvals pending. #424/#432/#448/#456 dirty; other four blocked. No new human reviews or branch updates.",
+      "follow_up": "Maintainer classification labels and approved conflict integration required; #448/#456 main binary deltas ~24.2 MB exceed prior publication budget."
+    },
+    {
+      "area": "code",
+      "checked_at": "2026-12-13",
+      "result": "#661 guard migration assessed against current principal/event guards and builder tests. Preserve full fixture parity, constant log-key grammar, split append alignment and reassignment/closure negatives. No analyzer implemented.",
+      "follow_up": "Resume oldest-first issue investigation after #661; no new PRs in maintenance-only mode."
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-13",
+      "result": "Maintained just test override passes two telemetry fixture tests and both builder guards uncached with race detection. No full-module principal/event guards, static/full gate, build or browser rerun.",
+      "follow_up": null
+    },
+    {
       "area": "hygiene",
-      "checked_at": "2026-12-12",
-      "result": "144 open issues from overlapping oldest/newest lists; reread 72 monthly action comment threads and current summary. Removed closed #682/#657/#658 actions. No new checked-off monthly items.",
+      "checked_at": "2026-12-13",
+      "result": "Overlapping oldest/newest open-issue lists and all open PRs inspected; only unlabelled PR #726 received enhancement. All 72 monthly action targets remain open; reread comments/reviews and monthly checklist, no checked-off actions.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-12",
-      "result": "Latest release v0.2.30 includes current #731 capability metadata change. No separate release proposal; keep name-limit correction as focused bug PR.",
+      "checked_at": "2026-12-13",
+      "result": "Latest release still v0.2.30 with capability metadata #731. No additional release proposal; #734 remains a draft under review.",
       "follow_up": null
-    },
-    {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-12",
-      "result": "Seven live Repo Assist PRs before one planned draft; scheduled limit one. #682 closed; remove superseded closure priority. Existing conflict/publication holds retained; no new head-check assessment or pushes.",
-      "follow_up": "Verify new #687 draft publication and summary link next run."
     }
   ],
   "completed_actions": [
@@ -595,8 +601,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #660",
-      "note": "Continue #661 AST guard migration. #657/#658 closed; #659 active #733. #660 now has route extractor fixtures. #687 has prepared draft; verify publication before another fix."
+      "item": "Resume oldest-first investigation after #661",
+      "note": "#661 analyzer migration parity investigated; continue #662 shared extractor. #687 draft published as #734; no duplicate. #659 already has active #733."
     }
   ]
 }
