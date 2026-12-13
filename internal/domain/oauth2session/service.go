@@ -1866,6 +1866,15 @@ func (s *OAuth2SessionService) releaseAccessToken(
 		if current.RefreshRejected() {
 			return nil, "", refreshUnavailableError(ctx, current, nil)
 		}
+		if !current.HasValidAccessToken() {
+			// A refresh that found this token still valid under its lock returned it unchanged, and
+			// the token expired before this request received it. This request evaluates the
+			// returned session once more, which renews it under the same generation checks.
+			if !reevaluate {
+				return nil, "", sessionChangedDuringRefreshError(ctx)
+			}
+			return s.releaseAccessToken(ctx, principal, service, current, false)
+		}
 		token, err := s.DecryptAccessToken(ctx, current)
 		if err != nil {
 			return nil, "", sessionOperationError(ctx, OperationRefresh, DetailDecryptionFailed, err)
