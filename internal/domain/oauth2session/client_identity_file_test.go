@@ -494,9 +494,17 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 	_, err := f.service.ForceRefreshSession(context.Background(), f.principal, f.provider.ID)
 
 	requireSessionChanged(t, err, f.logs.String())
-	assert.Contains(t, f.logs.String(), `"failure_detail":"session_changed"`)
-	assert.Contains(t, f.logs.String(), `"level":"WARN","msg":"oauth2 session refresh failed"`, "a reconnect race is not a broker failure")
-	assert.NotContains(t, f.logs.String(), `"level":"ERROR"`)
+	records := logRecords(t, f.logs.String())
+	var failures []map[string]any
+	for _, record := range records {
+		assert.NotEqual(t, "ERROR", record["level"], "a reconnect race is not a broker failure: %v", record["event"])
+		if record["event"] == "session.oauth2.refresh_failed" {
+			failures = append(failures, record)
+		}
+	}
+	require.Len(t, failures, 1)
+	assert.Equal(t, "WARN", failures[0]["level"], "a reconnect race is not a broker failure")
+	assert.Equal(t, string(oauth2session.DetailSessionChanged), failures[0]["oauth2_session"].(map[string]any)["failure_detail"])
 	stored := f.stored(t)
 	assert.Equal(t, "callback-B", stored.CallbackID)
 	assert.Nil(t, stored.ClientIDInvalidatedAt, "a refresh that started from the replaced generation writes nothing")
@@ -511,6 +519,20 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 
 // requireSessionChanged asserts the transient session-change failure: neither a storage outage
 // nor a reason for the user to reconnect.
+func logRecords(t *testing.T, logs string) []map[string]any {
+	t.Helper()
+	var records []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		if line == "" {
+			continue
+		}
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		records = append(records, record)
+	}
+	return records
+}
+
 func requireSessionChanged(t *testing.T, err error, logs string) {
 	t.Helper()
 	var failure *oauth2session.OperationError
