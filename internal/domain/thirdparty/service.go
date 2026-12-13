@@ -630,6 +630,13 @@ func (s *ThirdpartyOAuth2ProviderService) GetForTokenAcquisition(ctx context.Con
 	if entity == nil || entity.ID != serviceID {
 		return nil, ErrProviderConfiguration
 	}
+	return s.WithTokenAcquisitionSecret(ctx, entity)
+}
+
+// WithTokenAcquisitionSecret returns entity with its stored client secret decrypted, as
+// GetForTokenAcquisition does, for a caller that read the entity with GetWithoutSecret and
+// decides later whether it needs the secret. Entities without a stored secret return unchanged.
+func (s *ThirdpartyOAuth2ProviderService) WithTokenAcquisitionSecret(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 	if entity.CredentialSource == model.CredentialSourceFilesystem || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Secret.IsPlaintext() {
 		return entity, nil
 	}
