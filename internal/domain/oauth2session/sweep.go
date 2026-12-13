@@ -101,7 +101,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 	}
 
 	threshold := time.Now().Add(req.Lookahead)
-	sweepDue := func() time.Time { return threshold }
+	sweepDue := func(*storage.UserSession) time.Time { return threshold }
 	var cursor storage.SessionExpiryCursor
 	seen := make(map[id.SessionID]struct{})
 	// One canonical ID lookup per service and run.

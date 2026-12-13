@@ -1,6 +1,7 @@
 package oauth2session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -71,10 +72,7 @@ func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgro
 
 func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserSession, lookahead time.Duration) {
 	principal, serviceID, sessionID, generation := session.Principal, session.ServiceID, session.ID, generationOf(session)
-	due := backgroundDue{lookahead: lookahead}
-	if session.AccessTokenExpiresAt != nil {
-		due.observed = *session.AccessTokenExpiresAt
-	}
+	due := backgroundDue{lookahead: lookahead, observedToken: bytes.Clone(session.EncryptedAccessToken)}
 	key := principal.String() + "|" + serviceID.String()
 	p.mu.Lock()
 	if p.closed {
@@ -169,26 +167,25 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 }
 
 func (p *backgroundRefresher) continueSharedRefresh(ctx context.Context, generation sessionGeneration, principal id.Principal, serviceID id.ServiceID, due backgroundDue, flight refreshFlightResult) (refreshFlightResult, error) {
-	if flight.trigger == RefreshTriggerOnDemand && !flight.refreshed && flight.session != nil && !flight.session.ClientIDInvalidated() && !flight.session.RefreshRejected() && flight.session.AccessTokenExpiresBy(due.by()) {
+	if flight.trigger == RefreshTriggerOnDemand && !flight.refreshed && flight.session != nil && !flight.session.ClientIDInvalidated() && !flight.session.RefreshRejected() && flight.session.AccessTokenExpiresBy(due.by(flight.session)) {
 		return p.refreshGeneration(ctx, generation, principal, serviceID, due)
 	}
 	return flight, nil
 }
 
-// backgroundDue limits a background refresh to the access token that its request observed. A
-// token renewed since then expires after the observed expiry and is not due, even when it
-// expires within the lookahead.
+// backgroundDue limits proactive renewal to the access token that the request observed. Another
+// request renewed the session when the locked row holds a different token; that token is due only
+// once it has expired, so it is neither renewed again while valid nor returned expired.
 type backgroundDue struct {
-	lookahead time.Duration
-	observed  time.Time
+	lookahead     time.Duration
+	observedToken []byte
 }
 
-func (d backgroundDue) by() time.Time {
-	due := time.Now().Add(d.lookahead)
-	if !d.observed.IsZero() && d.observed.Before(due) {
-		return d.observed
+func (d backgroundDue) by(current *storage.UserSession) time.Time {
+	if current != nil && !bytes.Equal(current.EncryptedAccessToken, d.observedToken) {
+		return time.Now()
 	}
-	return due
+	return time.Now().Add(d.lookahead)
 }
 
 func (p *backgroundRefresher) refreshGeneration(ctx context.Context, generation sessionGeneration, principal id.Principal, serviceID id.ServiceID, due backgroundDue) (refreshFlightResult, error) {
