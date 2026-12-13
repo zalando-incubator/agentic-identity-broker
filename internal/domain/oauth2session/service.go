@@ -1997,7 +1997,7 @@ func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, initiat
 }
 
 func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger, provider *model.ThirdpartyOAuth2ProviderEntity, providerErr error) (*storage.UserSession, bool, bool, error) {
-	refreshed, staleBinding := false, false
+	refreshed, staleBinding, secretDecrypted := false, false, false
 	var rejected, sourceFailure error
 	var invalidated model.CredentialSourceReason
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
@@ -2053,10 +2053,11 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 			return false, providerErr
 		}
 		// Decrypted only now, so an invalidated, rejected or not-due session never reaches the secret.
-		withSecret, err := s.refreshProviderSecret(ctx, provider)
+		withSecret, decrypted, err := s.refreshProviderSecret(ctx, provider)
 		if err != nil {
 			return false, err
 		}
+		secretDecrypted = decrypted
 		if err := s.refreshSessionTokens(context.WithValue(ctx, lockedRefreshContextKey{}, true), current, withSecret); err != nil {
 			if reason := fileIdentityReason(err); reason != "" && provider.CredentialSource == model.CredentialSourceFilesystem {
 				// The pair read compared the locked row under the verified binding.
@@ -2082,6 +2083,9 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 		refreshed = true
 		return true, nil
 	})
+	if secretDecrypted {
+		s.providerService.RecordSecretDecrypted(ctx, serviceID)
+	}
 	if sourceFailure != nil {
 		s.auditCredentialSourceFailure(ctx, serviceID, credentialOperationRefresh, sourceFailure)
 	}
@@ -2210,14 +2214,16 @@ func (s *OAuth2SessionService) getRefreshProvider(ctx context.Context, serviceID
 	return service, nil
 }
 
-func (s *OAuth2SessionService) refreshProviderSecret(ctx context.Context, provider *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-	service, err := s.providerService.WithTokenAcquisitionSecret(ctx, provider)
+// refreshProviderSecret runs under the session lock, so the caller records a reported decryption
+// after the session transaction ends.
+func (s *OAuth2SessionService) refreshProviderSecret(ctx context.Context, provider *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, bool, error) {
+	service, decrypted, err := s.providerService.DecryptTokenAcquisitionSecret(ctx, provider)
 	if err != nil {
 		failure := tokenAcquisitionError(ctx, OperationRefresh, err)
 		s.logger.ErrorContext(ctx, "failed to fetch service for token refresh", "service_id", provider.ID, "oauth2_session", failure.Metadata())
-		return nil, failure
+		return nil, false, failure
 	}
-	return service, nil
+	return service, decrypted, nil
 }
 
 // refreshSessionTokens exchanges the stored refresh token and encrypts the result.

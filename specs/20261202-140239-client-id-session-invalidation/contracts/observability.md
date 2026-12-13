@@ -29,6 +29,7 @@ The lock and the read succeeded, so it is not `repository_unavailable` or `sessi
 
 Audit records are written after the commit, outside storage transactions (`LOGGING.md` §8).
 This includes a difference that a locked refresh detects on the pair read: credential selection under the session lock records nothing, and the refresh records the event once after its transaction ends.
+A locked refresh decrypts a stored client secret under the session lock and records `service.thirdparty.secret_decrypted` once after the transaction ends, also when the transaction rolls back.
 `identity_mismatch` and `identity_missing` are fail-closed denials and log at `WARN`; the other `credential_source_failed` reasons log at `ERROR` (`LOGGING.md` levels).
 `session.oauth2.refresh_failed` logs `client_id_invalidated` and `session_changed` at `WARN`; other details keep their existing level.
 

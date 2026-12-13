@@ -2,6 +2,7 @@ package oauth2session_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -100,6 +101,63 @@ func TestRefreshDecryptsNoSecretForASessionInvalidatedAfterItsFirstRead(t *testi
 			require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
 			assert.Zero(t, calls.Load())
 			assert.NotContains(t, logs.String(), "service.thirdparty.secret_decrypted", "the locked invalidation check runs before the client secret is decrypted")
+		})
+	}
+}
+
+func TestRefreshRecordsEachSecretDecryptionOnceAfterTheSessionTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		commitErr error
+	}{
+		{name: "committed refresh", status: http.StatusOK},
+		{name: "rolled-back commit", status: http.StatusOK, commitErr: errors.New("commit failed")},
+		{name: "failed provider request", status: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			logs := new(strings.Builder)
+			service, _, sessions, _, _, services := setupServiceWithHTTPClient(t, nil, &http.Client{}, slog.New(slog.NewJSONHandler(logs, nil)))
+			principal := id.Principal("audit@example.com")
+			serviceID := id.NewServiceID()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.status != http.StatusOK {
+					w.WriteHeader(tc.status)
+					return
+				}
+				sweepSuccess(w)
+			}))
+			defer upstream.Close()
+			provider := createTestService(serviceID)
+			provider.Endpoints.TokenEndpoint = upstream.URL
+			require.NoError(t, services.Create(ctx, provider))
+			storeClientIdentitySession(t, sessions, principal, serviceID, -time.Minute, nil)
+			repo := sessions.(*testSessionRepository)
+			repo.commitErr = tc.commitErr
+			var inside []string
+			var start int
+			repo.insideLock = func(entering bool) {
+				if entering {
+					start = len(logs.String())
+					return
+				}
+				inside = append(inside, logs.String()[start:])
+			}
+			logs.Reset()
+
+			_, err := service.ForceRefreshSession(ctx, principal, serviceID)
+
+			if tc.status == http.StatusOK && tc.commitErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+			require.NotEmpty(t, inside)
+			for _, written := range inside {
+				assert.NotContains(t, written, "service.thirdparty.secret_decrypted", "no audit is written while the session transaction is open")
+			}
+			assert.Equal(t, 1, strings.Count(logs.String(), `"event":"service.thirdparty.secret_decrypted"`), "the one decryption is recorded once, whatever the transaction outcome")
 		})
 	}
 }

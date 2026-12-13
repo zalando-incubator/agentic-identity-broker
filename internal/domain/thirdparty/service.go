@@ -630,21 +630,38 @@ func (s *ThirdpartyOAuth2ProviderService) GetForTokenAcquisition(ctx context.Con
 	if entity == nil || entity.ID != serviceID {
 		return nil, ErrProviderConfiguration
 	}
-	return s.WithTokenAcquisitionSecret(ctx, entity)
-}
-
-// WithTokenAcquisitionSecret returns entity with its stored client secret decrypted, as
-// GetForTokenAcquisition does, for a caller that read the entity with GetWithoutSecret and
-// decides later whether it needs the secret. Entities without a stored secret return unchanged.
-func (s *ThirdpartyOAuth2ProviderService) WithTokenAcquisitionSecret(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-	if entity.CredentialSource == model.CredentialSourceFilesystem || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Secret.IsPlaintext() {
-		return entity, nil
-	}
-	decrypted, err := s.decryptSecret(ctx, entity)
+	decrypted, recorded, err := s.DecryptTokenAcquisitionSecret(ctx, entity)
 	if err != nil {
-		return nil, errors.Join(ErrSecretDecryption, err)
+		return nil, err
+	}
+	if recorded {
+		s.RecordSecretDecrypted(ctx, entity.ID)
 	}
 	return decrypted, nil
+}
+
+// DecryptTokenAcquisitionSecret returns entity with its stored client secret decrypted, as
+// GetForTokenAcquisition does, for a caller that read the entity with GetWithoutSecret and
+// decrypts inside a storage transaction. It writes no audit record. When decrypted is true, the
+// caller calls RecordSecretDecrypted once after the transaction ends, whether it committed or not.
+// Entities without a stored secret return unchanged.
+func (s *ThirdpartyOAuth2ProviderService) DecryptTokenAcquisitionSecret(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (result *model.ThirdpartyOAuth2ProviderEntity, decrypted bool, err error) {
+	if entity.CredentialSource == model.CredentialSourceFilesystem || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Secret.IsPlaintext() {
+		return entity, false, nil
+	}
+	result, err = s.decryptSecretUnrecorded(ctx, entity)
+	if err != nil {
+		return nil, false, errors.Join(ErrSecretDecryption, err)
+	}
+	return result, true, nil
+}
+
+// RecordSecretDecrypted writes the service.thirdparty.secret_decrypted audit record for one
+// successful decryption that DecryptTokenAcquisitionSecret reported.
+func (s *ThirdpartyOAuth2ProviderService) RecordSecretDecrypted(ctx context.Context, serviceID id.ServiceID) {
+	s.logger.InfoContext(ctx, "service secret decrypted",
+		"event", "service.thirdparty.secret_decrypted",
+		"service_id", serviceID)
 }
 
 // GetWithoutSecret reads a service entity without decrypting its stored client secret.
@@ -1252,6 +1269,18 @@ func (s *ThirdpartyOAuth2ProviderService) decryptSecret(
 	ctx context.Context,
 	entity *model.ThirdpartyOAuth2ProviderEntity,
 ) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	result, err := s.decryptSecretUnrecorded(ctx, entity)
+	if err != nil {
+		return nil, err
+	}
+	s.RecordSecretDecrypted(ctx, entity.ID)
+	return result, nil
+}
+
+func (s *ThirdpartyOAuth2ProviderService) decryptSecretUnrecorded(
+	ctx context.Context,
+	entity *model.ThirdpartyOAuth2ProviderEntity,
+) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 	ciphertext, err := entity.Secret.GetCiphertext()
 	if err != nil {
 		return nil, fmt.Errorf("entity has no encrypted secret: %w", err)
@@ -1267,10 +1296,5 @@ func (s *ThirdpartyOAuth2ProviderService) decryptSecret(
 	// Work on a copy to avoid mutating the entity returned by the repository
 	result := entity.Copy()
 	result.Secret = model.NewPlaintextSecret(string(plaintext))
-
-	s.logger.InfoContext(ctx, "service secret decrypted",
-		"event", "service.thirdparty.secret_decrypted",
-		"service_id", entity.ID)
-
 	return result, nil
 }
