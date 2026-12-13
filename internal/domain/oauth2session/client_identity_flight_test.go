@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -92,8 +93,13 @@ func newFlightFixture(t *testing.T, beforeLock, afterCommit *refreshGate) *fligh
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		assert.NoError(t, request.ParseForm())
 		refreshes <- request.Form.Get("refresh_token")
-		n := issued.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(request.Form.Get("refresh_token"), "rejected-") {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+			return
+		}
+		n := issued.Add(1)
 		_, _ = io.WriteString(w, fmt.Sprintf(`{"access_token":"access-%d","refresh_token":"refresh-%d","token_type":"Bearer","expires_in":3600}`, n, n))
 	}))
 	t.Cleanup(upstream.Close)
@@ -281,6 +287,33 @@ func TestFlightRecipientReevaluatesAReconnectInsteadOfAnInvalidatedResult(t *tes
 			outcome = awaitRelease(t, recipient)
 			require.NoError(t, outcome.err, "the invalidation of the replaced generation says nothing about the reconnected session")
 			assert.Equal(t, "access-1", outcome.token)
+			assert.Equal(t, "refresh-B", f.nextRefresh(t))
+		})
+	}
+}
+
+func TestFlightRecipientOfAnotherGenerationDoesNotReceiveItsError(t *testing.T) {
+	for _, method := range releaseMethods {
+		t.Run(method, func(t *testing.T) {
+			afterCommit := newRefreshGate()
+			f := newFlightFixture(t, nil, afterCommit)
+			sessionID := id.NewSessionID()
+			f.store(t, sessionID, "callback-A", "expired-A", "rejected-A", -time.Minute, nil)
+			first := f.release(t, method)
+			f.awaitJoin(t)
+			awaitHeld(t, afterCommit)
+			assert.Equal(t, "rejected-A", f.nextRefresh(t))
+			f.store(t, sessionID, "callback-B", "expired-B", "refresh-B", -time.Minute, nil)
+
+			second := f.release(t, method)
+			f.awaitJoin(t)
+			close(afterCommit.release)
+
+			firstOutcome := awaitRelease(t, first)
+			require.ErrorIs(t, firstOutcome.err, oauth2session.ErrRefreshRejected, "the replaced generation keeps its own error")
+			secondOutcome := awaitRelease(t, second)
+			require.NoError(t, secondOutcome.err, "the error of another generation says nothing about the reconnected session")
+			assert.Equal(t, "access-1", secondOutcome.token)
 			assert.Equal(t, "refresh-B", f.nextRefresh(t))
 		})
 	}

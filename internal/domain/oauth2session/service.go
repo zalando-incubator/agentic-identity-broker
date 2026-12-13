@@ -1837,24 +1837,28 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, err)
 		}
 		flight := outcome.Val.(refreshFlightResult) //nolint:forcetypeassert // the flight function returns this type
+		generation := generationOf(session)
+		if flight.initiator != generation {
+			// This request joined a refresh that started from another generation. Its result and
+			// its error say nothing about this request's session, so this request evaluates its
+			// own session once more.
+			if !reevaluate {
+				return nil, "", sessionChangedDuringRefreshError(ctx)
+			}
+			return s.releaseAccessToken(ctx, principal, service, session, false)
+		}
 		if outcome.Err != nil {
 			if flight.trigger == RefreshTriggerBackground && !errors.Is(outcome.Err, ErrSessionNotFound) {
 				s.logRefreshFailure(ctx, session.Principal, session.ID, serviceID, RefreshTriggerOnDemand, flight.client, outcome.Err)
 			}
 			return nil, "", outcome.Err
 		}
-		// A flight started from another generation, or a row replaced since, says nothing about
-		// this request's session: re-evaluate before acting on its invalidation or token.
 		current := flight.session
-		if generation := generationOf(session); flight.initiator != generation || !generation.matches(current) {
-			if !reevaluate {
-				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
-			}
-			latest, err := s.findSessionForRelease(ctx, principal, serviceID)
-			if err != nil {
-				return nil, "", err
-			}
-			return s.releaseAccessToken(ctx, principal, service, latest, false)
+		if !generation.matches(current) {
+			// This request's own session was replaced before its refresh took the lock, and the
+			// refresh wrote nothing. The replacement was not read or checked by this request, so
+			// the request stops without acting on it.
+			return nil, "", sessionChangedDuringRefreshError(ctx)
 		}
 		if current.ClientIDInvalidated() {
 			return nil, "", clientIDInvalidatedError(ctx, OperationRefresh)
@@ -2103,6 +2107,12 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 	return current, refreshed, false, nil
 }
 
+// sessionChangedDuringRefreshError reports a refresh whose starting session was replaced before
+// the refresh took the session lock.
+func sessionChangedDuringRefreshError(ctx context.Context) error {
+	return sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
+}
+
 // clientIDInvalidatedError reports a Client-ID Invalidation. It joins ErrRefreshNotAvailable so
 // forced refresh keeps its 409 refresh_unavailable mapping.
 func clientIDInvalidatedError(ctx context.Context, operation Operation) error {
@@ -2338,7 +2348,7 @@ func (s *OAuth2SessionService) ForceRefreshSession(
 	initiator := generationOf(existing)
 	session, refreshed, service, err := s.refreshLockedSession(ctx, initiator, principal, serviceID, nil, RefreshTriggerOnDemand)
 	if err == nil && !refreshed && !initiator.matches(session) {
-		err = sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
+		err = sessionChangedDuringRefreshError(ctx)
 	}
 	if err != nil {
 		if !errors.Is(err, ErrSessionNotFound) {

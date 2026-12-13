@@ -507,6 +507,55 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 	assert.NotEmpty(t, token)
 }
 
+func TestClientIdentityAtRelease_ASupersededRequestNeverActsOnTheReplacement(t *testing.T) {
+	for _, method := range []string{"GetValidAccessToken", "GetValidAccessTokenForService"} {
+		t.Run(method, func(t *testing.T) {
+			f := newFileIdentityFixture(t)
+			expired := time.Now().Add(-time.Minute)
+			f.replace(t, func(session *storage.UserSession) { session.AccessTokenExpiresAt = &expired })
+			requests := len(f.endpoint.captured(t))
+			sessions := f.sessions.(*testSessionRepository)
+			reconnectedID := id.ClientID("client-B")
+			var reconnect sync.Once
+			sessions.beforeLock = func() {
+				// This replica's mount still holds client-A. Another replica reconnects the user on
+				// client-B after this request passed its file check and before its refresh locks.
+				reconnect.Do(func() {
+					f.replace(t, func(session *storage.UserSession) {
+						session.CallbackID = "callback-B"
+						session.UpstreamClientID = &reconnectedID
+					})
+				})
+			}
+			release := func() (string, error) {
+				if method == "GetValidAccessToken" {
+					_, token, err := f.service.GetValidAccessToken(context.Background(), f.principal, f.provider.ID)
+					return token, err
+				}
+				return f.release(context.Background())
+			}
+			f.logs.Reset()
+
+			token, err := release()
+
+			require.Error(t, err)
+			require.NotErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+			assert.Empty(t, token)
+			stored := f.stored(t)
+			assert.Equal(t, "callback-B", stored.CallbackID)
+			assert.Nil(t, stored.ClientIDInvalidatedAt, "a request whose session was replaced must not act on the replacement")
+			assert.Len(t, f.endpoint.captured(t), requests, "the superseded request calls no provider")
+			assert.Empty(t, credentialSourceRecords(t, f.logs.String()))
+
+			sessions.beforeLock = nil
+			require.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
+			token, err = release()
+			require.NoError(t, err)
+			assert.NotEmpty(t, token)
+		})
+	}
+}
+
 func TestClientIdentityUsability_FileClientIDCheckDecidesTheVirtualScopeOutcome(t *testing.T) {
 	f := newFileIdentityFixture(t)
 	require.NoError(t, os.Remove(f.binding.ClientIDFile))
