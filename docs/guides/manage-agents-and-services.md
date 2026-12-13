@@ -237,8 +237,11 @@ Each user session records the client ID that obtained its tokens. When that clie
 
 These changes stop the affected sessions:
 
-- An Admin API update that changes the client ID that the broker stores for the service. This applies to every service kind, including a switch between stored and filesystem credentials.
+- An Admin API update that changes the client ID that the broker stores for the service. This applies to every service kind. The sessions stop when the update is saved.
+- An Admin API update from filesystem to stored credentials. Sessions whose client ID is not the new stored client ID stop when the update is saved.
 - For a filesystem service, a client-ID file that contains a different value when the broker next uses the session.
+
+An Admin API update from stored to filesystem credentials does not stop sessions when it is saved. The broker compares each session with the client-ID file when it next uses that session. A session whose client ID is in the file continues to work. Other sessions stop.
 
 These changes keep sessions working:
 
@@ -246,6 +249,8 @@ These changes keep sessions working:
 - An Admin API update that sends the same client ID again.
 
 A revert does not restore a stopped session. If you change the client ID back to its earlier value, the user must still reconnect.
+
+The broker checks a client-ID file only when it uses a session. If the file changes from `client-a` to `client-b` and back to `client-a` before the broker uses a session, that session continues to work. If the broker uses the session while the file contains `client-b`, the session stops. A later change back to `client-a` does not restore it.
 
 The broker does not delete stopped sessions. A stopped session releases no token, and the broker sends no refresh request for it. The user can reconnect in one of these ways:
 

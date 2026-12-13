@@ -2,8 +2,10 @@ package oauth2session_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,7 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
-func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequest(t *testing.T) {
+func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequestOrSecretDecryption(t *testing.T) {
 	invalidatedAt := time.Now().Add(-time.Hour)
 	for _, tc := range []struct {
 		name   string
@@ -27,7 +29,8 @@ func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequest(t *testi
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			service, _, sessions, _, _, services := setupServiceWithConfig(t, nil)
+			logs := new(strings.Builder)
+			service, _, sessions, _, _, services := setupServiceWithHTTPClient(t, nil, &http.Client{}, slog.New(slog.NewJSONHandler(logs, nil)))
 			principal := id.Principal("force@example.com")
 			serviceID := id.NewServiceID()
 			var calls atomic.Int32
@@ -40,6 +43,7 @@ func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequest(t *testi
 			provider.Endpoints.TokenEndpoint = upstream.URL
 			require.NoError(t, services.Create(ctx, provider))
 			storeClientIdentitySession(t, sessions, principal, serviceID, -time.Minute, tc.mutate)
+			logs.Reset()
 
 			summary, err := service.ForceRefreshSession(ctx, principal, serviceID)
 
@@ -48,6 +52,7 @@ func TestForceRefreshRefusesAnInvalidatedSessionWithoutAProviderRequest(t *testi
 			require.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable)
 			require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
 			assert.Zero(t, calls.Load())
+			assert.NotContains(t, logs.String(), "service.thirdparty.secret_decrypted", "an invalidated session needs no client secret")
 		})
 	}
 }

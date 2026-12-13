@@ -158,12 +158,12 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 				var refreshErr error
 				if !candidate.CanRefresh() {
 					var needsRefresh bool
-					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, candidate.Principal, candidate.ServiceID, threshold)
+					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, threshold)
 					if refreshErr == nil && needsRefresh {
-						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
+						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 					}
 				} else {
-					_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
+					_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 				}
 				cancel()
 				if refreshErr != nil {

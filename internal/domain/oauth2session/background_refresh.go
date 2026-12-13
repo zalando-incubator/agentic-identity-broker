@@ -16,6 +16,7 @@ import (
 )
 
 type refreshFlightResult struct {
+	initiator sessionGeneration
 	session   *storage.UserSession
 	refreshed bool
 	trigger   RefreshTrigger
@@ -69,7 +70,7 @@ func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgro
 }
 
 func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserSession, lookahead time.Duration) {
-	principal, serviceID, sessionID := session.Principal, session.ServiceID, session.ID
+	principal, serviceID, sessionID, generation := session.Principal, session.ServiceID, session.ID, generationOf(session)
 	key := principal.String() + "|" + serviceID.String()
 	p.mu.Lock()
 	if p.closed {
@@ -95,10 +96,10 @@ func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserS
 	}
 	p.mu.Unlock()
 	origin := trace.SpanContextFromContext(ctx)
-	go p.refresh(key, principal, serviceID, sessionID, lookahead, origin)
+	go p.refresh(key, principal, serviceID, sessionID, generation, lookahead, origin)
 }
 
-func (p *backgroundRefresher) refresh(key string, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, lookahead time.Duration, origin trace.SpanContext) {
+func (p *backgroundRefresher) refresh(key string, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, generation sessionGeneration, lookahead time.Duration, origin trace.SpanContext) {
 	defer p.finish(key)
 	options := []trace.SpanStartOption{trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal)}
 	if origin.IsValid() {
@@ -114,12 +115,12 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 	p.triggered.Add(refreshCtx, 1, metric.WithAttributes(p.trigger, serviceAttr))
 
 	value, err, _ := p.service.refreshGroup.Do(key, func() (any, error) {
-		current, changed, provider, err := p.service.refreshDueSession(refreshCtx, principal, serviceID, func() time.Time { return time.Now().Add(lookahead) }, RefreshTriggerBackground)
-		return refreshFlightResult{session: current, refreshed: changed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
+		current, changed, provider, err := p.service.refreshDueSession(refreshCtx, generation, principal, serviceID, func() time.Time { return time.Now().Add(lookahead) }, RefreshTriggerBackground)
+		return refreshFlightResult{initiator: generation, session: current, refreshed: changed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
 	})
 	flight := value.(refreshFlightResult) //nolint:forcetypeassert // the flight function returns this type
 	if err == nil {
-		flight, err = p.continueSharedRefresh(refreshCtx, principal, serviceID, lookahead, flight)
+		flight, err = p.continueSharedRefresh(refreshCtx, generation, principal, serviceID, lookahead, flight)
 	}
 	if err == nil {
 		outcome := "not_due"
@@ -161,10 +162,10 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 	p.service.logger.LogAttrs(refreshCtx, level, "oauth2 session refresh failed", attrs...)
 }
 
-func (p *backgroundRefresher) continueSharedRefresh(ctx context.Context, principal id.Principal, serviceID id.ServiceID, lookahead time.Duration, flight refreshFlightResult) (refreshFlightResult, error) {
+func (p *backgroundRefresher) continueSharedRefresh(ctx context.Context, generation sessionGeneration, principal id.Principal, serviceID id.ServiceID, lookahead time.Duration, flight refreshFlightResult) (refreshFlightResult, error) {
 	if flight.trigger == RefreshTriggerOnDemand && !flight.refreshed && flight.session != nil && !flight.session.ClientIDInvalidated() && !flight.session.RefreshRejected() && flight.session.AccessTokenExpiresBy(time.Now().Add(lookahead)) {
-		current, refreshed, provider, err := p.service.refreshDueSession(ctx, principal, serviceID, func() time.Time { return time.Now().Add(lookahead) }, RefreshTriggerBackground)
-		return refreshFlightResult{session: current, refreshed: refreshed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
+		current, refreshed, provider, err := p.service.refreshDueSession(ctx, generation, principal, serviceID, func() time.Time { return time.Now().Add(lookahead) }, RefreshTriggerBackground)
+		return refreshFlightResult{initiator: generation, session: current, refreshed: refreshed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
 	}
 	return flight, nil
 }

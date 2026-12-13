@@ -534,7 +534,7 @@ func TestBackgroundRefresh_ShortLivedOnDemandRenewalIsNotRepeated(t *testing.T) 
 	require.True(t, shared.refreshed)
 	require.True(t, shared.session.AccessTokenExpiresBy(time.Now().Add(5*time.Minute)))
 	pool := newBackgroundRefresher(service, 1)
-	continued, err := pool.continueSharedRefresh(context.Background(), session.Principal, session.ServiceID, 5*time.Minute, shared)
+	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, 5*time.Minute, shared)
 	require.NoError(t, err)
 	require.True(t, continued.refreshed)
 	require.NoError(t, pool.Close(context.Background()))
@@ -552,12 +552,12 @@ func TestBackgroundRefresh_OnDemandNoOpStillRefreshesInsideLookahead(t *testing.
 		requests.Add(1)
 		return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-access","refresh_token":"renewed-refresh","expires_in":3600}`), nil
 	})
-	current, changed, _, err := service.refreshDueSession(context.Background(), session.Principal, session.ServiceID, time.Now, RefreshTriggerOnDemand)
+	current, changed, _, err := service.refreshDueSession(context.Background(), generationOf(session), session.Principal, session.ServiceID, time.Now, RefreshTriggerOnDemand)
 	require.NoError(t, err)
 	require.False(t, changed)
 	require.EqualValues(t, 0, requests.Load())
 	pool := newBackgroundRefresher(service, 1)
-	continued, err := pool.continueSharedRefresh(context.Background(), session.Principal, session.ServiceID, 5*time.Minute,
+	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, 5*time.Minute,
 		refreshFlightResult{session: current, refreshed: changed, trigger: RefreshTriggerOnDemand})
 	require.NoError(t, err)
 	require.True(t, continued.refreshed)

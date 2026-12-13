@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -55,6 +56,13 @@ const journey2LegacyGrants = `
 		($2, 'bob@example.com', '` + journey2AgentID + `',
 		 '[{"permission_set_id":"` + journey2SetID + `","included_service_ids":["` + journey2GitHubID + `","` + journey2SlackID + `"]}]',
 		 '2026-11-27 09:00:00', '2026-11-27 09:30:00');
+`
+
+// journey2LegacySession is a session row with the columns of schema 053.
+const journey2LegacySession = `
+	INSERT INTO user_sessions (id, principal, service_id, encrypted_access_token, encrypted_refresh_token,
+		token_type, access_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $10)
 `
 
 func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
@@ -161,6 +169,17 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		Expect(legacy.Close(ctx)).To(Succeed())
 		_, err = db.ExecContext(ctx, journey2LegacyGrants, id.NewGrantID().String(), id.NewGrantID().String())
 		Expect(err).NotTo(HaveOccurred())
+		// The exchanges below use sessions written on schema 053, so a migration that rewrote or
+		// invalidated existing sessions would fail them.
+		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
+			for serviceID, scope := range map[string]string{journey2GitHubID: journey2GitHubScope, journey2SlackID: journey2SlackScope} {
+				session := fixtures.SessionForServiceWithScopes(principal, serviceID, []string{scope})
+				_, err = db.ExecContext(ctx, journey2LegacySession, session.ID.String(), session.Principal.String(), session.ServiceID.String(),
+					session.EncryptedAccessToken, session.EncryptedRefreshToken, session.TokenType, session.AccessTokenExpiresAt,
+					pq.Array(session.Scope), session.EncryptionContext, session.CreatedAt)
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}
 
 		By("applying the production migrations up to 060")
 		Expect(postgres.MigrateTo(60)).To(Succeed())
@@ -173,12 +192,6 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		env.store, err = storageadapter.NewAdapter(&config.Storage, logger)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { Expect(env.store.Close(context.Background())).To(Succeed()) })
-		// Current session writes need the client identity columns of 059; the capability
-		// conversion in 055–057 does not read or change sessions.
-		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
-			Expect(env.store.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
-			Expect(env.store.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
-		}
 		builder, err := bootstrap.NewTestServerBuilder(config, env.store, bootstrap.NewServerFactory(config, logger), logger)
 		Expect(err).NotTo(HaveOccurred())
 		env.enduser, err = builder.Build()

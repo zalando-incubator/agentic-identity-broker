@@ -1019,9 +1019,11 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 		basis = persistedDiscovery
 	}
 	if *expectedVersion != basis.Version {
-		return storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")
+		err = storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")
+	} else {
+		err = s.storeUpdate(ctx, basis, entity, *expectedVersion)
 	}
-	if err := s.storeUpdate(ctx, basis, entity, *expectedVersion); err != nil {
+	if err != nil {
 		if !discovered && entity.IsCIMDClient() {
 			s.auditCIMD(ctx, entity, "update", "rejected")
 		}

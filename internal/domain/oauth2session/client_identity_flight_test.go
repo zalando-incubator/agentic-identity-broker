@@ -24,27 +24,42 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// heldRefreshRepository holds the first locked refresh until release closes, before the
-// session lock or after its commit.
+// refreshGate holds the first locked refresh at one point until release closes.
+type refreshGate struct {
+	held    chan struct{}
+	release chan struct{}
+}
+
+func newRefreshGate() *refreshGate {
+	return &refreshGate{held: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (g *refreshGate) hold() {
+	if g == nil {
+		return
+	}
+	close(g.held)
+	<-g.release
+}
+
+// heldRefreshRepository holds the first locked refresh before the session lock, after its commit,
+// or at both points.
 type heldRefreshRepository struct {
 	ports.UserSessionRefreshRepository
-	afterCommit bool
 	once        sync.Once
-	held        chan struct{}
-	release     chan struct{}
+	beforeLock  *refreshGate
+	afterCommit *refreshGate
 }
 
 func (r *heldRefreshRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
 	first := false
 	r.once.Do(func() { first = true })
-	if first && !r.afterCommit {
-		close(r.held)
-		<-r.release
+	if first {
+		r.beforeLock.hold()
 	}
 	session, err := r.UserSessionRefreshRepository.WithLockedSession(ctx, principal, serviceID, refresh)
-	if first && r.afterCommit {
-		close(r.held)
-		<-r.release
+	if first {
+		r.afterCommit.hold()
 	}
 	return session, err
 }
@@ -55,6 +70,7 @@ type flightFixture struct {
 	sessions  ports.UserSessionRepository
 	held      *heldRefreshRepository
 	reads     chan struct{}
+	joins     chan struct{}
 	principal id.Principal
 	serviceID id.ServiceID
 	refreshes chan string
@@ -65,7 +81,7 @@ type releaseResult struct {
 	err   error
 }
 
-func newFlightFixture(t *testing.T, afterCommit bool) *flightFixture {
+func newFlightFixture(t *testing.T, beforeLock, afterCommit *refreshGate) *flightFixture {
 	t.Helper()
 	ctx := context.Background()
 	_, _, sessions, grants, agents, providers := setupServiceWithConfig(t, nil)
@@ -84,11 +100,13 @@ func newFlightFixture(t *testing.T, afterCommit bool) *flightFixture {
 	provider := createTestService(serviceID)
 	provider.Endpoints.TokenEndpoint = upstream.URL
 	require.NoError(t, providers.Create(ctx, provider))
-	held := &heldRefreshRepository{UserSessionRefreshRepository: sessions.(ports.UserSessionRefreshRepository), afterCommit: afterCommit, held: make(chan struct{}), release: make(chan struct{})}
+	held := &heldRefreshRepository{UserSessionRefreshRepository: sessions.(ports.UserSessionRefreshRepository), beforeLock: beforeLock, afterCommit: afterCommit}
 	reads := make(chan struct{}, 8)
 	service := oauth2session.NewOAuth2SessionService(providers, observedSessionReads{UserSessionRepository: sessions, reads: reads}, held, grants, agents, newTestEncryption(t),
 		&http.Client{}, nil, oauth2session.DefaultConfig(), slog.New(slog.DiscardHandler))
-	return &flightFixture{service: service, providers: providers, sessions: sessions, held: held, reads: reads, principal: principal, serviceID: serviceID, refreshes: refreshes}
+	joins := make(chan struct{}, 8)
+	oauth2session.ObserveRefreshFlightJoins(service, joins)
+	return &flightFixture{service: service, providers: providers, sessions: sessions, held: held, reads: reads, joins: joins, principal: principal, serviceID: serviceID, refreshes: refreshes}
 }
 
 func (f *flightFixture) store(t *testing.T, sessionID id.SessionID, callbackID, access, refresh string, accessExpiresIn time.Duration, invalidatedAt *time.Time) {
@@ -149,15 +167,21 @@ func (f *flightFixture) nextRefresh(t *testing.T) string {
 	}
 }
 
-// joinFlight gives a release that read its session time to join the shared refresh flight that
-// the held repository keeps open. A release that misses the flight starts its own, which the
-// assertions accept as well.
-func joinFlight() { time.Sleep(100 * time.Millisecond) }
-
-func awaitHeld(t *testing.T, held *heldRefreshRepository) {
+// awaitJoin waits until a release has registered with the refresh flight. While a gate holds the
+// flight open, that release receives the held flight's result.
+func (f *flightFixture) awaitJoin(t *testing.T) {
 	t.Helper()
 	select {
-	case <-held.held:
+	case <-f.joins:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the release did not join the refresh flight")
+	}
+}
+
+func awaitHeld(t *testing.T, gate *refreshGate) {
+	t.Helper()
+	select {
+	case <-gate.held:
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "the refresh flight did not start")
 	}
@@ -179,17 +203,19 @@ var releaseMethods = []string{"GetValidAccessToken", "GetValidAccessTokenForServ
 func TestFlightRecipientDiscardsTheResultOfAnotherCallbackGeneration(t *testing.T) {
 	for _, method := range releaseMethods {
 		t.Run(method, func(t *testing.T) {
-			f := newFlightFixture(t, true)
+			afterCommit := newRefreshGate()
+			f := newFlightFixture(t, nil, afterCommit)
 			sessionID := id.NewSessionID()
 			f.store(t, sessionID, "callback-A", "expired-A", "refresh-A", -time.Minute, nil)
 			first := f.release(t, method)
-			awaitHeld(t, f.held)
+			f.awaitJoin(t)
+			awaitHeld(t, afterCommit)
 			assert.Equal(t, "refresh-A", f.nextRefresh(t))
 			f.store(t, sessionID, "callback-B", "expired-B", "refresh-B", -time.Minute, nil)
 
 			second := f.release(t, method)
-			joinFlight()
-			close(f.held.release)
+			f.awaitJoin(t)
+			close(afterCommit.release)
 
 			firstOutcome := awaitRelease(t, first)
 			require.NoError(t, firstOutcome.err)
@@ -205,26 +231,57 @@ func TestFlightRecipientDiscardsTheResultOfAnotherCallbackGeneration(t *testing.
 func TestFlightRecipientRejectsAnInvalidatedResultReturnedWithoutError(t *testing.T) {
 	for _, method := range releaseMethods {
 		t.Run(method, func(t *testing.T) {
-			f := newFlightFixture(t, false)
+			beforeLock := newRefreshGate()
+			f := newFlightFixture(t, beforeLock, nil)
 			sessionID := id.NewSessionID()
 			f.store(t, sessionID, "callback-A", "valid-A", "refresh-A", time.Minute, nil)
 			background := f.release(t, method)
 			outcome := awaitRelease(t, background)
 			require.NoError(t, outcome.err)
 			assert.Equal(t, "valid-A", outcome.token)
-			awaitHeld(t, f.held)
+			awaitHeld(t, beforeLock)
 			f.store(t, sessionID, "callback-A", "expired-A", "refresh-A", -time.Minute, nil)
 
 			recipient := f.release(t, method)
-			joinFlight()
+			f.awaitJoin(t)
 			invalidatedAt := time.Now()
 			f.store(t, sessionID, "callback-A", "expired-A", "refresh-A", -time.Minute, &invalidatedAt)
-			close(f.held.release)
+			close(beforeLock.release)
 
 			outcome = awaitRelease(t, recipient)
 			assert.Empty(t, outcome.token)
 			require.ErrorIs(t, outcome.err, oauth2session.ErrClientIDInvalidated)
 			assert.Empty(t, f.refreshes, "an invalidated session is never refreshed")
+		})
+	}
+}
+
+func TestFlightRecipientReevaluatesAReconnectInsteadOfAnInvalidatedResult(t *testing.T) {
+	for _, method := range releaseMethods {
+		t.Run(method, func(t *testing.T) {
+			beforeLock, afterCommit := newRefreshGate(), newRefreshGate()
+			f := newFlightFixture(t, beforeLock, afterCommit)
+			sessionID := id.NewSessionID()
+			f.store(t, sessionID, "callback-A", "valid-A", "refresh-A", time.Minute, nil)
+			background := f.release(t, method)
+			outcome := awaitRelease(t, background)
+			require.NoError(t, outcome.err)
+			assert.Equal(t, "valid-A", outcome.token)
+			awaitHeld(t, beforeLock)
+			invalidatedAt := time.Now()
+			f.store(t, sessionID, "callback-A", "valid-A", "refresh-A", time.Minute, &invalidatedAt)
+			close(beforeLock.release)
+			awaitHeld(t, afterCommit)
+			f.store(t, sessionID, "callback-B", "expired-B", "refresh-B", -time.Minute, nil)
+
+			recipient := f.release(t, method)
+			f.awaitJoin(t)
+			close(afterCommit.release)
+
+			outcome = awaitRelease(t, recipient)
+			require.NoError(t, outcome.err, "the invalidation of the replaced generation says nothing about the reconnected session")
+			assert.Equal(t, "access-1", outcome.token)
+			assert.Equal(t, "refresh-B", f.nextRefresh(t))
 		})
 	}
 }

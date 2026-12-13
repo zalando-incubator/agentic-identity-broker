@@ -23,6 +23,13 @@ type testSessionRepository struct {
 	mu        sync.RWMutex
 	sessions  map[testSessionKey]*storage.UserSession
 	gates     map[testSessionKey]chan struct{}
+	// beforeLock, when set, runs before each locked refresh acquires the session lock.
+	beforeLock func()
+	// insideLock, when set, runs before and after each locked callback.
+	insideLock func(entering bool)
+	// commitErr, when set, fails each write that a locked callback asks for, as a failed commit
+	// that leaves the stored row unchanged.
+	commitErr error
 }
 
 func (r *testSessionRepository) lock(ctx context.Context, key testSessionKey) (func(), error) {
@@ -134,6 +141,9 @@ func (r *testSessionRepository) FindByPrincipalAndService(_ context.Context, pri
 }
 
 func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+	if r.beforeLock != nil {
+		r.beforeLock()
+	}
 	key := testSessionKey{principal, serviceID}
 	unlock, err := r.lock(ctx, key)
 	if err != nil {
@@ -155,9 +165,18 @@ func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal
 		}
 		r.providers.mu.RUnlock()
 	}
+	if r.insideLock != nil {
+		r.insideLock(true)
+	}
 	updated, err := refresh(ctx, session)
+	if r.insideLock != nil {
+		r.insideLock(false)
+	}
 	if err != nil {
 		return nil, err
+	}
+	if updated && r.commitErr != nil {
+		return nil, r.commitErr
 	}
 	if session.CallbackID == current.CallbackID {
 		session.UpstreamClientID = cloneTestValue(current.UpstreamClientID)

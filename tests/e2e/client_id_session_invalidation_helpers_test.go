@@ -294,6 +294,7 @@ func (j *clientIDJourney) expectRecovery(principal string, serviceID id.ServiceI
 	Expect(err).NotTo(HaveOccurred())
 	Expect(string(encoded)).NotTo(ContainSubstring(clientIDAccessToken))
 	Expect(string(encoded)).NotTo(ContainSubstring(clientIDRefreshToken))
+	Expect(string(encoded)).NotTo(ContainSubstring("credential_identity_changed"), "the diagnostic is telemetry only")
 	return body
 }
 

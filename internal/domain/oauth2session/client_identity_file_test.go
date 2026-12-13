@@ -3,9 +3,11 @@ package oauth2session_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,6 +100,11 @@ func credentialSourceRecords(t *testing.T, logs string) []credentialSourceRecord
 		assert.Equal(t, "failed", record["outcome"])
 		operation, _ := record["operation"].(string)
 		reason, _ := record["reason"].(string)
+		level := "ERROR"
+		if reason == "identity_mismatch" || reason == "identity_missing" {
+			level = "WARN"
+		}
+		assert.Equal(t, level, record["level"], "a client-ID difference is a fail-closed denial; an unreadable source needs operator action")
 		records = append(records, credentialSourceRecord{operation: operation, reason: reason})
 	}
 	return records
@@ -422,20 +429,82 @@ func TestClientIdentitySweep_FirstDetectionPersistsAndCountsFailed(t *testing.T)
 }
 
 func TestClientIdentityAtRefresh_PairReadDifferenceAfterTheClientIDCheckPersists(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		t.Run(map[bool]string{true: "commit", false: "rollback"}[commit], func(t *testing.T) {
+			f := newFileIdentityFixture(t)
+			requests := len(f.endpoint.captured(t))
+			f.reader.onNextID(func() {
+				assert.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
+			})
+			sessions := f.sessions.(*testSessionRepository)
+			var recordedInside []credentialSourceRecord
+			var start int
+			sessions.insideLock = func(entering bool) {
+				if entering {
+					start = len(f.logs.String())
+					return
+				}
+				recordedInside = append(recordedInside, credentialSourceRecords(t, f.logs.String()[start:])...)
+			}
+			if !commit {
+				sessions.commitErr = errors.New("commit failed")
+			}
+			f.logs.Reset()
+
+			_, err := f.service.ForceRefreshSession(context.Background(), f.principal, f.provider.ID)
+
+			assert.Empty(t, recordedInside, "the session lock is held while the transaction is open")
+			assert.Len(t, f.endpoint.captured(t), requests)
+			sessions.commitErr = nil
+			if !commit {
+				var failure *oauth2session.OperationError
+				require.ErrorAs(t, err, &failure)
+				assert.Equal(t, oauth2session.DetailPersistenceFailed, failure.Metadata().Detail())
+				require.NotErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+				assert.Nil(t, f.stored(t).ClientIDInvalidatedAt, "a rolled-back invalidation leaves no durable marker")
+				assert.Empty(t, credentialSourceRecords(t, f.logs.String()), "no event describes an invalidation that did not persist")
+				return
+			}
+			assertClientIDInvalidated(t, err)
+			require.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable)
+			assert.NotNil(t, f.stored(t).ClientIDInvalidatedAt, "the locked row and verified binding make the pair-read difference persistent")
+			assert.Equal(t, []credentialSourceRecord{{operation: "refresh", reason: "identity_mismatch"}}, credentialSourceRecords(t, f.logs.String()))
+		})
+	}
+}
+
+func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *testing.T) {
 	f := newFileIdentityFixture(t)
 	requests := len(f.endpoint.captured(t))
-	f.reader.onNextID(func() {
-		assert.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
-	})
+	sessions := f.sessions.(*testSessionRepository)
+	reconnectedID := id.ClientID("client-B")
+	var reconnect sync.Once
+	sessions.beforeLock = func() {
+		// Another replica, whose mount holds client-B, reconnects the user after this refresh
+		// read the provider and before it takes the session lock.
+		reconnect.Do(func() {
+			f.replace(t, func(session *storage.UserSession) {
+				session.CallbackID = "callback-B"
+				session.UpstreamClientID = &reconnectedID
+			})
+		})
+	}
 	f.logs.Reset()
 
 	_, err := f.service.ForceRefreshSession(context.Background(), f.principal, f.provider.ID)
 
-	assertClientIDInvalidated(t, err)
-	require.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable)
-	assert.NotNil(t, f.stored(t).ClientIDInvalidatedAt, "the locked row and verified binding make the pair-read difference persistent")
-	assert.Len(t, f.endpoint.captured(t), requests)
-	assert.Equal(t, []credentialSourceRecord{{operation: "refresh", reason: "identity_mismatch"}}, credentialSourceRecords(t, f.logs.String()))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+	stored := f.stored(t)
+	assert.Equal(t, "callback-B", stored.CallbackID)
+	assert.Nil(t, stored.ClientIDInvalidatedAt, "a refresh that started from the replaced generation writes nothing")
+	assert.Len(t, f.endpoint.captured(t), requests, "a refresh that started from the replaced generation calls no provider")
+	assert.Empty(t, credentialSourceRecords(t, f.logs.String()))
+
+	require.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
+	token, err := f.release(context.Background())
+	require.NoError(t, err)
+	assert.NotEmpty(t, token)
 }
 
 func TestClientIdentityUsability_FileClientIDCheckDecidesTheVirtualScopeOutcome(t *testing.T) {

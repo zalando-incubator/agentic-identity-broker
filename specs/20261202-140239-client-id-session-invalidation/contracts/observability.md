@@ -25,6 +25,8 @@ No new token-exchange value is added.
 | Token exchange for an invalidated session | Existing token-exchange failure record and span status | `detail=credential_identity_changed`, `outcome=reauth_required` |
 
 Audit records are written after the commit, outside storage transactions (`LOGGING.md` §8).
+This includes a difference that a locked refresh detects on the pair read: credential selection under the session lock records nothing, and the refresh records the event once after its transaction ends.
+`identity_mismatch` and `identity_missing` are fail-closed denials and log at `WARN`; the other `credential_source_failed` reasons log at `ERROR` (`LOGGING.md` levels).
 
 ## 3. Spans
 

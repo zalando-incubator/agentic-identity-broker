@@ -3962,3 +3962,54 @@ func TestGetWithoutSecretRejectsAMissingOrMismatchedEntity(t *testing.T) {
 		})
 	}
 }
+
+func TestThirdpartyOAuth2ProviderService_Update_CIMDStaleVersionAuditsTheRejection(t *testing.T) {
+	for _, client := range []struct {
+		name   string
+		method model.TokenEndpointAuthMethod
+	}{
+		{name: "public", method: model.TokenEndpointAuthMethodNone},
+		{name: "confidential", method: model.TokenEndpointAuthMethodPrivateKeyJWT},
+	} {
+		t.Run(client.name, func(t *testing.T) {
+			ctx := context.Background()
+			serviceID := id.NewServiceID()
+			stored := minimalValidCIMDProvider(serviceID, "", client.method)
+			stored.ClientRegistration = model.ClientRegistrationCIMD
+			stored.ClientID = brokerHostedCIMDClientID(serviceID)
+			stored.Version = 4
+			writes := 0
+			repo := &functionFieldProviderRepository{
+				getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+					return stored.Copy(), nil
+				},
+				updateFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) error {
+					writes++
+					return nil
+				},
+				updateWithClientIdentityChangeFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error {
+					writes++
+					return nil
+				},
+			}
+			logs := new(bytes.Buffer)
+			service := NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, newNoopBranchKeyManager(), nil, false, slog.New(slog.NewJSONHandler(logs, nil))).
+				WithCIMDPublicURL("https://broker.example").WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
+			replacement := minimalValidCIMDProvider(serviceID, "", client.method)
+			replacement.ClientRegistration = model.ClientRegistrationCIMD
+			replacement.ClientRegistrationProvided = true
+			replacement.ProtectedResources = []string{"https://api.example.com/replaced"}
+			stale := stored.Version - 1
+
+			err := service.Update(ctx, replacement, &stale)
+
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+			assert.Zero(t, writes, "a stale version writes neither the provider nor a client-identity change")
+			assertCIMDProviderAuditEvent(t, logs, serviceID, "update", "rejected", client.name)
+			assert.Equal(t, 1, strings.Count(logs.String(), cimdProviderAuditEvents[client.name+"/update/rejected"]))
+			assert.NotContains(t, logs.String(), cimdProviderAuditEvents[client.name+"/update/success"])
+		})
+	}
+}

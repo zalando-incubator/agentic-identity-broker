@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -212,21 +213,22 @@ func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 }
 
 // holdSessionRowLock locks one user_sessions row FOR UPDATE, as a refresh does across its
-// provider call, and returns a function that commits the holding transaction.
+// provider call, and returns a function that commits the holding transaction once. A timer
+// goroutine may call it; the cleanup waits for that commit and checks its error on the test
+// goroutine.
 func holdSessionRowLock(t *testing.T, f *MigrationTestFramework) func() {
 	t.Helper()
 	traffic, err := f.db.BeginTx(context.Background(), nil)
 	require.NoError(t, err)
 	_, err = traffic.ExecContext(context.Background(), `SELECT id FROM user_sessions WHERE id = $1 FOR UPDATE`, clientIdentityCurrentSession)
 	require.NoError(t, err)
-	released := false
-	release := func() {
-		if !released {
-			released = true
-			require.NoError(t, traffic.Commit())
-		}
-	}
-	t.Cleanup(release)
+	var once sync.Once
+	var commitErr error
+	release := func() { once.Do(func() { commitErr = traffic.Commit() }) }
+	t.Cleanup(func() {
+		release()
+		require.NoError(t, commitErr)
+	})
 	return release
 }
 

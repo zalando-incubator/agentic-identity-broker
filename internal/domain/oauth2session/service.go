@@ -190,7 +190,7 @@ type OAuth2SessionService struct {
 	providerService          *thirdparty.ThirdpartyOAuth2ProviderService // Domain service that handles encryption/decryption
 	sessionRepo              ports.UserSessionRepository
 	refreshRepo              ports.UserSessionRefreshRepository
-	refreshGroup             singleflight.Group
+	refreshGroup             refreshFlights
 	background               *backgroundRefresher
 	grantRepo                ports.UserGrantRepository // For dependent agents
 	agentRepo                ports.AgentRepository     // For agent display names
@@ -303,6 +303,7 @@ func NewOAuth2SessionService(
 		providerService: providerService,
 		sessionRepo:     sessionRepo,
 		refreshRepo:     refreshRepo,
+		refreshGroup:    &singleflight.Group{},
 		grantRepo:       grantRepo,
 		agentRepo:       agentRepo,
 		encryption:      encryption,
@@ -1818,8 +1819,8 @@ func (s *OAuth2SessionService) releaseAccessToken(
 	resultCh := s.refreshGroup.DoChan(key, func() (any, error) {
 		refreshCtx, cancel := s.refreshOperationContext(context.WithoutCancel(ctx))
 		defer cancel()
-		current, refreshed, provider, err := s.refreshDueSession(refreshCtx, principal, serviceID, time.Now, RefreshTriggerOnDemand)
-		flight := refreshFlightResult{session: current, refreshed: refreshed, trigger: RefreshTriggerOnDemand, client: clientInfoFromProvider(provider)}
+		current, refreshed, provider, err := s.refreshDueSession(refreshCtx, generationOf(session), principal, serviceID, time.Now, RefreshTriggerOnDemand)
+		flight := refreshFlightResult{initiator: generationOf(session), session: current, refreshed: refreshed, trigger: RefreshTriggerOnDemand, client: clientInfoFromProvider(provider)}
 		if err != nil {
 			if !errors.Is(err, ErrSessionNotFound) {
 				s.logRefreshFailure(refreshCtx, session.Principal, session.ID, serviceID, RefreshTriggerOnDemand, flight.client, err)
@@ -1842,11 +1843,10 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			}
 			return nil, "", outcome.Err
 		}
+		// A flight started from another generation, or a row replaced since, says nothing about
+		// this request's session: re-evaluate before acting on its invalidation or token.
 		current := flight.session
-		if current.ClientIDInvalidated() {
-			return nil, "", clientIDInvalidatedError(ctx, OperationRefresh)
-		}
-		if current.ID != session.ID || current.CallbackID != session.CallbackID {
+		if generation := generationOf(session); flight.initiator != generation || !generation.matches(current) {
 			if !reevaluate {
 				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
 			}
@@ -1855,6 +1855,9 @@ func (s *OAuth2SessionService) releaseAccessToken(
 				return nil, "", err
 			}
 			return s.releaseAccessToken(ctx, principal, service, latest, false)
+		}
+		if current.ClientIDInvalidated() {
+			return nil, "", clientIDInvalidatedError(ctx, OperationRefresh)
 		}
 		if current.RefreshRejected() {
 			return nil, "", refreshUnavailableError(ctx, current, nil)
@@ -1930,6 +1933,28 @@ func markClientIDInvalidated(session *storage.UserSession) {
 	session.UpdatedAt = now
 }
 
+// refreshFlights shares one refresh per principal and service among concurrent callers.
+type refreshFlights interface {
+	Do(key string, fn func() (any, error)) (any, error, bool)
+	DoChan(key string, fn func() (any, error)) <-chan singleflight.Result
+}
+
+// sessionGeneration is the session row and callback generation that a refresh started from.
+// A refresh writes nothing and calls no provider when the locked row has another generation,
+// so a request that began before a reconnect cannot refresh or invalidate the new session.
+type sessionGeneration struct {
+	id         id.SessionID
+	callbackID string
+}
+
+func generationOf(session *storage.UserSession) sessionGeneration {
+	return sessionGeneration{id: session.ID, callbackID: session.CallbackID}
+}
+
+func (g sessionGeneration) matches(session *storage.UserSession) bool {
+	return session != nil && session.ID == g.id && session.CallbackID == g.callbackID
+}
+
 type refreshClientInfo struct {
 	known  bool
 	public bool
@@ -1942,37 +1967,41 @@ func clientInfoFromProvider(provider *model.ThirdpartyOAuth2ProviderEntity) refr
 	return refreshClientInfo{known: true, public: provider.IsPublicClient()}
 }
 
-func (s *OAuth2SessionService) refreshDueSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
-	return s.refreshLockedSession(ctx, principal, serviceID, dueBy, trigger)
+func (s *OAuth2SessionService) refreshDueSession(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
+	return s.refreshLockedSession(ctx, initiator, principal, serviceID, dueBy, trigger)
 }
 
 // A nil dueBy forces renewal. Otherwise dueBy runs after the session lock is acquired,
 // and the latest row must expire at or before its result.
+// A locked row of another generation than initiator is returned unchanged, without a provider
+// request.
 // For a filesystem service, steps 3 and 4 of contracts/session-invalidation.md §2 run under the
 // lock before CanRefresh and before the pair read. A service binding that changed after the
 // provider read writes nothing and re-reads the provider once.
-func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
+func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
 	provider, providerErr := s.getRefreshProvider(ctx, serviceID)
-	current, refreshed, staleBinding, err := s.refreshLockedSessionWith(ctx, principal, serviceID, dueBy, trigger, provider, providerErr)
+	current, refreshed, staleBinding, err := s.refreshLockedSessionWith(ctx, initiator, principal, serviceID, dueBy, trigger, provider, providerErr)
 	if !staleBinding {
 		return current, refreshed, provider, err
 	}
 	provider, providerErr = s.getRefreshProvider(ctx, serviceID)
-	current, refreshed, staleBinding, err = s.refreshLockedSessionWith(ctx, principal, serviceID, dueBy, trigger, provider, providerErr)
+	current, refreshed, staleBinding, err = s.refreshLockedSessionWith(ctx, initiator, principal, serviceID, dueBy, trigger, provider, providerErr)
 	if staleBinding {
 		return nil, false, provider, s.staleServiceBindingError(ctx, OperationRefresh, serviceID, credentialOperationRefresh)
 	}
 	return current, refreshed, provider, err
 }
 
-func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger, provider *model.ThirdpartyOAuth2ProviderEntity, providerErr error) (*storage.UserSession, bool, bool, error) {
+func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger, provider *model.ThirdpartyOAuth2ProviderEntity, providerErr error) (*storage.UserSession, bool, bool, error) {
 	refreshed, staleBinding := false, false
 	var rejected, sourceFailure error
 	var invalidated model.CredentialSourceReason
-	invalidationAudited := false
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
 		if current == nil {
 			return false, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+		}
+		if !initiator.matches(current) {
+			return false, nil
 		}
 		if current.ClientIDInvalidated() {
 			if trigger == RefreshTriggerBackground || trigger == RefreshTriggerSweep {
@@ -2019,13 +2048,16 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, pri
 		if providerErr != nil {
 			return false, providerErr
 		}
-		if err := s.refreshSessionTokens(ctx, current, provider); err != nil {
+		if err := s.refreshSessionTokens(context.WithValue(ctx, lockedRefreshContextKey{}, true), current, provider); err != nil {
 			if reason := fileIdentityReason(err); reason != "" && provider.CredentialSource == model.CredentialSourceFilesystem {
-				// The pair read compared the locked row under the verified binding and audited the
-				// difference.
+				// The pair read compared the locked row under the verified binding.
 				markClientIDInvalidated(current)
-				invalidated, invalidationAudited = reason, true
+				invalidated = reason
 				return true, nil
+			}
+			if errors.Is(err, model.ErrCredentialSourceUnavailable) {
+				sourceFailure = err
+				return false, err
 			}
 			if sessionFailureMetadata(err).Detail() != DetailRefreshRejected {
 				return false, err
@@ -2056,9 +2088,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, pri
 	}
 	if invalidated != "" {
 		failure := clientIDInvalidatedError(ctx, OperationRefresh)
-		if !invalidationAudited {
-			s.auditCredentialSourceReason(ctx, serviceID, credentialOperationRefresh, invalidated, failure)
-		}
+		s.auditCredentialSourceReason(ctx, serviceID, credentialOperationRefresh, invalidated, failure)
 		return nil, false, false, failure
 	}
 	if rejected != nil {
@@ -2093,12 +2123,12 @@ func refreshUnavailableError(ctx context.Context, current *storage.UserSession, 
 	return sessionOperationError(ctx, OperationRefresh, detail, errors.Join(ErrReauthenticationRequired, ErrRefreshNotAvailable))
 }
 
-func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Context, principal id.Principal, serviceID id.ServiceID, threshold time.Time) (bool, error) {
+func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, threshold time.Time) (bool, error) {
 	needsRefresh := false
 	var sourceFailure error
 	var invalidated model.CredentialSourceReason
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
-		if current == nil || current.ClientIDInvalidated() || current.RefreshRejected() || !current.AccessTokenExpiresBy(threshold) {
+		if current == nil || !initiator.matches(current) || current.ClientIDInvalidated() || current.RefreshRejected() || !current.AccessTokenExpiresBy(threshold) {
 			return false, nil
 		}
 		if !current.CanRefresh() {
@@ -2298,7 +2328,18 @@ func (s *OAuth2SessionService) ForceRefreshSession(
 	if err != nil {
 		return nil, sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, err)
 	}
-	session, _, service, err := s.refreshLockedSession(ctx, principal, serviceID, nil, RefreshTriggerOnDemand)
+	// The locked check stays authoritative; this one avoids decrypting the provider secret for a
+	// session that is already invalidated.
+	if existing.ClientIDInvalidated() {
+		failure := clientIDInvalidatedError(ctx, OperationRefresh)
+		s.logRefreshFailure(ctx, existing.Principal, existing.ID, serviceID, RefreshTriggerOnDemand, refreshClientInfo{}, failure)
+		return nil, failure
+	}
+	initiator := generationOf(existing)
+	session, refreshed, service, err := s.refreshLockedSession(ctx, initiator, principal, serviceID, nil, RefreshTriggerOnDemand)
+	if err == nil && !refreshed && !initiator.matches(session) {
+		err = sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
+	}
 	if err != nil {
 		if !errors.Is(err, ErrSessionNotFound) {
 			s.logRefreshFailure(ctx, existing.Principal, existing.ID, serviceID, RefreshTriggerOnDemand, clientInfoFromProvider(service), err)

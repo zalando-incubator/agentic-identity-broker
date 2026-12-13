@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"golang.org/x/oauth2"
@@ -56,7 +57,9 @@ func (s *OAuth2SessionService) selectCredentials(
 	defer func() {
 		if errors.Is(err, model.ErrCredentialSourceUnavailable) {
 			err = sessionOperationError(ctx, errorOperation, DetailCredentialSourceUnavailable, err)
-			s.auditCredentialSourceFailure(ctx, candidate.ID, operation, err)
+			if ctx.Value(lockedRefreshContextKey{}) != true {
+				s.auditCredentialSourceFailure(ctx, candidate.ID, operation, err)
+			}
 		} else if err == nil && candidate.CredentialSource == model.CredentialSourceFilesystem {
 			s.logger.InfoContext(ctx, "oauth2 credential files selected",
 				"event", "session.oauth2.credential_files_used",
@@ -183,6 +186,10 @@ func effectiveCredentialSource(source model.CredentialSource) model.CredentialSo
 	return source
 }
 
+// lockedRefreshContextKey marks a refresh that runs under the session lock. Its credential source
+// failures are audited after the transaction ends, not by selectCredentials.
+type lockedRefreshContextKey struct{}
+
 func (s *OAuth2SessionService) auditCredentialSourceFailure(ctx context.Context, serviceID id.ServiceID, operation string, err error) {
 	reason := model.CredentialSourceReasonReadFailed
 	var sourceError *model.CredentialSourceError
@@ -193,9 +200,14 @@ func (s *OAuth2SessionService) auditCredentialSourceFailure(ctx context.Context,
 }
 
 // auditCredentialSourceReason records a credential source failure. err supplies only the bounded
-// failure metadata.
+// failure metadata. A client-ID difference is a fail-closed denial and logs at Warn; a source
+// that cannot be read needs operator action and logs at Error.
 func (s *OAuth2SessionService) auditCredentialSourceReason(ctx context.Context, serviceID id.ServiceID, operation string, reason model.CredentialSourceReason, err error) {
-	s.logger.ErrorContext(ctx, "oauth2 credential source unavailable",
+	level := slog.LevelError
+	if reason == model.CredentialSourceReasonIdentityMismatch || reason == model.CredentialSourceReasonIdentityMissing {
+		level = slog.LevelWarn
+	}
+	s.logger.Log(ctx, level, "oauth2 credential source unavailable",
 		"event", "session.oauth2.credential_source_failed",
 		"service_id", serviceID,
 		"operation", operation,

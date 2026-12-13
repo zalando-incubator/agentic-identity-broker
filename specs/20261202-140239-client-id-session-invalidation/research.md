@@ -283,11 +283,13 @@ invalidates it (FR-001). Both outcomes fail closed. The ADR and the chart note s
 finishing the rollout promptly. No mitigation in the old release is possible.
 
 The other direction occurs during a rollout and during an image-only rollback: a new pod mints the
-state token and an old pod serves the callback. For the kinds that the previous release seals, this
-release still seals the full `upstream_client_id` next to the digest (§1), so the old pod enforces
-the identity exactly as it does today. For the other kinds, the old pod ignores the digest claim and
-creates a session without an Established Client ID, which the next client-ID change invalidates
-(rule (b)). Neither case fails a login that succeeds today.
+state token and an old pod serves the callback. The state token carries exactly one of the two
+claims (§1, FR-001), so its size does not grow. For the kinds that the previous release seals, the
+token carries only the full `upstream_client_id`, which the old pod already reads, so the old pod
+enforces the identity exactly as it does today. For the other kinds, the token carries only the
+digest, which the old pod ignores; the old pod creates a session without an Established Client ID,
+which the next client-ID change invalidates (rule (b)). Neither case fails a login that succeeds
+today.
 
 **DOWN**: `060` DOWN is an intentional no-op so rollback stays fail-closed while `059` is still
 applied (re-applying `060` UP is idempotent). `059` DOWN, in one transaction, copies the unusable
