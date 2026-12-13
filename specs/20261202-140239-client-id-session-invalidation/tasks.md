@@ -301,7 +301,7 @@ provider login, and repeat the agent's request (US3.1–US3.5).
 - [X] T088 Verify that every task traces to an approved requirement, acceptance scenario, or applicable binding constraint (Feature Scope)
 - [X] T089 Verify the three glossary terms in `ARCHITECTURE.md` §12 and the root `AGENTS.md` (Principle V)
 - [X] T090 Verify that no configuration parameter, example, or Helm value changed, as recorded in T012 (Principle VII)
-- [ ] T091 Verify that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` match the confirmed descriptions and versions, and that the PR description references the T013 confirmation (Principles IV, X)
+- [X] T091 Verify that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` match the confirmed descriptions and versions, and that the PR description references the T013 confirmation (Principles IV, X)
 - [X] T092 Verify that migrations `059` and `060` and their test match `data-model.md` §5 (Principle IX)
 - [X] T093 Verify the design-system review of T018 and that no `web/` file changed (Principle XI)
 - [X] T094 Verify that Journeys 1 and 2 in `spec.md` link their scenarios and match the contracts, and that both rendered SVGs exist (Principle XIV)
@@ -318,7 +318,7 @@ provider login, and repeat the agent's request (US3.1–US3.5).
 
 **Architecture & Documentation** (Principle II):
 - [X] T099 Verify that the new ADR is Accepted and agrees with the final code, that neither `041-oauth2-client-secret-file-overrides` nor `046-observed-refresh-token-rejection` was amended in place, and that `ARCHITECTURE.md` §3, §4, §5, §10, and §12 and the root `AGENTS.md` are current
-- [ ] T100 Write the deployment consequence (`research.md` §6: migration `059` runs metadata-only DDL after a bounded `NOWAIT` lock retry; run the upgrade outside a session sweep; migration `060` UP marks pre-existing mismatched stored-service sessions so they stop releasing tokens once every pod runs the new release; operators must not change service client IDs during a rolling upgrade until every pod runs the new release; a reconnect served by an old pod during the rollout keeps a recorded invalidation, so the user reconnects once more afterwards; `059` DOWN is a bulk write for a maintenance window; rollback is quiesced and image-only rollback is unsupported; client-ID file publication takes effect per replica) into the PR description
+- [X] T100 Write the deployment consequence (`research.md` §6: migration `059` runs metadata-only DDL after a bounded `NOWAIT` lock retry; run the upgrade outside a session sweep; migration `060` UP marks pre-existing mismatched stored-service sessions so they stop releasing tokens once every pod runs the new release; operators must not change service client IDs during a rolling upgrade until every pod runs the new release; a reconnect served by an old pod during the rollout keeps a recorded invalidation, so the user reconnects once more afterwards; `059` DOWN is a bulk write for a maintenance window; rollback is quiesced and image-only rollback is unsupported; client-ID file publication takes effect per replica) into the PR description
 
 **Configuration** (Principle VII):
 - [X] T101 Verify that the feature reads credential files only through the existing `third_party_oauth2.credential_files` binding and adds no ExtProc or Helm values/templates change (FR-016)
