@@ -219,6 +219,10 @@ const (
 	// DetailSessionChanged means the user reconnected the service while the broker refreshed the stored session, so
 	// the broker returned no token from either session. A retry uses the new session. It is not a storage failure.
 	DetailSessionChanged FailureDetail = "session_changed"
+	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
+	// released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or
+	// slow refreshes, not to a reconnect. A retry renews the token.
+	DetailRefreshedTokenExpired FailureDetail = "refreshed_token_expired"
 	// DetailSessionDecryptionFailed means the broker could not decrypt the session's stored tokens or the service's
 	// client secret, so check the encryption keys.
 	DetailSessionDecryptionFailed FailureDetail = "session_decryption_failed"
@@ -352,7 +356,7 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageRefresh, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailProviderClientRejected, DetailSessionConfiguration:
 		d.outcome, d.action, d.target = OutcomeConfigurationError, RecoveryFixConfiguration, TargetBrokerConfiguration
-	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailSessionChanged:
+	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailSessionChanged, DetailRefreshedTokenExpired:
 		d.stage = StageRefresh
 	case DetailSessionRepositoryUnavailable, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
 		DetailCredentialSourceUnavailable, DetailJWKSUnavailable, DetailCELEvaluationFailed, DetailInternalUnclassified:

@@ -13,9 +13,12 @@ audit record (FR-015). It adds four values to existing closed value sets.
 | `operation` on `session.oauth2.credential_source_failed` | `credentialOperation*` constants | `token_release` | Constant doc comment |
 | `failure_detail` (log `oauth2_session` group, `oauth2session.proactive_refresh.failed`) | `oauth2session.ErrorDetail` | `session_changed` (kind `session`, dependency `none`) | Doc comment of `DetailSessionChanged`, regenerated into `docs/reference/telemetry.md` |
 | `token_exchange.failure_detail` | `tokenexchange.FailureDetail` | `session_changed` (`infrastructure_error`, `retry`, stage `refresh`) | Doc comment of `tokenexchange.DetailSessionChanged`, regenerated into `docs/reference/telemetry.md` |
+| `oauth2session.ErrorDetail` (operation error metadata) | `oauth2session.ErrorDetail` | `refreshed_token_expired` (kind `session`, dependency `none`) | Doc comment of `DetailRefreshedTokenExpired`, regenerated into `docs/reference/telemetry.md` |
+| `token_exchange.failure_detail` | `tokenexchange.FailureDetail` | `refreshed_token_expired` (`infrastructure_error`, `retry`, stage `refresh`) | Doc comment of `tokenexchange.DetailRefreshedTokenExpired`, regenerated into `docs/reference/telemetry.md` |
 
 An invalidated session keeps `credential_identity_changed` in `token_exchange.failure_detail` and the broker exchange `detail`.
 `session_changed` reports a request whose session the user reconnected while the request refreshed it.
+`refreshed_token_expired` reports a request whose unchanged session's access token expired before release on both evaluations, which points to short provider token lifetimes or slow refreshes; the broker releases no token and a retry renews it.
 The lock and the read succeeded, so it is not `repository_unavailable` or `session_repository_unavailable`.
 
 ## 2. Existing records that report the feature

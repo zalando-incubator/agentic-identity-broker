@@ -23,6 +23,7 @@ func TestErrorMetadataBoundsAndClassification(t *testing.T) {
 		{DetailRefreshUnavailable, KindSession, DependencySessionRepository},
 		{DetailClientIDInvalidated, KindSession, DependencySessionRepository},
 		{DetailSessionChanged, KindSession, DependencyNone},
+		{DetailRefreshedTokenExpired, KindSession, DependencyNone},
 		{DetailRefreshRejected, KindProvider, DependencyProvider},
 		{DetailProviderClientRejected, KindConfiguration, DependencyProvider},
 		{DetailProviderRejected, KindProvider, DependencyProvider},

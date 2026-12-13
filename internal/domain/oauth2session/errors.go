@@ -63,6 +63,10 @@ var (
 	// ErrSessionChanged marks a refresh whose session the user replaced by reconnecting. The
 	// service logs it; a retry uses the new session.
 	ErrSessionChanged = errors.New("session changed during refresh")
+
+	// ErrRefreshedTokenExpired marks a request whose unchanged session's access token expired
+	// before release on its last evaluation. A retry renews it.
+	ErrRefreshedTokenExpired = errors.New("access token expired before release")
 )
 
 // RefreshRejectedError reports that the third-party service's token endpoint answered a refresh request
@@ -129,6 +133,10 @@ const (
 	// DetailSessionChanged means the user reconnected to the service while the broker refreshed the session, so the
 	// broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure.
 	DetailSessionChanged ErrorDetail = "session_changed"
+	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
+	// released it, twice in a row, so the broker released no token. It points to short provider token lifetimes
+	// or slow refreshes, not to a reconnect. A retry renews the token.
+	DetailRefreshedTokenExpired ErrorDetail = "refreshed_token_expired"
 	// DetailProviderClientRejected means the provider answered with a 4xx `invalid_client` or `unauthorized_client`
 	// error, so fix the client credentials or the client registration of the service.
 	DetailProviderClientRejected ErrorDetail = "provider_client_rejected"
@@ -174,7 +182,7 @@ type ErrorKind string
 const (
 	// KindSession means the stored session prevented the operation: none is stored, or a due refresh is impossible
 	// because the session has no refresh token, so the user must connect to the service; or the user reconnected
-	// during the operation, so a retry can succeed.
+	// during the operation, or the session's access token expired before release, so a retry can succeed.
 	KindSession ErrorKind = "session"
 	// KindProvider means the provider rejected the request, including a rejected refresh token, or answered a
 	// refresh with an invalid response.
@@ -237,7 +245,7 @@ func NewErrorMetadata(operation Operation, detail ErrorDetail) ErrorMetadata {
 	switch detail {
 	case DetailSessionMissing, DetailAccessTokenExpired, DetailRefreshUnavailable, DetailClientIDInvalidated:
 		metadata.kind, metadata.dependency = KindSession, DependencySessionRepository
-	case DetailSessionChanged:
+	case DetailSessionChanged, DetailRefreshedTokenExpired:
 		metadata.kind = KindSession
 	case DetailRefreshRejected, DetailProviderRejected, DetailProviderResponseInvalid:
 		metadata.kind, metadata.dependency = KindProvider, DependencyProvider

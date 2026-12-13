@@ -1871,7 +1871,7 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			// the token expired before this request received it. This request evaluates the
 			// returned session once more, which renews it under the same generation checks.
 			if !reevaluate {
-				return nil, "", sessionChangedDuringRefreshError(ctx)
+				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailRefreshedTokenExpired, ErrRefreshedTokenExpired)
 			}
 			return s.releaseAccessToken(ctx, principal, service, current, false)
 		}

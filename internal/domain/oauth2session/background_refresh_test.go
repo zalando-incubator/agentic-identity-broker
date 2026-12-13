@@ -671,56 +671,84 @@ func TestBackgroundRefresh_DelayedLockNeverHandsAnExpiredReplacementToAJoiningRe
 }
 
 func TestBackgroundRefresh_ReplacementThatExpiresAfterTheSkipIsRenewedForAJoiningRequest(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		observed := backgroundSession(id.NewServiceID(), "expiring-replacement-user")
-		observedExpiry := time.Now().Add(time.Second)
-		observed.AccessTokenExpiresAt = &observedExpiry
-		replacement := *observed
-		replacementExpiry := time.Now().Add(2 * time.Second)
-		replacement.EncryptedAccessToken, replacement.AccessTokenExpiresAt = []byte("sealed:replacement-access"), &replacementExpiry
-		// Another replica renewed the session after the request that submitted the worker read it.
-		service, store, _ := newBackgroundFixture(t, &replacement)
-		var requests atomic.Int32
-		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
-			requests.Add(1)
-			return operationTokenResponse(http.StatusOK, `{"access_token":"upstream-access","refresh_token":"upstream-refresh","expires_in":3600}`), nil
-		})
-		afterSkip := make(chan struct{})
-		var lockCalls atomic.Int32
-		service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
-			current, err := store.withLocked(ctx, principal, serviceID, refresh)
-			if lockCalls.Add(1) == 1 {
-				<-afterSkip
-			}
-			return current, err
-		})
-		pool := newBackgroundRefresher(service, 1)
-		submitBackground(t, pool, context.Background(), observed)
-		synctest.Wait()
-		require.Zero(t, requests.Load(), "the worker must skip the still-valid replacement")
+	for _, tc := range []struct {
+		name             string
+		providerLifetime int
+		renewalDelay     time.Duration
+		wantToken        string
+	}{
+		{name: "renewed token released", providerLifetime: 3600, wantToken: "upstream-access"},
+		// The renewed token also expires before the request receives it. The request withholds it
+		// and does not report a reconnect, because the session generation never changed.
+		{name: "renewed token expires before release", providerLifetime: 1, renewalDelay: 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				observed := backgroundSession(id.NewServiceID(), "expiring-replacement-user")
+				observedExpiry := time.Now().Add(time.Second)
+				observed.AccessTokenExpiresAt = &observedExpiry
+				replacement := *observed
+				replacementExpiry := time.Now().Add(2 * time.Second)
+				replacement.EncryptedAccessToken, replacement.AccessTokenExpiresAt = []byte("sealed:replacement-access"), &replacementExpiry
+				// Another replica renewed the session after the request that submitted the worker read it.
+				service, store, _ := newBackgroundFixture(t, &replacement)
+				var requests atomic.Int32
+				service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+					requests.Add(1)
+					return operationTokenResponse(http.StatusOK, fmt.Sprintf(`{"access_token":"upstream-access","refresh_token":"upstream-refresh","expires_in":%d}`, tc.providerLifetime)), nil
+				})
+				afterSkip := make(chan struct{})
+				var lockCalls atomic.Int32
+				service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+					current, err := store.withLocked(ctx, principal, serviceID, refresh)
+					switch lockCalls.Add(1) {
+					case 1:
+						<-afterSkip
+					case 2:
+						time.Sleep(tc.renewalDelay)
+					}
+					return current, err
+				})
+				pool := newBackgroundRefresher(service, 1)
+				submitBackground(t, pool, context.Background(), observed)
+				synctest.Wait()
+				require.Zero(t, requests.Load(), "the worker must skip the still-valid replacement")
 
-		time.Sleep(3 * time.Second)
-		type result struct {
-			token string
-			err   error
-		}
-		done := make(chan result, 1)
-		go func() {
-			_, token, err := service.GetValidAccessToken(context.Background(), observed.Principal, observed.ServiceID)
-			done <- result{token, err}
-		}()
-		synctest.Wait()
-		close(afterSkip)
+				time.Sleep(3 * time.Second)
+				type result struct {
+					token string
+					err   error
+				}
+				done := make(chan result, 1)
+				go func() {
+					_, token, err := service.GetValidAccessToken(context.Background(), observed.Principal, observed.ServiceID)
+					done <- result{token, err}
+				}()
+				synctest.Wait()
+				close(afterSkip)
 
-		got := <-done
-		require.NoError(t, pool.Close(context.Background()))
-		require.NoError(t, got.err)
-		assert.Equal(t, "upstream-access", got.token, "a joining request must never receive an expired token")
-		assert.EqualValues(t, 1, requests.Load())
-		stored, err := store.find(context.Background(), observed.Principal, observed.ServiceID)
-		require.NoError(t, err)
-		assert.Equal(t, []byte("sealed:upstream-access"), stored.EncryptedAccessToken)
-	})
+				got := <-done
+				require.NoError(t, pool.Close(context.Background()))
+				assert.EqualValues(t, 1, requests.Load())
+				assert.EqualValues(t, 2, lockCalls.Load(), "the request must evaluate the returned session exactly once more")
+				stored, err := store.find(context.Background(), observed.Principal, observed.ServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, []byte("sealed:upstream-access"), stored.EncryptedAccessToken)
+				if tc.wantToken != "" {
+					require.NoError(t, got.err)
+					assert.Equal(t, tc.wantToken, got.token, "a joining request must never receive an expired token")
+					return
+				}
+				require.Error(t, got.err)
+				assert.Empty(t, got.token, "an expired token must never be released")
+				require.NotErrorIs(t, got.err, ErrSessionChanged, "an unchanged generation is not a reconnect")
+				var operationErr *OperationError
+				require.ErrorAs(t, got.err, &operationErr)
+				assert.Equal(t, DetailRefreshedTokenExpired, operationErr.Metadata().Detail())
+				assert.Equal(t, OperationRefresh, operationErr.Metadata().Operation())
+			})
+		})
+	}
 }
 
 func TestBackgroundRefresh_AdmittedRequestJoinsOnDemandNoOpAndRenews(t *testing.T) {

@@ -2676,6 +2676,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx, or signing the client assertion failed. The dependency is `signing` for the signing case. |
 | `refresh_rejected` | The provider answered a refresh with a 4xx `invalid_grant` error, now or earlier, so the user must reconnect to the service. The broker records the rejection and stops refreshing the session until the user reconnects. |
 | `refresh_unavailable` | A refresh was due or requested but the session has no refresh token, so the user must reconnect to the service; if the access token has already expired when a refresh is due, the detail is `access_token_expired` instead. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `repository_unavailable` | The broker could not read or lock the stored session, or read the service registration, so check the storage backend. The session sweep stops at this failure instead of counting it. |
 | `session_changed` | The user reconnected to the service while the broker refreshed the session, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
 | `session_missing` | No session is stored for the user and the service, so the user must connect to the service. The background refresh and the session sweep skip such sessions instead of counting a failure. |
@@ -2689,7 +2690,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `infrastructure` | A dependency failed: the provider was unavailable, or storage, encryption, signing or the credential files failed. |
 | `internal` | The broker could not classify the failure. |
 | `provider` | The provider rejected the request, including a rejected refresh token, or answered a refresh with an invalid response. |
-| `session` | The stored session prevented the operation: none is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service; or the user reconnected during the operation, so a retry can succeed. |
+| `session` | The stored session prevented the operation: none is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service; or the user reconnected during the operation, or the session's access token expired before release, so a retry can succeed. |
 
 ### internal/domain/oauth2session.Operation
 
@@ -2787,6 +2788,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx during refresh, or signing the client assertion failed. |
 | `refresh_rejected` | The provider rejected the session's refresh token with `invalid_grant`, now or on an earlier refresh, so the user must reconnect the service. |
 | `refresh_unavailable` | The broker had to renew the access token but found no usable refresh token, so the user must reconnect the service. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `request_malformed` | A parameter or the request body was missing, repeated or invalid, repeated `resource` values differ, an impersonation asked for a scope that the target agent does not allow, or the `context.agent` of an access evaluation does not match the subject token. |
 | `resource_ambiguous` | More than one registered service claims the requested resource; storage keeps each resource unique to one service, so the broker does not currently set it. |
 | `resource_missing` | The third-party exchange request had no `resource` parameter. |
