@@ -353,9 +353,12 @@ is acceptable for its scheduled cadence.
   principal and service only, so a recipient also compares the returned session's ID and callback
   generation with the session that it read. On a mismatch (for example, an A refresh that committed
   and paused before publishing its result while the user reconnected on B and a request on the
-  already-due B session joined the flight), it discards the result without decrypting and
-  re-evaluates the current session. `GetValidAccessTokenForService` and `GetValidAccessToken` both
-  apply this check.
+  already-due B session joined the flight), it discards the result and its error without
+  decrypting and re-evaluates its own session once. A request whose session was replaced in the
+  meantime fails with the transient `session_changed` detail, which is not a storage outage and not
+  a reason to reconnect, and never acts on the replacement session. `GetValidAccessTokenForService`
+  and `GetValidAccessToken` both apply this check. A background refresh that joins another
+  generation's flight discards that result and runs one due check for its own generation.
 - A refresh that is in progress when a change commits can store tokens. The derived rule makes the
   session unusable for every later read, so those tokens are never released after the Admin response.
   The refresh's locked callback also checks the superseded value that its locked read computed, so a

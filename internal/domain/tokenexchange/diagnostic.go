@@ -41,7 +41,8 @@ const (
 	// exchange, so a retry fails the same way until an operator fixes it.
 	OutcomeConfigurationError Outcome = "configuration_error"
 	// OutcomeInfrastructureError means storage, the signing key set, encryption, the provider, a CEL evaluation or
-	// the response write failed, or the failure is unclassified.
+	// the response write failed, the user reconnected the service during the exchange, or the failure is
+	// unclassified.
 	OutcomeInfrastructureError Outcome = "infrastructure_error"
 	// OutcomeCanceled means the request was canceled or its deadline passed before the broker finished it, usually
 	// because the caller disconnected.
@@ -215,6 +216,9 @@ const (
 	// DetailSessionRepositoryUnavailable means the broker could not read or lock the stored session, or read the
 	// service registration for a refresh.
 	DetailSessionRepositoryUnavailable FailureDetail = "session_repository_unavailable"
+	// DetailSessionChanged means the user reconnected the service while the broker refreshed the stored session, so
+	// the broker returned no token from either session. A retry uses the new session. It is not a storage failure.
+	DetailSessionChanged FailureDetail = "session_changed"
 	// DetailSessionDecryptionFailed means the broker could not decrypt the session's stored tokens or the service's
 	// client secret, so check the encryption keys.
 	DetailSessionDecryptionFailed FailureDetail = "session_decryption_failed"
@@ -348,7 +352,7 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageRefresh, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailProviderClientRejected, DetailSessionConfiguration:
 		d.outcome, d.action, d.target = OutcomeConfigurationError, RecoveryFixConfiguration, TargetBrokerConfiguration
-	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid:
+	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailSessionChanged:
 		d.stage = StageRefresh
 	case DetailSessionRepositoryUnavailable, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
 		DetailCredentialSourceUnavailable, DetailJWKSUnavailable, DetailCELEvaluationFailed, DetailInternalUnclassified:

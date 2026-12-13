@@ -678,6 +678,95 @@ func TestBackgroundRefresh_AdmittedRequestJoinsOnDemandNoOpAndRenews(t *testing.
 	})
 }
 
+func TestBackgroundRefresh_JoinedFlightOfAnotherGenerationNeitherRenewsNorFailsTheWorkersSession(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rejectA  bool
+		wantAErr bool
+	}{
+		{name: "older generation renewed"},
+		{name: "older generation rejected", rejectA: true, wantAErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reader := backgroundMetrics(t)
+				older := backgroundSession(id.NewServiceID(), "reconnected-user")
+				older.CallbackID = "callback-a"
+				expired := time.Now().Add(-time.Minute)
+				older.AccessTokenExpiresAt = &expired
+				service, store, logs := newBackgroundFixture(t, older)
+				var olderRequests, newerRequests atomic.Int32
+				service.httpClient.Transport = operationTransport(func(r *http.Request) (*http.Response, error) {
+					if err := r.ParseForm(); err != nil {
+						return nil, err
+					}
+					if r.Form.Get("refresh_token") == "refresh-b" {
+						newerRequests.Add(1)
+						return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-b","refresh_token":"renewed-refresh-b","expires_in":3600}`), nil
+					}
+					olderRequests.Add(1)
+					if tc.rejectA {
+						return operationTokenResponse(http.StatusBadRequest, `{"error":"invalid_grant"}`), nil
+					}
+					return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-a","refresh_token":"renewed-refresh-a","expires_in":3600}`), nil
+				})
+				afterCommit := make(chan struct{})
+				var lockCalls atomic.Int32
+				service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+					current, err := store.withLocked(ctx, principal, serviceID, refresh)
+					if lockCalls.Add(1) == 1 {
+						<-afterCommit
+					}
+					return current, err
+				})
+				pool := newBackgroundRefresher(service, 1)
+				service.background = pool
+
+				olderDone := make(chan error, 1)
+				go func() {
+					_, _, err := service.GetValidAccessToken(context.Background(), older.Principal, older.ServiceID)
+					olderDone <- err
+				}()
+				synctest.Wait()
+				require.EqualValues(t, 1, olderRequests.Load(), "the older generation's refresh must have committed")
+
+				newer := backgroundSession(older.ServiceID, older.Principal)
+				newer.ID, newer.CallbackID = older.ID, "callback-b"
+				newer.EncryptedAccessToken = []byte("sealed:access-b")
+				newer.EncryptedRefreshToken = []byte("sealed:refresh-b")
+				record := store.record(older.Principal, older.ServiceID)
+				record.mu.Lock()
+				record.session = newer
+				record.mu.Unlock()
+
+				_, token, err := service.GetValidAccessToken(context.Background(), newer.Principal, newer.ServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, "access-b", token)
+				synctest.Wait()
+				close(afterCommit)
+				olderErr := <-olderDone
+				require.NoError(t, pool.Close(context.Background()))
+
+				assert.Equal(t, tc.wantAErr, olderErr != nil, "older generation result: %v", olderErr)
+				assert.EqualValues(t, 1, olderRequests.Load())
+				assert.EqualValues(t, 1, newerRequests.Load(), "the worker must renew its own generation once")
+				stored, err := store.find(context.Background(), newer.Principal, newer.ServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, "callback-b", stored.CallbackID)
+				assert.Equal(t, []byte("sealed:renewed-b"), stored.EncryptedAccessToken)
+				assert.Nil(t, stored.RefreshRejectedAt, "the older generation's rejection must not reach the newer session")
+				assertBackgroundMetrics(t, reader, map[string]int64{
+					"oauth2session.proactive_refresh.triggered": 1,
+					"oauth2session.proactive_refresh.failed":    0,
+				})
+				for _, event := range logs.events(t, "session.oauth2.refresh_failed") {
+					assert.NotEqual(t, string(RefreshTriggerBackground), event["triggered_by"], "no failure may be attributed to the worker's session")
+				}
+			})
+		})
+	}
+}
+
 func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

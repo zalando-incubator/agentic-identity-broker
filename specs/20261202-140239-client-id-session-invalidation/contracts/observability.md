@@ -3,7 +3,7 @@
 **Feature**: [../spec.md](../spec.md) | **Standards**: `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md`
 
 The feature adds no event identifier, no span, no metric instrument, no attribute key, and no
-audit record (FR-015). It adds two values to existing closed value sets.
+audit record (FR-015). It adds four values to existing closed value sets.
 
 ## 1. New values of existing attributes
 
@@ -11,9 +11,12 @@ audit record (FR-015). It adds two values to existing closed value sets.
 |---|---|---|---|
 | `failure_detail` (log `oauth2_session` group, `oauth2session.proactive_refresh.failed` and sweep counters) | `oauth2session.ErrorDetail` | `client_id_invalidated` | Doc comment of `DetailClientIDInvalidated`, regenerated into `docs/reference/telemetry.md` |
 | `operation` on `session.oauth2.credential_source_failed` | `credentialOperation*` constants | `token_release` | Constant doc comment |
+| `failure_detail` (log `oauth2_session` group, `oauth2session.proactive_refresh.failed`) | `oauth2session.ErrorDetail` | `session_changed` (kind `session`, dependency `none`) | Doc comment of `DetailSessionChanged`, regenerated into `docs/reference/telemetry.md` |
+| `token_exchange.failure_detail` | `tokenexchange.FailureDetail` | `session_changed` (`infrastructure_error`, `retry`, stage `refresh`) | Doc comment of `tokenexchange.DetailSessionChanged`, regenerated into `docs/reference/telemetry.md` |
 
-`token_exchange.failure_detail` and the broker exchange `detail` keep `credential_identity_changed`.
-No new token-exchange value is added.
+An invalidated session keeps `credential_identity_changed` in `token_exchange.failure_detail` and the broker exchange `detail`.
+`session_changed` reports a request whose session the user reconnected while the request refreshed it.
+The lock and the read succeeded, so it is not `repository_unavailable` or `session_repository_unavailable`.
 
 ## 2. Existing records that report the feature
 

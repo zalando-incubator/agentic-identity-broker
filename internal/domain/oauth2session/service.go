@@ -2110,7 +2110,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 // sessionChangedDuringRefreshError reports a refresh whose starting session was replaced before
 // the refresh took the session lock.
 func sessionChangedDuringRefreshError(ctx context.Context) error {
-	return sessionOperationError(ctx, OperationRefresh, DetailRepositoryUnavailable, errors.New("session changed during refresh"))
+	return sessionOperationError(ctx, OperationRefresh, DetailSessionChanged, errors.New("session changed during refresh"))
 }
 
 // clientIDInvalidatedError reports a Client-ID Invalidation. It joins ErrRefreshNotAvailable so

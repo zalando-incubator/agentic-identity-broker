@@ -122,6 +122,9 @@ const (
 	// established the session, so the user must reconnect to the service. The session stays
 	// unusable even if the client ID changes back.
 	DetailClientIDInvalidated ErrorDetail = "client_id_invalidated"
+	// DetailSessionChanged means the user reconnected to the service while the broker refreshed the session, so the
+	// broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure.
+	DetailSessionChanged ErrorDetail = "session_changed"
 	// DetailProviderClientRejected means the provider answered with a 4xx `invalid_client` or `unauthorized_client`
 	// error, so fix the client credentials or the client registration of the service.
 	DetailProviderClientRejected ErrorDetail = "provider_client_rejected"
@@ -165,8 +168,9 @@ const (
 type ErrorKind string
 
 const (
-	// KindSession means no session is stored, or a due refresh is impossible because the session has no refresh
-	// token, so the user must connect to the service.
+	// KindSession means the stored session prevented the operation: none is stored, or a due refresh is impossible
+	// because the session has no refresh token, so the user must connect to the service; or the user reconnected
+	// during the operation, so a retry can succeed.
 	KindSession ErrorKind = "session"
 	// KindProvider means the provider rejected the request, including a rejected refresh token, or answered a
 	// refresh with an invalid response.
@@ -229,6 +233,8 @@ func NewErrorMetadata(operation Operation, detail ErrorDetail) ErrorMetadata {
 	switch detail {
 	case DetailSessionMissing, DetailAccessTokenExpired, DetailRefreshUnavailable, DetailClientIDInvalidated:
 		metadata.kind, metadata.dependency = KindSession, DependencySessionRepository
+	case DetailSessionChanged:
+		metadata.kind = KindSession
 	case DetailRefreshRejected, DetailProviderRejected, DetailProviderResponseInvalid:
 		metadata.kind, metadata.dependency = KindProvider, DependencyProvider
 	case DetailProviderClientRejected:

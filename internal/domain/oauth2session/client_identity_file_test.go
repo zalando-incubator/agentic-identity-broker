@@ -493,8 +493,8 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 
 	_, err := f.service.ForceRefreshSession(context.Background(), f.principal, f.provider.ID)
 
-	require.Error(t, err)
-	require.NotErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+	requireSessionChanged(t, err, f.logs.String())
+	assert.Contains(t, f.logs.String(), `"failure_detail":"session_changed"`)
 	stored := f.stored(t)
 	assert.Equal(t, "callback-B", stored.CallbackID)
 	assert.Nil(t, stored.ClientIDInvalidatedAt, "a refresh that started from the replaced generation writes nothing")
@@ -505,6 +505,23 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 	token, err := f.release(context.Background())
 	require.NoError(t, err)
 	assert.NotEmpty(t, token)
+}
+
+// requireSessionChanged asserts the transient session-change failure: neither a storage outage
+// nor a reason for the user to reconnect.
+func requireSessionChanged(t *testing.T, err error, logs string) {
+	t.Helper()
+	var failure *oauth2session.OperationError
+	require.ErrorAs(t, err, &failure)
+	metadata := failure.Metadata()
+	assert.Equal(t, oauth2session.OperationRefresh, metadata.Operation())
+	assert.Equal(t, oauth2session.DetailSessionChanged, metadata.Detail())
+	assert.Equal(t, oauth2session.KindSession, metadata.Kind())
+	assert.Equal(t, oauth2session.DependencyNone, metadata.Dependency())
+	for _, reauthentication := range []error{oauth2session.ErrClientIDInvalidated, oauth2session.ErrRefreshRejected, oauth2session.ErrRefreshNotAvailable, oauth2session.ErrSessionNotFound} {
+		require.NotErrorIs(t, err, reauthentication)
+	}
+	assert.NotContains(t, logs, string(oauth2session.DetailRepositoryUnavailable))
 }
 
 func TestClientIdentityAtRelease_ASupersededRequestNeverActsOnTheReplacement(t *testing.T) {
@@ -538,8 +555,7 @@ func TestClientIdentityAtRelease_ASupersededRequestNeverActsOnTheReplacement(t *
 
 			token, err := release()
 
-			require.Error(t, err)
-			require.NotErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+			requireSessionChanged(t, err, f.logs.String())
 			assert.Empty(t, token)
 			stored := f.stored(t)
 			assert.Equal(t, "callback-B", stored.CallbackID)
