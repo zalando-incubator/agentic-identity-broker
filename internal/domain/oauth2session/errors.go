@@ -59,6 +59,10 @@ var (
 
 	// ErrClientIDInvalidated marks a session whose established client ID was superseded.
 	ErrClientIDInvalidated = errors.New("session client ID invalidated")
+
+	// ErrSessionChanged marks a refresh whose session the user replaced by reconnecting. The
+	// service logs it; a retry uses the new session.
+	ErrSessionChanged = errors.New("session changed during refresh")
 )
 
 // RefreshRejectedError reports that the third-party service's token endpoint answered a refresh request

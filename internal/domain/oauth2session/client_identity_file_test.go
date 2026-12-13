@@ -520,6 +520,7 @@ func requireSessionChanged(t *testing.T, err error, logs string) {
 	assert.Equal(t, oauth2session.DetailSessionChanged, metadata.Detail())
 	assert.Equal(t, oauth2session.KindSession, metadata.Kind())
 	assert.Equal(t, oauth2session.DependencyNone, metadata.Dependency())
+	require.ErrorIs(t, err, oauth2session.ErrSessionChanged)
 	for _, reauthentication := range []error{oauth2session.ErrClientIDInvalidated, oauth2session.ErrRefreshRejected, oauth2session.ErrRefreshNotAvailable, oauth2session.ErrSessionNotFound} {
 		require.NotErrorIs(t, err, reauthentication)
 	}
