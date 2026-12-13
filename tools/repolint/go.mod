@@ -1,6 +1,6 @@
 module github.com/agentic-identity-broker/agentic-identity-broker/tools/repolint
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/golangci/plugin-module-register v0.1.2
