@@ -187,7 +187,10 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 		getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
 				Agent:               &storage.Agent{ID: agentID, DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
-				ServiceRequirements: []consent.ServiceRequirementStatus{},
+				ServiceRequirements: []consent.ServiceRequirementStatus{
+					{ServiceID: serviceA, DisplayName: "A", RequirementType: storage.RequirementTypeOptional},
+					{ServiceID: serviceB, DisplayName: "B", RequirementType: storage.RequirementTypeOptional},
+				},
 				ResolvedPermissionSets: []consent.ResolvedPermissionSetEntry{{
 					PermissionSet:   &storage.PermissionSet{ID: setID, Name: "Engineering", Description: "Engineering access"},
 					RequirementType: storage.RequirementTypeOptional,
@@ -226,5 +229,5 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 	assert.Equal(t, []map[string]any{
 		{"service_id": serviceA.String(), "requirement_type": "optional"},
 		{"service_id": serviceB.String(), "requirement_type": "optional"},
-	}, envelope.Data.ServiceRequirements, "without agent requirements, eligibility lists the view's services with the set's requirement")
+	}, envelope.Data.ServiceRequirements, "without agent requirements, eligibility lists the services the domain derives from the sets")
 }

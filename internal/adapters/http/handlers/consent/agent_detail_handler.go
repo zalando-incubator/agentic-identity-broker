@@ -425,21 +425,11 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 		}
 	}
 	if len(serviceReqs) == 0 {
-		seen := make(map[string]struct{})
-		for _, entry := range detail.ResolvedPermissionSets {
-			if entry.PermissionSet == nil {
-				continue
-			}
-			for _, ss := range entry.Services {
-				key := ss.ServiceID.String()
-				if _, exists := seen[key]; !exists {
-					seen[key] = struct{}{}
-					serviceReqs = append(serviceReqs, ServiceRequirementInfo{
-						ServiceID:       key,
-						RequirementType: string(entry.RequirementType),
-					})
-				}
-			}
+		for _, requirement := range detail.ServiceRequirements {
+			serviceReqs = append(serviceReqs, ServiceRequirementInfo{
+				ServiceID:       requirement.ServiceID.String(),
+				RequirementType: string(requirement.RequirementType),
+			})
 		}
 	}
 

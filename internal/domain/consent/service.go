@@ -311,8 +311,8 @@ func (s *Service) resolveServiceRequirements(ctx context.Context, agent *storage
 
 // permissionSetServices lists the services an agent without service requirements reaches
 // through its permission sets, so the consent screen can name them and offer their logins. A
-// service is mandatory when a mandatory set needs it for a mandatory capability; its scopes are
-// those the sets' capabilities need.
+// service is mandatory when a mandatory set needs it, as the screen requires its login whenever
+// the set is granted; its scopes are those the sets' capabilities need.
 func (s *Service) permissionSetServices(ctx context.Context, resolvedPermissionSets []ResolvedPermissionSetEntry, activeSessionServiceIDs []id.ServiceID) ([]ServiceRequirementStatus, error) {
 	var order []id.ServiceID
 	mandatory := map[id.ServiceID]bool{}
@@ -326,7 +326,7 @@ func (s *Service) permissionSetServices(ctx context.Context, resolvedPermissionS
 			for _, scope := range service.Scopes {
 				scopeSets[service.ServiceID][scope] = struct{}{}
 			}
-			if entry.RequirementType == storage.RequirementTypeMandatory && service.RequirementType == storage.RequirementTypeMandatory {
+			if entry.RequirementType == storage.RequirementTypeMandatory {
 				mandatory[service.ServiceID] = true
 			}
 		}

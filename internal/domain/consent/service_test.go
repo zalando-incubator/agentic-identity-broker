@@ -843,11 +843,11 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 		assert.Equal(t, ServiceRequirementStatus{
 			ServiceID: githubID, DisplayName: "GitHub", RequirementType: storage.RequirementTypeMandatory,
 			RequiredScopes: []ServiceScopeInfo{{Name: "read:user", Description: "Read user"}, {Name: "repo", Description: "Repos"}},
-		}, byService[githubID], "a mandatory capability of a mandatory set makes its service mandatory")
+		}, byService[githubID])
 		assert.Equal(t, ServiceRequirementStatus{
-			ServiceID: googleID, DisplayName: "Google", RequirementType: storage.RequirementTypeOptional,
+			ServiceID: googleID, DisplayName: "Google", RequirementType: storage.RequirementTypeMandatory,
 			RequiredScopes: []ServiceScopeInfo{{Name: "email", Description: "View email"}}, IsConnected: true,
-		}, byService[googleID])
+		}, byService[googleID], "a mandatory set makes the services of its optional capabilities mandatory too")
 	})
 
 	t.Run("only active service sessions are connected", func(t *testing.T) {

@@ -4541,8 +4541,9 @@ components:
                 Includes mandatory and optional third-party services the agent needs,
                 sorted mandatory-first. An agent without service requirements lists, since 2.4.0,
                 the services its permission sets' capabilities need: `mandatory` when a mandatory
-                set needs the service for a mandatory capability, otherwise `optional`, with the
-                scopes those capabilities need as `requiredScopes`. Empty array when neither
+                set needs the service, otherwise `optional`, with the scopes those capabilities
+                need as `requiredScopes`. `service_requirements` carries the same services and
+                requirement types for such an agent. Empty array when neither
                 applies.
 
                 '
