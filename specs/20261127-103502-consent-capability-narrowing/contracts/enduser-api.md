@@ -127,8 +127,8 @@ CapabilitySelection:
       description: >
         full grants every capability the agent's entry lists, now and after later changes (Full intent, FR-004, FR-011).
         read_only grants the read-only ones among them, now and after later changes, never a write capability
-        (Read-only intent, plan.md R1). With a write capability mandatory for the agent, the Read-only preset is
-        stored as explicit IDs instead.
+        (Read-only intent, plan.md R1). With a write capability mandatory for the agent, the request returns
+        409 and the client sends the Read-only preset as granted_capability_ids.
     granted_capability_ids:
       type: array
       minItems: 1
@@ -148,6 +148,7 @@ The empty-object and empty-array revoke semantics are unchanged.
 | Mixed forms; object with both, neither or an unknown member; `intent` other than `full` or `read_only` | 400 | `invalid request` | — |
 | Selection empty, duplicated, not offered, or missing a mandatory capability | 400 | `invalid capability selection` | permission set ID and capability ID |
 | Selection without a capability for a mandatory service requirement the set can supply | 400 | `invalid capability selection` | permission set ID and service ID |
+| `{"intent": "read_only"}` for a set with a write capability mandatory for the agent; the grant is unchanged | 409 | `read-only intent conflict` | permission set ID and the mandatory write capability IDs |
 | Every existing condition | unchanged | unchanged | unchanged |
 
 Example:

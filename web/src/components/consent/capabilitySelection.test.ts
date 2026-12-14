@@ -285,6 +285,23 @@ describe('request body', () => {
     });
   });
 
+  // Review of PR #650: the server rejects Read-only intent for a set with a mandatory write
+  // capability, so a read-only preset that keeps one goes as explicit IDs.
+  it('posts a read-only preset that keeps a mandatory write capability as explicit IDs', () => {
+    const writer = set('writer', 'mandatory', [
+      cap('post', 'Channels', false, 'mandatory', ['slack']),
+      cap('read', 'Channels', true, 'optional', ['slack']),
+      cap('delete', 'Channels', false, 'optional', ['slack']),
+    ]);
+    expect(capabilityGrantRequest([writer], { writer: ['post', 'read'] })).toEqual({
+      writer: { granted_capability_ids: ['post', 'read'] },
+    });
+    const selection = applyReadOnlyMode(opsSets, { slack: [], github: [] }, true);
+    expect(capabilityGrantRequest(opsSets, selection, null, true).slack).toEqual({
+      granted_capability_ids: ['post-updates'],
+    });
+  });
+
   it('posts any other selection as explicit IDs in set order', () => {
     expect(capabilityGrantRequest([workspace], { workspace: ['edit-events', 'view-events'] })).toEqual({
       workspace: { granted_capability_ids: ['view-events', 'edit-events'] },

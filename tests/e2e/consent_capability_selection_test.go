@@ -236,6 +236,37 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 	})
 
+	Context("when Workspace Assistant makes Create and edit events mandatory", func() {
+		var readOnlyPreset []string
+
+		BeforeEach(func() {
+			j = newWorkspaceJourneyWith(newCapabilityEnv(), func(agent *fixtures.AgentBody) {
+				for i, entry := range agent.PermissionSets[0].Capabilities {
+					if entry.CapabilityID == fixtures.CapabilityGoogleCalendarEdit {
+						agent.PermissionSets[0].Capabilities[i] = fixtures.Mandatory(fixtures.CapabilityGoogleCalendarEdit)
+					}
+				}
+			})
+			readOnlyPreset = j.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
+				fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead)
+			resp := j.selectCapabilities(map[string]any{"granted_capability_ids": readOnlyPreset})
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+		})
+
+		// Scenario US1.8 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 1)
+		It("rejects Read-only intent with 409 and keeps the explicit grant", func() {
+			resp := j.selectCapabilities(map[string]any{"intent": "read_only"})
+			Expect(resp.Status).To(Equal(http.StatusConflict), string(resp.Body))
+			body := capabilityDecode[map[string]string](resp)
+			Expect(body["error"]).To(Equal("read-only intent conflict"))
+			Expect(body["message"]).To(ContainSubstring(j.capabilityIDs(fixtures.CapabilityGoogleCalendarEdit)[0]))
+
+			selection := j.grantSelections()[j.workspace.ID]
+			Expect(selection.Intent).To(BeEmpty(), "the stored grant keeps no intent")
+			Expect(selection.ResolvedCapabilityIDs).To(ConsistOf(readOnlyPreset))
+		})
+	})
+
 	Context("when the operator requires Slack, which only the optional Notifications set uses", func() {
 		var notifications fixtures.PermissionSetResponseBody
 		var agent fixtures.AgentBody

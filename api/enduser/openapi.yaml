@@ -139,7 +139,8 @@ info:
       carry `approval_required`, true when the grant authorizes nothing until the user approves
       again.
       `granted_permission_sets` stays a derived projection of included services.
-    - An invalid selection returns `400 invalid capability selection`.
+    - An invalid selection returns `400 invalid capability selection`. `{"intent": "read_only"}`
+      for a set with a mandatory write capability returns `409 read-only intent conflict`.
     - The token-exchange response, the AuthZEN permit and policy input are unchanged. The
       permit lists the resolved capabilities of an intent entry, never the intent.
 
@@ -1009,8 +1010,9 @@ paths:
         - `{"intent": "read_only"}` stores Read-only intent: the read-only capabilities among
           those, now and after later changes. It never resolves to a write capability, even when
           the Read-only and Full presets are equal. When a write capability is mandatory for the
-          agent, the Read-only preset (read-only plus mandatory capabilities) is stored as
-          explicit capability IDs instead. A write capability that becomes mandatory later
+          agent, it returns `409 read-only intent conflict` and leaves the grant unchanged; send
+          the Read-only preset (read-only plus mandatory capabilities) as
+          `granted_capability_ids` instead. A write capability that becomes mandatory later
           makes the grant unusable until the user approves again.
         - `{"granted_capability_ids": [...]}` stores those capabilities. A selection equal to
           every offered capability is stored as Full intent.
@@ -1198,6 +1200,22 @@ paths:
                     message: "requested services must be selected, cover required scopes and have a usable session: 880e8400-e29b-41d4-a716-446655440010"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: >
+            Conflict - `{"intent": "read_only"}` for a permission set in which a write capability
+            is mandatory for the agent. Read-only intent never resolves to a write capability, so
+            it cannot hold one. The grant is unchanged; send the Read-only preset as
+            `granted_capability_ids`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                readOnlyIntentConflict:
+                  summary: Read-only intent for a set with a mandatory write capability
+                  value:
+                    error: read-only intent conflict
+                    message: "permission set 770e8400-e29b-41d4-a716-446655440001: mandatory write capabilities [9a7e0000-0000-4000-8000-000000000001]"
         "403":
           description: Forbidden - Authorization session belongs to a different principal (session_token mismatch).
           content:
@@ -5038,7 +5056,8 @@ components:
             requirements, now and after later changes (Full intent). `read_only` grants the
             read-only capabilities among them, now and after later changes, and never a write
             capability (Read-only intent); with a write capability mandatory for the agent, the
-            Read-only preset is stored as explicit capability IDs instead.
+            request returns 409 and the Read-only preset must be sent as
+            `granted_capability_ids`.
         granted_capability_ids:
           type: array
           minItems: 1

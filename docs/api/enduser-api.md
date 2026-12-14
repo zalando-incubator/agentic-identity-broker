@@ -314,7 +314,7 @@ Each value of `granted_permission_sets` in `POST /api/consent/agents/{agent-id}/
 |---|---|---|
 | Included services | `["<service-id>", ...]` | The capabilities whose services are all included, as a fixed list. Never an intent. |
 | Full | `{"intent": "full"}` | Full intent: every capability the agent's entry lists, within its service requirements, now and after later changes. |
-| Read-only | `{"intent": "read_only"}` | Read-only intent: the read-only capabilities among those, now and after later changes. When a write capability is mandatory for the agent, the Read-only preset (read-only and mandatory capabilities) as a fixed list instead. |
+| Read-only | `{"intent": "read_only"}` | Read-only intent: the read-only capabilities among those, now and after later changes. When a write capability is mandatory for the agent, the request returns `409 read-only intent conflict` and leaves the grant unchanged; send the Read-only preset (read-only and mandatory capabilities) as `granted_capability_ids` instead. |
 | Selected capabilities | `{"granted_capability_ids": ["<capability-id>", ...]}` | A fixed list, or Full intent when it equals every offered capability. |
 
 ```http

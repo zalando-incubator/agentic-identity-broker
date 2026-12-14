@@ -272,6 +272,15 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if errors.Is(err, consent.ErrReadOnlyIntentConflict) {
+			h.logger.WarnContext(r.Context(), "read-only intent conflicts with a mandatory write capability",
+				"agent_id", agentID,
+				"principal", principalValue)
+			h.writeError(r.Context(), w, http.StatusConflict, "read-only intent conflict",
+				strings.TrimPrefix(err.Error(), consent.ErrReadOnlyIntentConflict.Error()+": "))
+			return
+		}
+
 		if errors.Is(err, consent.ErrInvalidServiceInclusion) {
 			h.logger.WarnContext(r.Context(), "invalid service inclusion in grant",
 				"agent_id", agentID,

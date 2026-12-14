@@ -1139,7 +1139,7 @@ describe('AgentGrantDetailPage - capability screen', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('keeps Read-only mode across the login round trip when Read-only equals Full', async () => {
+  it('keeps Read-only mode across the login round trip when Read-only equals Full and keeps a write', async () => {
     const submitForm = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     const submit = vi
       .spyOn(consentApi, 'createOrUpdateGrant')
@@ -1168,7 +1168,11 @@ describe('AgentGrantDetailPage - capability screen', () => {
     expect(screen.getByRole('switch', { name: 'Read-only mode' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-    expect(submit.mock.calls[0][1].granted_permission_sets).toEqual({ slack: { intent: 'read_only' } });
+    // Post updates is a mandatory write, so the kept Read-only preset goes as explicit IDs;
+    // without Read-only mode this set would go as Full intent.
+    expect(submit.mock.calls[0][1].granted_permission_sets).toEqual({
+      slack: { granted_capability_ids: ['post-updates'] },
+    });
     window.history.pushState({}, '', '/');
   });
 

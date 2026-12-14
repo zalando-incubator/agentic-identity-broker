@@ -61,11 +61,23 @@ func TestService_GrantConsentReadOnlyIntent(t *testing.T) {
 			"a write capability added later is never granted to a Read-only approval")
 	})
 
-	t.Run("read-only intent with a mandatory write capability stores the Read-only preset explicitly", func(t *testing.T) {
+	// Review of PR #650: Read-only intent never resolves to a write capability, so it cannot
+	// carry a mandatory one; the caller sends the Read-only preset as explicit IDs instead.
+	t.Run("read-only intent with a mandatory write capability conflicts", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()
 		f.markReadOnly(f.read)
-		grant, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		_, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
+		require.ErrorIs(t, err, ErrReadOnlyIntentConflict)
+		assert.Contains(t, err.Error(), f.audit.String())
+		assert.Zero(t, f.grants.createCalls)
+	})
+
+	t.Run("the Read-only preset with a mandatory write capability is stored as explicit IDs", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.markReadOnly(f.read)
+		grant, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.read, f.audit))
 		require.NoError(t, err)
 		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.read, f.audit}}}, grant.GrantedPermissionSets)
 	})
@@ -316,7 +328,7 @@ func TestService_GrantConsentCapabilitySelectionKeepsMandatoryServiceRequirement
 		t.Parallel()
 		f := newCapabilityConsentFixture()
 		f.agent.ServiceRequirements = requirements(f)
-		f.markReadOnly(f.read)
+		f.markReadOnly(f.read, f.audit)
 		_, _, err := f.service().GrantConsent(context.Background(), f.readOnly())
 		require.ErrorIs(t, err, capability.ErrMandatoryServiceNotSelected)
 	})

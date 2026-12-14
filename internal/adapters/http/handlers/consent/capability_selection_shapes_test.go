@@ -108,6 +108,22 @@ func TestCreateGrant_MapsInvalidCapabilitySelection(t *testing.T) {
 	assert.JSONEq(t, `{"error":"invalid capability selection","message":"permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"}`, rr.Body.String())
 }
 
+// Review of PR #650: Read-only intent for a set with a mandatory write capability is 409, so
+// the client resends the capabilities explicitly and the stored grant stays unchanged.
+func TestCreateGrant_MapsReadOnlyIntentConflict(t *testing.T) {
+	t.Parallel()
+	setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440001")
+	write := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
+	service := &mockConsentService{grantConsentFunc: func(context.Context, *consent.GrantRequest) (*storage.UserGrant, error) {
+		return nil, fmt.Errorf("%w: permission set %s: mandatory write capabilities %v", consent.ErrReadOnlyIntentConflict, setID, []id.CapabilityID{write})
+	}}
+
+	rr := postGrant(t, service, id.NewAgentID(), fmt.Sprintf(`{"granted_permission_sets":{%q:{"intent":"read_only"}}}`, setID))
+
+	require.Equal(t, http.StatusConflict, rr.Code)
+	assert.JSONEq(t, `{"error":"read-only intent conflict","message":"permission set 770e8400-e29b-41d4-a716-446655440001: mandatory write capabilities [9a7e0000-0000-4000-8000-000000000001]"}`, rr.Body.String())
+}
+
 // contracts/enduser-api.md § 3: capability_selections renders the resolved view per set.
 func TestGrantResponse_RendersCapabilitySelections(t *testing.T) {
 	t.Parallel()

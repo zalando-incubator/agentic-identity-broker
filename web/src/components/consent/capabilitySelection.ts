@@ -188,8 +188,10 @@ export function servicesToConnect(
 /**
  * A set at its read-only preset is sent as Read-only intent, so a write capability added
  * later is never granted, even where the Read-only and Full presets are equal and Read-only
- * mode is on (readOnlyChosen) or the stored grant already holds Read-only intent. A set at
- * Full is sent as Full intent; any other selection as explicit capability IDs.
+ * mode is on (readOnlyChosen) or the stored grant already holds Read-only intent. A preset that
+ * keeps a mandatory write capability is sent as explicit capability IDs instead, because the
+ * server rejects Read-only intent for it with 409. A set at Full is sent as Full intent; any
+ * other selection as explicit capability IDs.
  */
 export function capabilityGrantRequest(
   sets: ResolvedPermissionSetEntry[],
@@ -204,7 +206,10 @@ export function capabilityGrantRequest(
     const atReadOnly = sameIds(ids, readOnlyPreset(set));
     const atFull = sameIds(ids, fullPreset(set));
     if (atReadOnly && (!atFull || mode === 'on' || stored?.[setId(set)]?.intent === 'read_only')) {
-      request[setId(set)] = { intent: 'read_only' };
+      request[setId(set)] =
+        keepsWriteAccess(set, ids).length > 0
+          ? { granted_capability_ids: inSetOrder(set, ids) }
+          : { intent: 'read_only' };
     } else if (atFull) {
       request[setId(set)] = { intent: 'full' };
     } else {

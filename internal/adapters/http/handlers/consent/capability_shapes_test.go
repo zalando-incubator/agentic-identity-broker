@@ -186,7 +186,7 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 	service := &mockAgentDetailService{
 		getAgentConsentDetailFunc: func(context.Context, id.AgentID, id.Principal) (*consent.AgentConsentDetail, error) {
 			return &consent.AgentConsentDetail{
-				Agent:               &storage.Agent{ID: agentID, DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
+				Agent: &storage.Agent{ID: agentID, DisplayName: "Agent", ConsentGranularity: storage.ConsentGranularityServices},
 				ServiceRequirements: []consent.ServiceRequirementStatus{
 					{ServiceID: serviceA, DisplayName: "A", RequirementType: storage.RequirementTypeOptional},
 					{ServiceID: serviceB, DisplayName: "B", RequirementType: storage.RequirementTypeOptional},

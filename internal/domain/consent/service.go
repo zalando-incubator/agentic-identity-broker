@@ -41,6 +41,10 @@ var (
 	// ErrInvalidCapabilitySelection is returned when a capability selection is empty, repeats a
 	// capability, lists one the agent may not request, lacks a mandatory one, or mixes forms.
 	ErrInvalidCapabilitySelection = errors.New("invalid capability selection")
+	// ErrReadOnlyIntentConflict is returned when a Read-only intent is requested for a set in
+	// which a write capability is mandatory for the agent; that intent would fail the grant
+	// closed, so the caller must send the capabilities explicitly. The handler maps it to 409.
+	ErrReadOnlyIntentConflict = errors.New("read-only intent conflicts with a mandatory write capability")
 	// ErrGrantValidation is returned when a UserGrant fails domain validation (e.g. empty
 	// scope list, duplicate scopes). The handler maps this to HTTP 400.
 	ErrGrantValidation = errors.New("grant validation failed")
@@ -938,7 +942,12 @@ func validateCapabilitySelections(agent *storage.Agent, entries []SetGrantReques
 		case storage.GrantIntentFull:
 			ids = capabilityIDs(offered)
 		case storage.GrantIntentReadOnly:
-			ids = capabilityIDs(capability.ReadOnlyPreset(offered, defs))
+			preset := capability.ReadOnlyPreset(offered, defs)
+			if writes := mandatoryWrites(preset, defs); len(writes) > 0 {
+				return fmt.Errorf("%w: permission set %s: mandatory write capabilities %v",
+					ErrReadOnlyIntentConflict, entry.PermissionSetID, writes)
+			}
+			ids = capabilityIDs(preset)
 		}
 		if err := capability.ValidateSelection(offered, ids); err != nil {
 			return fmt.Errorf("%w: permission set %s: %w", ErrInvalidCapabilitySelection, entry.PermissionSetID, err)
@@ -955,10 +964,9 @@ func validateCapabilitySelections(agent *storage.Agent, entries []SetGrantReques
 
 // grantedEntries returns the stored form of each request. An intent comes only from the
 // capability form. Full intent: the Full intent or explicit IDs equal to the offered
-// capabilities (FR-004). Read-only intent: the Read-only intent, unless a write capability is
-// mandatory for the agent, which Read-only intent never resolves to; then the Read-only preset
-// is stored explicitly. A Read-only request equal to Full stays Read-only, so a write
-// capability added later is never granted. An included-service request stores its derived
+// capabilities (FR-004). Read-only intent: the Read-only intent, which validation has already
+// rejected for a set with a mandatory write capability. A Read-only request equal to Full stays
+// Read-only, so a write capability added later is never granted. An included-service request stores its derived
 // capabilities explicitly (FR-010, FR-015), and those go through the same selection rule.
 func grantedEntries(agent *storage.Agent, entries []SetGrantRequest, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions) ([]storage.GrantedPermissionSetEntry, error) {
 	granted := make([]storage.GrantedPermissionSetEntry, 0, len(entries))
@@ -973,12 +981,7 @@ func grantedEntries(agent *storage.Agent, entries []SetGrantRequest, sets map[id
 		if entry.capabilityForm() {
 			switch {
 			case entry.Intent == storage.GrantIntentReadOnly:
-				preset := capability.ReadOnlyPreset(offered, defs)
-				if len(capability.ReadOnly(offered, defs)) == len(preset) {
-					granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, Intent: storage.GrantIntentReadOnly})
-				} else {
-					granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, GrantedCapabilityIDs: capabilityIDs(preset)})
-				}
+				granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, Intent: storage.GrantIntentReadOnly})
 				continue
 			case entry.Intent == storage.GrantIntentFull || capability.EqualsOffered(offered, entry.CapabilityIDs):
 				granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, Intent: storage.GrantIntentFull})
@@ -999,6 +1002,18 @@ func grantedEntries(agent *storage.Agent, entries []SetGrantRequest, sets map[id
 		granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, GrantedCapabilityIDs: ids})
 	}
 	return granted, nil
+}
+
+// mandatoryWrites returns the IDs of the write capabilities in preset, which the Read-only
+// preset holds only because they are mandatory.
+func mandatoryWrites(preset []capability.EffectiveCapability, defs capability.Definitions) []id.CapabilityID {
+	var writes []id.CapabilityID
+	for _, candidate := range preset {
+		if !defs[candidate.CapabilityID].ReadOnly {
+			writes = append(writes, candidate.CapabilityID)
+		}
+	}
+	return writes
 }
 
 // offeredCapabilities returns the capabilities the agent may request in the set, and false when
