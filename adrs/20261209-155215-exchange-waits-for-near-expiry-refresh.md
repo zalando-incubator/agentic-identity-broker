@@ -25,7 +25,9 @@ The broker cannot tell which providers invalidate the previous token.
 - **Only token exchange waits.** A service-scope check during authorization, consent, or impersonation only needs to know whether the session is usable. It submits the refresh without waiting.
 - **Concurrency is unchanged.** The refresh is admitted through the existing per-replica slot pool. It shares the session's per-process `singleflight` flight with on-demand refreshes, so a second exchange for the same session waits for the same flight. The locked re-check across replicas is unchanged.
 - **Fallbacks.**
-  - The exchange returns the current valid token when the wait runs out, when no slot is free, or when the refresh fails transiently.
+  - The exchange returns the current valid token when the wait runs out, when no slot is free, or when the refresh fails transiently: the provider was unreachable, timed out, or answered 429 or 5xx, or the broker could not read or lock the session.
+  - Any other failure returns its error, as for an exchange that finds an expired token. The session may be gone, or the provider may already have issued new tokens and invalidated the current one, for example when storing them fails.
+  - A refresh result that is ready when the wait runs out takes precedence.
   - A refresh that outlasts the wait continues and stores its result.
   - A token that expires during the wait is never returned. The exchange then waits for the refresh or returns its error, as an exchange that finds an expired token does.
   - After a committed provider rejection, the exchange returns the re-authentication error ([046-observed-refresh-token-rejection](046-observed-refresh-token-rejection.md)).
@@ -36,7 +38,11 @@ The broker cannot tell which providers invalidate the previous token.
 
 ## Consequences
 
-- ExtProc no longer receives, or keeps in its cache, a token that a refresh started by an exchange has invalidated. Its outage fallback is the exception (below).
+- ExtProc no longer keeps a token in its cache that a refresh started by an exchange has invalidated. There are two exceptions:
+  - ExtProc counts `expires_in` from when it stores the response, so a response that takes longer to reach it than its cache margin can still overrun. The margin is at least 10 seconds, or half of an `expires_in` under 20 seconds.
+  - Its outage fallback (below).
+- When the wait runs out, ExtProc can still receive a token that the ongoing refresh invalidates, as before, but it doesn't cache it.
+- **Earlier errors:** a refresh that fails for another reason, such as rejected client credentials, now fails exchanges up to `token_refresh.lookahead_duration` before the token expires, instead of at expiry.
 - **Latency:**
   - One exchange per session and token lifetime waits for a provider call.
   - The wait is bounded, so it stays below a caller's timeout as long as `exchange_wait` is set below that timeout. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`).
