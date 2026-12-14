@@ -437,6 +437,9 @@ var _ = Describe("Proactive Token Refresh", func() {
 				session.AccessTokenExpiresAt = &expiry
 				seedSession(session)
 				var forwarded []string
+				// A request that reaches no broker exchange was served from that entry's cache.
+				exchanges := func() int { return len(proactiveEvents(logs, "token_exchange.token.exchanged")) }
+				cacheHits := map[*extprocv3.ProcessingRequest]int{}
 				// The second entry starts 1.5s after the first, at a different token age, so the two
 				// entries end at different times.
 				secondFrom := time.Now().Add(1500 * time.Millisecond)
@@ -445,7 +448,11 @@ var _ = Describe("Proactive Token Refresh", func() {
 					if i%2 == 1 && time.Now().After(secondFrom) {
 						request = secondRequest
 					}
+					before := exchanges()
 					header := extprochelpers.ExtractMutatedAuthorizationHeader(extprochelpers.SendRequestHeaders(ctx, client, request))
+					if exchanges() == before {
+						cacheHits[request]++
+					}
 					Expect(header).To(HavePrefix("Bearer "))
 					token := strings.TrimPrefix(header, "Bearer ")
 					forwarded = append(forwarded, token)
@@ -457,6 +464,8 @@ var _ = Describe("Proactive Token Refresh", func() {
 				}
 				Expect(forwarded).To(ContainElement("github-token-xyz"))
 				Expect(forwarded).To(ContainElement("renewed-github-token-1"))
+				Expect(cacheHits[firstRequest]).To(BeNumerically(">", 0), "the first entry never served from the cache")
+				Expect(cacheHits[secondRequest]).To(BeNumerically(">", 0), "the second entry never served from the cache")
 				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
 			})
 		})
