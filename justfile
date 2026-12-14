@@ -283,6 +283,10 @@ test-integration:
     @echo "Running self-contained integration suites..."
     go test -v ./tests/integration/...
 
+# Validate both OpenAPI documents, including resolved references and examples
+openapi-validate:
+    go test -count=1 -run '^TestOpenAPIDocumentsAreValid$' -v ./tests/integration/
+
 # Run the integration tests that need only embedded PostgreSQL, without Docker
 test-integration-postgres: postgres-prefetch
     @echo "Running PostgreSQL-backed integration suites..."
