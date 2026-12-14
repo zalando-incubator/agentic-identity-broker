@@ -3,7 +3,7 @@ module github.com/agentic-identity-broker/sample-agent
 go 1.27.4
 
 require (
-	github.com/mark3labs/mcp-go v1.6.0
+	github.com/mark3labs/mcp-go v1.7.0
 	golang.org/x/oauth2 v0.38.0
 	gopkg.in/yaml.v3 v3.0.1
 )
