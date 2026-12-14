@@ -28,7 +28,7 @@ sequence for one call is:
 4. If the grant context of `adrs/048-authzen-delegation-pip.md` is enabled, ExtProc checks the permit deadline. If it has passed, ExtProc returns HTTP 503 and stops (FR-046).
 5. ExtProc evaluates the policy again with `input.assessment`.
 6. ExtProc applies the conditions for automatic approval.
-7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before it creates a pending approval, the gate matches the call again against the cache it holds, without a broker read: a permanent denial denies the call, and a matching approval applies as in `036-extproc-approval-cache-and-gate` (FR-042). Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
+7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before it creates a pending approval, ExtProc checks the permit deadline again, as in step 4 (`048-authzen-delegation-pip` §10 requires the check before the approval gate). Then the gate matches the call again against the cache it holds, without a broker read: a held permanent denial denies the call also in stale state, and a matching approval applies as in `036-extproc-approval-cache-and-gate` only in fresh state (FR-042). Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
 
 The branch of today already checks the permit deadline via `grantContextExpired` before the first
 evaluation and before the gate (`processRequestBody` in `internal/extproc/server/server.go`,
@@ -438,10 +438,12 @@ condition false, and the call goes to the approval path. That path makes no furt
 The authoritative read of `036-extproc-approval-cache-and-gate` is the read of the gate before the
 assessment (D-01 step 2, D-07): the gate reads the broker for each call that its cache does not
 match, and it denies the call if that read fails or is malformed. An assessment starts only after
-that read confirmed a miss. Before `Gate.CreatePending`, the gate matches the call again against
-the cache it holds, without a broker read. A permanent denial denies the call, and a matching
-approval applies as in `036-extproc-approval-cache-and-gate`. Only a miss creates a pending
-approval. Thus, the assessment adds a maximum of the
+that read confirmed a miss. Before `Gate.CreatePending`, ExtProc checks the permit deadline
+(FR-046), and the gate matches the call again against the cache it holds, without a broker read.
+The match has its own result for stale state, because `Cache.Match` returns a miss for stale
+state before it looks at denials. A held permanent denial denies the call, also in stale state.
+A matching approval applies as in `036-extproc-approval-cache-and-gate` only in fresh state. Only
+a miss, or stale state without a held permanent denial, creates a pending approval. Thus, the assessment adds a maximum of the
 model deadline and one evaluation deadline to the path of today, also with a stale cache. The
 bound holds for a call that proceeds and for a call that goes to the approval path: the read for
 stale state gets only the rest of the budget, and the approval path adds no broker read. The

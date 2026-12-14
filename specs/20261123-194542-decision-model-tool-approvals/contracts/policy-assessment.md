@@ -108,6 +108,7 @@ policy a second time and then uses the result of the first evaluation for each c
 | An evaluation error or an evaluation timeout | The system uses the result of the first evaluation, with its description and its risk level. The call waits for a person (D-05). |
 | The grant context of `adrs/048-authzen-delegation-pip.md` is enabled, and the permit deadline passed before the second evaluation | The system returns HTTP 503 and does not evaluate the policy a second time. It creates no pending approval (`048-authzen-delegation-pip` §3, FR-046). |
 | `allow`, all conditions of FR-041 are true, and the permit deadline passed before the forward | The system returns HTTP 503 and does not forward the call (FR-046). |
+| The call goes to the approval path, and the permit deadline passed before the gate matches it again | The system returns HTTP 503. It reserves, consumes, and creates no approval, and it does not forward the call (`048-authzen-delegation-pip` §10, FR-046). |
 | An undefined result | The system denies the call, as before this feature. |
 
 The permit deadline rows apply in each mode apart from `disabled`, the `shadow` mode included, because each policy evaluation with delegation input needs a valid permit (`048-authzen-delegation-pip` §3). The fallback after an evaluation error does not apply to an expired permit.

@@ -68,9 +68,10 @@ system selected. In the last row, if a permanent denial applied at that time, th
 denied the call, and the record does not show this. Also in the last row, if the approval state
 was stale and the broker read before the forward failed, timed out, or had no budget left
 (FR-042), the call went to the approval path, and `assessment.outcome` is `human_review`. That
-path made no further broker read. In each `human_review` case, the gate matched the call again
-against the cache it held before it created a pending approval: a permanent denial denied the
-call, and a matching approval let it proceed as in `036-extproc-approval-cache-and-gate`. The
+path made no further broker read. In each `human_review` case, ExtProc checked the permit deadline, and the gate
+matched the call again against the cache it held before it created a pending approval: a held
+permanent denial denied the call, also in stale state, and a matching approval in fresh state let
+it proceed as in `036-extproc-approval-cache-and-gate`. An expired permit gave HTTP 503. The
 existing span `extproc.approval.gate` shows that result in `approval.outcome` (`deny`, `proceed`,
 or `elicit`), and `assessment.outcome` stays `human_review`. Also in the last row, if the policy or the
 data changed between the two evaluations (D-05), the call waited for a person. Also in the last row, if the permit deadline
