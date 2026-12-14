@@ -54,6 +54,13 @@ Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add 
 `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 `just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
 
+Lint also enforces two call rules in production code with `repolint` analyzers:
+
+- `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
+- `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+
+Domain logic in handlers and anemic domain services need judgment. Lint does not check them.
+
 ## Package Map
 
 Paths in this map are relative to `internal/`.
@@ -190,6 +197,8 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
   When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
 - **Assertions**: Use `testify`. Use `require` for fatal preconditions. Use `assert` for soft checks.
+- **Failure path**: Each test needs a reachable failure call. Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration.
+  The `testcanfail` analyzer enforces this rule; `tests/AGENTS.md`, Every Test Can Fail, states it.
 - **Subtests**: Use `t.Run("description", ...)`. Use table-driven tests for validation and parameter sets.
 - For adapter mocks, use the existing `testify/mock` helpers and expectation checks.
 - For domain mocks, use the local port doubles. These use function fields or `testify/mock`, depending on the package.
