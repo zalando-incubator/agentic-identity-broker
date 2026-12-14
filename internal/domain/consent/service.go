@@ -1074,7 +1074,7 @@ func (s *Service) GetAgentDelegations(ctx context.Context, principal id.Principa
 				AgentID:          grant.AgentID,
 				DisplayName:      agent.DisplayName,
 				IconSVG:          agent.IconSVG,
-				LogoURL:          nil, // TODO: add logo_url field to Agent entity
+				LogoURL:          nil, // Deprecated: logoUrl stays unpopulated in 2.x in favor of IconSVG; removal targeted at 3.0.0.
 				ActiveGrantCount: 0,
 				LastModifiedAt:   grant.UpdatedAt,
 				ExpiresAt:        grant.ValidUntil,
