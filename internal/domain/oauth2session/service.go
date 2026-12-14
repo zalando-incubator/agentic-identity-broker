@@ -1798,40 +1798,42 @@ func (s *OAuth2SessionService) validAccessToken(
 // awaitExchangeRefresh waits up to RefreshExchangeWait for an admitted refresh of an access token inside
 // the lookahead. Some providers invalidate the previous access token when they issue a new one, so the
 // caller should receive the new token rather than one that the refresh is about to invalidate (spec 029
-// FR-002). It returns the current token when the wait runs out or the refresh fails transiently; the
-// refresh carries on. A provider rejection returns the re-authentication error. A token that expired
-// during the wait is never returned: the exchange then waits for the refresh or returns its error, as
-// one that finds an expired token does.
+// FR-002). It returns the current token when the wait runs out, and the refresh carries on, or when the
+// refresh fails transiently. Any other failure returns its error, as for an exchange that finds an
+// expired token: the session may be gone, or the provider may already have invalidated the current
+// token. A result that is ready when the wait runs out wins. A token that expired during the wait is
+// never returned: the exchange then waits for the refresh or returns its error.
 func (s *OAuth2SessionService) awaitExchangeRefresh(ctx context.Context, session *storage.UserSession, accessToken string, pending *pendingRefresh) (*storage.UserSession, string, error) {
 	timer := time.NewTimer(s.config.RefreshExchangeWait)
 	defer timer.Stop()
 	select {
 	case <-pending.done:
 	case <-timer.C:
-		if session.HasValidAccessToken() {
-			s.background.countWaitExpired(ctx)
-			return session, accessToken, nil
-		}
 		select {
 		case <-pending.done:
-		case <-ctx.Done():
-			return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
+		default:
+			if session.HasValidAccessToken() {
+				s.background.countWaitExpired(ctx)
+				return session, accessToken, nil
+			}
+			select {
+			case <-pending.done:
+			case <-ctx.Done():
+				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
+			}
 		}
 	case <-ctx.Done():
 		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
 	}
 	if pending.err != nil {
-		if errors.Is(pending.err, ErrRefreshRejected) || errors.Is(pending.err, ErrReauthenticationRequired) || !session.HasValidAccessToken() {
-			return nil, "", pending.err
+		if transientRefreshFailure(pending.err) && session.HasValidAccessToken() {
+			return session, accessToken, nil
 		}
-		return session, accessToken, nil
+		return nil, "", pending.err
 	}
 	current := pending.flight.session
 	if current == nil {
-		if !session.HasValidAccessToken() {
-			return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
-		}
-		return session, accessToken, nil
+		return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
 	}
 	if current.RefreshRejected() {
 		return nil, "", refreshUnavailableError(ctx, current, nil)
@@ -1841,6 +1843,18 @@ func (s *OAuth2SessionService) awaitExchangeRefresh(ctx context.Context, session
 		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailDecryptionFailed, err)
 	}
 	return current, token, nil
+}
+
+// transientRefreshFailure reports a refresh failure that leaves the current access token usable: the
+// provider was unreachable, timed out, or answered 429 or 5xx, or the broker could not read or lock the
+// session.
+func transientRefreshFailure(err error) bool {
+	switch sessionFailureMetadata(err).Detail() {
+	case DetailProviderUnavailable, DetailRepositoryUnavailable:
+		return true
+	default:
+		return false
+	}
 }
 
 // ExchangeExpiresIn returns the expires_in that a token exchange reports for session at now (spec 029

@@ -33,7 +33,7 @@ type pendingRefresh struct {
 type backgroundRefresher struct {
 	service  *OAuth2SessionService
 	slots    chan struct{}
-	inflight sync.Map
+	inflight map[string]*pendingRefresh // guarded by mu
 	baseCtx  context.Context
 	cancel   context.CancelFunc
 	tracer   trace.Tracer
@@ -76,7 +76,7 @@ func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgro
 	return &backgroundRefresher{
 		service: service, slots: make(chan struct{}, workers),
 		baseCtx: baseCtx, cancel: cancel, tracer: otel.Tracer("oauth2session"),
-		drained:   make(chan struct{}),
+		drained: make(chan struct{}), inflight: make(map[string]*pendingRefresh),
 		triggered: triggered, dropped: dropped, failed: failed, waitExpired: waitExpired,
 		trigger: attribute.String("triggered_by", string(RefreshTriggerBackground)),
 	}
@@ -94,14 +94,14 @@ func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserS
 		return nil
 	}
 	pending := &pendingRefresh{done: make(chan struct{})}
-	if existing, present := p.inflight.LoadOrStore(key, pending); present {
+	if existing, present := p.inflight[key]; present {
 		p.mu.Unlock()
-		return existing.(*pendingRefresh) //nolint:forcetypeassert // inflight holds only *pendingRefresh
+		return existing
 	}
 	select {
 	case p.slots <- struct{}{}:
+		p.inflight[key] = pending
 	default:
-		p.inflight.Delete(key)
 		p.mu.Unlock()
 		p.dropped.Add(ctx, 1, metric.WithAttributes(p.trigger))
 		p.service.logger.WarnContext(ctx, "oauth2 proactive refresh dropped",
@@ -123,7 +123,7 @@ func (p *backgroundRefresher) countWaitExpired(ctx context.Context) {
 }
 
 func (p *backgroundRefresher) refresh(key string, pending *pendingRefresh, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, lookahead time.Duration, origin trace.SpanContext) {
-	defer p.finish(key, pending)
+	defer p.finish()
 	options := []trace.SpanStartOption{trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal)}
 	if origin.IsValid() {
 		options = append(options, trace.WithLinks(trace.Link{SpanContext: origin}))
@@ -147,6 +147,7 @@ func (p *backgroundRefresher) refresh(key string, pending *pendingRefresh, princ
 		flight, err = p.continueSharedRefresh(refreshCtx, principal, serviceID, lookahead, flight)
 	}
 	pending.flight, pending.err = flight, err
+	p.publish(key, pending)
 	if err == nil {
 		outcome := "not_due"
 		if flight.refreshed {
@@ -195,15 +196,21 @@ func (p *backgroundRefresher) continueSharedRefresh(ctx context.Context, princip
 	return flight, nil
 }
 
-func (p *backgroundRefresher) finish(key string, pending *pendingRefresh) {
+// publish hands the result to waiting exchanges before the refresh logs and records it.
+func (p *backgroundRefresher) publish(key string, pending *pendingRefresh) {
 	p.mu.Lock()
-	p.inflight.Delete(key)
+	delete(p.inflight, key)
+	p.mu.Unlock()
+	close(pending.done)
+}
+
+func (p *backgroundRefresher) finish() {
+	p.mu.Lock()
 	<-p.slots
 	if p.closed && len(p.slots) == 0 {
 		close(p.drained)
 	}
 	p.mu.Unlock()
-	close(pending.done)
 }
 
 func (p *backgroundRefresher) Close(ctx context.Context) error {

@@ -1,7 +1,10 @@
 package oauth2session
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -192,6 +195,150 @@ func TestExchangeWait_TransientFailureReturnsCurrentToken(t *testing.T) {
 		require.Len(t, failures, 1)
 		assert.Equal(t, "background", failures[0]["triggered_by"])
 		assertBackgroundMetrics(t, reader, map[string]int64{"oauth2session.proactive_refresh.failed": 1})
+	})
+}
+
+// FR-002: a session store that can't lock the session fails transiently too. The provider issued no
+// new token, so the current one stays valid.
+func TestExchangeWait_UnavailableSessionStoreReturnsCurrentToken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := backgroundSession(id.NewServiceID(), "unavailable-store-user")
+		service, _, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		var requests atomic.Int32
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			requests.Add(1)
+			return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+		})
+		service.refreshRepo = operationRefreshRepository(func(context.Context, id.Principal, id.ServiceID, func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+			return nil, errors.New("connection refused")
+		})
+
+		_, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+		require.NoError(t, err)
+		assert.Equal(t, "old-"+session.Principal.String(), token)
+		require.NoError(t, pool.Close(context.Background()))
+		assert.Zero(t, requests.Load())
+	})
+}
+
+// FR-002: any other failure returns its error, as for an exchange that finds an expired token. The
+// session may be gone, or the provider may already have issued new tokens and invalidated the
+// current one.
+func TestExchangeWait_NonTransientFailureReturnsTheError(t *testing.T) {
+	issued := func(*http.Request) (*http.Response, error) {
+		return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+	}
+	for _, tc := range []struct {
+		name      string
+		detail    ErrorDetail
+		transport func(*http.Request) (*http.Response, error)
+		setup     func(*OAuth2SessionService, *backgroundStore)
+	}{
+		{
+			name: "session deleted during the wait", detail: DetailSessionMissing, transport: issued,
+			setup: func(service *OAuth2SessionService, store *backgroundStore) {
+				service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+					store.delete(principal, serviceID)
+					return store.withLocked(ctx, principal, serviceID, refresh)
+				})
+			},
+		},
+		{
+			name: "new tokens not saved", detail: DetailPersistenceFailed, transport: issued,
+			setup: func(service *OAuth2SessionService, store *backgroundStore) {
+				service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+					if _, err := store.withLocked(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
+						_, err := refresh(ctx, current)
+						return false, err
+					}); err != nil {
+						return nil, err
+					}
+					return nil, errors.New("commit failed")
+				})
+			},
+		},
+		{
+			name: "new tokens not encrypted", detail: DetailEncryptionFailed, transport: issued,
+			setup: func(service *OAuth2SessionService, _ *backgroundStore) {
+				service.encryption = operationEncryption{
+					encrypt: func(context.Context, []byte, map[string]string) ([]byte, error) {
+						return nil, errors.New("key unavailable")
+					},
+					decrypt: func(_ context.Context, data []byte, _ map[string]string) ([]byte, error) {
+						return bytes.Clone(bytes.TrimPrefix(data, []byte("sealed:"))), nil
+					},
+				}
+			},
+		},
+		{
+			name: "success without an access token", detail: DetailProviderResponseInvalid,
+			transport: func(*http.Request) (*http.Response, error) {
+				return operationTokenResponse(http.StatusOK, `{"token_type":"Bearer","expires_in":3600}`), nil
+			},
+		},
+		{
+			name: "client rejected", detail: DetailProviderClientRejected,
+			transport: func(*http.Request) (*http.Response, error) {
+				return operationTokenResponse(http.StatusUnauthorized, `{"error":"invalid_client"}`), nil
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				session := backgroundSession(id.NewServiceID(), "non-transient-user")
+				service, store, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+				service.httpClient.Transport = operationTransport(tc.transport)
+				if tc.setup != nil {
+					tc.setup(service, store)
+				}
+
+				current, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+				require.Error(t, err)
+				assert.Equal(t, tc.detail, sessionFailureMetadata(err).Detail())
+				assert.Nil(t, current)
+				assert.Empty(t, token)
+				require.NoError(t, pool.Close(context.Background()))
+			})
+		})
+	}
+}
+
+// blockingFailureLog blocks the background refresh's failure log until release closes.
+type blockingFailureLog struct {
+	release chan struct{}
+	blocked atomic.Bool
+}
+
+func (l *blockingFailureLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(`"msg":"oauth2 session refresh failed"`)) {
+		l.blocked.Store(true)
+		<-l.release
+	}
+	return len(p), nil
+}
+
+// FR-002: the exchange gets the refresh result as soon as the refresh has it. Logging the failure
+// can't hold the re-authentication error back until the wait runs out.
+func TestExchangeWait_SlowFailureLogDoesNotDelayTheRejection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := backgroundSession(id.NewServiceID(), "slow-log-user")
+		service, store, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		logs := &blockingFailureLog{release: make(chan struct{})}
+		service.logger = slog.New(slog.NewJSONHandler(logs, nil))
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			return operationTokenResponse(http.StatusBadRequest, `{"error":"invalid_grant"}`), nil
+		})
+
+		started := time.Now()
+		_, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+		require.ErrorIs(t, err, ErrRefreshRejected)
+		assert.Empty(t, token)
+		assert.Zero(t, time.Since(started))
+		synctest.Wait()
+		assert.True(t, logs.blocked.Load(), "the failure log is still blocked")
+		close(logs.release)
+		require.NoError(t, pool.Close(context.Background()))
+		assert.NotNil(t, storedSessionFor(t, store, session).RefreshRejectedAt)
 	})
 }
 
