@@ -193,12 +193,6 @@ tests/integration/migrations/agent_icons_migration_test.go
 |-------------|---------------------|
 | 1.2 configured overview and detail | `agent_icons_configured_delegations.png`, `agent_icons_configured_agent_detail.png` |
 | 1.3 configured approval detail | `agent_icons_configured_approval_detail.png` |
-| 1.4 replaced and peer retained | `agent_icons_replaced_delegations.png` |
-| 2.1 no icon | `agent_icons_unset_delegations.png`, `agent_icons_unset_approval_detail.png` |
-| 2.2 failed load | `agent_icons_failed_agent_detail.png` |
-| 2.3 recovered | `agent_icons_recovered_agent_detail.png` |
-| 2.4 removed | `agent_icons_removed_delegations.png` |
-| 3.2 external references inert | `agent_icons_external_references_inert_approval_detail.png` |
 
 ### Unit & Integration Tests
 

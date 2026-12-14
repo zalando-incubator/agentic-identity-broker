@@ -249,19 +249,18 @@ func (j *agentIconBrowserJourney) controls(surface pages.AgentIconSurface, index
 	}
 }
 
-func (j *agentIconBrowserJourney) screenshot(surface pages.AgentIconSurface, index int, state string) {
+func (j *agentIconBrowserJourney) screenshot(surface pages.AgentIconSurface) {
 	GinkgoHelper()
-	Expect(j.icons.TakeScreenshot(j.ctx, "agent_icons_"+state+"_"+string(surface)+fmt.Sprintf("_%d", index))).To(Succeed())
+	Expect(j.icons.TakeScreenshot(j.ctx, "agent_icons_configured_"+string(surface))).To(Succeed())
 }
 
-func (j *agentIconBrowserJourney) all(index int, source, state string) {
+func (j *agentIconBrowserJourney) all(index int, source string) {
 	GinkgoHelper()
 	j.expectAdmin(index, source)
 	for _, surface := range []pages.AgentIconSurface{pages.AgentIconOverview, pages.AgentIconDetail, pages.AgentIconApproval} {
 		j.open(surface, index, source)
 		j.expectIdentity(surface, index, source)
 		j.controls(surface, index)
-		j.screenshot(surface, index, state)
 	}
 }
 
@@ -292,7 +291,6 @@ func (j *agentIconBrowserJourney) expectListInitials() {
 	for index := range j.agents {
 		j.expectIdentity(pages.AgentIconApprovalList, index, "")
 	}
-	Expect(j.list.TakeScreenshot(j.ctx, "agent_icons_approval_list_retains_initials")).To(Succeed())
 }
 
 func agentIconExternalDocument(origin string) string {
@@ -340,7 +338,6 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 			for _, surface := range []pages.AgentIconSurface{pages.AgentIconOverview, pages.AgentIconDetail} {
 				j.open(surface, 0, "")
 				j.expectIdentity(surface, 0, "")
-				j.screenshot(surface, 0, "before_assignment")
 			}
 			j.cimdDetail("", false)
 			j.write(0, agentIconSquare, false)
@@ -349,7 +346,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				j.open(surface, 0, agentIconSquare)
 				j.expectIdentity(surface, 0, agentIconSquare)
 				j.controls(surface, 0)
-				j.screenshot(surface, 0, "configured")
+				j.screenshot(surface)
 			}
 			j.cimdDetail(agentIconSquare, false)
 		})
@@ -361,23 +358,22 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 			j.expectIdentity(pages.AgentIconApproval, 0, agentIconSquare)
 			j.controls(pages.AgentIconApproval, 0)
 			Expect(j.approval.GetToolName(j.ctx)).To(Equal(j.agents[0].Approval.ToolName))
-			j.screenshot(pages.AgentIconApproval, 0, "configured")
+			j.screenshot(pages.AgentIconApproval)
 			j.expectListInitials()
 			j.open(pages.AgentIconApproval, 0, agentIconSquare)
 			Expect(j.approval.ClickApprove(j.ctx)).To(Succeed())
 			Expect(j.approval.WaitForApprovedConfirmation(j.ctx)).To(Succeed())
-			Expect(j.approval.TakeScreenshot(j.ctx, "agent_icons_configured_approval_confirmed")).To(Succeed())
 		})
 
 		// Scenario 1.4 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
 		It("should replace one Agent icon on every surface while another Agent keeps its own [US1.4]", func() {
 			j.write(0, agentIconSquare, false)
 			j.write(1, agentIconCircle, false)
-			j.all(0, agentIconSquare, "before_replacement")
-			j.all(1, agentIconCircle, "peer_before_replacement")
+			j.all(0, agentIconSquare)
+			j.all(1, agentIconCircle)
 			j.write(0, agentIconDiamond, false)
-			j.all(0, agentIconDiamond, "replaced")
-			j.all(1, agentIconCircle, "peer_retained")
+			j.all(0, agentIconDiamond)
+			j.all(1, agentIconCircle)
 			j.expectListInitials()
 		})
 	})
@@ -385,7 +381,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 	Context("when artwork is absent or unavailable", func() {
 		// Scenario 2.1 from specs/20261208-105237-agent-icons/spec.md (User Story 2).
 		It("should show existing initial fallbacks for Agents created or reconciled without an icon [US2.1]", func() {
-			j.all(0, "", "unset_legacy")
+			j.all(0, "")
 			for _, reconcile := range []bool{false, true} {
 				for _, explicitNull := range []bool{false, true} {
 					agent := fixtures.LocalAgent()
@@ -403,7 +399,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 					Expect(ok).To(BeTrue())
 					expectAgentIconMember(created, "icon_svg", "")
 					j.attach(agentID, agent.DisplayName, body)
-					j.all(len(j.agents)-1, "", fmt.Sprintf("unset_create_reconcile_%t_null_%t", reconcile, explicitNull))
+					j.all(len(j.agents)-1, "")
 				}
 			}
 			j.expectListInitials()
@@ -411,7 +407,6 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 			Expect(j.approval.WaitForReviewPage(j.ctx)).To(Succeed())
 			Expect(j.approval.ClickDeny(j.ctx)).To(Succeed())
 			Expect(j.approval.WaitForDeniedConfirmation(j.ctx)).To(Succeed())
-			Expect(j.approval.TakeScreenshot(j.ctx, "agent_icons_unset_approval_denied")).To(Succeed())
 		})
 
 		// Scenario 2.2 from specs/20261208-105237-agent-icons/spec.md (User Story 2).
@@ -422,19 +417,16 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				Expect(j.icons.FailImage(surface, j.agents[0].Name)).To(Succeed())
 				j.expectIdentity(surface, 0, "")
 				j.controls(surface, 0)
-				j.screenshot(surface, 0, "failed")
 				switch surface {
 				case pages.AgentIconOverview:
 					Expect(j.consent.ClickOverviewRevokeButton(j.ctx)).To(Succeed())
 					Expect(j.consent.WaitForRevokeDialog(j.ctx)).To(Succeed())
-					Expect(j.consent.TakeRevokeDialogScreenshot(j.ctx, "agent_icons_failed_revoke_dialog")).To(Succeed())
 					Expect(j.consent.CancelRevoke(j.ctx)).To(Succeed())
 				case pages.AgentIconDetail:
 					Expect(j.consent.ExpectGrantSuccess(func() error { return j.consent.SaveConsent(j.ctx) })).To(Succeed())
 				case pages.AgentIconApproval:
 					Expect(j.approval.ClickDeny(j.ctx)).To(Succeed())
 					Expect(j.approval.WaitForDeniedConfirmation(j.ctx)).To(Succeed())
-					Expect(j.approval.TakeScreenshot(j.ctx, "agent_icons_failed_approval_denied")).To(Succeed())
 				}
 			}
 			j.cimdDetail(agentIconSquare, true)
@@ -447,7 +439,6 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				j.open(surface, 0, agentIconSquare)
 				Expect(j.icons.FailImage(surface, j.agents[0].Name)).To(Succeed())
 				j.expectIdentity(surface, 0, "")
-				j.screenshot(surface, 0, "before_recovery")
 			}
 			Expect(j.icons.RememberDocument()).To(Succeed())
 			j.write(0, agentIconCircle, false)
@@ -457,19 +448,17 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 			})).To(Succeed())
 			Expect(j.icons.DocumentPreserved()).To(BeTrue())
 			j.expectIdentity(pages.AgentIconDetail, 0, agentIconCircle)
-			j.screenshot(pages.AgentIconDetail, 0, "recovered_without_document_reload")
-			j.all(0, agentIconCircle, "recovered")
+			j.all(0, agentIconCircle)
 		})
 
 		// Scenario 2.4 from specs/20261208-105237-agent-icons/spec.md (User Story 2).
 		It("should return every surface to its fallback after explicit removal [US2.4]", func() {
 			for _, reconcile := range []bool{false, true} {
-				state := fmt.Sprintf("removal_reconcile_%t", reconcile)
 				j.write(0, agentIconSquare, false)
-				j.all(0, agentIconSquare, state+"_before")
+				j.all(0, agentIconSquare)
 				removed := j.write(0, nil, reconcile)
 				expectAgentIconMember(removed, "icon_svg", "")
-				j.all(0, "", state+"_removed")
+				j.all(0, "")
 				if reconcile {
 					beforeReplay, err := GetTestStorage().Agents().Get(j.ctx, id.MustParseAgentID(j.agents[0].ID))
 					Expect(err).NotTo(HaveOccurred())
@@ -479,7 +468,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 					afterReplay, err := GetTestStorage().Agents().Get(j.ctx, beforeReplay.ID)
 					Expect(err).NotTo(HaveOccurred())
 					Expect(afterReplay.UpdatedAt).To(Equal(beforeReplay.UpdatedAt), "no-op preserves full database timestamp precision")
-					j.all(0, "", "removed_replay")
+					j.all(0, "")
 				}
 			}
 		})
@@ -516,7 +505,6 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				j.open(surface, 0, source)
 				j.expectIdentity(surface, 0, source)
 				j.controls(surface, 0)
-				j.screenshot(surface, 0, "external_references_inert")
 				before := GetTestPage().URL()
 				Consistently(func(g Gomega) {
 					g.Expect(j.requests.Load()).To(BeZero())
