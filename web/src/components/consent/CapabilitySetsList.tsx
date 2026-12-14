@@ -104,7 +104,12 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
     }
   }
 
-  const renderRow = (entry: ResolvedPermissionSetEntry, isFirst: boolean, isLast: boolean) => (
+  const renderRow = (
+    entry: ResolvedPermissionSetEntry,
+    isFirst: boolean,
+    isLast: boolean,
+    inGroup = false,
+  ) => (
     <CapabilitySetCard
       key={entry.permission_set.id}
       entry={entry}
@@ -122,6 +127,7 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
       }
       askedFor={[...(askedFor.get(entry.permission_set.id) ?? [])]}
       openDetails={openForRequest.has(entry.permission_set.id)}
+      inGroup={inGroup}
       isFirst={isFirst}
       isLast={isLast}
     />
@@ -160,7 +166,7 @@ export const CapabilitySetsList: React.FC<CapabilitySetsListProps> = ({
               onRetry={onRequestedServiceRetry}
               unit="capability"
             >
-              {group.rows.map((entry) => renderRow(entry, false, false))}
+              {group.rows.map((entry) => renderRow(entry, false, false, true))}
             </RequestedServiceGroup>
           </React.Fragment>
         ))}

@@ -42,6 +42,8 @@ export interface CapabilitySetCardProps {
   askedFor?: string[];
   /** Show the capability list when the set is included, as while a request is not yet allowed */
   openDetails?: boolean;
+  /** The row sits in a requested-service group, whose rail already marks its state */
+  inGroup?: boolean;
   isFirst?: boolean;
   isLast?: boolean;
 }
@@ -59,6 +61,7 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
   onToggle,
   askedFor = [],
   openDetails = false,
+  inGroup = false,
   isFirst = false,
   isLast = false,
 }) => {
@@ -93,11 +96,18 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
             const locked = capability.requirement_type === 'mandatory';
             const checked = ids.includes(capability.id);
             const asked = askedFor.includes(capability.id);
-            const checkbox = (
+            return (
               <Checkbox
                 key={capability.id}
                 id={checkboxId(capability.id)}
                 label={capability.name}
+                labelAddon={
+                  asked && (
+                    <Badge id={askedForId(capability.id)} variant="warning" size="sm" shape="rounded">
+                      Asked for
+                    </Badge>
+                  )
+                }
                 description={
                   locked
                     ? `Required by this agent. ${capability.description}`
@@ -111,22 +121,6 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
                 }
               />
             );
-            return asked ? (
-              <div key={capability.id} className="flex items-start justify-between gap-3">
-                {checkbox}
-                <Badge
-                  id={askedForId(capability.id)}
-                  variant={checked ? 'success' : 'warning'}
-                  size="sm"
-                  shape="rounded"
-                  className="flex-shrink-0"
-                >
-                  Asked for
-                </Badge>
-              </div>
-            ) : (
-              checkbox
-            );
           })}
         </div>
       ))}
@@ -137,12 +131,14 @@ export const CapabilitySetCard: React.FC<CapabilitySetCardProps> = ({
     <div
       data-testid={`permission-set-${isMandatory ? 'mandatory' : 'optional'}`}
       className={[
-        'px-6 border-l-4 transition-colors duration-150',
-        !isIncluded
-          ? 'border-transparent'
-          : keptWrites.length > 0
-            ? 'border-warning-primary'
-            : 'border-success-primary',
+        'px-6 transition-colors duration-150',
+        inGroup
+          ? ''
+          : !isIncluded
+            ? 'border-l-4 border-transparent'
+            : keptWrites.length > 0
+              ? 'border-l-4 border-warning-primary'
+              : 'border-l-4 border-success-primary',
         isFirst ? 'pt-6' : 'pt-4',
         isLast ? 'pb-6' : 'pb-4',
         isIncluded ? 'bg-trust-light/20' : 'hover:bg-neutral-50',

@@ -220,6 +220,26 @@ describe('CapabilitySetsList', () => {
       expect(screen.getByText('Turn on at least one capability marked Asked for to allow it.')).toBeInTheDocument();
     });
 
+    // The group's rail already marks the request's state, so its rows draw none of their own,
+    // and Asked for stays an amber note beside the capability name, as on Connect Your Accounts.
+    it('keeps Asked for amber beside the name and draws no row rail inside the group', () => {
+      render(
+        <CapabilitySetsList
+          permissionSets={sets}
+          initialSelection={{ github: ['read-repos', 'write-repos'] }}
+          requestedServices={[requested({ satisfied: true, selection: 'on' })]}
+          agentName="Data Analysis Assistant"
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /^Show what/ }));
+      const asked = screen.getByRole('checkbox', { name: 'Update pull requests' });
+      expect(asked).toBeChecked();
+      const badge = screen.getByText('Asked for');
+      expect(badge.className).toContain('bg-warning-primary');
+      expect(badge.parentElement).toContainElement(screen.getByText('Update pull requests'));
+      expect(asked.closest('[data-testid^="permission-set-"]')?.className).not.toContain('border-l-4');
+    });
+
     it('opens the covering set when the request stops being allowed after it rendered', () => {
       const props = { permissionSets: sets, initialSelection: { github: ['read-repos', 'write-repos'] } };
       const { rerender } = render(
