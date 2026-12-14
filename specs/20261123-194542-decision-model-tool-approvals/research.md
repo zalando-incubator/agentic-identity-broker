@@ -28,7 +28,7 @@ sequence for one call is:
 4. If the grant context of `adrs/048-authzen-delegation-pip.md` is enabled, ExtProc checks the permit deadline. If it has passed, ExtProc returns HTTP 503 and stops (FR-046).
 5. ExtProc evaluates the policy again with `input.assessment`.
 6. ExtProc applies the conditions for automatic approval.
-7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
+7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before it creates a pending approval, the gate matches the call again against the cache it holds, without a broker read: a permanent denial denies the call, and a matching approval applies as in `036-extproc-approval-cache-and-gate` (FR-042). Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
 
 The branch of today already checks the permit deadline via `grantContextExpired` before the first
 evaluation and before the gate (`processRequestBody` in `internal/extproc/server/server.go`,
@@ -434,12 +434,19 @@ reads the broker once (FR-042). The assessment budget is `authorization.assessme
 plus one `authorization.evaluation_timeout`, counted from the start of the model request. The read
 gets the rest of that budget as its deadline, and at most `tool_approvals.request_timeout`. If no
 budget remains, ExtProc sends no read. A read that fails, times out, or cannot start makes the
-condition false. The call then goes to the approval path of
-`036-extproc-approval-cache-and-gate` without a change: that path makes its own authoritative read
-with `tool_approvals.request_timeout` before it creates a pending approval, and it denies the call
-without an approval if that read fails or is malformed. The agent can send the call again. Thus, the assessment adds a maximum of the
-model deadline and one evaluation deadline to the path of today, also with a stale cache. SC-005
-of the spec states this sum.
+condition false, and the call goes to the approval path. That path makes no further broker read.
+The authoritative read of `036-extproc-approval-cache-and-gate` is the read of the gate before the
+assessment (D-01 step 2, D-07): the gate reads the broker for each call that its cache does not
+match, and it denies the call if that read fails or is malformed. An assessment starts only after
+that read confirmed a miss. Before `Gate.CreatePending`, the gate matches the call again against
+the cache it holds, without a broker read. A permanent denial denies the call, and a matching
+approval applies as in `036-extproc-approval-cache-and-gate`. Only a miss creates a pending
+approval. Thus, the assessment adds a maximum of the
+model deadline and one evaluation deadline to the path of today, also with a stale cache. The
+bound holds for a call that proceeds and for a call that goes to the approval path: the read for
+stale state gets only the rest of the budget, and the approval path adds no broker read. The
+create request of the gate and the consume request of a `once` approval are on the path of today.
+SC-005 of the spec states this sum.
 
 **Evidence**: agentgateway has no message timeout for ExtProc. The ExtProc policy of `v1.5.0` and
 `v1.7.0` has no timeout field (`crates/agentgateway/src/http/ext_proc.rs`, struct `ExtProc`). In

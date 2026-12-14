@@ -68,9 +68,11 @@ system selected. In the last row, if a permanent denial applied at that time, th
 denied the call, and the record does not show this. Also in the last row, if the approval state
 was stale and the broker read before the forward failed, timed out, or had no budget left
 (FR-042), the call went to the approval path, and `assessment.outcome` is `human_review`. That
-path made its own broker read before it created a pending approval. If that read also failed, the
-call was denied without an approval, as `036-extproc-approval-cache-and-gate` requires, and
-`assessment.outcome` stays `human_review`, as for each failure of `Gate.CreatePending`. Also in the last row, if the policy or the
+path made no further broker read. In each `human_review` case, the gate matched the call again
+against the cache it held before it created a pending approval: a permanent denial denied the
+call, and a matching approval let it proceed as in `036-extproc-approval-cache-and-gate`. The
+existing span `extproc.approval.gate` shows that result in `approval.outcome` (`deny`, `proceed`,
+or `elicit`), and `assessment.outcome` stays `human_review`. Also in the last row, if the policy or the
 data changed between the two evaluations (D-05), the call waited for a person. Also in the last row, if the permit deadline
 of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
 `extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
@@ -175,7 +177,7 @@ Attribute values:
 or the upstream forward runs:
 
 - `automatic_approval`: all conditions of FR-041 hold, no permanent denial applies in fresh approval state or in the broker read for stale state, and (when grant context is enabled) the permit deadline has not passed before the forward.
-- `human_review`: the call proceeds to `Gate.CreatePending`. This includes every `shadow`-mode call whose permit has not expired, every non-denied `guidance`-mode call, and every downgraded `allow` or fallback call. It includes an `allow` with the status `complete` whose stale approval state could not be read from the broker before the forward (FR-042). If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
+- `human_review`: the call goes to the approval path, where the gate matches it again against its cache and calls `Gate.CreatePending` only for a miss (FR-042). This includes every `shadow`-mode call whose permit has not expired, every non-denied `guidance`-mode call, and every downgraded `allow` or fallback call. It includes an `allow` with the status `complete` whose stale approval state could not be read from the broker before the forward (FR-042). If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
 - `denied`: outside `shadow` mode, the second evaluation returns `deny`, an undefined result, or an unsupported action; or a local permanent denial blocks an automatic approval (FR-042); or an expired permit returns HTTP 503 before the second evaluation or before the forward (FR-046).
 
 | Listing response | `assessment.listing_result` | Stored definitions |
