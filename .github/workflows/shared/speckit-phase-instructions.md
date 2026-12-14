@@ -238,8 +238,10 @@ container wait for container-backed evidence.
 
 Commit refactoring of existing code that the feature requires on its own,
 before the feature commits, with no behavior change and the existing tests
-passing unchanged. Never wait for or create a separate PR for it. A task that
-asks for a separately arranged refactoring PR is met by that separate commit.
+passing unchanged. Commit new entity scaffolding on its own too, before the
+business logic. Never wait for or create a separate PR for either. A task that
+asks for a separately arranged refactoring or scaffold PR is met by that
+separate commit.
 
 This run is unattended. It never stops at the first problem. Where the skill
 says to halt, stop, or ask, apply these rules instead:

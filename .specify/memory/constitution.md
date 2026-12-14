@@ -829,8 +829,8 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
   MUST pass afterward.
 - **Phase 2.7: Entity Boilerplate** — include when the feature introduces new domain entities
   requiring new ports, storage adapters, and HTTP handlers. Creates empty-but-compiling CRUD
-  scaffolding (handlers returning 501, empty repository methods) as a separate PR before business
-  logic. Enables focused, incremental code review: structural scaffold PR → business logic PRs.
+  scaffolding (handlers returning 501, empty repository methods) in its own commit(s), ahead of the
+  business-logic commits in the same PR. A separate PR is not required.
 
 **CUSTOMIZABLE SECTIONS** (adapt to feature):
 - Phase 1: Setup (project-specific initialization)
@@ -845,4 +845,4 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
 - Tasks MUST NOT include unrelated remediation or optional improvements; user-approved issue
   links MAY be recorded as future work, not as tasks for the current feature
 
-**Version**: 5.2.1 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-10
+**Version**: 5.3.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-14

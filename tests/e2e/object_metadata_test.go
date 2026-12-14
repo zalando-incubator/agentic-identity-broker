@@ -197,10 +197,25 @@ func (b *metadataBroker) metadataCreators() map[string]func(metadata string) adm
 		"permission set": func(metadata string) adminReply {
 			return b.adminRequest(http.MethodPost, "/api/permission-sets", metadataPermissionSetBody("Set "+id.NewPermissionSetID().String(), b.serviceID, metadata))
 		},
+		"capability group": func(metadata string) adminReply {
+			return b.adminRequest(http.MethodPost, "/api/capability-groups", metadataCapabilityGroupBody(id.NewCapabilityGroupID().String(), b.serviceID, metadata))
+		},
 	}
 }
 
-func (b *metadataBroker) resourceCounts() [3]int {
+// metadataCapabilityGroupBody is a one-capability group whose canonical IDs derive from suffix;
+// metadata, when set, is the group's.
+func metadataCapabilityGroupBody(suffix string, serviceID id.ServiceID, metadata string) string {
+	body := `{"canonical_id":"group-` + suffix + `","name":"Repositories","description":"Repository access","capabilities":[` +
+		`{"canonical_id":"repo-read-` + suffix + `","name":"Read repositories","description":"Read repositories","read_only":true,` +
+		`"service_scopes":[{"service_id":"` + serviceID.String() + `","scopes":["repo"]}]}]}`
+	if metadata == "" {
+		return body
+	}
+	return strings.TrimSuffix(body, "}") + `,"metadata":` + metadata + `}`
+}
+
+func (b *metadataBroker) resourceCounts() [4]int {
 	ctx := context.Background()
 	agents, err := b.store.Agents().List(ctx)
 	Expect(err).NotTo(HaveOccurred())
@@ -208,7 +223,9 @@ func (b *metadataBroker) resourceCounts() [3]int {
 	Expect(err).NotTo(HaveOccurred())
 	sets, err := b.store.PermissionSets().List(ctx, id.ServiceID{})
 	Expect(err).NotTo(HaveOccurred())
-	return [3]int{len(agents), len(services), len(sets)}
+	groups, err := b.store.CapabilityGroups().List(ctx)
+	Expect(err).NotTo(HaveOccurred())
+	return [4]int{len(agents), len(services), len(sets), len(groups)}
 }
 
 func metadataServiceAccountBody(canonicalID, jwt, metadata string) string {
@@ -343,7 +360,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 		Context("when an operator submits invalid metadata", func() {
 			// Scenario US2.1 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should reject invalid label keys and values on all three resources and store nothing", func() {
+			It("should reject invalid label keys and values on every resource and store nothing", func() {
 				before := broker.resourceCounts()
 				invalid := map[string]string{
 					`{"labels":{" deployment":"local"}}`:                          "metadata.labels contains an invalid key",
@@ -364,7 +381,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US2.2 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should reject reserved-prefix keys and accept look-alike prefixes on all three resources", func() {
+			It("should reject reserved-prefix keys and accept look-alike prefixes on every resource", func() {
 				for resource, create := range broker.metadataCreators() {
 					for _, metadata := range []string{
 						`{"labels":{"agenticidentitybroker.dev/tier":"gold"}}`,

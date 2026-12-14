@@ -28,6 +28,11 @@ type ProtectedResourceMutationResult struct {
 	Version            int64
 	Changed            bool
 }
+
+// ThirdpartyOAuth2ProviderRepository stores third-party OAuth2 providers and their protected
+// resources.
+//
+//repolint:drivenport
 type ThirdpartyOAuth2ProviderRepository interface {
 	Create(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error
 	Get(ctx context.Context, id id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error)
@@ -44,6 +49,8 @@ type ThirdpartyOAuth2ProviderRepository interface {
 }
 
 // ThirdpartyOAuth2ProviderCanonicalIDRepository resolves and batch-loads type-scoped canonical service IDs.
+//
+//repolint:drivenport
 type ThirdpartyOAuth2ProviderCanonicalIDRepository interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*model.ThirdpartyOAuth2ProviderEntity, error)
 	GetCanonicalIDs(ctx context.Context, ids []id.ServiceID) (map[id.ServiceID]string, error)
