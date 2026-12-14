@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 661
+    "investigation_after": 662
   },
   "issues": [
     {
@@ -102,12 +102,6 @@
       "note": "Static-only validation-path assessment; no disclosure exercised. Return finite field/index/reason diagnostics separately from existing HTTP error across all three writes; never parse/log wrapped cause. Candidate awaits capacity; coordinate #347/#415."
     },
     {
-      "number": 458,
-      "state": "awaiting_clarification",
-      "updated_at": "2026-11-12",
-      "note": "Posted verified-claims authorization-port and safe Envoy projection plan. Asked vault-only vs local impersonation scope and SDK bundles vs request-time external fetch. Keep CEL extraction/grant checks; raw ExtProc headers/body unsuitable."
-    },
-    {
       "number": 459,
       "state": "commented",
       "updated_at": "2026-11-12",
@@ -118,18 +112,6 @@
       "state": "awaiting_approval",
       "updated_at": "2026-11-13",
       "note": "Read explicit accepted-ADR/API-version gate and #292 provenance residual. No implementation authorized in #292; preserve grant-version consistency/cache migration decision and #441 boundary."
-    },
-    {
-      "number": 472,
-      "state": "awaiting_clarification",
-      "updated_at": "2026-11-13",
-      "note": "Posted static identity-partition finding: Principal arbitrary text; current grant/session unique keys lack kind. Asked composite typed identity vs separate records; human backfill, both adapters/ports and collision-isolation migration journey. No disclosure exercised."
-    },
-    {
-      "number": 473,
-      "state": "commented",
-      "updated_at": "2026-11-13",
-      "note": "Posted shared ResolveHumanSubject approval boundary and equal-scope cache insufficiency. Bind account identity/version/policy; recheck grant/ceiling. CanRefresh requires provider refresh token, so machine re-mint needs dispatch. Current race packages pass; no machine implementation."
     },
     {
       "number": 474,
@@ -420,16 +402,40 @@
       "note": "Posted receiver RegisterRoutes, regex-parameter normalization and Method/With/conditional fixtures. Empty health/ready reservations are not operations; actual server routes must be included. No analyzer or route-count agreement claimed."
     },
     {
-      "number": 722,
-      "state": "commented",
-      "updated_at": "2026-12-12",
-      "note": "Latest CI govulncheck reports six reachable stdlib advisories on Go1.27.4; fixes require1.27.5. Root selection unchanged by #723. Posted aligned toolchain/custom-linter patch plan; local verify exit137, no exploit or clean scan."
-    },
-    {
       "number": 661,
       "state": "commented",
       "updated_at": "2026-12-13",
       "note": "Posted 12-principal-fixture parity, event append alignment/reassignment/closure negatives, and builder absence/duplicate/nested-factory invariants. Logging rules telemetrylint; architecture repolint. Existing fixture and builder race tests pass; no analyzer or full guard run."
+    },
+    {
+      "number": 662,
+      "state": "commented",
+      "updated_at": "2026-12-14",
+      "note": "Posted same-package ResultOf vs cross-package aggregation/facts boundary, typed unresolved call facts and module/custom-builder acceptance. Full telemetrydoc/current-reference and plugin race tests pass; no extractor implemented. Resume #663."
+    },
+    {
+      "number": 472,
+      "state": "deferred",
+      "updated_at": "2026-12-14",
+      "note": "Revised issue settles composite principal_kind identity, human backfill, capability grants and Agent-owned service-account links; draft #725 active. Replace old unanswered identity question; do not duplicate implementation."
+    },
+    {
+      "number": 458,
+      "state": "deferred",
+      "updated_at": "2026-12-14",
+      "note": "Revised issue settles independent exchange OPA engine, bundles-only data and shared GrantResolver decision; draft #726 active. Earlier scope/data questions answered in requirements. No duplicate fix or policy comment."
+    },
+    {
+      "number": 473,
+      "state": "commented",
+      "updated_at": "2026-12-14",
+      "note": "Revised issue now explicitly requires account/link-version invalidation, authoritative request-time ceiling and stale-grant checks, shared GrantResolver and approval rejection. Prior cache guidance should use this settled contract; no machine implementation."
+    },
+    {
+      "number": 722,
+      "state": "deferred",
+      "updated_at": "2026-12-14",
+      "note": "Live issue links active security fix #735 for Go1.27.5 and x/net0.64.0. No duplicate toolchain patch or follow-up comment; existing diagnosis retained pending merge/scan. No fresh full security scan."
     }
   ],
   "fixes": [
@@ -522,12 +528,6 @@
       "follow_up": null
     },
     {
-      "area": "ci",
-      "checked_at": "2026-12-12",
-      "result": "just verify passes static gate and gosec (zero findings), then govulncheck terminates exit137. Later stages not reached. Live Security #722 reports six reachable stdlib advisories on Go1.27.4.",
-      "follow_up": "Align Go selections to patched toolchain and rerun complete scan; no new suppression."
-    },
-    {
       "area": "dependencies",
       "checked_at": "2026-12-12",
       "result": "#723 module bundle does not change root Go1.27.4 selection; posted #722 toolchain fix guidance. #682 no longer open and removed from fixes; #719 remains merged. No dependency bundle or second PR.",
@@ -535,33 +535,39 @@
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-13",
-      "result": "Eight live PRs: verified #734 c8e53a8f publication. Both check/status channels pass code/tests; classification fails #420/#448/#734, approvals pending. #424/#432/#448/#456 dirty; other four blocked. No new human reviews or branch updates.",
-      "follow_up": "Maintainer classification labels and approved conflict integration required; #448/#456 main binary deltas ~24.2 MB exceed prior publication budget."
+      "checked_at": "2026-12-14",
+      "result": "Read heads, both check/status channels, reviews/comments/threads for all eight PRs. No code-check failures; classification fails #420/#448/#734, approvals pending. #424/#432/#448/#456 dirty. Known publication/integration blockers retained; no redundant push/comment.",
+      "follow_up": "Maintainer classification and approved conflict integration remain needed; do not retry known oversized publication."
     },
     {
       "area": "code",
-      "checked_at": "2026-12-13",
-      "result": "#661 guard migration assessed against current principal/event guards and builder tests. Preserve full fixture parity, constant log-key grammar, split append alignment and reassignment/closure negatives. No analyzer implemented.",
-      "follow_up": "Resume oldest-first issue investigation after #661; no new PRs in maintenance-only mode."
+      "checked_at": "2026-12-14",
+      "result": "#662: compared package-local lint helper discovery with module-wide docs associations, generic Origin normalization and unresolved gaps. Posted positioned typed facts, cross-package aggregation and module-build acceptance plan; no extractor implemented.",
+      "follow_up": "Resume oldest-first investigation after #662; next #663. Maintenance-only, no new PRs."
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-13",
-      "result": "Maintained just test override passes two telemetry fixture tests and both builder guards uncached with race detection. No full-module principal/event guards, static/full gate, build or browser rerun.",
+      "checked_at": "2026-12-14",
+      "result": "Complete telemetrydoc suite including byte-for-byte TestReferenceIsCurrent passes uncached with race detector via just override. telemetrylint module race tests also pass uncached. No code edits, new tests, custom-linter build or full repository gate.",
       "follow_up": null
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-13",
-      "result": "Overlapping oldest/newest open-issue lists and all open PRs inspected; only unlabelled PR #726 received enhancement. All 72 monthly action targets remain open; reread comments/reviews and monthly checklist, no checked-off actions.",
+      "checked_at": "2026-12-14",
+      "result": "Overlapping oldest/newest open-issue lists, unlabelled search and all open PRs inspected; no unlabelled items. All 74 monthly targets remain open; reread comments/checklist, no completed boxes. Refreshed settled #472/#458 designs and active #735 fix in summary.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-13",
-      "result": "Latest release still v0.2.30 with capability metadata #731. No additional release proposal; #734 remains a draft under review.",
+      "checked_at": "2026-12-14",
+      "result": "Latest release remains v0.2.30 with capability metadata #731. No new release proposal; scheduled maintenance-only cap remains eight PRs.",
       "follow_up": null
+    },
+    {
+      "area": "ci",
+      "checked_at": "2026-12-14",
+      "result": "#722 remains open and now links active security fix #735. No new scan run or claim of patched main; avoid duplicate patch and stale requests for an unassigned toolchain fix.",
+      "follow_up": "Follow #735 merge and subsequent complete security result."
     }
   ],
   "completed_actions": [
@@ -601,8 +607,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #661",
-      "note": "#661 analyzer migration parity investigated; continue #662 shared extractor. #687 draft published as #734; no duplicate. #659 already has active #733."
+      "item": "Resume oldest-first investigation after #662",
+      "note": "#662 shared extractor investigated with both baseline suites passing. Continue #663 production functions called only by tests. #687 already has #734; #659 has #733. Do not duplicate #725/#726/#735."
     }
   ]
 }
