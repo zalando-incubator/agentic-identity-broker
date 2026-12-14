@@ -474,6 +474,12 @@ test("commands in the wrong place or with unknown names fail visibly for maintai
   for (const name of ["tasks", "analyze", "remediate", "reanalyze", "planx"]) {
     await assert.rejects(route(fixture("issue_comment", commandEvent(command(`/speckit-${name}`)))), /Unsupported Spec Kit command/);
   }
+  for (const [typed, meant] of [["planned", "plan"], ["implemnt", "implement"], ["clarfy", "clarify"]]) {
+    await assert.rejects(route(fixture("issue_comment", commandEvent(command(`/speckit-${typed}`)))),
+      { message: `Unsupported Spec Kit command: /speckit-${typed}. Did you mean \`/speckit-${meant}\`?` });
+  }
+  await assert.rejects(route(fixture("issue_comment", commandEvent(command("/speckit-tasks")))),
+    { message: "Unsupported Spec Kit command: /speckit-tasks" });
 });
 
 test("commands from read-only users, bots, other authors, or edited comments do not execute", async () => {
@@ -1227,6 +1233,31 @@ test("the status keeps the approval signed off when an implementation fails or b
   const blocked = fixture("issue_comment", commandEvent(command("/speckit-implement")), { comments: [...reviewed, partial] });
   await report({ ...blocked, needs: { ...implementing, implement: { result: "success", outputs: {} } } });
   assert.ok(blocked.created[0].body.includes("› Approve ✅ › **Implement ⛔**"));
+});
+
+test("a code phase whose result never reached the branch reports that nothing was pushed", async () => {
+  const reviewed = [comment(result("clarify")), comment(result("reanalyze"), { id: 13 }), approvalComment()];
+  const worktree = artifactHashes({ ...files, [`${spec}/tasks.md`]: "- [X] T001 Implement feature\n- [ ] T002 Wire it" });
+  const partial = comment(result("implement", {
+    status: "blocked", next_step: "1. Resume at T002 after the time limit", files: worktree,
+  }), { id: 60 });
+  const implementing = { route: { result: "success", outputs: { action: "implement", pr: "42" } } };
+
+  const lost = fixture("issue_comment", commandEvent(command("/speckit-implement")), { comments: [...reviewed, partial] });
+  await report({ ...lost, needs: { ...implementing, implement: { result: "failure", outputs: { push_commit_sha: "" } } } });
+  const { body } = lost.created[0];
+  assert.ok(body.startsWith("## Spec Kit · ⛔ Implement pushed nothing\n"), body.slice(0, 80));
+  assert.ok(body.includes("› Approve ✅ › **Implement ⛔**"));
+  assert.ok(body.includes("Its work is not on the pull request:"));
+  assert.ok(body.includes("Then comment `/speckit-implement` to run the phase again from the current commit."));
+  assert.ok(!body.includes("Resume at T002"));
+
+  const pushed = fixture("issue_comment", commandEvent(command("/speckit-implement")), { comments: [...reviewed, partial] });
+  await report({
+    ...pushed, needs: { ...implementing, implement: { result: "failure", outputs: { push_commit_sha: "b".repeat(40) } } },
+  });
+  assert.ok(pushed.created[0].body.startsWith("## Spec Kit · ⛔ Implement is blocked\n"), pushed.created[0].body.slice(0, 80));
+  assert.ok(pushed.created[0].body.includes("Resume at T002"));
 });
 
 test("an implementation that ends without a result is not explained by an earlier run's blocker", async () => {

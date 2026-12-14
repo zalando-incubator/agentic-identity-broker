@@ -117,7 +117,10 @@ answers, and change one only when `context.command` directs it.
 Run `/speckit-tasks` to completion. Cover every buildable requirement and its
 acceptance tests, design work, TDD sequence, and compliance gates. Include a
 first task that moves the approved ADR drafts into `adrs/`. Fix inconsistencies that you find in other feature
-artifacts. Do not analyze or implement in this session.
+artifacts. Do not analyze or implement in this session. Never write a task
+that brings the default branch into the branch. When the design depends on
+code that only the default branch has, say so in the report, so that the
+maintainer updates the branch before implementation.
 
 ## analyze and reanalyze
 
@@ -287,6 +290,14 @@ request a push. Keep the PR draft. The push checks every commit since
 reverts is still rejected. If a push is rejected for a path, recreate your
 commits on `context.head` without that path, keeping a refactoring commit
 separate, and request the push again.
+
+Never merge, rebase onto, or cherry-pick from the default branch. A merge
+brings the default branch's own changes, such as `.github/` files, into the
+push. The push step rejects the whole patch only after this session ends, so
+all of its work is lost. When the work needs code that exists only on the
+default branch, report `blocked` before you change anything, and state in
+`next_step` that the maintainer must update the branch from the default
+branch and repeat the command.
 
 Write `/tmp/gh-aw/speckit/result.json` with this shape:
 

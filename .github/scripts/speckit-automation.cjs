@@ -206,6 +206,23 @@ function commandName(phase) {
   return phase === "architecture-review" ? "/architecture-review" : `/speckit-${phase}`;
 }
 
+// A misspelled command is usually a supported one with a suffix or one or two typos, such as /speckit-planned.
+function closestCommand(name) {
+  const distance = (a, b) => {
+    let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) {
+        row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      previous = row;
+    }
+    return previous[b.length];
+  };
+  return commands.find((candidate) => name.startsWith(candidate)) ??
+    commands.find((candidate) => distance(name, candidate) <= 2);
+}
+
 function parseResult(comment) {
   const body = comment.body || "";
   const issue = comment.issue_url?.match(/^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/issues\/\d+$/);
@@ -551,7 +568,11 @@ async function route({ github, context }) {
   if (isIssue) return routeIssue(github, repo, payload.issue, 0);
   if (isEdit) return routeProposal(github, repo, payload);
   if (command) {
-    if (!commands.includes(command.phase)) throw new Error(`Unsupported Spec Kit command: ${commandName(command.phase)}`);
+    if (!commands.includes(command.phase)) {
+      const meant = closestCommand(command.phase);
+      throw new Error(`Unsupported Spec Kit command: ${commandName(command.phase)}` +
+        (meant ? `. Did you mean \`${commandName(meant)}\`?` : ""));
+    }
     if (isReview && !reviewCommands.includes(command.phase)) {
       throw new Error(`${commandName(command.phase)} runs in a pull request comment, not a review`);
     }
@@ -1314,6 +1335,16 @@ async function pullRequestState(github, repo, number) {
   return { pr, comments, entries, stages: current(entries) };
 }
 
+// A code phase hashes its worktree's documents into its result. The push step can skip the patch after the session
+// ended, so a result that the branch does not match, from a run that pushed no commit, never reached the pull request.
+async function lostPush(github, repo, pr, result, needs) {
+  if (!pr || !codePhases.includes(result.phase)) return false;
+  const job = { "remediate-review": "fix", "apply-review": "apply" }[result.phase] ?? result.phase;
+  if (needs[job]?.outputs?.push_commit_sha) return false;
+  const { hashes } = await artifacts(github, repo, pr);
+  return Object.entries(result.files).some(([name, hash]) => hashes[name] !== hash);
+}
+
 async function publishStatus(github, repo, number, title, sections) {
   for (const stale of await botComments(github, repo, number, (body) => body.includes(statusMarker))) {
     await github.rest.issues.deleteComment({ ...repo, comment_id: stale.id });
@@ -1488,6 +1519,7 @@ async function report({ github, context, needs }) {
   const tip = stages[phases.filter((phase) => stages[phase]).at(-1)];
   // A failed job without its own result must not be explained by a blocker from an earlier run.
   const stopped = [last, failed || silent ? null : tip].find((entry) => entry?.result.status === "blocked");
+  const unpushed = last && await lostPush(github, repo, state.pr, last.result, needs);
   const reanalysis = stages.reanalyze && !stages.implement ? stages.reanalyze : null;
   const findings = reanalysis ? reanalysis.result.findings.filter((finding) => blocking.includes(finding.severity)) : [];
   const details = (entry) => `Details: [${entry.result.phase} report](${entry.comment.html_url})`;
@@ -1504,6 +1536,19 @@ async function report({ github, context, needs }) {
       `The [container test run](${runURL(repo, tests)}) on the last repair's commit failed in:`, "",
       ...(await failedJobs(github, repo, tests)).map((job) => `- [${cell(job.name)}](${job.url})`), "",
       `Fix the failures, or comment \`/speckit-implement\` to allow up to ${maxRepairs} more repair runs.`,
+    ];
+  } else if (unpushed) {
+    title = `⛔ ${phaseLabel(last.result)} pushed nothing`;
+    lines = [
+      "Its work is not on the pull request: the branch does not match the documents in its result, " +
+        "and the run pushed no commit. The push step rejects the whole patch when one commit touches a file " +
+        "outside the phase's allowed files, for example after a merge of the default branch brings in its `.github/` changes.",
+      "", `Check the \`safe_outputs\` job of the [workflow run](${runURL(repo, run)}) for the reason. ` +
+        "If the branch is behind the default branch, update it.", "",
+      reviewPhases.includes(last.result.phase) ?
+        "Then comment `/architecture-review` to review the current commit again." :
+        "Then comment `/speckit-implement` to run the phase again from the current commit.", "",
+      details(last),
     ];
   } else if (stopped) {
     title = `⛔ ${phaseLabel(stopped.result)} is blocked`;
@@ -1586,7 +1631,7 @@ async function report({ github, context, needs }) {
     title = "Waiting for a command";
     lines = ["Comment `/speckit-plan [guidance]` to continue the pipeline."];
   }
-  if (!error && !failed && !stopped) lines.push(...reviewLines(needs, repo, number));
+  if (!error && !failed && !stopped && !unpushed) lines.push(...reviewLines(needs, repo, number));
   const data = await publishStatus(github, repo, number, title, [
     state ? [progress(stages, { approve, review: reviewIcon(state) })] : [],
     ["### Next step", "", ...lines],
