@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 const (
@@ -56,17 +58,20 @@ func (r *requestedServices) GetByCanonicalID(_ context.Context, canonicalID stri
 	return nil, ports.ErrNotFound
 }
 
+var requestedSets = map[id.PermissionSetID]*storage.PermissionSet{
+	requestedReadSet:   testCapabilities.Set(requestedReadSet, "Read", capabilitytest.ServiceScope{ServiceID: requestedGitHubID, Scopes: []string{"repo", "user:email"}}),
+	requestedTriageSet: testCapabilities.Set(requestedTriageSet, "Triage", capabilitytest.ServiceScope{ServiceID: requestedGitHubID, Scopes: []string{"repo"}}),
+}
+
 type requestedPermissionSets struct{}
 
 func (requestedPermissionSets) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*storage.PermissionSet, error) {
-	sets := map[id.PermissionSetID]*storage.PermissionSet{
-		requestedReadSet:   {ID: requestedReadSet, ServiceScopes: []storage.ServiceScope{{ServiceID: requestedGitHubID, Scopes: []string{"repo", "user:email"}}}},
-		requestedTriageSet: {ID: requestedTriageSet, ServiceScopes: []storage.ServiceScope{{ServiceID: requestedGitHubID, Scopes: []string{"repo"}}}},
-	}
 	var result []*storage.PermissionSet
 	for _, setID := range ids {
-		if set, ok := sets[setID]; ok {
-			result = append(result, set)
+		if set, ok := requestedSets[setID]; ok {
+			copied := *set
+			copied.Capabilities = slices.Clone(set.Capabilities)
+			result = append(result, &copied)
 		}
 	}
 	return result, nil
@@ -106,7 +111,7 @@ func newRequestedFixture(t *testing.T, cfg *OAuth2Config, covered bool) *request
 	grants := NewMockGrantRepository()
 	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: requestedPrincipal, AgentID: agent.ID}
 	if covered {
-		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: requestedReadSet, IncludedServiceIDs: []id.ServiceID{requestedGitHubID}}}
+		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{testCapabilities.Grant(requestedReadSet, requestedGitHubID)}
 	} else {
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: requestedTriageSet}}
 	}
@@ -121,7 +126,8 @@ func newRequestedFixture(t *testing.T, cfg *OAuth2Config, covered bool) *request
 	}}
 	snapshots := &requestedSnapshots{snapshot: servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo", "user:email"}}}
 	svc := NewAuthorizationService(grants, newConnectedSessionRepository(), NewAgentClientResolver(agents, slog.New(slog.DiscardHandler)), cfg, nil, tokens).
-		WithRequestedServices(servicescope.NewResolver(services, requestedPermissionSets{}, requestedPublicURL), servicescope.NewEvaluator(requestedPermissionSets{}, snapshots))
+		WithCapabilities(testCapabilities, testCapabilities.PermissionSets()).
+		WithRequestedServices(servicescope.NewResolver(services, requestedPermissionSets{}, testCapabilities, requestedPublicURL), servicescope.NewEvaluator(requestedPermissionSets{}, testCapabilities, snapshots))
 	return &requestedFixture{svc: svc, agent: agent, grants: grants, services: services, snapshots: snapshots, tokens: tokens}
 }
 
@@ -249,7 +255,7 @@ func TestHandleAuthorizationRequestedServices(t *testing.T) {
 		token := consentToken(t, f.authorize(t, req))
 		grant, err := f.grants.FindByPrincipalAndAgent(context.Background(), requestedPrincipal, f.agent.ID)
 		require.NoError(t, err)
-		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: requestedReadSet, IncludedServiceIDs: []id.ServiceID{requestedGitHubID}}}
+		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{testCapabilities.Grant(requestedReadSet, requestedGitHubID)}
 
 		decision := f.authorize(t, f.continuation(req, token))
 		assert.Equal(t, "proceed", decision.Action)
@@ -299,7 +305,7 @@ func TestHandleAuthorizationRequestedServices(t *testing.T) {
 
 	t.Run("repository failures are server errors", func(t *testing.T) {
 		f := newRequestedFixture(t, nil, true)
-		f.svc.requestedServices = servicescope.NewResolver(failingServices{}, requestedPermissionSets{}, requestedPublicURL)
+		f.svc.requestedServices = servicescope.NewResolver(failingServices{}, requestedPermissionSets{}, testCapabilities, requestedPublicURL)
 		requireAuthorizationError(t, f.authorize(t, f.request("openid "+requestedGitHub)), "server_error", "server error")
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,6 +20,9 @@ func routingTestConfig() *ports.Config {
 	cfg.Storage.Postgres.ConnectionURL = "postgres://unused:unused@localhost:5432/routing_test?sslmode=disable"
 	return cfg
 }
+
+// routingCapabilities defines the capabilities of the permission sets that routing tests seed.
+var routingCapabilities = capabilitytest.New()
 
 type routingStorageSeed struct {
 	agent    *storage.Agent
@@ -32,6 +36,7 @@ func newRoutingStorage(t *testing.T, seed routingStorageSeed) *storagefake.Stora
 	store := storagefake.New()
 	store.Repos.Agents = &routingAgentRepository{agent: seed.agent}
 	store.Repos.PermissionSets = &routingPermissionSetRepository{set: seed.set}
+	store.Repos.Capabilities = routingCapabilities
 	store.Repos.UserGrants = &routingGrantRepository{}
 	store.Repos.UserSessions = routingSessionRepository{session: seed.session}
 	if seed.provider != nil {

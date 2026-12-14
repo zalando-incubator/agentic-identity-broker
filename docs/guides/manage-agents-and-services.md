@@ -1,17 +1,18 @@
 ---
 title: "Manage agents and services"
-description: Register third-party OAuth2 services and define permission sets. Register agents and issue broker client credentials through the admin API on port 14000.
+description: Register third-party OAuth2 services, define capability groups and permission sets. Register agents and issue broker client credentials through the admin API on port 14000.
 ---
 
 # Manage agents and services
 
 This guide explains how an administrator creates the objects for delegation with the admin
-API on port 14000. First, register a third-party service. Next, group its scopes into
-permission sets. Then register an agent that requests those sets. In local and hybrid
-server modes, issue broker client credentials to the agent.
+API on port 14000. First, register a third-party service. Next, describe what an agent may do
+with it as capabilities in a capability group, and compose permission sets from those
+capabilities. Then register an agent that requests those sets. In local and hybrid server
+modes, issue broker client credentials to the agent.
 
-Create the objects in this order. A permission set references a service. An agent
-references permission sets.
+Create the objects in this order. A capability references services. A permission set
+references capabilities. An agent references permission sets.
 
 ## What you need
 
@@ -842,7 +843,7 @@ optional:
 - `canonical_id` renames the account. The old name stops working at once and becomes free.
 - `kind`, when sent, must be the account's kind. It cannot change.
 - `metadata` replaces the account's labels and annotations. When you omit it, they are kept. See
-  [Label and annotate agents, services, permission sets, and service accounts](#label-and-annotate-agents-services-permission-sets-and-service-accounts).
+  [Label and annotate admin objects](#label-and-annotate-admin-objects).
 - `null` is not accepted for any member.
 
 ```bash
@@ -873,41 +874,179 @@ A service that still holds a service account cannot be deleted: `DELETE /api/ser
 answers `409` with `cannot delete service: N service account(s) are attached to it`. Remove the
 accounts first. The broker never erases a stored token as a side effect of deleting a service.
 
+## Define capability groups
+
+A capability names one thing an agent may do, for example *view calendar events* or *create
+calendar events*. It lists the scopes it needs on one or more services. A capability group is
+your catalogue of related capabilities, for example everything for Google Calendar. Users never
+see groups; they consent to permission sets, which include capabilities.
+
+Create a group with `POST /api/capability-groups`. The fields:
+
+- `name` and `description` — Required.
+- `canonical_id` — Optional. A unique, readable identifier of the group that you can use in
+  place of its UUID in paths.
+- `capabilities` — One or more capabilities, each with:
+  - `canonical_id` — Required and unique across all capabilities: 1–128 characters of letters,
+    digits, `.`, `_` or `-`, not shaped like a UUID. Gateway policies match tools to this value,
+    so choose a stable, descriptive name.
+  - `name` and `description` — Required.
+  - `read_only` — Required. Your classification of the capability. The broker stores and returns
+    it, but does not check it against the scopes and does not act on it.
+  - `service_scopes` — One or more `{service_id, scopes[]}` values, each service at most once.
+    `service_id` is a service UUID or canonical ID. List the scopes the capability needs on that
+    service. Use an empty list only when the service defines no scopes.
+
+```bash
+curl -X POST http://localhost:14000/api/capability-groups \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "canonical_id": "google-calendar",
+    "name": "Google Calendar",
+    "description": "Calendar access for assistants",
+    "capabilities": [
+      {
+        "canonical_id": "google-calendar-view",
+        "name": "View calendar events",
+        "description": "Read events on your calendars",
+        "read_only": true,
+        "service_scopes": [
+          { "service_id": "google-workspace",
+            "scopes": [ "https://www.googleapis.com/auth/calendar.readonly" ] }
+        ]
+      },
+      {
+        "canonical_id": "google-calendar-edit",
+        "name": "Create and change calendar events",
+        "description": "Create, update and delete events on your calendars",
+        "read_only": false,
+        "service_scopes": [
+          { "service_id": "google-workspace",
+            "scopes": [ "https://www.googleapis.com/auth/calendar.events" ] }
+        ]
+      }
+    ]
+  }'
+```
+
+The response returns the group with an `id` for the group and for each capability.
+
+To change a group, send the whole group with `PUT /api/capability-groups/{capability-group-id}`:
+
+- Keep a capability by sending its `id`. You can change its name, description, `read_only` flag
+  and scopes, but not its canonical ID or the set of services it needs: renaming it or adding or
+  removing a service returns **400**. Policies match capabilities by canonical ID, so a rename
+  would silently change what existing grants allow. To use another canonical ID or other
+  services, create a new capability and move permission sets to it.
+- Add a capability by sending it without an `id`.
+- Remove a capability by leaving it out. This returns **409 `conflict`** while a permission set
+  includes it or an active grant holds it.
+
+`DELETE /api/capability-groups/{capability-group-id}` follows the same **409** rule for every
+capability of the group.
+
+A group and each of its capabilities can carry labels and annotations in `metadata`. A group
+`PUT` replaces all of them: send a capability's `metadata` again to keep it. See
+[Label and annotate admin objects](#label-and-annotate-admin-objects).
+
 ## Define permission sets
 
-A permission set is a business-readable group of scopes for one or more services. Users
-consent to the group, not raw provider scope strings. Create a permission set with
-`POST /api/permission-sets`.
+A permission set is a business-readable bundle of capabilities. Users consent to the set, not to
+raw provider scope strings. Create a permission set with `POST /api/permission-sets`.
 
 The fields:
 
 - `name` — A unique, human-readable name with at most 255 characters.
-- `description` — The capabilities in words that users understand.
-- `service_scopes` — One or more `{service_id, scopes[], requirement_type}` values.
-  `service_id` is a service UUID. Omit `scopes` or use an empty list when the service has no
-  scopes. Otherwise, each scope must match the service configuration. `requirement_type` is
-  `mandatory` or `optional`.
+- `description` — The access in words that users understand.
+- `capabilities` — One or more `{capability_id, requirement_type}` values, each capability at
+  most once. `capability_id` is a capability UUID or canonical ID. `requirement_type` is
+  `mandatory` or `optional`. A set can include capabilities of several groups and services.
 
 ```bash
 curl -X POST http://localhost:14000/api/permission-sets \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "GitHub Read Access",
-    "description": "Read repository contents and user profile from GitHub",
-    "service_scopes": [
-      {
-        "service_id": "550e8400-e29b-41d4-a716-446655440001",
-        "scopes": [ "repo", "user:email" ],
-        "requirement_type": "mandatory"
-      }
+    "name": "Google Calendar",
+    "canonical_id": "google-calendar",
+    "description": "View your calendar and add events",
+    "capabilities": [
+      { "capability_id": "google-calendar-view", "requirement_type": "mandatory" },
+      { "capability_id": "google-calendar-edit", "requirement_type": "optional" }
     ]
   }'
 ```
 
-The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. An
-agent references this `id`. A change to `service_scopes` applies to the next token exchange
-for grants that reference the set.
+The response contains the permission-set `id` (a UUID), `created_at`, and `updated_at`. Each
+`capabilities` entry also carries the capability's `canonical_id`. An agent references the set's
+`id` or canonical ID. On each service, the set's scopes are the union of its capabilities'
+scopes. A change to `capabilities` applies to token exchanges for grants that reference the
+set. Each broker replica caches permission sets, so any replica, including the one that served the
+update, can use the previous entries for up to 60 seconds. Tokens that ExtProc has already cached
+keep the previous scopes until their cache window ends.
+
+`PUT /api/permission-sets/{permission-set-id}` returns **409 `conflict`** when the change would
+make an agent that declares the set invalid:
+
+- it removes a capability that the agent's entry lists;
+- it makes mandatory a capability that the agent's entry marks optional;
+- it leaves one of the agent's service requirements without a capability that needs the service;
+- it leaves a set that the agent declares as mandatory without a capability that the user can
+  grant the agent.
+
+When an agent has service requirements, the user can grant it only capabilities whose services
+are all among those requirements. Only those capabilities count in the checks above. Agent writes
+apply the same checks and return **400** instead.
+
+You can remove a capability that only grants hold. Those grants then stop working, and the user
+is sent to the consent page to consent again.
+
+You can make a capability mandatory when no agent's entry marks it optional. An agent whose entry
+lists no capabilities then requires it. A user whose grant lacks it keeps token exchange with
+the capabilities the grant holds. If the agent's service requirements exclude a service that
+the capability needs, consent could not grant the capability, and authorization continues
+without it. Otherwise the user's next authorization goes to the consent page. Consent then
+requires the capability's services if the user grants the permission set that holds it. The
+user can instead deselect that set when it is optional, as long as another permission set stays
+granted.
+
+## Migrate administrative consumers to Admin API 4.0.0
+
+Admin API `4.0.0` replaces Admin API `3.3.0` on the existing routes, without a compatibility
+endpoint. The end-user consent screen and grant requests do not change.
+
+Update administrative consumers:
+
+1. Create capability groups with `/api/capability-groups` before the permission sets that use
+   them.
+2. Send `capabilities` in permission-set requests; a request without it returns **400**. Read
+   `capabilities` in responses. Responses still carry `service_scopes`, derived from the
+   capabilities, but it is deprecated and read-only: the broker ignores it in requests.
+3. Optionally send `capabilities` in an agent's permission-set entry to narrow or tighten it
+   (see [Register an agent](#register-an-agent)). Responses echo the list only when one is
+   stored.
+4. Expect **409** when a permission-set update would make a declaring agent invalid, and when a
+   capability that a set includes or an active grant holds would be removed.
+
+The upgrade converts every permission set into a capability group of the same name. The group
+takes the set's canonical ID unless a capability group you created already uses it. Each former
+service scope becomes one capability with the same scopes and requirement type, `read_only:
+false`, and a canonical ID of the form `<set>-<service>` built from the canonical IDs, or UUIDs, of
+the set and service, or `cap-` followed by a hash when that is not a valid, unique canonical ID.
+Existing grants keep exactly the access they had. Agents need no change.
+The generated canonical IDs are permanent, because policies match capabilities by canonical ID.
+To describe behaviors rather than services, create new capabilities with the canonical IDs you
+want and move your permission sets to them. A grant that still holds a capability its set no
+longer includes is denied until its user consents again.
+
+Before you upgrade, follow the [capability-model upgrade runbook](../operations/capability-model-upgrade.md).
+It covers the grants to revoke first, how to avoid errors from broker pods of the previous
+version during the rollout, and rollback.
+
+A gateway that uses grant context receives the new `granted_capabilities` permit member (see
+[capability-based policy](/docs/guides/token-exchange-gateway#capability-based-policy)). The
+runbook also gives the order in which to upgrade the broker and ExtProc.
 
 ## Register an agent
 
@@ -923,6 +1062,11 @@ The fields:
   required. Mandatory sets stop authorization until a user grants them. Optional sets let
   an agent continue without the access. See
   [delegation and consent](/docs/concepts/delegation-and-consent#mandatory-vs-optional-requirements).
+  An entry may also list `capabilities`, `{capability_id, requirement_type}` values, to use only
+  some of the set's capabilities or to make an optional one mandatory for this agent. Omit the
+  list to use every capability of the set as the set defines it; an empty list or `null` returns
+  **400**. Every listed capability must be in the set, at most once, and an entry may not mark
+  optional a capability the set marks mandatory; both return **400**.
 - `client_id` — Optional. Use it only for an agent that uses an upstream OAuth2 client ID.
   Omit it for agents identified in another way.
 - `external_id` — Optional external governance identifier, such as a URN. In Admin API 3.0.0 a set value must be non-empty and unique across agents by exact, case-sensitive equality. Any number of agents may omit it or store null. Empty strings return `400 validation failed`; a value held by another agent returns `409 conflict`.
@@ -1073,10 +1217,10 @@ curl -X POST http://localhost:14000/api/agents \
 
 The fetched CIMD document must also list `github-app://oauth/callback`. Without the Agent entry, the broker rejects the whole document, including its web callbacks. The broker matches private-use callbacks character for character in both lists. Register the lowercase, unencoded URI shown in the document. Web callbacks for a CIMD client come from the document, not the Agent list.
 
-## Label and annotate agents, services, permission sets, and service accounts
+## Label and annotate admin objects
 
-Admin API 3.1.0 adds an optional `metadata` member to agents, services, permission sets, and
-service accounts. Use
+Agents, services, permission sets, and service accounts have an optional `metadata` member since
+Admin API 3.1.0. Capability groups and their capabilities have it since Admin API 4.1.0. Use
 labels to categorize an object, for example by deployment or owning team. Use annotations for
 notes that tools and people read, for example the GitOps revision that produced the object.
 
@@ -1126,12 +1270,16 @@ changes.
 
 ### Writes per object
 
-| Request `metadata` | Agent writes | Permission set writes | Service and service account create | Service and service account update |
+| Request `metadata` | Agent writes | Permission set and capability group writes | Service and service account create | Service and service account update |
 | --- | --- | --- | --- | --- |
 | Omitted | Cleared | Cleared | Empty | Kept |
 | `{}` | Cleared | Cleared | Empty | Cleared |
 | Sent | Both maps replaced; a missing map is empty | Same | Stored | Both maps replaced |
 | `"metadata": null` | `400` | `400` | `400` | `400` |
+
+In a capability group request, the group column applies to the group's own `metadata` and to the
+`metadata` of each capability. A capability's rejection message starts with its position, for
+example `capabilities[1]: metadata.labels contains an invalid key`.
 
 The broker never merges keys: a sent `metadata` replaces both maps. A collection `PUT` that sends
 the same labels and annotations in another key order is a no-op. It writes nothing and keeps
@@ -1153,8 +1301,9 @@ curl -X PUT http://localhost:14000/api/services/company-platform/service-account
 
 The service account status read does not include `metadata`.
 
-Agent `PUT` requests and service account requests accept bodies up to 512 KiB, so they can carry
-the largest allowed annotations.
+Agent `PUT` requests, service account requests and capability group requests accept bodies up to
+512 KiB, so they can carry the largest allowed annotations. In a capability group the limit covers
+the group and all its capabilities; split a group whose metadata does not fit.
 
 ### What metadata does not do
 
@@ -1163,9 +1312,11 @@ configuration can explicitly map Agent labels into issued JWT claims using
 `agent.labels`, including in local-mode impersonation. Admin Agent writers
 therefore influence those configured claims. See [Agent labels in local token
 claims](/docs/configuration#agent-labels-in-local-token-claims). Annotations and
-other resources' labels remain outside token claims; metadata does not change
+other resources' labels, including capability group and capability labels, remain outside token
+claims and policy input; metadata does not change
 consent, rule authorization, or tool approvals. End-user resource responses and
-screens do not expose the metadata maps. The broker does not add metadata to
+screens do not expose the metadata maps, and permission-set capability entries do not carry
+capability metadata. The broker does not add metadata to
 logs, traces, or metrics. Do not put secrets in metadata: every admin API caller
 can read it, and configured label-derived claims reach token recipients.
 

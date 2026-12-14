@@ -170,7 +170,6 @@ var _ = Describe("Service icons", func() {
 	JustBeforeEach(func() {
 		var err error
 		if usePostgres {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed())
 			postgres, err = bootstrap.NewPostgresFixture(context.Background())
 			Expect(err).NotTo(HaveOccurred())
 			config.Storage = ports.StorageConfig{
@@ -200,12 +199,11 @@ var _ = Describe("Service icons", func() {
 			ID:          permissionSetID,
 			Name:        "Atlas Files access",
 			Description: "Read the synthetic Atlas profile",
-			ServiceScopes: []storagedomain.ServiceScope{{
-				ServiceID: svcID, Scopes: []string{"profile"}, RequirementType: storagedomain.RequirementTypeMandatory,
-			}},
 		}
 		ctx := context.Background()
-		Expect(store.PermissionSets().Create(ctx, permissionSet)).To(Succeed())
+		Expect(fixtures.SeedPermissionSet(ctx, store, permissionSet, fixtures.SetService{
+			ServiceID: svcID, Scopes: []string{"profile"}, RequirementType: storagedomain.RequirementTypeMandatory,
+		})).To(Succeed())
 		agent = fixtures.ValidAgent()
 		agent.PermissionSets = []storagedomain.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storagedomain.RequirementTypeMandatory}}
 		agent.ServiceRequirements = []storagedomain.ServiceRequirement{{ServiceID: svcID, RequirementType: storagedomain.RequirementTypeMandatory, RequiredScopes: []string{"profile"}}}
@@ -213,7 +211,7 @@ var _ = Describe("Service icons", func() {
 		session = fixtures.SessionForServiceWithScopes(principal, serviceID, []string{"profile"})
 		Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
 		grant = fixtures.ActiveGrant(principal, agent.ID.String(), serviceID, []string{"profile"})
-		grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{{PermissionSetID: permissionSetID, IncludedServiceIDs: []id.ServiceID{svcID}}}
+		grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionSetID, svcID)}
 		Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 	})
 
@@ -236,7 +234,7 @@ var _ = Describe("Service icons", func() {
 		BeforeEach(func() { usePostgres = true })
 
 		// US1.1 from specs/20261118-224349-configure-service-icons/spec.md (User Story 1).
-		It("should retain exact SVG source after a PostgreSQL-backed broker restart", Label("docker"), func() {
+		It("should retain exact SVG source after a PostgreSQL-backed broker restart", func() {
 			By("returning the exact document through Admin creation, detail and listing")
 			Expect(createdService["icon_svg"]).To(Equal(originalSVG))
 			beforeService, beforeETag := readService()

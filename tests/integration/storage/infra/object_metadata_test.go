@@ -17,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,6 +29,7 @@ type objectMetadataHarness struct {
 	query     func(string) string
 	agents    *postgres.AgentRepository
 	sets      *postgres.PermissionSetRepository
+	groups    *postgres.CapabilityRepository
 	services  *postgres.PostgresThirdpartyOAuth2ProviderRepository
 	providers *thirdparty.ThirdpartyOAuth2ProviderService
 	service   *model.ThirdpartyOAuth2ProviderEntity
@@ -50,6 +52,7 @@ func setupObjectMetadataHarness(t *testing.T) *objectMetadataHarness {
 		query:     func(statement string) string { return strings.TrimSpace(shared.QuerySQL(t, dbName, statement)) },
 		agents:    postgres.NewAgentRepository(adapter),
 		sets:      postgres.NewPermissionSetRepository(adapter),
+		groups:    postgres.NewCapabilityRepository(adapter),
 		services:  services,
 		providers: providerService,
 		service:   service,
@@ -69,11 +72,14 @@ func metadataFixture(t *testing.T) model.ObjectMetadata {
 func (h *objectMetadataHarness) permissionSet(t *testing.T, metadata model.ObjectMetadata) *storage.PermissionSet {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	setID := id.NewPermissionSetID()
+	catalog := capabilitytest.New()
 	ps := &storage.PermissionSet{
-		ID: id.NewPermissionSetID(), Name: "Metadata " + id.NewPermissionSetID().String(), Description: "Read",
-		ServiceScopes:  []storage.ServiceScope{{ServiceID: h.service.ID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory}},
+		ID: setID, Name: "Metadata " + id.NewPermissionSetID().String(), Description: "Read",
+		Capabilities:   catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: h.service.ID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory}),
 		ObjectMetadata: metadata, CreatedAt: now, UpdatedAt: now,
 	}
+	require.NoError(t, catalog.Seed(h.ctx, h.groups))
 	require.NoError(t, h.sets.Create(h.ctx, ps))
 	return ps
 }
@@ -241,7 +247,7 @@ func TestPostgresPermissionSetObjectMetadata(t *testing.T) {
 		updated := ps.Copy()
 		updated.ObjectMetadata = replacement
 		updated.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
-		require.NoError(t, h.sets.Update(h.ctx, updated))
+		require.NoError(t, h.sets.Update(h.ctx, updated, nil))
 		stored, err := h.sets.Get(h.ctx, ps.ID)
 		require.NoError(t, err)
 		assert.True(t, replacement.Equal(stored.ObjectMetadata))

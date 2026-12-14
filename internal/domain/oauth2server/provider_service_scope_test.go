@@ -20,6 +20,7 @@ import (
 	dstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 const (
@@ -66,9 +67,22 @@ type scopePermissionSets struct{}
 func (scopePermissionSets) GetByIDs(_ context.Context, ids []id.PermissionSetID) ([]*dstorage.PermissionSet, error) {
 	sets := make([]*dstorage.PermissionSet, len(ids))
 	for i, setID := range ids {
-		sets[i] = &dstorage.PermissionSet{ID: setID, ServiceScopes: []dstorage.ServiceScope{{ServiceID: scopeGitHubID, Scopes: []string{"repo"}}}}
+		sets[i] = scopeCatalog.Set(setID, "Set", scopeGitHubRepo)
 	}
 	return sets, nil
+}
+
+// scopeCatalog defines one capability per (permission set, service) pair, the shape migration
+// 055 produces; every fixture permission set needs repo on GitHub.
+var (
+	scopeCatalog    = capabilitytest.New()
+	scopeGitHubRepo = capabilitytest.ServiceScope{ServiceID: scopeGitHubID, Scopes: []string{"repo"}}
+)
+
+// scopeGrant returns a grant entry holding setID's GitHub capability.
+func scopeGrant(setID id.PermissionSetID) dstorage.GrantedPermissionSetEntry {
+	scopeCatalog.Entries(setID, scopeGitHubRepo)
+	return scopeCatalog.Grant(setID, scopeGitHubID)
 }
 
 type scopeSnapshots struct {
@@ -101,10 +115,10 @@ func newServiceScopeFixture(t *testing.T, loggers ...*slog.Logger) *serviceScope
 		scopeGitHubID: {ID: scopeGitHubID, CanonicalID: ptr.To("github")},
 	}}
 	snapshots := &scopeSnapshots{snapshot: servicescope.SessionSnapshot{Usability: servicescope.UsabilityUsable, Scopes: []string{"repo"}}}
-	provider.WithServiceScopes(servicescope.NewResolver(services, scopePermissionSets{}, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, snapshots))
+	provider.WithServiceScopes(servicescope.NewResolver(services, scopePermissionSets{}, scopeCatalog, scopePublicURL), servicescope.NewEvaluator(scopePermissionSets{}, scopeCatalog, snapshots))
 	grant, err := provider.fositeStorage.verifier.(*testConsentVerifier).grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), agent.ID)
 	require.NoError(t, err)
-	grant.GrantedPermissionSets = []dstorage.GrantedPermissionSetEntry{{PermissionSetID: agent.PermissionSets[0].PermissionSetID, IncludedServiceIDs: []id.ServiceID{scopeGitHubID}}}
+	grant.GrantedPermissionSets = []dstorage.GrantedPermissionSetEntry{scopeGrant(agent.PermissionSets[0].PermissionSetID)}
 	require.NoError(t, provider.fositeStorage.verifier.(*testConsentVerifier).grants.Update(context.Background(), grant))
 	return &serviceScopeFixture{provider: provider, agents: agentRepo, agent: agent, secret: secret, services: services, snapshots: snapshots, refreshes: provider.fositeStorage.refreshRepo}
 }
@@ -320,7 +334,7 @@ func TestProviderRefreshChecksNamedServiceScopes(t *testing.T) {
 		grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
 		grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
 		require.NoError(t, err)
-		grant.GrantedPermissionSets[0].IncludedServiceIDs = nil
+		grant.GrantedPermissionSets[0].GrantedCapabilityIDs = nil
 		require.NoError(t, grants.Update(context.Background(), grant))
 		f.snapshots.snapshot = servicescope.SessionSnapshot{Usability: servicescope.UsabilityUnverifiableTransient}
 
@@ -346,7 +360,7 @@ func TestProviderRefreshChecksNamedServiceScopes(t *testing.T) {
 		grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
 		grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
 		require.NoError(t, err)
-		grant.GrantedPermissionSets = []dstorage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{scopeGitHubID}}}
+		grant.GrantedPermissionSets = []dstorage.GrantedPermissionSetEntry{scopeGrant(id.NewPermissionSetID())}
 		require.NoError(t, grants.Update(context.Background(), grant))
 		_, err = f.refresh(token, named)
 		requireRFC6749(t, err, "invalid_scope", unsatisfied)

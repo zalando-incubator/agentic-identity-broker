@@ -71,6 +71,7 @@ pipeline:
         - ~/.npm
         - ~/.cache/ms-playwright
         - ~/.cache/ms-playwright-go
+        - ~/.cache/embedded-postgres
       size_limit_megabytes: 4096
     commands:
       - desc: "Install pre-requisites"
@@ -84,6 +85,8 @@ pipeline:
       - desc: "Run integration suites"
         cmd: |
           export PATH="/go/bin:$PATH"
+          # The step runs as root, and PostgreSQL does not run as root.
+          export TEST_POSTGRES_RUN_AS=nobody
           cdp-wrap-cmd "just verify-integration-junit" \
             "cdp-tool upload-test-results -t junit \
               $(pwd)/test-results/integration-junit.xml"
@@ -107,6 +110,7 @@ pipeline:
         - ~/.npm
         - ~/.cache/ms-playwright
         - ~/.cache/ms-playwright-go
+        - ~/.cache/embedded-postgres
       size_limit_megabytes: 4096
     commands:
       - desc: "Install pre-requisites"
@@ -121,6 +125,8 @@ pipeline:
       - desc: "Run backend E2E suite"
         cmd: |
           export PATH="/go/bin:$PATH"
+          # The step runs as root, and PostgreSQL does not run as root.
+          export TEST_POSTGRES_RUN_AS=nobody
           GINKGO_BACKEND_PROCS=4 cdp-wrap-cmd "just verify-e2e-backend-junit" \
             "cdp-tool upload-test-results -t junit \
               $(pwd)/test-results/e2e-backend-junit.xml"
@@ -180,6 +186,7 @@ pipeline:
         - ~/.npm
         - ~/.cache/ms-playwright
         - ~/.cache/ms-playwright-go
+        - ~/.cache/embedded-postgres
       size_limit_megabytes: 4096
     commands:
       - desc: "Install pre-requisites"
@@ -195,6 +202,8 @@ pipeline:
       - desc: "Run frontend E2E suite"
         cmd: |
           export PATH="/go/bin:$PATH"
+          # The step runs as root, and PostgreSQL does not run as root.
+          export TEST_POSTGRES_RUN_AS=nobody
           GINKGO_FRONTEND_PROCS=2 E2E_CAPTURE_SCREENSHOTS=false \
             cdp-wrap-cmd "just verify-e2e-frontend-junit" \
               "cdp-tool upload-test-results -t junit \

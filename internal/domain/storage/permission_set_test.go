@@ -9,38 +9,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPermissionSet_ValidateForCreate_ScopeLessServiceScope(t *testing.T) {
+func TestPermissionSet_ValidateCapabilities(t *testing.T) {
 	t.Parallel()
 
-	for _, scopes := range [][]string{nil, {}} {
-		ps := &PermissionSet{
-			Name:        "Scope-less service",
-			Description: "Requires an authenticated session without OAuth scopes",
-			ServiceScopes: []ServiceScope{{
-				ServiceID:       id.NewServiceID(),
-				Scopes:          scopes,
-				RequirementType: RequirementTypeMandatory,
-			}},
-		}
-
-		require.NoError(t, ps.ValidateForCreate())
+	capabilityID := id.NewCapabilityID()
+	tests := []struct {
+		name    string
+		entries []CapabilityEntry
+		wantErr string
+	}{
+		{"one mandatory entry", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: RequirementTypeMandatory}}, ""},
+		{"mandatory and optional", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: RequirementTypeMandatory}, {CapabilityID: id.NewCapabilityID(), RequirementType: RequirementTypeOptional}}, ""},
+		{"nil list", nil, "at least one capability entry is required"},
+		{"empty list", []CapabilityEntry{}, "at least one capability entry is required"},
+		{"zero capability", []CapabilityEntry{{RequirementType: RequirementTypeOptional}}, "capability_id is required"},
+		{"missing requirement type", []CapabilityEntry{{CapabilityID: capabilityID}}, "requirement_type is required"},
+		{"invalid requirement type", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: "sometimes"}}, "invalid requirement_type"},
+		{"duplicate entry", []CapabilityEntry{{CapabilityID: capabilityID, RequirementType: RequirementTypeMandatory}, {CapabilityID: capabilityID, RequirementType: RequirementTypeOptional}}, "duplicate capability_id"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ps := &PermissionSet{Name: "Calendar", Description: "Calendar access", Capabilities: tt.entries}
+			err := ps.ValidateForCreate()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
 	}
 }
 
-func TestPermissionSet_ValidateForCreate_RejectsBlankSuppliedScope(t *testing.T) {
-	ps := &PermissionSet{
-		Name:        "Invalid scope",
-		Description: "Contains a blank scope",
-		ServiceScopes: []ServiceScope{{
-			ServiceID:       id.NewServiceID(),
-			Scopes:          []string{""},
-			RequirementType: RequirementTypeOptional,
-		}},
-	}
-
-	err := ps.ValidateForCreate()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "scope cannot be empty")
+func TestPermissionSet_CopyIsDeep(t *testing.T) {
+	ps := &PermissionSet{ID: id.NewPermissionSetID(), Name: "Read", Description: "Read",
+		Capabilities: []CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: RequirementTypeOptional}}}
+	copied := ps.Copy()
+	copied.Capabilities[0].RequirementType = RequirementTypeMandatory
+	assert.Equal(t, RequirementTypeOptional, ps.Capabilities[0].RequirementType)
 }
 
 func TestPermissionSetCanonicalIDValidationAndCopy(t *testing.T) {
@@ -50,8 +56,8 @@ func TestPermissionSetCanonicalIDValidationAndCopy(t *testing.T) {
 		CanonicalID: &canonicalID,
 		Name:        "Repository Read",
 		Description: "Read repository data",
-		ServiceScopes: []ServiceScope{{
-			ServiceID:       id.NewServiceID(),
+		Capabilities: []CapabilityEntry{{
+			CapabilityID:    id.NewCapabilityID(),
 			RequirementType: RequirementTypeOptional,
 		}},
 	}
@@ -68,7 +74,7 @@ func TestPermissionSetObjectMetadata(t *testing.T) {
 	require.NoError(t, err)
 	ps := &PermissionSet{
 		ID: id.NewPermissionSetID(), Name: "Read", Description: "Read",
-		ServiceScopes:  []ServiceScope{{ServiceID: id.NewServiceID(), Scopes: []string{"read"}, RequirementType: RequirementTypeMandatory}},
+		Capabilities:   []CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: RequirementTypeMandatory}},
 		ObjectMetadata: metadata,
 	}
 

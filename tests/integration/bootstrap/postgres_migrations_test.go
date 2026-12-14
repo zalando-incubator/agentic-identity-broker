@@ -3,19 +3,19 @@
 package bootstrap
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgrestest"
 	"github.com/golang-migrate/migrate/v4/source"
 	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if err := TerminateSharedPostgres(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to terminate shared PostgreSQL container: %v\n", err)
+	if err := TerminateSharedPostgres(); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to stop shared PostgreSQL server: %v\n", err)
 	}
 	os.Exit(code)
 }
@@ -34,8 +34,8 @@ func TestPostgresMigrationTemplates(t *testing.T) {
 
 		for _, dbName := range []string{firstDB, secondDB} {
 			runner := pg.newMigrationRunner(t, dbName)
-			defer func() { _, _ = runner.Close() }()
 			version, dirty, err := runner.Version()
+			_, _ = runner.Close()
 			require.NoError(t, err)
 			require.False(t, dirty)
 			_, err = migrationSource.Next(version)
@@ -46,6 +46,10 @@ func TestPostgresMigrationTemplates(t *testing.T) {
 			VALUES ('10000000-0000-0000-0000-000000000001', 'isolated agent', 'migration fixture');`)
 		require.Equal(t, "0", pg.QuerySQL(t, secondDB, `SELECT COUNT(*) FROM agents
 			WHERE id = '10000000-0000-0000-0000-000000000001';`))
+
+		cleanupFirst()
+		require.Equal(t, "0", pg.QuerySQL(t, postgrestest.AdminDatabase,
+			fmt.Sprintf("SELECT COUNT(*) FROM pg_database WHERE datname = '%s';", firstDB)))
 	})
 
 	t.Run("historical schema can upgrade through remaining migrations", func(t *testing.T) {

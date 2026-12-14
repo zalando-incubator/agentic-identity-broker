@@ -8,10 +8,8 @@ import (
 	"database/sql"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -24,133 +22,59 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
-	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgresimage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/postgrestest"
 )
 
 var (
-	sharedTestContainer testcontainers.Container
-	sharedTestHost      string
-	sharedTestPort      string
-	sharedTestErr       error
+	sharedTestServer *postgrestest.Server
 
 	templateDBs   = map[string]string{}
 	templateDBsMu sync.Mutex
 	databaseSeq   atomic.Uint64
 )
 
-func init() {
-	if os.Getenv("TESTCONTAINERS_RYUK_DISABLED") == "" {
-		os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
-	}
-}
-
 func TestMain(m *testing.M) {
 	flag.Parse()
-	ctx := context.Background()
 	if !testing.Short() {
-		if canAccessContainerRuntime() {
-			container, host, port, err := startSharedTestContainer(ctx)
-			if err != nil {
-				sharedTestErr = err
-			} else {
-				sharedTestContainer = container
-				sharedTestHost = host
-				sharedTestPort = port
-			}
-		} else {
-			sharedTestErr = fmt.Errorf("no container runtime available")
-		}
-		if sharedTestErr != nil && os.Getenv("CI") != "" {
-			fmt.Fprintf(os.Stderr, "PostgreSQL integration container unavailable in CI: %v\n", sharedTestErr)
+		server, err := postgrestest.Start(nil)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "PostgreSQL integration tests need embedded PostgreSQL: %v\n", err)
 			os.Exit(1)
 		}
+		sharedTestServer = server
 	}
 
 	code := m.Run()
 
-	if sharedTestContainer != nil {
-		_ = sharedTestContainer.Terminate(ctx)
+	if sharedTestServer != nil {
+		if err := sharedTestServer.Stop(); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to stop shared PostgreSQL server: %v\n", err)
+		}
 	}
 
 	os.Exit(code)
 }
 
-func TestShortModeBypassesContainerStartup(t *testing.T) {
+func TestShortModeBypassesServerStartup(t *testing.T) {
 	if !testing.Short() {
 		t.Skip("short mode only")
 	}
 
-	require.Nil(t, sharedTestContainer)
-	require.NoError(t, sharedTestErr)
+	require.Nil(t, sharedTestServer)
 }
 
-func canAccessContainerRuntime() bool {
-	return exec.Command("docker", "ps").Run() == nil
-}
-
-func startSharedTestContainer(ctx context.Context) (testcontainers.Container, string, string, error) {
-	image, err := postgresimage.Reference()
-	if err != nil {
-		return nil, "", "", err
-	}
-	req := testcontainers.ContainerRequest{
-		Image:        image,
-		ExposedPorts: []string{"5432/tcp"},
-		Env: map[string]string{
-			"POSTGRES_USER":     "testuser",
-			"POSTGRES_PASSWORD": "testpass",
-			"POSTGRES_DB":       "testdb",
-		},
-		WaitingFor: wait.ForLog("database system is ready to accept connections").
-			WithOccurrence(2).
-			WithStartupTimeout(30 * time.Second),
-	}
-
-	genericReq := testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	}
-
-	container, err := testcontainers.GenericContainer(ctx, genericReq)
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	host, err := container.Host(ctx)
-	if err != nil {
-		_ = container.Terminate(ctx)
-		return nil, "", "", err
-	}
-
-	port, err := container.MappedPort(ctx, "5432")
-	if err != nil {
-		_ = container.Terminate(ctx)
-		return nil, "", "", err
-	}
-
-	return container, host, port.Port(), nil
-}
-
-func requireSharedTestContainer(t *testing.T) testcontainers.Container {
+func requireSharedTestServer(t *testing.T) *postgrestest.Server {
 	t.Helper()
 
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
 	}
-	if sharedTestErr != nil {
-		t.Skipf("Skipping test: %v", sharedTestErr)
-	}
-	if sharedTestContainer == nil {
-		t.Skip("Skipping test: shared PostgreSQL container unavailable")
-	}
 
-	return sharedTestContainer
+	return sharedTestServer
 }
 
 func nextDatabaseName(prefix string) string {
@@ -174,44 +98,37 @@ func sanitizeDatabaseName(prefix string) string {
 }
 
 func buildConnString(dbName string) string {
-	return fmt.Sprintf("postgres://testuser:testpass@%s:%s/%s?sslmode=disable", sharedTestHost, sharedTestPort, dbName)
+	return sharedTestServer.ConnectionURL(dbName)
 }
 
-func execContainerCommand(t *testing.T, args ...string) string {
+// runTool runs a client tool of the embedded distribution on the host.
+func runTool(t *testing.T, tool string, args ...string) {
 	t.Helper()
 
-	container := requireSharedTestContainer(t)
-	ctx := context.Background()
-	exitCode, outReader, err := container.Exec(ctx, args)
-	output, readErr := io.ReadAll(outReader)
-	if readErr != nil {
-		require.NoError(t, readErr)
-	}
-	require.NoError(t, err, "container exec failed: %s", strings.Join(args, " "))
-	require.Equalf(t, 0, exitCode, "container exec failed: %s\noutput: %s", strings.Join(args, " "), string(output))
-	return string(output)
+	_, err := requireSharedTestServer(t).Run(context.Background(), tool, args...)
+	require.NoErrorf(t, err, "%s %s failed", tool, strings.Join(args, " "))
 }
 
 func createDatabase(t *testing.T, dbName string, templateName string) {
 	t.Helper()
-	args := []string{"createdb", "-U", "testuser", "--maintenance-db=postgres"}
+	args := []string{"--maintenance-db=" + postgrestest.AdminDatabase}
 	if templateName != "" {
 		args = append(args, "-T", templateName)
 	}
 	args = append(args, dbName)
-	execContainerCommand(t, args...)
+	runTool(t, "createdb", args...)
 }
 
 func dropDatabase(t *testing.T, dbName string) {
 	t.Helper()
 	terminateDatabaseConnections(t, dbName)
-	execContainerCommand(t, "dropdb", "--if-exists", "-U", "testuser", "--maintenance-db=postgres", dbName)
+	runTool(t, "dropdb", "--if-exists", "--maintenance-db="+postgrestest.AdminDatabase, dbName)
 }
 
 func terminateDatabaseConnections(t *testing.T, dbName string) {
 	t.Helper()
 	sql := fmt.Sprintf("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid();", dbName)
-	execContainerCommand(t, "psql", "-U", "testuser", "-d", "postgres", "-c", sql)
+	runTool(t, "psql", "-X", "-d", postgrestest.AdminDatabase, "-c", sql)
 }
 
 func ensureTemplateDatabase(t *testing.T, templateKey string, provision func(t *testing.T, dbName string)) string {
@@ -234,7 +151,7 @@ func ensureTemplateDatabase(t *testing.T, templateKey string, provision func(t *
 func setupDatabaseFromTemplate(t *testing.T, templateKey string, provision func(t *testing.T, dbName string)) (string, func()) {
 	t.Helper()
 
-	requireSharedTestContainer(t)
+	requireSharedTestServer(t)
 	templateName := ensureTemplateDatabase(t, templateKey, provision)
 	dbName := nextDatabaseName("test_" + templateKey)
 	createDatabase(t, dbName, templateName)
@@ -248,7 +165,7 @@ func setupDatabaseFromTemplate(t *testing.T, templateKey string, provision func(
 func setupMigratedConnString(t *testing.T) (string, func()) {
 	t.Helper()
 	return setupDatabaseFromTemplate(t, "full_migrations", func(t *testing.T, dbName string) {
-		applyMigrationsToDatabase(t, requireSharedTestContainer(t), dbName)
+		applyMigrationsToDatabase(t, dbName)
 	})
 }
 
@@ -269,12 +186,6 @@ func setupMigratedAdapter(t *testing.T) (*Adapter, func()) {
 	}
 }
 
-// applyMigrations applies all database migrations to the test container's default database.
-func applyMigrations(t *testing.T, container testcontainers.Container) {
-	t.Helper()
-	applyMigrationsToDatabase(t, container, "testdb")
-}
-
 func newTestMigrationRunner(t *testing.T, dbName string) *migrate.Migrate {
 	t.Helper()
 	projectRoot, err := findProjectRoot()
@@ -286,7 +197,7 @@ func newTestMigrationRunner(t *testing.T, dbName string) *migrate.Migrate {
 	return m
 }
 
-func applyMigrationsToDatabase(t *testing.T, _ testcontainers.Container, dbName string) {
+func applyMigrationsToDatabase(t *testing.T, dbName string) {
 	t.Helper()
 
 	m := newTestMigrationRunner(t, dbName)
@@ -294,14 +205,8 @@ func applyMigrationsToDatabase(t *testing.T, _ testcontainers.Container, dbName 
 	require.NoError(t, m.Up())
 }
 
-// applyMigrationsUpTo applies migrations sequentially against the default database.
-func applyMigrationsUpTo(t *testing.T, container testcontainers.Container, upTo int) {
-	t.Helper()
-	applyMigrationsUpToDatabase(t, container, "testdb", upTo)
-}
-
 // applyMigrationsUpToDatabase applies migrations through the requested version.
-func applyMigrationsUpToDatabase(t *testing.T, _ testcontainers.Container, dbName string, upTo int) {
+func applyMigrationsUpToDatabase(t *testing.T, dbName string, upTo int) {
 	t.Helper()
 
 	m := newTestMigrationRunner(t, dbName)
@@ -311,7 +216,7 @@ func applyMigrationsUpToDatabase(t *testing.T, _ testcontainers.Container, dbNam
 
 func TestBoundedMigrationFixture_ReachesMigration031(t *testing.T) {
 	connString, cleanup := setupDatabaseFromTemplate(t, "bounded_migration_031", func(t *testing.T, dbName string) {
-		applyMigrationsUpToDatabase(t, requireSharedTestContainer(t), dbName, 31)
+		applyMigrationsUpToDatabase(t, dbName, 31)
 	})
 	defer cleanup()
 

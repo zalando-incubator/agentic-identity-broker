@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/lestrrat-go/jwx/v4/jwk"
 )
@@ -54,6 +56,16 @@ func testAgentPermissionSets() []storage.AgentPermissionSetEntry {
 		PermissionSetID: id.NewPermissionSetID(),
 		RequirementType: storage.RequirementTypeOptional,
 	}}
+}
+
+// integrationCapabilities defines one capability per (permission set, service) pair, the
+// shape the upgrade migrations produce.
+var integrationCapabilities = capabilitytest.New()
+
+// integrationGrantEntry returns a stored grant entry holding setID's capability on serviceID.
+func integrationGrantEntry(setID id.PermissionSetID, serviceID id.ServiceID) storage.GrantedPermissionSetEntry {
+	integrationCapabilities.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	return integrationCapabilities.Grant(setID, serviceID)
 }
 
 type testPermissionSetQuerier struct{}
@@ -127,7 +139,7 @@ func TestIntegration_GetAgentDetail(t *testing.T) {
 		t.Fatalf("failed to create service: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default())
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
 	handler := consent.NewAgentDetailHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())
 
 	reqCtx := principal.WithPrincipal(ctx, id.NewPrincipal(principalValue))
@@ -191,12 +203,13 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	}
 
 	validUntil := time.Now().Add(30 * 24 * time.Hour)
+	includedServiceID := id.NewServiceID()
 	grant := &storage.UserGrant{
 		ID:                    testGrantID,
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: testPermissionSetID, IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{integrationGrantEntry(testPermissionSetID, includedServiceID)},
 		CreatedAt:             time.Now(),
 		UpdatedAt:             time.Now(),
 	}
@@ -204,7 +217,7 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 		t.Fatalf("failed to create grant: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, nil, nil, testPermissionSetQuerier{}, slog.Default())
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, nil, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
 	handler := consent.NewGrantsHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())
 
 	reqCtx := principal.WithPrincipal(ctx, id.NewPrincipal(principalValue))
@@ -241,8 +254,8 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	if len(response.Data.GrantedPermissionSets) != 1 {
 		t.Fatalf("expected 1 permission set, got %d", len(response.Data.GrantedPermissionSets))
 	}
-	if _, ok := response.Data.GrantedPermissionSets[testPermissionSetID.String()]; !ok {
-		t.Errorf("expected permission set ID %q to be present", testPermissionSetID.String())
+	if got := response.Data.GrantedPermissionSets[testPermissionSetID.String()]; !slices.Equal(got, []string{includedServiceID.String()}) {
+		t.Errorf("expected permission set %q to include [%s], got %v", testPermissionSetID.String(), includedServiceID.String(), got)
 	}
 }
 
@@ -329,7 +342,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{id.NewServiceID()}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{integrationGrantEntry(id.NewPermissionSetID(), id.NewServiceID())},
 		CreatedAt:             time.Now().Add(-7 * 24 * time.Hour),
 		UpdatedAt:             time.Now().Add(-7 * 24 * time.Hour),
 	}
@@ -337,7 +350,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 		t.Fatalf("failed to create grant: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default())
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
 
 	t.Run("GetAgentDetail", func(t *testing.T) {
 		handler := consent.NewAgentDetailHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())

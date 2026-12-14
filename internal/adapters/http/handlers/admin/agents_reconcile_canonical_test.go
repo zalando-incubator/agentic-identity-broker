@@ -2,17 +2,19 @@ package admin
 
 import (
 	"encoding/json"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -32,7 +34,7 @@ func TestReconcileCanonicalNestedReferencesOnBothBranchesAndReplay(t *testing.T)
 			for i, service := range services {
 				a.ServiceRequirements = append(a.ServiceRequirements, storage.ServiceRequirement{ServiceID: service, RequirementType: storage.RequirementTypeOptional})
 				a.PermissionSets = append(a.PermissionSets, storage.AgentPermissionSetEntry{PermissionSetID: permissionIDs[i], RequirementType: storage.RequirementTypeOptional})
-				validator.sets[permissionIDs[i]] = &storage.PermissionSet{ID: permissionIDs[i], ServiceScopes: []storage.ServiceScope{{ServiceID: service}}}
+				validator.sets[permissionIDs[i]] = testCapabilities.Set(permissionIDs[i], "Canonical", capabilitytest.ServiceScope{ServiceID: service})
 				entity := &model.ThirdpartyOAuth2ProviderEntity{ID: service, DisplayName: "Service"}
 				providers.On("Get", mock.Anything, service).Return(entity, nil)
 				if i == 0 {

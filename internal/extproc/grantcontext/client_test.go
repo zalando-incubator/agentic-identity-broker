@@ -40,6 +40,9 @@ const permitContextJSON = `{
 	"grant": {"id": "990e8400-e29b-41d4-a716-446655440020", "updated_at": "2026-10-26T09:59:00Z", "valid_until": "2026-10-26T10:30:00Z"},
 	"permission_sets": [{"id": "770e8400-e29b-41d4-a716-446655440001", "canonical_id": "repo-reader",
 		"services": [{"id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api", "scopes": ["read:repo"], "unknown": true}]}],
+	"granted_capabilities": [
+		{"id": "9a7e0000-0000-4000-8000-000000000002", "canonical_id": "repo-browse", "unknown": true},
+		{"id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "repo-read"}],
 	"unknown_member": {"secret": "do-not-copy"}
 }`
 
@@ -115,6 +118,10 @@ func TestClient_PermitSendsExactRequestAndDecodesTypedContext(t *testing.T) {
 		Grant: Grant{ID: "990e8400-e29b-41d4-a716-446655440020", UpdatedAt: "2026-10-26T09:59:00Z", ValidUntil: "2026-10-26T10:30:00Z"},
 		PermissionSets: []PermissionSet{{ID: "770e8400-e29b-41d4-a716-446655440001", CanonicalID: "repo-reader",
 			Services: []Service{{ID: "880e8400-e29b-41d4-a716-446655440010", CanonicalID: "repo-api", Scopes: []string{"read:repo"}}}}},
+		GrantedCapabilities: []EntityRef{
+			{ID: "9a7e0000-0000-4000-8000-000000000002", CanonicalID: "repo-browse"},
+			{ID: "9a7e0000-0000-4000-8000-000000000001", CanonicalID: "repo-read"},
+		},
 	}, result.Context)
 }
 
@@ -248,12 +255,26 @@ func TestClient_TypedContextValidation(t *testing.T) {
 		"empty permission set canonical": mutate("permission_sets.canonical_id", ""),
 		"missing services":               mutate("permission_sets.services", "<delete>"),
 		"empty service canonical": `{"subject":{"id":"a"},"agent":{"id":"x"},"resource":{"service_id":"r","resource_uri":"https://a","scopes":[]},
-			"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[{"id":"s","canonical_id":"","scopes":[]}]}]}`,
+			"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[{"id":"s","canonical_id":"","scopes":[]}]}],"granted_capabilities":[{"id":"c","canonical_id":"cap"}]}`,
 		"null service scopes": `{"subject":{"id":"a"},"agent":{"id":"x"},"resource":{"service_id":"r","resource_uri":"https://a","scopes":[]},
-			"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[{"id":"s","scopes":null}]}]}`,
-		"context not object": `"permit"`,
+			"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[{"id":"s","scopes":null}]}],"granted_capabilities":[{"id":"c","canonical_id":"cap"}]}`,
+		"context not object":                  `"permit"`,
+		"missing granted capabilities":        mutate("granted_capabilities", "<delete>"),
+		"null granted capabilities":           mutate("granted_capabilities", nil),
+		"empty granted capabilities":          mutate("granted_capabilities", []any{}),
+		"string granted capabilities":         mutate("granted_capabilities", "repo-read"),
+		"null granted capability entry":       mutate("granted_capabilities", []any{nil}),
+		"granted capability entry not object": mutate("granted_capabilities", []any{"repo-read"}),
+		"duplicate granted capability id": mutate("granted_capabilities", []any{
+			map[string]any{"id": "c1", "canonical_id": "a"}, map[string]any{"id": "c1", "canonical_id": "b"}}),
+		"duplicate granted capability canonical id": mutate("granted_capabilities", []any{
+			map[string]any{"id": "c1", "canonical_id": "a"}, map[string]any{"id": "c2", "canonical_id": "a"}}),
+		"unsorted granted capabilities": mutate("granted_capabilities", []any{
+			map[string]any{"id": "c1", "canonical_id": "b"}, map[string]any{"id": "c2", "canonical_id": "a"}}),
+		"granted capabilities sorted case-insensitively only": mutate("granted_capabilities", []any{
+			map[string]any{"id": "c1", "canonical_id": "b"}, map[string]any{"id": "c2", "canonical_id": "C"}}),
 	}
-	for _, path := range []string{"subject.id", "agent.id", "resource.service_id", "resource.resource_uri", "grant.id", "grant.updated_at", "permission_sets.id", "permission_sets.services.id"} {
+	for _, path := range []string{"subject.id", "agent.id", "resource.service_id", "resource.resource_uri", "grant.id", "grant.updated_at", "permission_sets.id", "permission_sets.services.id", "granted_capabilities.id", "granted_capabilities.canonical_id"} {
 		for _, value := range []any{"<delete>", nil, 42, ""} {
 			invalid[path+"/"+fmt.Sprint(value)] = mutate(path, value)
 		}
@@ -277,7 +298,7 @@ func TestClient_TypedContextValidation(t *testing.T) {
 	t.Run("absent optional members and empty arrays are accepted", func(t *testing.T) {
 		t.Parallel()
 		minimal := `{"subject":{"id":"a"},"agent":{"id":"x"},"resource":{"service_id":"r","resource_uri":"https://a","scopes":[]},
-			"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[]}]}`
+			"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[]}],"granted_capabilities":[{"id":"c","canonical_id":"cap"}]}`
 		broker := &brokerStub{status: http.StatusOK, cacheControl: []string{"max-age=30"}, body: `{"decision":true,"context":` + minimal + `}`}
 		result, err := newTestClient(t, broker.server(t), time.Minute).Evaluate(context.Background(), testSubject, testResource)
 		require.NoError(t, err)
@@ -468,4 +489,33 @@ func TestClient_PreservesCallerCancellation(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		assert.NotContains(t, err.Error(), srv.URL)
 	})
+}
+
+func TestResolver_MalformedGrantedCapabilitiesAreNeverCached(t *testing.T) {
+	t.Parallel()
+	for name, capabilities := range map[string]string{
+		"absent":    ``,
+		"null":      `,"granted_capabilities":null`,
+		"empty":     `,"granted_capabilities":[]`,
+		"unsorted":  `,"granted_capabilities":[{"id":"c1","canonical_id":"b"},{"id":"c2","canonical_id":"a"}]`,
+		"duplicate": `,"granted_capabilities":[{"id":"c1","canonical_id":"a"},{"id":"c1","canonical_id":"b"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctxJSON := `{"subject":{"id":"a"},"agent":{"id":"x"},"resource":{"service_id":"r","resource_uri":"https://a","scopes":[]},
+				"grant":{"id":"g","updated_at":"2026-10-26T09:59:00Z"},"permission_sets":[{"id":"p","services":[]}]` + capabilities + `}`
+			broker := &brokerStub{status: http.StatusOK, cacheControl: []string{"private, max-age=30"}, body: `{"decision":true,"context":` + ctxJSON + `}`}
+			resolver := NewPermitResolver(newTestClient(t, broker.server(t), time.Minute), time.Minute)
+			t.Cleanup(resolver.Shutdown)
+
+			for range 2 {
+				_, hit, err := resolver.Resolve(context.Background(), testSubject, testResource)
+				var resolveErr *Error
+				require.ErrorAs(t, err, &resolveErr)
+				assert.Equal(t, CategoryInvalidResponse, resolveErr.Category)
+				assert.False(t, hit)
+			}
+			assert.Equal(t, int32(2), broker.requests.Load(), "a malformed permit leaves no cache entry")
+		})
+	}
 }

@@ -34,6 +34,10 @@ type Repositories struct {
 	ToolApprovalMetrics            ports.ToolApprovalMetricsRepository
 	ApprovalSyncState              ports.ApprovalSyncStateRepository
 	PermissionSets                 ports.PermissionSetRepository
+	CapabilityGroups               ports.CapabilityGroupRepository
+	Capabilities                   ports.CapabilityRepository
+	AgentPermissionSetReferences   ports.AgentPermissionSetReferenceRepository
+	CapabilityModelWriteLock       ports.CapabilityModelWriteLock
 	BrokerCredentials              ports.ClientCredentialRepository
 	SigningKeys                    ports.SigningKeyRepository
 	SigningKeyBootstrapCoordinator ports.SigningKeyBootstrapCoordinator
@@ -76,6 +80,13 @@ func New() *Storage {
 			ports.ApprovalSyncStateRepository
 		}{},
 		PermissionSets: struct{ ports.PermissionSetRepository }{},
+		CapabilityGroups: struct {
+			ports.CapabilityGroupRepository
+		}{},
+		Capabilities: struct{ ports.CapabilityRepository }{},
+		AgentPermissionSetReferences: struct {
+			ports.AgentPermissionSetReferenceRepository
+		}{},
 		BrokerCredentials: struct {
 			ports.ClientCredentialRepository
 		}{},
@@ -119,6 +130,18 @@ func (s *Storage) ApprovalSyncState() ports.ApprovalSyncStateRepository {
 	return s.Repos.ApprovalSyncState
 }
 func (s *Storage) PermissionSets() ports.PermissionSetRepository { return s.Repos.PermissionSets }
+func (s *Storage) CapabilityGroups() ports.CapabilityGroupRepository {
+	return s.Repos.CapabilityGroups
+}
+func (s *Storage) Capabilities() ports.CapabilityRepository { return s.Repos.Capabilities }
+func (s *Storage) AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository {
+	return s.Repos.AgentPermissionSetReferences
+}
+
+// CapabilityModelWriteLock returns nil unless a test sets one, so writes run unlocked.
+func (s *Storage) CapabilityModelWriteLock() ports.CapabilityModelWriteLock {
+	return s.Repos.CapabilityModelWriteLock
+}
 func (s *Storage) BrokerCredentials() ports.ClientCredentialRepository {
 	return s.Repos.BrokerCredentials
 }

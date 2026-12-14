@@ -130,7 +130,7 @@ func TestProxyTokenGrantRejectsInvalidServiceScopeBeforeUpstream(t *testing.T) {
 				agents.agent.ServiceRequirements[0].ServiceID = id.NewServiceID()
 			}
 			outcomes := oauth2.NewTokenOutcomeService(NewOAuth2TokenProxy(server.URL, server.Client()), nil, slog.New(slog.DiscardHandler)).
-				WithServiceScopeStripping(publicURL).WithServiceScopeValidation(agents, servicescope.NewResolver(services, permissions, publicURL))
+				WithServiceScopeStripping(publicURL).WithServiceScopeValidation(agents, servicescope.NewResolver(services, permissions, testCapabilities, publicURL))
 			strategy := NewProxyTokenGrantStrategy(server.URL, outcomes, nil)
 			resolution, err := ports.NewTokenGrantResolution(agents.agent.ID, agents.agent.ClientID, storage.ProxyClient)
 			require.NoError(t, err)

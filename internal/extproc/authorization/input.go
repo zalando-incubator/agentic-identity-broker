@@ -27,6 +27,13 @@ type ContextInput struct {
 	Resource                       *ResourceContext       `json:"resource,omitempty"`
 	Grant                          *GrantContext          `json:"grant,omitempty"`
 	PermissionSets                 []PermissionSetContext `json:"permission_sets,omitempty"`
+	GrantedCapabilities            []CapabilityContext    `json:"granted_capabilities,omitempty"`
+}
+
+// CapabilityContext is one capability the grant holds.
+type CapabilityContext struct {
+	ID          string `json:"id"`
+	CanonicalID string `json:"canonical_id"`
 }
 
 // AgentContext identifies the delegated agent.

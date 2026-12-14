@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
-	"slices"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -20,25 +19,20 @@ func (s *Service) grantRevocationReferences(ctx context.Context, grant *storage.
 	if s.referenceReader == nil {
 		return domainevent.References{}
 	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), referenceReadTimeout)
+	defer cancel()
+
 	lookup := ports.DomainEventReferenceLookup{
 		AgentIDs: []id.AgentID{grant.AgentID},
 	}
-	if len(grant.GrantedPermissionSets) > 0 {
-		lookup.PermissionSetIDs = make([]id.PermissionSetID, 0, len(grant.GrantedPermissionSets))
-		serviceIDs := make(map[id.ServiceID]struct{})
-		for _, entry := range grant.GrantedPermissionSets {
-			lookup.PermissionSetIDs = append(lookup.PermissionSetIDs, entry.PermissionSetID)
-			for _, serviceID := range entry.IncludedServiceIDs {
-				serviceIDs[serviceID] = struct{}{}
-			}
-		}
-		if len(serviceIDs) > 0 {
-			lookup.ServiceIDs = slices.Collect(maps.Keys(serviceIDs))
-		}
+	var capabilityIDs []id.CapabilityID
+	for _, entry := range grant.GrantedPermissionSets {
+		lookup.PermissionSetIDs = append(lookup.PermissionSetIDs, entry.PermissionSetID)
+		capabilityIDs = append(capabilityIDs, entry.GrantedCapabilityIDs...)
 	}
-
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), referenceReadTimeout)
-	defer cancel()
+	if serviceIDs := s.grantedServiceIDs(ctx, readCtx, capabilityIDs); len(serviceIDs) > 0 {
+		lookup.ServiceIDs = serviceIDs
+	}
 
 	refs, err := s.referenceReader.GetReferences(readCtx, lookup)
 	if err != nil {
@@ -48,6 +42,22 @@ func (s *Service) grantRevocationReferences(ctx context.Context, grant *storage.
 		return domainevent.References{}
 	}
 	return domainevent.NewReferences(refs)
+}
+
+// grantedServiceIDs returns the services the granted capabilities need. A resolution failure
+// omits the service references rather than the whole audit record.
+func (s *Service) grantedServiceIDs(ctx, readCtx context.Context, capabilityIDs []id.CapabilityID) []id.ServiceID {
+	if len(capabilityIDs) == 0 {
+		return nil
+	}
+	defs, err := capability.Resolve(readCtx, s.capabilities, capabilityIDs)
+	if err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "could not resolve granted capabilities for event references",
+			slog.String("error_kind", string(referenceReadErrorKind(err))),
+		)
+		return nil
+	}
+	return capability.IncludedServices(capabilityIDs, defs)
 }
 
 func referenceReadErrorKind(err error) storage.ErrorKind {

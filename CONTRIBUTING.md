@@ -9,7 +9,9 @@ The [justfile](justfile) defines the recipes in this guide and installs the test
 The frontend uses TypeScript 6.0.3 or a compatible 6.0.x release. Keep upgrades within
 the `typescript-eslint` peer range; TypeScript 7 is not yet supported. TypeScript
 path aliases use explicit `./src/` targets without the deprecated `baseUrl` option.
-Infrastructure-backed verification also needs Docker, as described in the [storage integration guide](tests/integration/storage/README.md).
+PostgreSQL-backed tests start embedded PostgreSQL and need no Docker. `just postgres-prefetch` downloads it once into the local cache, and the test recipes run it first.
+When you run tests as `root`, set `TEST_POSTGRES_RUN_AS` to a non-root account name. See the [storage integration guide](tests/integration/storage/README.md).
+The agentgateway and AWS emulator tests also need Docker.
 
 1. Clone the repository:
    ```bash
@@ -267,8 +269,9 @@ Go package tests generally live next to their sources. Frontend test locations f
 - ExtProc unit tests with race detection: `just extproc-test`. These include checks that
   disabled local tracing neither creates child spans nor modifies inherited spans.
 - Self-contained integration suites: `just test-integration`
-- Infrastructure-backed integration suites: `just test-integration-infra`
-- Both integration layers: `just test-integration-all`
+- PostgreSQL-backed integration suites, without Docker: `just test-integration-postgres`
+- Integration suites that also need Docker for the AWS emulator: `just test-integration-infra`
+- All integration layers: `just test-integration-all`
 - All E2E suites: `just test-e2e`
 - Dedicated E2E performance measurement: `just test-e2e-performance` (manual; normal E2E commands exclude performance-labelled specs)
 - Full verification gate, including security scanning: `just verify`

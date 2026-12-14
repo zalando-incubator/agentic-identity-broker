@@ -51,16 +51,15 @@ func createTestService(svcID id.ServiceID, displayName string, scopes []model.OA
 }
 
 // createPermissionSet creates a PermissionSet in storage.
-func createPermissionSet(ctx context.Context, psID id.PermissionSetID, name, description string, serviceScopes []storage.ServiceScope) {
+func createPermissionSet(ctx context.Context, psID id.PermissionSetID, name, description string, services []fixtures.SetService) {
 	ps := &storage.PermissionSet{
-		ID:            psID,
-		Name:          name,
-		Description:   description,
-		ServiceScopes: serviceScopes,
-		CreatedAt:     time.Now(),
-		UpdatedAt:     time.Now(),
+		ID:          psID,
+		Name:        name,
+		Description: description,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
 	}
-	err := GetTestStorage().PermissionSets().Create(ctx, ps)
+	err := fixtures.SeedPermissionSet(ctx, GetTestStorage(), ps, services...)
 	Expect(err).NotTo(HaveOccurred(), "Failed to create permission set %q", name)
 }
 
@@ -100,10 +99,10 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		}
 
 		// Create permission sets
-		createPermissionSet(ctx, psMandatoryID, "Code Access", "Access to code repositories and user profiles", []storage.ServiceScope{
+		createPermissionSet(ctx, psMandatoryID, "Code Access", "Access to code repositories and user profiles", []fixtures.SetService{
 			{ServiceID: psGitHubServiceID, Scopes: []string{"repo", "user"}, RequirementType: storage.RequirementTypeOptional},
 		})
-		createPermissionSet(ctx, psOptionalID, "Productivity Suite", "Access to calendar and email services", []storage.ServiceScope{
+		createPermissionSet(ctx, psOptionalID, "Productivity Suite", "Access to calendar and email services", []fixtures.SetService{
 			{ServiceID: psGoogleServiceID, Scopes: []string{"calendar"}, RequirementType: storage.RequirementTypeOptional},
 			{ServiceID: psMicrosoftServiceID, Scopes: []string{"mail.read"}, RequirementType: storage.RequirementTypeOptional},
 		})
@@ -282,10 +281,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		// Create a grant with the mandatory PS's service already included
 		grant := fixtures.IndefiniteGrant(principal, testAgentID, psGitHubServiceID.String(), []string{"repo", "user"})
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
-			{
-				PermissionSetID:    psMandatoryID,
-				IncludedServiceIDs: []id.ServiceID{psGitHubServiceID},
-			},
+			fixtures.GrantEntry(psMandatoryID, psGitHubServiceID),
 		}
 		err := GetTestStorage().UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test grant")
@@ -365,10 +361,7 @@ var _ = Describe("Permission Sets on Consent Screen", func() {
 		// Create a grant referencing the mandatory PS with GitHub connected
 		grant := fixtures.IndefiniteGrant(principal, testAgentID, psGitHubServiceID.String(), []string{"repo", "user"})
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
-			{
-				PermissionSetID:    psMandatoryID,
-				IncludedServiceIDs: []id.ServiceID{psGitHubServiceID},
-			},
+			fixtures.GrantEntry(psMandatoryID, psGitHubServiceID),
 		}
 		err = GetTestStorage().UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test grant")
@@ -414,10 +407,10 @@ var _ = Describe("Permission Sets - All Mandatory", func() {
 		}
 
 		// Create two mandatory permission sets
-		createPermissionSet(ctx, psMandatoryID, "Code Access", "Access to code repositories", []storage.ServiceScope{
+		createPermissionSet(ctx, psMandatoryID, "Code Access", "Access to code repositories", []fixtures.SetService{
 			{ServiceID: psGitHubServiceID, Scopes: []string{"repo", "user"}, RequirementType: storage.RequirementTypeOptional},
 		})
-		createPermissionSet(ctx, psMandatory2ID, "Calendar Access", "Access to calendar", []storage.ServiceScope{
+		createPermissionSet(ctx, psMandatory2ID, "Calendar Access", "Access to calendar", []fixtures.SetService{
 			{ServiceID: psGoogleServiceID, Scopes: []string{"calendar"}, RequirementType: storage.RequirementTypeOptional},
 		})
 
@@ -541,10 +534,10 @@ var _ = Describe("Permission Sets - All Optional", func() {
 		}
 
 		// Create two optional permission sets
-		createPermissionSet(ctx, psOptionalID, "Productivity Suite", "Access to calendar and email", []storage.ServiceScope{
+		createPermissionSet(ctx, psOptionalID, "Productivity Suite", "Access to calendar and email", []fixtures.SetService{
 			{ServiceID: psGoogleServiceID, Scopes: []string{"calendar"}, RequirementType: storage.RequirementTypeOptional},
 		})
-		createPermissionSet(ctx, psOptional2ID, "Communication Tools", "Access to email services", []storage.ServiceScope{
+		createPermissionSet(ctx, psOptional2ID, "Communication Tools", "Access to email services", []fixtures.SetService{
 			{ServiceID: psMicrosoftServiceID, Scopes: []string{"mail.read"}, RequirementType: storage.RequirementTypeOptional},
 		})
 
@@ -677,13 +670,13 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 		}
 
 		// Create a permission set covering multiple services (mandatory + optional SR)
-		createPermissionSet(ctx, psMandatoryID, "Development Tools", "Access to dev tools and communication", []storage.ServiceScope{
+		createPermissionSet(ctx, psMandatoryID, "Development Tools", "Access to dev tools and communication", []fixtures.SetService{
 			{ServiceID: psGitHubServiceID, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeOptional},
 			{ServiceID: psSlackServiceID, Scopes: []string{"channels:read", "chat:write"}, RequirementType: storage.RequirementTypeOptional},
 		})
 
 		// Create a second permission set
-		createPermissionSet(ctx, psOptionalID, "Productivity Suite", "Calendar and email access", []storage.ServiceScope{
+		createPermissionSet(ctx, psOptionalID, "Productivity Suite", "Calendar and email access", []fixtures.SetService{
 			{ServiceID: psGoogleServiceID, Scopes: []string{"calendar"}, RequirementType: storage.RequirementTypeOptional},
 			{ServiceID: psMicrosoftServiceID, Scopes: []string{"mail.read"}, RequirementType: storage.RequirementTypeOptional},
 		})
@@ -806,10 +799,7 @@ var _ = Describe("Permission Sets - Mixed Service Requirements", func() {
 		// Create grant with mandatory PS + both mandatory services
 		grant := fixtures.IndefiniteGrant(principal, testAgentID, psGitHubServiceID.String(), []string{"repo"})
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{
-			{
-				PermissionSetID:    psMandatoryID,
-				IncludedServiceIDs: []id.ServiceID{psGitHubServiceID, psSlackServiceID},
-			},
+			fixtures.GrantEntry(psMandatoryID, psGitHubServiceID, psSlackServiceID),
 		}
 		err = GetTestStorage().UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create grant")
@@ -861,7 +851,7 @@ var _ = Describe("Permission Sets - ServiceScope requirement_type overrides opti
 
 		// PS with mandatory ServiceScope — even though the agent SR is optional,
 		// the service should be locked when this PS is selected.
-		createPermissionSet(ctx, psCoreID, "Access to core productivity tools", "Core productivity access", []storage.ServiceScope{
+		createPermissionSet(ctx, psCoreID, "Access to core productivity tools", "Core productivity access", []fixtures.SetService{
 			{ServiceID: gwServiceID, Scopes: []string{"drive", "calendar"}, RequirementType: storage.RequirementTypeMandatory},
 		})
 
@@ -929,7 +919,7 @@ var _ = Describe("Permission Sets - ServiceScope requirement_type overrides opti
 
 		BeforeEach(func() {
 			// Create a second PS with optional ServiceScope — confirms old toggle behavior is preserved.
-			createPermissionSet(ctx, psOptionalScopeID, "Optional Scope Productivity", "PS with optional service scope", []storage.ServiceScope{
+			createPermissionSet(ctx, psOptionalScopeID, "Optional Scope Productivity", "PS with optional service scope", []fixtures.SetService{
 				{ServiceID: gwServiceID, Scopes: []string{"drive", "calendar"}, RequirementType: storage.RequirementTypeOptional},
 			})
 

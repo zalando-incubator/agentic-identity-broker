@@ -205,7 +205,7 @@ The workflow runs `just install-tools` before this session, including browsers
 and their system dependencies. Run it again only when the feature changes tool
 versions. The sandbox has no root access, so a missing system dependency is a
 blocker to report, not something to work around. Run `just check` and the
-smallest matching container-free `just` test suites. When the feature
+smallest matching `just` test suites that need no container. When the feature
 requires the full verification gate,
 run every recipe of `just verify` that needs no container. In place of
 `just security`, run `bash "$SECURITY_SCAN_SCRIPT" .` from the repository
@@ -215,9 +215,19 @@ Resolve failures caused by the change, and mark only completed tasks `[X]`.
 When tasks call for follow-up issues, follow the follow-up issue rules
 below and reference each issue in the tasks it covers.
 
-The sandbox has no Docker, by design. Do not run or try to enable
-container-backed suites, such as `just test-integration-infra`,
-`just test-e2e-backend`, `just test-e2e-frontend`, and
+PostgreSQL-backed suites need no container. Go tests start an embedded
+PostgreSQL server, and the workflow ran `just postgres-prefetch` before this
+session. Run the matching ones in the sandbox, such as
+`just test-integration-postgres`, `just test-e2e-backend`, and
+`just test-e2e-frontend`, and report them as validated only after they pass.
+A test that cannot start PostgreSQL fails and never skips. If the failure
+names `just postgres-prefetch`, run that recipe once. If it still fails,
+report the failure as a blocker. If the checked-out PR head predates embedded
+PostgreSQL (no `tests/postgrestest/` directory), defer the PostgreSQL-backed
+suites to the container tests just like other container suites.
+
+The sandbox has no Docker, by design. Do not run or try to enable the suites
+that start other containers, such as `just test-integration-infra` and
 `just test-e2e-docker`, and never report their absence as a blocker. The
 container tests run them on the pushed commit after a completed phase, and a
 failure starts a repair run with their reports. Write container-backed tests

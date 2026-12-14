@@ -11,6 +11,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestGetSessionWithAgentsSecurity_PrincipalIsolation(t *testing.T) {
@@ -54,9 +55,13 @@ func TestGetSessionWithAgentsSecurity_PrincipalIsolation(t *testing.T) {
 	require.NoError(t, agentRepo.Create(ctx, agentA))
 	require.NoError(t, agentRepo.Create(ctx, agentB))
 
+	catalog := capabilitytest.New()
+	catalog.Entries(permissionSetAID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	catalog.Entries(permissionSetBID, capabilitytest.ServiceScope{ServiceID: serviceID})
+	wireGrantCapabilities(t, grantRepo, catalog)
 	for _, grant := range []*storage.UserGrant{
-		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetAID, IncludedServiceIDs: []id.ServiceID{serviceID}}}},
-		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionSetBID, IncludedServiceIDs: []id.ServiceID{serviceID}}}},
+		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
+		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}

@@ -90,7 +90,13 @@ func (h *GrantsHandler) GetGrant(w http.ResponseWriter, r *http.Request) {
 
 	var response *GrantResponse
 	if len(grants) > 0 {
-		grantResponse := h.toGrantResponse(grants[0])
+		included, err := h.consentService.IncludedServices(r.Context(), grants[0])
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "failed to derive granted services", "agent_id", agentID, "principal", principalValue, "error", err)
+			h.writeError(r.Context(), w, http.StatusInternalServerError, "internal server error", "")
+			return
+		}
+		grantResponse := toGrantResponse(grants[0], included)
 		response = &grantResponse
 	}
 
@@ -178,7 +184,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse permission set entries from map — sort for deterministic order
-	entries := make([]storage.GrantedPermissionSetEntry, 0, len(req.GrantedPermissionSets))
+	entries := make([]consent.ServiceInclusion, 0, len(req.GrantedPermissionSets))
 	for psStr, svcStrs := range req.GrantedPermissionSets {
 		psID, err := id.ParsePermissionSetID(psStr)
 		if err != nil {
@@ -202,7 +208,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			}
 			svcIDs[i] = svcID
 		}
-		entries = append(entries, storage.GrantedPermissionSetEntry{
+		entries = append(entries, consent.ServiceInclusion{
 			PermissionSetID:    psID,
 			IncludedServiceIDs: svcIDs,
 		})
@@ -299,7 +305,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	grant, err := h.consentService.GrantConsent(r.Context(), grantReq)
+	grant, included, err := h.consentService.GrantConsent(r.Context(), grantReq)
 	if err != nil {
 		handleGrantError(err)
 		return
@@ -311,7 +317,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := map[string]interface{}{"data": h.toGrantResponse(grant)}
+	resp := map[string]interface{}{"data": toGrantResponse(grant, included)}
 	if sessionRedirectURI != "" {
 		// The protected continuation carries the same JWE; authorize re-entry revalidates it.
 		separator := "?"
@@ -362,12 +368,14 @@ func (h *GrantsHandler) extractPrincipalAndAgent(w http.ResponseWriter, r *http.
 	return id.Principal(principalValue), agentID, true
 }
 
-// toGrantResponse converts a UserGrant to GrantResponse.
-func (h *GrantsHandler) toGrantResponse(grant *storage.UserGrant) GrantResponse {
+// toGrantResponse renders a UserGrant with the services the consent service derived for each of
+// its sets.
+func toGrantResponse(grant *storage.UserGrant, included map[id.PermissionSetID][]id.ServiceID) GrantResponse {
 	psMap := make(map[string][]string, len(grant.GrantedPermissionSets))
 	for _, entry := range grant.GrantedPermissionSets {
-		svcIDs := make([]string, len(entry.IncludedServiceIDs))
-		for i, svcID := range entry.IncludedServiceIDs {
+		services := included[entry.PermissionSetID]
+		svcIDs := make([]string, len(services))
+		for i, svcID := range services {
 			svcIDs[i] = svcID.String()
 		}
 		psMap[entry.PermissionSetID.String()] = svcIDs

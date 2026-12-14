@@ -257,7 +257,7 @@ the standard phase structure — include or omit optional phases based on this f
 **Integration Tests**:
 - Location: `internal/adapters/[adapter]_test.go`
 - Coverage: Database operations, external service integration
-- Strategy: Real PostgreSQL via testcontainers, verify migrations
+- Strategy: Real PostgreSQL via embedded PostgreSQL (`tests/postgrestest`), verify migrations
 
 **Test Coverage Goals**:
 - Unit test coverage: [target percentage or "critical paths only"]

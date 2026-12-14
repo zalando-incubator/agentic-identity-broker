@@ -334,7 +334,9 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAc
 		plan.WriteByte('\n')
 	}
 	require.NoError(t, rows.Err())
-	assert.Contains(t, plan.String(), "idx_grants_permission_sets")
+	assert.NotContains(t, plan.String(), "Seq Scan on capability_service_scopes")
+	assert.Regexp(t, `Index Cond: [^\n]*service_id = '`+provider.ID.String()+`'`, plan.String(),
+		"the service filter reaches capability service scopes through an index condition")
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderWithSessionReturnsConflict(t *testing.T) {
@@ -383,19 +385,25 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByPe
 	require.NoError(t, repo.Create(ctx, provider))
 
 	now := time.Now().UTC()
+	capabilities := NewCapabilityRepository(adapter)
+	group := &storage.CapabilityGroup{Name: "Provider reference group", Description: "Provider reference group", Capabilities: []storage.Capability{{
+		CanonicalID: "provider-reference", Name: "Provider reference", Description: "Needs the provider",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: provider.ID, Scopes: []string{"read"}}},
+	}}}
+	require.NoError(t, capabilities.Create(ctx, group))
 	permissionSet := &storage.PermissionSet{
 		ID:          id.NewPermissionSetID(),
 		Name:        "Provider reference permission set",
 		Description: "Prevents provider deletion while referenced",
-		ServiceScopes: []storage.ServiceScope{{
-			ServiceID:       provider.ID,
-			Scopes:          []string{"read"},
+		Capabilities: []storage.CapabilityEntry{{
+			CapabilityID:    group.Capabilities[0].ID,
 			RequirementType: storage.RequirementTypeMandatory,
 		}},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	require.NoError(t, NewPermissionSetRepository(adapter).Create(ctx, permissionSet))
+	permissionSets := NewPermissionSetRepository(adapter)
+	require.NoError(t, permissionSets.Create(ctx, permissionSet))
 
 	err := repo.Delete(ctx, provider.ID)
 	var storageErr *storage.StorageError
@@ -403,6 +411,20 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByPe
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 	_, err = repo.Get(ctx, provider.ID)
 	require.NoError(t, err)
+
+	deleted, err := permissionSets.Delete(ctx, permissionSet.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	err = repo.Delete(ctx, provider.ID)
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "a capability that needs the provider still blocks its deletion")
+	_, err = repo.Get(ctx, provider.ID)
+	require.NoError(t, err)
+
+	deleted, err = capabilities.Delete(ctx, group.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	require.NoError(t, repo.Delete(ctx, provider.ID))
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderReferencedByAgent(t *testing.T) {

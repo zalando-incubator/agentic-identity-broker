@@ -37,8 +37,8 @@ func TestMain(m *testing.M) {
 		}
 	}
 	e2ebootstrap.ClearSharedPostgres()
-	if err := bootstrap.TerminateSharedPostgres(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to terminate shared PostgreSQL container: %v\n", err)
+	if err := bootstrap.TerminateSharedPostgres(); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to stop shared PostgreSQL server: %v\n", err)
 	}
 
 	os.Exit(code)

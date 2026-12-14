@@ -70,15 +70,14 @@ var _ = Describe("Consent Grant Save Flow", func() {
 		err = GetTestStorage().Services().Create(ctx, svc2)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test service 2")
 		permissionSetID := id.NewPermissionSetID()
-		err = GetTestStorage().PermissionSets().Create(ctx, &storage.PermissionSet{
+		err = fixtures.SeedPermissionSet(ctx, GetTestStorage(), &storage.PermissionSet{
 			ID:          permissionSetID,
 			Name:        "Grant Save Permission Set",
 			Description: "Required services for the grant-save flow",
-			ServiceScopes: []storage.ServiceScope{
-				{ServiceID: grantTestServiceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory},
-				{ServiceID: grantTestService2ID, Scopes: []string{"email"}, RequirementType: storage.RequirementTypeMandatory},
-			},
-		})
+		},
+			fixtures.SetService{ServiceID: grantTestServiceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory},
+			fixtures.SetService{ServiceID: grantTestService2ID, Scopes: []string{"email"}, RequirementType: storage.RequirementTypeMandatory},
+		)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test permission set")
 
 		agent := fixtures.AgentWithClientID("grant-flow-test-client")

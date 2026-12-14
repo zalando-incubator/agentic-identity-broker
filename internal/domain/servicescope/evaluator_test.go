@@ -31,7 +31,7 @@ func TestEvaluatorEvaluateRequested(t *testing.T) {
 	snapshots := &fakeSnapshots{snapshots: map[id.ServiceID]SessionSnapshot{
 		githubID: {Usability: UsabilityUsable, Scopes: []string{"repo", "user:email"}},
 	}}
-	evaluator := NewEvaluator(&fakePermissionSets{sets: castPermissionSets()}, snapshots)
+	evaluator := NewEvaluator(&fakePermissionSets{sets: castPermissionSets()}, &fakeCapabilities{defs: castDefinitions()}, snapshots)
 	outcomes, err := evaluator.Evaluate(context.Background(), "alice@example.com", castAgent(),
 		[]storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, []id.ServiceID{githubID, jiraID})
 	require.NoError(t, err)
@@ -47,6 +47,9 @@ func TestEvaluatorEvaluateRequested(t *testing.T) {
 	assert.False(t, AnyTransient([]Outcome{{Usability: UsabilityUnverifiableTransient}}), "not selected precedes transient usability")
 	assert.True(t, AnyTransient([]Outcome{{Usability: UsabilityUnverifiableTransient}, {Selected: true, Usability: UsabilityUnverifiableTransient}}))
 
-	_, err = NewEvaluator(&fakePermissionSets{err: errStorage}, snapshots).Evaluate(context.Background(), "alice@example.com", castAgent(), nil, []id.ServiceID{githubID})
+	_, err = NewEvaluator(&fakePermissionSets{sets: castPermissionSets()}, &fakeCapabilities{err: errStorage}, snapshots).Evaluate(context.Background(), "alice@example.com", castAgent(), nil, []id.ServiceID{githubID})
+	require.ErrorIs(t, err, errStorage)
+
+	_, err = NewEvaluator(&fakePermissionSets{err: errStorage}, &fakeCapabilities{defs: castDefinitions()}, snapshots).Evaluate(context.Background(), "alice@example.com", castAgent(), nil, []id.ServiceID{githubID})
 	assert.ErrorIs(t, err, errStorage)
 }

@@ -8,11 +8,11 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
-// GrantedPermissionSetEntry pairs a granted permission set with the explicit list of
-// service IDs the user included at consent time (positive-inclusion model).
+// GrantedPermissionSetEntry pairs a granted permission set with the capabilities of that set
+// the grant holds. Included services are derived from the capabilities.
 type GrantedPermissionSetEntry struct {
-	PermissionSetID    id.PermissionSetID `json:"permission_set_id"`
-	IncludedServiceIDs []id.ServiceID     `json:"included_service_ids"`
+	PermissionSetID      id.PermissionSetID `json:"permission_set_id"`
+	GrantedCapabilityIDs []id.CapabilityID  `json:"granted_capability_ids"`
 }
 
 // UserGrant represents a user delegating specific permissions to an agent
@@ -50,13 +50,8 @@ func (g *UserGrant) Validate() error {
 		if entry.PermissionSetID.IsZero() {
 			return fmt.Errorf("granted_permission_sets[%d]: permission_set_id is required", i)
 		}
-		if len(entry.IncludedServiceIDs) == 0 {
-			return fmt.Errorf("granted_permission_sets[%d]: at least one included_service_id is required", i)
-		}
-		for j, svcID := range entry.IncludedServiceIDs {
-			if svcID.IsZero() {
-				return fmt.Errorf("granted_permission_sets[%d].included_service_ids[%d]: service ID is required", i, j)
-			}
+		if err := entry.validateCapabilities(i); err != nil {
+			return err
 		}
 	}
 
@@ -80,13 +75,8 @@ func (g *UserGrant) ValidateForCreate() error {
 		if entry.PermissionSetID.IsZero() {
 			return fmt.Errorf("granted_permission_sets[%d]: permission_set_id is required", i)
 		}
-		if len(entry.IncludedServiceIDs) == 0 {
-			return fmt.Errorf("granted_permission_sets[%d]: at least one included_service_id is required", i)
-		}
-		for j, svcID := range entry.IncludedServiceIDs {
-			if svcID.IsZero() {
-				return fmt.Errorf("granted_permission_sets[%d].included_service_ids[%d]: service ID is required", i, j)
-			}
+		if err := entry.validateCapabilities(i); err != nil {
+			return err
 		}
 	}
 
@@ -127,11 +117,28 @@ func (g *UserGrant) Copy() *UserGrant {
 		copy.GrantedPermissionSets = make([]GrantedPermissionSetEntry, len(g.GrantedPermissionSets))
 		for i, entry := range g.GrantedPermissionSets {
 			copy.GrantedPermissionSets[i] = GrantedPermissionSetEntry{
-				PermissionSetID:    entry.PermissionSetID,
-				IncludedServiceIDs: append([]id.ServiceID(nil), entry.IncludedServiceIDs...),
+				PermissionSetID:      entry.PermissionSetID,
+				GrantedCapabilityIDs: append([]id.CapabilityID(nil), entry.GrantedCapabilityIDs...),
 			}
 		}
 	}
 
 	return copy
+}
+
+func (e GrantedPermissionSetEntry) validateCapabilities(index int) error {
+	if len(e.GrantedCapabilityIDs) == 0 {
+		return fmt.Errorf("granted_permission_sets[%d]: at least one granted_capability_id is required", index)
+	}
+	seen := make(map[id.CapabilityID]bool, len(e.GrantedCapabilityIDs))
+	for j, capabilityID := range e.GrantedCapabilityIDs {
+		if capabilityID.IsZero() {
+			return fmt.Errorf("granted_permission_sets[%d].granted_capability_ids[%d]: capability ID is required", index, j)
+		}
+		if seen[capabilityID] {
+			return fmt.Errorf("granted_permission_sets[%d].granted_capability_ids[%d]: duplicate capability ID %q", index, j, capabilityID)
+		}
+		seen[capabilityID] = true
+	}
+	return nil
 }

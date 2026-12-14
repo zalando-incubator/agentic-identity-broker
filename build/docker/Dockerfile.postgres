@@ -1,4 +1,4 @@
-# PostgreSQL image shared by Go test containers, Docker Compose, CI, and Helm validation.
+# PostgreSQL image shared by Docker Compose, native local development, and Helm validation.
 # Dependabot keeps the digest current. Keep the major version equal to the Helm chart's
-# postgresql.operator.version; tests/postgresimage checks this.
+# postgresql.operator.version; tests/postgrestest checks this.
 FROM postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73

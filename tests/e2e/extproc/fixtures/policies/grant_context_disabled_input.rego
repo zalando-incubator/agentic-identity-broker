@@ -6,7 +6,7 @@ import rego.v1
 # and none of the delegation members (specs/054-authzen-delegation-pip US4.1).
 default result := {"action": "deny", "reasons": ["disabled-mode context missing or carries delegation members"]}
 
-delegation_members := ["principal", "agent", "resource", "grant", "permission_sets", "delegation", "delegation_available"]
+delegation_members := ["principal", "agent", "resource", "grant", "permission_sets", "granted_capabilities", "delegation", "delegation_available"]
 
 result := {"action": "allow"} if {
 	is_object(input.context)

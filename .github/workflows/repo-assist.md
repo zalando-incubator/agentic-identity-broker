@@ -294,6 +294,20 @@ steps:
       mkdir -p "$HOME/.local/bin"
       echo "GOBIN=$HOME/.local/bin" >> "$GITHUB_ENV"
       echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+  # A PostgreSQL-backed test never downloads PostgreSQL, so the runner fills the cache before the sandbox starts.
+  # Restore only: the agent can write to $HOME, so this job must never save a cache that CI restores.
+  # A failed prefetch does not stop the run: a PostgreSQL-backed test then fails and names `just postgres-prefetch`.
+  - name: Read the embedded PostgreSQL version
+    id: embedded-postgres
+    run: echo "version=$(go list -m -f '{{.Version}}' github.com/fergusstrange/embedded-postgres/v2)" >> "$GITHUB_OUTPUT"
+  - name: Restore embedded PostgreSQL
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ~/.cache/embedded-postgres
+      key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-${{ steps.embedded-postgres.outputs.version }}
+  - name: Prefetch embedded PostgreSQL
+    continue-on-error: true
+    run: just postgres-prefetch
   # `just lint` silently falls back to `go vet` without golangci-lint; keep the version in step with `just install-tools`.
   - name: Install golangci-lint for just check
     run: GOTOOLCHAIN="$(go env GOVERSION)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0

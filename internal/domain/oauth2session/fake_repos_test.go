@@ -7,10 +7,12 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 // Embedded ports leave unrelated methods unavailable in these fixtures.
@@ -147,6 +149,8 @@ func (r *testAgentRepository) Get(_ context.Context, agentID id.AgentID) (*stora
 type testGrantRepository struct {
 	ports.UserGrantRepository
 	grants map[id.Principal]map[id.AgentID]*storage.UserGrant
+	// capabilities derives the services a grant includes from its granted capabilities.
+	capabilities *capabilitytest.Catalog
 }
 
 func (r *testGrantRepository) Create(_ context.Context, grant *storage.UserGrant) error {
@@ -169,10 +173,14 @@ func (r *testGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 }
 
 func (r *testGrantRepository) ListByPrincipalAndServiceID(_ context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+	defs := capability.Definitions{}
+	if r.capabilities != nil {
+		defs = r.capabilities.Definitions()
+	}
 	var agents []id.AgentID
 	for agentID, grant := range r.grants[principal] {
 		for _, set := range grant.GrantedPermissionSets {
-			if slices.Contains(set.IncludedServiceIDs, serviceID) {
+			if slices.Contains(capability.IncludedServices(set.GrantedCapabilityIDs, defs), serviceID) {
 				agents = append(agents, agentID)
 				break
 			}

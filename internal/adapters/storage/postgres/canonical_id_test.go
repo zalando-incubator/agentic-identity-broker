@@ -49,14 +49,19 @@ func TestCanonicalIDsPostgresRepositories(t *testing.T) {
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 
 	permissionSets := NewPermissionSetRepository(adapter)
+	capabilityGroup := &storage.CapabilityGroup{Name: "Canonical group", Description: "Canonical group", Capabilities: []storage.Capability{{
+		CanonicalID: "shared", Name: "Canonical capability", Description: "Canonical capability",
+		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: service.ID, Scopes: []string{"read"}}},
+	}}}
+	require.NoError(t, NewCapabilityRepository(adapter).Create(ctx, capabilityGroup))
 	permissionCanonicalID := "shared"
 	permissionSet := &storage.PermissionSet{
 		ID:          id.NewPermissionSetID(),
 		CanonicalID: &permissionCanonicalID,
 		Name:        "Canonical Permission Set",
 		Description: "Canonical permission set",
-		ServiceScopes: []storage.ServiceScope{{
-			ServiceID: service.ID, RequirementType: storage.RequirementTypeOptional,
+		Capabilities: []storage.CapabilityEntry{{
+			CapabilityID: capabilityGroup.Capabilities[0].ID, RequirementType: storage.RequirementTypeOptional,
 		}},
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -65,7 +70,7 @@ func TestCanonicalIDsPostgresRepositories(t *testing.T) {
 	resolvedPermissionSet, err := permissionSets.GetByCanonicalID(ctx, permissionCanonicalID)
 	require.NoError(t, err)
 	assert.Equal(t, permissionSet.ID, resolvedPermissionSet.ID)
-	assert.Equal(t, service.ID, resolvedPermissionSet.ServiceScopes[0].ServiceID)
+	assert.Equal(t, capabilityGroup.Capabilities[0].ID, resolvedPermissionSet.Capabilities[0].CapabilityID)
 
 	duplicatePermissionSet := *permissionSet
 	duplicatePermissionSet.ID = id.NewPermissionSetID()
@@ -76,10 +81,10 @@ func TestCanonicalIDsPostgresRepositories(t *testing.T) {
 
 	missingServicePermissionSet := &storage.PermissionSet{
 		ID:          id.NewPermissionSetID(),
-		Name:        "Missing Service Permission Set",
-		Description: "Must not persist when its service is missing",
-		ServiceScopes: []storage.ServiceScope{{
-			ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeMandatory,
+		Name:        "Missing Capability Permission Set",
+		Description: "Must not persist when its capability is missing",
+		Capabilities: []storage.CapabilityEntry{{
+			CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeMandatory,
 		}},
 		CreatedAt: now,
 		UpdatedAt: now,

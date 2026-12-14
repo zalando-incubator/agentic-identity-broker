@@ -1,8 +1,10 @@
 package e2e_test
 
-// Permission Sets E2E Acceptance Tests (019)
+// Permission Sets E2E Acceptance Tests (019, capability model)
 //
-// This file implements all 25 acceptance scenarios from specs/019-permission-sets/spec.md.
+// This file implements all 25 acceptance scenarios from specs/019-permission-sets/spec.md,
+// with permission sets composed of capabilities (Admin API 4.0.0), and scenarios US1.3 and
+// US1.6 from specs/20261127-140720-capability-model/spec.md.
 // Following Constitution Principle XIII: 1:1 spec-to-test mapping.
 //
 // Each It() block maps to exactly ONE acceptance scenario.
@@ -21,12 +23,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -91,7 +96,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		adminPrincipal string
 		userPrincipal  string
 
-		// Pre-created test service (needed for permission set service_scopes)
+		// Pre-created test services (needed for the capabilities of permission sets)
 		githubServiceID string
 		googleServiceID string
 	)
@@ -113,12 +118,44 @@ var _ = Describe("Permission Sets (019)", func() {
 		Expect(err).ToNot(HaveOccurred())
 	}
 
+	// capabilitySetJSON turns a pre-4.0.0 set body into a 4.0.0 body. Each service_scopes entry
+	// becomes one capability in its own group, the shape the upgrade migrations produce, and the set
+	// includes it with the entry's requirement type (optional when absent, as before 4.0.0).
+	capabilitySetJSON := func(body map[string]interface{}) *bytes.Reader {
+		entries := body["service_scopes"].([]map[string]interface{})
+		capabilities := make([]fixtures.CapabilityEntryBody, len(entries))
+		for i, entry := range entries {
+			requirement, _ := entry["requirement_type"].(string)
+			if requirement == "" {
+				requirement = "optional"
+			}
+			canonicalID := "cap-" + uuid.NewString()
+			name := body["name"].(string)
+			group := fixtures.CapabilityGroupBody{
+				Name:        name,
+				Description: "Capabilities of " + name,
+				Capabilities: []fixtures.CapabilityBody{fixtures.NewCapabilityBody(canonicalID, name, "Capability of "+name, false,
+					entry["service_id"].(string), entry["scopes"].([]string)...)},
+			}
+			resp, err := adminServer.DirectRequest("POST", "/api/capability-groups", adminPrincipal,
+				map[string]string{"Content-Type": "application/json"}, psJSON(group))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+			_ = parsePS(resp)
+			capabilities[i] = fixtures.CapabilityEntryBody{CapabilityID: canonicalID, RequirementType: requirement}
+		}
+		converted := maps.Clone(body)
+		delete(converted, "service_scopes")
+		converted["capabilities"] = capabilities
+		return psJSON(converted)
+	}
+
 	BeforeEach(func() {
 		setupEnv()
 		adminPrincipal = "admin@example.com"
 		userPrincipal = "user@example.com"
 
-		// Pre-create two third-party services for use in permission set service_scopes
+		// Pre-create two third-party services for the capabilities of permission sets
 		githubSvc := &model.ThirdpartyOAuth2ProviderEntity{
 			ID:          id.MustParseServiceID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
 			DisplayName: "GitHub",
@@ -193,7 +230,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			resp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(body),
+				capabilitySetJSON(body),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = resp.Body.Close() }()
@@ -205,7 +242,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		})
 
 		// US1.S2 from specs/019-permission-sets/spec.md
-		It("returns name, description, and service_scope entries for GET by ID", func() {
+		It("returns name, description, and capability entries for GET by ID", func() {
 			// US1.S2
 			// Create first
 			createBody := map[string]interface{}{
@@ -218,7 +255,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			createResp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(createBody),
+				capabilitySetJSON(createBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(createResp.StatusCode).To(Equal(http.StatusCreated))
@@ -238,9 +275,13 @@ var _ = Describe("Permission Sets (019)", func() {
 			Expect(result["id"]).To(Equal(psID))
 			Expect(result["name"]).To(Equal("PS for GET test"))
 			Expect(result["description"]).To(Equal("Test permission set for GET"))
-			Expect(result["service_scopes"]).ToNot(BeNil())
-			scopes := result["service_scopes"].([]interface{})
-			Expect(scopes).To(HaveLen(1))
+			Expect(result["service_scopes"]).To(Equal([]interface{}{
+				map[string]interface{}{"service_id": githubServiceID, "scopes": []interface{}{"repo:read"}, "requirement_type": "optional"},
+			}), "the deprecated service_scopes is derived from the set's capabilities")
+			capabilities := result["capabilities"].([]interface{})
+			Expect(capabilities).To(HaveLen(1))
+			Expect(capabilities[0]).To(HaveKeyWithValue("requirement_type", "optional"))
+			Expect(capabilities[0]).To(HaveKeyWithValue("canonical_id", HavePrefix("cap-")))
 		})
 
 		// US1.S3 from specs/019-permission-sets/spec.md
@@ -256,7 +297,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			createResp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(createBody),
+				capabilitySetJSON(createBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(createResp.StatusCode).To(Equal(http.StatusCreated))
@@ -271,10 +312,16 @@ var _ = Describe("Permission Sets (019)", func() {
 					{"service_id": githubServiceID, "scopes": []string{"repo:read", "user:email"}},
 				},
 			}
+			putBody, err := io.ReadAll(capabilitySetJSON(updateBody))
+			Expect(err).ToNot(HaveOccurred())
+			var requested struct {
+				Capabilities []fixtures.CapabilityEntryBody `json:"capabilities"`
+			}
+			Expect(json.Unmarshal(putBody, &requested)).To(Succeed())
 			putResp, err := adminServer.DirectRequest(
 				"PUT", fmt.Sprintf("/api/permission-sets/%s", psID), adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(updateBody),
+				bytes.NewReader(putBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = putResp.Body.Close() }()
@@ -282,11 +329,12 @@ var _ = Describe("Permission Sets (019)", func() {
 
 			result := parsePS(putResp)
 			Expect(result["description"]).To(Equal("Updated description"))
-			scopes := result["service_scopes"].([]interface{})
-			Expect(scopes).To(HaveLen(1))
-			scopeEntry := scopes[0].(map[string]interface{})
-			scopeList := scopeEntry["scopes"].([]interface{})
-			Expect(scopeList).To(HaveLen(2))
+			capabilities := result["capabilities"].([]interface{})
+			Expect(capabilities).To(HaveLen(1))
+			Expect(requested.Capabilities).To(HaveLen(1))
+			Expect(capabilities[0].(map[string]interface{})["canonical_id"]).To(
+				Equal(requested.Capabilities[0].CapabilityID),
+				"the set now includes the requested capability with both scopes")
 		})
 
 		// US1.S4 from specs/019-permission-sets/spec.md
@@ -302,7 +350,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			createResp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(createBody),
+				capabilitySetJSON(createBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(createResp.StatusCode).To(Equal(http.StatusCreated))
@@ -341,7 +389,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			createResp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(createBody),
+				capabilitySetJSON(createBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(createResp.StatusCode).To(Equal(http.StatusCreated))
@@ -401,7 +449,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r1, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(psGitHub),
+				capabilitySetJSON(psGitHub),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = r1.Body.Close() }()
@@ -410,7 +458,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r2, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(psGoogle),
+				capabilitySetJSON(psGoogle),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			defer func() { _ = r2.Body.Close() }()
@@ -464,7 +512,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r1, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(mandatoryBody),
+				capabilitySetJSON(mandatoryBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(r1.StatusCode).To(Equal(http.StatusCreated))
@@ -474,7 +522,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r2, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(optionalBody),
+				capabilitySetJSON(optionalBody),
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(r2.StatusCode).To(Equal(http.StatusCreated))
@@ -593,7 +641,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			ps1Resp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "All scopes one",
 					"description": "First GitHub capability",
 					"service_scopes": []map[string]interface{}{
@@ -609,7 +657,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			ps2Resp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "All scopes two",
 					"description": "Second GitHub capability",
 					"service_scopes": []map[string]interface{}{
@@ -774,7 +822,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "Valid PS for Agent",
 					"description": "PS for agent declaration tests",
 					"service_scopes": []map[string]interface{}{
@@ -794,7 +842,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r2, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "Second PS for order test",
 					"description": "Second",
 					"service_scopes": []map[string]interface{}{
@@ -981,7 +1029,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r1, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "US4 Mandatory PS",
 					"description": "Mandatory for US4 tests",
 					"service_scopes": []map[string]interface{}{
@@ -996,7 +1044,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r2, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "US4 Optional PS",
 					"description": "Optional for US4 tests",
 					"service_scopes": []map[string]interface{}{
@@ -1381,7 +1429,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			r3, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "GitHub Extra Scopes",
 					"description": "Additional GitHub scopes",
 					"service_scopes": []map[string]interface{}{
@@ -1482,7 +1530,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			psResp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "FR-018 Regression PS",
 					"description": "GitHub-only PS for regression test",
 					"service_scopes": []map[string]interface{}{
@@ -1492,7 +1540,9 @@ var _ = Describe("Permission Sets (019)", func() {
 			)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(psResp.StatusCode).To(Equal(http.StatusCreated))
-			regressionPSID := parsePS(psResp)["id"].(string)
+			regressionPS := parsePS(psResp)
+			regressionPSID := regressionPS["id"].(string)
+			regressionCapabilityID := regressionPS["capabilities"].([]interface{})[0].(map[string]interface{})["capability_id"].(string)
 			Expect(fixtures.SeedPlaceholderGrantData(context.Background(), testStorage)).To(Succeed())
 
 			// Seed an SR-only agent directly into storage — no PermissionSets declared.
@@ -1523,8 +1573,8 @@ var _ = Describe("Permission Sets (019)", func() {
 				ValidUntil: &validUntil,
 				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{
 					{
-						PermissionSetID:    id.MustParsePermissionSetID(regressionPSID),
-						IncludedServiceIDs: []id.ServiceID{id.MustParseServiceID(githubServiceID)},
+						PermissionSetID:      id.MustParsePermissionSetID(regressionPSID),
+						GrantedCapabilityIDs: []id.CapabilityID{id.MustParseCapabilityID(regressionCapabilityID)},
 					},
 				},
 				CreatedAt: now,
@@ -1610,7 +1660,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			psResp, err := adminServer.DirectRequest(
 				"POST", "/api/permission-sets", adminPrincipal,
 				map[string]string{"Content-Type": "application/json"},
-				psJSON(map[string]interface{}{
+				capabilitySetJSON(map[string]interface{}{
 					"name":        "Edge Case PS",
 					"description": "For empty grant test",
 					"service_scopes": []map[string]interface{}{
@@ -1652,6 +1702,175 @@ var _ = Describe("Permission Sets (019)", func() {
 			defer func() { _ = grantResp.Body.Close() }()
 			// Missing mandatory PS → 400 Bad Request
 			Expect(grantResp.StatusCode).To(Equal(http.StatusBadRequest))
+		})
+	})
+})
+
+// permissionSetServiceScopes decodes the deprecated, read-only service_scopes of a permission set.
+type permissionSetServiceScopes struct {
+	ServiceScopes []permissionSetServiceScope `json:"service_scopes"`
+}
+
+type permissionSetServiceScope struct {
+	ServiceID       string   `json:"service_id"`
+	Scopes          []string `json:"scopes"`
+	RequirementType string   `json:"requirement_type"`
+}
+
+var _ = Describe("Permission Sets composed of capabilities", func() {
+	var env *capabilityEnv
+
+	BeforeEach(func() {
+		env = newCapabilityEnv()
+	})
+
+	Context("when the operator composes a set from existing capabilities", func() {
+		var calendar fixtures.CapabilityGroupResponseBody
+
+		BeforeEach(func() {
+			calendar = env.createGroup(fixtures.CalendarGroupBody(env.google.ID.String()))
+		})
+
+		// Spec: US1.3 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.3)
+		It("stores a permission set composed of capability entries, derives the deprecated service_scopes and rejects empty or duplicate requests", func() {
+			viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
+			editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
+			body := fixtures.CalendarSetBody()
+			body.Capabilities = []fixtures.CapabilityEntryBody{fixtures.Optional(viewID), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)}
+			resp := env.adminRequest(http.MethodPost, "/api/permission-sets", body)
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+			Expect(capabilityDecode[permissionSetServiceScopes](resp).ServiceScopes).To(Equal([]permissionSetServiceScope{
+				{ServiceID: env.google.ID.String(), Scopes: []string{fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleCalendarEventsScope}, RequirementType: "optional"},
+			}), "service_scopes is derived from the set's capabilities")
+			created := capabilityDecode[fixtures.PermissionSetResponseBody](resp)
+			Expect(created.Capabilities).To(Equal([]fixtures.PermissionSetCapabilityBody{
+				{CapabilityID: viewID, CanonicalID: fixtures.CapabilityGoogleCalendarView, RequirementType: "optional"},
+				{CapabilityID: editID, CanonicalID: fixtures.CapabilityGoogleCalendarEdit, RequirementType: "optional"},
+			}))
+			Expect(env.set(created.ID)).To(Equal(created))
+
+			By("ignoring service_scopes sent back with the capabilities")
+			roundTrip := env.adminRequest(http.MethodPost, "/api/permission-sets", map[string]any{
+				"name": "Calendar viewer", "description": "Read back from a GET",
+				"capabilities":   []fixtures.CapabilityEntryBody{fixtures.Optional(viewID)},
+				"service_scopes": []map[string]any{{"service_id": env.slack.ID.String(), "scopes": []string{"chat:write"}, "requirement_type": "mandatory"}},
+			})
+			Expect(roundTrip.Status).To(Equal(http.StatusCreated), string(roundTrip.Body))
+			Expect(capabilityDecode[permissionSetServiceScopes](roundTrip).ServiceScopes).To(Equal([]permissionSetServiceScope{
+				{ServiceID: env.google.ID.String(), Scopes: []string{fixtures.GoogleCalendarReadonlyScope}, RequirementType: "optional"},
+			}))
+			viewer := capabilityDecode[fixtures.PermissionSetResponseBody](roundTrip)
+
+			for _, invalid := range []struct {
+				name string
+				body any
+			}{
+				{"an empty capability list", fixtures.PermissionSetBody{Name: "Empty", Description: "No capabilities", Capabilities: []fixtures.CapabilityEntryBody{}}},
+				{"a duplicate entry", fixtures.PermissionSetBody{Name: "Duplicate", Description: "Twice", Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Optional(viewID), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView)}}},
+				{"a pre-4.0.0 body with service_scopes and no capabilities", map[string]any{
+					"name": "Legacy calendar", "description": "Pre-4.0.0 body",
+					"service_scopes": []map[string]any{{"service_id": env.google.ID.String(), "scopes": []string{fixtures.GoogleCalendarReadonlyScope}}},
+				}},
+				{"an unknown capability", fixtures.PermissionSetBody{Name: "Unknown", Description: "No such capability", Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Optional("google-calendar-delete")}}},
+			} {
+				By("rejecting " + invalid.name)
+				resp := env.adminRequest(http.MethodPost, "/api/permission-sets", invalid.body)
+				Expect(resp.Status).To(Equal(http.StatusBadRequest), "%s: %s", invalid.name, resp.Body)
+			}
+			list := env.adminRequest(http.MethodGet, "/api/permission-sets", nil)
+			Expect(list.Status).To(Equal(http.StatusOK))
+			Expect(capabilityDecode[struct {
+				Items []fixtures.PermissionSetResponseBody `json:"items"`
+			}](list).Items).To(ConsistOf(created, viewer), "no rejected set was stored")
+
+			By("accepting a set with many entries")
+			many := fixtures.CapabilityGroupBody{Name: "Many calendars", Description: "One capability per calendar"}
+			for i := range 150 {
+				many.Capabilities = append(many.Capabilities, fixtures.NewCapabilityBody(fmt.Sprintf("calendar-%03d-view", i), fmt.Sprintf("View calendar %d", i),
+					"See one calendar", true, env.google.ID.String(), fixtures.GoogleCalendarReadonlyScope))
+			}
+			manyGroup := env.createGroup(many)
+			large := fixtures.PermissionSetBody{Name: "All calendars", Description: "Every calendar"}
+			for _, capability := range manyGroup.Capabilities {
+				large.Capabilities = append(large.Capabilities, fixtures.Optional(capability.ID))
+			}
+			Expect(env.createSet(large).Capabilities).To(HaveLen(150))
+		})
+	})
+
+	Context("when agents declare the set that an operator updates", func() {
+		var calendarSet, readerSet, filesSet fixtures.PermissionSetResponseBody
+
+		BeforeEach(func() {
+			googleID := env.google.ID.String()
+			env.createGroup(fixtures.CalendarGroupBody(googleID))
+			drive := env.createGroup(fixtures.DriveGroupBody(googleID))
+			env.createGroup(fixtures.CapabilityGroupBody{Name: "Slack", Description: "Team chat", Capabilities: []fixtures.CapabilityBody{
+				fixtures.NewCapabilityBody("slack-post", "Post messages", "Post to channels", false, env.slack.ID.String(), "chat:write"),
+			}})
+			calendarSet = env.createSet(fixtures.CalendarSetBody())
+			readerSet = env.createSet(fixtures.DriveReaderSetBody())
+			filesSet = env.createSet(fixtures.PermissionSetBody{Name: "Google Drive files", Description: "Read and share files",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleDriveView), fixtures.Optional(fixtures.CapabilityGoogleDriveShare)}})
+
+			By("an agent entry that lists Create and edit events as optional (Journey 1)")
+			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{
+				PermissionSetID: calendarSet.ID, RequirementType: "mandatory",
+				Capabilities: []fixtures.CapabilityEntryBody{
+					fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)},
+			}))
+			By("an agent whose Google requirement only the reader set covers")
+			env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: readerSet.ID, RequirementType: "optional"}))
+			By("an agent whose grant holds google-drive-share")
+			filesAgent := env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: filesSet.ID, RequirementType: "optional"}))
+			validUntil := time.Now().Add(time.Hour)
+			Expect(env.store.UserGrants().Create(context.Background(), &domainstorage.UserGrant{
+				ID: id.NewGrantID(), Principal: env.user, AgentID: filesAgent, ValidUntil: &validUntil,
+				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{{
+					PermissionSetID: id.MustParsePermissionSetID(filesSet.ID),
+					GrantedCapabilityIDs: []id.CapabilityID{
+						id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveView)),
+						id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveShare)),
+					},
+				}},
+				CreatedAt: time.Now(), UpdatedAt: time.Now(),
+			})).To(Succeed())
+		})
+
+		// Spec: US1.6 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.6)
+		It("refuses with 409 a set update that invalidates an agent entry or its service coverage and allows dropping a capability only grants reference", func() {
+			update := func(set fixtures.PermissionSetResponseBody, entries ...fixtures.CapabilityEntryBody) capabilityResponse {
+				body := fixtures.PermissionSetBody{Name: set.Name, Description: set.Description, Capabilities: entries}
+				if set.CanonicalID != nil {
+					body.CanonicalID = *set.CanonicalID
+				}
+				return env.adminRequest(http.MethodPut, "/api/permission-sets/"+set.ID, body)
+			}
+			for _, conflict := range []struct {
+				name string
+				set  fixtures.PermissionSetResponseBody
+				to   []fixtures.CapabilityEntryBody
+			}{
+				{"dropping a capability that an agent entry lists", calendarSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarView)}},
+				{"making mandatory a capability that an agent entry marks optional", calendarSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilityGoogleCalendarView), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarEdit)}},
+				{"dropping the only capability that covers a service the agent requires", readerSet,
+					[]fixtures.CapabilityEntryBody{fixtures.Optional("slack-post")}},
+			} {
+				By("refusing " + conflict.name)
+				resp := update(conflict.set, conflict.to...)
+				Expect(resp.Status).To(Equal(http.StatusConflict), "%s: %s", conflict.name, resp.Body)
+				Expect(env.set(conflict.set.ID)).To(Equal(conflict.set), "%s leaves the set unchanged", conflict.name)
+			}
+
+			By("dropping a capability that only a grant references")
+			resp := update(filesSet, fixtures.Optional(fixtures.CapabilityGoogleDriveView))
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			Expect(env.set(filesSet.ID).Capabilities).To(ConsistOf(
+				HaveField("CanonicalID", fixtures.CapabilityGoogleDriveView)))
 		})
 	})
 })

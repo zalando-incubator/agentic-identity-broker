@@ -8,4 +8,4 @@ rules:
     ignore:
       - 'grumpy-reviewer.lock.yml:60:3'
       - 'repo-ask.lock.yml:70:3'
-      - 'repo-assist.lock.yml:79:3'
+      - 'repo-assist.lock.yml:80:3'

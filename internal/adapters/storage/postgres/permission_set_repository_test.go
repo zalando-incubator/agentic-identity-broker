@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestPermissionSetRepositoryTransactions(t *testing.T) {
@@ -22,6 +23,8 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 	permissionSets := NewPermissionSetRepository(adapter)
 	agents := NewAgentRepository(adapter)
 	grants := NewUserGrantRepository(adapter)
+	capabilities := NewCapabilityRepository(adapter)
+	catalog := capabilitytest.New()
 	originalServiceID := id.NewServiceID()
 	replacementServiceID := id.NewServiceID()
 	insertTestService(t, adapter, originalServiceID)
@@ -29,25 +32,27 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 
 	newSet := func(name string) *storage.PermissionSet {
 		now := time.Now().UTC()
+		setID := id.NewPermissionSetID()
+		entries := catalog.Entries(setID, capabilitytest.ServiceScope{
+			ServiceID:       originalServiceID,
+			Scopes:          []string{"read"},
+			RequirementType: storage.RequirementTypeMandatory,
+		})
+		require.NoError(t, catalog.Seed(ctx, capabilities))
 		return &storage.PermissionSet{
-			ID:          id.NewPermissionSetID(),
-			Name:        name,
-			Description: "Original description",
-			ServiceScopes: []storage.ServiceScope{{
-				ServiceID:       originalServiceID,
-				Scopes:          []string{"read"},
-				RequirementType: storage.RequirementTypeMandatory,
-			}},
-			CreatedAt: now,
-			UpdatedAt: now,
+			ID:           setID,
+			Name:         name,
+			Description:  "Original description",
+			Capabilities: entries,
+			CreatedAt:    now,
+			UpdatedAt:    now,
 		}
 	}
 
-	t.Run("create rolls back parent and first scope when second service is missing", func(t *testing.T) {
+	t.Run("create rolls back parent and first entry when second capability is missing", func(t *testing.T) {
 		ps := newSet("rollback-create")
-		ps.ServiceScopes = append(ps.ServiceScopes, storage.ServiceScope{
-			ServiceID:       id.NewServiceID(),
-			Scopes:          []string{"write"},
+		ps.Capabilities = append(ps.Capabilities, storage.CapabilityEntry{
+			CapabilityID:    id.NewCapabilityID(),
 			RequirementType: storage.RequirementTypeOptional,
 		})
 
@@ -55,7 +60,7 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		require.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
-		require.Equal(t, "InsertServiceScopes", storageErr.Operation)
+		require.Equal(t, "InsertPermissionSetCapabilities", storageErr.Operation)
 
 		_, err = permissionSets.Get(ctx, ps.ID)
 		require.ErrorAs(t, err, &storageErr)
@@ -63,12 +68,12 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 
 		var scopeCount int
 		require.NoError(t, adapter.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM permission_set_service_scopes WHERE permission_set_id = $1`, ps.ID,
+			`SELECT COUNT(*) FROM permission_set_capabilities WHERE permission_set_id = $1`, ps.ID,
 		).Scan(&scopeCount))
-		require.Zero(t, scopeCount, "first valid scope must roll back with its parent")
+		require.Zero(t, scopeCount, "first valid entry must roll back with its parent")
 	})
 
-	t.Run("update rolls back changed fields and scope replacement", func(t *testing.T) {
+	t.Run("update rolls back changed fields and entry replacement", func(t *testing.T) {
 		ps := newSet("rollback-update")
 		originalCanonicalID := "rollback-update-original"
 		ps.CanonicalID = &originalCanonicalID
@@ -81,16 +86,17 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 		ps.CanonicalID = &changedCanonicalID
 		ps.Description = "Changed description"
 		ps.UpdatedAt = time.Now().UTC().Add(time.Minute)
-		ps.ServiceScopes = []storage.ServiceScope{
-			{ServiceID: replacementServiceID, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
-			{ServiceID: id.NewServiceID(), Scopes: []string{"missing"}, RequirementType: storage.RequirementTypeMandatory},
+		replacement := newSet("rollback-update-replacement")
+		ps.Capabilities = []storage.CapabilityEntry{
+			{CapabilityID: replacement.Capabilities[0].CapabilityID, RequirementType: storage.RequirementTypeOptional},
+			{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeMandatory},
 		}
 
-		err = permissionSets.Update(ctx, ps)
+		err = permissionSets.Update(ctx, ps, nil)
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		require.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
-		require.Equal(t, "InsertServiceScopes", storageErr.Operation)
+		require.Equal(t, "InsertPermissionSetCapabilities", storageErr.Operation)
 
 		after, err := permissionSets.Get(ctx, ps.ID)
 		require.NoError(t, err)
@@ -134,10 +140,7 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 		ps := newSet("active-grant-blocked-delete")
 		require.NoError(t, permissionSets.Create(ctx, ps))
 		agent := createUserGrantTestAgent(t, agents, "permission-set-active")
-		entry := storage.GrantedPermissionSetEntry{
-			PermissionSetID:    ps.ID,
-			IncludedServiceIDs: []id.ServiceID{originalServiceID},
-		}
+		entry := catalog.Grant(ps.ID, originalServiceID)
 		grant := newUserGrant(id.Principal("permission-set-active@example.com"), agent.ID, entry)
 		future := time.Now().UTC().Add(24 * time.Hour)
 		grant.ValidUntil = &future
@@ -165,10 +168,7 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 		require.NoError(t, permissionSets.Create(ctx, ps))
 		require.NoError(t, permissionSets.Create(ctx, unrelated))
 		agent := createUserGrantTestAgent(t, agents, "permission-set-expired")
-		entry := storage.GrantedPermissionSetEntry{
-			PermissionSetID:    ps.ID,
-			IncludedServiceIDs: []id.ServiceID{originalServiceID},
-		}
+		entry := catalog.Grant(ps.ID, originalServiceID)
 		grant := newUserGrant(id.Principal("permission-set-expired@example.com"), agent.ID, entry)
 		future := time.Now().UTC().Add(24 * time.Hour)
 		grant.ValidUntil = &future
@@ -199,13 +199,13 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 
 		var scopeCount int
 		require.NoError(t, adapter.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM permission_set_service_scopes WHERE permission_set_id = $1`, ps.ID,
+			`SELECT COUNT(*) FROM permission_set_capabilities WHERE permission_set_id = $1`, ps.ID,
 		).Scan(&scopeCount))
-		require.Zero(t, scopeCount, "delete must cascade to the child scope")
+		require.Zero(t, scopeCount, "delete must cascade to the child entries")
 
 		stillPresent, err := permissionSets.Get(ctx, unrelated.ID)
 		require.NoError(t, err)
-		require.Equal(t, unrelated.ServiceScopes, stillPresent.ServiceScopes)
+		require.Equal(t, unrelated.Capabilities, stillPresent.Capabilities)
 		stillExpired, err := grants.Get(ctx, grant.ID)
 		require.NoError(t, err)
 		require.Equal(t, expired, stillExpired, "deletion must not remove the expired grant")
@@ -272,5 +272,149 @@ func TestPermissionSetRepositoryTransactions(t *testing.T) {
 		after, err := permissionSets.Get(ctx, ps.ID)
 		require.NoError(t, err)
 		require.Equal(t, before, after)
+	})
+}
+
+func TestPermissionSetRepositoryCapabilityEntries(t *testing.T) {
+	adapter, cleanup := setupMigratedAdapter(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	permissionSets := NewPermissionSetRepository(adapter)
+	agents := NewAgentRepository(adapter)
+	capabilities := NewCapabilityRepository(adapter)
+	serviceA, serviceB, serviceC := id.NewServiceID(), id.NewServiceID(), id.NewServiceID()
+	for _, serviceID := range []id.ServiceID{serviceA, serviceB, serviceC} {
+		insertTestService(t, adapter, serviceID)
+	}
+	group := &storage.CapabilityGroup{Name: "Entries", Description: "Entries", Capabilities: []storage.Capability{
+		{CanonicalID: "entries-a", Name: "A", Description: "A", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceA, Scopes: []string{"read"}}}},
+		{CanonicalID: "entries-ab", Name: "AB", Description: "AB", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceA, Scopes: []string{"read"}}, {ServiceID: serviceB, Scopes: []string{"write"}}}},
+		{CanonicalID: "entries-b", Name: "B", Description: "B", ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: serviceB, Scopes: []string{"read"}}}},
+	}}
+	require.NoError(t, capabilities.Create(ctx, group))
+	capA, capAB, capB := group.Capabilities[0].ID, group.Capabilities[1].ID, group.Capabilities[2].ID
+	newSet := func(name string, entries ...storage.CapabilityEntry) *storage.PermissionSet {
+		now := time.Now().UTC()
+		return &storage.PermissionSet{ID: id.NewPermissionSetID(), Name: name, Description: name, Capabilities: entries, CreatedAt: now, UpdatedAt: now}
+	}
+	mandatory := func(capabilityID id.CapabilityID) storage.CapabilityEntry {
+		return storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeMandatory}
+	}
+	optional := func(capabilityID id.CapabilityID) storage.CapabilityEntry {
+		return storage.CapabilityEntry{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeOptional}
+	}
+
+	t.Run("entries round-trip in list order and are replaced on update", func(t *testing.T) {
+		ps := newSet("entries-order", optional(capB), mandatory(capA), optional(capAB))
+		require.NoError(t, permissionSets.Create(ctx, ps))
+		stored, err := permissionSets.Get(ctx, ps.ID)
+		require.NoError(t, err)
+		require.Equal(t, ps.Capabilities, stored.Capabilities)
+		batch, err := permissionSets.GetByIDs(ctx, []id.PermissionSetID{ps.ID})
+		require.NoError(t, err)
+		require.Len(t, batch, 1)
+		require.Equal(t, ps.Capabilities, batch[0].Capabilities)
+
+		ps.Capabilities = []storage.CapabilityEntry{mandatory(capAB), mandatory(capB)}
+		require.NoError(t, permissionSets.Update(ctx, ps, nil))
+		stored, err = permissionSets.Get(ctx, ps.ID)
+		require.NoError(t, err)
+		require.Equal(t, ps.Capabilities, stored.Capabilities)
+
+		count, err := capabilities.CountPermissionSetsReferencingCapability(ctx, capA)
+		require.NoError(t, err)
+		require.Zero(t, count, "a dropped entry no longer references the capability")
+		count, err = capabilities.CountPermissionSetsReferencingCapability(ctx, capB)
+		require.NoError(t, err)
+		require.Equal(t, 1, count)
+		_, err = permissionSets.Delete(ctx, ps.ID)
+		require.NoError(t, err)
+	})
+
+	t.Run("service queries join through capability service scopes", func(t *testing.T) {
+		onlyA := newSet("service-only-a", mandatory(capA))
+		viaTwoServices := newSet("service-via-ab", optional(capAB))
+		onlyB := newSet("service-only-b", optional(capB))
+		for _, ps := range []*storage.PermissionSet{onlyA, viaTwoServices, onlyB} {
+			require.NoError(t, permissionSets.Create(ctx, ps))
+		}
+		t.Cleanup(func() {
+			for _, ps := range []*storage.PermissionSet{onlyA, viaTwoServices, onlyB} {
+				_, _ = permissionSets.Delete(ctx, ps.ID)
+			}
+		})
+
+		for _, tc := range []struct {
+			serviceID id.ServiceID
+			want      []id.PermissionSetID
+		}{
+			{serviceA, []id.PermissionSetID{onlyA.ID, viaTwoServices.ID}},
+			{serviceB, []id.PermissionSetID{viaTwoServices.ID, onlyB.ID}},
+			{serviceC, nil},
+		} {
+			listed, err := permissionSets.List(ctx, tc.serviceID)
+			require.NoError(t, err)
+			ids := make([]id.PermissionSetID, len(listed))
+			for i, ps := range listed {
+				ids[i] = ps.ID
+				require.NotEmpty(t, ps.Capabilities, "listed sets carry their entries")
+			}
+			require.ElementsMatch(t, tc.want, ids)
+			count, err := permissionSets.CountPermissionSetsForService(ctx, tc.serviceID)
+			require.NoError(t, err)
+			require.Equal(t, len(tc.want), count)
+		}
+	})
+
+	t.Run("update re-checks the agents that declare the set", func(t *testing.T) {
+		ps := newSet("reference-recheck", mandatory(capA))
+		require.NoError(t, permissionSets.Create(ctx, ps))
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		agent := &storage.Agent{
+			ID: id.NewAgentID(), DisplayName: "Declaring", Description: "Declares the set",
+			PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: ps.ID, RequirementType: storage.RequirementTypeOptional}},
+			CreatedAt:      now, UpdatedAt: now,
+		}
+		require.NoError(t, agents.Create(ctx, agent))
+		declaring, err := agents.ListByPermissionSet(ctx, ps.ID)
+		require.NoError(t, err)
+		require.Len(t, declaring, 1)
+		expected := []storage.AgentReference{{AgentID: declaring[0].ID, UpdatedAt: declaring[0].UpdatedAt}}
+
+		update := func(name string, references []storage.AgentReference) error {
+			changed := ps.Copy()
+			changed.Name = name
+			changed.Capabilities = []storage.CapabilityEntry{optional(capA)}
+			return permissionSets.Update(ctx, changed, references)
+		}
+		requireConflictUnchanged := func(t *testing.T, err error) {
+			t.Helper()
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			require.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+			stored, getErr := permissionSets.Get(ctx, ps.ID)
+			require.NoError(t, getErr)
+			require.Equal(t, "reference-recheck", stored.Name)
+			require.Equal(t, ps.Capabilities, stored.Capabilities)
+		}
+
+		requireConflictUnchanged(t, update("missing-reference", nil))
+		requireConflictUnchanged(t, update("stale-reference", []storage.AgentReference{{AgentID: agent.ID, UpdatedAt: declaring[0].UpdatedAt.Add(-time.Second)}}))
+		requireConflictUnchanged(t, update("extra-reference", append(expected, storage.AgentReference{AgentID: id.NewAgentID(), UpdatedAt: now})))
+
+		require.NoError(t, update("matching-reference", expected))
+		stored, err := permissionSets.Get(ctx, ps.ID)
+		require.NoError(t, err)
+		require.Equal(t, "matching-reference", stored.Name)
+		require.Equal(t, []storage.CapabilityEntry{optional(capA)}, stored.Capabilities)
+
+		changedAgent := declaring[0].Copy()
+		changedAgent.UpdatedAt = declaring[0].UpdatedAt.Add(time.Minute)
+		require.NoError(t, agents.Update(ctx, changedAgent))
+		err = update("agent-changed-meanwhile", expected)
+		var storageErr *storage.StorageError
+		require.ErrorAs(t, err, &storageErr)
+		require.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 	})
 }

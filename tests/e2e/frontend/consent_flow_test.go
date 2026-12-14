@@ -47,7 +47,7 @@ var _ = Describe("Consent Flow", func() {
 		}
 		err := GetTestStorage().Services().Create(ctx, service)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create test service")
-		createPermissionSet(ctx, fixtures.PlaceholderPermissionSetID, "GitHub Access", "Repository access for the consent-flow fixture", []storage.ServiceScope{{
+		createPermissionSet(ctx, fixtures.PlaceholderPermissionSetID, "GitHub Access", "Repository access for the consent-flow fixture", []fixtures.SetService{{
 			ServiceID:       service.ID,
 			Scopes:          []string{"repo", "user"},
 			RequirementType: storage.RequirementTypeMandatory,
@@ -92,7 +92,7 @@ var _ = Describe("Consent Flow", func() {
 			err = GetTestStorage().Services().Create(ctx, gitlabService)
 			Expect(err).NotTo(HaveOccurred(), "Failed to create optional GitLab service")
 			optionalPermissionSetID := id.NewPermissionSetID()
-			createPermissionSet(ctx, optionalPermissionSetID, "Optional Services", "Optional service access for the consent-flow fixture", []storage.ServiceScope{
+			createPermissionSet(ctx, optionalPermissionSetID, "Optional Services", "Optional service access for the consent-flow fixture", []fixtures.SetService{
 				{ServiceID: githubService.ID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
 				{ServiceID: gitlabService.ID, Scopes: []string{"write"}, RequirementType: storage.RequirementTypeOptional},
 			})

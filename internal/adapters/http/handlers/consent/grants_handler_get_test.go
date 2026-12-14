@@ -44,7 +44,7 @@ func TestGetGrant_Success(t *testing.T) {
 				Principal:             id.Principal(principalValue),
 				AgentID:               agentID,
 				ValidUntil:            &validUntil,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), IncludedServiceIDs: []id.ServiceID{serviceID}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantEntry(id.NewPermissionSetID(), serviceID)},
 				CreatedAt:             time.Now().Add(-48 * time.Hour),
 				UpdatedAt:             time.Now().Add(-1 * time.Hour),
 			}}, nil

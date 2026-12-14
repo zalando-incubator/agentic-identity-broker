@@ -72,7 +72,7 @@ func TestProxyTokenGrantStrategy_ServiceScopeFailureTelemetry(t *testing.T) {
 			agents := newStubAgentRepo(agentID, "upstream-client")
 			services := &proxyScopeService{err: fmt.Errorf("%s: %w", strings.Join(secrets, " "), tc.cause)}
 			outcomes := oauth2.NewTokenOutcomeService(nil, nil, logger).WithServiceScopeStripping(publicURL).
-				WithServiceScopeValidation(agents, servicescope.NewResolver(services, proxyScopePermissions{}, publicURL))
+				WithServiceScopeValidation(agents, servicescope.NewResolver(services, proxyScopePermissions{}, testCapabilities, publicURL))
 			strategy := NewProxyTokenGrantStrategy("https://idp.example.com/token", outcomes, logger)
 			form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {secrets[0]}, "access_token": {secrets[1]}, "subject_token": {secrets[2]}, "client_secret": {secrets[3]}, "client_assertion": {secrets[4]}, "code": {secrets[5]}, "code_verifier": {secrets[6]}, "state": {secrets[7]}, "session_token": {secrets[8]}, "scope": {publicURL + "/sessions/" + secrets[9]}}
 			request := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(form.Encode()))

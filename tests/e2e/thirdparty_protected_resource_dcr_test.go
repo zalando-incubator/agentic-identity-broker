@@ -432,7 +432,6 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 
 	Context("when the broker restarts with the same PostgreSQL database", func() {
 		BeforeEach(func() {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed())
 			var err error
 			postgres, err = bootstrap.NewPostgresFixture(context.Background())
 			Expect(err).NotTo(HaveOccurred())
@@ -443,7 +442,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		})
 
 		// US2-S3 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should renew with its confidential identity after an actual restart", Label("protected-resource-discovery", "docker"), func() {
+		It("should renew with its confidential identity after an actual restart", Label("protected-resource-discovery"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Files MCP", ""))
 			serviceID := service["id"].(string)
 			dcrConnect(enduser, client, principal, serviceID)

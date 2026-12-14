@@ -41,6 +41,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	agentsservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/cimdclient"
 	consentservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent/retention"
@@ -84,6 +85,10 @@ type Storage interface {
 	ToolApprovalMetrics() ports.ToolApprovalMetricsRepository
 	ApprovalSyncState() ports.ApprovalSyncStateRepository
 	PermissionSets() ports.PermissionSetRepository
+	CapabilityGroups() ports.CapabilityGroupRepository
+	Capabilities() ports.CapabilityRepository
+	AgentPermissionSetReferences() ports.AgentPermissionSetReferenceRepository
+	CapabilityModelWriteLock() ports.CapabilityModelWriteLock
 	BrokerCredentials() ports.ClientCredentialRepository
 	SigningKeys() ports.SigningKeyRepository
 	SigningKeyBootstrapCoordinator() ports.SigningKeyBootstrapCoordinator
@@ -112,6 +117,7 @@ type App struct {
 	ConsentService         *consentservice.Service
 	ProviderService        *thirdparty.ThirdpartyOAuth2ProviderService
 	PermissionSetService   *permissionset.Service
+	CapabilityService      *capability.Service
 	OAuth2SessionService   *oauth2session.OAuth2SessionService
 	OAuth2Service          ports.OAuth2Service
 	TokenExchangeService   *tokenexchange.TokenExchangeService
@@ -590,6 +596,20 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
+	// The capability service owns capability groups and is the one cached capability resolver
+	// injected into every consumer of the capability rules.
+	if app.ProviderService != nil && app.PermissionSetService != nil {
+		app.CapabilityService = capability.NewService(
+			b.storage.CapabilityGroups(),
+			b.storage.Capabilities(),
+			b.storage.UserGrants(),
+			app.ProviderService,
+			b.logger,
+		).WithWriteLock(b.storage.CapabilityModelWriteLock())
+		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences()).
+			WithWriteLock(b.storage.CapabilityModelWriteLock())
+	}
+
 	// Construct outbound CIMD key dependencies before the OAuth server-mode split.
 	// They are mode-independent because the broker uses them to authenticate to third-party services.
 	cimdKeyService := cimdclient.NewKeyService(
@@ -643,7 +663,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
-		).WithEventReferenceReader(b.storage.DomainEventReferences())
+		).WithEventReferenceReader(b.storage.DomainEventReferences()).
+			WithCapabilities(app.CapabilityService).
+			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 
 	var authorizationService *oauth2service.AuthorizationService
@@ -792,7 +814,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			oauth2Config,
 			b.logger,
 			sessionTokenSvc,
-		)
+		).WithCapabilities(app.CapabilityService, app.PermissionSetService)
 		app.OAuth2Service = authorizationService
 	}
 
@@ -882,9 +904,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	// local issuance, impersonation and consent.
 	var serviceScopes *servicescope.Resolver
 	var serviceScopeEvaluator *servicescope.Evaluator
-	if app.ProviderService != nil && app.PermissionSetService != nil {
-		serviceScopes = servicescope.NewResolver(app.ProviderService, app.PermissionSetService, b.config.Server.EndUser.PublicURL)
-		serviceScopeEvaluator = servicescope.NewEvaluator(app.PermissionSetService, app.OAuth2SessionService)
+	if app.ProviderService != nil && app.PermissionSetService != nil && app.CapabilityService != nil {
+		serviceScopes = servicescope.NewResolver(app.ProviderService, app.PermissionSetService, app.CapabilityService, b.config.Server.EndUser.PublicURL)
+		serviceScopeEvaluator = servicescope.NewEvaluator(app.PermissionSetService, app.CapabilityService, app.OAuth2SessionService)
 		if authorizationService != nil {
 			authorizationService.WithRequestedServices(serviceScopes, serviceScopeEvaluator)
 		}
@@ -899,8 +921,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		app.ProviderService,
 		b.logger,
 		ov.multiAgentClient.Enabled,
-		app.PermissionSetService,
-	)
+		b.storage.PermissionSets(),
+	).WithCapabilities(app.CapabilityService).
+		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
 	// multi-agent verification, or proxy/hybrid JWKS publishing needs upstream keys.
@@ -1113,14 +1136,15 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 
 	// Admin handlers
 	app.AdminHandlers = &AdminHandlers{
-		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger),
+		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
 			app.ProviderService, b.logger),
-		PermissionSets: admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger),
-		CIMDClientKeys: admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
+		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
+		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
+		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
 		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
@@ -1465,6 +1489,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
+		tokenExchangeService.WithCapabilities(app.CapabilityService)
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)

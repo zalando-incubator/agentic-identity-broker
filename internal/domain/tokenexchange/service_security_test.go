@@ -17,6 +17,7 @@ import (
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
@@ -60,7 +61,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 				Principal:  id.Principal("user@example.com"),
 				ValidUntil: &futureTime,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-					{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{requestedServiceID}},
+					testCapabilities.Grant(undeclaredSetID, requestedServiceID),
 				},
 				CreatedAt: now,
 				UpdatedAt: now,
@@ -69,19 +70,15 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			grantRepo := &MockGrantRepository{grant: grant}
 			psRepo := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{
 				declaredSetID: {
-					ID:   declaredSetID,
-					Name: "Declared A",
-					ServiceScopes: []storagedomain.ServiceScope{
-						{ServiceID: coveredServiceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
-					},
+					ID:           declaredSetID,
+					Name:         "Declared A",
+					Capabilities: testCapabilities.Entries(declaredSetID, capabilitytest.ServiceScope{ServiceID: coveredServiceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional}),
 				},
 				undeclaredSetID: {
 					ID:   undeclaredSetID,
 					Name: "Unrelated B",
-					ServiceScopes: []storagedomain.ServiceScope{
-						{ServiceID: coveredServiceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional},
-						{ServiceID: requestedServiceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional},
-					},
+					Capabilities: testCapabilities.Entries(undeclaredSetID, capabilitytest.ServiceScope{ServiceID: coveredServiceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional},
+						capabilitytest.ServiceScope{ServiceID: requestedServiceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional}),
 				},
 			}}
 			if tt.mixedGrant {
@@ -93,13 +90,13 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 				undeclaredServiceID := coveredServiceID
 				if tt.otherServiceOnly {
 					undeclaredServiceID = otherServiceID
-					psRepo.psMap[undeclaredSetID].ServiceScopes = []storagedomain.ServiceScope{{
+					psRepo.psMap[undeclaredSetID].Capabilities = testCapabilities.Entries(undeclaredSetID, capabilitytest.ServiceScope{
 						ServiceID: otherServiceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional,
-					}}
+					})
 				}
 				grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{
-					{PermissionSetID: declaredSetID, IncludedServiceIDs: []id.ServiceID{coveredServiceID}},
-					{PermissionSetID: undeclaredSetID, IncludedServiceIDs: []id.ServiceID{undeclaredServiceID}},
+					testCapabilities.Grant(declaredSetID, coveredServiceID),
+					testCapabilities.Grant(undeclaredSetID, undeclaredServiceID),
 				}
 			}
 			if tt.emptyDeclarations {
@@ -154,6 +151,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			})
 			require.NoError(t, err)
 			svc := &TokenExchangeService{
+				capabilities: testCapabilities,
 				jwtValidator: jwtValidator,
 				celEvaluator: celEvaluator,
 				providerService: newTestProviderService(&MockServiceRepository{
@@ -215,23 +213,20 @@ func TestResolveEffectiveScopes_RejectsRemovedDeclaration(t *testing.T) {
 	removedSetID := id.NewPermissionSetID()
 	psRepo := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{
 		retainedSetID: {
-			ID:   retainedSetID,
-			Name: "Retained A",
-			ServiceScopes: []storagedomain.ServiceScope{
-				{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional},
-			},
+			ID:           retainedSetID,
+			Name:         "Retained A",
+			Capabilities: testCapabilities.Entries(retainedSetID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storagedomain.RequirementTypeOptional}),
 		},
 		removedSetID: {
-			ID:   removedSetID,
-			Name: "Removed B",
-			ServiceScopes: []storagedomain.ServiceScope{
-				{ServiceID: serviceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional},
-			},
+			ID:           removedSetID,
+			Name:         "Removed B",
+			Capabilities: testCapabilities.Entries(removedSetID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read", "write"}, RequirementType: storagedomain.RequirementTypeOptional}),
 		},
 	}}
 	psService := permissionset.NewPermissionSetService(psRepo, &MockGrantRepository{}, slog.Default())
 	t.Cleanup(psService.Close)
 	svc := &TokenExchangeService{
+		capabilities:         testCapabilities,
 		permissionSetService: psService,
 		oauth2SessionService: oauth2session.NewOAuth2SessionService(
 			nil, nil, nil, nil, nil, nil, nil, nil,
@@ -247,11 +242,11 @@ func TestResolveEffectiveScopes_RejectsRemovedDeclaration(t *testing.T) {
 	}
 	grant := &storagedomain.UserGrant{
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
-			{PermissionSetID: removedSetID, IncludedServiceIDs: []id.ServiceID{serviceID}},
+			testCapabilities.Grant(removedSetID, serviceID),
 		},
 	}
 
-	scopes, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, serviceID)
+	scopes, _, _, detail, err := svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, serviceID)
 	require.NoError(t, err)
 	assert.Equal(t, DetailNone, detail)
 	assert.Equal(t, 1, psRepo.getByIDsCalls)
@@ -259,7 +254,7 @@ func TestResolveEffectiveScopes_RejectsRemovedDeclaration(t *testing.T) {
 
 	// Keep the definitions and cached service; only the agent declaration changes.
 	agent.PermissionSets = agent.PermissionSets[:1]
-	scopes, _, detail, err = svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, serviceID)
+	scopes, _, _, detail, err = svc.GrantResolver().resolveGrantCoverage(context.Background(), grant, agent, serviceID)
 	assert.Nil(t, scopes)
 	assert.Equal(t, DetailNone, detail, "structural reference failure must retain its detail on the error only")
 	assert.Equal(t, 1, psRepo.getByIDsCalls, "removed declaration must fail before querying even a cached definition")

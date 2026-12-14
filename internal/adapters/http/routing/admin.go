@@ -87,6 +87,16 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 			})
 		})
 
+		r.Route("/capability-groups", func(r chi.Router) {
+			r.Post("/", h.CapabilityGroups.Create)
+			r.Get("/", h.CapabilityGroups.List)
+			r.Route("/{capability-group-id}", func(r chi.Router) {
+				r.Get("/", h.CapabilityGroups.Get)
+				r.Put("/", h.CapabilityGroups.Update)
+				r.Delete("/", h.CapabilityGroups.Delete)
+			})
+		})
+
 		// Permission sets management routes
 		r.Route("/permission-sets", func(r chi.Router) {
 			r.Post("/", h.PermissionSets.Create) // POST /api/permission-sets

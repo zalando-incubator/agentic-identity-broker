@@ -23,6 +23,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 )
 
 type observingGrantRepository struct {
@@ -44,10 +45,10 @@ func observationFixture(t *testing.T) (*TokenExchangeService, *TokenExchangeRequ
 	agentRepo := &singleAgentRepo{agentID: agentID, agent: agent}
 	grants := &observingGrantRepository{MockGrantRepository: MockGrantRepository{grant: &storage.UserGrant{
 		ID: id.NewGrantID(), Principal: "human", AgentID: agentID, ValidUntil: &future,
-		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, IncludedServiceIDs: []id.ServiceID{serviceID}}},
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(setID, serviceID)},
 	}}}
 	sets := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storage.PermissionSet{setID: {
-		ID: setID, Name: "read", ServiceScopes: []storage.ServiceScope{{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}},
+		ID: setID, Name: "read", Capabilities: testCapabilities.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}),
 	}}}
 	ps := permissionset.NewPermissionSetService(sets, grants, slog.Default())
 	t.Cleanup(ps.Close)
@@ -63,6 +64,7 @@ func observationFixture(t *testing.T) (*TokenExchangeService, *TokenExchangeRequ
 		ID: serviceID, DisplayName: "Service", ClientID: "provider-client", Secret: model.NewEncryptedSecret([]byte("synthetic-secret")), ProtectedResources: []string{"https://api.example.com"},
 	}})
 	svc := &TokenExchangeService{
+		capabilities: testCapabilities,
 		jwtValidator: validator, celEvaluator: evaluator, providerService: providers, agentRepository: agentRepo,
 		consentService:       consent.NewService(agentRepo, providers, grants, nil, nil, nil, slog.Default()),
 		permissionSetService: ps,

@@ -134,7 +134,7 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	first := id.MustParseServiceID(j.services[0].ID)
 	second := id.MustParseServiceID(j.services[1].ID)
 	permissionID := id.NewPermissionSetID()
-	createPermissionSet(j.ctx, permissionID, "Original document access", "Required and optional live service requirements", []storage.ServiceScope{
+	createPermissionSet(j.ctx, permissionID, "Original document access", "Required and optional live service requirements", []fixtures.SetService{
 		{ServiceID: first, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeMandatory},
 		{ServiceID: second, Scopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional},
 	})
@@ -148,10 +148,10 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	Expect(GetTestStorage().Agents().Create(j.ctx, agent)).To(Succeed())
 	j.agentID = agent.ID.String()
 	otherGrant := fixtures.IndefiniteGrant(fixtures.AnotherPrincipal().String(), j.agentID, first.String(), []string{"read"})
-	otherGrant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionID, IncludedServiceIDs: []id.ServiceID{first, second}}}
+	otherGrant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, otherGrant)).To(Succeed())
 	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), j.agentID, first.String(), []string{"read"})
-	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{{PermissionSetID: permissionID, IncludedServiceIDs: []id.ServiceID{first, second}}}
+	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(permissionID, first, second)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, grant)).To(Succeed())
 	for _, service := range j.services {
 		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), service.ID, []string{"read"}))).To(Succeed())

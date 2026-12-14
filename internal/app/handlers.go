@@ -29,6 +29,9 @@ type AdminHandlers struct {
 	// PermissionSets handler for admin API - manages permission set CRUD operations
 	PermissionSets *admin.PermissionSetsHandler
 
+	// CapabilityGroups manages capability groups and their capabilities
+	CapabilityGroups *admin.CapabilityGroupsHandler
+
 	// ClientCredentials handler for admin API - manages broker client credentials
 	ClientCredentials *admin.ClientCredentialsHandler
 

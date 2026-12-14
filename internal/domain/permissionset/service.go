@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -21,9 +25,12 @@ type psCacheEntry struct {
 // Service provides business logic for permission set operations.
 // Includes TTL caching, validation, and deletion protection.
 type Service struct {
-	repo      ports.PermissionSetRepository
-	grantRepo ports.UserGrantRepository
-	logger    *slog.Logger
+	repo         ports.PermissionSetRepository
+	grantRepo    ports.UserGrantRepository
+	capabilities capability.Resolver
+	agents       ports.AgentPermissionSetReferenceRepository
+	writeLock    ports.CapabilityModelWriteLock
+	logger       *slog.Logger
 
 	mu    sync.RWMutex
 	cache map[id.PermissionSetID]psCacheEntry
@@ -50,6 +57,21 @@ func NewPermissionSetService(repo ports.PermissionSetRepository, grantRepo ports
 	// Start background eviction goroutine
 	go s.evictionLoop()
 
+	return s
+}
+
+// WithCapabilities sets the capability resolver that validates entries and the agent
+// reference repository that the update check reads. Create and Update fail without them.
+func (s *Service) WithCapabilities(capabilities capability.Resolver, agents ports.AgentPermissionSetReferenceRepository) *Service {
+	s.capabilities = capabilities
+	s.agents = agents
+	return s
+}
+
+// WithWriteLock serializes permission-set updates with agent, capability and grant writes, so the
+// declaring-agent check holds for the state the update commits against.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock) *Service {
+	s.writeLock = lock
 	return s
 }
 
@@ -114,6 +136,9 @@ func (s *Service) CanonicalIDs(ctx context.Context, ids []id.PermissionSetID) (m
 // Emits a structured audit log entry on success.
 func (s *Service) Create(ctx context.Context, ps *storage.PermissionSet) error {
 	if err := ps.ValidateForCreate(); err != nil {
+		return storage.NewStorageError("CreatePermissionSet", storage.ErrorKindValidation, err, err.Error())
+	}
+	if _, err := s.resolveEntries(ctx, "CreatePermissionSet", ps.Capabilities); err != nil {
 		return err
 	}
 
@@ -126,11 +151,11 @@ func (s *Service) Create(ctx context.Context, ps *storage.PermissionSet) error {
 		return err
 	}
 
-	definition := (&storage.PermissionSet{ServiceScopes: ps.ServiceScopes}).Copy()
 	s.logger.InfoContext(ctx, "permission set created",
 		"event", "permissionset.permission_set.created",
+		"operator_principal", operatorPrincipal(ctx),
 		"permission_set_id", ps.ID,
-		"service_scopes", definition.ServiceScopes)
+		"capabilities", storage.CopyCapabilityEntries(ps.Capabilities))
 
 	// Invalidate cache for this permission set
 	s.mu.Lock()
@@ -209,11 +234,24 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.PermissionSetID) ([]*st
 	return result, nil
 }
 
-// Update updates an existing permission set.
-// Emits a structured audit log entry on success.
-// Invalidates cache entry.
+// Update updates an existing permission set. It rejects with ErrorKindConflict an update that
+// drops a capability an agent entry lists, makes mandatory a capability an agent entry marks
+// optional, or newly leaves a declaring agent's service requirement uncovered or a mandatory
+// set ungrantable (FR-021, FR-005). The repository re-checks that the declaring agents did not
+// change meanwhile.
+// Emits a structured audit log entry on success. Invalidates cache entry.
 func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
+	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+		return s.update(ctx, ps)
+	})
+}
+
+func (s *Service) update(ctx context.Context, ps *storage.PermissionSet) error {
+	const operation = "UpdatePermissionSet"
 	if err := ps.Validate(); err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, err, err.Error())
+	}
+	if _, err := s.resolveEntries(ctx, operation, ps.Capabilities); err != nil {
 		return err
 	}
 
@@ -221,21 +259,25 @@ func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
 	if err != nil {
 		return err
 	}
-	previous := (&storage.PermissionSet{
-		ServiceScopes: existing.ServiceScopes, UpdatedAt: existing.UpdatedAt,
-	}).Copy()
+	previousCapabilities := storage.CopyCapabilityEntries(existing.Capabilities)
+	previousUpdatedAt := existing.UpdatedAt
 
-	if err := s.repo.Update(ctx, ps); err != nil {
+	expected, err := s.checkDeclaringAgents(ctx, existing, ps)
+	if err != nil {
 		return err
 	}
 
-	definition := (&storage.PermissionSet{ServiceScopes: ps.ServiceScopes}).Copy()
+	if err := s.repo.Update(ctx, ps, expected); err != nil {
+		return err
+	}
+
 	s.logger.InfoContext(ctx, "permission set updated",
 		"event", "permissionset.permission_set.updated",
+		"operator_principal", operatorPrincipal(ctx),
 		"permission_set_id", ps.ID,
-		"service_scopes", definition.ServiceScopes,
-		"previous_observed_service_scopes", previous.ServiceScopes,
-		"previous_observed_updated_at", previous.UpdatedAt.UTC().Format(time.RFC3339Nano))
+		"capabilities", storage.CopyCapabilityEntries(ps.Capabilities),
+		"previous_observed_capabilities", previousCapabilities,
+		"previous_observed_updated_at", previousUpdatedAt.UTC().Format(time.RFC3339Nano))
 
 	// Invalidate cache for this permission set
 	s.mu.Lock()
@@ -243,6 +285,116 @@ func (s *Service) Update(ctx context.Context, ps *storage.PermissionSet) error {
 	s.mu.Unlock()
 
 	return nil
+}
+
+// resolveEntries returns the definitions of the entries' capabilities and rejects unknown ones.
+func (s *Service) resolveEntries(ctx context.Context, operation string, entries []storage.CapabilityEntry) (capability.Definitions, error) {
+	if s.capabilities == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "capability resolver is required")
+	}
+	ids := make([]id.CapabilityID, len(entries))
+	for i, entry := range entries {
+		ids[i] = entry.CapabilityID
+	}
+	defs, err := capability.Resolve(ctx, s.capabilities, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i, entry := range entries {
+		if _, ok := defs[entry.CapabilityID]; !ok {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("capabilities[%d]: capability %s does not exist", i, entry.CapabilityID))
+		}
+	}
+	return defs, nil
+}
+
+// checkDeclaringAgents applies FR-021 to every agent that declares ps and returns the
+// references the repository re-checks. A requirement that stored already left uncovered, or a
+// mandatory set that consent already could not grant, does not block the update; only what the
+// update newly breaks does.
+func (s *Service) checkDeclaringAgents(ctx context.Context, stored, ps *storage.PermissionSet) ([]storage.AgentReference, error) {
+	const operation = "UpdatePermissionSet"
+	if s.agents == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "agent reference repository is required")
+	}
+	agents, err := s.agents.ListByPermissionSet(ctx, ps.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list agents declaring the permission set: %w", err)
+	}
+	expected := make([]storage.AgentReference, 0, len(agents))
+	for _, agent := range agents {
+		expected = append(expected, storage.AgentReference{AgentID: agent.ID, UpdatedAt: agent.UpdatedAt})
+		for _, entry := range agent.PermissionSets {
+			if entry.PermissionSetID != ps.ID || entry.Capabilities == nil {
+				continue
+			}
+			for _, listed := range entry.Capabilities {
+				index := slices.IndexFunc(ps.Capabilities, func(setEntry storage.CapabilityEntry) bool {
+					return setEntry.CapabilityID == listed.CapabilityID
+				})
+				if index < 0 {
+					return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, nil,
+						fmt.Sprintf("agent %s lists capability %s, which the update removes", agent.ID, listed.CapabilityID))
+				}
+				if listed.RequirementType.IsOptional() && ps.Capabilities[index].RequirementType.IsMandatory() {
+					return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, nil,
+						fmt.Sprintf("agent %s marks capability %s optional, which the update makes mandatory", agent.ID, listed.CapabilityID))
+				}
+			}
+		}
+		if len(agent.ServiceRequirements) == 0 {
+			continue
+		}
+		uncovered, ungrantable, err := s.requirementsWith(ctx, agent, ps)
+		if err != nil {
+			return nil, err
+		}
+		if len(uncovered) > 0 || len(ungrantable) > 0 {
+			uncoveredBefore, ungrantableBefore, err := s.requirementsWith(ctx, agent, stored)
+			if err != nil {
+				return nil, err
+			}
+			uncovered = slices.DeleteFunc(uncovered, func(serviceID id.ServiceID) bool { return slices.Contains(uncoveredBefore, serviceID) })
+			ungrantable = slices.DeleteFunc(ungrantable, func(setID id.PermissionSetID) bool { return slices.Contains(ungrantableBefore, setID) })
+		}
+		if len(uncovered) > 0 {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, nil,
+				fmt.Sprintf("agent %s would have service requirements no capability covers: %v", agent.ID, uncovered))
+		}
+		if len(ungrantable) > 0 {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, nil,
+				fmt.Sprintf("agent %s would have mandatory permission set %s without a capability whose services are all among its service requirements", agent.ID, ungrantable[0]))
+		}
+	}
+	return expected, nil
+}
+
+// requirementsWith returns, for agent with updated in place of the stored set, the service
+// requirements no grantable capability covers and the mandatory sets consent could not grant.
+func (s *Service) requirementsWith(ctx context.Context, agent *storage.Agent, updated *storage.PermissionSet) ([]id.ServiceID, []id.PermissionSetID, error) {
+	ids := make([]id.PermissionSetID, 0, len(agent.PermissionSets))
+	for _, entry := range agent.PermissionSets {
+		if entry.PermissionSetID != updated.ID {
+			ids = append(ids, entry.PermissionSetID)
+		}
+	}
+	// The other sets are read from storage: a cached copy could miss an update another replica
+	// committed under the write lock.
+	others, err := s.repo.GetByIDs(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	sets := map[id.PermissionSetID]*storage.PermissionSet{updated.ID: updated}
+	resolved := []*storage.PermissionSet{updated}
+	for _, set := range others {
+		sets[set.ID] = set
+		resolved = append(resolved, set)
+	}
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolved, nil))
+	if err != nil {
+		return nil, nil, err
+	}
+	return capability.UncoveredRequirements(agent, sets, defs), capability.UngrantableMandatorySets(agent, sets, defs), nil
 }
 
 // Delete removes a permission set by ID.
@@ -292,6 +444,7 @@ func (s *Service) Delete(ctx context.Context, psID id.PermissionSetID) error {
 	if deleted {
 		s.logger.InfoContext(ctx, "permission set deleted",
 			"event", "permissionset.permission_set.deleted",
+			"operator_principal", operatorPrincipal(ctx),
 			"permission_set_id", psID)
 	}
 
@@ -340,4 +493,12 @@ func (s *Service) ValidateIDs(ctx context.Context, ids []id.PermissionSetID) err
 	}
 
 	return nil
+}
+
+// operatorPrincipal returns the authenticated operator of the request, or the anonymous actor.
+func operatorPrincipal(ctx context.Context) id.Principal {
+	if operator, ok := principal.FromContext(ctx); ok && operator != "" {
+		return operator
+	}
+	return id.NewPrincipal(security.AnonymousActor)
 }

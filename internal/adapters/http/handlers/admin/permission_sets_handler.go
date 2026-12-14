@@ -13,6 +13,7 @@ import (
 	"time"
 
 	httpmiddleware "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
@@ -29,7 +30,22 @@ type ProviderScopeValidator interface {
 type PermissionSetsHandler struct {
 	svc                    *permissionset.Service
 	providerScopeValidator ProviderScopeValidator
+	capabilities           CapabilityReferences
+	services               ServiceReferences
 	logger                 *slog.Logger
+}
+
+// WithCapabilities sets the capability reference resolver.
+func (h *PermissionSetsHandler) WithCapabilities(capabilities CapabilityReferences) *PermissionSetsHandler {
+	h.capabilities = capabilities
+	return h
+}
+
+// WithServices sets the service reference resolver that renders canonical service IDs in the
+// deprecated service_scopes.
+func (h *PermissionSetsHandler) WithServices(services ServiceReferences) *PermissionSetsHandler {
+	h.services = services
+	return h
 }
 
 // NewPermissionSetsHandler creates a new permission sets handler.
@@ -44,38 +60,33 @@ func NewPermissionSetsHandler(svc *permissionset.Service, providerScopeValidator
 	}
 }
 
-// ServiceScopeRequest represents a service scope in the request.
-type ServiceScopeRequest struct {
-	ServiceID       string   `json:"service_id"`
-	Scopes          []string `json:"scopes"`
-	RequirementType string   `json:"requirement_type,omitempty"`
-}
-
 // CreatePermissionSetRequest represents the request body for creating/updating a permission set.
 type CreatePermissionSetRequest struct {
-	CanonicalID   *string               `json:"canonical_id,omitempty"`
-	Name          string                `json:"name"`
-	Description   string                `json:"description"`
-	ServiceScopes []ServiceScopeRequest `json:"service_scopes"`
-}
-
-// ServiceScopeResponse represents a service scope in the response.
-type ServiceScopeResponse struct {
-	ServiceID       string   `json:"service_id"`
-	Scopes          []string `json:"scopes"`
-	RequirementType string   `json:"requirement_type"`
+	CanonicalID  *string                  `json:"canonical_id,omitempty"`
+	Name         string                   `json:"name"`
+	Description  string                   `json:"description"`
+	Capabilities []CapabilityEntryRequest `json:"capabilities"`
 }
 
 // PermissionSetResponse represents the response body for permission set operations.
 type PermissionSetResponse struct {
-	ID            string                  `json:"id"`
-	CanonicalID   *string                 `json:"canonical_id"`
-	Name          string                  `json:"name"`
-	Description   string                  `json:"description"`
-	ServiceScopes []ServiceScopeResponse  `json:"service_scopes"`
-	Metadata      *ObjectMetadataResponse `json:"metadata,omitempty"`
-	CreatedAt     string                  `json:"created_at"`
-	UpdatedAt     string                  `json:"updated_at"`
+	ID            string                    `json:"id"`
+	CanonicalID   *string                   `json:"canonical_id"`
+	Name          string                    `json:"name"`
+	Description   string                    `json:"description"`
+	Capabilities  []CapabilityEntryResponse `json:"capabilities"`
+	ServiceScopes []ServiceScopeResponse    `json:"service_scopes"`
+	Metadata      *ObjectMetadataResponse   `json:"metadata,omitempty"`
+	CreatedAt     string                    `json:"created_at"`
+	UpdatedAt     string                    `json:"updated_at"`
+}
+
+// ServiceScopeResponse is one entry of the deprecated, read-only service_scopes: a service the
+// set's capabilities need, derived by capability.SetServiceView.
+type ServiceScopeResponse struct {
+	ServiceID       string   `json:"service_id"`
+	Scopes          []string `json:"scopes"`
+	RequirementType string   `json:"requirement_type"`
 }
 
 // PermissionSetListResponse represents a list of permission sets.
@@ -99,7 +110,6 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
-
 	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
@@ -112,11 +122,22 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Convert request service scopes to domain model
-	serviceScopes, err := h.convertServiceScopes(ctx, req.ServiceScopes)
+	capabilities, err := convertCapabilityEntries(ctx, h.capabilities, req.Capabilities, "capabilities")
 	if err != nil {
-		h.logger.WarnContext(ctx, "invalid service scopes", "error", err)
+		var resolutionErr referenceResolutionError
+		if errors.As(err, &resolutionErr) {
+			h.handleStorageError(w, r, "Create", resolutionErr.err)
+			return
+		}
+		h.logger.WarnContext(ctx, "invalid capability entries", "error", err)
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
+		return
+	}
+	// The response's references are resolved before the write, so that a failed lookup cannot
+	// report an error for a committed change.
+	refs, err := h.responseReferences(ctx, capabilities, false)
+	if err != nil {
+		h.handleStorageError(w, r, "Create", err)
 		return
 	}
 
@@ -127,7 +148,7 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		CanonicalID:    req.CanonicalID,
 		Name:           req.Name,
 		Description:    req.Description,
-		ServiceScopes:  serviceScopes,
+		Capabilities:   capabilities,
 		ObjectMetadata: metadata,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -140,7 +161,7 @@ func (h *PermissionSetsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := h.toResponse(ps)
+	resp := h.renderResponse(ps, false, refs)
 	w.Header().Set("Location", fmt.Sprintf("/api/permission-sets/%s", ps.ID))
 	h.writeJSON(ctx, w, http.StatusCreated, resp)
 }
@@ -168,16 +189,14 @@ func (h *PermissionSetsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := h.toResponse(ps)
-	if requestsCanonicalReferences(r.Header.Get("Prefer")) {
-		honored, err := h.applyCanonicalServiceScopes(ctx, []*storage.PermissionSet{ps}, []*PermissionSetResponse{&resp})
-		if err != nil {
-			h.handleStorageError(w, r, "Get", err)
-			return
-		}
-		if honored {
-			w.Header().Set("Preference-Applied", "reference-id=canonical")
-		}
+	canonical := requestsCanonicalReferences(r.Header.Get("Prefer"))
+	resp, err := h.toResponse(ctx, ps, canonical)
+	if err != nil {
+		h.handleStorageError(w, r, "Get", err)
+		return
+	}
+	if canonical {
+		w.Header().Set("Preference-Applied", "reference-id=canonical")
 	}
 	h.writeJSON(ctx, w, http.StatusOK, resp)
 }
@@ -216,26 +235,18 @@ func (h *PermissionSetsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]PermissionSetResponse, 0)
-	if permissionSets != nil {
-		items = make([]PermissionSetResponse, len(permissionSets))
-		for i, ps := range permissionSets {
-			items[i] = h.toResponse(ps)
-		}
-	}
-	if requestsCanonicalReferences(r.Header.Get("Prefer")) {
-		responsePointers := make([]*PermissionSetResponse, len(items))
-		for i := range items {
-			responsePointers[i] = &items[i]
-		}
-		honored, err := h.applyCanonicalServiceScopes(ctx, permissionSets, responsePointers)
+	canonical := requestsCanonicalReferences(r.Header.Get("Prefer"))
+	items := make([]PermissionSetResponse, len(permissionSets))
+	for i, ps := range permissionSets {
+		item, err := h.toResponse(ctx, ps, canonical)
 		if err != nil {
 			h.handleStorageError(w, r, "List", err)
 			return
 		}
-		if honored {
-			w.Header().Set("Preference-Applied", "reference-id=canonical")
-		}
+		items[i] = item
+	}
+	if canonical {
+		w.Header().Set("Preference-Applied", "reference-id=canonical")
 	}
 
 	resp := PermissionSetListResponse{Items: items}
@@ -275,7 +286,6 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, canonicalIDPresent := rawFields["canonical_id"]
-
 	metadata, ok := h.requestMetadata(w, r, body)
 	if !ok {
 		return
@@ -288,11 +298,22 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Convert request service scopes to domain model
-	serviceScopes, err := h.convertServiceScopes(ctx, req.ServiceScopes)
+	capabilities, err := convertCapabilityEntries(ctx, h.capabilities, req.Capabilities, "capabilities")
 	if err != nil {
-		h.logger.WarnContext(ctx, "invalid service scopes", "error", err)
+		var resolutionErr referenceResolutionError
+		if errors.As(err, &resolutionErr) {
+			h.handleStorageError(w, r, "Update", resolutionErr.err)
+			return
+		}
+		h.logger.WarnContext(ctx, "invalid capability entries", "error", err)
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
+		return
+	}
+	// The response's references are resolved before the write, so that a failed lookup cannot
+	// report an error for a committed change.
+	refs, err := h.responseReferences(ctx, capabilities, false)
+	if err != nil {
+		h.handleStorageError(w, r, "Update", err)
 		return
 	}
 
@@ -310,7 +331,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		ID:               psID,
 		Name:             req.Name,
 		Description:      req.Description,
-		ServiceScopes:    serviceScopes,
+		Capabilities:     capabilities,
 		ObjectMetadata:   metadata,
 		CreatedAt:        existing.CreatedAt,
 		UpdatedAt:        time.Now().UTC(),
@@ -327,9 +348,7 @@ func (h *PermissionSetsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Return updated permission set
-	resp := h.toResponse(ps)
-	h.writeJSON(ctx, w, http.StatusOK, resp)
+	h.writeJSON(ctx, w, http.StatusOK, h.renderResponse(ps, false, refs))
 }
 
 // Delete handles DELETE /api/permission-sets/:id
@@ -366,7 +385,7 @@ func (h *PermissionSetsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 // validateCreateRequest validates the create permission set request.
-func (h *PermissionSetsHandler) validateCreateRequest(ctx context.Context, req *CreatePermissionSetRequest) error {
+func (h *PermissionSetsHandler) validateCreateRequest(_ context.Context, req *CreatePermissionSetRequest) error {
 	if req.Name == "" {
 		return errors.New("name is required")
 	}
@@ -376,81 +395,62 @@ func (h *PermissionSetsHandler) validateCreateRequest(ctx context.Context, req *
 	if req.Description == "" {
 		return errors.New("description is required")
 	}
-	if len(req.ServiceScopes) == 0 {
-		return errors.New("service_scopes must contain at least one entry")
-	}
-
-	for i, ss := range req.ServiceScopes {
-		if ss.ServiceID == "" {
-			return fmt.Errorf("service_scope[%d]: service_id is required", i)
-		}
-		for j, scope := range ss.Scopes {
-			if scope == "" {
-				return fmt.Errorf("service_scope[%d].scopes[%d]: scope cannot be empty", i, j)
-			}
-		}
-		if ss.RequirementType != "" {
-			rt := storage.RequirementType(ss.RequirementType)
-			if !rt.Valid() {
-				return fmt.Errorf("service_scope[%d]: invalid requirement_type %q", i, ss.RequirementType)
-			}
-		}
-		if h.providerScopeValidator != nil {
-			serviceID, err := h.resolveServiceID(ctx, ss.ServiceID)
-			if err != nil {
-				return fmt.Errorf("service_scope[%d]: invalid service_id: %w", i, err)
-			}
-			provider, err := h.providerScopeValidator.Get(ctx, serviceID)
-			if err != nil {
-				return fmt.Errorf("service_scope[%d]: failed to load service: %w", i, err)
-			}
-			if len(ss.Scopes) == 0 && len(provider.Scopes) > 0 {
-				return fmt.Errorf("service_scope[%d]: scopes are required for a scoped service", i)
-			}
-		}
+	if len(req.Capabilities) == 0 {
+		return errors.New("capabilities must contain at least one entry")
 	}
 
 	return nil
 }
 
-func (h *PermissionSetsHandler) convertServiceScopes(ctx context.Context, reqScopes []ServiceScopeRequest) ([]storage.ServiceScope, error) {
-	if len(reqScopes) == 0 {
-		return nil, errors.New("service_scopes must contain at least one entry")
+// toResponse renders a permission set. Capability canonical IDs are always included; with
+// canonical set, capability_id carries the canonical ID too.
+func (h *PermissionSetsHandler) toResponse(ctx context.Context, ps *storage.PermissionSet, canonical bool) (PermissionSetResponse, error) {
+	refs, err := h.responseReferences(ctx, ps.Capabilities, canonical)
+	if err != nil {
+		return PermissionSetResponse{}, err
 	}
-
-	result := make([]storage.ServiceScope, len(reqScopes))
-	for i, req := range reqScopes {
-		parsedServiceID, err := h.resolveServiceID(ctx, req.ServiceID)
-		if err != nil {
-			return nil, fmt.Errorf("service_scope[%d]: invalid service_id", i)
-		}
-
-		rt := storage.RequirementTypeOptional
-		if req.RequirementType != "" {
-			rt = storage.RequirementType(req.RequirementType)
-		}
-
-		result[i] = storage.ServiceScope{
-			ServiceID:       parsedServiceID,
-			Scopes:          req.Scopes,
-			RequirementType: rt,
-		}
-	}
-
-	return result, nil
+	return h.renderResponse(ps, canonical, refs), nil
 }
 
-func (h *PermissionSetsHandler) resolveServiceID(ctx context.Context, value string) (id.ServiceID, error) {
-	if resolver, ok := h.providerScopeValidator.(interface {
-		ResolveID(context.Context, string) (id.ServiceID, error)
-	}); ok {
-		return resolver.ResolveID(ctx, value)
-	}
-	return id.ParseServiceID(value)
+// permissionSetReferences holds what rendering a permission set needs besides the set.
+type permissionSetReferences struct {
+	capabilityCanonicalIDs map[id.CapabilityID]string
+	definitions            capability.Definitions
+	serviceCanonicalIDs    map[id.ServiceID]string
 }
 
-// toResponse converts a PermissionSet domain entity to PermissionSetResponse.
-func (h *PermissionSetsHandler) toResponse(ps *storage.PermissionSet) PermissionSetResponse {
+// responseReferences resolves the capability canonical IDs and definitions of entries, and with
+// canonical the canonical IDs of the services those capabilities need.
+func (h *PermissionSetsHandler) responseReferences(ctx context.Context, entries []storage.CapabilityEntry, canonical bool) (permissionSetReferences, error) {
+	refs := permissionSetReferences{definitions: capability.Definitions{}, serviceCanonicalIDs: map[id.ServiceID]string{}}
+	ids := capabilityEntryIDs(entries)
+	var err error
+	if refs.capabilityCanonicalIDs, err = capabilityCanonicalIDs(ctx, h.capabilities, ids); err != nil {
+		return permissionSetReferences{}, err
+	}
+	if h.capabilities != nil && len(ids) > 0 {
+		if refs.definitions, err = h.capabilities.Definitions(ctx, ids); err != nil {
+			return permissionSetReferences{}, err
+		}
+	}
+	if canonical && h.services != nil {
+		view := capability.SetServiceView(&storage.PermissionSet{Capabilities: entries}, refs.definitions)
+		serviceIDs := make([]id.ServiceID, len(view))
+		for i, service := range view {
+			serviceIDs[i] = service.ServiceID
+		}
+		if len(serviceIDs) > 0 {
+			if refs.serviceCanonicalIDs, err = h.services.CanonicalIDs(ctx, serviceIDs); err != nil {
+				return permissionSetReferences{}, err
+			}
+		}
+	}
+	return refs, nil
+}
+
+// renderResponse renders ps with its resolved references.
+func (h *PermissionSetsHandler) renderResponse(ps *storage.PermissionSet, canonical bool, refs permissionSetReferences) PermissionSetResponse {
+	canonicalIDs := refs.capabilityCanonicalIDs
 	resp := PermissionSetResponse{
 		ID:          ps.ID.String(),
 		CanonicalID: ps.CanonicalID,
@@ -460,48 +460,28 @@ func (h *PermissionSetsHandler) toResponse(ps *storage.PermissionSet) Permission
 		CreatedAt:   ps.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:   ps.UpdatedAt.Format(time.RFC3339),
 	}
-
-	resp.ServiceScopes = make([]ServiceScopeResponse, len(ps.ServiceScopes))
-	for i, ss := range ps.ServiceScopes {
-		resp.ServiceScopes[i] = ServiceScopeResponse{
-			ServiceID:       ss.ServiceID.String(),
-			Scopes:          ss.Scopes,
-			RequirementType: string(ss.RequirementType),
+	resp.Capabilities = make([]CapabilityEntryResponse, len(ps.Capabilities))
+	for i, entry := range ps.Capabilities {
+		capabilityID := entry.CapabilityID.String()
+		if canonical && canonicalIDs[entry.CapabilityID] != "" {
+			capabilityID = canonicalIDs[entry.CapabilityID]
+		}
+		resp.Capabilities[i] = CapabilityEntryResponse{
+			CapabilityID:    capabilityID,
+			CanonicalID:     canonicalIDs[entry.CapabilityID],
+			RequirementType: string(entry.RequirementType),
 		}
 	}
-
+	view := capability.SetServiceView(ps, refs.definitions)
+	resp.ServiceScopes = make([]ServiceScopeResponse, len(view))
+	for i, service := range view {
+		serviceID := service.ServiceID.String()
+		if canonical && refs.serviceCanonicalIDs[service.ServiceID] != "" {
+			serviceID = refs.serviceCanonicalIDs[service.ServiceID]
+		}
+		resp.ServiceScopes[i] = ServiceScopeResponse{ServiceID: serviceID, Scopes: service.Scopes, RequirementType: string(service.RequirementType)}
+	}
 	return resp
-}
-
-func (h *PermissionSetsHandler) applyCanonicalServiceScopes(ctx context.Context, permissionSets []*storage.PermissionSet, responses []*PermissionSetResponse) (bool, error) {
-	canonicalLookup, ok := h.providerScopeValidator.(interface {
-		CanonicalIDs(context.Context, []id.ServiceID) (map[id.ServiceID]string, error)
-	})
-	if !ok {
-		return false, nil
-	}
-	serviceIDs := make([]id.ServiceID, 0)
-	seen := make(map[id.ServiceID]struct{})
-	for _, permissionSet := range permissionSets {
-		for _, scope := range permissionSet.ServiceScopes {
-			if _, exists := seen[scope.ServiceID]; !exists {
-				seen[scope.ServiceID] = struct{}{}
-				serviceIDs = append(serviceIDs, scope.ServiceID)
-			}
-		}
-	}
-	canonicalIDs, err := canonicalLookup.CanonicalIDs(ctx, serviceIDs)
-	if err != nil {
-		return false, err
-	}
-	for i, permissionSet := range permissionSets {
-		for j, scope := range permissionSet.ServiceScopes {
-			if canonicalID, exists := canonicalIDs[scope.ServiceID]; exists {
-				responses[i].ServiceScopes[j].ServiceID = canonicalID // #nosec G602 -- private helper receives one response per permission set in the same order.
-			}
-		}
-	}
-	return true, nil
 }
 
 // handleStorageError converts storage errors to HTTP responses.

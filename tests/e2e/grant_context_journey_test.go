@@ -524,7 +524,7 @@ var _ = Describe("ExtProc grant context journeys", Label("grant-context"), func(
 				withoutReaderCanonicalID = newGrantContextJourney(time.Minute, true, func(f *authzenFixture) {
 					f.Reader.CanonicalID = nil
 					f.Reader.ClearCanonicalID = true
-					Expect(f.Storage.PermissionSets().Update(context.Background(), f.Reader)).To(Succeed())
+					Expect(fixtures.UpdatePermissionSet(context.Background(), f.Storage, f.Reader)).To(Succeed())
 				})
 			})
 

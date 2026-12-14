@@ -227,7 +227,6 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		providerClient = bootstrap.NewProtectedResourceHTTPClient(provider.Server, hosts...)
 		var err error
 		if usePostgres {
-			Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed())
 			postgres, err = bootstrap.NewPostgresFixture(context.Background())
 			Expect(err).NotTo(HaveOccurred())
 			config.Storage = ports.StorageConfig{
@@ -379,7 +378,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			BeforeEach(func() { usePostgres = true })
 
 			// US4-S5 from specs/050-oauth2-protected-resource-discovery/spec.md
-			It("should retain failed status and renew with the persisted credential", Label("protected-resource-discovery", "docker"), func() {
+			It("should retain failed status and renew with the persisted credential", Label("protected-resource-discovery"), func() {
 				serviceID := service["id"].(string)
 				connect(serviceID, providerClient)
 				beforeService, etag := readService(serviceID)

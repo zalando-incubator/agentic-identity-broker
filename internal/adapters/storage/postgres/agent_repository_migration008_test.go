@@ -16,7 +16,7 @@ func setupAgentConstraintTestDB(t *testing.T, upToMigration int) (*sql.DB, func(
 	t.Helper()
 
 	connString, cleanup := setupDatabaseFromTemplate(t, fmt.Sprintf("agent_constraint_%d", upToMigration), func(t *testing.T, dbName string) {
-		applyMigrationsUpToDatabase(t, requireSharedTestContainer(t), dbName, upToMigration)
+		applyMigrationsUpToDatabase(t, dbName, upToMigration)
 	})
 
 	db, err := sql.Open("pgx", connString)

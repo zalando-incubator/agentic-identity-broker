@@ -164,11 +164,10 @@ var _ = Describe("Agent Permission Requirements", func() {
 				ID:          githubPSID,
 				Name:        "GitHub Access",
 				Description: "Access GitHub repositories",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: githubService.ID, Scopes: []string{"repo", "user:email", "read:user"}, RequirementType: storage.RequirementTypeOptional},
-				},
 			}
-			err = testStorage.PermissionSets().Create(context.Background(), ps)
+			err = fixtures.SeedPermissionSet(context.Background(), testStorage, ps, fixtures.SetService{
+				ServiceID: githubService.ID, Scopes: []string{"repo", "user:email", "read:user"}, RequirementType: storage.RequirementTypeOptional,
+			})
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test permission set")
 		})
 
@@ -514,7 +513,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithPartialScopes := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fixtures.PlaceholderPermissionSetID, IncludedServiceIDs: []id.ServiceID{fixtures.PlaceholderServiceID}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithPartialScopes)
 			Expect(err).ToNot(HaveOccurred())
@@ -558,10 +557,11 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithRequiredScopes := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: agent.PermissionSets[0].PermissionSetID, IncludedServiceIDs: []id.ServiceID{githubService.ID}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(agent.PermissionSets[0].PermissionSetID, githubService.ID)},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithRequiredScopes)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(fixtures.SeedPlaceholderPermissionSet(context.Background(), testStorage, githubService.ID)).To(Succeed())
 
 			// And: User has an active session for the mandatory service with required scopes.
 			// Mandatory requirement validation is session-based — having a grant is necessary
@@ -647,7 +647,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			grantWithoutEmail := &storage.UserGrant{
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
-				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fixtures.PlaceholderPermissionSetID, IncludedServiceIDs: []id.ServiceID{fixtures.PlaceholderServiceID}}},
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)},
 			}
 			err = testStorage.UserGrants().Create(context.Background(), grantWithoutEmail)
 			Expect(err).ToNot(HaveOccurred())
@@ -720,7 +720,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 				grantWithoutServiceRequirements := &storage.UserGrant{
 					Principal:             id.Principal(userPrincipal),
 					AgentID:               agent.ID,
-					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: fixtures.PlaceholderPermissionSetID, IncludedServiceIDs: []id.ServiceID{fixtures.PlaceholderServiceID}}},
+					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)},
 				}
 				err := testStorage.UserGrants().Create(context.Background(), grantWithoutServiceRequirements)
 				Expect(err).ToNot(HaveOccurred())
@@ -1227,13 +1227,12 @@ var _ = Describe("Agent Permission Requirements", func() {
 				ID:          testPermissionSetID,
 				Name:        "GitHub Access " + testPermissionSetID.String()[:8],
 				Description: "Access to GitHub repositories",
-				ServiceScopes: []storage.ServiceScope{
-					{ServiceID: githubService.ID, Scopes: []string{"repo", "user:email"}, RequirementType: storage.RequirementTypeOptional},
-				},
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
 			}
-			err = testStorage.PermissionSets().Create(context.Background(), ps)
+			err = fixtures.SeedPermissionSet(context.Background(), testStorage, ps, fixtures.SetService{
+				ServiceID: githubService.ID, Scopes: []string{"repo", "user:email"}, RequirementType: storage.RequirementTypeOptional,
+			})
 			Expect(err).ToNot(HaveOccurred(), "Failed to create test permission set")
 
 			agent = fixtures.ValidAgent()
@@ -1416,5 +1415,87 @@ var _ = Describe("Agent Permission Requirements", func() {
 			Expect(respBody).To(HaveKey("error"))
 			Expect(respBody["error"]).ToNot(BeEmpty())
 		})
+	})
+})
+
+var _ = Describe("Agent Permission Requirements with capability entries", func() {
+	var (
+		env      *capabilityEnv
+		calendar fixtures.CapabilityGroupResponseBody
+		setID    string
+	)
+
+	BeforeEach(func() {
+		env = newCapabilityEnv()
+		googleID := env.google.ID.String()
+		calendar = env.createGroup(fixtures.CalendarGroupBody(googleID))
+		env.createGroup(fixtures.DriveGroupBody(googleID))
+		body := fixtures.CalendarSetBody()
+		body.Capabilities = []fixtures.CapabilityEntryBody{
+			fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)}
+		setID = env.createSet(body).ID
+	})
+
+	// Spec: US1.4 — specs/20261127-140720-capability-model/spec.md (User Story 1, Scenario US1.4)
+	It("accepts agent entries that tighten or subset capabilities and rejects entries that relax or add them", func() {
+		viewID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarView)
+		editID := calendar.CapabilityID(fixtures.CapabilityGoogleCalendarEdit)
+		agent := func(capabilities ...fixtures.CapabilityEntryBody) fixtures.AgentBody {
+			return fixtures.WorkspaceAssistantBody(env.google.ID.String(), fixtures.AgentPermissionSetBody{
+				PermissionSetID: setID, RequirementType: "mandatory", Capabilities: capabilities})
+		}
+		type entry struct {
+			CapabilityID    string `json:"capability_id"`
+			RequirementType string `json:"requirement_type"`
+		}
+		for _, accepted := range []struct {
+			name   string
+			body   fixtures.AgentBody
+			echoed []entry
+		}{
+			{"restating a mandatory capability", agent(fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleCalendarEdit)),
+				[]entry{{viewID, "mandatory"}, {editID, "optional"}}},
+			{"tightening an optional capability to mandatory", agent(fixtures.Mandatory(viewID), fixtures.Mandatory(fixtures.CapabilityGoogleCalendarEdit)),
+				[]entry{{viewID, "mandatory"}, {editID, "mandatory"}}},
+			{"listing a subset of the set's capabilities", agent(fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView)),
+				[]entry{{viewID, "mandatory"}}},
+		} {
+			By("accepting " + accepted.name)
+			resp := env.adminRequest(http.MethodPost, "/api/agents", accepted.body)
+			Expect(resp.Status).To(Equal(http.StatusCreated), "%s: %s", accepted.name, resp.Body)
+			created := capabilityDecode[struct {
+				ID             string `json:"id"`
+				PermissionSets []struct {
+					Capabilities []entry `json:"capabilities"`
+				} `json:"permission_sets"`
+			}](resp)
+			Expect(created.PermissionSets).To(HaveLen(1))
+			Expect(created.PermissionSets[0].Capabilities).To(Equal(accepted.echoed), accepted.name)
+			stored, err := env.store.Agents().Get(context.Background(), id.MustParseAgentID(created.ID))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(stored.PermissionSets[0].Capabilities).To(HaveLen(len(accepted.echoed)), accepted.name)
+		}
+
+		agentsBefore, err := env.store.Agents().List(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		emptyList := map[string]any{
+			"display_name": "Workspace Assistant", "description": "Empty capability list",
+			"permission_sets": []map[string]any{{"permission_set_id": setID, "requirement_type": "mandatory", "capabilities": []any{}}},
+		}
+		for _, rejected := range []struct {
+			name string
+			body any
+		}{
+			{"an entry that marks optional a capability the set marks mandatory", agent(fixtures.Optional(fixtures.CapabilityGoogleCalendarView))},
+			{"an entry that lists a capability the set does not include", agent(fixtures.Mandatory(fixtures.CapabilityGoogleCalendarView), fixtures.Optional(fixtures.CapabilityGoogleDriveView))},
+			{"an entry with an empty capability list", emptyList},
+		} {
+			By("rejecting " + rejected.name)
+			resp := env.adminRequest(http.MethodPost, "/api/agents", rejected.body)
+			Expect(resp.Status).To(Equal(http.StatusBadRequest), "%s: %s", rejected.name, resp.Body)
+		}
+		agentsAfter, err := env.store.Agents().List(context.Background())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(agentsAfter).To(HaveLen(len(agentsBefore)), "no rejected agent was stored")
 	})
 })

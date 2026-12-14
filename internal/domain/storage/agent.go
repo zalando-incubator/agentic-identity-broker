@@ -32,10 +32,13 @@ const (
 )
 
 // AgentPermissionSetEntry is one element of Agent.PermissionSets.
-// Pairs a permission set reference with its requirement type.
+// Pairs a permission set reference with its requirement type. Capabilities, when non-nil,
+// lists the subset of the set's capabilities the agent uses and may tighten optional ones to
+// mandatory; nil means every capability of the set with the set's requirement types.
 type AgentPermissionSetEntry struct {
 	PermissionSetID id.PermissionSetID `json:"permission_set_id"`
 	RequirementType RequirementType    `json:"requirement_type"`
+	Capabilities    []CapabilityEntry  `json:"capabilities,omitempty"`
 }
 
 // Agent represents an AI agent registered in the identity broker.
@@ -266,6 +269,7 @@ func (a *Agent) Copy() *Agent {
 			copy.PermissionSets[i] = AgentPermissionSetEntry{
 				PermissionSetID: ps.PermissionSetID,
 				RequirementType: ps.RequirementType,
+				Capabilities:    CopyCapabilityEntries(ps.Capabilities),
 			}
 		}
 	}
@@ -345,6 +349,11 @@ func (a *Agent) ValidatePermissionSets() error {
 		}
 		if prevIdx, exists := seen[ps.PermissionSetID]; exists {
 			return fmt.Errorf("duplicate permission_set_id %q found at indices %d and %d", ps.PermissionSetID, prevIdx, i)
+		}
+		if ps.Capabilities != nil {
+			if err := ValidateCapabilityEntries(ps.Capabilities); err != nil {
+				return fmt.Errorf("permission_sets[%d]: %w", i, err)
+			}
 		}
 		seen[ps.PermissionSetID] = i
 	}

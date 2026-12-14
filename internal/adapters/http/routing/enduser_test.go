@@ -26,6 +26,7 @@ import (
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -214,15 +215,7 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 			ID: fixtures.PlaceholderServiceID, DisplayName: "Router test provider", ClientID: "router-test-client",
 			Secret: model.NewEncryptedSecret([]byte("opaque-credential")), IssuerURI: "https://provider.example.test",
 		},
-		set: &domainstorage.PermissionSet{
-			ID:          fixtures.PlaceholderPermissionSetID,
-			Name:        "Router Permission Set",
-			Description: "Permission set for consent route tests",
-			ServiceScopes: []domainstorage.ServiceScope{{
-				ServiceID:       fixtures.PlaceholderServiceID,
-				RequirementType: domainstorage.RequirementTypeOptional,
-			}},
-		},
+		set: placeholderPermissionSet("Router Permission Set", "Permission set for consent route tests"),
 		session: &domainstorage.UserSession{
 			ID:                   id.NewSessionID(),
 			Principal:            id.Principal("user@example.com"),
@@ -264,6 +257,17 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	)
 
 	return router, testAgent.ID.String()
+}
+
+// placeholderPermissionSet returns the placeholder permission set with one optional
+// capability on the placeholder service, defined in routingCapabilities.
+func placeholderPermissionSet(name, description string) *domainstorage.PermissionSet {
+	permissionSet := routingCapabilities.Set(fixtures.PlaceholderPermissionSetID, name, capabilitytest.ServiceScope{
+		ServiceID:       fixtures.PlaceholderServiceID,
+		RequirementType: domainstorage.RequirementTypeOptional,
+	})
+	permissionSet.Description = description
+	return permissionSet
 }
 
 func newGrantRequest(t *testing.T, agentID string) *http.Request {

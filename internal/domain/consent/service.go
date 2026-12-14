@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
@@ -57,6 +58,9 @@ type Service struct {
 	providerService *thirdparty.ThirdpartyOAuth2ProviderService
 	grantRepo       ports.UserGrantRepository
 	psService       PermissionSetQuerier
+	capabilities    capability.Resolver
+	writeLock       ports.CapabilityModelWriteLock
+	currentSets     servicescope.PermissionSetLookup
 	sessionRepo     ports.UserSessionRepository
 	refreshRepo     ports.RefreshTokenSessionRepository
 	referenceReader ports.DomainEventReferenceReader
@@ -96,6 +100,13 @@ func (s *Service) WithEventReferenceReader(reader ports.DomainEventReferenceRead
 	return s
 }
 
+// WithCapabilities sets the capability resolver that derives granted capabilities and the
+// service views. Consent fails closed without it.
+func (s *Service) WithCapabilities(capabilities capability.Resolver) *Service {
+	s.capabilities = capabilities
+	return s
+}
+
 // ServiceScopeInfo is an OAuth2 scope with its human-readable description.
 type ServiceScopeInfo struct {
 	Name        string
@@ -113,10 +124,12 @@ type ServiceRequirementStatus struct {
 }
 
 // ResolvedPermissionSetEntry represents a permission set that has been resolved from the agent's
-// PermissionSets array, paired with its requirement type (mandatory or optional).
+// PermissionSets array, paired with its requirement type (mandatory or optional) and the
+// services its effective capabilities need for this agent.
 type ResolvedPermissionSetEntry struct {
 	PermissionSet   *storage.PermissionSet
 	RequirementType storage.RequirementType
+	Services        []capability.ServiceRequirement
 }
 
 // AgentConsentDetail is the unified result of GetAgentConsentDetail, containing everything
@@ -220,7 +233,7 @@ func (s *Service) resolveServiceRequirements(ctx context.Context, agent *storage
 		if req.RequireAllScopes {
 			scopeSet := make(map[string]struct{})
 			for _, entry := range resolvedPermissionSets {
-				for _, serviceScopes := range entry.PermissionSet.ServiceScopes {
+				for _, serviceScopes := range entry.Services {
 					if serviceScopes.ServiceID != req.ServiceID {
 						continue
 					}
@@ -269,17 +282,23 @@ func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agen
 		return nil, fmt.Errorf("failed to resolve permission sets for consent: %w", err)
 	}
 
-	requiredByID := make(map[id.PermissionSetID]storage.RequirementType)
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets, nil))
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve capabilities for consent: %w", err)
+	}
+
+	declaredByID := make(map[id.PermissionSetID]storage.AgentPermissionSetEntry)
 	for _, entry := range agent.PermissionSets {
-		requiredByID[entry.PermissionSetID] = entry.RequirementType
+		declaredByID[entry.PermissionSetID] = entry
 	}
 
 	result := make([]ResolvedPermissionSetEntry, 0, len(resolvedSets))
 	for _, ps := range resolvedSets {
-		if requirementType, exists := requiredByID[ps.ID]; exists {
+		if declared, exists := declaredByID[ps.ID]; exists {
 			result = append(result, ResolvedPermissionSetEntry{
 				PermissionSet:   ps,
-				RequirementType: requirementType,
+				RequirementType: declared.RequirementType,
+				Services:        capability.ServiceView(capability.EffectiveForAgent(agent, ps, declared, defs), defs),
 			})
 		}
 	}
@@ -287,12 +306,19 @@ func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agen
 	return result, nil
 }
 
+// ServiceInclusion is one permission set of a consent request with the services the user
+// included. The broker derives the granted capabilities from it (FR-010).
+type ServiceInclusion struct {
+	PermissionSetID    id.PermissionSetID
+	IncludedServiceIDs []id.ServiceID
+}
+
 // GrantRequest represents a request to grant or update permissions.
 type GrantRequest struct {
 	Principal             id.Principal
 	AgentID               id.AgentID
 	ValidUntil            *time.Time
-	GrantedPermissionSets []storage.GrantedPermissionSetEntry
+	GrantedPermissionSets []ServiceInclusion
 	// RequestedServiceIDs and ServiceScopeBindings come only from the validated, server-sealed
 	// authorization session; browser-supplied values never populate them.
 	RequestedServiceIDs  []id.ServiceID
@@ -304,8 +330,86 @@ type GrantRequest struct {
 // - Agent exists (FR-020)
 // - All requested scopes exist in their respective service configurations (FR-018)
 // - ValidUntil is in the future if provided (FR-016)
-// Returns the created/updated grant or an error.
-func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage.UserGrant, error) {
+// Returns the created/updated grant and, for each of its sets, the services its granted
+// capabilities need (FR-015). The services come from the capability definitions the grant was
+// validated against, so a caller needs no lookup after the write.
+//
+// Session checks can refresh provider tokens, so they run before the capability-model write
+// lock. Under the lock the capability checks run again; if the granted capabilities or their
+// definitions changed in between, the session checks are repeated against the new state.
+func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (grant *storage.UserGrant, included map[id.PermissionSetID][]id.ServiceID, err error) {
+	for attempt := 1; ; attempt++ {
+		checked, err := s.prepareGrant(ctx, req)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := s.checkSessions(ctx, req, checked); err != nil {
+			return nil, nil, err
+		}
+		changed := false
+		err = ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
+			current, err := s.prepareGrant(ctx, req)
+			if err != nil {
+				return err
+			}
+			if !checked.sameCapabilities(current) {
+				changed = true
+				return nil
+			}
+			grant, included, err = s.saveGrant(ctx, req, current)
+			return err
+		})
+		if err != nil || !changed {
+			return grant, included, err
+		}
+		if attempt == maxGrantAttempts {
+			return nil, nil, fmt.Errorf("%w: capabilities kept changing during consent", ErrGrantValidation)
+		}
+	}
+}
+
+// maxGrantAttempts bounds how often GrantConsent repeats its session checks when concurrent
+// capability-model writes change the grant between the checks and the lock.
+const maxGrantAttempts = 3
+
+// WithWriteLock serializes grant writes with capability removal, so a grant never stores a
+// capability that a concurrent removal deletes. Under the lock the grant is validated against
+// permission sets read from currentSets, which must read storage, not a cache.
+func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock, currentSets servicescope.PermissionSetLookup) *Service {
+	s.writeLock = lock
+	s.currentSets = currentSets
+	return s
+}
+
+// preparedGrant is a grant request validated against one read of the capability model.
+type preparedGrant struct {
+	agent   *storage.Agent
+	defs    capability.Definitions
+	granted []storage.GrantedPermissionSetEntry
+}
+
+// sameCapabilities reports whether other grants the same capabilities with the same
+// definitions, so session checks made against p still hold for other.
+func (p *preparedGrant) sameCapabilities(other *preparedGrant) bool {
+	if !permissionSetsMatch(p.granted, other.granted) {
+		return false
+	}
+	for _, entry := range p.granted {
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			if !slices.EqualFunc(p.defs[capabilityID].ServiceScopes, other.defs[capabilityID].ServiceScopes,
+				func(l, r storage.CapabilityServiceScope) bool {
+					return l.ServiceID == r.ServiceID && slices.Equal(l.Scopes, r.Scopes)
+				}) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// prepareGrant runs the capability checks of a grant request and derives the capabilities it
+// grants. It reads only the broker's storage.
+func (s *Service) prepareGrant(ctx context.Context, req *GrantRequest) (*preparedGrant, error) {
 	agent, err := s.agentRepo.Get(ctx, req.AgentID)
 	if err != nil {
 		if errors.Is(err, ports.ErrNotFound) {
@@ -332,56 +436,83 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 	var resolvedPS []*storage.PermissionSet
 	if len(psIDs) > 0 {
 		var resolveErr error
-		resolvedPS, resolveErr = s.psService.GetByIDs(ctx, psIDs)
+		var sets servicescope.PermissionSetLookup = s.psService
+		if s.currentSets != nil {
+			sets = s.currentSets
+		}
+		resolvedPS, resolveErr = sets.GetByIDs(ctx, psIDs)
 		if resolveErr != nil {
 			return nil, fmt.Errorf("failed to resolve permission sets: %w", resolveErr)
 		}
 	}
 
-	// FR-018: Validate that every IncludedServiceID is declared in the referenced
-	// permission set's ServiceScopes.
-	if err := s.validateScopeInclusionWithResolved(ctx, req.GrantedPermissionSets, resolvedPS); err != nil {
+	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedPS, nil))
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve capabilities: %w", err)
+	}
+
+	// FR-018: Validate that every included service is needed by a capability of the referenced
+	// permission set.
+	if err := s.validateScopeInclusionWithResolved(ctx, req.GrantedPermissionSets, resolvedPS, defs); err != nil {
 		return nil, err
 	}
 
 	// T047: Validate mandatory PS presence and service ID subset.
-	if err := s.validateGrantStructureWithResolved(ctx, agent, req.GrantedPermissionSets, resolvedPS); err != nil {
+	if err := s.validateGrantStructureWithResolved(ctx, agent, req.GrantedPermissionSets, resolvedPS, defs); err != nil {
 		return nil, err
 	}
 
-	// Requested services (Feature 055) are checked before the generic session-presence rule so
-	// the submission reports which requested service is unsatisfied.
-	if err := s.validateRequestedServices(ctx, agent, req); err != nil {
+	// FR-010: store exactly the effective capabilities whose services are all included.
+	granted, err := deriveGrantedCapabilities(agent, req.GrantedPermissionSets, resolvedPS, defs)
+	if err != nil {
 		return nil, err
+	}
+	return &preparedGrant{agent: agent, defs: defs, granted: granted}, nil
+}
+
+// checkSessions validates the user's sessions for a prepared grant. Requested-service checks
+// can refresh provider tokens.
+func (s *Service) checkSessions(ctx context.Context, req *GrantRequest, p *preparedGrant) error {
+	// Requested services (Feature 055) are checked against what will be stored, before the
+	// generic session-presence rule, so the submission reports which requested service is
+	// unsatisfied.
+	if err := s.validateRequestedServices(ctx, p.agent, req, p.granted); err != nil {
+		return err
 	}
 
 	// FR-020: Validate every included service has an active OAuth2 session.
 	if len(req.GrantedPermissionSets) > 0 {
 		sessions, sessErr := s.sessionRepo.ListActiveByPrincipal(ctx, req.Principal)
 		if sessErr != nil {
-			return nil, fmt.Errorf("failed to list sessions for submission validation: %w", sessErr)
+			return fmt.Errorf("failed to list sessions for submission validation: %w", sessErr)
 		}
 		activeIDs := make([]id.ServiceID, len(sessions))
 		for i, sess := range sessions {
 			activeIDs[i] = sess.ServiceID
 		}
-		if err := s.ValidateSubmission(ctx, agent, req.GrantedPermissionSets, activeIDs); err != nil {
-			return nil, err
+		if err := s.ValidateSubmission(ctx, p.agent, req.GrantedPermissionSets, activeIDs); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+// saveGrant writes a prepared grant.
+func (s *Service) saveGrant(ctx context.Context, req *GrantRequest, p *preparedGrant) (*storage.UserGrant, map[id.PermissionSetID][]id.ServiceID, error) {
+	granted, defs := p.granted, p.defs
 
 	// Check for existing grant (upsert semantics)
 	existingGrant, err := s.grantRepo.FindByPrincipalAndAgent(ctx, req.Principal, req.AgentID)
 	if err != nil && !errors.Is(err, ports.ErrNotFound) {
-		return nil, fmt.Errorf("failed to find existing grant: %w", err)
+		return nil, nil, fmt.Errorf("failed to find existing grant: %w", err)
 	}
 
 	var grant *storage.UserGrant
 	var previousFields []any
 	event := "consent.grant.created"
 	if existingGrant != nil {
-		if grantMatchesRequest(existingGrant, req) {
-			return existingGrant.Copy(), nil
+		if grantMatchesRequest(existingGrant, req, granted) {
+			return existingGrant.Copy(), includedServicesBySet(granted, defs), nil
 		}
 		expired := existingGrant.ValidUntil != nil && !existingGrant.ValidUntil.UTC().After(s.now().UTC())
 
@@ -392,20 +523,20 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 		}
 		// Update existing grant (FR-013)
 		existingGrant.ValidUntil = req.ValidUntil
-		existingGrant.GrantedPermissionSets = req.GrantedPermissionSets
+		existingGrant.GrantedPermissionSets = granted
 		existingGrant.UpdatedAt = time.Now()
 
 		if err := existingGrant.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrGrantValidation, err)
+			return nil, nil, fmt.Errorf("%w: %w", ErrGrantValidation, err)
 		}
 		if expired {
 			if err := s.revokeRefreshSessions(ctx, req.Principal, req.AgentID, "expired_grant_renewed"); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 
 		if err := s.grantRepo.Update(ctx, existingGrant); err != nil {
-			return nil, fmt.Errorf("failed to update grant: %w", err)
+			return nil, nil, fmt.Errorf("failed to update grant: %w", err)
 		}
 		grant = existingGrant
 		event = "consent.grant.updated"
@@ -416,18 +547,18 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 			Principal:             req.Principal,
 			AgentID:               req.AgentID,
 			ValidUntil:            req.ValidUntil,
-			GrantedPermissionSets: req.GrantedPermissionSets,
+			GrantedPermissionSets: granted,
 			CreatedAt:             time.Now(),
 			UpdatedAt:             time.Now(),
 		}
 
 		if err := grant.ValidateForCreate(); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrGrantValidation, err)
+			return nil, nil, fmt.Errorf("%w: %w", ErrGrantValidation, err)
 		}
 
 		candidateID := grant.ID
 		if err := s.grantRepo.Create(ctx, grant); err != nil {
-			return nil, fmt.Errorf("failed to create grant: %w", err)
+			return nil, nil, fmt.Errorf("failed to create grant: %w", err)
 		}
 		if grant.ID != candidateID {
 			event = "consent.grant.updated"
@@ -451,7 +582,7 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (*storage
 		s.logger.InfoContext(ctx, "grant created", fields...)
 	}
 
-	return grant.Copy(), nil
+	return grant.Copy(), includedServicesBySet(grant.GrantedPermissionSets, defs), nil
 }
 
 func grantAuditValidUntil(validUntil *time.Time) any {
@@ -461,9 +592,9 @@ func grantAuditValidUntil(validUntil *time.Time) any {
 	return validUntil.UTC().Format(time.RFC3339Nano)
 }
 
-// ValidateSubmission validates that every service in the grant's included_service_ids
-// has an active session (FR-020). Returns a descriptive error listing unconnected services if not.
-func (s *Service) ValidateSubmission(ctx context.Context, agent *storage.Agent, grantedPS []storage.GrantedPermissionSetEntry, activeSessionServiceIDs []id.ServiceID) error {
+// ValidateSubmission validates that every included service has an active session (FR-020).
+// Returns a descriptive error listing unconnected services if not.
+func (s *Service) ValidateSubmission(ctx context.Context, agent *storage.Agent, grantedPS []ServiceInclusion, activeSessionServiceIDs []id.ServiceID) error {
 	if len(grantedPS) == 0 {
 		return nil
 	}
@@ -504,7 +635,7 @@ func (s *Service) ValidateSubmission(ctx context.Context, agent *storage.Agent, 
 // 2. All mandatory permission_set_ids for the agent are present
 // 3. Mandatory PS entries must have len(IncludedServiceIDs) >= 1
 // 4. For each PS entry, included_service_ids is a subset of PS ServiceScope ∩ agent SR
-func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *storage.Agent, entries []storage.GrantedPermissionSetEntry, resolvedSets []*storage.PermissionSet) error {
+func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *storage.Agent, entries []ServiceInclusion, resolvedSets []*storage.PermissionSet, defs capability.Definitions) error {
 	if len(agent.PermissionSets) == 0 {
 		return fmt.Errorf("%w: agent must declare at least one permission set", ErrMissingMandatoryPS)
 	}
@@ -561,13 +692,17 @@ func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *s
 		}
 	}
 
+	declaredEntries := make(map[id.PermissionSetID]storage.AgentPermissionSetEntry, len(agent.PermissionSets))
+	for _, aps := range agent.PermissionSets {
+		declaredEntries[aps.PermissionSetID] = aps
+	}
 	psValidServices := make(map[id.PermissionSetID]map[id.ServiceID]bool, len(resolvedSets))
 	// psMandatoryServices: services that must always be in included_service_ids for a selected PS
-	// (SR mandatory OR ServiceScope.requirement_type=mandatory, intersected with agent SR)
+	// (SR mandatory OR needed by a capability mandatory for the agent, intersected with agent SR)
 	psMandatoryServices := make(map[id.PermissionSetID][]id.ServiceID, len(resolvedSets))
 	for _, ps := range resolvedSets {
 		validServices := make(map[id.ServiceID]bool)
-		for _, ss := range ps.ServiceScopes {
+		for _, ss := range capability.ServiceView(capability.EffectiveForAgent(agent, ps, declaredEntries[ps.ID], defs), defs) {
 			// When the agent has no service_requirements, all PS ServiceScopes are valid.
 			// When the agent has SR, only services in the intersection (PS ∩ SR) are valid.
 			if len(agentSRServiceIDs) == 0 || agentSRServiceIDs[ss.ServiceID] {
@@ -610,13 +745,43 @@ func (s *Service) validateGrantStructureWithResolved(_ context.Context, agent *s
 	return nil
 }
 
-func grantMatchesRequest(grant *storage.UserGrant, req *GrantRequest) bool {
+// deriveGrantedCapabilities computes, for each submitted set, the agent's effective
+// capabilities whose services are all included (FR-010, research R5). It rejects a request in
+// which a mandatory capability needs an excluded service or an included service yields no
+// capability, with ErrInvalidServiceInclusion.
+func deriveGrantedCapabilities(agent *storage.Agent, entries []ServiceInclusion, resolvedSets []*storage.PermissionSet, defs capability.Definitions) ([]storage.GrantedPermissionSetEntry, error) {
+	sets := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedSets))
+	for _, ps := range resolvedSets {
+		sets[ps.ID] = ps
+	}
+	granted := make([]storage.GrantedPermissionSetEntry, 0, len(entries))
+	for _, entry := range entries {
+		set, ok := sets[entry.PermissionSetID]
+		if !ok {
+			return nil, fmt.Errorf("%w: permission set %s no longer exists", ErrInvalidServiceInclusion, entry.PermissionSetID)
+		}
+		index := slices.IndexFunc(agent.PermissionSets, func(declared storage.AgentPermissionSetEntry) bool {
+			return declared.PermissionSetID == entry.PermissionSetID
+		})
+		if index < 0 {
+			return nil, fmt.Errorf("%w: permission set %s is not declared by the agent", ErrGrantValidation, entry.PermissionSetID)
+		}
+		capabilityIDs, err := capability.ForIncludedServices(capability.EffectiveForAgent(agent, set, agent.PermissionSets[index], defs), defs, entry.IncludedServiceIDs)
+		if err != nil {
+			return nil, fmt.Errorf("%w: permission set %s: %w", ErrInvalidServiceInclusion, entry.PermissionSetID, err)
+		}
+		granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, GrantedCapabilityIDs: capabilityIDs})
+	}
+	return granted, nil
+}
+
+func grantMatchesRequest(grant *storage.UserGrant, req *GrantRequest, granted []storage.GrantedPermissionSetEntry) bool {
 	if grant == nil || req == nil {
 		return false
 	}
 
 	return validUntilMatches(grant.ValidUntil, req.ValidUntil) &&
-		permissionSetsMatch(grant.GrantedPermissionSets, req.GrantedPermissionSets)
+		permissionSetsMatch(grant.GrantedPermissionSets, granted)
 }
 
 func validUntilMatches(left, right *time.Time) bool {
@@ -633,7 +798,7 @@ func validUntilMatches(left, right *time.Time) bool {
 func permissionSetsMatch(left, right []storage.GrantedPermissionSetEntry) bool {
 	return slices.EqualFunc(left, right, func(l, r storage.GrantedPermissionSetEntry) bool {
 		return l.PermissionSetID == r.PermissionSetID &&
-			slices.Equal(l.IncludedServiceIDs, r.IncludedServiceIDs)
+			slices.Equal(l.GrantedCapabilityIDs, r.GrantedCapabilityIDs)
 	})
 }
 
@@ -755,20 +920,22 @@ func (s *Service) VerifyAgentAccess(ctx context.Context, principal id.Principal,
 	return grant.Copy(), nil
 }
 
-// validateScopeInclusionWithResolved checks that every IncludedServiceID in each
-// grant entry is present in the referenced permission set's ServiceScopes (FR-018).
+// validateScopeInclusionWithResolved checks that every included service of each entry is
+// needed by a capability of the referenced permission set (FR-018).
 // Accepts pre-resolved permission sets to avoid a redundant GetByIDs call.
 // Returns ErrInvalidScopes if any included service is not declared in the PS.
-func (s *Service) validateScopeInclusionWithResolved(_ context.Context, entries []storage.GrantedPermissionSetEntry, resolvedSets []*storage.PermissionSet) error {
+func (s *Service) validateScopeInclusionWithResolved(_ context.Context, entries []ServiceInclusion, resolvedSets []*storage.PermissionSet, defs capability.Definitions) error {
 	if len(entries) == 0 {
 		return nil
 	}
 
 	psServiceIDs := make(map[id.PermissionSetID]map[id.ServiceID]bool, len(resolvedSets))
 	for _, ps := range resolvedSets {
-		svcSet := make(map[id.ServiceID]bool, len(ps.ServiceScopes))
-		for _, ss := range ps.ServiceScopes {
-			svcSet[ss.ServiceID] = true
+		svcSet := make(map[id.ServiceID]bool)
+		for _, entry := range ps.Capabilities {
+			for _, serviceID := range defs[entry.CapabilityID].ServiceIDs() {
+				svcSet[serviceID] = true
+			}
 		}
 		psServiceIDs[ps.ID] = svcSet
 	}
@@ -811,6 +978,30 @@ func sortAgentDelegations(delegations []AgentDelegation) {
 		}
 		return delegations[i].AgentID.String() < delegations[j].AgentID.String()
 	})
+}
+
+// IncludedServices returns, per granted permission set, the services the grant's capabilities
+// need (FR-015): the grant read model's service view.
+func (s *Service) IncludedServices(ctx context.Context, grant *storage.UserGrant) (map[id.PermissionSetID][]id.ServiceID, error) {
+	var granted []id.CapabilityID
+	for _, entry := range grant.GrantedPermissionSets {
+		granted = append(granted, entry.GrantedCapabilityIDs...)
+	}
+	defs, err := capability.Resolve(ctx, s.capabilities, granted)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve granted capabilities: %w", err)
+	}
+	return includedServicesBySet(grant.GrantedPermissionSets, defs), nil
+}
+
+// includedServicesBySet returns, for each grant entry, the services its granted capabilities
+// need (FR-015).
+func includedServicesBySet(entries []storage.GrantedPermissionSetEntry, defs capability.Definitions) map[id.PermissionSetID][]id.ServiceID {
+	result := make(map[id.PermissionSetID][]id.ServiceID, len(entries))
+	for _, entry := range entries {
+		result[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
+	}
+	return result
 }
 
 // GetUserGrants retrieves all grants for a specific principal and agent.

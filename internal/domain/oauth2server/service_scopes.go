@@ -137,7 +137,7 @@ func (p *Provider) checkRequestedServiceScopes(ctx context.Context, req *fosite.
 	if err != nil {
 		return transient(refreshScopeGrantLookupFailed)
 	}
-	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets) {
+	if servicescope.UndeclaredPermissionSet(agent, grant.GrantedPermissionSets, nil) {
 		return refuse(unattributed, id.ServiceID{}, refreshScopePermissionSetUndeclared)
 	}
 	outcomes, err := p.serviceEvaluator.Evaluate(ctx, principal, agent, grant.GrantedPermissionSets, requested.ServiceIDs())
