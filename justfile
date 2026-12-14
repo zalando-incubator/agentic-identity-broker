@@ -213,8 +213,8 @@ deps:
     @echo "Verifying Go modules..."
     go mod verify
 
-# Run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
-lint:
+# Validate the OpenAPI documents, run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
+lint: openapi-validate
     #!/usr/bin/env bash
     set -euo pipefail
     echo "Running linter..."
