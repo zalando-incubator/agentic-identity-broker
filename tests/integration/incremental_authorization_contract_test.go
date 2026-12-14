@@ -111,6 +111,19 @@ func TestAgentIconsRevisionContract(t *testing.T) {
 			assert.NotContains(t, required, member.field)
 		})
 	}
+	t.Run("CIMDMetadata_informational_logo", func(t *testing.T) {
+		owner := schemas["CIMDMetadata"].(map[string]any)
+		logo := owner["properties"].(map[string]any)["logo_uri"].(map[string]any)
+		assert.Equal(t, "string", logo["type"])
+		assert.Equal(t, "uri", logo["format"])
+		assert.Equal(t, true, logo["nullable"])
+		assert.NotContains(t, owner["required"], "logo_uri")
+		deprecated, _ := logo["deprecated"].(bool)
+		assert.False(t, deprecated)
+		for _, phrase := range []string{"Client-asserted informational", "Never Agent identity artwork", "cannot override operator SVG", "absent, loading, or failed icon fallback", "CIMD section renders no artwork"} {
+			assert.Contains(t, logo["description"], phrase)
+		}
+	})
 	assert.Contains(t, schemas["AgentDetail"].(map[string]any)["description"], "Mixed-casing compatibility")
 	for _, member := range []struct{ schema, replacement string }{
 		{"AgentDelegation", "iconSvg"},

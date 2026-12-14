@@ -4375,7 +4375,11 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Logo URL from the CIMD document, if present. Always an absolute HTTPS URL.
+          description: |
+            Client-asserted informational logo URI from the client metadata document, if present.
+            Always an absolute HTTPS URL. Never Agent identity artwork: it cannot override operator SVG
+            or supply an absent, loading, or failed icon fallback, and the CIMD section renders no artwork.
+            Retained without deprecation; type, optionality, and value delivery are unchanged.
           example: https://agent.example.com/logo.png
     DelegatedToken:
       type: object

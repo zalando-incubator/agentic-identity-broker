@@ -209,6 +209,19 @@ clients do not fetch an image URL or a separate asset endpoint.
 | `GET /api/consent/agents/{agent-id}` → `data.agent` | `icon_svg` | Current icon of this Agent |
 | `GET /api/approvals/{id}` → `data` | `agent_icon_svg` | Current icon of the requesting Agent; single detail only |
 
+### Canonical concept and wire aliases
+
+| Canonical domain concept | End-User 2.4.0 wire alias | Read model |
+| --- | --- | --- |
+| Agent Icon (`Agent.IconSVG`) | `iconSvg` | `AgentDelegation` |
+| Agent Icon (`Agent.IconSVG`) | `icon_svg` | `AgentDetail` |
+| Agent Icon (`Agent.IconSVG`) | `agent_icon_svg` | `ToolApprovalSingleDetail` |
+
+These are projections of one current Agent Icon, not three artwork sources. The
+compatibility target is to align all three projections on `agent_icon_svg` as part
+of the End-User API `3.0.0` `logoUrl` removal. No member is renamed or removed in
+`2.4.0`; clients continue to use the wire aliases above.
+
 All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
 publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
 are compatible wrappers with unchanged effective constraints.
@@ -301,9 +314,14 @@ the existing initial while absent, loading, or failed. Preserve the existing siz
 Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
 are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
 throughout 2.x; removal targets End-User API `3.0.0`, not `2.4.0`. They are neither
-SVG-source aliases nor browser fallbacks. Client-asserted `cimd_metadata.logo_uri` also
-never supplies these identity blocks. The separate CIMD information section displays
-no artwork from `logoUrl`, `logo_uri`, or Agent SVG; its non-artwork information is unchanged.
+SVG-source aliases nor browser fallbacks.
+
+`CIMDMetadata.logo_uri` (`cimd_metadata.logo_uri`) remains optional, client-asserted
+informational URI metadata, without deprecation or removal. Its type and value
+delivery are unchanged. It is never Agent identity artwork: it cannot override
+operator SVG or supply an absent, loading, or failed icon fallback. The separate
+CIMD information section displays no artwork from `logoUrl`, `logo_uri`, or Agent
+SVG; its non-artwork information is unchanged.
 
 ## Service Icons
 
