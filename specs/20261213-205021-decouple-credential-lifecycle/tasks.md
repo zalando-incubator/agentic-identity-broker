@@ -1,0 +1,672 @@
+---
+
+description: "Task list for separate credential writes of services and service accounts (Admin API 5.0.0)"
+---
+
+# Tasks: Decouple the Credential Lifecycle of Services and Service Accounts from Entity Updates
+
+**Input**: Design documents from `specs/20261213-205021-decouple-credential-lifecycle/`
+
+**Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`,
+`contracts/admin-credential-openapi.yaml`, `contracts/observability.md`, `quickstart.md`
+
+**Tests**: Mandatory red-green-refactor under Constitution Principles VIII and XIII. Write each
+test first, see it fail on a concrete assertion where it runs locally, then implement. Red-run
+evidence is not required. The Docker-backed suite (`just test-integration-infra`) may first run in
+CI on the pushed commit.
+
+**Organization**: A refactoring phase, shared design and a foundation precede one phase per user
+story in spec priority order. Paths are relative to the repository root. `[P]` means a different
+file and no dependency on an unfinished task in the same batch.
+
+**References**: `R<n>` is a section of `research.md`. "Check `<n>`" is a row of the named
+write-outcome table in `data-model.md`. `US<n>.<m>` is Scenario `m` of User Story `n` in `spec.md`.
+`contracts/...` and the other design documents are in the feature directory. Operation and
+function names from `data-model.md` §Domain service operations are working names.
+
+## 🔒 Feature Scope [MANDATORY]
+
+- Every task cites a requirement, an acceptance scenario, a success criterion or a binding
+  constraint of this feature.
+- No task changes a configuration key, a Helm value or template, a CDK resource, ExtProc code, the
+  End-User API or a React component (R21). No task adds a compatibility mode for Admin API 4.x
+  (FR-030), a delete on a credential resource (FR-016), a check of a credential against its
+  provider (#695), or ETag support for agents, capability groups or permission sets (spec, Out of
+  Scope).
+- No task adds a conversion of a manual service to a discovery-managed client. The configuration
+  write gets only the `409` of FR-010 (a) in front of the present rule (plan Review Items,
+  SPEC-DISCOVERY).
+- The maintainer confirms the contract and the Review Items of `plan.md` in writing before
+  Phase 2f and Phase 2.5 start (T011; spec API-005; Principle X).
+- Existing E2E and integration suites change request bodies and response assertions only. Their
+  scenarios and their 1:1 mapping to their own specifications stay (R20).
+- Findings outside this scope are described to the user, not corrected here. Only user-approved
+  issue URLs are recorded, under the `Future Work` note in this file.
+
+---
+
+## Phase 0: Pre-implementation Refactoring [OPTIONAL]
+
+**Purpose**: Split configuration validation from credential-state validation without a change of
+behaviour, so that Phases 3 to 5 can change the rules in reviewable steps (R2; plan §Implementation
+Phase Overview).
+
+**📝 REVIEW DISCIPLINE**: Commit this phase separately, ahead of the feature commits in the same PR.
+
+- [ ] T001 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md` and `tests/integration/AGENTS.md`. Then list every rule that `ValidateForCreate` and `ValidateForUpdate` in `internal/domain/model/thirdparty_oauth2_provider.go` apply, in call order, and classify each as configuration or credential state by the field groups of `data-model.md` §ThirdpartyOAuth2Service. Write the list to the `## Design notes` section of `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (R2; FR-006).
+- [ ] T002 Add characterisation tests to `internal/domain/model/thirdparty_oauth2_provider_test.go`: one table over the seven modes of `data-model.md` §Credential modes, for create and for update, that asserts the present result of `ValidateForCreate` and `ValidateForUpdate` (no error, or the exact error) for a valid case and for each credential rule of the list of T001. The tests pass before T003 (R2; plan §Unit & Integration Tests; Principle VIII).
+- [ ] T003 In `internal/domain/model/thirdparty_oauth2_provider.go`, split the validation into one function for configuration and one for credential state. `ValidateForCreate` and `ValidateForUpdate` call both in the present order. Change no exported identifier, no error text and no call site (R2).
+- [ ] T004 Run `just check` and `just test`. Confirm that no existing test changed except the additions of T002 in `internal/domain/model/thirdparty_oauth2_provider_test.go`, and commit Phase 0 on its own (R2; constitution, Task List Requirements).
+
+**Checkpoint**: Validation is split, all existing tests pass, no behaviour changed.
+
+---
+
+## Phase 1: Setup
+
+- [ ] T005 Confirm that `059` is the next free number in `migrations/`, that `.specify/feature.json` selects `specs/20261213-205021-decouple-credential-lifecycle`, and that the feature needs no new module in `go.mod` (DB-002; plan §Technical Context).
+
+---
+
+## 🔒 Phase 2: Design Preconditions (Blocking Prerequisites) [MANDATORY]
+
+**Purpose**: Domain, configuration, API, database, journey, E2E and observability design before
+feature code.
+
+**⚠️ CRITICAL**: No feature code before this phase completes. Phase 0 is not feature code.
+
+### Phase 2a: Domain Model & Glossary [MANDATORY]
+
+**Constitution Reference**: Principles II, V
+
+- [ ] T006 Verify `specs/20261213-205021-decouple-credential-lifecycle/data-model.md` against `spec.md` §Domain Model and FR-001 to FR-034: the field groups and the new field of the service aggregate, the five invariants, `ServiceCredentialMetadata`, the three derived predicates, the seven credential modes, and each write-outcome table. Correct `data-model.md` only where it contradicts the spec (Principle V).
+- [ ] T007 [P] Add Configuration Write, Credential Write, Service Credential, Credential Metadata and Token Destination to the glossary of `ARCHITECTURE.md` §12 and to the Domain Glossary table of `AGENTS.md`, with the definitions of `data-model.md` §Glossary entries (spec §Domain Model; API-007; Principle V).
+
+**Checkpoint**: Domain model verified, glossary updated.
+
+### Phase 2b: Configuration Design [MANDATORY]
+
+**Constitution Reference**: Principle VII
+
+- [ ] T008 Confirm that no configuration parameter changes: no change to `internal/ports/config.go`, to a key in `docs/configuration.md`, to a file in `examples/config/` other than the sentence of T104, or to values and templates in `charts/agentic-identity-broker/`. The chart's existing migration Job applies `059`. Record the result in the `## Design notes` section of `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (R21; spec, Out of Scope; Principle VII).
+
+**Checkpoint**: No configuration or Helm change, confirmed.
+
+### Phase 2c: API Design [MANDATORY]
+
+**Constitution Reference**: Principles II, IV, X
+
+- [ ] T009 Merge `specs/20261213-205021-decouple-credential-lifecycle/contracts/admin-credential-openapi.yaml` into `api/admin/openapi.yaml`: `info.version` `5.0.0`; the description section "Credential resources (Admin API 5.0.0)" with its migration table; the two `credential` path items with their examples; `CredentialIfMatch` and `ServiceETag`; `ServiceCredential`, `ServiceCredentialCreateRequest` and `ServiceCredentialWriteRequest`; the changed `Service`, `ServiceCreateRequest`, `ServiceUpdateRequest` and `ServiceAccountUpdateRequest`; and the new `400` and `409` examples on the four changed operations. Remove `StoredServiceCredentialsRequest`, `ManualStoredServiceCredentialsRequest`, `ManualStoredServiceSecretRetentionRequest` and the section "Stored Client Secret Retention (Admin API 3.2.0)"; fold `ServiceCredentialMetadataBoundary` and `FilesystemServiceFields` into the new schemas. Keep the enums and nullability of `data-model.md` `ServiceCredentialMetadata.credential_source`, `ServiceCredentialMetadata.client_registration`, `ServiceCredentialMetadata.token_endpoint_auth_method`, `ServiceCredentialMetadata.client_id`, `ServiceCredentialMetadata.secret_stored`, `ServiceCredentialMetadata.managed_by` and `ServiceCredentialMetadata.changed_at`. Leave every other operation unchanged (API-001 to API-004; FR-030; R20; Principles IV, X).
+- [ ] T010 Verify the merged `api/admin/openapi.yaml` against Journeys 1 to 5 of `spec.md` and the fixed messages of R17: status codes, `ETag` and `If-Match`, bodies and message text. Confirm by search that the text `REDACTED` occurs only in sentences that say it is refused, and in no example or enum, and that `api/enduser/openapi.yaml` is unchanged (API-001, API-004, API-008; quickstart §6).
+- [ ] T011 Present the merged contract and the eleven Review Items of `specs/20261213-205021-decouple-credential-lifecycle/plan.md` (API-CONTRACT, API-OPERATOR, API-ECHO, DEC-LEVEL, SPEC-DISCOVERY, DEC-LEAVE-DISCOVERY, DEC-DCR-TIME, DEC-AUDIT, DB-059, ADR-NEW, TEST-RETENTION) to the maintainer and get a written answer for each. Stop until the answer is given. For a corrected item, change the design documents, `api/admin/openapi.yaml` and this file before any later task starts. When SPEC-DISCOVERY is confirmed, change the last sentence of FR-010 and its clarification entry in `spec.md` to "keeps its present rules" (API-005; Principle X; constitution, Feature Scope).
+- [ ] T012 Write `adrs/<UTC creation time>-separate-credential-writes.md` with status "Accepted" (Context, Decision, Consequences): the rule of FR-001 to FR-004 for every Admin API entity that holds secret material, the two credential resources, the destination rule, the conversion rule, Google-flavor handling, required `If-Match` on credential writes, the read shape without a placeholder, and the maintainer's confirmation from T011 with its date. Add the supersession note that names the new ADR to `adrs/20261202-083036-service-put-keeps-stored-client-secret.md` (superseded) and to `adrs/041-oauth2-client-secret-file-overrides.md`, `adrs/044-client-registration-independent-of-authentication.md`, `adrs/040-protected-resource-discovery-and-dcr.md` and `adrs/20261125-154231-service-accounts-stored-jwt.md` (partly superseded, with the part that R19 names). Add the ADR to `ARCHITECTURE.md` §10 and to the ADR Decision Index of `AGENTS.md`, and correct the index rows of the five ADRs (FR-004; API-006; R19; Principle II).
+- [ ] T013 [P] Add the Admin API `5.0.0` paragraph to the API versioning text of `ARCHITECTURE.md` §5: a breaking change on the existing routes, no compatibility endpoint, the removed and added members, and the link to the new ADR (API-007; FR-030).
+
+**Checkpoint**: Contract merged and confirmed in writing; ADR accepted with the confirmation.
+
+### Phase 2d: PostgreSQL Schema Design [MANDATORY]
+
+**Constitution Reference**: Principle IX
+
+Read `adrs/20261204-150000-postgres-only-storage.md` and `tests/integration/AGENTS.md` first.
+
+- [ ] T014 Verify the schema of `data-model.md` §PostgreSQL schema against DB-001 to DB-003: one nullable column as `data-model.md` `ThirdpartyOAuth2Service.CredentialChangedAt` defines it, no default, no backfill, no index, one atomic pair `migrations/059_add_service_credential_changed_at.{up,down}.sql` without `-- migrate:no-transaction`, and the lock and timeout convention of `migrations/058_capability_metadata.up.sql`. Confirm that `service_accounts` needs no change (R13, R16; Principle IX).
+- [ ] T015 [P] Write `tests/integration/migrations/service_credential_changed_at_migration_test.go` (build tag `integration`): apply through `058` and insert a service with ciphertext, a set transition marker and a session with `upstream_client_id`; apply `059`, roll it back and apply it again. Assert that the column exists only after the up migration, that every existing row has `credential_changed_at IS NULL`, and that `client_secret_encrypted`, `credential_source_transitioned` and the session's `upstream_client_id` are byte-identical before and after each step. Use explicit column lists (DB-001 to DB-003; FR-032; SC-008).
+- [ ] T016 Create `migrations/059_add_service_credential_changed_at.up.sql` and `migrations/059_add_service_credential_changed_at.down.sql` as `data-model.md` §PostgreSQL schema states, and run `go test -count=1 -tags=integration ./tests/integration/migrations/...` until T015 passes (DB-002; R16).
+
+**Checkpoint**: Migration `059` exists and is tested in both directions.
+
+### Phase 2e: Frontend/Design System Review [MANDATORY IF FRONTEND]
+
+Not applicable. The feature changes no React component, so no design-system review, Wireloom
+sequence, Playwright test or screenshot applies (spec, Out of Scope; R21; Principle XI).
+`tests/e2e/frontend/service_icons_test.go` changes only the Admin API request bodies that seed its
+services (T098).
+
+### Phase 2f: E2E Acceptance Test Design [MANDATORY]
+
+**Constitution Reference**: Principles XIII, XIV
+
+Start after T011. Each `It()` is preceded by
+`// Scenario N from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story M)` and
+uses the description of `plan.md` §Scenario Mapping. Each scenario registers its service through
+the Admin API and, where it states an effect at the provider, connects a user through the mock
+provider and reads the client ID and secret from `Upstream.GetTokenRequests`.
+
+Create bodies come from `fixtures.CredentialServiceRequest`, `fixtures.ValidGoogleServiceRequest`
+and `fixtures.ValidGitHubServiceRequest` only, so that T043 changes their shape in one
+place. US2.9 and US3.13 build their create body in the test, because the body shape is their
+subject.
+
+- [ ] T017 Review Journeys 1 to 5 in `specs/20261213-205021-decouple-credential-lifecycle/spec.md` against their linked scenarios and `api/admin/openapi.yaml`: each HTTP exchange, the ETag sequence, the error messages, the decoded header and claims of token T2, and the statement that no configuration block applies. Record findings in the `## Design notes` section of this file; change `spec.md` only with the user's approval (Principle XIV).
+- [ ] T018 [P] Add to `tests/e2e/fixtures/services.go` the builder `ServiceCredentialWrite(mode, ...)` with one body for each operator mode of `data-model.md` §Credential modes, with synthetic secrets that are distinct strings. Add to `tests/e2e/fixtures/service_account.go` a builder of the credential document for the account's credential resource. (plan §Test Data Strategy; FR-011, FR-020).
+- [ ] T019 [P] Add to `tests/e2e/helpers/oauth2_credential_journey.go` the calls that read and write `/api/services/{service-id}/credential` with an optional `If-Match` and return the response with its `ETag`, and a helper that sets `credential_changed_at` to `NULL` for one service through the test database, as `helpers.CommittedDomainEvents` reads rows (plan §Helper Utilities; US4.6; FR-024).
+- [ ] T020 [P] [US1] Write the six `It()` blocks of User Story 1 in `tests/e2e/service_configuration_write_test.go` under `Describe("Service configuration write")`, one `Context` per credential mode. US1.1 sends the read response back with a new `icon_svg`. US1.3 removes the mounted credential file before the write. US1.5 uses the protected-resource mock documents of `tests/e2e/fixtures/protected_resource.go`. Assert status, `ETag`, the `credential` block with `changed_at`, and the credentials that the provider received (US1.1 to US1.6; FR-005, FR-006; SC-001, SC-002).
+- [ ] T021 [P] [US2] Write the ten `It()` blocks of User Story 2 in `tests/e2e/service_configuration_write_refusal_test.go` under `Describe("Service configuration write refusals")`. Scenarios with variants (US2.3, US2.4, US2.8, US2.9, US2.10) check each variant inside their one `It()`. Assert the status, the exact message of R17, R5 and R7, the unchanged `ETag` and service, the absence of the submitted value in the body, and for US2.7 that the discovery mock received no request (US2.1 to US2.10; FR-007 to FR-010, FR-034; SC-006).
+- [ ] T022 [P] [US3] Write the thirteen `It()` blocks of User Story 3 in `tests/e2e/service_credential_write_test.go` under `Describe("Service credential write")`. Assert the `200` body without a secret, the new `ETag` and `changed_at`, the unchanged configuration members, and the credentials that the provider received; for refusals the unchanged credential, `changed_at` and `ETag`. US3.8 uses the DCR mock; US3.6 uses the CIMD mock (US3.1 to US3.13; FR-011 to FR-017, FR-033; SC-004).
+- [ ] T023 [P] [US4] Write the six `It()` blocks of User Story 4 in `tests/e2e/service_credential_read_test.go` under `Describe("Service credential read")`. Assert every member of the `credential` block per mode, the absence of a `client_secret` member and of the text `REDACTED` in each raw body, and for US4.6 `changed_at` `null` after the helper of T019 and a time after the next credential write (US4.1 to US4.6; FR-003, FR-018; SC-003).
+- [ ] T024 [P] [US5] Write the eight `It()` blocks of User Story 5 in `tests/e2e/service_account_credential_test.go` under `Describe("Service account credential")`, with the tokens of `tests/e2e/fixtures/service_account.go` and `helpers.ContainJWTMaterial` on every response. US5.7 registers a token that expires a few seconds ahead and waits for `failed` with `Eventually`; no fixed sleep (US5.1 to US5.8; FR-019 to FR-023).
+- [ ] T025 [P] [US6] Write the six `It()` blocks of User Story 6 in `tests/e2e/credential_write_concurrency_test.go` under `Describe("Credential write concurrency")`. Each test performs the stated order of reads and writes with the ETags of the earlier reads and asserts `412`, `428`, `409` or `200`, and the state after it (US6.1 to US6.6; FR-024 to FR-027; SC-007).
+- [ ] T026 [P] [US7] Write the three `It()` blocks of User Story 7 in `tests/e2e/service_credential_audit_test.go` under `Describe("Service credential audit")`. Build the server with `DomainEvents.Enabled`, read rows with `helpers.CommittedDomainEvents` as `tests/e2e/domain_event_ledger_test.go` does, and capture the JSON log. Assert the event identifier, the keys of `contracts/observability.md` §1, the count of rows, and that no row and no log line contains a submitted or stored secret (US7.1 to US7.3; FR-028, FR-029; SR-004; SC-005).
+- [ ] T027 Check the seven files in `tests/e2e/`: `Describe` → `Context` → exactly one `It()` per scenario (52 in total), scenario comments, a fresh server per test, a reachable failure call in each `It()`, no `XIt`, `PIt`, `XDescribe`, `PDescribe`, `XContext`, `PContext`, `Skip()` or red-phase comment. Run the command of `quickstart.md` §3 and confirm that each test except US1.5 fails on a concrete assertion. Add `file:line` to each row of `plan.md` §Scenario Mapping (Principle XIII; plan §Red Phase Requirements).
+
+**Checkpoint**: Journeys reviewed; 52 E2E scenarios written; 51 fail semantically and US1.5 passes.
+
+### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
+
+**Constitution Reference**: Principle XV
+
+- [ ] T028 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, then verify `specs/20261213-205021-decouple-credential-lifecycle/contracts/observability.md` against them: the two event identifiers and levels, each key of §1.1 and §1.2 with the closed sets of `changes` and `reason`, the credential metadata group of §3, the two constant span names of §4, and §6. Confirm that the feature adds no metric instrument and no span attribute namespace, so that neither standard needs an amendment (FR-028, FR-029; SR-004, SR-005; R14, R18; Principle XV).
+- [ ] T029 Map each row of `contracts/observability.md` §7 to the test task that covers it (T030, T033, T032, T047, T053, T089, T090) and record the map, with each credential-handling path and each logged principal, in the `## Design notes` section of `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (LOGGING.md section 9; OPENTELEMETRY.md section 7).
+
+**Checkpoint**: Observability design checked against the binding standards; every required test has
+a task.
+
+---
+
+## Phase 2.7: Entity Boilerplate (New Entities) [SKIPPED]
+
+Skipped. The feature adds no entity, repository or typed ID. The four new routes belong to two
+existing handlers, and the E2E tests fail in the red phase against the present router without stub
+handlers (plan §Implementation Phase Overview).
+
+---
+
+## Phase 2.5: Foundational Infrastructure
+
+**Purpose**: The read view, the stored time, the column-scoped storage port, reads without
+decryption, the new response shape and create with a nested `credential`. Every story needs them.
+
+**⚠️ CRITICAL**: No user story work before this phase completes.
+
+### Tests (write first)
+
+- [ ] T030 [P] Write `internal/domain/model/service_credential_metadata_test.go`: the derivation of each member for each of the seven modes of `data-model.md` §Credential modes and for a credential with no stored time; the three predicates of `data-model.md` §Derived predicates, including omitted block members and an explicit `null` method against a stored absent method (R5); and `LogValue` with exactly the group of `contracts/observability.md` §3, a CIMD client ID through `security.RedactURL`, and omitted `client_id`, method and `changed_at` where none is stored (FR-018; SR-005; `contracts/observability.md` §7).
+- [ ] T031 [P] Write `tests/integration/storage/infra/thirdparty_service_scoped_writer_test.go` (build tag `integration`, migrated database). Assert: `UpdateConfiguration` writes the configuration columns of R3 and leaves the seven credential columns byte-identical; `ReplaceCredential` writes the credential columns, `credential_changed_at` and only the destination, flavor and discovery columns that the entity changed, and leaves every other configuration column unchanged; both write `version + 1` only at the expected version and leave the row byte-identical on a version conflict; both keep `ErrIssuerChangeHasSessions` and `ErrResourceChangeHasSessions`; both answer `not_found`; `Create` and the read methods carry `credential_changed_at` (FR-001, FR-017, FR-025, FR-026; DB-004; R3).
+- [ ] T032 [P] Add `storage.update_configuration.thirdparty_provider` and `storage.replace_credential.thirdparty_provider` to the span table of `internal/adapters/storage/postgres/span_test.go` (constant names, no attribute beyond `startStorageSpan`), and to `internal/adapters/storage/postgres/span_integration_test.go` the status cases for a version conflict and a missing service, equal to those of `storage.update.thirdparty_provider` (R18; `contracts/observability.md` §4, §7).
+- [ ] T033 [P] Add to `internal/domain/thirdparty/service_test.go`: `Describe` and `DescribeAll` return the entity with its secret still encrypted, call `Decrypt` zero times and write no `service.thirdparty.secret_decrypted` record; `Create` sets `CredentialChangedAt` to the request time, refuses the exact text `REDACTED` with `client_secret must not be a redaction placeholder` and stores nothing, and accepts `redacted`; a discovery create sets `CredentialChangedAt` when discovery stores a client (FR-003, FR-015, FR-018; SR-001; R11, R16; `contracts/observability.md` §7).
+- [ ] T034 [P] Add to `internal/adapters/http/handlers/admin/services_handler_test.go`: `GET`, list and create responses carry the `credential` block and no `client_secret`, top-level `client_id`, `credential_source`, `client_registration` or `token_endpoint_auth_method`, and the raw bodies do not contain `REDACTED`; a filesystem service has no `credential.client_id`; `POST` takes the first credential from `credential` with the creation defaults; `POST` with each of the five top-level members answers `400` with `<member> is not accepted here; use the credential member` and calls no domain operation; a protected-resource discovery create with `credential` answers `400` (FR-003, FR-018, FR-033, FR-034; R4, R17).
+
+### Implementation
+
+- [ ] T035 Create `internal/domain/model/service_credential_metadata.go` with `ServiceCredentialMetadata`, its derivation from the entity, the three predicates and `slog.LogValuer`, and add `CredentialChangedAt` to the entity in `internal/domain/model/thirdparty_oauth2_provider.go`. Each member follows its definition in `data-model.md`: `ServiceCredentialMetadata.credential_source`, `ServiceCredentialMetadata.client_registration`, `ServiceCredentialMetadata.token_endpoint_auth_method`, `ServiceCredentialMetadata.client_id`, `ServiceCredentialMetadata.secret_stored`, `ServiceCredentialMetadata.managed_by`, `ServiceCredentialMetadata.changed_at` and `ThirdpartyOAuth2Service.CredentialChangedAt`. The value has no field for a secret, a digest or a file path (FR-018; SR-005; R1).
+- [ ] T036 Add `ThirdpartyOAuth2ProviderScopedWriter` with `UpdateConfiguration(ctx, entity, expectedVersion)` and `ReplaceCredential(ctx, entity, expectedVersion)` to `internal/ports/thirdparty_provider.go`, with the contract of `data-model.md` §Ports and the `//repolint:drivenport` mark, and add it to the port catalogue of `internal/ports/AGENTS.md` (FR-001, FR-026; R3; Principle IX).
+- [ ] T037 Implement both methods in `internal/adapters/storage/postgres/thirdparty_provider.go` from two shared column lists, with a row lock, the version condition, the present session-count rules, `StorageError` wrapping and the two spans; add `credential_changed_at` to the explicit column lists of `Create` and of every read and to `internal/adapters/storage/postgres/thirdparty_provider_record.go`, with its mapping case in `internal/adapters/storage/postgres/thirdparty_provider_record_test.go`. The configuration statement names no column of the Service Credential group (`data-model.md` `ThirdpartyOAuth2Service.CredentialSource`, `ThirdpartyOAuth2Service.ClientRegistration`, `ThirdpartyOAuth2Service.TokenEndpointAuthMethod`, `ThirdpartyOAuth2Service.ClientID`, `ThirdpartyOAuth2Service.Secret`, `ThirdpartyOAuth2Service.CredentialSourceTransitioned`, `ThirdpartyOAuth2Service.CredentialChangedAt`); both statements write the Bookkeeping fields `ThirdpartyOAuth2Service.Version` and `ThirdpartyOAuth2Service.UpdatedAt`. Run T031 and T032 until they pass (FR-001, FR-017; DB-004; R3, R18).
+- [ ] T038 Add the accessor for the new port to `internal/adapters/storage/factory.go`, to the `Storage` interface in `internal/app/builder.go` and to `tests/storagefake/storagefake.go` (repository field, accessor and the two methods on its provider fake), and name the port in the storage section of `internal/adapters/AGENTS.md` (R3; Principles IX, XII).
+- [ ] T039 Add a description for each of the two new spans to `docs/reference/telemetry-descriptions.yaml`, run `just telemetry-doc` and commit `docs/reference/telemetry.md` (R18; `contracts/observability.md` §4; quickstart §6).
+- [ ] T040 In `internal/domain/thirdparty/service.go`, add `Describe` and `DescribeAll` without decryption, add the scoped writer as a dependency of the provider service, set `CredentialChangedAt` in `Create` and in the discovery create path, and refuse the placeholder on create. Keep `Get`, `GetByIDs` and `GetForTokenAcquisition` for the token paths. Pass the port from `internal/app/builder.go` and fail the build of the app when the accessor returns nil, as for the discovery status writer (FR-003, FR-015; SR-001; R11, R16; Principle XII).
+- [ ] T041 In `internal/adapters/http/handlers/admin/services_handler.go`, render the `credential` block from `ServiceCredentialMetadata` in every service response, remove `client_secret` and the four top-level credential members from the response type, read with `Describe` and `DescribeAll`, take the first credential from the `credential` member on create, and refuse the five top-level members on create by presence, with the fixed message and without keeping the value (FR-003, FR-018, FR-033, FR-034; API-003, API-004; R4, R11).
+- [ ] T042 Remove `RedactedCopy` from `internal/domain/model/thirdparty_oauth2_provider.go` with its tests in `internal/domain/model/thirdparty_oauth2_provider_security_test.go` and its remaining callers. Keep `Secret.Redacted()` (FR-003; R11; `data-model.md` §ThirdpartyOAuth2Service, "Removed from the entity").
+- [ ] T043 Change `CredentialServiceRequest`, `ValidGoogleServiceRequest` and `ValidGitHubServiceRequest` in `tests/e2e/fixtures/services.go` to the nested `credential` member (FR-033; R20; plan §Test Data Strategy).
+- [ ] T044 [P] Change `scripts/setup-dev-data.sh` (create body, and the read of `client_id` from the list, now `credential.client_id`), `scripts/seed-sample-data.sh` and `scripts/register-mock-thirdparty-service.sh` to the `5.0.0` create body (FR-033, FR-034; R20).
+- [ ] T045 Run `just check`, `just test` and `just test-integration-postgres`. Run `ginkgo -v --label-filter="!performance && !docker" --focus "Service credential read|Service credential write|Service configuration write refusals" ./tests/e2e/` and confirm that US4.1 to US4.4, US3.13 and US2.9 pass (FR-003, FR-033, FR-034).
+
+**Checkpoint**: Foundation ready. Reads show Credential Metadata and decrypt nothing; create takes a
+nested credential; the two column-scoped statements exist and are tested. The suites of R20 that
+write the old contract in their own request bodies fail until Phase 10.
+
+---
+
+## Phase 3: User Story 1 - Update a service's configuration without touching its credential (Priority: P1) 🎯 MVP
+
+**Goal**: A configuration write of a service of any credential mode keeps the stored credential
+and needs no credential input.
+
+**Independent Test**: Read a stored confidential service, change its icon in the response body,
+send the body back, and connect a user. The update answers `200` and the provider receives the
+original client ID and secret.
+
+### Tests for User Story 1 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T046 [P] [US1] Add to `internal/domain/model/thirdparty_oauth2_provider_test.go`: configuration validation of an update passes without a secret for each mode of `data-model.md` §Credential modes; for Google flavor it reads the client ID, token endpoint and issuer from the stored state and needs no JSON key; it keeps every present configuration rule (FR-005, FR-006; R2, R10).
+- [ ] T047 [P] [US1] Add to `internal/domain/thirdparty/service_test.go`, for `UpdateConfiguration`: for each operator mode the write goes to the scoped writer's `UpdateConfiguration` with the version that the write read, or the supplied one, and the repository's full-row `Update` is not called; `Encrypt` and `Decrypt` are called zero times; the credential fields and `CredentialChangedAt` of the result equal the stored ones; a filesystem service reads no credential file; a CIMD public service that states no registration and no method keeps both and its client identifier URL; a discovery-managed service follows the present refresh rules through the full-row `Update`; the log buffer holds no `service.thirdparty.secret_decrypted`, `credential_changed` or `credential_rejected` record and keeps `service.thirdparty.provider_updated` (US1.1 to US1.6; FR-001, FR-006, FR-025, FR-029; SR-001; R3, R9; `contracts/observability.md` §7).
+- [ ] T048 [P] [US1] Add to `internal/adapters/http/handlers/admin/services_handler_test.go`: a `PUT` body built from a read response, with `id`, `created_at`, `updated_at` and the `credential` block, answers `200`; the handler applies no member of the block; `If-Match` stays required only with `protected_resources`; the response carries the new `ETag` and the unchanged `credential` block. Replace the tests of a full replacement with credential members (US1.1, US1.6; FR-005, FR-008, FR-027; R4, R5).
+
+### Implementation for User Story 1
+
+- [ ] T049 [US1] In `internal/domain/model/thirdparty_oauth2_provider.go`, make the configuration validation of an update run against the stored credential state without a secret, also for Google flavor. The configuration write owns the Configuration group of `data-model.md`: `ThirdpartyOAuth2Service.DisplayName`, `ThirdpartyOAuth2Service.CanonicalID`, `ThirdpartyOAuth2Service.IconSVG`, `ThirdpartyOAuth2Service.Flavor`, `ThirdpartyOAuth2Service.IssuerURI`, `ThirdpartyOAuth2Service.Endpoints`, `ThirdpartyOAuth2Service.Discovery`, `ThirdpartyOAuth2Service.Scopes`, `ThirdpartyOAuth2Service.ProtectedResources`, `ThirdpartyOAuth2Service.AuthorizationParams` and `ThirdpartyOAuth2Service.Metadata` (FR-005, FR-006; R2, R10).
+- [ ] T050 [US1] Add `UpdateConfiguration` to `internal/domain/thirdparty/service.go`: read the stored service, validate configuration against it, write through the scoped writer at the read or supplied version, and map a version conflict as R12 states (`412` with `If-Match`, otherwise the present stale `409`). A discovery-managed service keeps the present rules and the full-row write. The operation neither encrypts nor decrypts (US1.1 to US1.6; FR-001, FR-006, FR-025, FR-026; SR-001, SR-002; R1, R3, R9, R12).
+- [ ] T051 [US1] In `internal/adapters/http/handlers/admin/services_handler.go`, make `UpdateService` decode the configuration members, accept the echoed `credential` block without applying it, call `UpdateConfiguration`, and answer with the new shape. The handler copies no credential member into the entity (US1.1 to US1.6; FR-005, FR-008; Principle VI).
+- [ ] T052 [US1] Run `just check` and `just test`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Service configuration write" --skip "Service configuration write refusals" ./tests/e2e/`, and confirm that US1.1 to US1.6 in `tests/e2e/service_configuration_write_test.go` pass with fixture adjustments only (SC-001, SC-002; Principle XIII).
+
+**Checkpoint**: A configuration write keeps the credential for every mode. A credential member in
+the body is not yet refused; that is User Story 2. Do not release this phase alone.
+
+---
+
+## Phase 4: User Story 2 - A configuration write refuses credential material (Priority: P1)
+
+**Goal**: A configuration write that carries credential material, or that would move a stored
+secret to another destination or convert the client, is refused whole and says where credentials
+belong.
+
+**Independent Test**: Send configuration writes with `client_secret` as a real value, `"REDACTED"`,
+`null` and an empty string. Each answers `400`, the ETag is unchanged, and the provider still
+receives the original secret.
+
+### Tests for User Story 2 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T053 [P] [US2] Add to `internal/adapters/http/handlers/admin/services_handler_test.go`: a top-level `client_secret` with a string, `"REDACTED"`, an empty string and `null`, each of the four other top-level members, and `credential.client_secret` with any JSON value answer `400` with `<member> is not accepted here; use PUT /api/services/{service-id}/credential`, before `If-Match` is examined and with zero domain calls; the response body and the JSON log buffer do not contain the submitted value; a label or annotation key named `client_secret` under `metadata` is accepted; the stated members of an echoed `credential` block reach the domain, and an omitted member stays unstated; each domain conflict of T054 maps to `409` with `error` `conflict` and its fixed message (US2.1 to US2.5; FR-007; SR-004; R4, R17; `data-model.md` §Service configuration write, check 1; `contracts/observability.md` §7).
+- [ ] T054 [P] [US2] Add to `internal/domain/thirdparty/service_test.go`, for `UpdateConfiguration`, one case for each of checks 4 to 10 of `data-model.md` §Service configuration write, and cases that prove the order of the checks. Cover: a block that differs in each of the four compared members, an omitted member, an explicit `null` method, and ignored `secret_stored`, `managed_by` and `changed_at`; a flavor change to and from `google`; `discovery.resource_url` added while a stored operator secret is held, and removed from a discovery-managed service; a changed `issuer_uri`, also for Google flavor; an explicit and a discovery-resolved token endpoint that differ. Checks 6 and 8 make zero calls to the discovery client. Every refusal makes zero writer calls and writes no credential record. A service without a stored operator secret changes issuer and endpoints as before, and `discovery.resource_url` added to it reaches the present rule (US2.6 to US2.8, US2.10; FR-008 to FR-010; SR-002, SR-003; R5, R6, R7, R9).
+
+### Implementation for User Story 2
+
+- [ ] T055 [US2] In `UpdateConfiguration` in `internal/domain/thirdparty/service.go`, add the guards of checks 4 to 10 of `data-model.md` §Service configuration write in that order, with the predicates of T035 and one typed conflict error for each of the four fixed messages of R5, R6, R7 and R9. The destination comparison uses the present endpoint resolution. The Token Destination is `data-model.md` `ThirdpartyOAuth2Service.IssuerURI` with `ThirdpartyOAuth2Service.Endpoints` (token endpoint), and the flavor boundary is `data-model.md` `ThirdpartyOAuth2Service.Flavor` (US2.6 to US2.8, US2.10; FR-008 to FR-010; SR-002, SR-003).
+- [ ] T056 [US2] In `internal/adapters/http/handlers/admin/services_handler.go`, record the presence of the refused members in the request decoder without keeping a value, answer `400` with the fixed message before any read of the service, pass the stated members of the echoed `credential` block to `UpdateConfiguration`, and map the typed conflict errors to `409` (US2.1 to US2.5; FR-007; SR-004; R4, R17; Principle VI).
+- [ ] T057 [US2] Run `just check` and `just test`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Service configuration write refusals" ./tests/e2e/`, and confirm that US2.1 to US2.10 in `tests/e2e/service_configuration_write_refusal_test.go` pass (SC-006; Principle XIII).
+
+**Checkpoint**: No configuration write can change, erase or move a stored secret.
+
+---
+
+## Phase 5: User Story 3 - Rotate or change a service credential through its own resource (Priority: P1)
+
+**Goal**: One request to `/api/services/{service-id}/credential` states the complete credential
+and replaces it in one atomic step, with the configuration unchanged.
+
+**Independent Test**: Send a credential write with a new secret, then read the service. The
+configuration is unchanged, `changed_at` and the ETag are new, and the provider receives the new
+secret.
+
+### Tests for User Story 3 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T058 [P] [US3] Add to `internal/domain/model/thirdparty_oauth2_provider_test.go` the validation of a stated credential against a stored configuration: `credential_source` required; a secret-only body refused; an omitted registration resolved to `cimd` for `private_key_jwt` and to `static` otherwise; each accepted mode of `data-model.md` §Credential modes; `static` with `private_key_jwt`, `filesystem` with an inline member and `filesystem` without a valid canonical ID refused; the exact text `REDACTED` refused and `redacted` accepted; `issuer_uri` or `endpoints` refused without source `stored` and a non-empty secret; `oauth2_flavor` refused unless it states a change to or from `google`; a Google key that fails validation or its issuer consistency check refused. Each refusal carries one `reason` of `contracts/observability.md` §1.2 (US3.4, US3.10, US3.11; FR-011, FR-012, FR-015; R8).
+- [ ] T059 [P] [US3] Add to `internal/domain/thirdparty/service_test.go`, for `ReplaceCredential`: one case for each of checks 5 to 9 of `data-model.md` §Service credential write and for each row of its table "Accepted write, by what the request states". Assert: one `Encrypt` call under the service's `service_id` subject where the mode stores a secret, and zero `Decrypt` calls; the scoped writer's `ReplaceCredential` at the supplied version; `CredentialChangedAt` and `UpdatedAt` at the request time; `CredentialSourceTransitioned` as `stored OR source changed`; unchanged configuration fields; no call that touches a session; a repeated identical secret counted as a change; an invalid and stale request answered as invalid; a stale version and a lost race answered as a failed precondition; the session and audience preconditions and the missing CIMD key answered as conflicts; an encryption failure that stores nothing and keeps `service.thirdparty.secret_encrypt_failed`; no submitted secret in the JSON log buffer (US3.1 to US3.11; FR-011 to FR-017; SR-001 to SR-003, SR-006, SR-007; R8, R9, R10).
+- [ ] T060 [P] [US3] Add to `internal/adapters/http/handlers/admin/services_handler_test.go`, for `PUT .../credential`, the answers of checks 1 to 9 of `data-model.md` §Service credential write in that order: `401` without an operator principal; `428` without `If-Match`, with a request body that fails the test when it is read; `400` for a weak or malformed `If-Match`; `400` for invalid JSON, a body over 512 KiB and an unknown member; `404`; `400`, `409`, `412` and `500` from the domain; `200` with the `ServiceCredential` body, the new `ETag` and no secret. The handler writes no second log record for a domain failure (US3.1, US3.10, US3.12; FR-011, FR-024; R8, R15, R17).
+- [ ] T061 [P] [US3] Add to `internal/adapters/http/routing/admin_test.go` that `PUT /api/services/{service-id}/credential` reaches its handler under the admin request-security rules of the sibling service routes (API-002; Principle XII).
+
+### Implementation for User Story 3
+
+- [ ] T062 [US3] In `internal/domain/model/thirdparty_oauth2_provider.go`, add the validation of a stated credential against the stored configuration from the credential-state part of T003, with the body rules of R8 and a typed reason for each refusal. It reuses the present mode, source, CIMD and Google rules without a change (US3.10, US3.11; FR-011, FR-012, FR-015).
+- [ ] T063 [US3] Add `ReplaceCredential` to `internal/domain/thirdparty/service.go` with steps 4 to 9 of R8: read, validate, compare the version, encrypt through `ports.EncryptionPort` under `domainencryption.NewServiceBranchKeySubject`, write through the scoped writer, and return the new state. Apply a named `issuer_uri` and `endpoints` with the present resolution, a flavor change to or from `google` with `enrichForGoogleFlavor`, and the end of discovery management with the present session and audience preconditions (US3.1 to US3.9; FR-011 to FR-017; SR-001 to SR-003, SR-006, SR-007; R8, R9, R10).
+- [ ] T064 [US3] Add the credential write handler to `internal/adapters/http/handlers/admin/services_handler.go`: resolve the operator, check `If-Match` before the body is read, decode strictly with the 512 KiB limit, call `ReplaceCredential`, and answer `200` with the `ServiceCredential` body and the new `ETag`, or the mapped error of R17 (US3.1 to US3.12; FR-011, FR-024; R8, R15; Principle VI).
+- [ ] T065 [US3] Register `PUT /api/services/{service-id}/credential` in `internal/adapters/http/routing/admin.go` and add it to the route list in the file's doc comment (API-002; Principle XII).
+- [ ] T066 [US3] Move the cases of `internal/domain/thirdparty/credential_source_test.go`, `credential_source_transitions_test.go`, `credential_source_exclusions_test.go` and `credential_source_canonical_id_test.go` that change a credential by full replacement to `ReplaceCredential`. Then remove from `internal/domain/thirdparty/service.go` the `Update` operation, `requestsStoredSecretRetention`, `retainStoredClientSecret`, `prepareRetainedSecretUpdate` and `changedClientValidationError`, remove `internal/domain/thirdparty/client_secret_retention_test.go`, and remove `ClientSecretProvided` and `ClientSecretRetained` from the entity and from every remaining reader that `go build ./...` and `go vet -tags=integration ./...` name (FR-001, FR-002; R1; `data-model.md` §Domain service operations, "Removed").
+- [ ] T067 [US3] Run `just check` and `just test`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Service credential write" ./tests/e2e/`, and confirm that US3.1 to US3.13 in `tests/e2e/service_credential_write_test.go` pass (SC-004; Principle XIII).
+
+**Checkpoint**: User Stories 1 to 3 work together: configuration and credential change through
+two separate writes. This is the first state that can be released.
+
+---
+
+## Phase 6: User Story 4 - Read credential state without a placeholder (Priority: P2)
+
+**Goal**: The credential resource can be read, and `changed_at` states the last credential change
+for every way a credential changes.
+
+**Independent Test**: Read one service of each credential mode, alone, in the list and through
+its credential resource. No response contains `client_secret` or `REDACTED`; each contains the
+`credential` block of its mode.
+
+### Tests for User Story 4 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T068 [P] [US4] Add to `internal/adapters/http/handlers/admin/services_handler_test.go`, for `GET .../credential`: `200` with the same block as the service read and the service's strong `ETag`; `404` for an unknown service; `400` for a malformed identifier; no operator principal needed; the raw body contains no `client_secret` and no `REDACTED` (US4.5, US3.12; FR-003, FR-018; R11, R15).
+- [ ] T069 [P] [US4] Add to `internal/domain/thirdparty/service_test.go`: a configuration write of a discovery-managed service that stores a new client (issuer change with a new registration) sets `CredentialChangedAt`; a refresh that keeps the client does not; `managed_by` is `discovery` exactly while a discovery resource is stored (US4.4, US4.6; FR-018; R9, R16; plan Review Items, DEC-DCR-TIME).
+- [ ] T070 [P] [US4] Add to `internal/adapters/http/routing/admin_test.go` that `GET /api/services/{service-id}/credential` reaches its handler (API-002; Principle XII).
+
+### Implementation for User Story 4
+
+- [ ] T071 [US4] In the discovery-managed path of `UpdateConfiguration` in `internal/domain/thirdparty/service.go`, set `CredentialChangedAt` when the path stores a new client, as `data-model.md` `ThirdpartyOAuth2Service.CredentialChangedAt` states (US4.4, US4.6; FR-018; R9, R16).
+- [ ] T072 [US4] Add the credential read handler to `internal/adapters/http/handlers/admin/services_handler.go`: `Describe`, then the `credential` block and the `ETag` (US4.5; FR-018; R11).
+- [ ] T073 [US4] Register `GET /api/services/{service-id}/credential` in `internal/adapters/http/routing/admin.go` and add it to the route list in the doc comment (API-002; Principle XII).
+- [ ] T074 [US4] Run `just check` and `just test`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Service credential read" ./tests/e2e/`, and confirm that US4.1 to US4.6 in `tests/e2e/service_credential_read_test.go` pass (SC-003; Principle XIII).
+
+**Checkpoint**: Every read of a service states its credential in non-secret terms.
+
+---
+
+## Phase 7: User Story 5 - Service accounts follow the same rule (Priority: P2)
+
+**Goal**: A service account's ceiling, name and metadata change without its JWT, and its JWT
+changes only through the account's credential resource.
+
+**Independent Test**: Update an account's ceiling with a request that carries no credential; the
+fingerprint is unchanged. Send a new JWT to the account's credential resource; the fingerprint
+changes and the ceiling does not.
+
+### Tests for User Story 5 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T075 [P] [US5] Add to `internal/domain/thirdparty/service_account_service_test.go`: `ReplaceCredential` requires an expected version; it applies `validateCredential` and answers an invalid and stale request as invalid, with one `service.service_account.credential_rejected` record whose `operation` is `credential_write`; the same fingerprint, format and use write nothing, keep the version and write no record; a new credential recomputes summary, fingerprint, expiry and status, keeps `ID`, `ServiceID`, `CanonicalID`, `Kind`, `Scopes` and `Metadata`, increments the version and writes one `credential_rotated` record with `operation` `credential_write`; a `failed` account becomes `ready`; a stale version is a failed precondition. `Update` has no credential input, and its `changes` never contain `credential`. No JWT and no JWT segment is in the JSON log buffer (US5.1, US5.3 to US5.5, US5.7; FR-019 to FR-021, FR-024, FR-028; SR-004; R13; `data-model.md` §Service-account credential write, checks 5 to 8).
+- [ ] T076 [P] [US5] Add to `internal/adapters/http/handlers/admin/service_accounts_handler_test.go`: a configuration write with a `credential` member of any JSON value answers `400` with `credential is not accepted here; use PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential` and calls no domain operation, while another unknown member keeps `invalid request body`; `GET .../credential` answers `200` with the `CredentialSummary` and the account `ETag`, `401` and `404`; `PUT .../credential` answers by checks 1 to 8 of `data-model.md` §Service-account credential write (`401`, `428`, `400`, `404`, `400`, `412`, `200` with the same `ETag`, `200` with a new one). No response contains a JWT (US5.2, US5.6, US5.8; FR-019, FR-020, FR-022, FR-024; R13, R15, R17).
+- [ ] T077 [P] [US5] Add to `tests/integration/service_account_encryption_test.go`: a configuration write and a refused credential write leave the stored credential ciphertext of the account byte-identical; an accepted credential write replaces it under the owning service's `service_id` context (DB-004; SR-001).
+- [ ] T078 [P] [US5] Add to `internal/adapters/http/routing/admin_test.go` that `GET` and `PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential` reach their handlers (API-002; Principle XII).
+
+### Implementation for User Story 5
+
+- [ ] T079 [US5] In `internal/domain/thirdparty/service_account_service.go`, remove `Credential` from `ServiceAccountUpdate` and the credential branch from `Update`, and add `ReplaceCredential` with the present validation, encryption and no-change detection and a required expected version. The configuration write owns `data-model.md` `ServiceAccount.CanonicalID`, `ServiceAccount.Scopes` and `ServiceAccount.Metadata`; `ServiceAccount.ID`, `ServiceAccount.ServiceID` and `ServiceAccount.Kind` stay fixed. `ServiceAccountRepository` does not change (US5.1, US5.3 to US5.5, US5.7; FR-019 to FR-021, FR-023, FR-028; R12, R13).
+- [ ] T080 [US5] In `internal/adapters/http/handlers/admin/service_accounts_handler.go`, keep the `credential` key in the update decoder only to answer the fixed `400`, and add the credential read and the credential write: operator, required `If-Match`, the credential document of create, and the summary with the account `ETag` (US5.2, US5.3, US5.6, US5.8; FR-019, FR-020, FR-022, FR-024; R13, R15).
+- [ ] T081 [US5] Register the two account credential routes in `internal/adapters/http/routing/admin.go` and add them to the route list in the doc comment (API-002; Principle XII).
+- [ ] T082 [US5] Remove the credential from `ServiceAccountUpdateBody` in `tests/e2e/fixtures/service_account.go`, and change its callers in `tests/e2e/service_accounts_lifecycle_test.go` and `tests/e2e/service_accounts_register_test.go` in the same commit, because `tests/e2e` is one Go package and must compile: a rotation goes to the account's credential resource with `If-Match`, and an update carries no credential. Change request bodies and response assertions only (FR-019, FR-020, FR-030; R13, R20; plan §Test Data Strategy).
+- [ ] T083 [US5] Run `just check`, `just test` and `go test -count=1 ./tests/integration/ -run ServiceAccount`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Service account credential" ./tests/e2e/`, and confirm that US5.1 to US5.8 in `tests/e2e/service_account_credential_test.go` pass (Principle XIII).
+
+**Checkpoint**: Services and service accounts follow one rule.
+
+---
+
+## Phase 8: User Story 6 - Concurrent configuration and credential changes do not overwrite each other (Priority: P2)
+
+**Goal**: In every interleaving of a configuration write and a credential write on one entity,
+both changes survive or one request is refused whole.
+
+**Independent Test**: Read a service, rotate its secret, then send a configuration write built
+from the earlier read. The rotation is still in effect.
+
+Phases 3, 5 and 7 implement the version conditions and the `If-Match` checks. This phase proves
+the interleavings and corrects only what its tests show.
+
+### Tests for User Story 6 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T084 [P] [US6] Write `tests/integration/storage/infra/thirdparty_service_write_race_test.go` (build tag `integration`): start `UpdateConfiguration` and `ReplaceCredential` on one row at the same version from two goroutines, many times. Assert for each run that exactly one write is accepted and the other answers a version conflict, that the row holds the accepted write's columns and the earlier values of the other group, and that the version increased by one. Then repeat the refused write at the new version and assert that both groups hold their new values (FR-025, FR-026; SC-007; R3, R12).
+- [ ] T085 [P] [US6] Add to `internal/domain/thirdparty/service_test.go`: a configuration write built before a rotation of the same client and sent after it succeeds and leaves the rotated credential fields and `CredentialChangedAt`; the same write built before a change from confidential to public is a conflict by the echo rule; a credential write at the version from before a configuration write is a failed precondition and, at the current version, keeps the changed scopes; any refused credential write leaves credential, configuration and version equal to the state before it (US6.2, US6.3, US6.5, US6.6; FR-026; R5, R12).
+- [ ] T086 [P] [US6] Add to `internal/adapters/http/handlers/admin/services_handler_test.go` and `internal/adapters/http/handlers/admin/service_accounts_handler_test.go` the table of R12: for each of the four writes the `If-Match` rule and the answer to a lost race (`412` with `If-Match`; the present stale `409` for a service configuration write without it), and the unchanged rules of the two configuration writes (US6.1, US6.4; FR-024, FR-027).
+
+### Implementation for User Story 6
+
+- [ ] T087 [US6] Correct in `internal/domain/thirdparty/service.go`, `internal/domain/thirdparty/service_account_service.go` and the two handlers only the version handling that T084, T085 and T086 show to differ from R12. When no test fails, record that in the `## Design notes` section of this file and change no code (FR-024 to FR-027).
+- [ ] T088 [US6] Run `just check`, `just test` and `just test-integration-postgres`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Credential write concurrency" ./tests/e2e/`, and confirm that US6.1 to US6.6 in `tests/e2e/credential_write_concurrency_test.go` pass (SC-007; Principle XIII).
+
+**Checkpoint**: No interleaving restores an earlier credential or earlier configuration.
+
+---
+
+## Phase 9: User Story 7 - Credential changes leave a credential-free audit trail (Priority: P3)
+
+**Goal**: Each accepted and each refused service credential write leaves one typed, credential-free
+record that enters the domain event ledger; a configuration write leaves none.
+
+**Independent Test**: Rotate a secret, send a refused credential write and send a configuration
+write. The ledger shows one change, one rejection and no credential record for the configuration
+write, and no record contains a secret.
+
+### Tests for User Story 7 [MANDATORY - Principle VIII] ⚠️
+
+- [ ] T089 [P] [US7] Add to `internal/domain/thirdparty/service_test.go`, with a `slog.NewJSONHandler` logger injected through the production constructor: for an accepted `ReplaceCredential` of each operator mode exactly one `service.thirdparty.credential_changed` record at `Info`, written after the write returned, with the keys of `contracts/observability.md` §1.1 and a `changes` list from its closed set (with `secret` whenever the request carried secret material); for each `reason` of §1.2 exactly one `service.thirdparty.credential_rejected` record at `Warn` with that reason and no `credential` group; no record for a missing service, a stale version or a lost race; no credential record for `UpdateConfiguration`. The buffer contains neither a submitted secret, nor the previous one, nor a refused value. Assert `event` and keys, not message text (US7.1 to US7.3; FR-028, FR-029; SR-004, SR-005; R14; `contracts/observability.md` §7).
+- [ ] T090 [P] [US7] Add to `internal/adapters/telemetry/ledger_handler_test.go`: with the ledger enabled, each of the two records becomes one row with its event identifier, `operator_principal` rendered by the principal policy, and the attributes of `contracts/observability.md` §1; neither definition is owner-visible (US7.1, US7.2; FR-028; R14).
+
+### Implementation for User Story 7
+
+- [ ] T091 [US7] Create `internal/domain/thirdparty/events.go` with the package-level definitions `ServiceCredentialChanged` (`service.thirdparty.credential_changed`) and `ServiceCredentialRejected` (`service.thirdparty.credential_rejected`) through `domainevent.MustDefine`, without `OwnerVisible` (FR-028; R14; LOGGING.md section 2.2).
+- [ ] T092 [US7] In `ReplaceCredential` in `internal/domain/thirdparty/service.go`, log the changed record after the commit with `operator_principal`, `service_id`, `operation`, `changes`, `credential` and `previous_observed_credential`, and the rejected record for each refusal of checks 6 and 7 of `data-model.md` §Service credential write with its `reason`. Use the definitions only under `event`, the principal only as `id.Principal`, and `ServiceCredentialMetadata` as the only way a credential enters a record (US7.1, US7.2; FR-028; SR-004, SR-005; R14, R15; Principles I, XV).
+- [ ] T093 [US7] Run `just check` (with `TestLoggedPrincipalsAreTyped` and the domain-event logging guard, without an exemption) and `just test`, then `ginkgo -v --label-filter="!performance && !docker" --focus "Service credential audit" ./tests/e2e/`, and confirm that US7.1 to US7.3 in `tests/e2e/service_credential_audit_test.go` pass (SC-005; Principle XIII).
+
+**Checkpoint**: All seven user stories work; all 52 scenarios pass in their focused runs.
+
+---
+
+## Phase 10: Consumers and Documentation
+
+**Purpose**: The consumers in the repository follow Admin API `5.0.0` (FR-030, spec Assumptions,
+R20), and the guides describe it (FR-031).
+
+In each existing suite, change request bodies and response assertions only. A test of a transition
+by full replacement (source, registration, public client, discovery to manual) sends the transition
+to the credential resource with `If-Match`. The two service-account suites of R20 already changed in T082.
+
+- [ ] T094 [P] Change `tests/e2e/oauth2_secret_file_boundaries_test.go`, `oauth2_secret_file_configuration_test.go`, `oauth2_secret_file_deployment_test.go`, `oauth2_secret_file_failures_test.go`, `oauth2_secret_file_rotation_test.go` and `oauth2_secret_file_selection_test.go` to the `5.0.0` contract (FR-030; R20).
+- [ ] T095 [P] Change `tests/e2e/thirdparty_cimd_service_test.go`, `thirdparty_cimd_public_service_test.go`, `thirdparty_client_registration_test.go` and `thirdparty_public_client_test.go` to the `5.0.0` contract (FR-030; R20).
+- [ ] T096 [P] Change `tests/e2e/thirdparty_protected_resource_dcr_test.go`, `thirdparty_protected_resource_discovery_test.go`, `thirdparty_protected_resource_performance_test.go`, `thirdparty_protected_resource_rejection_test.go` and `thirdparty_protected_resource_status_test.go` to the `5.0.0` contract (FR-030; R9, R20).
+- [ ] T097 [P] Change `tests/e2e/oauth2_provider_flavor_test.go`, `oauth2_provider_github_flavor_test.go` and `provider_authorization_params_test.go` to the `5.0.0` contract (FR-030; R10, R20).
+- [ ] T098 [P] Change `tests/e2e/service_protected_resources_test.go`, `service_icons_test.go`, `object_metadata_test.go`, `canonical_resource_ids_test.go`, `token_exchange_test.go` and `tests/e2e/frontend/service_icons_test.go` to the `5.0.0` contract (FR-030; R20).
+- [ ] T099 [P] Remove `tests/e2e/service_client_secret_retention_test.go`; US1.1 and US2.6 replace it (API-006; plan Review Items, TEST-RETENTION).
+- [ ] T100 [P] Change `tests/integration/infra/service_credential_source_api_test.go` and `tests/integration/infra/credential_source_metadata_test.go` (Docker-backed; they may first run in CI) to the `5.0.0` contract, with their requests and responses validated against the `5.0.0` schemas of `api/admin/openapi.yaml` (FR-030; SR-001; R20).
+- [ ] T101 [P] Change `internal/config/credential_files_runtime_test.go` to the `5.0.0` contract (FR-030; R20).
+- [ ] T102 [P] Rewrite the service and service-account credential sections of `docs/guides/manage-agents-and-services.md` for the two writes, the read shape and required `If-Match`, and add the migration from Admin API 4.x: for each removed request or response member, the member or resource that replaces it, as the table in the contract's description. Explain use only; add no operational procedure and no implementation description (FR-031; `AGENTS.md`, Documentation Scope).
+- [ ] T103 [P] Correct every statement and example of the old contract in `docs/reference/api.md`, `docs/api/enduser-api.md`, `docs/api/protected-resource-subresources.md`, `docs/reference/token-exchange.md`, `docs/concepts/encryption.md`, `docs/resources/security.md` and the credential-files section text of `docs/configuration.md` (FR-031; SC-003; R20).
+- [ ] T104 [P] Correct the sentences that describe Admin API service requests in `charts/agentic-identity-broker/README.md`, `examples/config/README.md` and `mocks/third-party-service/README.md` (FR-031; R20).
+- [ ] T105 Rewrite the credential paragraphs of `ARCHITECTURE.md` sections 3.1.5 (stored secret retention and source-aware updates), 3.1.z and 3.1.z.1 for the two writes, and name the two new stored events in section 4.3 (API-007; R14, R19; Principle II).
+- [ ] T106 [P] Correct `tests/e2e/AGENTS.md` where it names a suite, fixture or helper that this feature changed or removed, and confirm that the entries of T036 and T038 in `internal/ports/AGENTS.md` and `internal/adapters/AGENTS.md` match the final code (plan §Project Structure).
+- [ ] T107 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` if it changed (`AGENTS.md`, Development Workflow; quickstart §6).
+- [ ] T108 Run `just test-e2e-backend` and `just test-integration-all`. Correct, as request and response shape only, each suite in `tests/e2e/` that still fails because of the contract and is not named above; record its name in the `## Design notes` section of this file (FR-030, FR-032; SC-008; R20).
+
+**Checkpoint**: Every consumer in the repository uses Admin API `5.0.0`; the whole backend suite
+passes.
+
+---
+
+## 🔒 Phase N: Constitution Compliance Verification [MANDATORY COMPLIANCE SECTION]
+
+**Purpose**: Verify constitution requirements and feature-scope compliance.
+
+### 🔒 Constitution Compliance Verification [MANDATORY]
+
+#### Design Phase Verification [MANDATORY]
+
+**Constitution Reference**: PRECONDITIONS checklist
+
+- [ ] T109 Verify that every task in `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` traces to a requirement, scenario, success criterion or binding constraint of this feature (Feature Scope & Deferred Findings).
+- [ ] T110 Verify that the five terms are in the glossary of `ARCHITECTURE.md` §12 and of `AGENTS.md`, and that code, contract and guides use them (Principle V).
+- [ ] T111 Verify that `examples/config/` and `charts/agentic-identity-broker/` hold no new key, value or template for this feature, as T008 recorded (Principle VII).
+- [ ] T112 Verify that `api/admin/openapi.yaml` states `5.0.0` and the contract that the maintainer confirmed, and that `api/enduser/openapi.yaml` is unchanged (Principles IV, X).
+- [ ] T113 Verify that the new ADR in `adrs/` records the maintainer's written confirmation of the contract and of each Review Item, and reference it in the PR description (Principle X; API-005).
+- [ ] T114 Verify that `migrations/059_add_service_credential_changed_at.{up,down}.sql` is the only schema change and matches `data-model.md` (Principle IX).
+- [ ] T115 Verify that no file under `web/` changed, so that the frontend tasks of the template do not apply (Principle XI; R21).
+- [ ] T116 Verify that `spec.md` links Journeys 1 to 5 to their scenarios and that their HTTP exchanges and decoded claims match `api/admin/openapi.yaml` (Principle XIV).
+- [ ] T117 Verify that `tests/e2e/` holds one `It()` for each of the 52 scenarios, with realistic expectations, no always-fail placeholder, no `XIt`, `PIt` or `Skip()` and no red-phase comment (Principle XIII).
+- [ ] T118 Verify that every log event and span of the feature is in `specs/20261213-205021-decouple-credential-lifecycle/contracts/observability.md`, and that the feature added no metric instrument (Principle XV).
+
+#### Implementation Phase Verification [MANDATORY]
+
+**Constitution Reference**: Implementation Phase checklist
+
+**Feature Scope** (Development Requirements):
+
+- [ ] T119 Verify that the two findings of `research.md` §Findings outside the scope were reported to the user and not corrected, and that only user-approved issue URLs are under `Future Work` in `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (Feature Scope & Deferred Findings).
+
+**API & Documentation** (Principles IV, X):
+
+- [ ] T120 [P] Verify that the handlers match `api/admin/openapi.yaml` exactly: paths, members, status codes, headers and the fixed messages of R17, and that no response, example or enum contains `REDACTED` (API-002 to API-004; SC-003).
+- [ ] T121 [P] Verify that `docs/guides/manage-agents-and-services.md` holds the 4.x migration for every removed member, that no page under `docs/` still shows `client_secret` in a service response or a credential in a configuration write, and run `just docs-lint` on the changed pages (FR-031; `AGENTS.md`, Documentation Scope).
+
+**Architecture & Documentation** (Principle II):
+
+- [ ] T122 Verify that `ARCHITECTURE.md` sections 3.1.5, 3.1.z, 3.1.z.1, 4.3, 5, 10 and 12 describe the final code, and that the ADR and the code agree (API-006, API-007).
+- [ ] T123 [P] Verify that the new ADR in `adrs/` has status "Accepted", a UTC timestamp file stem and the five supersession notes, and that every changed text names an ADR by its full file stem (Principle II).
+
+**Configuration** (Principle VII):
+
+- [ ] T124 [P] Verify that `internal/ports/config.go` is unchanged and that the feature reads no new configuration value (R21).
+
+**Database & Persistence** (Principle IX):
+
+- [ ] T125 [P] Verify that `migrations/` has exactly one new pair with the number `059`, that it is atomic and that it reads no row (DB-002, DB-003).
+- [ ] T126 [P] Verify that `tests/integration/migrations/service_credential_changed_at_migration_test.go` covers apply, rollback, reapply and data integrity against PostgreSQL (DB-002, DB-003).
+- [ ] T127 [P] Verify that `tests/integration/storage/infra/` covers both new statements and the changed `Create` and read methods against PostgreSQL with the production migrations, and that DB-004 holds for a service and for a service account (DB-004).
+- [ ] T128 Verify that `internal/domain/thirdparty/` depends on the focused ports only, and that the domain and handler unit tests use focused port fakes. No entity is added, so `docs/STORAGE_EXTENSION_GUIDE.md` does not apply (Principles VI, IX).
+- [ ] T129 Verify that every new or changed SQL statement in `internal/adapters/storage/postgres/thirdparty_provider.go`, `migrations/` and the tests lists its columns, with no `SELECT *`, `table.*` or `RETURNING *` (`AGENTS.md`, Code Style).
+
+**Security** (Principles I, III):
+
+- [ ] T130 Verify in `internal/domain/thirdparty/service.go` and `service_account_service.go` that every refusal changes nothing, that `If-Match` is mandatory on both credential writes, that the service credential write needs an operator principal, and that no option bypasses a check (SR-002, SR-003; FR-024).
+- [ ] T131 [P] Verify that encryption goes only through `ports.EncryptionPort` under the `service_id` context, that `internal/` holds no new cryptographic code and no digest of a service secret, and that a configuration write and an Admin API read decrypt nothing (SR-001, SR-005, SR-007; Principle III).
+- [ ] T132 [P] Verify that the two audit records in `internal/domain/thirdparty/service.go` follow `coding-standards/LOGGING.md`: typed definitions under `event`, `operator_principal` as `id.Principal`, closed value sets, and no credential in any record (FR-028; SR-004; Principles I, XV).
+
+**Coding Standards** (Principle XV):
+
+- [ ] T133 Verify the added and changed code in `internal/` against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`.
+- [ ] T134 Verify that every test of `specs/20261213-205021-decouple-credential-lifecycle/contracts/observability.md` §7 exists and passes, and that both span descriptions are in `docs/reference/telemetry-descriptions.yaml`.
+- [ ] T135 Verify that no check is disabled: no new `//nolint` without a reason, no new exclusion in `.golangci.yml`, and no exemption in the principal or domain-event guard tests.
+
+**Architecture Patterns** (Principles VI, XII):
+
+- [ ] T136 Verify that rules, guards, comparison and audit are in `internal/domain/`, that the handlers in `internal/adapters/http/handlers/admin/` only parse input, detect member presence and map errors, and that `just check` passes `portbypass` and `routingwiring` (Principle VI).
+- [ ] T137 Verify that the new port is wired only in `internal/app/builder.go` and that the four routes are registered only in `internal/adapters/http/routing/admin.go` (Principle XII).
+
+**Testing** (Principle VIII):
+
+- [ ] T138 Verify from the commit history of `internal/` and `tests/` that tests preceded or accompanied each implementation task, and that unit tests changed minimally after they were written.
+- [ ] T139 Verify that unit, integration and E2E tests cover the feature, that each test can fail (`testcanfail` in `just check`), and that no script in `scripts/` validates code correctness.
+
+**E2E Acceptance Testing** (Principle XIII):
+
+- [ ] T140 Verify that each `It()` in the seven new files in `tests/e2e/` maps to exactly one scenario of `spec.md`, carries its scenario comment, follows the Ginkgo and Gomega rules of `tests/e2e/AGENTS.md`, and sits in a `Describe` → `Context` → `It` hierarchy; update the `file:line` column of `plan.md` §Scenario Mapping.
+- [ ] T141 Verify from the history of the seven new files in `tests/e2e/` that only fixtures changed after Phase 2f, not test logic.
+- [ ] T142 Run `ginkgo -v --label-filter="!performance && !docker" ./tests/e2e/` and confirm that all tests pass, with the 52 scenarios of this feature among them.
+
+**Full gate**:
+
+- [ ] T143 Follow sections 1 to 6 of `specs/20261213-205021-decouple-credential-lifecycle/quickstart.md` and confirm each expected result.
+- [ ] T144 Run `just verify` and record the result, with any stage that could not run in this environment, in a `## Validation results` section of `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (`CONTRIBUTING.md`; quickstart §7).
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Refactoring (Phase 0)**: none. Committed on its own before feature code.
+- **Setup (Phase 1)**: none; parallel with Phase 0.
+- **Design Preconditions (Phase 2)**: after Phases 0 and 1. 2a, 2b, 2d and 2g can proceed in
+  parallel with 2c. Phase 2f starts after T011 and after T016, because the helper of
+  T019 needs the column.
+- **Foundational (Phase 2.5)**: after all of Phase 2. Blocks every user story.
+- **User Stories (Phases 3 to 9)**: after Phase 2.5, in the order below.
+- **Consumers and Documentation (Phase 10)**: after Phases 3 to 7. T102, T103 and
+  T104 can start after Phase 5.
+- **Compliance (Phase N)**: last.
+
+The suites of R20 that send the old contract in their own request bodies fail between Phase 2.5
+and Phase 10. The focused run of each story is the gate of its phase; `just test-e2e-backend` is
+the gate of Phase 10. `just check` and `just test` pass at every checkpoint.
+
+### User Story Dependencies
+
+- **US1 (P1)**: after Phase 2.5.
+- **US2 (P1)**: after US1. Its guards are part of `UpdateConfiguration`.
+- **US3 (P1)**: after US2. It removes the old `Update` and the retention code, and US2.9 and US3.13
+  share the create path of Phase 2.5. US1 to US3 are one deliverable (plan §Implementation Phase
+  Overview).
+- **US4 (P2)**: after US3. US4.6 needs a credential write; US4.1 to US4.4 already pass after
+  Phase 2.5.
+- **US5 (P2)**: after Phase 2.5. Independent of US1 to US4; it touches the service-account files
+  only, with the two existing service-account E2E suites (T082).
+- **US6 (P2)**: after US3 and US5. It adds tests and corrections, not a new operation.
+- **US7 (P3)**: after US3.
+
+### Within Each User Story
+
+Tests before implementation; model before domain service; domain service before handler; handler
+before route; the story's focused E2E run last.
+
+### Parallel Opportunities
+
+- Phase 2: T007, T013 and T015; then T018 and T019; then
+  T020 to T026, one file each.
+- Phase 2.5: T030, T031, T032, T033 and T034
+  together; T044 beside T043.
+- Each story: its `[P]` test tasks together (different files).
+- US5 beside US1 to US4, by a second author. US7 beside US4 after US3; both add cases to
+  `internal/domain/thirdparty/service_test.go`, so merge with care.
+- Phase 10: T094 to T104 together.
+
+---
+
+## Parallel Example: Phase 2f
+
+```bash
+# After the fixtures and helpers exist, one author per file:
+Task: "User Story 1 scenarios in tests/e2e/service_configuration_write_test.go"
+Task: "User Story 2 scenarios in tests/e2e/service_configuration_write_refusal_test.go"
+Task: "User Story 3 scenarios in tests/e2e/service_credential_write_test.go"
+Task: "User Story 4 scenarios in tests/e2e/service_credential_read_test.go"
+Task: "User Story 5 scenarios in tests/e2e/service_account_credential_test.go"
+Task: "User Story 6 scenarios in tests/e2e/credential_write_concurrency_test.go"
+Task: "User Story 7 scenarios in tests/e2e/service_credential_audit_test.go"
+```
+
+## Parallel Example: User Story 1
+
+```bash
+# Tests for User Story 1, written together:
+Task: "Configuration validation without a secret in internal/domain/model/thirdparty_oauth2_provider_test.go"
+Task: "UpdateConfiguration cases in internal/domain/thirdparty/service_test.go"
+Task: "Read-modify-write PUT cases in internal/adapters/http/handlers/admin/services_handler_test.go"
+
+# Then, in order:
+Task: "Configuration validation in internal/domain/model/thirdparty_oauth2_provider.go"
+Task: "UpdateConfiguration in internal/domain/thirdparty/service.go"
+Task: "UpdateService in internal/adapters/http/handlers/admin/services_handler.go"
+Task: "Focused E2E run of tests/e2e/service_configuration_write_test.go"
+```
+
+## Parallel Example: User Story 3
+
+```bash
+# Tests for User Story 3, written together:
+Task: "Stated-credential validation in internal/domain/model/thirdparty_oauth2_provider_test.go"
+Task: "ReplaceCredential cases in internal/domain/thirdparty/service_test.go"
+Task: "PUT credential cases in internal/adapters/http/handlers/admin/services_handler_test.go"
+Task: "Route case in internal/adapters/http/routing/admin_test.go"
+```
+
+## Parallel Example: User Story 5
+
+```bash
+# Tests for User Story 5, written together:
+Task: "ReplaceCredential and Update cases in internal/domain/thirdparty/service_account_service_test.go"
+Task: "Credential GET and PUT cases in internal/adapters/http/handlers/admin/service_accounts_handler_test.go"
+Task: "Ciphertext cases in tests/integration/service_account_encryption_test.go"
+Task: "Route cases in internal/adapters/http/routing/admin_test.go"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Stories 1 to 3)
+
+User Story 1 alone must not be released: it removes the old way to rotate a secret, and a
+credential member in a configuration write is then ignored without a message. The smallest
+releasable state is User Stories 1 to 3 together.
+
+1. Phase 0: split the validation; commit on its own.
+2. Phase 1 and Phase 2: contract merged and confirmed in writing, ADR, glossary, migration `059`
+   with its tests, 52 E2E tests written, observability design checked.
+3. Phase 2.5: read view, scoped storage port, reads without decryption, create with a nested
+   credential.
+4. Phases 3, 4 and 5: configuration write, refusals, credential write.
+5. **Stop and validate**: run the focused suites of the three stories and Journeys 1, 2, 3 and 5
+   of `quickstart.md` §5.
+
+### Incremental Delivery
+
+1. After the MVP: User Story 4 (credential read and `changed_at`), then User Story 5 (service
+   accounts). Admin API `5.0.0` is one breaking change (spec, Clarifications), so User Story 5
+   belongs to the same release as the MVP.
+2. User Story 6 (interleavings proved on PostgreSQL), then User Story 7 (audit records).
+3. Phase 10 and Phase N before the pull request.
+
+### Parallel Team Strategy
+
+1. One author takes Phase 0 while a second prepares Phase 2a to 2d.
+2. After T011, the seven E2E files of Phase 2f have one author each.
+3. After Phase 2.5, one author takes US1 → US2 → US3 → US4 → US7 (the service path); a second
+   takes US5 (the service-account path), then the race test of US6.
+4. Phase 10 tasks are independent by file family.
+
+---
+
+## Design notes
+
+Tasks T001, T008, T017, T029, T087 and T108 write
+their results here.
+
+## Future Work
+
+No issue URL is approved. `research.md` §Findings outside the scope of this feature describes two
+findings that no task corrects:
+
+1. A write that repeats the read-only `discovery.client_method` of a discovery-managed service is
+   refused, so the read-modify-write of User Story 1 still needs the operator to drop that member
+   for such a service.
+2. The present service audit records (`service.thirdparty.provider_created`, `provider_updated`,
+   `provider_deleted`) carry no operator.
+
+The maintainer decides whether to file an issue for each. An approved issue URL is recorded here.
+
+## Notes
+
+- `[P]` tasks touch different files and have no unfinished dependency in their batch.
+- `[US<n>]` maps a task to its user story.
+- Tests fail on a concrete assertion before their implementation.
+- Commit after each task or logical group; Phase 0 has its own commit.
+- Stop at any checkpoint to validate the story.
