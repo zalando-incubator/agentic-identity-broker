@@ -434,7 +434,10 @@ reads the broker once (FR-042). The assessment budget is `authorization.assessme
 plus one `authorization.evaluation_timeout`, counted from the start of the model request. The read
 gets the rest of that budget as its deadline, and at most `tool_approvals.request_timeout`. If no
 budget remains, ExtProc sends no read. A read that fails, times out, or cannot start makes the
-condition false, and the call waits for a person. Thus, the assessment adds a maximum of the
+condition false. The call then goes to the approval path of
+`036-extproc-approval-cache-and-gate` without a change: that path makes its own authoritative read
+with `tool_approvals.request_timeout` before it creates a pending approval, and it denies the call
+without an approval if that read fails or is malformed. The agent can send the call again. Thus, the assessment adds a maximum of the
 model deadline and one evaluation deadline to the path of today, also with a stale cache. SC-005
 of the spec states this sum.
 

@@ -67,7 +67,10 @@ the status `complete`, because the authorizer writes the record before the gate.
 system selected. In the last row, if a permanent denial applied at that time, the system
 denied the call, and the record does not show this. Also in the last row, if the approval state
 was stale and the broker read before the forward failed, timed out, or had no budget left
-(FR-042), the call waited for a person, and `assessment.outcome` is `human_review`. Also in the last row, if the policy or the
+(FR-042), the call went to the approval path, and `assessment.outcome` is `human_review`. That
+path made its own broker read before it created a pending approval. If that read also failed, the
+call was denied without an approval, as `036-extproc-approval-cache-and-gate` requires, and
+`assessment.outcome` stays `human_review`, as for each failure of `Gate.CreatePending`. Also in the last row, if the policy or the
 data changed between the two evaluations (D-05), the call waited for a person. Also in the last row, if the permit deadline
 of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
 `extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
