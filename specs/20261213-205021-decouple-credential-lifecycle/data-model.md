@@ -53,7 +53,9 @@ and `Kind` stay fixed.
 ### ServiceCredentialMetadata
 
 The non-secret view of a Service Credential (spec: Credential Metadata). It is derived from the
-entity on each read, is never stored, and implements `slog.LogValuer`.
+entity on each read, is never stored, and implements `slog.LogValuer`. The Admin API schema has
+the same name, `ServiceCredentialMetadata`. No schema is named `ServiceCredential`: that term
+means the credential with its secret material, which no response contains.
 
 | Member | Type | Derivation |
 |---|---|---|
@@ -134,14 +136,18 @@ Checks run in this order. The first that fails decides the answer, and nothing i
 | 4 | echoed `credential` block differs | `409` |
 | 5 | `oauth2_flavor` changes to or from `google` | `409` |
 | 6 | `discovery.resource_url` added while a stored operator secret is held | `409`, no outbound request |
-| 7 | `discovery.resource_url` removed from a discovery-managed service | `409` |
+| 7 | `discovery.resource_url` removed from a discovery-managed service (FR-010 (c)) | `409` |
 | 8 | `issuer_uri` differs while a stored operator secret is held | `409`, no outbound request |
 | 9 | configuration validation (present rules) | `400` |
 | 10 | resolved token endpoint differs while a stored operator secret is held | `409` |
 | 11 | version differs at the write | `412` with `If-Match`, else `409` |
 
-An accepted write changes configuration columns, `updated_at` and `version`. A discovery-managed
-service follows the present rules of `040-protected-resource-discovery-and-dcr` after check 7.
+An accepted write changes configuration columns, `updated_at` and `version`, also when the body
+equals the stored configuration: the write is not compared with the stored state (FR-025). A
+discovery-managed service follows the present rules of
+`040-protected-resource-discovery-and-dcr` after check 7. On that path the broker never decrypts
+a stored secret, and it encrypts only the secret of a client that a new dynamic registration
+returned.
 
 ### Service credential write (`PUT /api/services/{service-id}/credential`)
 
@@ -151,7 +157,7 @@ service follows the present rules of `040-protected-resource-discovery-and-dcr` 
 | 2 | `If-Match` absent | `428` | no |
 | 3 | `If-Match` weak or malformed | `400` | no |
 | 4 | body not valid JSON, too large, or with an unknown member | `400` | no (no service is read) |
-| 5 | service not found | `404` | no |
+| 5 | service not found (reached only with a well-formed `If-Match`) | `404` | no |
 | 6 | credential rules ([R8](./research.md#r8--the-service-credential-write)) | `400` | yes |
 | 7 | precondition on stored state: sessions exist for an issuer, audience or discovery change; no usable CIMD key | `409` | yes |
 | 8 | version differs | `412` | no |
@@ -185,7 +191,7 @@ request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
 | 1 | no operator principal | `401` |
 | 2 | `If-Match` absent | `428` |
 | 3 | `If-Match` weak or malformed | `400` |
-| 4 | service or account not found | `404` |
+| 4 | service or account not found (reached only with a well-formed `If-Match`) | `404` |
 | 5 | credential breaks a rule of `20261125-154231-service-accounts-stored-jwt` | `400`, record `service.service_account.credential_rejected` |
 | 6 | version differs | `412` |
 | 7 | same fingerprint, format and use as stored | `200`, same ETag, nothing written, no record |
@@ -212,7 +218,7 @@ carry `credential_changed_at`. Its `Update` stays for the discovery-managed conf
 
 | Operation | Replaces | Decrypts |
 |---|---|---|
-| `ThirdpartyOAuth2ProviderService.UpdateConfiguration` | `Update` | no |
+| `ThirdpartyOAuth2ProviderService.UpdateConfiguration` | `Update` | no (operator-managed: no encryption either; discovery-managed: encrypts only a newly registered client's secret) |
 | `ThirdpartyOAuth2ProviderService.ReplaceCredential` | the credential branches of `Update` | no (encrypts) |
 | `ThirdpartyOAuth2ProviderService.Describe`, `DescribeAll` | `Get` and `List` for the Admin API reads | no |
 | `ServiceAccountService.ReplaceCredential` | the credential branch of `Update` | no (encrypts) |
@@ -268,5 +274,5 @@ discovery-managed (see [R7](./research.md#r7--conversions-on-the-configuration-w
 | **Configuration Write** | The update of a service or service account that owns every member except secret material. It cannot create, replace or erase an operator-supplied secret. |
 | **Credential Write** | The replacement of an entity's credential through its `credential` resource. It states the complete credential, requires `If-Match`, and leaves configuration unchanged except for a Token Destination or flavor that it names. |
 | **Service Credential** | How one ThirdpartyOAuth2Service identifies and authenticates itself at its provider: source, registration, authentication method, client ID and secret material. One per service; replaced whole. |
-| **Credential Metadata** | The non-secret view of a Service Credential in every read: its mode, client ID, whether a secret is stored, who manages it (`operator` or `discovery`) and when it last changed. Contains no digest of a secret. Not the service-account Credential Summary. |
+| **Credential Metadata** | The non-secret view of a Service Credential in every read: its mode, client ID, whether a secret is stored, who manages it (`operator` or `discovery`) and when it last changed. Contains no digest of a secret. Admin API schema `ServiceCredentialMetadata`. Not the service-account Credential Summary. |
 | **Token Destination** | The issuer and resolved token endpoint to which a stored operator secret is sent. A change needs a Credential Write that supplies the secret again. |

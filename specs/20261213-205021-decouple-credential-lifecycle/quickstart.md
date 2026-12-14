@@ -47,7 +47,7 @@ ginkgo -v --label-filter="!performance && !docker" \
   ./tests/e2e/
 ```
 
-Expected: one passing `It()` for each of the 52 acceptance scenarios. The mapping is in
+Expected: one passing `It()` for each of the 53 acceptance scenarios. The mapping is in
 [plan.md](./plan.md#scenario-mapping).
 
 Then the whole backend suite, to show that every reworked suite follows the new contract:
@@ -72,10 +72,13 @@ Expected:
   a service byte-identical (DB-004).
 - A refused service credential write and a refused service-account credential write leave the
   stored ciphertext byte-identical (DB-004).
-- A service-account configuration write leaves the stored credential ciphertext byte-identical
-  (DB-004).
+- A service-account configuration write leaves `service_accounts.credential_encrypted`
+  byte-identical (DB-004; `tests/integration/storage/infra/service_account_test.go`).
 - Two writes that race on one row end with one accepted and one refused, or with both applied to
   their own columns; no run restores an earlier credential or earlier configuration (SC-007).
+- The process-level tests `internal/config/credential_files_runtime_test.go` and
+  `cmd/agentic-identity-broker/credential_files_integration_test.go` pass with the `5.0.0` create
+  body and the `credential` block.
 
 With Docker available, also run:
 

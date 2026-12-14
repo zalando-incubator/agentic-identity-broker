@@ -179,15 +179,15 @@ discovery re-run can move the token endpoint without a change in the body (spec,
 For a service that holds no stored operator secret, a body that adds `discovery.resource_url`
 reaches the existing discovery rules without change.
 
-**Finding for review (SPEC-DISCOVERY)**: FR-010 and the clarification of 2026-12-13 say that the
-conversion of a manual service to a discovery-managed client "MUST stay available" on the
-configuration write. It is not available today. `prepareDiscoveryUpdate`
+**Finding (SPEC-DISCOVERY), answered on 2026-12-14**: FR-010 and the clarification of 2026-12-13
+first said that the conversion of a manual service to a discovery-managed client "MUST stay
+available" on the configuration write. It is not available today. `prepareDiscoveryUpdate`
 (`internal/domain/thirdparty/service.go`) answers `client_method_changed` when the stored service
 has no `discovery.resource_url`, for every credential mode, and the contract of feature 050
 (`specs/050-oauth2-protected-resource-discovery/contracts/admin-api.md`) lists only the opposite
 direction. This plan keeps that behaviour: it adds the `409` of FR-010 (a) in front of it and adds
-no conversion. FR-010's last sentence should read "keeps its present rules". The maintainer
-confirms this reading, or asks for the conversion as its own feature.
+no conversion. The maintainer accepted this reading on 2026-12-14, and FR-010 now says that the
+request "keeps its present rules" (spec, Clarifications, analysis remediation).
 
 **Rationale**: A new conversion from a manual client to a discovery-managed client changes which
 client the broker presents to a provider. That is a security-relevant capability with its own
@@ -256,7 +256,8 @@ holds one state and a `PUT` of that state is idempotent in form and matches the 
 - The conversion from a discovery-managed client to an operator client moves to the credential
   write (FR-014, User Story 3 Scenario 8). A configuration write that removes
   `discovery.resource_url` from a discovery-managed service answers `409` with `leaving discovery
-  management requires a credential write; use PUT /api/services/{service-id}/credential`. The
+  management requires a credential write; use PUT /api/services/{service-id}/credential`
+  (FR-010 (c), User Story 2 Scenario 11). The
   credential write ends the discovery state (discovery source, DCR credential, discovery
   timestamps) in the same statement and applies the present session and audience preconditions.
 - The read reports `managed_by: discovery` when a discovery resource is stored, and `operator`
@@ -429,13 +430,17 @@ messages:
 | `400` | `validation failed` | `credential is not accepted here; use PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential` | service-account configuration write |
 | `400` | `validation failed` | `client_secret must not be a redaction placeholder` | service create, service credential write |
 | `400` | `validation failed` | the present credential validation messages | service credential write |
-| `409` | `conflict` | `issuer_uri or token_endpoint change requires a credential write` | service configuration write |
-| `409` | `conflict` | the three messages of R5, R7 and R9 | service configuration write |
+| `409` | `conflict` | `issuer_uri or token_endpoint change requires a credential write` (R6) | service configuration write |
+| `409` | `conflict` | `credential differs from the stored credential; use PUT /api/services/{service-id}/credential` (R5) | service configuration write |
+| `409` | `conflict` | `conversion to a discovery-managed client requires a service without a stored secret` (R7) | service configuration write |
+| `409` | `conflict` | `oauth2_flavor change to or from google requires a credential write; use PUT /api/services/{service-id}/credential` (R7) | service configuration write |
+| `409` | `conflict` | `leaving discovery management requires a credential write; use PUT /api/services/{service-id}/credential` (R9) | service configuration write |
 | `412` | `precondition failed` | present text | both credential writes |
 | `428` | `precondition required` | `If-Match is required` | both credential writes |
 
-Messages name a member or a rule and never repeat a value. They follow `repolint`'s `errortext`
-rules.
+The configuration write has five fixed `409` messages; the contract delta has one example for
+each. Messages name a member or a rule and never repeat a value. They follow `repolint`'s
+`errortext` rules.
 
 **Rationale**: API-008 and SR-004. Fixed text is testable and cannot leak input.
 
@@ -474,8 +479,9 @@ the contract (API-005).
 | `20261125-154231-service-accounts-stored-jwt` | partly superseded: decision 7, credential in the update |
 
 Each of the five files gets a note that names the new ADR. `ARCHITECTURE.md` gets Admin API
-`5.0.0` in section 5, the rewritten credential paragraphs of sections 3.1.5, 3.1.z and 3.1.z.1,
-and the glossary terms Configuration Write, Credential Write, Service Credential, Credential
+`5.0.0` in section 5, the new ADR in section 10, the two new stored events in section 4.3, the
+rewritten credential paragraphs of the sections "3.1.5. Encryption Vault for OAuth Tokens" (the
+second of two headings with that number), 3.1.z and 3.1.z.1, and the glossary terms Configuration Write, Credential Write, Service Credential, Credential
 Metadata and Token Destination. The root `AGENTS.md` gets the ADR index row and the glossary rows.
 
 **Rationale**: Principle II (a deviation from a merged ADR needs a superseding ADR) and Principle
@@ -499,7 +505,8 @@ Consumers that change in the same delivery:
 | E2E builders | `tests/e2e/fixtures/services.go` (`ValidGoogleServiceRequest`, `ValidGitHubServiceRequest`, `CredentialServiceRequest`), `tests/e2e/fixtures/service_account.go` (`ServiceAccountUpdateBody`) |
 | E2E suites that write or read service credentials | `oauth2_secret_file_*` (6), `thirdparty_cimd_service`, `thirdparty_cimd_public_service`, `thirdparty_client_registration`, `thirdparty_public_client`, `thirdparty_protected_resource_*` (5), `oauth2_provider_flavor`, `oauth2_provider_github_flavor`, `service_accounts_lifecycle`, `service_accounts_register`, `service_protected_resources`, `service_icons`, `object_metadata`, `canonical_resource_ids`, `provider_authorization_params`, `token_exchange`, `frontend/service_icons_test.go` |
 | E2E suite removed | `service_client_secret_retention_test.go` (its ADR is superseded; User Story 1 Scenario 1 and User Story 2 Scenario 6 replace it) |
-| Integration | `tests/integration/infra/service_credential_source_api_test.go`, `tests/integration/infra/credential_source_metadata_test.go`, `internal/config/credential_files_runtime_test.go` |
+| Integration, Docker-backed (`just test-integration-infra`) | `tests/integration/infra/service_credential_source_api_test.go`, `tests/integration/infra/credential_source_metadata_test.go` |
+| Integration, process-level on embedded PostgreSQL (`just test-integration-postgres`) | `internal/config/credential_files_runtime_test.go`, `cmd/agentic-identity-broker/credential_files_integration_test.go` (both create services and assert the top-level `credential_source`) |
 | Scripts | `scripts/setup-dev-data.sh` (also reads `client_id` from the list), `scripts/seed-sample-data.sh`, `scripts/register-mock-thirdparty-service.sh` |
 | User documentation | `docs/guides/manage-agents-and-services.md` (new contract and the 4.x migration table, FR-031), `docs/reference/api.md`, `docs/api/enduser-api.md`, `docs/api/protected-resource-subresources.md`, `docs/reference/token-exchange.md`, `docs/concepts/encryption.md`, `docs/resources/security.md`, `docs/configuration.md` (credential-files section text), `charts/agentic-identity-broker/README.md`, `examples/config/README.md`, `mocks/third-party-service/README.md` |
 
@@ -507,7 +514,11 @@ Consumers that change in the same delivery:
 
 **Rationale**: FR-030 and the assumption that repository consumers change with the contract.
 The inventory comes from a search of every `POST` and `PUT` on `/api/services` and of every read
-of the five removed members outside `internal/` and `specs/`.
+of the five removed members in `tests/`, `scripts/`, `docs/`, `charts/`, `examples/`, `mocks/`
+and the test files of `cmd/` and `internal/` outside `internal/adapters/http/`. The two
+process-level tests run in the same recipe as the storage tests, so they fail between the
+foundation phase and the consumer phase; the phase gates in between run the storage packages
+by name.
 
 **Alternatives considered**: *A compatibility alias for 4.x bodies.* Rejected by FR-030.
 
