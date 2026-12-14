@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
@@ -350,6 +351,63 @@ func TestCapabilityRepository(t *testing.T) {
 			_, err := repo.Get(ctx, group.ID)
 			requireStorageKind(t, storage.ErrorKindNotFound, err)
 		})
+	})
+
+	t.Run("group and capability metadata round-trip and are replaced on update", func(t *testing.T) {
+		groupMetadata := model.RestoreObjectMetadata(map[string]string{"domain": "calendar"}, map[string]string{"gitops.example.com/source": "calendar.yaml"})
+		viewMetadata := model.RestoreObjectMetadata(map[string]string{"team.example.com/owner": "calendar"}, nil)
+		view := testCapability("metadata-view", serviceA)
+		view.ObjectMetadata = viewMetadata
+		edit := testCapability("metadata-edit", serviceB)
+		group := testCapabilityGroup("metadata", nil, view, edit)
+		group.ObjectMetadata = groupMetadata
+		require.NoError(t, repo.Create(ctx, group))
+
+		stored, err := repo.Get(ctx, group.ID)
+		require.NoError(t, err)
+		assert.True(t, stored.ObjectMetadata.Equal(groupMetadata))
+		assert.True(t, stored.Capabilities[0].ObjectMetadata.Equal(viewMetadata))
+		assert.True(t, stored.Capabilities[1].ObjectMetadata.IsEmpty())
+		found, err := repo.GetByIDs(ctx, []id.CapabilityID{group.Capabilities[0].ID})
+		require.NoError(t, err)
+		require.Len(t, found, 1)
+		assert.True(t, found[0].ObjectMetadata.Equal(viewMetadata))
+
+		editMetadata := model.RestoreObjectMetadata(nil, map[string]string{"note": "writes events"})
+		update := stored.Copy()
+		update.ObjectMetadata = model.ObjectMetadata{}
+		update.Capabilities[0].ObjectMetadata = model.ObjectMetadata{}
+		update.Capabilities[1].ObjectMetadata = editMetadata
+		update.Capabilities = append(update.Capabilities, testCapability("metadata-admin", serviceC))
+		update.Capabilities[2].ObjectMetadata = groupMetadata
+		require.NoError(t, repo.Update(ctx, update))
+
+		stored, err = repo.Get(ctx, group.ID)
+		require.NoError(t, err)
+		assert.True(t, stored.ObjectMetadata.IsEmpty())
+		assert.True(t, stored.Capabilities[0].ObjectMetadata.IsEmpty())
+		assert.True(t, stored.Capabilities[1].ObjectMetadata.Equal(editMetadata))
+		assert.True(t, stored.Capabilities[2].ObjectMetadata.Equal(groupMetadata))
+		var labels, annotations string
+		require.NoError(t, adapter.db.QueryRowContext(ctx, `SELECT labels::text, annotations::text FROM capability_groups WHERE id = $1`, group.ID).Scan(&labels, &annotations))
+		assert.Equal(t, "{}", labels, "empty metadata is stored as an empty object, never null")
+		assert.Equal(t, "{}", annotations)
+	})
+
+	t.Run("a stored metadata column that is not an object of strings fails the read", func(t *testing.T) {
+		group := testCapabilityGroup("undecodable", nil, testCapability("undecodable-metadata", serviceA))
+		require.NoError(t, repo.Create(ctx, group))
+		_, err := adapter.db.ExecContext(ctx, `UPDATE capabilities SET labels = '{"tier": 1}' WHERE id = $1`, group.Capabilities[0].ID)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := adapter.db.ExecContext(ctx, `UPDATE capabilities SET labels = '{}' WHERE id = $1`, group.Capabilities[0].ID)
+			require.NoError(t, err)
+		})
+
+		_, err = repo.Get(ctx, group.ID)
+		requireStorageKind(t, storage.ErrorKindUnknown, err)
+		_, err = repo.GetByIDs(ctx, []id.CapabilityID{group.Capabilities[0].ID})
+		requireStorageKind(t, storage.ErrorKindUnknown, err)
 	})
 
 	t.Run("GetByIDs and canonical-ID resolution", func(t *testing.T) {

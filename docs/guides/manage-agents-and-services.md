@@ -843,7 +843,7 @@ optional:
 - `canonical_id` renames the account. The old name stops working at once and becomes free.
 - `kind`, when sent, must be the account's kind. It cannot change.
 - `metadata` replaces the account's labels and annotations. When you omit it, they are kept. See
-  [Label and annotate agents, services, permission sets, and service accounts](#label-and-annotate-agents-services-permission-sets-and-service-accounts).
+  [Label and annotate admin objects](#label-and-annotate-admin-objects).
 - `null` is not accepted for any member.
 
 ```bash
@@ -944,7 +944,11 @@ To change a group, send the whole group with `PUT /api/capability-groups/{capabi
   includes it or an active grant holds it.
 
 `DELETE /api/capability-groups/{capability-group-id}` follows the same **409** rule for every
-capability of the group. Capability groups carry no `metadata`.
+capability of the group.
+
+A group and each of its capabilities can carry labels and annotations in `metadata`. A group
+`PUT` replaces all of them: send a capability's `metadata` again to keep it. See
+[Label and annotate admin objects](#label-and-annotate-admin-objects).
 
 ## Define permission sets
 
@@ -1213,10 +1217,10 @@ curl -X POST http://localhost:14000/api/agents \
 
 The fetched CIMD document must also list `github-app://oauth/callback`. Without the Agent entry, the broker rejects the whole document, including its web callbacks. The broker matches private-use callbacks character for character in both lists. Register the lowercase, unencoded URI shown in the document. Web callbacks for a CIMD client come from the document, not the Agent list.
 
-## Label and annotate agents, services, permission sets, and service accounts
+## Label and annotate admin objects
 
-Admin API 3.1.0 adds an optional `metadata` member to agents, services, permission sets, and
-service accounts. Use
+Agents, services, permission sets, and service accounts have an optional `metadata` member since
+Admin API 3.1.0. Capability groups and their capabilities have it since Admin API 4.1.0. Use
 labels to categorize an object, for example by deployment or owning team. Use annotations for
 notes that tools and people read, for example the GitOps revision that produced the object.
 
@@ -1266,12 +1270,16 @@ changes.
 
 ### Writes per object
 
-| Request `metadata` | Agent writes | Permission set writes | Service and service account create | Service and service account update |
+| Request `metadata` | Agent writes | Permission set and capability group writes | Service and service account create | Service and service account update |
 | --- | --- | --- | --- | --- |
 | Omitted | Cleared | Cleared | Empty | Kept |
 | `{}` | Cleared | Cleared | Empty | Cleared |
 | Sent | Both maps replaced; a missing map is empty | Same | Stored | Both maps replaced |
 | `"metadata": null` | `400` | `400` | `400` | `400` |
+
+In a capability group request, the group column applies to the group's own `metadata` and to the
+`metadata` of each capability. A capability's rejection message starts with its position, for
+example `capabilities[1]: metadata.labels contains an invalid key`.
 
 The broker never merges keys: a sent `metadata` replaces both maps. A collection `PUT` that sends
 the same labels and annotations in another key order is a no-op. It writes nothing and keeps
@@ -1293,8 +1301,9 @@ curl -X PUT http://localhost:14000/api/services/company-platform/service-account
 
 The service account status read does not include `metadata`.
 
-Agent `PUT` requests and service account requests accept bodies up to 512 KiB, so they can carry
-the largest allowed annotations.
+Agent `PUT` requests, service account requests and capability group requests accept bodies up to
+512 KiB, so they can carry the largest allowed annotations. In a capability group the limit covers
+the group and all its capabilities; split a group whose metadata does not fit.
 
 ### What metadata does not do
 
@@ -1303,9 +1312,11 @@ configuration can explicitly map Agent labels into issued JWT claims using
 `agent.labels`, including in local-mode impersonation. Admin Agent writers
 therefore influence those configured claims. See [Agent labels in local token
 claims](/docs/configuration#agent-labels-in-local-token-claims). Annotations and
-other resources' labels remain outside token claims; metadata does not change
+other resources' labels, including capability group and capability labels, remain outside token
+claims and policy input; metadata does not change
 consent, rule authorization, or tool approvals. End-user resource responses and
-screens do not expose the metadata maps. The broker does not add metadata to
+screens do not expose the metadata maps, and permission-set capability entries do not carry
+capability metadata. The broker does not add metadata to
 logs, traces, or metrics. Do not put secrets in metadata: every admin API caller
 can read it, and configured label-derived claims reach token recipients.
 

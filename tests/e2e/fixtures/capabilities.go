@@ -74,6 +74,7 @@ type CapabilityBody struct {
 	Description   string                       `json:"description"`
 	ReadOnly      *bool                        `json:"read_only,omitempty"`
 	ServiceScopes []CapabilityServiceScopeBody `json:"service_scopes,omitempty"`
+	Metadata      *MetadataBody                `json:"metadata,omitempty"`
 }
 
 // CapabilityGroupBody is an Admin API 4.0.0 capability-group POST or PUT body.
@@ -82,6 +83,14 @@ type CapabilityGroupBody struct {
 	Name         string           `json:"name"`
 	Description  string           `json:"description"`
 	Capabilities []CapabilityBody `json:"capabilities"`
+	Metadata     *MetadataBody    `json:"metadata,omitempty"`
+}
+
+// MetadataBody is the Admin API 4.1.0 metadata member of a capability group or capability. Empty
+// maps are omitted, as in responses.
+type MetadataBody struct {
+	Labels      map[string]string `json:"labels,omitempty"`
+	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
 // NewCapabilityBody returns a capability that needs scopes on serviceID.
@@ -230,6 +239,7 @@ type CapabilityResponseBody struct {
 	Description   string                       `json:"description"`
 	ReadOnly      bool                         `json:"read_only"`
 	ServiceScopes []CapabilityServiceScopeBody `json:"service_scopes"`
+	Metadata      *MetadataBody                `json:"metadata,omitempty"`
 }
 
 // CapabilityGroupResponseBody is an Admin API 4.0.0 capability-group response.
@@ -239,6 +249,7 @@ type CapabilityGroupResponseBody struct {
 	Name         string                   `json:"name"`
 	Description  string                   `json:"description"`
 	Capabilities []CapabilityResponseBody `json:"capabilities"`
+	Metadata     *MetadataBody            `json:"metadata,omitempty"`
 	CreatedAt    string                   `json:"created_at"`
 	UpdatedAt    string                   `json:"updated_at"`
 }
@@ -253,9 +264,9 @@ func (g CapabilityGroupResponseBody) CapabilityID(canonicalID string) string {
 	return ""
 }
 
-// AsRequest returns the group as a PUT body that keeps every capability's identity.
+// AsRequest returns the group as a PUT body that keeps every capability's identity and metadata.
 func (g CapabilityGroupResponseBody) AsRequest() CapabilityGroupBody {
-	body := CapabilityGroupBody{Name: g.Name, Description: g.Description, Capabilities: make([]CapabilityBody, len(g.Capabilities))}
+	body := CapabilityGroupBody{Name: g.Name, Description: g.Description, Capabilities: make([]CapabilityBody, len(g.Capabilities)), Metadata: g.Metadata}
 	if g.CanonicalID != nil {
 		body.CanonicalID = *g.CanonicalID
 	}
@@ -267,6 +278,7 @@ func (g CapabilityGroupResponseBody) AsRequest() CapabilityGroupBody {
 			Description:   capability.Description,
 			ReadOnly:      ptr.To(capability.ReadOnly),
 			ServiceScopes: append([]CapabilityServiceScopeBody(nil), capability.ServiceScopes...),
+			Metadata:      capability.Metadata,
 		}
 	}
 	return body

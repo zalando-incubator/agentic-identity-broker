@@ -500,16 +500,36 @@ diff. Work from the diff and the repository at the head SHA. Read
 
 ### Instructions
 
-Analyze for violations. For EACH new or changed handler (under
-`internal/adapters/http/`, `internal/extproc/`, or `cmd/`) and each new or
-changed domain service (under `internal/domain/`), check:
+`just check` already enforces these rules, and CI fails a pull request that
+breaks them. Do not spend your budget on them:
 
-- Does the handler call a repository or port directly? → **Port bypass
-  violation**. Note: calling a repository *interface* from a handler is STILL
-  a violation. The hexagonal rule is that handlers must go through *domain
-  services*, not that they must use interfaces. A handler calling
-  `authSessionRepo.GetBySessionID()` (even via an interface) bypasses the
-  domain layer just as much as calling a concrete implementation.
+- The `portbypass` analyzer (`tools/repolint/portbypass.go`) rejects a direct
+  method use of a driven port marked `//repolint:drivenport` in
+  `internal/adapters/http/` (currently each interface in
+  `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`).
+- The `routingwiring` analyzer (`tools/repolint/routingwiring.go`) rejects
+  these forms in `internal/adapters/http/routing/`, for a package under
+  `internal/` other than `internal/adapters/http/middleware` and
+  `internal/ports`: a call or value of a `New*` function, a struct literal,
+  and `new` of a struct type.
+- The `depguard` rules in `.golangci.yml` reject an import of another adapter
+  subsystem and the other import boundaries of `internal/AGENTS.md`.
+
+Analyze for the violations that need judgment. For EACH new or changed
+handler (under `internal/adapters/http/`, `internal/extproc/`, or `cmd/`) and
+each new or changed domain service (under `internal/domain/`), check:
+
+- Does a handler in `internal/extproc/` or `cmd/` call a repository or port
+  directly, does an HTTP handler call a driven port that has no
+  `//repolint:drivenport` mark, or does an HTTP handler reach a repository
+  indirectly in a way `portbypass` cannot see (through a `ports` helper
+  function such as `ports.WithCapabilityModelWriteLock`, an injected port
+  method value, or a handler-local interface satisfied by a repository)? →
+  **Port bypass violation**. Note: calling a repository *interface* from a
+  handler is STILL a violation. The hexagonal rule is that handlers must go
+  through *domain services*, not that they must use interfaces. If the pull
+  request adds a driven port interface without the mark, or removes a mark,
+  report that too: the lint no longer sees it.
 - Does the handler contain conditional logic beyond input parsing and error
   mapping? → **Domain logic leakage**. If the handler makes decisions about
   business state (checking expiry, validating ownership, orchestrating
@@ -522,8 +542,9 @@ ask: "If I removed this service and had the handler call the port directly,
 would any business rule be lost?" If the answer is no, the service is anemic.
 
 Also check the wiring: new services and handlers must be constructed in
-`internal/app/builder.go` (Constitution Principle XII), and adapters must not
-import each other (`internal/adapters/AGENTS.md`).
+`internal/app/builder.go` (Constitution Principle XII), not in a handler or a
+domain service. In routing, check the construction that lint does not see,
+such as a factory function with another name (`agents.BuildService(...)`).
 
 Generate a **mermaid diagram ONLY if violations are found**. Show only the
 violating paths with dashed arrows, in this shape:
