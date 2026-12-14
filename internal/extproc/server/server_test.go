@@ -1069,18 +1069,7 @@ func TestServer_Process_ExpiredAssertion_Returns503(t *testing.T) {
 }
 
 // Spec: FR-001 — Server must implement ExternalProcessorServer interface
-func TestServer_ImplementsExternalProcessorServer(t *testing.T) {
-	cfg := testConfig()
-	exchanger := &mockExchanger{
-		exchangeFunc: func(_ context.Context, _, _ string) (server.ExchangeResult, error) {
-			return server.ExchangeResult{}, nil
-		},
-	}
-	svc := server.NewServer(cfg, exchanger, testLogger())
-
-	// Compile-time interface check
-	var _ extprocv3.ExternalProcessorServer = svc
-}
+var _ extprocv3.ExternalProcessorServer = (*server.Server)(nil)
 
 // ---------------------------------------------------------------------------
 // T023: OPA authorization flow — server integration tests

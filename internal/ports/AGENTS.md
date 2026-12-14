@@ -44,6 +44,9 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 ## Rules
 
 - **Interface scope**: Expose only operations that consumers need. Justify each new operation.
+- **Driven ports**: Mark each driven port interface, such as a repository or the transaction manager, with the line `//repolint:drivenport` at the end of its doc comment.
+  Each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go` has the mark. Service contracts, such as `SigningKeyManager` or `OAuth2Service`, do not.
+  The `portbypass` analyzer in `tools/repolint/portbypass.go` rejects a use of a marked interface's methods in `internal/adapters/http/`. It also rejects an unknown or misplaced `//repolint:` directive.
 - **Business logic**: Keep workflows in domain services. Read existing DTO helpers before adding boundary validation or constructors.
 - **New boundaries**: Record architectural decisions in an ADR, as required by Constitution Principle II.
 - **DTOs**: Reuse the owning domain type unless the boundary needs a separate representation.

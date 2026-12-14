@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -330,17 +331,30 @@ var _ = Describe("MockUpstreamOAuth2Server", func() {
 		})
 
 		It("should provide thread-safe access to captured requests", func() {
-			// Make multiple concurrent requests
 			tokenURL := fmt.Sprintf("%s/oauth/token", mockServer.URL())
 
-			for i := 0; i < 5; i++ {
-				go func() { _, _ = helpers.HTTPClient().PostForm(tokenURL, url.Values{"code": {"test"}}) }()
+			var requests sync.WaitGroup
+			for range 5 {
+				requests.Go(func() {
+					defer GinkgoRecover()
+					resp, err := helpers.HTTPClient().PostForm(tokenURL, url.Values{"code": {"test"}})
+					Expect(err).NotTo(HaveOccurred())
+					Expect(resp.Body.Close()).To(Succeed())
+				})
 			}
 
-			// Should be able to access without panic
-			_ = mockServer.GetLastRequest()
-			_ = mockServer.GetTokenCalled()
-			_ = mockServer.GetAuthorizeCalled()
+			// Read the captured state while the requests run, so that the race detector sees
+			// concurrent access.
+			for range 5 {
+				_ = mockServer.GetLastRequest()
+				_ = mockServer.GetTokenCalled()
+				_ = mockServer.GetAuthorizeCalled()
+			}
+			requests.Wait()
+
+			Expect(mockServer.GetTokenCalled()).To(BeTrue())
+			Expect(mockServer.GetAuthorizeCalled()).To(BeFalse())
+			Expect(mockServer.GetLastRequest().URL.Path).To(Equal("/oauth/token"))
 		})
 	})
 
