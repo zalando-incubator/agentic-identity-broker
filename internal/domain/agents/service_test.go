@@ -583,6 +583,8 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 			{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeMandatory, RequireAllScopes: true},
 		},
 	}
+	// A mandatory service requirement needs a mandatory permission set.
+	agent.PermissionSets[0].RequirementType = storage.RequirementTypeMandatory
 	wantNew := agent.Copy()
 	writes := 0
 	repo := newMockAgentRepo()
@@ -846,11 +848,11 @@ func TestWritesAcceptCapabilityListsThatTightenTheSet(t *testing.T) {
 		reqs    []storage.ServiceRequirement
 	}{
 		{name: "every set capability", entries: []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}},
-			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
 		{name: "subset restating mandatory", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))},
-			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}}},
 		{name: "makes an optional capability mandatory", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capB, storage.RequirementTypeMandatory))},
-			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeMandatory}}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
 		{name: "keeps an optional capability optional", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeOptional))}},
 	} {
 		for _, operation := range agentWriteOperations {
@@ -902,12 +904,12 @@ func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
 		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.serviceA, Scopes: []string{"a"}}, {ServiceID: f.serviceB, Scopes: []string{"b"}}}}
 	twoServices.Capabilities = []storage.CapabilityEntry{{CapabilityID: shared, RequirementType: storage.RequirementTypeOptional}}
 	resolver := capability.NewDefinitions(append([]storage.Capability{sharedDefinition}, mapValues(f.catalog.Definitions())...))
-	both := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}
+	both := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}
 
 	repo := newMockAgentRepo()
 	svc := NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set, twoServices.ID: twoServices}).WithCapabilities(definitionsResolver(resolver))
 	agent := desiredAgent()
-	agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional}}
+	agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeMandatory}}
 	agent.ServiceRequirements = both
 	require.NoError(t, svc.Create(context.Background(), agent), "one capability on two services covers both requirements")
 
@@ -924,7 +926,7 @@ func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
 	combined.ServiceRequirements = both
 	require.NoError(t, svc.Create(context.Background(), combined), "another declared set covers the service the list leaves out")
 
-	onlyA := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}
+	onlyA := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}}
 	notGrantable := desiredAgent()
 	notGrantable.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional}}
 	notGrantable.ServiceRequirements = onlyA

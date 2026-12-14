@@ -893,7 +893,7 @@ func agentDeclaring(entries ...storage.AgentPermissionSetEntry) *storage.Agent {
 
 func requires(agent *storage.Agent, services ...id.ServiceID) *storage.Agent {
 	for _, serviceID := range services {
-		agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID, RequirementType: storage.RequirementTypeMandatory})
+		agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional})
 	}
 	return agent
 }
@@ -936,6 +936,22 @@ func TestUpdateRejectsChangesThatInvalidateDeclaringAgents(t *testing.T) {
 				storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeMandatory},
 				storage.AgentPermissionSetEntry{PermissionSetID: f.alsoA.ID, RequirementType: storage.RequirementTypeOptional},
 			), f.serviceA),
+			updated: f.without(f.capA),
+		},
+		{
+			name:   "leaves a mandatory service requirement to optional sets only",
+			reason: "service requirements no capability covers: [" + f.serviceA.String() + "] (a mandatory service requirement needs a mandatory permission set)",
+			agent: &storage.Agent{
+				ID: id.NewAgentID(), ConsentGranularity: storage.ConsentGranularityCapabilities,
+				PermissionSets: []storage.AgentPermissionSetEntry{
+					{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeMandatory},
+					{PermissionSetID: f.alsoA.ID, RequirementType: storage.RequirementTypeOptional},
+				},
+				ServiceRequirements: []storage.ServiceRequirement{
+					{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory},
+					{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional},
+				},
+			},
 			updated: f.without(f.capA),
 		},
 		{

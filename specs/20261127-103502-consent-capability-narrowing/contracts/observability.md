@@ -24,6 +24,6 @@ An FR-012 failure uses the existing grant-authorization diagnostic: detail `gran
 
 ## Required tests
 
-- Buffer-logger tests through `consent.NewService` assert that a Full selection logs `full: true` with no `granted_capability_ids`, and that an explicit selection equal to Full also logs `full: true` (Q2).
+- Buffer-logger tests through `consent.NewService` assert that a Full selection logs `intent: "full"` with no `granted_capability_ids`, that an explicit selection equal to Full also logs `intent: "full"` (Q2), and that a Read-only selection logs `intent: "read_only"`.
 - Buffer-logger tests through the `agents` service assert `consent_granularity` on `agents.agent.created` and both values on `agents.agent.updated`. The audit table in `docs/reference/token-exchange.md` lists the new fields.
 - `TestLoggedPrincipalsAreTyped` stays green.

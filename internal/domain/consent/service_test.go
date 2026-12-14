@@ -818,14 +818,16 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 		require.ErrorIs(t, err, ErrAgentNotFound)
 	})
 
-	t.Run("no service requirements returns empty slice", func(t *testing.T) {
+	// Review of PR #650: without service requirements, the services the permission sets need
+	// are still listed, so the consent screen can offer their logins.
+	t.Run("no service requirements lists the services the permission sets need", func(t *testing.T) {
 		t.Parallel()
-		agentNoReqs := &storage.Agent{ID: agentID, ClientID: ptr.To(id.ClientID("c")), DisplayName: "A", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeMandatory}}, ConsentGranularity: storage.ConsentGranularityServices}
+		agentNoReqs := &storage.Agent{ID: agentID, ClientID: ptr.To(id.ClientID("c")), DisplayName: "A", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: permissionSetID, RequirementType: storage.RequirementTypeMandatory}}, ConsentGranularity: storage.ConsentGranularityCapabilities}
 		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agentNoReqs}},
-			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}),
+			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github, googleID: google}}),
 			&mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}},
-			&mockSessionRepo{},
+			&mockSessionRepo{activeIDs: []id.ServiceID{googleID}},
 			&mockConsentRefreshRepo{},
 			permissionSetService,
 			slog.Default(),
@@ -833,7 +835,19 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 		detail, err := svc.GetAgentConsentDetail(ctx, agentID, principal)
 		require.NoError(t, err)
 		assert.Equal(t, agentNoReqs.ID, detail.Agent.ID)
-		assert.Empty(t, detail.ServiceRequirements)
+		byService := map[id.ServiceID]ServiceRequirementStatus{}
+		for _, requirement := range detail.ServiceRequirements {
+			byService[requirement.ServiceID] = requirement
+		}
+		require.Len(t, byService, 2)
+		assert.Equal(t, ServiceRequirementStatus{
+			ServiceID: githubID, DisplayName: "GitHub", RequirementType: storage.RequirementTypeMandatory,
+			RequiredScopes: []ServiceScopeInfo{{Name: "read:user", Description: "Read user"}, {Name: "repo", Description: "Repos"}},
+		}, byService[githubID], "a mandatory capability of a mandatory set makes its service mandatory")
+		assert.Equal(t, ServiceRequirementStatus{
+			ServiceID: googleID, DisplayName: "Google", RequirementType: storage.RequirementTypeOptional,
+			RequiredScopes: []ServiceScopeInfo{{Name: "email", Description: "View email"}}, IsConnected: true,
+		}, byService[googleID])
 	})
 
 	t.Run("only active service sessions are connected", func(t *testing.T) {
@@ -2960,9 +2974,13 @@ func (f *capabilityConsentFixture) service() *Service {
 		sessionID := id.NewSessionID()
 		sessions.sessions[sessionID] = &storage.UserSession{ID: sessionID, Principal: f.principal, ServiceID: serviceID, EncryptedRefreshToken: []byte("refresh")}
 	}
+	providers := map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}
+	for _, serviceID := range []id.ServiceID{f.serviceA, f.serviceB, f.serviceC} {
+		providers[serviceID] = &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, DisplayName: "Service " + serviceID.String()}
+	}
 	return NewService(
 		&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{f.agent.ID: f.agent}},
-		nil,
+		newTestProviderService(&mockServiceRepo{services: providers}),
 		f.grants,
 		sessions,
 		&mockConsentRefreshRepo{},

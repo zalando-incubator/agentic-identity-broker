@@ -826,7 +826,16 @@ paths:
                         displayName: Workspace Assistant
                         description: Manages your calendar, files and chat
                       consent_granularity: capabilities
-                      services: []
+                      services:
+                        - serviceId: 880e8400-e29b-41d4-a716-446655440010
+                          serviceName: Google
+                          requirementType: mandatory
+                          requiredScopes:
+                            - name: calendar.events
+                              description: Create and edit your calendar events
+                            - name: calendar.readonly
+                              description: View your calendars
+                          connectionStatus: not_connected
                       requested_service_ids: []
                       requested_service_coverage: []
                       permission_sets:
@@ -4530,7 +4539,11 @@ components:
               description: |
                 Array of service requirements for this agent with user connection status.
                 Includes mandatory and optional third-party services the agent needs,
-                sorted mandatory-first. Empty array if the agent has no service requirements.
+                sorted mandatory-first. An agent without service requirements lists, since 2.4.0,
+                the services its permission sets' capabilities need: `mandatory` when a mandatory
+                set needs the service for a mandatory capability, otherwise `optional`, with the
+                scopes those capabilities need as `requiredScopes`. Empty array when neither
+                applies.
 
                 '
             permission_sets:

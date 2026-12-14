@@ -179,6 +179,33 @@ func TestUncoveredRequirements(t *testing.T) {
 	t.Run("agent without requirements has nothing uncovered", func(t *testing.T) {
 		assert.Nil(t, UncoveredRequirements(&storage.Agent{}, sets, f.defs))
 	})
+	// Review of PR #650: consent lets the user switch an optional set off, while authorization
+	// still requires a session for every mandatory service requirement.
+	t.Run("a mandatory requirement is covered only by a mandatory set", func(t *testing.T) {
+		notifications := set(entry(f.post, optional))
+		sets := map[id.PermissionSetID]*storage.PermissionSet{notifications.ID: notifications}
+		for _, tc := range []struct {
+			name        string
+			requirement storage.RequirementType
+			set         storage.RequirementType
+			want        []id.ServiceID
+		}{
+			{"mandatory requirement in an optional set", storage.RequirementTypeMandatory, storage.RequirementTypeOptional, []id.ServiceID{f.slack}},
+			{"mandatory requirement in a mandatory set", storage.RequirementTypeMandatory, storage.RequirementTypeMandatory, nil},
+			{"optional requirement in an optional set", storage.RequirementTypeOptional, storage.RequirementTypeOptional, nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				agent := &storage.Agent{
+					ServiceRequirements: []storage.ServiceRequirement{
+						{ServiceID: f.google, RequirementType: storage.RequirementTypeOptional},
+						{ServiceID: f.slack, RequirementType: tc.requirement},
+					},
+					PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: notifications.ID, RequirementType: tc.set}},
+				}
+				assert.Equal(t, tc.want, UncoveredRequirements(agent, sets, f.defs))
+			})
+		}
+	})
 	t.Run("a capability that needs a service outside the requirements covers nothing", func(t *testing.T) {
 		slackOnly := set(entry(f.post, mandatory))
 		agent := &storage.Agent{

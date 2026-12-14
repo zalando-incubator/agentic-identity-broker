@@ -1267,6 +1267,7 @@ Capability selection (migrations `059` and `060`, [20261205-134251-consent-capab
 - `user_grants.granted_permission_sets[]` elements hold either `granted_capability_ids[]` or an `intent`, `"full"` (Full Intent) or `"read_only"` (Read-only Intent), never both. Existing elements are not rewritten and stay explicit.
 - `059_user_grant_intent` drops `user_grant_included_services`. Derived included services have one implementation, `servicescope.ResolveGrant`: the dependent agents of a session are resolved in the OAuth2 session service from the user's grants, and service deletion refuses a service any capability is scoped to.
 - `059` down refuses with a count-only error while any element holds an intent. Operators revoke those grants, or have their users approve again, before downgrading. Otherwise it restores the `057` view.
+- A mandatory service requirement must be covered by a capability of a mandatory permission set (`capability.UncoveredRequirements`). Agent writes return `400` and permission-set updates `409` otherwise, so consent can never leave out the only set that uses a required service.
 - `060_agent_consent_granularity` adds the required column `agents.consent_granularity` (`CHECK` `services` or `capabilities`, no default) and backfills it with the derivation rule: `capabilities` when any `agents.permission_sets[]` element lists capabilities, `services` otherwise. Down drops the column.
 
 Capability aggregate invariants:

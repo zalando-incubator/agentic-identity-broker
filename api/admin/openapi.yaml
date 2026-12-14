@@ -29,6 +29,13 @@ info:
       approve again on the per-service screen can receive capabilities they withheld on the
       capability screen.
 
+    - **Mandatory service requirements need a mandatory set**: an agent write returns
+      `400 validation failed` when a mandatory service requirement is covered only by
+      capabilities of optional permission sets, because consent can switch those sets off while
+      authorization still requires the service's session. A permission-set update returns `409`
+      when it newly leaves an agent in that state. An agent already in that state keeps working
+      until it is next written.
+
     Upgrading the broker runs migration `060`, which sets every existing agent with the same
     derivation rule.
 
@@ -2874,7 +2881,8 @@ paths:
         **Rejected with 409 Conflict** when the update would invalidate an agent that declares
         the set: it drops a capability that an agent entry lists, makes mandatory a capability
         that an agent entry marks optional, newly leaves an agent's service requirement without a
-        covering capability, or newly leaves a set the agent declares as mandatory without a
+        covering capability (a mandatory requirement needs one in a mandatory set), or newly
+        leaves a set the agent declares as mandatory without a
         capability that consent can grant the agent. A requirement or set that was already in
         that state before the update does not block it. It also returns `409` when the agents
         that declare the set change while the update runs.

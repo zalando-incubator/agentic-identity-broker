@@ -359,7 +359,7 @@ func (s *Service) checkDeclaringAgents(ctx context.Context, stored, ps *storage.
 		}
 		if len(uncovered) > 0 {
 			return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, nil,
-				fmt.Sprintf("agent %s would have service requirements no capability covers: %v", agent.ID, uncovered))
+				fmt.Sprintf("agent %s would have service requirements no capability covers: %v (a mandatory service requirement needs a mandatory permission set)", agent.ID, uncovered))
 		}
 		if len(ungrantable) > 0 {
 			return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, nil,

@@ -356,6 +356,11 @@ describe('initial selection', () => {
     });
   });
 
+  it('starts first consent with an optional set that offers nothing switched off', () => {
+    const empty = set('empty', 'optional', []);
+    expect(initialCapabilitySelection([github, empty], null)).toEqual({ github: fullPreset(github) });
+  });
+
   it('rebuilds a stored grant, adding mandatory capabilities and dropping capabilities no longer offered', () => {
     expect(
       initialCapabilitySelection([workspace, incidents], {

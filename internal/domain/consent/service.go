@@ -230,7 +230,7 @@ func (s *Service) GetAgentConsentDetail(ctx context.Context, agentID id.AgentID,
 
 func (s *Service) resolveServiceRequirements(ctx context.Context, agent *storage.Agent, resolvedPermissionSets []ResolvedPermissionSetEntry, activeSessionServiceIDs []id.ServiceID) ([]ServiceRequirementStatus, error) {
 	if len(agent.ServiceRequirements) == 0 {
-		return []ServiceRequirementStatus{}, nil
+		return s.permissionSetServices(ctx, resolvedPermissionSets, activeSessionServiceIDs)
 	}
 
 	serviceIDs := make(map[id.ServiceID]bool, len(agent.ServiceRequirements))
@@ -307,6 +307,75 @@ func (s *Service) resolveServiceRequirements(ctx context.Context, agent *storage
 	}
 
 	return requirements, nil
+}
+
+// permissionSetServices lists the services an agent without service requirements reaches
+// through its permission sets, so the consent screen can name them and offer their logins. A
+// service is mandatory when a mandatory set needs it for a mandatory capability; its scopes are
+// those the sets' capabilities need.
+func (s *Service) permissionSetServices(ctx context.Context, resolvedPermissionSets []ResolvedPermissionSetEntry, activeSessionServiceIDs []id.ServiceID) ([]ServiceRequirementStatus, error) {
+	var order []id.ServiceID
+	mandatory := map[id.ServiceID]bool{}
+	scopeSets := map[id.ServiceID]map[string]struct{}{}
+	for _, entry := range resolvedPermissionSets {
+		for _, service := range entry.Services {
+			if scopeSets[service.ServiceID] == nil {
+				order = append(order, service.ServiceID)
+				scopeSets[service.ServiceID] = map[string]struct{}{}
+			}
+			for _, scope := range service.Scopes {
+				scopeSets[service.ServiceID][scope] = struct{}{}
+			}
+			if entry.RequirementType == storage.RequirementTypeMandatory && service.RequirementType == storage.RequirementTypeMandatory {
+				mandatory[service.ServiceID] = true
+			}
+		}
+	}
+	if len(order) == 0 {
+		return []ServiceRequirementStatus{}, nil
+	}
+	services, err := s.providerService.GetByIDs(ctx, order)
+	if err != nil {
+		return nil, fmt.Errorf("loading services: %w", err)
+	}
+	serviceMap := make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity, len(services))
+	for _, service := range services {
+		serviceMap[service.ID] = service
+	}
+	statuses := make([]ServiceRequirementStatus, 0, len(order))
+	for _, serviceID := range order {
+		service := serviceMap[serviceID]
+		if service == nil {
+			s.logger.WarnContext(ctx, "service not found for permission set", "service_id", serviceID)
+			continue
+		}
+		descriptions := make(map[string]string, len(service.Scopes))
+		for _, scope := range service.Scopes {
+			descriptions[scope.ScopeValue] = scope.Description
+		}
+		names := make([]string, 0, len(scopeSets[serviceID]))
+		for scope := range scopeSets[serviceID] {
+			names = append(names, scope)
+		}
+		sort.Strings(names)
+		scopes := make([]ServiceScopeInfo, len(names))
+		for i, name := range names {
+			scopes[i] = ServiceScopeInfo{Name: name, Description: descriptions[name]}
+		}
+		requirementType := storage.RequirementTypeOptional
+		if mandatory[serviceID] {
+			requirementType = storage.RequirementTypeMandatory
+		}
+		statuses = append(statuses, ServiceRequirementStatus{
+			ServiceID:       serviceID,
+			DisplayName:     service.DisplayName,
+			IconSVG:         service.IconSVG,
+			RequirementType: requirementType,
+			RequiredScopes:  scopes,
+			IsConnected:     slices.Contains(activeSessionServiceIDs, serviceID),
+		})
+	}
+	return statuses, nil
 }
 
 func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agent) ([]ResolvedPermissionSetEntry, error) {

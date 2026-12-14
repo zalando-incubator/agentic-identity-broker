@@ -335,7 +335,7 @@ func TestAgentsHandler_CreateAgent(t *testing.T) {
 			Description: "Test agent",
 			ServiceRequirements: []ServiceRequirementRequest{{
 				ServiceID:        serviceID.String(),
-				RequirementType:  "mandatory",
+				RequirementType:  "optional",
 				RequireAllScopes: true,
 			}},
 			PermissionSets: validPermissionSetRequests(),
@@ -1555,7 +1555,7 @@ func TestAgentsHandler_CanonicalCreateValidationAndReferenceResolution(t *testin
 		agentRepo.On("Create", mock.Anything, mock.MatchedBy(func(agent *storage.Agent) bool {
 			return agent.CanonicalID != nil && *agent.CanonicalID == canonicalID && len(agent.ServiceRequirements) == 1 && agent.ServiceRequirements[0].ServiceID == serviceID
 		})).Return(nil)
-		body, err := json.Marshal(AgentRequest{CanonicalID: &canonicalID, ClientID: ptr.To("canonical-agent-client"), DisplayName: "Canonical Agent", Description: "Agent", ServiceRequirements: []ServiceRequirementRequest{{ServiceID: serviceCanonicalID, RequirementType: "mandatory"}}, PermissionSets: validPermissionSetRequests()})
+		body, err := json.Marshal(AgentRequest{CanonicalID: &canonicalID, ClientID: ptr.To("canonical-agent-client"), DisplayName: "Canonical Agent", Description: "Agent", ServiceRequirements: []ServiceRequirementRequest{{ServiceID: serviceCanonicalID, RequirementType: "optional"}}, PermissionSets: validPermissionSetRequests()})
 		require.NoError(t, err)
 		w := httptest.NewRecorder()
 		handler.CreateAgent(w, httptest.NewRequest(http.MethodPost, "/api/agents", bytes.NewReader(body)))

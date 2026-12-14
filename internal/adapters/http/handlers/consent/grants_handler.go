@@ -61,10 +61,11 @@ type GrantRequest struct {
 }
 
 // CapabilitySelectionRequest is the object form of a permission-set selection: exactly one of
-// intent (full or read_only) and granted_capability_ids.
+// intent (full or read_only) and granted_capability_ids. The members stay raw so that a member
+// sent as null still counts as present.
 type CapabilitySelectionRequest struct {
-	Intent               *string   `json:"intent"`
-	GrantedCapabilityIDs *[]string `json:"granted_capability_ids"`
+	Intent               json.RawMessage `json:"intent"`
+	GrantedCapabilityIDs json.RawMessage `json:"granted_capability_ids"`
 }
 
 // CapabilitySelectionResponse is a granted set's capability selection: the stored intent, if
@@ -458,21 +459,22 @@ func decodeCapabilitySelection(psID id.PermissionSetID, value []byte) (consent.S
 	if err := decoder.Decode(&selection); err != nil {
 		return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: the capability selection must hold only intent or granted_capability_ids", psID)
 	}
-	switch {
-	case selection.Intent != nil && selection.GrantedCapabilityIDs != nil, selection.Intent == nil && selection.GrantedCapabilityIDs == nil:
+	if (selection.Intent != nil) == (selection.GrantedCapabilityIDs != nil) {
 		return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: the capability selection must hold exactly one of intent and granted_capability_ids", psID)
-	case selection.Intent != nil:
-		intent := storage.GrantIntent(*selection.Intent)
-		if !intent.Valid() {
+	}
+	if selection.Intent != nil {
+		var intent storage.GrantIntent
+		if err := json.Unmarshal(selection.Intent, &intent); err != nil || !intent.Valid() {
 			return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: intent must be full or read_only", psID)
 		}
 		return consent.SetGrantRequest{PermissionSetID: psID, Intent: intent}, nil
 	}
-	if *selection.GrantedCapabilityIDs == nil {
+	var values []string
+	if err := json.Unmarshal(selection.GrantedCapabilityIDs, &values); err != nil || values == nil {
 		return consent.SetGrantRequest{}, fmt.Errorf("permission set %s: granted_capability_ids must be an array", psID)
 	}
-	capabilityIDs := make([]id.CapabilityID, len(*selection.GrantedCapabilityIDs))
-	for i, value := range *selection.GrantedCapabilityIDs {
+	capabilityIDs := make([]id.CapabilityID, len(values))
+	for i, value := range values {
 		capabilityID, err := id.ParseCapabilityID(value)
 		if err != nil {
 			return consent.SetGrantRequest{}, fmt.Errorf("capability ID %q must be a valid UUID", value)

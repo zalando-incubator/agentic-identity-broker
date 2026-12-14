@@ -70,6 +70,8 @@ func TestCreateGrant_RejectsMalformedCapabilitySelections(t *testing.T) {
 		"a null intent":                   fmt.Sprintf(`%q:{"intent":null}`, setID),
 		"null selection":                  fmt.Sprintf(`%q:null`, setID),
 		"null capability IDs":             fmt.Sprintf(`%q:{"granted_capability_ids":null}`, setID),
+		"intent with null capability IDs": fmt.Sprintf(`%q:{"intent":"full","granted_capability_ids":null}`, setID),
+		"null intent with capability IDs": fmt.Sprintf(`%q:{"intent":null,"granted_capability_ids":[%q]}`, setID, capabilityID),
 		"a capability ID that is no UUID": fmt.Sprintf(`%q:{"granted_capability_ids":["not-a-uuid"]}`, setID),
 	} {
 		t.Run(name, func(t *testing.T) {

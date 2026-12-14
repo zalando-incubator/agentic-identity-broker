@@ -143,6 +143,43 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		j = newWorkspaceJourney()
 	})
 
+	Context("when Workspace Assistant declares no service requirements", func() {
+		BeforeEach(func() {
+			j = newWorkspaceJourneyWith(newCapabilityEnv(), func(agent *fixtures.AgentBody) { agent.ServiceRequirements = nil })
+		})
+
+		// Scenario US1.7 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 1)
+		It("lists Google, which the offered capabilities need, with its connection status so the screen can offer its login", func() {
+			resp := j.userRequest(http.MethodGet, "/api/consent/agents/"+j.agentID.String(), nil)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			detail := capabilityDecode[struct {
+				Services []struct {
+					ServiceID        string `json:"serviceId"`
+					ServiceName      string `json:"serviceName"`
+					RequirementType  string `json:"requirementType"`
+					ConnectionStatus string `json:"connectionStatus"`
+					RequiredScopes   []struct {
+						Name string `json:"name"`
+					} `json:"requiredScopes"`
+				} `json:"services"`
+			}](resp)
+			Expect(detail.Services).To(HaveLen(1))
+			google := detail.Services[0]
+			Expect(google.ServiceID).To(Equal(j.google.ID.String()))
+			Expect(google.ServiceName).To(Equal("Google"))
+			Expect(google.RequirementType).To(Equal("mandatory"), "View events is mandatory in a mandatory set")
+			Expect(google.ConnectionStatus).To(Equal("connected"))
+			scopes := make([]string, len(google.RequiredScopes))
+			for i, scope := range google.RequiredScopes {
+				scopes[i] = scope.Name
+			}
+			Expect(scopes).To(ConsistOf(
+				fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleCalendarEventsScope, fixtures.GoogleDriveReadonlyScope, fixtures.GoogleDriveFileScope,
+				fixtures.GoogleDriveScope, fixtures.GoogleChatReadonlyScope, fixtures.GoogleChatCreateScope,
+			), "the scopes the offered capabilities need, without chat.spaces, which no offered capability uses")
+		})
+	})
+
 	Context("when Alice already holds the custom Workspace Assistant grant", func() {
 		BeforeEach(func() {
 			j.customGrant()
@@ -178,9 +215,14 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 
 		// Scenario US3.3 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 3)
-		It("requests the Calendar write scope with only the Drive and Chat read scopes, capped by the ceiling", func() {
-			status, _ := j.exchange()
-			Expect(status).To(Equal(http.StatusOK))
+		It("narrows the permit to the Calendar write scope with only the Drive and Chat read scopes, capped by the ceiling, and returns the session's token unchanged", func() {
+			status, body := j.exchange()
+			Expect(status).To(Equal(http.StatusOK), "%v", body)
+			Expect(body["access_token"]).To(Equal("token-"+j.google.ID.String()), "the exchange returns the user's provider access token as stored")
+			Expect(scopeSet(body["scope"])).To(ConsistOf(fixtures.WorkspaceGoogleScopes),
+				"the provider token is not downscoped: its scope is the session's, every Workspace scope (048-authzen-delegation-pip § 10)")
+
+			By("narrowing the delegation permit to the selected capabilities' scopes")
 			Expect(j.permitScopes(fixtures.GoogleMCPResource)).To(Equal([]string{
 				fixtures.GoogleCalendarEventsScope, fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleChatReadonlyScope, fixtures.GoogleDriveReadonlyScope,
 			}))
@@ -191,6 +233,37 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
 			Expect(j.permitScopes(fixtures.GoogleMCPResource)).To(Equal([]string{fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleDriveReadonlyScope}),
 				"the withheld Share files capability never adds drive, even under a ceiling that allows it")
+		})
+	})
+
+	Context("when the operator requires Slack, which only the optional Notifications set uses", func() {
+		var notifications fixtures.PermissionSetResponseBody
+		var agent fixtures.AgentBody
+
+		BeforeEach(func() {
+			slackID := j.slack.ID.String()
+			j.createGroup(fixtures.CapabilityGroupBody{CanonicalID: "channel-updates", Name: "Channels", Description: "Slack channels", Capabilities: []fixtures.CapabilityBody{
+				fixtures.NewCapabilityBody(fixtures.CapabilitySlackChannelsPost, "Post updates", "Post updates to channels", false, slackID, fixtures.SlackChatWriteScope),
+			}})
+			notifications = j.createSet(fixtures.PermissionSetBody{CanonicalID: "notifications", Name: "Notifications", Description: "Channel updates",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Optional(fixtures.CapabilitySlackChannelsPost)}})
+			agent = fixtures.AgentBody{
+				ClientID: "notifier-" + id.NewAgentID().String()[:8], ConsentGranularity: "capabilities", DisplayName: "Notifier", Description: "Posts updates",
+				PermissionSets: []fixtures.AgentPermissionSetBody{{PermissionSetID: notifications.ID, RequirementType: "optional"}},
+				ServiceRequirements: []fixtures.AgentServiceRequirementBody{
+					{ServiceID: slackID, RequirementType: "mandatory", RequiredScopes: []string{fixtures.SlackChatWriteScope}},
+				},
+			}
+		})
+
+		// Scenario US6.6 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 6)
+		It("rejects the agent, because consent could switch the set off and leave the required Slack login off the page, and accepts it with the set mandatory", func() {
+			resp := j.adminRequest(http.MethodPost, "/api/agents", agent)
+			Expect(resp.Status).To(Equal(http.StatusBadRequest), string(resp.Body))
+			Expect(string(resp.Body)).To(ContainSubstring("a mandatory service requirement needs a mandatory permission set"))
+
+			agent.PermissionSets[0].RequirementType = "mandatory"
+			j.createAgent(agent)
 		})
 	})
 })

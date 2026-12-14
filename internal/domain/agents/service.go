@@ -369,7 +369,7 @@ func (s *Service) validatePermissionSetCapabilities(ctx context.Context, agent *
 		for i, serviceID := range uncovered {
 			uncoveredIDs[i] = serviceID.String()
 		}
-		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("service_requirements reference services not covered by any permission set: %v", uncoveredIDs))
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("service_requirements reference services not covered by any permission set: %v (a mandatory service requirement needs a mandatory permission set)", uncoveredIDs))
 	}
 	if ungrantable := capability.UngrantableMandatorySets(agent, sets, defs); len(ungrantable) > 0 {
 		index := slices.IndexFunc(agent.PermissionSets, func(entry storage.AgentPermissionSetEntry) bool { return entry.PermissionSetID == ungrantable[0] })

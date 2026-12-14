@@ -187,7 +187,7 @@ It extends ADR `20261127-190555-capability-model` and supersedes it in part: the
 
 **Decision**: [contracts/observability.md](contracts/observability.md).
 
-- `consent.grant.created`, `.updated` and `.revoked` already log the stored `granted_permission_sets`. A Full entry serializes as `{"permission_set_id", "full": true}`, which records Full intent as such (SR-004). No new event.
+- `consent.grant.created`, `.updated` and `.revoked` already log the stored `granted_permission_sets`. An intent entry serializes as `{"permission_set_id", "intent"}` with `"full"` or `"read_only"`, which records the intent as such (SR-004). No new event.
 - A rejected selection is not logged, matching other consent validation failures.
 - FR-012 failures use the existing grant-authorization diagnostic with `capability_id`.
 - `agents.agent.created` and `.updated` gain `consent_granularity`, and `.updated` gains `previous_observed_consent_granularity` (R16).

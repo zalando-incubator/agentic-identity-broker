@@ -270,15 +270,16 @@ export function normalizeCapabilitySelection(
 }
 
 /**
- * First consent starts every set at Full. A stored grant is rebuilt from its capability
- * selections through normalizeCapabilitySelection.
+ * First consent starts every set at Full, except an optional set that offers nothing, which
+ * starts switched off. A stored grant is rebuilt from its capability selections through
+ * normalizeCapabilitySelection.
  */
 export function initialCapabilitySelection(
   sets: ResolvedPermissionSetEntry[],
   stored: Record<string, CapabilitySelection> | null | undefined,
 ): CapabilitySelections {
   if (!stored) {
-    return Object.fromEntries(sets.map((set) => [setId(set), fullPreset(set)]));
+    return sets.reduce<CapabilitySelections>((selection, set) => updateSet(selection, set, fullPreset(set)), {});
   }
   return normalizeCapabilitySelection(
     sets,

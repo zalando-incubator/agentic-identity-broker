@@ -171,13 +171,17 @@ func IncludedServices(grantedIDs []id.CapabilityID, defs Definitions) []id.Servi
 }
 
 // UncoveredRequirements returns the agent's required services that no capability consent can
-// grant (Offered) of any declared set needs. sets must hold every declared set the
-// caller resolved.
+// grant (Offered) of any declared set needs. A mandatory requirement counts as covered only by
+// a mandatory set: consent lets the user switch an optional set off, yet authorization still
+// requires a session for every mandatory requirement, so a service reached only through
+// optional sets could be left without a login. sets must hold every declared set the caller
+// resolved.
 func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions) []id.ServiceID {
 	if len(agent.ServiceRequirements) == 0 {
 		return nil
 	}
 	covered := map[id.ServiceID]bool{}
+	coveredByMandatory := map[id.ServiceID]bool{}
 	for _, entry := range agent.PermissionSets {
 		set, ok := sets[entry.PermissionSetID]
 		if !ok {
@@ -187,13 +191,14 @@ func UncoveredRequirements(agent *storage.Agent, sets map[id.PermissionSetID]*st
 			if definition, ok := defs[candidate.CapabilityID]; ok {
 				for _, serviceID := range definition.ServiceIDs() {
 					covered[serviceID] = true
+					coveredByMandatory[serviceID] = coveredByMandatory[serviceID] || entry.RequirementType.IsMandatory()
 				}
 			}
 		}
 	}
 	var uncovered []id.ServiceID
 	for _, requirement := range agent.ServiceRequirements {
-		if !covered[requirement.ServiceID] {
+		if !covered[requirement.ServiceID] || (requirement.IsMandatory() && !coveredByMandatory[requirement.ServiceID]) {
 			uncovered = append(uncovered, requirement.ServiceID)
 		}
 	}
