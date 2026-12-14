@@ -142,11 +142,12 @@ the standard phase structure — include or omit optional phases based on this f
 | **Phase 3+** | User Stories — business logic per priority | Customizable |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** |
 
-**Review ergonomics rationale**: Phases 0 and 2.7 exist to keep PRs focused and reviewable:
-- **Phase 0 PR** (if needed): contains only refactoring with no behavior change — reviewers approve
-  structural changes first without needing to understand new feature intent
-- **Phase 2.7 PR** (if new entities): contains only empty scaffolding (501 handlers, interface stubs)
-  — reviewers approve skeleton quickly, then review business logic in sharp focus
+**Review ergonomics rationale**: Phases 0 and 2.7 keep structural changes in their own commits,
+ahead of the feature commits in the same PR. A separate PR is not required:
+- **Phase 0 commits** (if needed): contain only refactoring with no behavior change — reviewers check
+  structural changes without needing to understand new feature intent
+- **Phase 2.7 commits** (if new entities): contain only empty scaffolding (501 handlers, interface
+  stubs) — reviewers check the skeleton quickly, then review business logic in sharp focus
 
 *Document which phases apply to this feature and why any optional phases are included or skipped:*
 
