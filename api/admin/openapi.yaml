@@ -1904,9 +1904,11 @@ paths:
         Remove an OAuth2 service from the system.
 
         **Referential Integrity Check**:
-        - Operation fails with 409 Conflict if user grants reference this service
+        - Operation fails with 409 Conflict while a permission set includes a capability that
+          needs this service, or while any capability is scoped to it
         - Operation fails with 409 Conflict while the service holds a service account
-        - Administrators must revoke or modify grants before deletion
+        - Administrators remove the service from those capabilities, or delete the capabilities,
+          before deletion; revoking user grants does not clear the conflict
         - This prevents breaking active user permissions
 
         **Irreversible**: This operation cannot be undone

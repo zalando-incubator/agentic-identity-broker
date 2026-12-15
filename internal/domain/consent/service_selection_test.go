@@ -271,24 +271,30 @@ func TestService_GrantConsentRejectsInvalidCapabilitySelection(t *testing.T) {
 	}
 }
 
-func TestService_GrantConsentAuditRecordsFullIntent(t *testing.T) {
+func TestService_GrantConsentAuditRecordsIntent(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		request func(*capabilityConsentFixture) *GrantRequest
-		full    bool
+		name     string
+		readOnly bool
+		request  func(*capabilityConsentFixture) *GrantRequest
+		intent   string
 	}{
-		{"full marker", func(f *capabilityConsentFixture) *GrantRequest { return f.full() }, true},
-		{"explicit selection equal to Full", func(f *capabilityConsentFixture) *GrantRequest {
+		{"full marker", false, func(f *capabilityConsentFixture) *GrantRequest { return f.full() }, "full"},
+		{"explicit selection equal to Full", false, func(f *capabilityConsentFixture) *GrantRequest {
 			return f.explicit(f.read, f.write, f.audit)
-		}, true},
-		{"included-service request equal to Full", func(f *capabilityConsentFixture) *GrantRequest {
+		}, "full"},
+		// Architecture review of PR #650 (F6): the Read-only intent appears in the audit record too.
+		{"read-only marker", true, func(f *capabilityConsentFixture) *GrantRequest { return f.readOnly() }, "read_only"},
+		{"included-service request equal to Full", false, func(f *capabilityConsentFixture) *GrantRequest {
 			return f.request(f.serviceA, f.serviceB, f.serviceC)
-		}, false},
+		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newCapabilityConsentFixture()
+			if tc.readOnly {
+				f.markReadOnly(f.read, f.audit)
+			}
 			var logs bytes.Buffer
 			svc := f.service()
 			svc.logger = slog.New(slog.NewJSONHandler(&logs, nil))
@@ -301,8 +307,8 @@ func TestService_GrantConsentAuditRecordsFullIntent(t *testing.T) {
 			entries := record["granted_permission_sets"].([]any)
 			require.Len(t, entries, 1)
 			entry := entries[0].(map[string]any)
-			if tc.full {
-				assert.Equal(t, map[string]any{"permission_set_id": f.set.ID.String(), "intent": "full"}, entry)
+			if tc.intent != "" {
+				assert.Equal(t, map[string]any{"permission_set_id": f.set.ID.String(), "intent": tc.intent}, entry)
 				return
 			}
 			assert.NotContains(t, entry, "intent")

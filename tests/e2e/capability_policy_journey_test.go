@@ -519,8 +519,14 @@ var _ = Describe("Capability Policy journey for a narrowed grant", Label("grant-
 		})
 
 		// Scenario US3.2 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 3)
-		It("denies drive_share_file for the custom grant before it reaches the MCP target", func() {
-			expectPolicyDenied(j.callTool(j.gateway(sampleCapabilityPolicy, true), "drive_share_file", nil))
+		It("denies drive_share_file for the custom grant before it reaches the MCP target with the policy's reason", func() {
+			_, bodyResp := j.callTool(j.gateway(sampleCapabilityPolicy, true), "drive_share_file", nil)
+			expectPolicyDenied(nil, bodyResp)
+			_, body := immediateJSON(bodyResp)
+			Expect(body).To(Equal(map[string]string{
+				"error":             "access_denied",
+				"error_description": "default deny: the grant does not hold the tool's capability",
+			}), "the existing policy-denial response, without a consent error URI")
 		})
 	})
 

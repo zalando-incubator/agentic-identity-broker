@@ -160,7 +160,8 @@ const (
 	// declares, or holds a capability that the agent's entry for that set no longer declares.
 	DetailGrantPermissionSetUndeclared FailureDetail = "grant_permission_set_undeclared"
 	// DetailGrantPermissionSetMissing means the grant references a permission set or capability that no longer
-	// exists, or a capability its permission set no longer includes, even one unrelated to the requested service.
+	// exists, or a capability its permission set no longer includes, or its resolved capabilities lack one that
+	// has since become mandatory, even for a set unrelated to the requested service.
 	DetailGrantPermissionSetMissing FailureDetail = "grant_permission_set_missing"
 	// DetailGrantServiceOmitted means none of the grant's permission set entries includes the requested service.
 	DetailGrantServiceOmitted FailureDetail = "grant_service_omitted"

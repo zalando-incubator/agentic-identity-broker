@@ -35,9 +35,11 @@ The stakeholder approved decisions D1–D11 of the feature plan on 2026-12-05, a
    - No migration converts explicit entries to an intent. An explicit entry that equals a preset stays fixed until the user approves again.
 
 2. **Widening without user action (exception).**
-   - An intent is an exception to "no user gains access they did not grant" of `20261127-190555-capability-model`. The user's Full or Read-only approval authorizes later additions within that intent. The widening can reach a service the user never included or connected, which the Supersedes clause above records. Two operator changes are the authorizing acts:
-     - a change to the agent's permission-set entry, recorded by `agents.agent.updated`;
-     - for an agent entry without a capability list, a capability added to the permission set, recorded by `permissionset.permission_set.updated` (its `capabilities` and `previous_observed_capabilities` fields).
+   - An intent is an exception to "no user gains access they did not grant" of `20261127-190555-capability-model`. The user's Full or Read-only approval authorizes later additions within that intent. The widening can reach a service the user never included or connected, which the Supersedes clause above records. These operator changes are the authorizing acts:
+     - a change to the agent's permission-set entry, recorded by `agents.agent.updated`. It widens Full Intent, and Read-only Intent when the added capability is read-only;
+     - a service requirement added to the agent, or widened to more scopes, recorded by `agents.agent.updated`. An effective capability needing that service becomes an Offered Capability, which widens Full Intent, and Read-only Intent when the capability is read-only;
+     - for an agent entry without a capability list, a capability added to the permission set, recorded by `permissionset.permission_set.updated` (its `capabilities` and `previous_observed_capabilities` fields). It widens Full Intent, and Read-only Intent when the capability is read-only;
+     - a capability reclassified from write to `read_only`, recorded by `capability.capability_group.updated` (its `capabilities[].read_only` field). It widens every Read-only Intent that offers the capability. Full Intent already holds it.
    - Each record identifies the operator through the existing request-security `actor` and the change through its snapshot fields.
    - `consent.grant.created`, `.updated` and `.revoked` serialize the stored entries, so an intent appears as `{"permission_set_id": "…", "intent": "full"}` or `"read_only"`. No field is added.
    - A capability added to a shared set reaches the intent grants of every agent whose entry for that set lists no capabilities. Operators who need a stable set for an agent list its capabilities in the agent entry.

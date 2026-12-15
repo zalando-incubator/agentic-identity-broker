@@ -4,7 +4,15 @@
 
 ## Spans and metrics
 
-None added, changed or renamed. Migrations `059` and `060` add no repository method, so no storage span is added. `just telemetry-doc` still runs after the Go changes, because the reference page lists files that start spans, and the regenerated `docs/reference/telemetry.md` is committed if it changes.
+Migration `059` drops the `user_grant_included_services` view, and the repository methods that read it go with it (plan.md R3). Their storage spans change:
+
+| Span | Change | Kind, attributes and status |
+|---|---|---|
+| `storage.count_agents_by_principal_and_service.user_grant` | Removed with `UserGrantRepository.CountAgentsByPrincipalAndServiceID` | — |
+| `storage.list_agents_by_principal_and_service.user_grant` | Removed with `UserGrantRepository.ListByPrincipalAndServiceID` | — |
+| `storage.list_including_expired_by_principal.user_grant` | Added for `UserGrantRepository.ListIncludingExpiredByPrincipal`, which lists every grant of a principal, including expired ones, for session dependency warnings | Client span from `startStorageSpan`, like every other `user_grant` storage span |
+
+Removing a span name breaks dashboards and alerts that select it (`coding-standards/OPENTELEMETRY.md` §§ 3.2 and 4.2). Operators who used the two removed spans to watch session dependency warnings select `storage.list_including_expired_by_principal.user_grant` instead. No metric, attribute or other span is added, changed or renamed. `docs/reference/telemetry.md` is regenerated with `just telemetry-doc` and committed.
 
 ## Audit log events
 

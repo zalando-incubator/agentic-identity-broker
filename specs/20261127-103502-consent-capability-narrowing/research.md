@@ -160,7 +160,7 @@ The included services that later checks need (`ValidateSubmission`, `validateReq
 **Decision**: A new ADR `adrs/YYYYMMDD-HHMMSS-consent-capability-selection.md`, created in Phase 2a with status Proposed and Accepted in this feature's PR (Principle II). It records:
 
 - the Full intent marker and its resolution rule (R2), which replaces the "every capability the set offers" sketch in ADR `20261127-190555-capability-model` § 4;
-- the exception to the capability model's "no user gains access they did not grant": two operator changes authorize the widening of a Full intent grant, a change to the agent's entry and, for an entry without a capability list, a capability added to the permission set; each is attributed by its audit record (`agents.agent.updated`, `permissionset.permission_set.updated`), and grant audit events record Full intent (SR-004);
+- the exception to the capability model's "no user gains access they did not grant": operator changes authorize the widening of an intent grant: a change to the agent's entry, a service requirement added or widened, for an entry without a capability list a capability added to the permission set, and, for Read-only intent, a capability reclassified as `read_only`; each is attributed by its audit record (`agents.agent.updated`, `permissionset.permission_set.updated`, `capability.capability_group.updated`), and grant audit events record Full intent (SR-004);
 - that the Grant Context grant version versions the stored grant, not its resolution (R12);
 - the fail-closed rule for a missing mandatory capability (R7);
 - end-user API 2.4.0, the permanently kept service-array form with the capability views as the authoritative ones, and the mixing rule (R5);

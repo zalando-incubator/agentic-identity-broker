@@ -2766,7 +2766,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `grant_empty` | The user's grant for the agent has no permission set entries. |
 | `grant_expired` | The user's grant for the agent has passed its expiry time, so the user must renew it on the agent's consent page. |
 | `grant_missing` | The user has not granted the agent access or has revoked the grant, so the user must consent on the agent's consent page. |
-| `grant_permission_set_missing` | The grant references a permission set or capability that no longer exists, or a capability its permission set no longer includes, even one unrelated to the requested service. |
+| `grant_permission_set_missing` | The grant references a permission set or capability that no longer exists, or a capability its permission set no longer includes, or its resolved capabilities lack one that has since become mandatory, even for a set unrelated to the requested service. |
 | `grant_permission_set_undeclared` | The grant references a permission set that the agent no longer declares, or holds a capability that the agent's entry for that set no longer declares. |
 | `grant_repository_unavailable` | The broker could not read the user's grant, or the permission sets that it references, from storage. |
 | `grant_scope_intersection_empty` | None of the scopes granted for the service is in the agent's required scopes for it, so check those required scopes. |

@@ -957,8 +957,8 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		BeforeEach(func() {
 			agent = s.workspaceAssistant()
 			s.seedSession(s.google, fixtures.WorkspaceGoogleScopes...)
-			s.approve(agent, map[string]any{s.workspace.ID: map[string]any{"granted_capability_ids": s.capabilityIDs(
-				fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead)}})
+			s.approve(agent, map[string]any{s.workspace.ID: map[string]any{"intent": "read_only"}})
+			Expect(s.selections(agent)[s.workspace.ID].Intent).To(Equal("read_only"))
 			status, body := s.exchange(agent, fixtures.GoogleMCPResource)
 			Expect(status).To(Equal(http.StatusOK), "%v", body)
 			for i, entry := range agent.Body.PermissionSets[0].Capabilities {
@@ -970,7 +970,7 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 
 		// Scenario US5.3 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 5)
-		It("fails closed with the consent error URI when a fixed grant lacks a newly mandatory capability, shows it locked and succeeds after re-approval", func() {
+		It("fails closed with the consent error URI when a Read-only intent grant lacks a newly mandatory capability, shows it locked and succeeds after re-approval", func() {
 			status, body := s.exchange(agent, fixtures.GoogleMCPResource)
 			Expect(status).To(Equal(http.StatusForbidden))
 			Expect(body).To(HaveKeyWithValue("error", "access_denied"))
