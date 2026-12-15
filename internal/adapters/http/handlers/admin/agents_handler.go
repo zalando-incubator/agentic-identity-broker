@@ -144,6 +144,21 @@ func (req *AgentRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// agentRequestDecodeMessage replaces type errors, which name the Go types that
+// decode the request, with the offending request member. Syntax and read errors
+// keep their messages.
+func agentRequestDecodeMessage(err error) string {
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case !errors.As(err, &typeErr):
+		return err.Error()
+	case typeErr.Field == "":
+		return "request body must be a JSON object"
+	default:
+		return typeErr.Field + " has an invalid JSON type"
+	}
+}
+
 func (req AgentRequest) toAgent(serviceReqs []storage.ServiceRequirement, permissionSets []storage.AgentPermissionSetEntry) *storage.Agent {
 	return &storage.Agent{
 		CanonicalID:          req.CanonicalID,
@@ -320,8 +335,9 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentRequest
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
-		h.logger.WarnContext(ctx, "failed to decode request body", "error", err)
-		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		message := agentRequestDecodeMessage(err)
+		h.logger.WarnContext(ctx, "failed to decode request body", "error", errors.New(message))
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", message)
 		return
 	}
 	metadata, ok := h.requestMetadata(w, r, body)
@@ -436,8 +452,9 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 
 	var req AgentRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		h.logger.WarnContext(ctx, "failed to decode request body", "error", err)
-		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		message := agentRequestDecodeMessage(err)
+		h.logger.WarnContext(ctx, "failed to decode request body", "error", errors.New(message))
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", message)
 		return
 	}
 

@@ -172,6 +172,40 @@ func TestAgentIconInvalidJSONTypes(t *testing.T) {
 	}
 }
 
+func TestAgentWriteDecodeErrorsNamePublicMembersOnly(t *testing.T) {
+	cases := []struct{ name, members, message string }{
+		{"top-level member", `"display_name":5`, "display_name has an invalid JSON type"},
+		{"nested member", `"permission_sets":[{"permission_set_id":5}]`, "permission_set_id has an invalid JSON type"},
+		{"icon", `"icon_svg":5`, "icon_svg has an invalid JSON type"},
+	}
+	for _, path := range []string{"POST", "ID PUT"} {
+		for _, tc := range cases {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				f := newAgentMetadataFixture(t)
+				method, target, _ := agentIconTarget(t, f, path)
+				f.logs.Reset()
+				response := f.do(method, target, agentIconMembers(agentBody(f.permissionSetID, "decode-error", ""), tc.members))
+				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+				body := f.decode(response)
+				assert.Equal(t, "invalid request body", body["error"])
+				assert.Equal(t, tc.message, body["message"])
+				for _, internal := range []string{"requestFields", "plain", "Go struct", "AgentRequest", "PermissionSetRequest"} {
+					assert.NotContains(t, response.Body.String(), internal)
+					assert.NotContains(t, f.logs.String(), internal)
+				}
+			})
+		}
+		t.Run(path+"/non-object body", func(t *testing.T) {
+			f := newAgentMetadataFixture(t)
+			method, target, _ := agentIconTarget(t, f, path)
+			response := f.do(method, target, `["display_name"]`)
+			require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			assert.Equal(t, "request body must be a JSON object", f.decode(response)["message"])
+			assert.NotContains(t, response.Body.String(), "struct")
+		})
+	}
+}
+
 func TestAgentIconKeepsStrictMetadata(t *testing.T) {
 	for _, path := range []string{"POST", "ID PUT", "reconcile create", "reconcile update"} {
 		for _, tc := range metadataRejections() {

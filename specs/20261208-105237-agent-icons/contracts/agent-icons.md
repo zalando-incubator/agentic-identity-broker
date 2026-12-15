@@ -34,7 +34,7 @@ Errors use the existing envelope and never echo source:
 
 | Cause | Status | Body |
 | --- | --- | --- |
-| Not a string or `null` | `400` | `{"error":"invalid request body","message":…}` (existing decode error) |
+| Not a string or `null` | `400` | `{"error":"invalid request body","message":…}` (`icon_svg has an invalid JSON type` on `POST` and ID-addressed `PUT`; reconciliation keeps its fixed decode message) |
 | Size or UTF-8 | `400` | `{"error":"validation failed","message":"icon_svg must contain 1 to 65536 UTF-8 bytes"}` |
 | Not a well-formed SVG document, including URLs and paths | `400` | `{"error":"validation failed","message":"icon_svg must be a well-formed SVG document"}` |
 | Named prohibited construct | `400` | `{"error":"validation failed","message":"icon_svg contains prohibited content"}` |

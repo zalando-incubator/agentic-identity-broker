@@ -48,8 +48,8 @@ info:
     `ObjectMetadata` rules of the other resources and has no runtime effect. A group `POST` or
     `PUT` replaces the group's metadata and every capability's metadata in full; an omitted
     member means empty. Permission-set capability entries and the End-User API do not carry
-    capability metadata. A capability-group request body is at most 512 KiB, as for Agent and
-    Service Account writes.
+    capability metadata. A capability-group request body is at most 512 KiB. This cap is
+    independent of the 1 MiB Agent `PUT` cap and of the 512 KiB Service Account cap.
 
     ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
@@ -6401,9 +6401,12 @@ components:
     AgentWriteBadRequest:
       description: |
         Invalid request body or Agent validation failure; no Agent is created or changed.
-        Icon errors never echo source. Non-string, non-null values use the existing JSON
-        decode error under `invalid request body`; size/UTF-8, document, and named-content
-        failures use the fixed messages below. Only Agent PUT bodies have the 1 MiB cap;
+        Icon errors never echo source. On `POST` and ID-addressed `PUT`, a member with the
+        wrong JSON type, such as a non-string, non-null `icon_svg`, returns
+        `invalid request body` with `<member> has an invalid JSON type`, and a body that is
+        not a JSON object returns `request body must be a JSON object`; these messages name
+        no internal types. External-ID reconciliation keeps its fixed decode message.
+        Size/UTF-8, document, and named-content failures use the fixed messages below. Only Agent PUT bodies have the 1 MiB cap;
         POST body-read behavior is unchanged. Other Agent validation errors are unchanged.
       content:
         application/json:
@@ -6422,6 +6425,11 @@ components:
               value:
                 error: validation failed
                 message: icon_svg contains prohibited content
+            invalid_member_type:
+              summary: Member with the wrong JSON type on POST or ID-addressed PUT
+              value:
+                error: invalid request body
+                message: icon_svg has an invalid JSON type
             body_too_large:
               summary: Agent PUT body exceeds 1 MiB
               value:
