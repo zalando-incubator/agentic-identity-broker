@@ -628,7 +628,9 @@ func TestBackgroundRefresh_DelayedLockNeverHandsAnExpiredReplacementToAJoiningRe
 			return operationTokenResponse(http.StatusOK, `{"access_token":"upstream-access","refresh_token":"upstream-refresh","expires_in":3600}`), nil
 		})
 		lockGate := make(chan struct{})
+		var lockEntries atomic.Int32
 		service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+			lockEntries.Add(1)
 			<-lockGate
 			return store.withLocked(ctx, principal, serviceID, refresh)
 		})
@@ -651,12 +653,14 @@ func TestBackgroundRefresh_DelayedLockNeverHandsAnExpiredReplacementToAJoiningRe
 			token string
 			err   error
 		}
+		caller := &joinedFlightContext{Context: context.Background(), joined: make(chan struct{})}
 		done := make(chan result, 1)
 		go func() {
-			_, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+			_, token, err := service.GetValidAccessToken(caller, session.Principal, session.ServiceID)
 			done <- result{token, err}
 		}()
 		synctest.Wait()
+		requireJoinedHeldFlight(t, caller, &lockEntries)
 		close(lockGate)
 
 		got := <-done
@@ -719,12 +723,14 @@ func TestBackgroundRefresh_ReplacementThatExpiresAfterTheSkipIsRenewedForAJoinin
 					token string
 					err   error
 				}
+				caller := &joinedFlightContext{Context: context.Background(), joined: make(chan struct{})}
 				done := make(chan result, 1)
 				go func() {
-					_, token, err := service.GetValidAccessToken(context.Background(), observed.Principal, observed.ServiceID)
+					_, token, err := service.GetValidAccessToken(caller, observed.Principal, observed.ServiceID)
 					done <- result{token, err}
 				}()
 				synctest.Wait()
+				requireJoinedHeldFlight(t, caller, &lockCalls)
 				close(afterSkip)
 
 				got := <-done
@@ -981,6 +987,18 @@ func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 			})
 		})
 	}
+}
+
+// requireJoinedHeldFlight checks, while the background flight still holds the lock, that the
+// request waits on a flight and has not entered the lock itself, so it joined the held flight.
+func requireJoinedHeldFlight(t *testing.T, caller *joinedFlightContext, lockEntries *atomic.Int32) {
+	t.Helper()
+	select {
+	case <-caller.joined:
+	default:
+		require.FailNow(t, "the request must wait on the held background flight")
+	}
+	require.EqualValues(t, 1, lockEntries.Load(), "only the background flight may have entered the lock")
 }
 
 // Done is first consulted after DoChan registers the on-demand caller with singleflight.

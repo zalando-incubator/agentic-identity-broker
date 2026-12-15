@@ -5,6 +5,7 @@
 **Feature**: `20261202-140239-client-id-session-invalidation` (issue #388)
 **Supersedes in part**: `041-oauth2-client-secret-file-overrides`, only its rules for which service kinds record and compare the client ID that established a session, and its statement that a changed client-ID file blocks only refresh. Every other decision of `041-oauth2-client-secret-file-overrides` stays in force, including the legacy rule for sessions without a recorded client ID.
 **Supersedes in part**: `046-observed-refresh-token-rejection`, only the definitions of `RequiresReauthentication`, which gains client-ID invalidation as a third cause, and of `CanRefresh`, which also excludes a client-ID-invalidated session. Every other decision of `046-observed-refresh-token-rejection` stays in force, including the observed-only meaning of `refresh_token_expires_at`.
+**Supersedes in part**: `044-client-registration-independent-of-authentication`, only the statements in decision 7 that existing session behavior stays unchanged after a client-ID switch and that established-identity checks apply only to shared-secret services. A switch that changes the client ID, such as `static` → `cimd`, now invalidates sessions of the previous client ID for every service kind. Every registration, authentication and migration rule of `044-client-registration-independent-of-authentication` stays in force.
 
 ## Context
 

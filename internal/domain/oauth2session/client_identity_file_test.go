@@ -555,8 +555,6 @@ func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *tes
 	assert.NotEmpty(t, token)
 }
 
-// requireSessionChanged asserts the transient session-change failure: neither a storage outage
-// nor a reason for the user to reconnect.
 func logRecords(t *testing.T, logs string) []map[string]any {
 	t.Helper()
 	var records []map[string]any
@@ -583,6 +581,8 @@ func eventRecords(t *testing.T, logs, event string) []map[string]any {
 	return records
 }
 
+// requireSessionChanged asserts the transient session-change failure: neither a storage outage
+// nor a reason for the user to reconnect.
 func requireSessionChanged(t *testing.T, err error, logs string) {
 	t.Helper()
 	var failure *oauth2session.OperationError

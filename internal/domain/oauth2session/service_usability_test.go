@@ -260,4 +260,21 @@ func TestGetValidAccessTokenReadsTheServiceWithoutItsSecret(t *testing.T) {
 		require.ErrorAs(t, err, &failure)
 		assert.Equal(t, oauth2session.DetailClientIDInvalidated, failure.Metadata().Detail())
 	})
+
+	t.Run("an invalidated session stays invalidated when the service cannot be read", func(t *testing.T) {
+		service, providers, sessions, _, _, services := setupServiceWithConfig(t, nil)
+		serviceID := id.NewServiceID()
+		require.NoError(t, services.Create(ctx, createTestService(serviceID)))
+		invalidatedAt := time.Now().Add(-time.Minute)
+		storeClientIdentitySession(t, sessions, principal, serviceID, time.Hour, func(s *storage.UserSession) { s.ClientIDInvalidatedAt = &invalidatedAt })
+		providers.mu.Lock()
+		delete(providers.providers, serviceID)
+		providers.mu.Unlock()
+		_, _, err := service.GetValidAccessToken(ctx, principal, serviceID)
+		require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+		var failure *oauth2session.OperationError
+		require.ErrorAs(t, err, &failure)
+		assert.Equal(t, oauth2session.DetailClientIDInvalidated, failure.Metadata().Detail())
+		assert.Equal(t, servicescope.UsabilityUnusableDefinitive, service.ServiceSessionSnapshot(ctx, principal, serviceID).Usability)
+	})
 }

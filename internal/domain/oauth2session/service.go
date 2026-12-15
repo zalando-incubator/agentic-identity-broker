@@ -1713,6 +1713,9 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 	if err != nil {
 		return nil, "", err
 	}
+	if session.ClientIDInvalidated() {
+		return nil, "", clientIDInvalidatedError(ctx, OperationSessionLookup)
+	}
 	service, err := s.providerService.GetWithoutSecret(ctx, serviceID)
 	if err != nil {
 		operation := OperationSessionLookup

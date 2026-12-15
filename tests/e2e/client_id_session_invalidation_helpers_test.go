@@ -459,13 +459,6 @@ func startMixedClientSessions(j *clientIDJourney) mixedClientSessions {
 	}
 	Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
 	Expect(j.connect(setup.current, setup.serviceID)).To(Equal(fixtures.AlternateCredentialClientID))
-	body := j.mustReplace(setup.serviceID, map[string]any{
-		"credential_source": "stored",
-		"client_id":         fixtures.AlternateCredentialClientID,
-		"client_secret":     fixtures.RotatedCredentialSecret,
-	})
-	Expect(body).To(HaveKeyWithValue("credential_source", "stored"))
-	Expect(body).To(HaveKeyWithValue("client_id", fixtures.AlternateCredentialClientID))
 	return setup
 }
 

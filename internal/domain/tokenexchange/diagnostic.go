@@ -357,9 +357,9 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageRefresh, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailProviderClientRejected, DetailSessionConfiguration:
 		d.outcome, d.action, d.target = OutcomeConfigurationError, RecoveryFixConfiguration, TargetBrokerConfiguration
-	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailSessionChanged, DetailRefreshedTokenExpired:
+	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailRefreshedTokenExpired:
 		d.stage = StageRefresh
-	case DetailSessionRepositoryUnavailable, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
+	case DetailSessionRepositoryUnavailable, DetailSessionChanged, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
 		DetailCredentialSourceUnavailable, DetailJWKSUnavailable, DetailCELEvaluationFailed, DetailInternalUnclassified:
 		// These failures can occur at more than one stage; retain the origin's stage.
 	case DetailSessionScopeInsufficient:

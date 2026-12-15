@@ -563,9 +563,12 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
   checks before release as well as at refresh, and invalidating legacy sessions without a recorded
   client ID on change) and `adrs/046-observed-refresh-token-rejection.md` (extending
   `RequiresReauthentication` and `CanRefresh` with client-ID invalidation; DOWN deletes invalidated
-  sessions so the previous binary fails closed without reusing `refresh_token_expires_at`).
-  These need a new ADR, accepted in the same PR (Constitution II), without amending
-  `041-oauth2-client-secret-file-overrides` or `046-observed-refresh-token-rejection` in place.
+  sessions so the previous binary fails closed without reusing `refresh_token_expires_at`), and
+  `adrs/044-client-registration-independent-of-authentication.md` (decision 7: established-identity
+  checks for every service kind, so a client-ID switch invalidates sessions of the previous client
+  ID). These need a new ADR, accepted in the same PR (Constitution II), without amending the decisions
+  of `041-oauth2-client-secret-file-overrides`, `044-client-registration-independent-of-authentication`
+  or `046-observed-refresh-token-rejection` in place.
 - **Dependency — existing behavior**: The recovery link and service-page return from
   `adrs/044-service-specific-session-recovery-url.md` and
   `adrs/20261106-141214-service-session-recovery-return.md`, the reauthentication state from
