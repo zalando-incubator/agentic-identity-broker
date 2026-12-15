@@ -1,6 +1,8 @@
 package repolint_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/golangci/plugin-module-register/register"
@@ -40,6 +42,42 @@ func TestPortBypass(t *testing.T) {
 func TestRoutingWiring(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.RoutingWiring,
 		brokerInternal+"/adapters/http/routing", brokerInternal+"/domain/agents", brokerInternal+"/app")
+}
+
+// routeReport reports the result of RouteTable as diagnostics, so that a fixture states each
+// extracted route in a want comment at its registration.
+var routeReport = &analysis.Analyzer{
+	Name:     "routereport",
+	Doc:      "report the result of routetable",
+	Requires: []*analysis.Analyzer{repolint.RouteTable},
+	Run: func(pass *analysis.Pass) (any, error) {
+		routes, ok := pass.ResultOf[repolint.RouteTable].(*repolint.Routes)
+		if !ok {
+			return nil, fmt.Errorf("routetable returned %T", pass.ResultOf[repolint.RouteTable])
+		}
+		for _, setup := range routes.Setups {
+			for _, route := range setup.Routes {
+				pass.Reportf(route.Pos, "%s: %s %s", setup.Name, route.Method, route.Path)
+			}
+			for _, unextracted := range setup.Unextracted {
+				pass.Reportf(unextracted.Pos, "%s: unextracted: %s", setup.Name, unextracted.Reason)
+			}
+		}
+		return nil, nil
+	},
+}
+
+func routesTestData() string {
+	return filepath.Join(analysistest.TestData(), "routes")
+}
+
+func TestRouteTable(t *testing.T) {
+	analysistest.Run(t, routesTestData(), routeReport, "routetable")
+}
+
+func TestHandlerComment(t *testing.T) {
+	analysistest.Run(t, routesTestData(), repolint.HandlerComment,
+		brokerInternal+"/adapters/http/routing", brokerInternal+"/adapters/http/handlers/admin", brokerInternal+"/app")
 }
 
 func TestTestCanFail(t *testing.T) {
@@ -85,7 +123,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] || !names["idconversion"] || !names["mustparseid"] ||
+	if len(names) != len(analyzers) || !names["errortext"] || !names["handlercomment"] || !names["idconversion"] || !names["mustparseid"] ||
 		!names["portbypass"] || !names["routingwiring"] || !names["sqlprojection"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}

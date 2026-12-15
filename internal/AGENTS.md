@@ -54,10 +54,15 @@ Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add 
 `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 `just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
 
-Lint also enforces two call rules in production code with `repolint` analyzers:
+Lint also enforces these rules in production code with `repolint` analyzers:
 
 - `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
 - `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+- `handlercomment` (`tools/repolint/handlercomment.go`) rejects a comment of the form `handles <METHOD> <path>` that names a route that `internal/adapters/http/routing/` does not register. It reads the comments of routing and of the packages that routing imports. The diagnostic is at the first route setup function of routing and starts with the file and the line of the comment.
+
+`just lint` also runs `just openapi-routes` (`tools/repolint/cmd/openapiroutes`). It compares the method and the path of each route in `internal/adapters/http/routing/` with the operations of the OpenAPI document of that server, in both directions.
+It reads the routes from the source with the `routetable` analyzer (`tools/repolint/routetable.go`). It fails when a route setup function passes its router to a function outside routing, or uses `Handle`, `HandleFunc`, `Mount`, or a pattern that is not a constant, because it cannot read those routes.
+The exception list permits only the probe routes, which the server registers, and the SPA routes. Do not add an API operation to it.
 
 Domain logic in handlers and anemic domain services need judgment. Lint does not check them.
 
