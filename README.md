@@ -1,3 +1,5 @@
+[![Spark](https://spark.entire.vc/badges/zalando-incubator-agentic-identity-broker/spark.svg?style=flat&theme=orange&metric=none)](https://spark.entire.vc/tools/zalando-incubator-agentic-identity-broker?utm_source=github&utm_medium=readme&utm_campaign=badge&utm_content=flat-orange-none)
+
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/docusaurus/static/img/AIB_Wordmark_White.svg" />
