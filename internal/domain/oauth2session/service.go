@@ -1928,9 +1928,7 @@ func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Cont
 	if staleBinding {
 		return true, nil
 	}
-	failure := clientIDInvalidatedError(ctx, OperationSessionLookup)
-	s.auditCredentialSourceReason(ctx, service.ID, credentialOperationTokenRelease, reason, failure)
-	return false, failure
+	return false, s.committedClientIDInvalidation(ctx, OperationSessionLookup, principal, compared.ID, service.ID, credentialOperationTokenRelease, reason)
 }
 
 // staleServiceBindingError is the step 3 failure after a second service binding change.
@@ -2012,6 +2010,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 	refreshed, staleBinding, secretDecrypted := false, false, false
 	var rejected, sourceFailure error
 	var invalidated model.CredentialSourceReason
+	var invalidatedSession id.SessionID
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
 		if current == nil {
 			return false, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
@@ -2053,7 +2052,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 				}
 				if reason != "" {
 					markClientIDInvalidated(current)
-					invalidated = reason
+					invalidated, invalidatedSession = reason, current.ID
 					return true, nil
 				}
 			}
@@ -2074,7 +2073,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 			if reason := fileIdentityReason(err); reason != "" && provider.CredentialSource == model.CredentialSourceFilesystem {
 				// The pair read compared the locked row under the verified binding.
 				markClientIDInvalidated(current)
-				invalidated = reason
+				invalidated, invalidatedSession = reason, current.ID
 				return true, nil
 			}
 			if errors.Is(err, model.ErrCredentialSourceUnavailable) {
@@ -2112,9 +2111,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 		return nil, false, true, nil
 	}
 	if invalidated != "" {
-		failure := clientIDInvalidatedError(ctx, OperationRefresh)
-		s.auditCredentialSourceReason(ctx, serviceID, credentialOperationRefresh, invalidated, failure)
-		return nil, false, false, failure
+		return nil, false, false, s.committedClientIDInvalidation(ctx, OperationRefresh, principal, invalidatedSession, serviceID, credentialOperationRefresh, invalidated)
 	}
 	if rejected != nil {
 		return nil, false, false, rejected
@@ -2158,6 +2155,7 @@ func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Cont
 	needsRefresh := false
 	var sourceFailure error
 	var invalidated model.CredentialSourceReason
+	var invalidatedSession id.SessionID
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
 		if current == nil || !initiator.matches(current) || current.ClientIDInvalidated() || current.RefreshRejected() || !current.AccessTokenExpiresBy(threshold) {
 			return false, nil
@@ -2172,7 +2170,7 @@ func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Cont
 				}
 				if reason != "" {
 					markClientIDInvalidated(current)
-					invalidated = reason
+					invalidated, invalidatedSession = reason, current.ID
 					return true, nil
 				}
 			}
@@ -2192,9 +2190,7 @@ func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Cont
 		return false, sessionRepositoryError(ctx, detail, err)
 	}
 	if invalidated != "" {
-		failure := clientIDInvalidatedError(ctx, OperationRefresh)
-		s.auditCredentialSourceReason(ctx, serviceID, credentialOperationRefresh, invalidated, failure)
-		return false, failure
+		return false, s.committedClientIDInvalidation(ctx, OperationRefresh, principal, invalidatedSession, serviceID, credentialOperationRefresh, invalidated)
 	}
 	if current == nil {
 		return false, nil
@@ -2291,7 +2287,7 @@ func (s *OAuth2SessionService) logRefreshSuccess(ctx context.Context, principal 
 }
 
 func (s *OAuth2SessionService) logRefreshFailure(ctx context.Context, principal id.Principal, sessionID id.SessionID, serviceID id.ServiceID, trigger RefreshTrigger, client refreshClientInfo, err error) {
-	if errors.Is(err, model.ErrCredentialSourceUnavailable) {
+	if errors.Is(err, model.ErrCredentialSourceUnavailable) || errors.Is(err, errClientIDInvalidationAudited) {
 		return
 	}
 	attrs := []any{

@@ -182,6 +182,10 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 						result.Failed++
 						s.failedCounter.Add(ctx, 1, metric.WithAttributes(sweepTrigger, serviceAttr(candidate.ServiceID),
 							attribute.String("failure_detail", string(metadata.Detail()))))
+						if errors.Is(refreshErr, errClientIDInvalidationAudited) {
+							// The credential_source_failed record reports this failure.
+							break
+						}
 						level := slog.LevelWarn
 						if metadata.Kind() == KindInternal || (metadata.Kind() == KindInfrastructure && metadata.Dependency() != DependencyProvider) {
 							level = slog.LevelError

@@ -26,7 +26,7 @@ The lock and the read succeeded, so it is not `repository_unavailable` or `sessi
 | Situation | Record | Key attributes |
 |---|---|---|
 | Admin update changes the effective client ID (epoch and history row) | `service.thirdparty.provider_updated`, `service.thirdparty.cimd_public_service_updated`, `service.thirdparty.cimd_confidential_service_updated`, or the discovery update record, unchanged | `service_id` and the existing attributes. No session count (FR-015). |
-| File client ID differs at release or refresh | `session.oauth2.credential_source_failed` | `service_id`, `operation` (`token_release` or `refresh`), `outcome=failed`, `reason` (`identity_mismatch` or `identity_missing`) |
+| File client ID differs at release or refresh | `session.oauth2.credential_source_failed` | `service_id`, `operation` (`token_release` or `refresh`), `outcome=failed`, `reason` (`identity_mismatch` or `identity_missing`), and `session_id` and `principal` of the session that the broker invalidated |
 | Client-ID file unreadable at release | `session.oauth2.credential_source_failed` | `operation=token_release`, `reason` from the existing closed set |
 | Token exchange for an invalidated session | Existing token-exchange failure record and span status | `detail=credential_identity_changed`, `outcome=reauth_required` |
 
@@ -35,6 +35,8 @@ This includes a difference that a locked refresh detects on the pair read: crede
 A locked refresh decrypts a stored client secret under the session lock and records `service.thirdparty.secret_decrypted` once after the transaction ends, also when the transaction rolls back.
 `identity_mismatch` and `identity_missing` are fail-closed denials and log at `WARN`; the other `credential_source_failed` reasons log at `ERROR` (`LOGGING.md` levels).
 `session.oauth2.refresh_failed` logs `client_id_invalidated` and `session_changed` at `WARN`; other details keep their existing level.
+A refresh or sweep that commits a file-detected Client-ID Invalidation logs it once, as `session.oauth2.credential_source_failed` with the session and its principal (`LOGGING.md` §3 and §8), and logs no `session.oauth2.refresh_failed` record for it. The sweep still counts it as `failed`.
+A refresh that finds an invalidation already persisted or derived from an Admin change logs `session.oauth2.refresh_failed` with `client_id_invalidated` at `WARN`.
 
 ## 3. Spans
 

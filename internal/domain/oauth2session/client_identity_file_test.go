@@ -74,6 +74,10 @@ func (f *fileIdentityFixture) release(ctx context.Context) (string, error) {
 type credentialSourceRecord struct {
 	operation string
 	reason    string
+	// sessionID and principal identify the session whose invalidation the record reports; they
+	// are empty when the failure committed nothing to a session.
+	sessionID string
+	principal string
 }
 
 // credentialSourceRecords returns the credential_source_failed records and asserts that each one
@@ -92,7 +96,7 @@ func credentialSourceRecords(t *testing.T, logs string) []credentialSourceRecord
 		}
 		for field := range record {
 			switch field {
-			case "time", "level", "msg", "event", "service_id", "operation", "outcome", "reason", "oauth2_session":
+			case "time", "level", "msg", "event", "service_id", "operation", "outcome", "reason", "oauth2_session", "session_id", "principal":
 			default:
 				assert.Failf(t, "unsafe credential audit field", "field %q must not be recorded", field)
 			}
@@ -105,7 +109,9 @@ func credentialSourceRecords(t *testing.T, logs string) []credentialSourceRecord
 			level = "WARN"
 		}
 		assert.Equal(t, level, record["level"], "a client-ID difference is a fail-closed denial; an unreadable source needs operator action")
-		records = append(records, credentialSourceRecord{operation: operation, reason: reason})
+		sessionID, _ := record["session_id"].(string)
+		principal, _ := record["principal"].(string)
+		records = append(records, credentialSourceRecord{operation: operation, reason: reason, sessionID: sessionID, principal: principal})
 	}
 	return records
 }
@@ -223,7 +229,7 @@ func TestClientIdentityAtRelease_ChangedOrMissingFileIdentityPersistsInvalidatio
 			_, gotPairs := f.reader.counts()
 			assert.Equal(t, pairs, gotPairs, "release never reads the secret file")
 			assert.Len(t, f.endpoint.captured(t), requests, "detection sends no provider request")
-			assert.Equal(t, []credentialSourceRecord{{operation: "token_release", reason: tc.reason}}, credentialSourceRecords(t, f.logs.String()))
+			assert.Equal(t, []credentialSourceRecord{{operation: "token_release", reason: tc.reason, sessionID: before.ID.String(), principal: f.principal.String()}}, credentialSourceRecords(t, f.logs.String()))
 			assertNoFileIdentityLeak(t, f, err)
 
 			require.NoError(t, publishCredentialGenerationFiles(f.binding, "client-A", "secret-A"))
@@ -342,7 +348,8 @@ func TestClientIdentityAtRefresh_ChangedFilePersistsBeforeTheSecretRead(t *testi
 				if operation == "automatic refresh" {
 					wantOperation = "token_release"
 				}
-				assert.Equal(t, []credentialSourceRecord{{operation: wantOperation, reason: "identity_mismatch"}}, credentialSourceRecords(t, f.logs.String()))
+				assert.Equal(t, []credentialSourceRecord{{operation: wantOperation, reason: "identity_mismatch", sessionID: f.stored(t).ID.String(), principal: f.principal.String()}}, credentialSourceRecords(t, f.logs.String()))
+				assert.Empty(t, eventRecords(t, f.logs.String(), "session.oauth2.refresh_failed"), "the committed invalidation is logged once")
 				assertNoFileIdentityLeak(t, f, err)
 			})
 		}
@@ -417,6 +424,8 @@ func TestClientIdentitySweep_FirstDetectionPersistsAndCountsFailed(t *testing.T)
 			assertSweepCounts(t, result, 0, 0, 1, false)
 			assert.NotNil(t, f.stored(t).ClientIDInvalidatedAt)
 			assert.Contains(t, f.logs.String(), `"failure_detail":"client_id_invalidated"`)
+			assert.Equal(t, []credentialSourceRecord{{operation: "refresh", reason: "identity_mismatch", sessionID: f.stored(t).ID.String(), principal: f.principal.String()}}, credentialSourceRecords(t, f.logs.String()))
+			assert.Empty(t, eventRecords(t, f.logs.String(), "session.oauth2.refresh_failed"), "the committed invalidation is logged once")
 			assert.Len(t, f.endpoint.captured(t), requests)
 			_, gotPairs = f.reader.counts()
 			assert.Equal(t, pairs, gotPairs)
@@ -468,7 +477,8 @@ func TestClientIdentityAtRefresh_PairReadDifferenceAfterTheClientIDCheckPersists
 			assertClientIDInvalidated(t, err)
 			require.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable)
 			assert.NotNil(t, f.stored(t).ClientIDInvalidatedAt, "the locked row and verified binding make the pair-read difference persistent")
-			assert.Equal(t, []credentialSourceRecord{{operation: "refresh", reason: "identity_mismatch"}}, credentialSourceRecords(t, f.logs.String()))
+			assert.Equal(t, []credentialSourceRecord{{operation: "refresh", reason: "identity_mismatch", sessionID: f.stored(t).ID.String(), principal: f.principal.String()}}, credentialSourceRecords(t, f.logs.String()))
+			assert.Empty(t, eventRecords(t, f.logs.String(), "session.oauth2.refresh_failed"), "the committed invalidation is logged once")
 		})
 	}
 }
@@ -529,6 +539,18 @@ func logRecords(t *testing.T, logs string) []map[string]any {
 		var record map[string]any
 		require.NoError(t, json.Unmarshal([]byte(line), &record))
 		records = append(records, record)
+	}
+	return records
+}
+
+// eventRecords returns the log records of one event.
+func eventRecords(t *testing.T, logs, event string) []map[string]any {
+	t.Helper()
+	var records []map[string]any
+	for _, record := range logRecords(t, logs) {
+		if record["event"] == event {
+			records = append(records, record)
+		}
 	}
 	return records
 }

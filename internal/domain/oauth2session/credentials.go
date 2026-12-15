@@ -190,6 +190,10 @@ func effectiveCredentialSource(source model.CredentialSource) model.CredentialSo
 // failures are audited after the transaction ends, not by selectCredentials.
 type lockedRefreshContextKey struct{}
 
+// errClientIDInvalidationAudited marks a Client-ID Invalidation failure whose
+// session.oauth2.credential_source_failed record already reports it.
+var errClientIDInvalidationAudited = errors.New("client ID invalidation audited")
+
 func (s *OAuth2SessionService) auditCredentialSourceFailure(ctx context.Context, serviceID id.ServiceID, operation string, err error) {
 	reason := model.CredentialSourceReasonReadFailed
 	var sourceError *model.CredentialSourceError
@@ -202,18 +206,31 @@ func (s *OAuth2SessionService) auditCredentialSourceFailure(ctx context.Context,
 // auditCredentialSourceReason records a credential source failure. err supplies only the bounded
 // failure metadata. A client-ID difference is a fail-closed denial and logs at Warn; a source
 // that cannot be read needs operator action and logs at Error.
-func (s *OAuth2SessionService) auditCredentialSourceReason(ctx context.Context, serviceID id.ServiceID, operation string, reason model.CredentialSourceReason, err error) {
+func (s *OAuth2SessionService) auditCredentialSourceReason(ctx context.Context, serviceID id.ServiceID, operation string, reason model.CredentialSourceReason, err error, sessionAttrs ...any) {
 	level := slog.LevelError
 	if reason == model.CredentialSourceReasonIdentityMismatch || reason == model.CredentialSourceReasonIdentityMissing {
 		level = slog.LevelWarn
 	}
-	s.logger.Log(ctx, level, "oauth2 credential source unavailable",
+	attrs := append([]any{
 		"event", "session.oauth2.credential_source_failed",
 		"service_id", serviceID,
 		"operation", operation,
 		"outcome", "failed",
 		"reason", reason,
-		"oauth2_session", sessionFailureMetadata(err))
+		"oauth2_session", sessionFailureMetadata(err),
+	}, sessionAttrs...)
+	s.logger.Log(ctx, level, "oauth2 credential source unavailable", attrs...)
+}
+
+// committedClientIDInvalidation records a Client-ID Invalidation that the broker committed to a
+// session, with the session and its owner, and returns the failure. The failure carries
+// errClientIDInvalidationAudited, so refresh logging does not record it a second time.
+func (s *OAuth2SessionService) committedClientIDInvalidation(ctx context.Context, operation Operation, principal id.Principal, sessionID id.SessionID, serviceID id.ServiceID, credentialOperation string, reason model.CredentialSourceReason) error {
+	failure := sessionOperationError(ctx, operation, DetailClientIDInvalidated,
+		errors.Join(ErrClientIDInvalidated, ErrReauthenticationRequired, ErrRefreshNotAvailable, errClientIDInvalidationAudited))
+	s.auditCredentialSourceReason(ctx, serviceID, credentialOperation, reason, failure,
+		"session_id", sessionID.String(), "principal", principal)
+	return failure
 }
 
 func (s *OAuth2SessionService) auditCredentialProviderRejection(ctx context.Context, serviceID id.ServiceID, operation string) {
