@@ -547,7 +547,7 @@ During the rollout:
 - Do not change a service's client ID until every pod runs the new release. An old pod records no client-ID change and continues to release tokens of the old client.
 - A user who reconnects through an old pod keeps a recorded client-ID invalidation and must reconnect once more after the rollout. Finish the rollout promptly.
 
-The supported rollback is quiesced: scale every broker replica to zero, run 060 DOWN and 059 DOWN, then start the previous image. 059 DOWN marks every invalidated session as refresh-rejected so that the previous release releases no token for it. A Helm rollback or an image-only rollback that keeps the new schema is not supported, because the migration Job runs only on install and upgrade.
+The supported rollback is quiesced: scale every broker replica to zero, run 060 DOWN and 059 DOWN, then start the previous image. 059 DOWN deletes every invalidated session, because the previous release cannot see the invalidation and would release its token. Affected users connect the service again. A Helm rollback or an image-only rollback that keeps the new schema is not supported, because the migration Job runs only on install and upgrade.
 
 ### Security: Separate Migration Image
 

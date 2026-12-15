@@ -252,20 +252,18 @@ marks version `059` dirty. Recovery is `migrate force 58` and a retry outside a 
 **DOWN**
 
 ```sql
-UPDATE user_sessions s
-SET refresh_token_expires_at = COALESCE(s.client_id_invalidated_at, now())
-WHERE s.refresh_token_expires_at IS NULL
-  AND (s.client_id_invalidated_at IS NOT NULL OR <superseded expression from §3>);
+DELETE FROM user_sessions s
+WHERE s.client_id_invalidated_at IS NOT NULL OR <superseded expression from §3>;
 DROP TABLE service_client_identity_changes;
 ALTER TABLE user_sessions DROP COLUMN client_identity_epoch, DROP COLUMN client_id_invalidated_at;
 ALTER TABLE thirdparty_oauth2_services DROP COLUMN client_identity_epoch;
 ```
 
-`059` DOWN keeps rollback fail-closed (research §6). Writing `refresh_token_expires_at` on sessions
-without an observed provider rejection is a rollback-only deviation from
-`adrs/046-observed-refresh-token-rejection.md`, superseded in the new ADR; after DOWN, the previous
-binary reports `refresh_rejected` for these sessions. It is a bulk write. Run it in a maintenance
-window.
+`059` DOWN keeps rollback fail-closed (research §6). It deletes the invalidated sessions instead of
+writing `refresh_token_expires_at`, so that column keeps its observed-only meaning from
+`adrs/046-observed-refresh-token-rejection.md` and a later upgrade reports no session as
+`refresh_rejected` that the provider never rejected. After DOWN, the previous binary shows those
+services as not connected. It is a bulk write. Run it in a maintenance window.
 
 #### Migration `060_mark_mismatched_stored_sessions` (durable deployment-time marking)
 
@@ -296,7 +294,7 @@ No client ID is inferred (DB-002). Re-running UP is idempotent.
 
 ```sql
 -- Intentional no-op: keep client_id_invalidated_at intact so rollback stays fail-closed
--- until migration 059 DOWN folds invalidations into refresh_token_expires_at.
+-- until migration 059 DOWN deletes the invalidated sessions.
 -- Re-applying 060 UP is idempotent.
 SELECT 1;
 ```

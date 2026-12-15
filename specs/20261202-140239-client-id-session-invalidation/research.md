@@ -297,13 +297,14 @@ which the next client-ID change invalidates (rule (b)). Neither case fails a log
 today.
 
 **DOWN**: `060` DOWN is an intentional no-op so rollback stays fail-closed while `059` is still
-applied (re-applying `060` UP is idempotent). `059` DOWN, in one transaction, copies the unusable
-state into `refresh_token_expires_at` where that column is null: `client_id_invalidated_at` when
-set, otherwise the time of the migration for a superseded session. Then it drops the table and the
-three columns. The previous release treats such a session as `refresh_rejected`: it releases no
-token and sends no refresh. Reusing `refresh_token_expires_at` for rollback only deviates from
-`adrs/046-observed-refresh-token-rejection.md` and is superseded in the new ADR. `059` DOWN is a
-bulk write. Run it in a maintenance window. It does not delete sessions.
+applied (re-applying `060` UP is idempotent). `059` DOWN, in one transaction, deletes every session
+with a persisted (`client_id_invalidated_at`) or derived (superseded) invalidation. Then it drops
+the table and the three columns. The previous release cannot see an invalidation, so it must not
+see these sessions: it shows their services as not connected, and the users connect again.
+Copying the state into `refresh_token_expires_at` was rejected: the copy would stay after a later
+upgrade and report a provider rejection that never happened, against the observed-only meaning in
+`adrs/046-observed-refresh-token-rejection.md`. `059` DOWN is a bulk write. Run it in a
+maintenance window.
 
 **Rollback order**: The chart's migration job runs only as a `pre-install` and `pre-upgrade` hook
 (`charts/agentic-identity-broker/templates/job-migrate.yaml`), so a Helm rollback or an image-only
@@ -311,10 +312,10 @@ rollback keeps the new schema and runs no DOWN. The previous release's `GetValid
 checks only `RefreshRejected()` before it releases a valid access token, so it would release tokens
 of sessions that only the history or the marker invalidates. The supported rollback is therefore
 quiesced: scale every broker replica to zero, run `060` DOWN and `059` DOWN, then start the previous
-image. No replica serves traffic between the fold-in and the start of the previous image, so no
-invalidation is missed. The migration test checks that, after DOWN, a history-only invalidation and
-a file marker, each with an unexpired access token, satisfy the previous release's
-refresh-rejection check. An image-only rollback is not supported; the ADR and the chart note say so.
+image. No replica serves traffic between the deletion and the start of the previous image, so no
+invalidation is missed. The migration test checks that, after DOWN, every persisted and derived
+invalidation is deleted, a current session stays without a refresh rejection, and an observed
+rejection stays unchanged. An image-only rollback is not supported; the ADR and the chart note say so.
 
 **Alternatives considered**: Reuse `refresh_token_expires_at` for the persisted part, as `046-observed-refresh-token-rejection` did.
 Rejected: it would report `refresh_rejected` instead of `credential_identity_changed` (FR-009), and
@@ -423,16 +424,16 @@ same PR (Principle II). It records:
 - the Client Identity Epoch, the change history, and the derived rules (a)–(b);
 - the check before release and the persisted invalidation from detection at use;
 - the new session detail and its `usabilityFromError` mapping;
-- the deployment consequence (including `059` `NOWAIT` schema migration and `060` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, the quiesced rollback order with image-only rollback unsupported, and `059` DOWN fold-in (§6); the per-replica file cutover and the service-binding guard on persisted writes (§5); the flight-result binding (§8);
+- the deployment consequence (including `059` `NOWAIT` schema migration and `060` UP durable marking, taking full effect once every pod runs the new release), the rolling-upgrade operator constraint and reconnect-through-an-old-pod consequence, the quiesced rollback order with image-only rollback unsupported, and the `059` DOWN deletion of invalidated sessions (§6); the per-replica file cutover and the service-binding guard on persisted writes (§5); the flight-result binding (§8);
 - the End-User API 3.0.0 breaking-change rationale and Admin API 4.1.1 patch rationale (§12);
 - the rejected bulk-update design and its reasons (§13).
 
 It supersedes the affected parts of `adrs/041-oauth2-client-secret-file-overrides.md` (without
 amending `041-oauth2-client-secret-file-overrides` in place, Principle II) and supersedes the affected parts of
 `adrs/046-observed-refresh-token-rejection.md` (without amending `046-observed-refresh-token-rejection` in place): the
-`RequiresReauthentication` definition (adding client-ID invalidation as a third cause) and, for
-rollback only, the observed-only meaning of `refresh_token_expires_at` in `059` DOWN (after which
-the previous binary reports `refresh_rejected` for those sessions). It does not change
+`RequiresReauthentication` definition (adding client-ID invalidation as a third cause) and the
+`CanRefresh` definition. The observed-only meaning of `refresh_token_expires_at` stays in force:
+`059` DOWN deletes invalidated sessions instead of writing it. It does not change
 `adrs/044-service-specific-session-recovery-url.md` or
 `adrs/20261106-141214-service-session-recovery-return.md`.
 

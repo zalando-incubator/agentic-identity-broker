@@ -27,14 +27,15 @@ const (
 	clientIdentityRejectedSession            = "59000000-0000-0000-0000-000000000105"
 	clientIdentityTransitionedLegacySession  = "59000000-0000-0000-0000-000000000106"
 	clientIdentityTransitionedCurrentSession = "59000000-0000-0000-0000-000000000107"
+	clientIdentityRejectedFileSession        = "59000000-0000-0000-0000-000000000108"
 	clientIdentityRejectedAt                 = "2026-01-02 03:04:05+00"
 )
 
 // clientIdentityMigrationFixture is a database at migration 058 with a stored service whose
 // client ID is B, a filesystem service, and sessions established with A, B, no client ID, and a
 // file client ID. A stored service with client ID T that was transitioned from file-based
-// credentials has a session without a client ID and one established with T. Every access token
-// is unexpired.
+// credentials has a session without a client ID and one established with T. A second file
+// session has an observed refresh rejection. Every access token is unexpired.
 func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
 	t.Helper()
 	pg := bootstrap.RequireSharedPostgres(t)
@@ -63,7 +64,8 @@ func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
 		('`+clientIdentityFileSession+`', 'file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', NULL),
 		('`+clientIdentityRejectedSession+`', 'rejected@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', '`+clientIdentityRejectedAt+`'),
 		('`+clientIdentityTransitionedLegacySession+`', 'transitioned-legacy@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
-		('`+clientIdentityTransitionedCurrentSession+`', 'transitioned-current@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', 'T', NULL);`))
+		('`+clientIdentityTransitionedCurrentSession+`', 'transitioned-current@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', 'T', NULL),
+		('`+clientIdentityRejectedFileSession+`', 'rejected-file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', '`+clientIdentityRejectedAt+`');`))
 	return f
 }
 
@@ -127,6 +129,7 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 			{clientIdentityRejectedSession, sql.NullString{String: "A", Valid: true}, true},
 			{clientIdentityTransitionedLegacySession, sql.NullString{}, true},
 			{clientIdentityTransitionedCurrentSession, sql.NullString{String: "T", Valid: true}, false},
+			{clientIdentityRejectedFileSession, sql.NullString{String: "X", Valid: true}, false},
 		} {
 			upstream, epoch, invalidatedAt := sessionClientIdentityState(t, f, tc.session)
 			assert.Equal(t, tc.upstream, upstream, tc.session)
@@ -174,9 +177,10 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 	assert.False(t, dirty)
 }
 
-// TestClientIdentityMigrationQuiescedRollbackFailsClosed checks that the previous release, whose
-// release path checks only refresh_token_expires_at (RefreshRejected), treats every invalidated
-// session as rejected after 060 DOWN and 059 DOWN, and that an observed rejection is kept.
+// TestClientIdentityMigrationQuiescedRollbackFailsClosed checks that 060 DOWN and 059 DOWN delete
+// every session with a persisted or derived invalidation, because the previous release cannot see
+// one, and that they write no refresh_token_expires_at, so a later upgrade reports no session as
+// refresh_rejected that the provider never rejected.
 func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 	f := clientIdentityMigrationFixture(t)
 	require.NoError(t, f.Up(t, 60))
@@ -186,49 +190,46 @@ func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 	require.True(t, transitionedMarker.Valid)
 
 	// The stored client ID changed B → C → B: only history (rule (b)) invalidates the B session.
-	fileMarker := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO service_client_identity_changes (service_id, epoch, client_id, changed_at)
 		VALUES ('`+clientIdentityStoredService+`', 1, 'C', now()), ('`+clientIdentityStoredService+`', 2, 'B', now());
 		UPDATE thirdparty_oauth2_services SET client_identity_epoch = 2 WHERE id = '`+clientIdentityStoredService+`';`))
-	_, err := f.db.ExecContext(context.Background(), `UPDATE user_sessions SET client_id_invalidated_at = $1 WHERE id = $2`, fileMarker, clientIdentityFileSession)
+	_, err := f.db.ExecContext(context.Background(), `UPDATE user_sessions SET client_id_invalidated_at = $1 WHERE id = $2`,
+		time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC), clientIdentityFileSession)
 	require.NoError(t, err)
 	_, _, currentMarker := sessionClientIdentityState(t, f, clientIdentityCurrentSession)
 	require.False(t, currentMarker.Valid, "the B session must be invalidated by history only")
 
 	require.NoError(t, f.Down(t, 59))
 	require.NoError(t, f.Down(t, 58))
-	readTime := time.Now()
 	assert.Empty(t, clientIdentityColumns(t, f))
 
-	historyOnly := refreshTokenExpiresAt(t, f, clientIdentityCurrentSession)
-	require.True(t, historyOnly.Valid, "a history-only invalidation must become a refresh rejection")
-	assert.False(t, historyOnly.Time.After(readTime))
+	for _, tc := range []struct {
+		session string
+		reason  string
+	}{
+		{clientIdentityCurrentSession, "a history-only invalidation"},
+		{clientIdentityFileSession, "a file marker"},
+		{clientIdentityMismatchedSession, "a stored-client-ID mismatch"},
+		{clientIdentityRejectedSession, "an invalidation with an observed rejection"},
+		{clientIdentityTransitionedLegacySession, "a marked transitioned legacy session"},
+		{clientIdentityLegacySession, "a session without an Established Client ID after a later change"},
+	} {
+		remaining, err := f.CountRows(t, "user_sessions", "id = '"+tc.session+"'")
+		require.NoError(t, err)
+		assert.Zero(t, remaining, "%s must be deleted: %s", tc.reason, tc.session)
+	}
 
-	file := refreshTokenExpiresAt(t, f, clientIdentityFileSession)
-	require.True(t, file.Valid, "a file marker must become a refresh rejection")
-	assert.True(t, fileMarker.Equal(file.Time))
-
-	mismatched := refreshTokenExpiresAt(t, f, clientIdentityMismatchedSession)
-	require.True(t, mismatched.Valid)
-	assert.True(t, mismatchedMarker.Time.Equal(mismatched.Time))
-
-	transitioned := refreshTokenExpiresAt(t, f, clientIdentityTransitionedLegacySession)
-	require.True(t, transitioned.Valid, "a marked transitioned legacy session must become a refresh rejection")
-	assert.True(t, transitionedMarker.Time.Equal(transitioned.Time))
-	assert.False(t, refreshTokenExpiresAt(t, f, clientIdentityTransitionedCurrentSession).Valid, "a session established with the current client ID stays usable")
-
-	legacy := refreshTokenExpiresAt(t, f, clientIdentityLegacySession)
-	assert.True(t, legacy.Valid, "a session without an Established Client ID is superseded by any later change")
-
-	rejected := refreshTokenExpiresAt(t, f, clientIdentityRejectedSession)
+	assert.False(t, refreshTokenExpiresAt(t, f, clientIdentityTransitionedCurrentSession).Valid,
+		"a session established with the current client ID stays usable and gets no refresh rejection")
+	rejected := refreshTokenExpiresAt(t, f, clientIdentityRejectedFileSession)
 	require.True(t, rejected.Valid)
 	expectedRejection, err := time.Parse("2006-01-02 15:04:05-07", clientIdentityRejectedAt)
 	require.NoError(t, err)
 	assert.True(t, expectedRejection.Equal(rejected.Time), "an observed refresh rejection must stay unchanged")
 
-	unexpired, err := f.CountRows(t, "user_sessions", "access_token_expires_at > now()")
+	remaining, err := f.CountRows(t, "user_sessions")
 	require.NoError(t, err)
-	assert.Equal(t, int64(7), unexpired, "the fold-in changes no access token")
+	assert.Equal(t, int64(2), remaining, "only the two sessions without an invalidation remain")
 }
 
 // holdSessionRowLock locks one user_sessions row FOR UPDATE, as a refresh does across its

@@ -3,7 +3,7 @@
 **Status**: Accepted
 **Date**: 2026-11-02
 **Supersedes**: Only ADR 038's availability consequence for a terminal provider refresh rejection.
-**Superseded in part**: [20261212-221836-client-id-session-invalidation](20261212-221836-client-id-session-invalidation.md) adds a Client-ID Invalidation as a third cause of `RequiresReauthentication`, excludes it from `CanRefresh`, and, for rollback only, writes `refresh_token_expires_at` for client-ID-invalidated sessions.
+**Superseded in part**: [20261212-221836-client-id-session-invalidation](20261212-221836-client-id-session-invalidation.md) adds a Client-ID Invalidation as a third cause of `RequiresReauthentication`, and excludes it from `CanRefresh`.
 
 ## Context
 

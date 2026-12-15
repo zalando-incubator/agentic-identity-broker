@@ -562,8 +562,8 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
   `adrs/041-oauth2-client-secret-file-overrides.md` (client-ID recording for all service kinds,
   checks before release as well as at refresh, and invalidating legacy sessions without a recorded
   client ID on change) and `adrs/046-observed-refresh-token-rejection.md` (extending
-  `RequiresReauthentication` with client-ID invalidation and, for rollback only, reusing
-  `refresh_token_expires_at` in DOWN so the previous binary fails closed as `refresh_rejected`).
+  `RequiresReauthentication` and `CanRefresh` with client-ID invalidation; DOWN deletes invalidated
+  sessions so the previous binary fails closed without reusing `refresh_token_expires_at`).
   These need a new ADR, accepted in the same PR (Constitution II), without amending
   `041-oauth2-client-secret-file-overrides` or `046-observed-refresh-token-rejection` in place.
 - **Dependency — existing behavior**: The recovery link and service-page return from
