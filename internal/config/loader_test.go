@@ -1329,7 +1329,7 @@ func TestUnmarshalAcceptsRuleOPADecisionWithoutDefaults(t *testing.T) {
 	cfg, err = unmarshalYAML(t, fmt.Sprintf(opaRuleYAML, "            {}"))
 	require.NoError(t, err)
 	assert.Equal(t, ports.ImpersonationRuleOPADecision{}, cfg.OAuth2AuthServer.Impersonation.Rules[1].Authorization.OPA, "defaults apply at use")
-	assert.Equal(t, ports.ImpersonationOPAEngineConfig{}, cfg.OAuth2AuthServer.Impersonation.OPA)
+	assert.Equal(t, ports.OPAEngineConfig{}, cfg.OAuth2AuthServer.Impersonation.OPA)
 }
 
 func TestValidateRejectsOrdinaryExchangeOPA(t *testing.T) {

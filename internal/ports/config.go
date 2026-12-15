@@ -4,6 +4,7 @@ package ports
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -828,20 +829,58 @@ type ImpersonationConfig struct {
 	Rules []ImpersonationRuleConfig `mapstructure:"rules"`
 	// OPA is the one OPA engine shared by every rule whose authorization type is "opa". It is
 	// required when a rule selects OPA and must be empty otherwise.
-	OPA ImpersonationOPAEngineConfig `mapstructure:"opa"`
+	OPA OPAEngineConfig `mapstructure:"opa"`
 }
 
-// ImpersonationOPAEngineConfig is oauth2_authorization_server.impersonation.opa. It is required
-// when a rule selects OPA and optional otherwise. Defaults are applied at use, not by the loader.
-type ImpersonationOPAEngineConfig struct {
-	Policy ImpersonationOPAPolicyLocation `mapstructure:"policy"`
+// OPAEngineConfig configures one OPA engine. Defaults are applied at use, not by the loader.
+type OPAEngineConfig struct {
+	Policy OPAPolicyLocation `mapstructure:"policy"`
 	// StartupTimeout bounds the wait for the first admitted revision, during which /ready reports
 	// starting; after it the broker exits (default 30s, 1s-5m).
 	StartupTimeout time.Duration `mapstructure:"startup_timeout"`
 }
 
-// ImpersonationOPAPolicyLocation selects managed or local mode. Exactly one member is set.
-type ImpersonationOPAPolicyLocation struct {
+// OPAEngineFieldError describes a relative, consumer-neutral engine configuration field.
+type OPAEngineFieldError struct {
+	Field    string
+	Value    string
+	Expected string
+}
+
+func (e *OPAEngineFieldError) Error() string {
+	if e.Field == "" {
+		return "must be " + e.Expected
+	}
+	return e.Field + ": must be " + e.Expected
+}
+
+// ValidateOPAEngine checks raw engine values, including whether the consumer requires an engine.
+// Defaults apply at use. Error fields are relative to the engine block.
+func ValidateOPAEngine(engine OPAEngineConfig, required bool) error {
+	if engine == (OPAEngineConfig{}) {
+		if required {
+			return &OPAEngineFieldError{Expected: `present when required`}
+		}
+		return nil
+	}
+	configFile, path := engine.Policy.ConfigFile, engine.Policy.Path
+	if (configFile == "") == (path == "") {
+		return &OPAEngineFieldError{Field: "policy", Expected: "exactly one of policy.config_file and policy.path"}
+	}
+	if configFile != "" && !filepath.IsAbs(configFile) {
+		return &OPAEngineFieldError{Field: "policy.config_file", Expected: "an absolute path"}
+	}
+	if path != "" && !filepath.IsAbs(path) {
+		return &OPAEngineFieldError{Field: "policy.path", Expected: "an absolute path"}
+	}
+	if t := engine.StartupTimeout; t != 0 && (t < time.Second || t > 5*time.Minute) {
+		return &OPAEngineFieldError{Field: "startup_timeout", Value: t.String(), Expected: "a duration between 1s and 5m"}
+	}
+	return nil
+}
+
+// OPAPolicyLocation selects managed or local mode. Exactly one member is set.
+type OPAPolicyLocation struct {
 	// ConfigFile is the absolute path of the restricted OPA bootstrap file (managed bundles).
 	ConfigFile string `mapstructure:"config_file"`
 	// Path is the absolute path of a local bundle directory read once at startup.

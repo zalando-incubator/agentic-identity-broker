@@ -9,16 +9,16 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestImpersonationPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
+func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 	const marker = "SYNTHETIC-CLAIM-7f3a"
-	populated := ImpersonationPolicyInput{
+	populated := PolicyInput{
 		"context": map[string]any{
 			"subject_token": map[string]any{"sub": marker, "email": marker + "@example.com"},
 			"agent":         map[string]any{"labels": map[string]any{marker: marker}},
 		},
 		"attributes": map[string]any{"request": map[string]any{"http": map[string]any{"headers": map[string]any{"x-tenant": marker}}}},
 	}
-	inputs := map[string]ImpersonationPolicyInput{
+	inputs := map[string]PolicyInput{
 		"nil":       nil,
 		"empty":     {},
 		"populated": populated,

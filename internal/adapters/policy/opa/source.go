@@ -33,8 +33,8 @@ const defaultEvaluationTimeout = 100 * time.Millisecond
 // source is the shared engine. The active revision is swapped atomically; in-flight requests keep
 // the revision they read.
 type source struct {
-	decisions []ports.ImpersonationPolicyDecisionRef
-	admit     ports.ImpersonationPolicyAdmission
+	decisions []ports.PolicyDecisionRef
+	admit     ports.PolicyAdmission
 	telemetry *telemetry
 	instance  string
 	sequence  atomic.Uint64
@@ -58,23 +58,26 @@ type source struct {
 	stopOnce sync.Once
 }
 
-var _ ports.ImpersonationPolicySource = (*source)(nil)
+var _ ports.PolicySource = (*source)(nil)
 
-// NewImpersonationPolicySource starts the shared engine without waiting for readiness. Managed
+// NewPolicySource starts the shared engine without waiting for readiness. Managed
 // mode reads the bootstrap and starts the OPA SDK; local mode reads the bundle directory once.
-func NewImpersonationPolicySource(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef,
-	admit ports.ImpersonationPolicyAdmission, logger *slog.Logger,
-) (ports.ImpersonationPolicySource, error) {
+func NewPolicySource(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef,
+	admit ports.PolicyAdmission, consumer Consumer, logger *slog.Logger,
+) (ports.PolicySource, error) {
 	if logger == nil {
 		return nil, errors.New("impersonation policy logger is required")
 	}
 	if admit == nil {
 		return nil, errors.New("impersonation policy admission is required")
 	}
+	if consumer.newTelemetry == nil {
+		return nil, errors.New("policy consumer is required")
+	}
 	s := &source{
-		decisions:    append([]ports.ImpersonationPolicyDecisionRef(nil), decisions...),
+		decisions:    append([]ports.PolicyDecisionRef(nil), decisions...),
 		admit:        admit,
-		telemetry:    newTelemetry(logger),
+		telemetry:    consumer.newTelemetry(logger),
 		instance:     uuid.NewString(),
 		started:      time.Now(),
 		admitted:     make(chan struct{}),
@@ -260,9 +263,9 @@ func (s *source) build(ctx context.Context, in candidateInput) (*revision, *reje
 	}
 	if err := s.admit(compiled.decisionPresence(s.decisions)); err != nil {
 		rej := &rejection{reason: reasonDecisionAbsent}
-		var admissionErr *ports.ImpersonationPolicyAdmissionError
+		var admissionErr *ports.PolicyAdmissionError
 		if errors.As(err, &admissionErr) {
-			rej.rule = admissionErr.Rule
+			rej.rule = admissionErr.Name
 		}
 		return nil, rej
 	}
@@ -295,7 +298,7 @@ func (s *source) build(ctx context.Context, in candidateInput) (*revision, *reje
 		if timeout <= 0 {
 			timeout = defaultEvaluationTimeout
 		}
-		queries[decision.Rule] = decisionQuery{query: query, timeout: timeout}
+		queries[decision.Name] = decisionQuery{query: query, timeout: timeout}
 	}
 	return &revision{label: in.label, queries: queries, telemetry: s.telemetry}, nil
 }
@@ -336,17 +339,17 @@ func (s *source) notReady(reason string) error {
 	s.mu.Lock()
 	last := s.lastRejection
 	s.mu.Unlock()
-	err := &ports.ImpersonationPolicyNotReadyError{}
+	err := &ports.PolicyNotReadyError{}
 	if last != nil {
 		err.Reason = string(last.reason)
-		err.Rule = last.rule
+		err.Name = last.rule
 	}
-	s.telemetry.startupFailed(reason, err.Rule, time.Since(s.started))
+	s.telemetry.startupFailed(reason, err.Name, time.Since(s.started))
 	return err
 }
 
 // Current returns the active revision, or nil before the first admission.
-func (s *source) Current() ports.ImpersonationPolicyRevision {
+func (s *source) Current() ports.PolicyRevision {
 	if rev := s.current.Load(); rev != nil {
 		return rev
 	}

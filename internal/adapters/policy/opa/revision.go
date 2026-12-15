@@ -61,7 +61,7 @@ type revision struct {
 	telemetry   *telemetry
 }
 
-var _ ports.ImpersonationPolicyRevision = (*revision)(nil)
+var _ ports.PolicyRevision = (*revision)(nil)
 
 func (r *revision) Label() string       { return r.label }
 func (r *revision) AdmissionID() string { return r.admissionID }
@@ -69,7 +69,7 @@ func (r *revision) AdmissionID() string { return r.admissionID }
 // Evaluate runs the rule's decision within its evaluation timeout. The decision must be exactly
 // one object whose action is allow or deny; anything else is invalid. Errors, timeouts, and
 // cancellation are evaluation failures.
-func (r *revision) Evaluate(ctx context.Context, rule string, input ports.ImpersonationPolicyInput) (ports.ImpersonationPolicyAction, error) {
+func (r *revision) Evaluate(ctx context.Context, rule string, input ports.PolicyInput) (ports.PolicyAction, error) {
 	q, ok := r.queries[rule]
 	if !ok {
 		return "", fmt.Errorf("rule has no prepared decision: %w", ports.ErrPolicyEvaluationFailed)
@@ -107,7 +107,7 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 		recordEvaluation(span, actionInvalid, errorTypeDecisionInvalid)
 		return "", fmt.Errorf("policy decision is not allow or deny: %w", ports.ErrPolicyDecisionInvalid)
 	}
-	if action == ports.ImpersonationPolicyAllow {
+	if action == ports.PolicyAllow {
 		recordEvaluation(span, actionAllow, "")
 	} else {
 		recordEvaluation(span, actionDeny, "")
@@ -117,7 +117,7 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 
 // parseDecision accepts exactly one result whose value is an object with a string action of allow
 // or deny. Other members are ignored.
-func parseDecision(results rego.ResultSet) (ports.ImpersonationPolicyAction, bool) {
+func parseDecision(results rego.ResultSet) (ports.PolicyAction, bool) {
 	if len(results) != 1 || len(results[0].Expressions) != 1 {
 		return "", false
 	}
@@ -129,9 +129,9 @@ func parseDecision(results rego.ResultSet) (ports.ImpersonationPolicyAction, boo
 	if !ok {
 		return "", false
 	}
-	switch ports.ImpersonationPolicyAction(action) {
-	case ports.ImpersonationPolicyAllow, ports.ImpersonationPolicyDeny:
-		return ports.ImpersonationPolicyAction(action), true
+	switch ports.PolicyAction(action) {
+	case ports.PolicyAllow, ports.PolicyDeny:
+		return ports.PolicyAction(action), true
 	default:
 		return "", false
 	}

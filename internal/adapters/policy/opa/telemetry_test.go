@@ -71,7 +71,7 @@ func TestEvaluationSpan(t *testing.T) {
 	module := func(body string) map[string]string {
 		return map[string]string{"/p.rego": "package company.impersonation\n\nimport rego.v1\n\n" + body + "\n"}
 	}
-	input := ports.ImpersonationPolicyInput{"context": map[string]any{
+	input := ports.PolicyInput{"context": map[string]any{
 		"subject_token": map[string]any{"sub": telemetryMarker},
 		"agent":         map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}},
 	}}
@@ -127,9 +127,9 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 	c := captureTelemetry(t)
 	server := newBundleServer(t)
 	server.publish(t, "impersonation", "r1", map[string]string{"/p.rego": allowPolicy}, governance(true))
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{
+	src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{
 		ConfigFile: server.bootstrap(t, "    credentials:\n      bearer: {token: "+telemetryMarker+"}\n", "impersonation"),
-	}}, []ports.ImpersonationPolicyDecisionRef{governedDecision}, requireDecisions("governed"), c.logger())
+	}}, []ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), ImpersonationConsumer, c.logger())
 	require.NoError(t, err)
 	defer src.Stop(context.Background())
 	require.NoError(t, awaitReady(t, src, 10*time.Second))
@@ -139,7 +139,7 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 	server.set(func(s *bundleServer) { s.failing = true })
 	require.Eventually(t, func() bool { return strings.Contains(c.logs.String(), "bundle_download_failed") }, 10*time.Second, 50*time.Millisecond)
 
-	_, err = src.Current().Evaluate(context.Background(), "governed", ports.ImpersonationPolicyInput{
+	_, err = src.Current().Evaluate(context.Background(), "governed", ports.PolicyInput{
 		"context": map[string]any{"agent": map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}}},
 	})
 	require.NoError(t, err)
@@ -195,9 +195,9 @@ func TestStartupBeforeEveryBundleActivatesIsNotARejectedRevision(t *testing.T) {
 	server := newBundleServer(t)
 	server.publish(t, "governance", "g1", map[string]string{"/p.rego": allowPolicy}, governance(true), "company", "governance")
 	server.publish(t, "lookup", "l1", map[string]string{"/lookup.rego": "package lookup\n\nimport rego.v1\n\nx := 1\n"}, nil, "lookup")
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{
+	src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{
 		ConfigFile: server.bootstrap(t, "", "governance", "lookup"),
-	}}, []ports.ImpersonationPolicyDecisionRef{governedDecision}, requireDecisions("governed"), c.logger())
+	}}, []ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), ImpersonationConsumer, c.logger())
 	require.NoError(t, err)
 	defer src.Stop(context.Background())
 	require.NoError(t, awaitReady(t, src, 10*time.Second))

@@ -97,11 +97,11 @@ func TestDecisionPresenceUsesExactRuleLookup(t *testing.T) {
 		"/nested.rego":  "package company.nested.result\n\nimport rego.v1\n\nallow := true\n",
 	})
 	require.Nil(t, rej)
-	present := compiled.decisionPresence([]ports.ImpersonationPolicyDecisionRef{
-		{Rule: "defined", Package: "company.impersonation", Decision: "result"},
-		{Rule: "nested-only", Package: "company.nested", Decision: "result"},
-		{Rule: "data-only", Package: "governance", Decision: "agents"},
-		{Rule: "missing", Package: "aib.broker.impersonation", Decision: "result"},
+	present := compiled.decisionPresence([]ports.PolicyDecisionRef{
+		{Name: "defined", Package: "company.impersonation", Decision: "result"},
+		{Name: "nested-only", Package: "company.nested", Decision: "result"},
+		{Name: "data-only", Package: "governance", Decision: "agents"},
+		{Name: "missing", Package: "aib.broker.impersonation", Decision: "result"},
 	})
 	assert.Equal(t, map[string]bool{"defined": true, "nested-only": false, "data-only": false, "missing": false}, present)
 }

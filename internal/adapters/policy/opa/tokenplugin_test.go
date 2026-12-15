@@ -80,5 +80,5 @@ func TestManagedSourceResolvesTheTokenPluginThroughTheSDK(t *testing.T) {
 	assert.Equal(t, "impersonation=r1", src.Current().Label(), "a rejected token keeps the active revision")
 	writeToken(t, path, "T2")
 	require.Eventually(t, func() bool { return src.Current().Label() == "impersonation=r2" }, 10*time.Second, 50*time.Millisecond)
-	assert.Equal(t, ports.ImpersonationPolicyDeny, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, src.Current()))
 }
