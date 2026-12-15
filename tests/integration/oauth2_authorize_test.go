@@ -276,6 +276,7 @@ func TestOAuth2AuthorizeEndpoint_ActiveGrantRedirectsToUpstream(t *testing.T) {
 
 	// Create active grant for user
 	grant := &storage.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewGrantID(),
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
@@ -339,6 +340,7 @@ func TestOAuth2AuthorizeEndpoint_ExpiredGrantRedirectsToConsent(t *testing.T) {
 	// Create expired grant
 	expiredTime := time.Now().Add(-1 * time.Hour)
 	grant := &storage.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewGrantID(),
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
@@ -395,6 +397,7 @@ func TestOAuth2AuthorizeEndpoint_WithMiddleware(t *testing.T) {
 	_ = agentRepo.Create(context.Background(), agent)
 
 	grant := &storage.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewGrantID(),
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
@@ -454,6 +457,7 @@ func TestOAuth2AuthorizeEndpoint_PKCEParametersPreserved(t *testing.T) {
 	_ = agentRepo.Create(context.Background(), agent)
 
 	grant := &storage.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewGrantID(),
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
@@ -709,6 +713,7 @@ func newConnectedSessionRepo(t *testing.T, grant *storage.UserGrant) ports.UserS
 	for _, entry := range grant.GrantedPermissionSets {
 		for _, serviceID := range capability.IncludedServices(entry.GrantedCapabilityIDs, authorizeCapabilities.Definitions()) {
 			require.NoError(t, repo.Create(context.Background(), &storage.UserSession{
+				PrincipalKind:        id.PrincipalKindHuman,
 				ID:                   id.NewSessionID(),
 				Principal:            grant.Principal,
 				ServiceID:            serviceID,

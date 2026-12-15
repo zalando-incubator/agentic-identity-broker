@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md).
 
-**Prerequisites**: Implementation requires the maintainer's approval of A1, D1, D2, D3, D4, D5 and ADR1 in `plan.md` § Approval Items. These tasks do not record approval. T001 moves only an approved draft; keep its existing Accepted status, since merging the PR accepts it. The constitution also requires a separate Phase 2.7 scaffold PR. This worker cannot create it: implementation remains blocked until the maintainer arranges that prerequisite outside this worker or separately authorized governance changes the rule. Feature approval cannot waive it (C1/G1; plan § Scaffold prerequisite).
+**Prerequisites**: Implementation requires the maintainer's approval of A1, D1, D2, D3, D4, D5 and ADR1 in `plan.md` § Approval Items. These tasks do not record approval. T001 moves only an approved draft; keep its existing Accepted status, since merging the PR accepts it. The current constitution requires Phase 2.7 scaffolding in its own commit(s) ahead of business logic in the same PR; no separate PR is required (constitution § Task List Requirements). This supersedes the older scaffold-prerequisite description in the approval-frozen plan.
 
 **Tests**: Mandatory red–green–refactor under Principles VIII and XIII. Write each test before its implementation, add only compiling scaffolding when necessary, and verify a meaningful failure before implementing the behavior. Keep assertions stable while implementing. No skips, pending markers, placeholder failures or red-phase comments. Report run evidence only in the implementation session's result, never in feature files.
 
@@ -20,7 +20,7 @@ T017 extracts shared declaration/mandatory-set checks and T084 splits human core
 
 ## 🔒 Phase 2: Design Preconditions (Blocking Prerequisites) [MANDATORY]
 
-**Purpose**: Establish domain, API, schema, observability and acceptance-test preconditions before production behavior. Only minimal compiling scaffolding may precede the semantic red check; Phase 2.7 must meet the separate-PR requirement, not a same-PR commit substitute. Production migrations are created in Phase 2.5, after the new HTTP tests can reach the scaffold using the existing schema.
+**Purpose**: Establish domain, API, schema, observability and acceptance-test preconditions before production behavior. Only minimal compiling scaffolding may precede the semantic red check; Phase 2.7 must be committed separately before business logic in the same PR. Production migrations are created in Phase 2.5, after the new HTTP tests can reach the scaffold using the existing schema.
 
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
@@ -73,14 +73,14 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 ## Phase 2.7: Entity Boilerplate (New Admin Resource)
 
-**Blocked external prerequisite (C1)**: T018–T021 describe the constitution-required separate scaffold PR, not permission to publish stubs in this feature PR. They cannot execute in this worker, which may only update this PR. No business-logic phase may proceed until the maintainer supplies that reviewed prerequisite and reconciles its integration/order, or separately authorized governance changes `.specify/memory/constitution.md:830-833`. Keep these tasks unchecked; a feature approval is not constitutional authorization. Do not silently turn this into a same-PR batch.
+**Scaffold commit prerequisite**: Under `.specify/memory/constitution.md:830-833`, T018–T020 belong in their own compiling scaffold commit before business logic in this PR. T021 verifies semantic-red acceptance assertions before production behavior. Do not combine scaffolding and business logic in one commit.
 
 - [X] T018 Add compiling field/type and method scaffolding in `internal/domain/id/principal_kind.go`, `internal/domain/storage/user_grant.go`, `internal/domain/storage/user_session.go`, `internal/domain/storage/agent.go` and `internal/domain/consent/agent_grant.go` following `data-model.md` §§ Value objects and Entities; reuse `id.GrantID`, and do not implement validation/selection yet (FR-002, FR-009, FR-016; Principles VIII, XIII).
 - [X] T019 Declare the three-method `AgentGrantRepository`, one-method `ServiceAccountLinkRepository` and sentinels plus `storage.GrantRevision` scaffolding in `internal/ports/storage.go` / `internal/domain/storage/user_grant.go`; declare `ServiceAccountCeilingReader` and read-only `AgentGrantAgentReader` (`Get`/`GetByCanonicalID` only), retaining T084's split human ports and three distinct one-method reference counters; add compiling adapters/accessors in `internal/adapters/storage/postgres/agent_grant_repository.go`, `service_account_link_repository.go` and `adapter.go`, following `data-model.md` § Ports; reuse T084's extracted counter adapters/accessors without changing their behavior; add AgentGrantAgents() in the factory/Builder contract, backed by the existing agent adapter, without adding grant/link persistence yet (FR-002, FR-011; Principles VI, IX). Mark each new/extracted driven port with `//repolint:drivenport` at the end of its doc comment and preserve changed existing port markers (review F3).
 - [X] T020 Scaffold `internal/adapters/http/handlers/admin/agent_self_grant_handler.go` with 501 methods, add the handler to `internal/app/handlers.go`, wire the minimal service/handler in `internal/app/builder.go`, and register only the admin routes in `internal/adapters/http/routing/admin.go`; run `just build` (FR-001; Principles VIII, XII, XIII).
-- [ ] T021 Run `just test-e2e-backend` against the authored tests and scaffold, before T026 introduces the new migrations; verify lifecycle/link assertions reach real routes and fail on feature outcomes rather than compilation or setup. Run remaining upgrade/kind-specific semantic red checks when the schema becomes available in T026, before their corresponding production behavior (Principles VIII, XIII; `tests/e2e/agent_self_grant_test.go`, `agent_service_account_links_test.go`, `principal_kind_isolation_test.go`).
+- [X] T021 Run `just test-e2e-backend` against the authored tests and scaffold, before T026 introduces the new migrations; verify lifecycle/link assertions reach real routes and fail on feature outcomes rather than compilation or setup. Run remaining upgrade/kind-specific semantic red checks when the schema becomes available in T026, before their corresponding production behavior (Principles VIII, XIII; `tests/e2e/agent_self_grant_test.go`, `agent_service_account_links_test.go`, `principal_kind_isolation_test.go`).
 
-**Checkpoint**: A separate scaffold PR, as required by the constitution, has supplied compiling structure and meaningfully red acceptance assertions before business logic. This prerequisite is unresolved; no same-PR exception is proposed. No stubs may remain at feature completion. T017/T084's behavior-preserving refactorings follow distinct same-PR commit rules, not this scaffold rule (C1/G1).
+**Checkpoint**: A separate scaffold commit supplies compiling structure, followed by meaningfully red acceptance assertions before business logic. No stubs may remain at feature completion. T017/T084's behavior-preserving refactorings also require separate commits before their corresponding feature behavior.
 
 ## Phase 2.5: Foundational Infrastructure
 
@@ -98,7 +98,7 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 - [X] T031 Implement human-kind session SQL/scanning, conflict targets and locked updates in `internal/adapters/storage/postgres/user_session.go`, retaining/wiring all-kind CountByService through ServiceSessionReferenceCounter and preserving the existing `service_id` encryption context from **data-model.md § UserSession (`UserSession.PrincipalKind`, `UserSession.Principal`, `UserSession.ServiceID`, uniqueness, canonical agent-owner validation, Encryption)**; expiry/background/health readers must never load agent-kind credentials (FR-016; SR-001–SR-003).
 - [X] T032 Write key-shape/coalescing and human-writer tests in `internal/domain/oauth2session/background_refresh_test.go`, `service_refresh_concurrency_test.go` and `internal/domain/consent/service_test.go`; verify kind distinguishes owners without enabling an agent refresh path, and normal human writes explicitly set human (FR-016–FR-017; research §§ R1–R3).
 - [X] T033 Set human kind at grant/session creation in `internal/domain/consent/service.go` and `internal/domain/oauth2session/service.go`; include kind in refreshGroup/background keys in `service.go` and `background_refresh.go`. Update affected entity constructors/test fixtures under `internal/` and `tests/e2e/fixtures/` to state human kind, retaining all pre-existing behavioral assertions (FR-016; data-model.md §§ UserGrant, UserSession; research § R2).
-- [ ] T034 Run `just test`, `just test-integration-postgres` and the existing human scenarios in `just test-e2e-backend`; distinguish still-red new link/grant assertions from regressions, repair foundational regressions without weakening tests, and confirm T007 migrations are green before stories begin (`internal/adapters/storage/postgres/principal_kind_test.go`; FR-016; Principles VIII, IX, XIII).
+- [X] T034 Run `just test`, `just test-integration-postgres` and the existing human scenarios in `just test-e2e-backend`; distinguish still-red new link/grant assertions from regressions, repair foundational regressions without weakening tests, and confirm T007 migrations are green before stories begin (`internal/adapters/storage/postgres/principal_kind_test.go`; FR-016; Principles VIII, IX, XIII).
 
 ## Phase 3: User Story 2 — Choose the Service Account on the Agent (P1)
 
@@ -188,7 +188,7 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 #### Design Phase Verification [MANDATORY]
 
-- [ ] T070 Verify `tasks.md`, `spec.md` and `plan.md` scope traceability and all design preconditions: glossary/model, supplied approval for A1/D1/D2/D3/D4/D5/ADR1 and satisfaction of the separate scaffold PR/governance prerequisite, approved API in `api/admin/openapi.yaml`, atomic schema, all 22 authored scenarios and observability inventory; verify no configuration/Helm or UI work became necessary without approval (Principles II, IV, V, VII, IX–XI, XIII, XV).
+- [ ] T070 Verify `tasks.md`, `spec.md` and `plan.md` scope traceability and all design preconditions: glossary/model, supplied approval for A1/D1/D2/D3/D4/D5/ADR1 and satisfaction of the separate scaffold commit prerequisite, approved API in `api/admin/openapi.yaml`, atomic schema, all 22 authored scenarios and observability inventory; verify no configuration/Helm or UI work became necessary without approval (Principles II, IV, V, VII, IX–XI, XIII, XV).
 - [ ] T071 Verify all four linked journeys in `spec.md` against the implemented `api/admin/openapi.yaml` and the 22 scenario comments in `tests/e2e/agent_*test.go` and `principal_kind_isolation_test.go`; ensure realistic expectations, isolated fixtures, production Builder, Given/When/Then organization, no placeholder/skipped/pending tests and only minimal fixture changes to existing tests (Principles VIII, XIII, XIV).
 
 #### Implementation Phase Verification [MANDATORY]
@@ -238,7 +238,7 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 ### Design reading routes for implementation handoffs
 
-Resolve these paths under `specs/20261211-122920-agent-grants-account-links/`. Read only the cited sections needed by the assigned task, plus the nearest repository instructions and relevant source. The task descriptions select the exact subsection within each route; the ranges are not a direction to reload every artifact for every task. Use `plan.md:104-116` for all approval-gated work and `plan.md:46-48` for the unresolved scaffold prerequisite.
+Resolve these paths under `specs/20261211-122920-agent-grants-account-links/`. Read only the cited sections needed by the assigned task, plus the nearest repository instructions and relevant source. The task descriptions select the exact subsection within each route; the ranges are not a direction to reload every artifact for every task. Use `plan.md:104-116` for all approval-gated work and `plan.md:46-48` for the historical scaffold prerequisite; the current constitution § Task List Requirements governs same-PR scaffold commit ordering.
 
 **ADR relocation route**: T001 moves the feature-local ADR before later tasks read it. After that move, resolve every design/task reference to `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` under the repository root, not this feature directory. T001 preserves its content and section order while fixing relative links, so the cited line ranges remain applicable; confirm them against the relocated file before each handoff. Do not edit the approval-frozen `spec.md` or `plan.md` merely to rewrite their draft-path references.
 
@@ -273,7 +273,7 @@ Resolve these paths under `specs/20261211-122920-agent-grants-account-links/`. R
 T001 approved ADR relocation
   → Phase 2 (model/API/schema/acceptance/observability design)
   → Phase 0 (T017 shared-rule extraction then T084 human-port split, separate behavior-preserving commits)
-  → BLOCKED: Phase 2.7 (separate scaffold PR prerequisite; maintainer/governance action required)
+  → Phase 2.7 (separate scaffold commit in this PR, then semantic-red checks)
   → Phase 2.5 (schema + explicit human-kind infrastructure)
   → US2 (account links)
   → US1 (self-grant lifecycle)
@@ -355,7 +355,7 @@ T021 is intentionally red. At T034, T044 and T055, run the named suites and insp
 
 ## Implementation Strategy
 
-1. Resolve the separate-scaffold-PR/governance prerequisite before implementation. Establish approval, contracts and all acceptance assertions; complete T017/T084 as separate behavior-preserving refactoring commits and obtain the reviewed scaffold before grant/link behavior. Do not substitute a same-PR scaffold commit.
+1. Establish approval, contracts and all acceptance assertions; complete T017/T084 as separate behavior-preserving refactoring commits and Phase 2.7 as a separate scaffold commit in this PR before grant/link business logic.
 2. Deliver the schema and kind-explicit human infrastructure first; preserve existing test expectations and encryption context.
 3. Build US2 as the first independently demonstrable increment. The smallest useful administrative delegation MVP is **US2 + US1 + US3**, with US4's isolation guarantees required before any release; US1 alone would omit required write-time safety checks.
 4. Add exact self-grant lifecycle semantics, then complete fresh write-time validation without blocking incident tightening or implying runtime authorization.

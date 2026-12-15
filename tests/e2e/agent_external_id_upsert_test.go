@@ -572,7 +572,13 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 				a.ClientURIs = []string{"https://agent.example/" + id.NewAgentID().String() + ".json"}
 				Expect(legacyStore.Agents().Create(ctx, a)).To(Succeed())
 				g := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), a.ID, fixtures.PlaceholderServiceID, []string{"read"})
-				Expect(legacyStore.UserGrants().Create(ctx, g)).To(Succeed())
+				selection, err := json.Marshal(g.GrantedPermissionSets)
+				Expect(err).To(Succeed())
+				_, err = db.ExecContext(ctx, `INSERT INTO user_grants
+					(id, principal, agent_id, granted_permission_sets, valid_until, created_at, updated_at)
+					VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+					g.ID, g.Principal, g.AgentID, selection, g.ValidUntil, g.CreatedAt, g.UpdatedAt)
+				Expect(err).To(Succeed())
 				legacy = append(legacy, a)
 			}
 		})

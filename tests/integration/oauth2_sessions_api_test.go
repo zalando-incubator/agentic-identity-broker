@@ -67,6 +67,7 @@ func TestListSessions_Success(t *testing.T) {
 
 	// Create a session
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(principal),
 		ServiceID:            serviceUUID,
@@ -1013,6 +1014,7 @@ func TestDeleteSession_SuccessfullyTerminatesSessionWithStatusOK(t *testing.T) {
 	// Create session
 	principal := "user@example.com"
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(principal),
 		ServiceID:            serviceUUID,
@@ -1150,6 +1152,7 @@ func TestDeleteSession_ReturnsForbiddenWhenPrincipalDoesntMatch(t *testing.T) {
 	// Create session for user1
 	owner := "owner@example.com"
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(owner),
 		ServiceID:            serviceUUID,
@@ -1222,6 +1225,7 @@ func TestDeleteSession_VerifiesSessionDeletedFromDatabase(t *testing.T) {
 	// Create session
 	principal := "user@example.com"
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(principal),
 		ServiceID:            serviceUUID,
@@ -1291,6 +1295,7 @@ func TestDeleteSession_VerifiesTokensDeleted(t *testing.T) {
 	// Create session with encrypted tokens
 	principal := "user@example.com"
 	session := &storage.UserSession{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewSessionID(),
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceUUID,
@@ -1366,6 +1371,7 @@ func TestRefreshSession_ReturnsRefreshedSummary(t *testing.T) {
 
 	expiry := time.Now().Add(time.Hour)
 	session := &storage.UserSession{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewSessionID(),
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceUUID,
@@ -1447,6 +1453,7 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 	expiry := time.Now().Add(time.Hour)
 
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(principal),
 		ServiceID:            serviceUUID,
@@ -1506,6 +1513,7 @@ func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testi
 	rejectedAt := time.Now().Add(-time.Minute)
 
 	session := &storage.UserSession{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewSessionID(),
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceUUID,
@@ -1570,6 +1578,7 @@ func TestRefreshSession_ReturnsNotFoundForCrossPrincipalRequest(t *testing.T) {
 	serviceUUID := id.NewServiceID()
 
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal("owner@example.com"),
 		ServiceID:            serviceUUID,
@@ -1636,6 +1645,7 @@ func TestRefreshSession_ReturnsBadGatewayWhenProviderRefreshFails(t *testing.T) 
 
 	expiry := time.Now().Add(time.Hour)
 	session := &storage.UserSession{
+		PrincipalKind:         id.PrincipalKindHuman,
 		ID:                    id.NewSessionID(),
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceUUID,
@@ -1727,6 +1737,7 @@ func TestGetSession_ReturnsNotFoundWhenSessionBelongsToAnotherPrincipal(t *testi
 	serviceID := id.NewServiceID()
 	owner := "owner@example.com"
 	session := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(owner),
 		ServiceID:            serviceID,
@@ -1801,8 +1812,8 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 	principalB := id.Principal("principal-b@example.com")
 	now := time.Now()
 	for _, session := range []*storage.UserSession{
-		{ID: id.NewSessionID(), Principal: principalA, ServiceID: serviceID, EncryptedAccessToken: []byte("token-a"), TokenType: "Bearer", Scope: []string{"repo"}, InitiatedAt: now, CreatedAt: now},
-		{ID: id.NewSessionID(), Principal: principalB, ServiceID: serviceID, EncryptedAccessToken: []byte("token-b"), TokenType: "Bearer", Scope: []string{"repo"}, InitiatedAt: now, CreatedAt: now},
+		{PrincipalKind: id.PrincipalKindHuman, ID: id.NewSessionID(), Principal: principalA, ServiceID: serviceID, EncryptedAccessToken: []byte("token-a"), TokenType: "Bearer", Scope: []string{"repo"}, InitiatedAt: now, CreatedAt: now},
+		{PrincipalKind: id.PrincipalKindHuman, ID: id.NewSessionID(), Principal: principalB, ServiceID: serviceID, EncryptedAccessToken: []byte("token-b"), TokenType: "Bearer", Scope: []string{"repo"}, InitiatedAt: now, CreatedAt: now},
 	} {
 		require.NoError(t, sessionRepo.Create(ctx, session))
 	}
@@ -1832,8 +1843,8 @@ func newSessionDetailIsolationFixture(t *testing.T) sessionDetailIsolationFixtur
 	catalog.Entries(permissionSetAID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	catalog.Entries(permissionSetBID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	for _, grant := range []*storage.UserGrant{
-		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
-		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},
+		{PrincipalKind: id.PrincipalKindHuman, Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
+		{PrincipalKind: id.PrincipalKindHuman, Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}
@@ -1883,6 +1894,7 @@ func seedOtherPrincipalSessionAndGrants(
 	ctx := context.Background()
 	now := time.Now()
 	otherSession := &storage.UserSession{
+		PrincipalKind:        id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal(otherPrincipal),
 		ServiceID:            serviceID,
@@ -1898,8 +1910,8 @@ func seedOtherPrincipalSessionAndGrants(
 	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	catalog.Entries(otherSetID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	for _, grant := range []*storage.UserGrant{
-		{Principal: id.Principal(principal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}},
-		{Principal: id.Principal(otherPrincipal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(otherSetID, serviceID)}},
+		{PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal(principal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}},
+		{PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal(otherPrincipal), AgentID: id.NewAgentID(), GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(otherSetID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}

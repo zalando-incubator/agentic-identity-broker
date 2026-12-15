@@ -227,6 +227,9 @@ func TestReconcileDefinitionEquality(t *testing.T) {
 		{"allowed scope order", func(a *storage.Agent) {
 			a.AllowedScopes[0], a.AllowedScopes[1] = a.AllowedScopes[1], a.AllowedScopes[0]
 		}, false},
+		{"service account links", func(a *storage.Agent) {
+			a.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{id.NewServiceID(): id.NewServiceAccountID()}
+		}, false},
 		{"display name", func(a *storage.Agent) { a.DisplayName = "Changed" }, false},
 		{"description", func(a *storage.Agent) { a.Description = "Changed" }, false},
 		{"canonical", func(a *storage.Agent) { a.CanonicalID = nil }, false},
@@ -279,6 +282,9 @@ func TestSameDefinitionCoversEveryAgentField(t *testing.T) {
 		"AgentInterfaceURL":    func(a *storage.Agent) { a.AgentInterfaceURL = ptr.To("https://example.com/api") },
 		"ServiceRequirements": func(a *storage.Agent) {
 			a.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeOptional}}
+		},
+		"ServiceAccountLinks": func(a *storage.Agent) {
+			a.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{id.NewServiceID(): id.NewServiceAccountID()}
 		},
 		"PermissionSets": func(a *storage.Agent) {
 			a.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional}}

@@ -261,7 +261,8 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 			capabilities := capabilitytest.New()
 			serviceID := id.NewServiceID()
 			grant := &storage.UserGrant{
-				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{capabilities.Grant(id.NewPermissionSetID(), serviceID)},
 			}

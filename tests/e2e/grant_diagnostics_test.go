@@ -121,10 +121,11 @@ func newGrantDiagnosticsFixture() *grantDiagnosticsFixture {
 	Expect(f.Storage.Agents().Create(ctx, f.Agent)).To(Succeed())
 	validUntil := now.Add(time.Hour)
 	f.Grant = &storagedomain.UserGrant{
-		ID:         id.NewGrantID(),
-		Principal:  f.Principal,
-		AgentID:    f.Agent.ID,
-		ValidUntil: &validUntil,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewGrantID(),
+		Principal:     f.Principal,
+		AgentID:       f.Agent.ID,
+		ValidUntil:    &validUntil,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(f.PermissionSet.ID, f.S1.ID, f.S2.ID, f.S0.ID),
 		},
@@ -513,6 +514,7 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		provenance := make(map[string][]string, len(grant.GrantedPermissionSets))
 		for _, entry := range grant.GrantedPermissionSets {
 			included, err := fixtures.IncludedServices(context.Background(), f.Storage, &storagedomain.UserGrant{
+				PrincipalKind:         id.PrincipalKindHuman,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{entry},
 			})
 			Expect(err).NotTo(HaveOccurred())
@@ -706,7 +708,7 @@ var _ = Describe("Grant Observation Context", func() {
 		Entry("expired grant denial retains metadata for the grant actually found", func(f *grantDiagnosticsFixture) {
 			validUntil := time.Now().Add(-time.Hour).In(time.FixedZone("grant-fixture", -3*60*60))
 			f.Grant.ValidUntil = &validUntil
-			Expect(f.Storage.UserGrants().Update(context.Background(), f.Grant)).To(Succeed())
+			Expect(bootstrap.SetGrantValidUntil(context.Background(), f.Storage, f.Grant.ID, validUntil)).To(Succeed())
 		}, http.StatusForbidden, "grant_expired", true, true),
 		Entry("missing session retains all previously resolved grant context", func(f *grantDiagnosticsFixture) {
 			sessions, err := f.Storage.UserSessionQueries().ListByPrincipal(context.Background(), f.Principal)

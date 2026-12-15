@@ -34,7 +34,8 @@ func TestListUserSessions_ScopesResultsToPrincipal(t *testing.T) {
 				ID: serviceID, DisplayName: "Example service", CredentialSource: model.CredentialSourceFilesystem, Secret: model.NewAbsentSecret(),
 			}))
 			require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-				ID: sessionID, Principal: tc.principal, ServiceID: serviceID,
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            sessionID, Principal: tc.principal, ServiceID: serviceID,
 				EncryptedAccessToken: []byte("token"), TokenType: "Bearer", CreatedAt: now,
 			}))
 			tc.want = append(tc.want, sessionID)
