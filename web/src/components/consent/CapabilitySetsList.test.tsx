@@ -30,6 +30,10 @@ const set = (
   permission_set: { id, name, description: `${name} description`, service_scopes: [] },
   requirement_type: requirement,
   capabilities,
+  read_only_preset: capabilities
+    .filter((capability) => capability.read_only || capability.requirement_type === 'mandatory')
+    .map((capability) => capability.id),
+  required_service_ids: [],
 });
 
 const github = set('github', 'GitHub Repositories', 'mandatory', [

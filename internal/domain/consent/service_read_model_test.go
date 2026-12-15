@@ -204,6 +204,10 @@ func TestService_GetAgentConsentDetailOffersCapabilities(t *testing.T) {
 		{CapabilityID: f.audit, RequirementType: storage.RequirementTypeOptional},
 		{CapabilityID: f.read, RequirementType: storage.RequirementTypeMandatory},
 	}
+	f.agent.ServiceRequirements = []storage.ServiceRequirement{
+		{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory},
+		{ServiceID: f.serviceC, RequirementType: storage.RequirementTypeOptional},
+	}
 
 	detail, err := f.service().WithGroupNames(staticGroupNames{calendar: "Calendar", chat: "Chat"}).GetAgentConsentDetail(context.Background(), f.agent.ID, f.principal)
 
@@ -216,4 +220,7 @@ func TestService_GetAgentConsentDetailOffersCapabilities(t *testing.T) {
 		{ID: f.audit, Name: "Audit", Description: "Audit description", ReadOnly: true, RequirementType: storage.RequirementTypeMandatory,
 			GroupID: chat, GroupName: "Chat", ServiceIDs: []id.ServiceID{f.serviceC}},
 	}, detail.ResolvedPermissionSets[0].Capabilities, "write is not listed by the agent entry and is never offered")
+	assert.Equal(t, []id.CapabilityID{f.read, f.audit}, detail.ResolvedPermissionSets[0].ReadOnlyPreset)
+	assert.Equal(t, []id.ServiceID{f.serviceA}, detail.ResolvedPermissionSets[0].RequiredServiceIDs,
+		"only the mandatory requirement an offered capability needs; the optional one is not required")
 }

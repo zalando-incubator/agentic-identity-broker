@@ -917,6 +917,8 @@ describe('AgentGrantDetailPage - capability screen', () => {
       cap('back-up-files', 'Back up files', 'Drive', false, 'optional', [google, dropbox]),
       cap('read-messages', 'Read messages', 'Chat', true),
     ],
+    read_only_preset: ['view-events', 'view-files', 'read-messages'],
+    required_service_ids: [],
   };
   const slack: ResolvedPermissionSetEntry = {
     permission_set: {
@@ -927,6 +929,8 @@ describe('AgentGrantDetailPage - capability screen', () => {
     },
     requirement_type: 'optional',
     capabilities: [cap('post-updates', 'Post updates', 'Channels', false, 'mandatory', [slackService])],
+    read_only_preset: ['post-updates'],
+    required_service_ids: [],
   };
 
   const service = (serviceId: string, serviceName: string): ThirdpartyService => ({
@@ -970,11 +974,15 @@ describe('AgentGrantDetailPage - capability screen', () => {
     ...overrides,
   });
 
-  const mockLoad = (agent: AgentDetail, grants: UserGrant | null = null) => {
+  const mockLoad = (
+    agent: AgentDetail,
+    grants: UserGrant | null = null,
+    loadedServices: ThirdpartyService[] = services,
+  ) => {
     const refetch = vi.fn().mockResolvedValue(undefined);
     vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
       agent,
-      services,
+      services: loadedServices,
       cimdMeta: null,
       grants,
       loading: false,
@@ -1045,6 +1053,48 @@ describe('AgentGrantDetailPage - capability screen', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Back up files' }));
     expect(connectCards()).toEqual([]);
     expect(screen.getByRole('button', { name: 'Approve & Delegate' })).toBeEnabled();
+  });
+
+  // Architecture review of PR #650 (F2): the agent detail lists the mandatory set's services as
+  // mandatory for an agent without service requirements, but the broker requires none of them
+  // for the selection. The screen follows required_service_ids, so Read-only mode can approve.
+  it('lets Read-only mode approve when the broker requires no service the preset leaves out', async () => {
+    const submit = vi
+      .spyOn(consentApi, 'createOrUpdateGrant')
+      .mockResolvedValue({ kind: 'created', grant: storedGrant() });
+    const notify: ResolvedPermissionSetEntry = {
+      permission_set: { id: 'notify', name: 'Notify', description: 'Read and post', service_scopes: [] },
+      requirement_type: 'mandatory',
+      capabilities: [
+        cap('view-events', 'View events', 'Calendar', true, 'optional', [google]),
+        cap('post-updates', 'Post updates', 'Channels', false, 'optional', [slackService]),
+      ],
+      read_only_preset: ['view-events'],
+      required_service_ids: [],
+    };
+    mockLoad(
+      capabilityAgent({
+        permission_sets: [notify],
+        service_requirements: [
+          { service_id: google, requirement_type: 'mandatory' },
+          { service_id: slackService, requirement_type: 'mandatory' },
+        ],
+        active_session_service_ids: [google, slackService],
+      }),
+      null,
+      [
+        { ...service(google, 'Google'), requirementType: 'mandatory', connectionStatus: 'connected' },
+        { ...service(slackService, 'Slack'), requirementType: 'mandatory', connectionStatus: 'connected' },
+      ],
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Read-only mode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0][1].granted_permission_sets).toEqual({ notify: { intent: 'read_only' } });
+    expect(screen.queryByText(/Choose a capability that uses/)).not.toBeInTheDocument();
   });
 
   it('posts Read-only intent for a set at its read-only preset and no entry for a switched-off set', async () => {

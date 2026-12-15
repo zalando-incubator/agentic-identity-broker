@@ -53,6 +53,8 @@ const agent = (overrides: Partial<AgentDetail> = {}): AgentDetail => ({
         cap('edit-events', 'Create and edit events', 'Calendar', false),
         cap('join-meetings', 'Join meetings', 'Meetings', false, [zoom]),
       ],
+      read_only_preset: ['view-events'],
+      required_service_ids: [],
     },
   ],
   active_session_service_ids: [google],

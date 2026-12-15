@@ -31,6 +31,20 @@ PermissionSetWithRequirement:
         The capabilities this agent may request in this set, in the set's order: the agent's effective
         capabilities, minus those that need a service outside the agent's service requirements.
         The consent screen shows only these (FR-001). Full is all of them.
+    read_only_preset:      # required
+      type: array
+      items: { type: string, format: uuid }
+      description: >
+        The set's Read-only preset in set order: the offered capabilities that are read-only or mandatory.
+    required_service_ids:  # required
+      type: array
+      items: { type: string, format: uuid }
+      description: >
+        Services that the agent's mandatory service requirements name and an offered capability needs
+        (capability.RequiredServices). A capability selection must keep a capability for each.
+
+The broker computes both lists, so the consent screen applies its preset and selection rules instead of
+copies of them (architecture review F2).
 
 CapabilityOffer:
   type: object

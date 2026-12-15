@@ -274,7 +274,7 @@ export function AgentGrantDetailPage() {
 
     if (isCapabilityScreen) {
       errors.push(
-        ...capabilitySelectionErrors(permissionSets, liveCapabilitySelection, mandatoryServiceNames),
+        ...capabilitySelectionErrors(permissionSets, liveCapabilitySelection, serviceNames),
       );
       const validUntil = getValidUntil();
       const dateError = validUntil ? validateExpirationDate(new Date(validUntil)) : null;
@@ -557,16 +557,6 @@ export function AgentGrantDetailPage() {
         service.kind === 'requirement'
           ? service.serviceName
           : (service.displayName ?? service.serviceId);
-    }
-    return names;
-  }, [services]);
-  // Services the agent's requirements make mandatory: a set that can supply one must keep it.
-  const mandatoryServiceNames = useMemo(() => {
-    const names: Record<string, string> = {};
-    for (const service of services) {
-      if (service.kind === 'requirement' && service.requirementType === 'mandatory') {
-        names[service.serviceId] = service.serviceName;
-      }
     }
     return names;
   }, [services]);

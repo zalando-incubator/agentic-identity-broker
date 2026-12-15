@@ -173,6 +173,8 @@ describe('End-User API 2.4.0 capability selection', () => {
         permission_set: { id: 'set-1', name: 'Google Workspace', description: 'Calendar', service_scopes: [] },
         requirement_type: 'mandatory',
         capabilities: [offer],
+        read_only_preset: ['capability-1'],
+        required_service_ids: ['service-1'],
       }],
       requested_service_coverage: [coverage],
     } } });
@@ -181,6 +183,8 @@ describe('End-User API 2.4.0 capability selection', () => {
 
     expect(agent.consent_granularity).toBe('capabilities');
     expect(agent.permission_sets?.[0].capabilities).toEqual([offer]);
+    expect(agent.permission_sets?.[0].read_only_preset).toEqual(['capability-1']);
+    expect(agent.permission_sets?.[0].required_service_ids).toEqual(['service-1']);
     expect(agent.requested_service_coverage?.[0].covering_permission_sets[0].covering_capabilities).toEqual([
       { capability_id: 'capability-1', supplied_required_scopes: ['calendar.readonly'] },
     ]);

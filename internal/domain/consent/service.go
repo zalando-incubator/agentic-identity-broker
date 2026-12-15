@@ -147,6 +147,12 @@ type ResolvedPermissionSetEntry struct {
 	// Capabilities are the capabilities this agent may request in the set, in set order
 	// (FR-001). Full is all of them.
 	Capabilities []CapabilityOffer
+	// ReadOnlyPreset is the set's Read-only preset in set order: the offered capabilities that
+	// are read-only or mandatory.
+	ReadOnlyPreset []id.CapabilityID
+	// RequiredServiceIDs are the services a capability selection for the set must keep a
+	// capability for (capability.RequiredServices).
+	RequiredServiceIDs []id.ServiceID
 }
 
 // CapabilityOffer is one capability the consent screen offers for a set, with its effective
@@ -428,10 +434,12 @@ func (s *Service) resolvePermissionSets(ctx context.Context, agent *storage.Agen
 				}
 			}
 			result = append(result, ResolvedPermissionSetEntry{
-				PermissionSet:   ps,
-				RequirementType: declared.RequirementType,
-				Services:        capability.ServiceView(offered, defs),
-				Capabilities:    offers,
+				PermissionSet:      ps,
+				RequirementType:    declared.RequirementType,
+				Services:           capability.ServiceView(offered, defs),
+				Capabilities:       offers,
+				ReadOnlyPreset:     capabilityIDs(capability.ReadOnlyPreset(offered, defs)),
+				RequiredServiceIDs: capability.RequiredServices(agent, offered, defs),
 			})
 		}
 	}

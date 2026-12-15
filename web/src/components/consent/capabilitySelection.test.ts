@@ -41,14 +41,22 @@ const cap = (
   service_ids: serviceIds,
 });
 
+// The broker sends read_only_preset and required_service_ids; the fixture sends the preset the
+// broker would compute, unless a test overrides it.
 const set = (
   id: string,
   requirement: 'mandatory' | 'optional',
   capabilities: CapabilityOffer[],
+  server: Partial<Pick<ResolvedPermissionSetEntry, 'read_only_preset' | 'required_service_ids'>> = {},
 ): ResolvedPermissionSetEntry => ({
   permission_set: { id, name: id, description: `${id} description`, service_scopes: [] },
   requirement_type: requirement,
   capabilities,
+  read_only_preset: capabilities
+    .filter((capability) => capability.read_only || capability.requirement_type === 'mandatory')
+    .map((capability) => capability.id),
+  required_service_ids: [],
+  ...server,
 });
 
 const workspace = set('workspace', 'mandatory', [
@@ -337,20 +345,35 @@ describe('request body', () => {
     });
   });
 
-  it('names a mandatory service that no selected capability of a set uses', () => {
-    expect(
-      capabilitySelectionErrors(opsSets, { github: ['read-repos'], slack: ['post-updates'] }, {
-        slack: 'Slack',
-        pagerduty: 'PagerDuty',
-      }),
-    ).toEqual([]);
-    const ops = set('ops', 'mandatory', [
-      cap('read-repos', 'Repositories', true, 'optional', ['github']),
-      cap('page', 'Incidents', false, 'optional', ['pagerduty']),
-    ]);
+  it('names a service the broker requires that no selected capability of a set uses', () => {
+    const ops = set(
+      'ops',
+      'mandatory',
+      [cap('read-repos', 'Repositories', true, 'optional', ['github']), cap('page', 'Incidents', false, 'optional', ['pagerduty'])],
+      { required_service_ids: ['pagerduty'] },
+    );
     expect(capabilitySelectionErrors([ops], { ops: ['read-repos'] }, { pagerduty: 'PagerDuty' })).toEqual([
       'Choose a capability that uses PagerDuty in ops.',
     ]);
+    expect(capabilitySelectionErrors([ops], { ops: ['read-repos', 'page'] }, { pagerduty: 'PagerDuty' })).toEqual([]);
+  });
+
+  // Architecture review of PR #650 (F2): the screen applies the broker's lists, so a service it
+  // knows as mandatory, but the broker does not require for the set, never blocks the selection.
+  it('requires only the services the broker names for the set', () => {
+    const ops = set('ops', 'mandatory', [
+      cap('read-repos', 'Repositories', true, 'optional', ['github']),
+      cap('post', 'Channels', false, 'optional', ['slack']),
+    ]);
+    expect(capabilitySelectionErrors([ops], { ops: ['read-repos'] }, { slack: 'Slack' })).toEqual([]);
+  });
+
+  it('takes the Read-only preset from the broker', () => {
+    const reports = set('reports', 'optional', [cap('view', 'Reports', true), cap('export', 'Reports', true)], {
+      read_only_preset: ['view'],
+    });
+    expect(readOnlyPreset(reports)).toEqual(['view']);
+    expect(capabilityPreset(reports, ['view'])).toBe('read-only');
   });
 
   it('reports a mandatory set without any capability', () => {

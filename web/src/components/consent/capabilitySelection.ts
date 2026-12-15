@@ -4,7 +4,9 @@
  *
  * A selection maps each included permission set to its checked capability IDs. An optional set
  * without an entry is switched off. Nothing here is stored: presets and states are recomputed
- * from the offer and the selection.
+ * from the offer and the selection. The broker sends each set's Read-only preset and the services
+ * a selection must keep (read_only_preset, required_service_ids), so these rules are applied
+ * here, never re-derived.
  */
 
 import type {
@@ -46,9 +48,7 @@ export function fullPreset(set: ResolvedPermissionSetEntry): string[] {
 }
 
 export function readOnlyPreset(set: ResolvedPermissionSetEntry): string[] {
-  return offered(set)
-    .filter((capability) => capability.read_only || isMandatory(capability))
-    .map((capability) => capability.id);
+  return inSetOrder(set, set.read_only_preset);
 }
 
 export function hasDistinctPresets(set: ResolvedPermissionSetEntry): boolean {
@@ -220,13 +220,13 @@ export function capabilityGrantRequest(
 }
 
 /**
- * mandatoryServices maps the services the agent's requirements make mandatory to their names. A
- * set that offers a capability for one of them must keep one selected, as the server requires.
+ * Each included set must keep a capability for every service in its required_service_ids, as the
+ * broker requires. serviceNames maps service IDs to display names.
  */
 export function capabilitySelectionErrors(
   sets: ResolvedPermissionSetEntry[],
   selection: CapabilitySelections,
-  mandatoryServices: Record<string, string> = {},
+  serviceNames: Record<string, string> = {},
 ): string[] {
   const included = includedSets(sets, selection);
   if (sets.length > 0 && included.length === 0) {
@@ -239,10 +239,10 @@ export function capabilitySelectionErrors(
       errors.push(`Choose at least one capability for ${set.permission_set.name}.`);
       continue;
     }
-    for (const [serviceId, name] of Object.entries(mandatoryServices)) {
+    for (const serviceId of set.required_service_ids) {
       const uses = (capability: CapabilityOffer) => capability.service_ids.includes(serviceId);
-      const supplied = offered(set).filter(uses);
-      if (supplied.length > 0 && !supplied.some((capability) => chosen.has(capability.id))) {
+      if (!offered(set).some((capability) => uses(capability) && chosen.has(capability.id))) {
+        const name = serviceNames[serviceId] ?? serviceId;
         errors.push(`Choose a capability that uses ${name} in ${set.permission_set.name}.`);
       }
     }

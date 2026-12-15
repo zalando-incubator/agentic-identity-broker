@@ -473,6 +473,22 @@ func TestMissingMandatoryService(t *testing.T) {
 	assert.False(t, found, "an agent without requirements has no mandatory service")
 }
 
+// Architecture review of PR #650 (F2): the agent detail sends these to the consent screen, so it
+// applies the server's rule instead of a copy.
+func TestRequiredServices(t *testing.T) {
+	f := newFixture()
+	offered := []EffectiveCapability{{CapabilityID: f.view.ID, RequirementType: optional}, {CapabilityID: f.post.ID, RequirementType: optional}}
+	agent := &storage.Agent{ServiceRequirements: []storage.ServiceRequirement{
+		{ServiceID: f.google, RequirementType: mandatory},
+		{ServiceID: f.slack, RequirementType: optional},
+		{ServiceID: f.github, RequirementType: mandatory},
+	}}
+
+	assert.Equal(t, []id.ServiceID{f.google}, RequiredServices(agent, offered, f.defs),
+		"Google is mandatory and offered; Slack is optional; GitHub has no offered capability")
+	assert.Empty(t, RequiredServices(&storage.Agent{}, offered, f.defs), "an agent without requirements needs none")
+}
+
 func TestRequireDefinitions(t *testing.T) {
 	f := newFixture()
 	ps := set(storage.CapabilityEntry{CapabilityID: f.view.ID, RequirementType: optional})

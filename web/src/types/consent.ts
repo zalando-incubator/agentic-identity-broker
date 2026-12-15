@@ -217,6 +217,12 @@ export interface ResolvedPermissionSetEntry {
 
   /** Offered capabilities in set order */
   capabilities?: CapabilityOffer[];
+
+  /** The broker's Read-only preset: offered read-only and mandatory capability IDs, in set order */
+  read_only_preset: string[];
+
+  /** Services a capability selection for the set must keep a capability for */
+  required_service_ids: string[];
 }
 
 /**

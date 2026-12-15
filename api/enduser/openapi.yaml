@@ -704,7 +704,9 @@ paths:
           what a grant means.
         - Each `permission_sets` entry lists the `capabilities` this agent may request, in the
           set's order, with group, read-only flag, effective requirement and the services each
-          needs. `service_scopes` stays a derived projection.
+          needs, its `read_only_preset`, and the `required_service_ids` a selection must keep. The
+          broker computes both, so clients do not repeat its rules. `service_scopes` stays a derived
+          projection.
 
         **Use Cases**:
 
@@ -849,6 +851,8 @@ paths:
                               - service_id: 880e8400-e29b-41d4-a716-446655440010
                                 requirement_type: mandatory
                           requirement_type: mandatory
+                          read_only_preset: [9a7e0000-0000-4000-8000-000000000001]
+                          required_service_ids: [880e8400-e29b-41d4-a716-446655440010]
                           capabilities:
                             - id: 9a7e0000-0000-4000-8000-000000000001
                               name: View events
@@ -4753,6 +4757,8 @@ components:
       required:
         - permission_set
         - requirement_type
+        - read_only_preset
+        - required_service_ids
       properties:
         permission_set:
           type: object
@@ -4810,6 +4816,26 @@ components:
             The capabilities this agent may request in this set, in the set's order: the agent's
             effective capabilities, minus those that need a service outside the agent's service
             requirements. The consent screen shows only these. Full is all of them.
+        read_only_preset:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >
+            The set's Read-only preset, in the set's order: the offered capabilities that are
+            read-only or mandatory. Read-only mode applies it. When it holds a capability that is
+            not read-only, `{"intent": "read_only"}` returns 409 and the client sends the preset as
+            `granted_capability_ids`. Empty for a set without capabilities.
+        required_service_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >
+            The services that the agent's mandatory service requirements name and an offered
+            capability of this set needs. A capability selection for the set must keep at least one
+            capability needing each of them, or the grant request returns `400 invalid capability
+            selection`.
     CapabilityOffer:
       type: object
       required: [id, name, description, read_only, requirement_type, group, service_ids]

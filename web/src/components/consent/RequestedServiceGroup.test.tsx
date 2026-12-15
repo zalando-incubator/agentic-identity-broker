@@ -148,6 +148,8 @@ describe('RequestedServiceGroup on the capability screen', () => {
                 service_ids: ['gh'],
               },
             ],
+            read_only_preset: ['read-code'],
+            required_service_ids: [],
           }}
           selected={['read-code']}
           onChange={vi.fn()}

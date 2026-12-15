@@ -48,6 +48,10 @@ const workspace = (capabilities = offers): ResolvedPermissionSetEntry => ({
   },
   requirement_type: 'mandatory',
   capabilities,
+  read_only_preset: capabilities
+    .filter((capability) => capability.read_only || capability.requirement_type === 'mandatory')
+    .map((capability) => capability.id),
+  required_service_ids: [],
 });
 
 const renderSummary = (

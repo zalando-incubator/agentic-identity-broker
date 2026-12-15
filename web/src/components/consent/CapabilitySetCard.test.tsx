@@ -39,6 +39,8 @@ const workspace: ResolvedPermissionSetEntry = {
     cap('read-messages', 'Read messages', 'Chat', true),
     cap('send-messages', 'Send messages', 'Chat', false),
   ],
+  read_only_preset: ['view-events', 'view-files', 'read-messages'],
+  required_service_ids: [],
 };
 const full = workspace.capabilities!.map((capability) => capability.id);
 const readOnly = ['view-events', 'view-files', 'read-messages'];
@@ -52,6 +54,8 @@ const slack: ResolvedPermissionSetEntry = {
   },
   requirement_type: 'optional',
   capabilities: [cap('post-updates', 'Post updates', 'Channels', false, 'mandatory', ['slack-id'])],
+  read_only_preset: ['post-updates'],
+  required_service_ids: [],
 };
 
 function Harness({

@@ -162,6 +162,10 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 						Name string `json:"name"`
 					} `json:"requiredScopes"`
 				} `json:"services"`
+				PermissionSets []struct {
+					ReadOnlyPreset     []string `json:"read_only_preset"`
+					RequiredServiceIDs []string `json:"required_service_ids"`
+				} `json:"permission_sets"`
 			}](resp)
 			Expect(detail.Services).To(HaveLen(1))
 			google := detail.Services[0]
@@ -177,6 +181,13 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 				fixtures.GoogleCalendarReadonlyScope, fixtures.GoogleCalendarEventsScope, fixtures.GoogleDriveReadonlyScope, fixtures.GoogleDriveFileScope,
 				fixtures.GoogleDriveScope, fixtures.GoogleChatReadonlyScope, fixtures.GoogleChatCreateScope,
 			), "the scopes the offered capabilities need, without chat.spaces, which no offered capability uses")
+
+			By("sending the set's Read-only preset and no required service, so Read-only mode can approve")
+			Expect(detail.PermissionSets).To(HaveLen(1))
+			Expect(detail.PermissionSets[0].ReadOnlyPreset).To(Equal(j.capabilityIDs(
+				fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead)))
+			Expect(detail.PermissionSets[0].RequiredServiceIDs).To(BeEmpty(),
+				"the agent declares no service requirement, so no selection must keep a Google capability")
 		})
 	})
 

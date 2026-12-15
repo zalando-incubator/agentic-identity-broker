@@ -192,8 +192,9 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 					{ServiceID: serviceB, DisplayName: "B", RequirementType: storage.RequirementTypeOptional},
 				},
 				ResolvedPermissionSets: []consent.ResolvedPermissionSetEntry{{
-					PermissionSet:   &storage.PermissionSet{ID: setID, Name: "Engineering", Description: "Engineering access"},
-					RequirementType: storage.RequirementTypeOptional,
+					PermissionSet:      &storage.PermissionSet{ID: setID, Name: "Engineering", Description: "Engineering access"},
+					RequirementType:    storage.RequirementTypeOptional,
+					RequiredServiceIDs: []id.ServiceID{serviceA},
 					Services: []capability.ServiceRequirement{
 						{ServiceID: serviceA, Scopes: []string{"repo"}, RequirementType: storage.RequirementTypeMandatory},
 						{ServiceID: serviceB, Scopes: []string{"ci"}, RequirementType: storage.RequirementTypeOptional},
@@ -217,7 +218,9 @@ func TestGetAgentDetail_CapabilityModelKeepsServiceScopesShape(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
 	require.Len(t, envelope.Data.PermissionSets, 1)
 	entry := envelope.Data.PermissionSets[0]
-	assert.Equal(t, []string{"capabilities", "permission_set", "requirement_type"}, sortedKeys(entry))
+	assert.Equal(t, []string{"capabilities", "permission_set", "read_only_preset", "required_service_ids", "requirement_type"}, sortedKeys(entry))
+	assert.Equal(t, []any{}, entry["read_only_preset"], "an empty preset is an empty array, never null")
+	assert.Equal(t, []any{serviceA.String()}, entry["required_service_ids"])
 	assert.Equal(t, "optional", entry["requirement_type"])
 	set, ok := entry["permission_set"].(map[string]any)
 	require.True(t, ok)

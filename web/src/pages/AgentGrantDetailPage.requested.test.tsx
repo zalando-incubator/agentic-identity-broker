@@ -28,6 +28,8 @@ const identity = 'svc-identity';
 const permissionSet = (id: string, name: string, serviceID: string, requirement: 'mandatory' | 'optional') => ({
   permission_set: { id, name, description: name, service_scopes: [{ service_id: serviceID, requirement_type: 'optional' as const }] },
   requirement_type: requirement,
+  read_only_preset: [] as string[],
+  required_service_ids: [] as string[],
 });
 
 const agent = (coverage: RequestedServiceCoverage): AgentDetail => ({
@@ -331,6 +333,7 @@ describe('AgentGrantDetailPage — requested services on the capability screen',
       {
         ...permissionSet('repo', 'Repository Work', github, 'optional'),
         capabilities: [capability('read-code', 'Read code', true), capability('triage-issues', 'Triage issues', false)],
+        read_only_preset: ['read-code'],
       },
     ];
     detail.service_requirements = [{ service_id: github, requirement_type: 'optional' }];

@@ -363,23 +363,34 @@ func MissingMandatory(offered []EffectiveCapability, ids []id.CapabilityID) (id.
 	return id.CapabilityID{}, false
 }
 
-// MissingMandatoryService returns the first service that the agent's service requirements make
-// mandatory, that an offered capability needs, and that no capability in ids needs. It is the
-// capability-selection counterpart of a mandatory service an included-service request must
-// include.
-func MissingMandatoryService(agent *storage.Agent, offered []EffectiveCapability, ids []id.CapabilityID, defs Definitions) (id.ServiceID, bool) {
+// RequiredServices returns, in requirement order, the services that the agent's service
+// requirements make mandatory and that an offered capability needs. A capability selection for
+// the set must keep a capability needing each of them. The consent screen receives them, so it
+// applies this rule instead of a copy.
+func RequiredServices(agent *storage.Agent, offered []EffectiveCapability, defs Definitions) []id.ServiceID {
+	required := []id.ServiceID{}
 	for _, requirement := range agent.ServiceRequirements {
 		if !requirement.IsMandatory() {
 			continue
 		}
-		needs := func(capabilityID id.CapabilityID) bool {
-			return slices.Contains(defs[capabilityID].ServiceIDs(), requirement.ServiceID)
+		if slices.ContainsFunc(offered, func(candidate EffectiveCapability) bool {
+			return slices.Contains(defs[candidate.CapabilityID].ServiceIDs(), requirement.ServiceID)
+		}) {
+			required = append(required, requirement.ServiceID)
 		}
-		if !slices.ContainsFunc(offered, func(candidate EffectiveCapability) bool { return needs(candidate.CapabilityID) }) {
-			continue
-		}
-		if !slices.ContainsFunc(ids, needs) {
-			return requirement.ServiceID, true
+	}
+	return required
+}
+
+// MissingMandatoryService returns the first of the RequiredServices that no capability in ids
+// needs. It is the capability-selection counterpart of a mandatory service an included-service
+// request must include.
+func MissingMandatoryService(agent *storage.Agent, offered []EffectiveCapability, ids []id.CapabilityID, defs Definitions) (id.ServiceID, bool) {
+	for _, serviceID := range RequiredServices(agent, offered, defs) {
+		if !slices.ContainsFunc(ids, func(capabilityID id.CapabilityID) bool {
+			return slices.Contains(defs[capabilityID].ServiceIDs(), serviceID)
+		}) {
+			return serviceID, true
 		}
 	}
 	return id.ServiceID{}, false

@@ -218,6 +218,10 @@ type PermissionSetWithRequirement struct {
 	} `json:"permission_set"`
 	RequirementType string                    `json:"requirement_type"`
 	Capabilities    []CapabilityOfferResponse `json:"capabilities"`
+	// ReadOnlyPreset and RequiredServiceIDs let the consent screen apply the broker's preset and
+	// selection rules instead of copies of them.
+	ReadOnlyPreset     []string `json:"read_only_preset"`
+	RequiredServiceIDs []string `json:"required_service_ids"`
 }
 
 // CapabilityOfferResponse is one capability the agent may request in a permission set.
@@ -390,7 +394,15 @@ func (h *AgentDetailHandler) buildResponse(ctx context.Context, detail *consent.
 			})
 		}
 		item := PermissionSetWithRequirement{
-			RequirementType: string(entry.RequirementType),
+			RequirementType:    string(entry.RequirementType),
+			ReadOnlyPreset:     make([]string, len(entry.ReadOnlyPreset)),
+			RequiredServiceIDs: make([]string, len(entry.RequiredServiceIDs)),
+		}
+		for i, capabilityID := range entry.ReadOnlyPreset {
+			item.ReadOnlyPreset[i] = capabilityID.String()
+		}
+		for i, serviceID := range entry.RequiredServiceIDs {
+			item.RequiredServiceIDs[i] = serviceID.String()
 		}
 		item.PermissionSet.ID = entry.PermissionSet.ID.String()
 		item.PermissionSet.Name = entry.PermissionSet.Name
