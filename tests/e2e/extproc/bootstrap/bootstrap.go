@@ -1,8 +1,8 @@
 // Package bootstrap provides test infrastructure for the ExtProc Token Exchange E2E tests.
 // It starts an in-process ExtProc gRPC server and mock HTTP servers for controlled testing.
 //
-// This bootstrap is SEPARATE from the main E2E bootstrap (tests/e2e/bootstrap/) and
-// does NOT reuse any of the identity broker infrastructure (per spec FR-017).
+// Standalone ExtProc scenarios use mock upstreams. OPABroker adds broker integration
+// journeys through the shared production app bootstrap and migrated database clones.
 //
 // Architecture:
 //
@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
@@ -71,6 +72,7 @@ type TestEnvironment struct {
 	grantContextResolver   *grantcontext.PermitResolver
 	logger                 *slog.Logger
 	stopOnce               sync.Once
+	policyCalls            atomic.Int32
 }
 
 // NewTestEnvironment creates a new test environment with the provided config.
@@ -160,6 +162,25 @@ func (e *TestEnvironment) StartWithGrantContext() (err error) {
 		}
 	}()
 	e.startMockServers()
+	return e.startConfiguredGrantContext()
+}
+
+// StartWithRealBroker retains the production grant-context composition against a caller-owned broker.
+func (e *TestEnvironment) StartWithRealBroker(endpoint, assertion string) (err error) {
+	defer func() {
+		if err != nil {
+			e.Stop()
+		}
+	}()
+	e.startMockServers()
+	e.MockOAuth2.WithIDToken(assertion)
+	e.Config.OAuth2.ClientAssertionType = "id_token"
+	e.Config.OAuth2.TokenEndpoint = endpoint + "/oauth2/token"
+	e.Config.GrantContext.PolicyDecisionPoint = endpoint
+	return e.startConfiguredGrantContext()
+}
+
+func (e *TestEnvironment) startConfiguredGrantContext() error {
 	if err := extprocconfig.Validate(e.Config); err != nil {
 		return err
 	}
@@ -173,6 +194,7 @@ func (e *TestEnvironment) StartWithGrantContext() (err error) {
 		if authorizer, err = NewOPAAuthorizer(e.Config, e.logger); err != nil {
 			return err
 		}
+		authorizer = &countedAuthorizer{Authorizer: authorizer, calls: &e.policyCalls}
 		e.authorizer = authorizer
 	}
 	approvalGate, err := e.newApprovalGate(exchanger)
@@ -194,6 +216,18 @@ func (e *TestEnvironment) StartWithGrantContext() (err error) {
 	e.startApprovalSync()
 	return nil
 }
+
+type countedAuthorizer struct {
+	authorization.Authorizer
+	calls *atomic.Int32
+}
+
+func (a *countedAuthorizer) Evaluate(ctx context.Context, input authorization.OPAInput) (*authorization.OPADecision, error) {
+	a.calls.Add(1)
+	return a.Authorizer.Evaluate(ctx, input)
+}
+
+func (e *TestEnvironment) PolicyCallCount() int { return int(e.policyCalls.Load()) }
 
 // startMockServers initializes and starts the mock OAuth2 and token exchange servers
 // and updates the config to point to them.
