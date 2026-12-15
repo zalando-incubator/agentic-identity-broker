@@ -945,7 +945,87 @@ func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
 	missingDefinition.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}}
 	missingDefinition.ServiceRequirements = both
 	svc = NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set}).WithCapabilities(definitionsResolver{})
-	requireValidationError(t, svc.Create(context.Background(), missingDefinition), "not covered by any permission set")
+	requireValidationError(t, svc.Create(context.Background(), missingDefinition), "capability "+f.capA.String()+" does not exist")
+}
+
+func cachedDefinitions(resolver capability.Resolver) *capability.Service {
+	return capability.NewService(
+		struct {
+			ports.CapabilityGroupRepository
+		}{},
+		definitionRepository{resolver: resolver},
+		struct {
+			ports.CapabilityGrantReferenceCounter
+		}{},
+		struct{ capability.ServiceLookup }{},
+		slog.Default(),
+	)
+}
+
+type definitionRepository struct {
+	ports.CapabilityRepository
+	resolver capability.Resolver
+}
+
+func (r definitionRepository) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	return r.resolver.GetByIDs(ctx, ids)
+}
+
+func TestWritesUseCurrentCapabilitiesDespiteAnotherInstancesCache(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		t.Run(operation, func(t *testing.T) {
+			f := newCapabilityFixture()
+			repo := newMockAgentRepo()
+			current := definitionsResolver(f.catalog.Definitions())
+			cached := cachedDefinitions(current)
+			before, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.capA})
+			require.NoError(t, err)
+			require.Len(t, before, 1)
+			definition := current[f.capA]
+			definition.ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: f.serviceB, Scopes: []string{"b"}}}
+			current[f.capA] = definition
+
+			svc := f.service(repo).WithCapabilities(current).WithWriteLock(beforeLock{commit: func() {}})
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			repo.agents[existing.ID] = existing.Copy()
+			candidate := desiredAgent()
+			candidate.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}
+			candidate.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}
+			_, err = writeAgent(t, svc, repo, existing, candidate, operation)
+			requireValidationError(t, err, "not covered by any permission set")
+			after, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.capA})
+			require.NoError(t, err)
+			assert.Equal(t, before, after, "ordinary reads keep the other instance's TTL snapshot")
+		})
+	}
+}
+
+func TestWritesRejectMissingCapabilityDefinitions(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		for _, mode := range []string{"listed", "inherited", "missing set"} {
+			t.Run(operation+"/"+mode, func(t *testing.T) {
+				f := newCapabilityFixture()
+				repo := newMockAgentRepo()
+				svc := f.service(repo).WithCapabilities(definitionsResolver{})
+				existing := desiredAgent()
+				existing.ID = id.NewAgentID()
+				repo.agents[existing.ID] = existing.Copy()
+				candidate := desiredAgent()
+				entry := f.entry(listed(f.capA, storage.RequirementTypeMandatory))
+				if mode != "listed" {
+					entry.Capabilities = nil
+				}
+				if mode == "missing set" {
+					svc.permissionSets = capabilitySets{}
+				}
+				candidate.PermissionSets = []storage.AgentPermissionSetEntry{entry}
+				_, err := writeAgent(t, svc, repo, existing, candidate, operation)
+				requireValidationError(t, err, "does not exist")
+				assert.Equal(t, existing, repo.agents[existing.ID])
+			})
+		}
+	}
 }
 
 type definitionsResolver capability.Definitions

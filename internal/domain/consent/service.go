@@ -54,20 +54,21 @@ type PermissionSetQuerier interface {
 // This service orchestrates between agent, service, and grant repositories
 // to implement consent workflows following FR-009 through FR-020.
 type Service struct {
-	agentRepo       ports.AgentRepository
-	providerService *thirdparty.ThirdpartyOAuth2ProviderService
-	grantRepo       ports.UserGrantRepository
-	grantQueries    ports.UserGrantQueryRepository
-	psService       PermissionSetQuerier
-	capabilities    capability.Resolver
-	writeLock       ports.CapabilityModelWriteLock
-	currentSets     servicescope.PermissionSetLookup
-	sessionRepo     ports.UserSessionRepository
-	sessionQueries  ports.UserSessionQueryRepository
-	refreshRepo     ports.RefreshTokenSessionRepository
-	referenceReader ports.DomainEventReferenceReader
-	now             func() time.Time
-	logger          *slog.Logger
+	agentRepo           ports.AgentRepository
+	providerService     *thirdparty.ThirdpartyOAuth2ProviderService
+	grantRepo           ports.UserGrantRepository
+	grantQueries        ports.UserGrantQueryRepository
+	psService           PermissionSetQuerier
+	capabilities        capability.Resolver
+	currentCapabilities capability.Resolver
+	writeLock           ports.CapabilityModelWriteLock
+	currentSets         servicescope.PermissionSetLookup
+	sessionRepo         ports.UserSessionRepository
+	sessionQueries      ports.UserSessionQueryRepository
+	refreshRepo         ports.RefreshTokenSessionRepository
+	referenceReader     ports.DomainEventReferenceReader
+	now                 func() time.Time
+	logger              *slog.Logger
 
 	requestedServices *servicescope.Resolver
 	serviceEvaluator  *servicescope.Evaluator
@@ -374,6 +375,13 @@ func (s *Service) GrantConsent(ctx context.Context, req *GrantRequest) (grant *s
 	}
 }
 
+// WithCurrentCapabilities supplies storage-backed definitions for grant validation without
+// changing the cached resolver used by ordinary consent reads.
+func (s *Service) WithCurrentCapabilities(capabilities capability.Resolver) *Service {
+	s.currentCapabilities = capabilities
+	return s
+}
+
 // maxGrantAttempts bounds how often GrantConsent repeats its session checks when concurrent
 // capability-model writes change the grant between the checks and the lock.
 const maxGrantAttempts = 3
@@ -390,6 +398,7 @@ func (s *Service) WithWriteLock(lock ports.CapabilityModelWriteLock, currentSets
 // preparedGrant is a grant request validated against one read of the capability model.
 type preparedGrant struct {
 	agent   *storage.Agent
+	sets    map[id.PermissionSetID]*storage.PermissionSet
 	defs    capability.Definitions
 	granted []storage.GrantedPermissionSetEntry
 }
@@ -397,7 +406,11 @@ type preparedGrant struct {
 // sameCapabilities reports whether other grants the same capabilities with the same
 // definitions, so session checks made against p still hold for other.
 func (p *preparedGrant) sameCapabilities(other *preparedGrant) bool {
-	if !permissionSetsMatch(p.granted, other.granted) {
+	if !permissionSetsMatch(p.granted, other.granted) ||
+		!slices.EqualFunc(p.agent.ServiceRequirements, other.agent.ServiceRequirements, func(left, right storage.ServiceRequirement) bool {
+			return left.ServiceID == right.ServiceID && left.RequirementType == right.RequirementType &&
+				left.RequireAllScopes == right.RequireAllScopes && slices.Equal(left.RequiredScopes, right.RequiredScopes)
+		}) {
 		return false
 	}
 	for _, entry := range p.granted {
@@ -452,9 +465,19 @@ func (s *Service) prepareGrant(ctx context.Context, req *GrantRequest) (*prepare
 		}
 	}
 
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedPS, nil))
+	resolver := s.currentCapabilities
+	if resolver == nil {
+		resolver = s.capabilities
+	}
+	capabilityIDs := capability.ReferencedIDs(resolvedPS, nil)
+	defs, err := capability.Resolve(ctx, resolver, capabilityIDs)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve capabilities: %w", err)
+	}
+	for _, capabilityID := range capabilityIDs {
+		if _, ok := defs[capabilityID]; !ok {
+			return nil, fmt.Errorf("%w: capability %s does not exist", ErrGrantValidation, capabilityID)
+		}
 	}
 
 	// FR-018: Validate that every included service is needed by a capability of the referenced
@@ -473,7 +496,11 @@ func (s *Service) prepareGrant(ctx context.Context, req *GrantRequest) (*prepare
 	if err != nil {
 		return nil, err
 	}
-	return &preparedGrant{agent: agent, defs: defs, granted: granted}, nil
+	sets := make(map[id.PermissionSetID]*storage.PermissionSet, len(resolvedPS))
+	for _, set := range resolvedPS {
+		sets[set.ID] = set
+	}
+	return &preparedGrant{agent: agent, sets: sets, defs: defs, granted: granted}, nil
 }
 
 // checkSessions validates the user's sessions for a prepared grant. Requested-service checks
@@ -482,7 +509,7 @@ func (s *Service) checkSessions(ctx context.Context, req *GrantRequest, p *prepa
 	// Requested services (Feature 055) are checked against what will be stored, before the
 	// generic session-presence rule, so the submission reports which requested service is
 	// unsatisfied.
-	if err := s.validateRequestedServices(ctx, p.agent, req, p.granted); err != nil {
+	if err := s.validateRequestedServices(ctx, req, p); err != nil {
 		return err
 	}
 

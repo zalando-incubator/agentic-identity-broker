@@ -293,7 +293,7 @@ func invalidExternalID(message string) error {
 func (s *Service) validatePermissionSetCapabilities(ctx context.Context, agent *storage.Agent) error {
 	const operation = "ValidateAgent"
 	listsCapabilities := slices.ContainsFunc(agent.PermissionSets, func(entry storage.AgentPermissionSetEntry) bool { return entry.Capabilities != nil })
-	if len(agent.ServiceRequirements) == 0 && !listsCapabilities {
+	if len(agent.ServiceRequirements) == 0 && !listsCapabilities && s.capabilities == nil {
 		return nil
 	}
 	if s.permissionSets == nil || s.capabilities == nil {
@@ -313,12 +313,16 @@ func (s *Service) validatePermissionSetCapabilities(ctx context.Context, agent *
 	}
 
 	for i, entry := range agent.PermissionSets {
-		if entry.Capabilities == nil {
-			continue
-		}
 		set, ok := sets[entry.PermissionSetID]
 		if !ok {
-			return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("permission_sets[%d]: permission set does not exist", i))
+			message := fmt.Sprintf("permission_sets[%d]: permission set does not exist", i)
+			if len(agent.ServiceRequirements) > 0 {
+				message += "; service_requirements reference services not covered by any permission set"
+			}
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, message)
+		}
+		if entry.Capabilities == nil {
+			continue
 		}
 		for j, listed := range entry.Capabilities {
 			index := slices.IndexFunc(set.Capabilities, func(setEntry storage.CapabilityEntry) bool { return setEntry.CapabilityID == listed.CapabilityID })
@@ -333,12 +337,18 @@ func (s *Service) validatePermissionSetCapabilities(ctx context.Context, agent *
 		}
 	}
 
-	if len(agent.ServiceRequirements) == 0 {
-		return nil
-	}
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolvedSets, nil))
+	capabilityIDs := capability.ReferencedIDs(resolvedSets, nil)
+	defs, err := capability.Resolve(ctx, s.capabilities, capabilityIDs)
 	if err != nil {
 		return err
+	}
+	for _, capabilityID := range capabilityIDs {
+		if _, ok := defs[capabilityID]; !ok {
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, fmt.Sprintf("capability %s does not exist", capabilityID))
+		}
+	}
+	if len(agent.ServiceRequirements) == 0 {
+		return nil
 	}
 	uncovered := capability.UncoveredRequirements(agent, sets, defs)
 	if len(uncovered) > 0 {

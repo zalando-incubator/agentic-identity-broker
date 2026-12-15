@@ -18,6 +18,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -2917,6 +2918,155 @@ func (r *mockConsentRefreshRepo) RevokeByPrincipalAndAgent(context.Context, id.P
 
 // definitionResolver resolves capability definitions held in memory; unlike
 // capabilitytest.Catalog it can define a capability that needs several services.
+func cachedDefinitions(resolver capability.Resolver) *capability.Service {
+	return capability.NewService(
+		struct {
+			ports.CapabilityGroupRepository
+		}{},
+		definitionRepository{resolver: resolver},
+		struct {
+			ports.CapabilityGrantReferenceCounter
+		}{},
+		struct{ capability.ServiceLookup }{},
+		slog.Default(),
+	)
+}
+
+type definitionRepository struct {
+	ports.CapabilityRepository
+	resolver capability.Resolver
+}
+
+func (r definitionRepository) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	return r.resolver.GetByIDs(ctx, ids)
+}
+
+func TestGrantConsentUsesCurrentCapabilitiesDespiteAnotherInstancesCache(t *testing.T) {
+	f := newCapabilityConsentFixture()
+	cached := cachedDefinitions(f.defs)
+	before, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.audit})
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+	delete(f.defs, f.audit)
+	svc := f.service().WithCapabilities(cached)
+	svc.WithCurrentCapabilities(f.defs)
+	_, _, err = svc.GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+	require.Error(t, err, "a stale cache must not resurrect a deleted mandatory capability")
+	assert.Empty(t, f.grants.grants)
+	after, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.audit})
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "ordinary reads keep the TTL cache")
+	included, err := svc.IncludedServices(context.Background(), &storage.UserGrant{GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
+		PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.audit},
+	}}})
+	require.NoError(t, err)
+	assert.Equal(t, []id.ServiceID{f.serviceC}, included[f.set.ID], "ordinary consent projections retain the shared cached resolver")
+}
+
+func TestGrantConsentRejectsMissingOptionalCapabilityDefinition(t *testing.T) {
+	f := newCapabilityConsentFixture()
+	delete(f.defs, f.read)
+	_, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+	require.Error(t, err, "missing optional definitions must not silently narrow a saved grant")
+	assert.Empty(t, f.grants.grants)
+}
+
+func TestGrantConsentRepeatsPreLockProviderChecksWithCurrentDefinitions(t *testing.T) {
+	f, lock, snapshots := newLockObservingConsentFixture(t)
+	cached := cachedDefinitions(testCapabilities)
+	capabilityID := testCapabilities.ID(f.readSet, f.github)
+	before, err := cached.GetByIDs(context.Background(), []id.CapabilityID{capabilityID})
+	require.NoError(t, err)
+	f.svc.WithCapabilities(cached).WithCurrentCapabilities(testCapabilities)
+	sets := f.svc.psService.(*mockPermissionSetService)
+	f.svc.WithRequestedServices(f.svc.requestedServices, servicescope.NewEvaluator(sets, cached, snapshots))
+	lock.beforeFirst = func() {
+		testCapabilities.Entries(f.readSet, capabilitytest.ServiceScope{ServiceID: f.github, Scopes: []string{"repo"}})
+	}
+
+	_, _, err = f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+	require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
+	assert.Equal(t, 1, lock.acquired)
+	assert.Equal(t, 2, snapshots.reads, "repeat the provider/session check after releasing the lock")
+	assert.Zero(t, snapshots.readsLocked)
+	assert.Zero(t, f.grants.updateCalls+f.grants.createCalls)
+	after, err := cached.GetByIDs(context.Background(), []id.CapabilityID{capabilityID})
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestGrantConsentRepeatsPreLockChecksWhenAgentRequirementsChange(t *testing.T) {
+	f, lock, snapshots := newLockObservingConsentFixture(t)
+	f.svc.WithCurrentCapabilities(testCapabilities)
+	lock.beforeFirst = func() {
+		repo := f.svc.agentRepo.(*mockAgentRepo)
+		current := repo.agents[f.agentID].Copy()
+		for i := range current.ServiceRequirements {
+			if current.ServiceRequirements[i].ServiceID == f.github {
+				current.ServiceRequirements[i].RequiredScopes = []string{"repo", "user:email", "admin"}
+			}
+		}
+		repo.agents[f.agentID] = current
+	}
+
+	_, _, err := f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+	require.ErrorIs(t, err, ErrRequestedServiceNotSatisfied)
+	assert.Equal(t, 1, lock.acquired)
+	assert.Equal(t, 2, snapshots.reads)
+	assert.Zero(t, snapshots.readsLocked)
+	assert.Zero(t, f.grants.updateCalls+f.grants.createCalls)
+}
+
+type changingDefinitionLock struct {
+	*trackingLock
+	change func()
+}
+
+func (l changingDefinitionLock) WithLock(ctx context.Context, fn func(context.Context) error) error {
+	l.change()
+	return l.trackingLock.WithLock(ctx, fn)
+}
+
+func TestGrantConsentCurrentDefinitionRetriesAreBounded(t *testing.T) {
+	for _, always := range []bool{false, true} {
+		name := "one concurrent update converges"
+		if always {
+			name = "continuous updates exhaust the retry bound"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, lock, snapshots := newLockObservingConsentFixture(t)
+			cached := cachedDefinitions(testCapabilities)
+			_, err := cached.GetByIDs(context.Background(), []id.CapabilityID{testCapabilities.ID(f.readSet, f.github)})
+			require.NoError(t, err)
+			f.svc.WithCapabilities(cached).WithCurrentCapabilities(testCapabilities)
+			f.svc.WithWriteLock(changingDefinitionLock{trackingLock: lock, change: func() {
+				if !always && lock.acquired > 0 {
+					return
+				}
+				scopes := []string{"repo", "user:email"}
+				if lock.acquired%2 == 0 {
+					scopes = append(scopes, "metadata")
+				}
+				testCapabilities.Entries(f.readSet, capabilitytest.ServiceScope{ServiceID: f.github, Scopes: scopes})
+			}}, nil)
+
+			_, _, err = f.svc.GrantConsent(context.Background(), f.request(f.readSet))
+			if always {
+				require.ErrorIs(t, err, ErrGrantValidation)
+				assert.Contains(t, err.Error(), "capabilities kept changing")
+				assert.Equal(t, maxGrantAttempts, lock.acquired)
+				assert.Zero(t, f.grants.updateCalls+f.grants.createCalls)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, 2, lock.acquired)
+				assert.Equal(t, 1, f.grants.updateCalls)
+			}
+			assert.Equal(t, lock.acquired, snapshots.reads)
+			assert.Zero(t, snapshots.readsLocked)
+		})
+	}
+}
+
 type definitionResolver capability.Definitions
 
 func (r definitionResolver) GetByIDs(_ context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {

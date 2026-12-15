@@ -390,7 +390,16 @@ func (s *Service) requirementsWith(ctx context.Context, agent *storage.Agent, up
 		sets[set.ID] = set
 		resolved = append(resolved, set)
 	}
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolved, nil))
+	for _, setID := range ids {
+		if _, ok := sets[setID]; !ok {
+			return nil, nil, storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindValidation, nil, fmt.Sprintf("permission set %s does not exist", setID))
+		}
+	}
+	var entries []storage.CapabilityEntry
+	for _, set := range resolved {
+		entries = append(entries, set.Capabilities...)
+	}
+	defs, err := s.resolveEntries(ctx, "UpdatePermissionSet", entries)
 	if err != nil {
 		return nil, nil, err
 	}

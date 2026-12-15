@@ -604,8 +604,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
-	// The capability service owns capability groups and is the one cached capability resolver
-	// injected into every consumer of the capability rules.
+	// Runtime readers share the capability cache; coordinated writers validate against storage.
 	if app.ProviderService != nil && app.PermissionSetService != nil {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
@@ -614,7 +613,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			app.ProviderService,
 			b.logger,
 		).WithWriteLock(b.storage.CapabilityModelWriteLock())
-		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences()).
+		app.PermissionSetService.WithCapabilities(b.storage.Capabilities(), b.storage.AgentPermissionSetReferences()).
 			WithWriteLock(b.storage.CapabilityModelWriteLock())
 	}
 
@@ -675,6 +674,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.logger,
 		).WithEventReferenceReader(b.storage.DomainEventReferences()).
 			WithCapabilities(app.CapabilityService).
+			WithCurrentCapabilities(b.storage.Capabilities()).
 			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 
@@ -933,7 +933,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.logger,
 		ov.multiAgentClient.Enabled,
 		b.storage.PermissionSets(),
-	).WithCapabilities(app.CapabilityService).
+	).WithCapabilities(b.storage.Capabilities()).
 		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
