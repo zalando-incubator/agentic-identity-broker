@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 **Date**: 2026-12-11
-**Feature**: `specs/20261211-123753-opa-token-exchange` (issue #458, PR #726)
+**Feature**: [`specs/20261211-123753-opa-token-exchange`](../specs/20261211-123753-opa-token-exchange/) (issue #458, PR #726)
 **Supersedes (in part)**:
 - [`009-cel-for-authorization-policies`](009-cel-for-authorization-policies.md): the reservation of `opa` for broker token-exchange authorization. CEL stays the default and the only engine for claim extraction and `agent_subject_expression`.
 - [`20261121-061324-opa-impersonation-authorization`](20261121-061324-opa-impersonation-authorization.md), decision 1: "OPA is not available for third-party exchange" and the startup rejection of `token_exchange.authorization.type: opa`; decision 1's statement that reserved OPA declarations are retained (the two `token_exchange.authorization.opa` placeholders now fail startup). Its engine, revision, built-in, input-envelope and fail-closed decisions are reused unchanged.
@@ -10,6 +10,16 @@
 - [`20261127-130441-object-labels-annotations`](20261127-130441-object-labels-annotations.md), "No runtime effect and no telemetry": for Service and Agent labels in the token-exchange OPA input only.
 - [`20261204-153127-agent-label-token-claims`](20261204-153127-agent-label-token-claims.md), decision 3: the exclusion of Service labels and the unchanged third-party exchange/AuthZEN OPA behavior, for Service and Agent labels in this token-exchange OPA input only. Annotations, other entities' labels, claims/extraction CEL and unrelated consumers remain unchanged.
 - [`20261208-173703-agent-label-opa-impersonation`](20261208-173703-agent-label-opa-impersonation.md), decision 1: "AuthZEN ... and approvals remain unchanged", for the token-exchange OPA input only.
+
+## Supplied Approval
+
+The implementation session supplied approval by **mjungsbluth** at **2026-12-11T20:13:50Z**:
+[PR #726 approval comment](https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155).
+It covers all 14 `context.previous.approvals` items listed in the feature plan's
+[Approval Items](../specs/20261211-123753-opa-token-exchange/plan.md#approval-items):
+`ADR-TXOPA`, `API-CFG`, `API-LEGACY`, `API-INPUT`, `API-EVAL-DENY`, `API-EVAL-FAULT`,
+`API-TOKEN-DOC`, `API-DIAG`, `D-APPROVAL`, `D-ORDER`, `D-FRESHNESS`, `D-AUTHORITY`,
+`D-EXTPROC` and `API-EXTPROC`. This records the supplied approval, not a PR merge.
 
 ## Context
 
@@ -212,7 +222,7 @@ state to a policy, however, must not let a denied caller learn whether a grant e
 
 ## References
 
-- Feature: `specs/20261211-123753-opa-token-exchange/` (spec, plan, research, contracts).
+- Feature: [`specs/20261211-123753-opa-token-exchange/`](../specs/20261211-123753-opa-token-exchange/) (spec, plan, research, contracts).
 - `009-cel-for-authorization-policies`, `028-opa-extproc-authorization`, `048-authzen-delegation-pip`,
   `20261121-061324-opa-impersonation-authorization`, `20261127-130441-object-labels-annotations`,
   `20261127-190555-capability-model`, `20261204-153127-agent-label-token-claims`,
