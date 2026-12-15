@@ -21,7 +21,7 @@ on:
       continuation:
         type: number
         default: 0
-      # One of four agent job slots, so up to four pull requests implement at the same time.
+      # One of four agent job slots, so up to four pull requests run this workflow at the same time.
       slot:
         type: number
         default: 0

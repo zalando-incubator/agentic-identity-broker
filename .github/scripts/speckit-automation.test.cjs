@@ -2988,15 +2988,27 @@ test("the automatic architecture review follows only a complete implementation, 
     "needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''"), condition);
 });
 
-test("implementation runs in one of four agent job slots chosen by the pull request number", (t) => {
+test("every pipeline phase runs in one of four agent job slots chosen by the pull request or issue number", (t) => {
   const workflows = path.join(__dirname, "../workflows");
   if (!fs.existsSync(path.join(workflows, "speckit-assisted.yml"))) return t.skip("the route job checks out only .github/scripts");
-  const assisted = fs.readFileSync(path.join(workflows, "speckit-assisted.yml"), "utf8");
+  const read = (name) => fs.readFileSync(path.join(workflows, name), "utf8");
+  const assisted = read("speckit-assisted.yml");
   assert.match(assisted, /^      slot: \$\{\{ steps\.route\.outputs\.slot \}\}$/m);
-  assert.match(assisted, /core\.setOutput\('slot', String\(Number\(result\.pr \|\| 0\) % 4\)\);/);
-  assert.match(assisted, /^      slot: \$\{\{ fromJSON\(needs\.route\.outputs\.slot \|\| '0'\) \}\}$/m);
-  assert.match(fs.readFileSync(path.join(workflows, "speckit-implement.md"), "utf8"),
-    /^concurrency:\n  job-discriminator: \$\{\{ inputs\.slot \}\}$/m);
-  assert.match(fs.readFileSync(path.join(workflows, "speckit-implement.lock.yml"), "utf8"),
-    /group: "gh-aw-pi-speckit-implement-\$\{\{ inputs\.slot \}\}"/);
+  assert.match(assisted, /core\.setOutput\('slot', String\(Number\(result\.pr \|\| result\.issue \|\| 0\) % 4\)\);/);
+  const review = read("architecture-review-assisted.yml");
+  assert.match(review, /core\.setOutput\('slot', String\(Number\(result\.pr \|\| 0\) % 4\)\);/);
+  for (const [name, text] of [["speckit-assisted.yml", assisted], ["architecture-review-assisted.yml", review]]) {
+    const calls = text.split(/^    uses: \.\/\.github\/workflows\/[a-z-]+\.lock\.yml$/m).slice(1);
+    assert.ok(calls.length, name);
+    for (const call of calls) {
+      const inputs = call.split(/^    secrets:$/m)[0];
+      assert.match(inputs, /^      slot: \$\{\{ fromJSON\(needs\.route\.outputs\.slot \|\| '0'\) \}\}$/m, `${name}: ${inputs.slice(0, 120)}`);
+    }
+  }
+  const phases = ["speckit-specify", "speckit-phase", "speckit-plan", "speckit-analyze", "speckit-implement",
+    "speckit-remediate-review", "speckit-apply-review", "architecture-review"];
+  for (const phase of phases) {
+    assert.match(read(`${phase}.md`), /^concurrency:\n  job-discriminator: \$\{\{ inputs\.slot \}\}$/m, phase);
+    assert.ok(read(`${phase}.lock.yml`).includes(`group: "gh-aw-pi-${phase}-\${{ inputs.slot }}"`), phase);
+  }
 });
