@@ -17,6 +17,10 @@ on:
       validation:
         type: number
         default: 0
+      # The partial implementation result that this chunk continues; the route job dispatched it.
+      continuation:
+        type: number
+        default: 0
   # A repair run is started by the Container tests run that the App dispatched, so the App's bot is its actor.
   # speckit-assisted.yml routes a repair only for a base implementation that a maintainer started.
   bots: ["${{ vars.AGENTIC_WORKFLOWS_APP_SLUG }}[bot]"]

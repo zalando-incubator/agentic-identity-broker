@@ -173,8 +173,21 @@ merging the pull request accepts it. Implement only the API
 changes, ADRs, and decisions that it covers. Keep `spec.md` and `plan.md`
 unchanged so that a later run can resume under the same approval.
 
-Run `/speckit-implement` and complete every task that you can. Follow
-red-green-refactor and the complete feature journeys. Work as the coordinator:
+`context.chunk`, when present, limits this session to one chunk of the
+implementation. `context.chunk.tasks` are the open tasks of the `tasks.md`
+sections in `context.chunk.phases`, and `context.chunk.later` are the open
+tasks that later chunks implement. Complete exactly the tasks in
+`context.chunk.tasks`, in task order and following the Dependencies section of
+`tasks.md`. Never tick a task in `context.chunk.later`; the result command
+rejects it. When `context.chunk.later` is not empty, end the chunk with status
+`partial` once its tasks are committed and validated and the push is
+requested. The workflow then starts the next chunk from the pushed commit, up
+to `context.chunk.max` chunks. When `context.chunk.later` is empty, this is the
+last chunk, which reports `complete` or `blocked` as described below. Without
+`context.chunk`, complete every unfinished task.
+
+Run `/speckit-implement` for these tasks. Follow red-green-refactor and the
+complete feature journeys. Work as the coordinator:
 
 - Read `tasks.md` in full. For each unfinished task, read only the sections of
   `spec.md`, `plan.md`, `contracts/`, `data-model.md`, and `research.md` that
@@ -189,11 +202,16 @@ red-green-refactor and the complete feature journeys. Work as the coordinator:
   the work yourself. Sub-agents never commit, push, or request safe outputs.
 - Your context window holds about one million tokens. Do not stop because you
   estimate that little context remains; hand the work to a sub-agent instead.
-  Stop only when every task is complete, the remaining tasks are blocked as
-  described below, or the session's time runs short.
-- The session ends after `$GH_AW_TIMEOUT_MINUTES` minutes, or 180 minutes when
-  that variable is unset, and its pushes and result happen only when you
-  request them. Work that is not requested by then is lost. Note `date -u`
+  Stop only when every task of this session is complete, the remaining tasks
+  are blocked as described below, or the session's time runs short.
+- With `context.chunk`, note `date -u` before each hand-off. Once
+  `context.chunk.minutes` minutes have passed since `context.chunk.started`,
+  start no further task. Commit the completed tasks, request the push, and
+  report `partial` with at least one completed task, listing the chunk's
+  remaining task IDs in the report. The next chunk continues with them.
+- Without `context.chunk`, the session ends after `$GH_AW_TIMEOUT_MINUTES`
+  minutes, or 180 minutes when that variable is unset, and its pushes and
+  result happen only when you request them. Work that is not requested by then is lost. Note `date -u`
   when you start and check it before each hand-off. Once 70 percent of that
   time has passed, start no further task: commit, request the push, and
   publish the result. When tasks remain, report `blocked`, list the remaining
@@ -276,9 +294,18 @@ no code for it and report `blocked`. The container tests run again only on a
 new commit, so a repair that commits nothing must report `blocked` with the
 failure it could not fix.
 
+Before you request the push, review `git diff <context.head>..HEAD` yourself.
+Look for a removed or weakened fail-closed check, such as authentication,
+authorization, signature verification, or startup validation; a deleted,
+skipped, or weakened test; and any path under `.github/`. Restore such a
+change unless an approved item or a task requires it, and then name it and its
+reason in the report. Threat detection reviews the whole push after this
+session and rejects all of it for a single such change.
+
 At the end, validate everything that you implemented as described above and
-push the progress. If any work remains, report `blocked`. List each deferred
-task and why it remains in the report. Never claim completion when tasks,
+push the progress. A chunk that completed its tasks reports `partial`. If
+other work of this session remains, report `blocked`. List each deferred task
+and why it remains in the report. Never claim completion when tasks,
 checklist items, or validation remain unfinished.
 
 ## Publish this session's result
@@ -315,7 +342,8 @@ Write `/tmp/gh-aw/speckit/result.json` with this shape:
 }
 ```
 
-`status` is `complete` or `blocked`. `summary` is one line of at most 200
+`status` is `complete` or `blocked`, or `partial` for an implementation chunk
+that leaves `context.chunk.later` to the next chunk. `summary` is one line of at most 200
 characters that states the outcome a maintainer needs, such as decisions made,
 finding counts, or the blocker. The workflow shows it in the PR's status
 comment, which also names the next command, so do not repeat command hints.
@@ -347,7 +375,7 @@ actions only the maintainer can take, one line of at most 300 characters each,
 such as `1. Decide whether X, recorded at specs/054-example/plan.md:40`. Name
 where to act: a `path:line`, a setting, or a command. Leave task IDs, remaining
 work, and evidence to the report. For a successful
-implementation, `checks` must contain `just check` and the matching `just` test
+implementation or a partial chunk, `checks` must contain `just check` and the matching `just` test
 commands, but only after those commands pass.
 
 Run `node /tmp/gh-aw/speckit/automation.cjs result`. It adds the phase, run
