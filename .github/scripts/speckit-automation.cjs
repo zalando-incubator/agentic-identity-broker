@@ -1675,7 +1675,13 @@ async function report({ github, context, needs }) {
   const tip = stages[phases.filter((phase) => stages[phase]).at(-1)];
   // A failed job without its own result must not be explained by a blocker from an earlier run.
   const stopped = [last, failed || silent ? null : tip].find((entry) => entry?.result.status === "blocked");
-  const unpushed = last && await lostPush(github, repo, state.pr, last.result, needs);
+  // An unreadable branch must not hide the outcome this run already has, so the check only adds a note.
+  let unpushed = false, unchecked;
+  try {
+    unpushed = last && await lostPush(github, repo, state.pr, last.result, needs);
+  } catch (lookup) {
+    unchecked = lookup.message;
+  }
   const rejected = failed && ["implement", "fix", "apply"].includes(failed[0]) &&
     (await failedJobs(github, repo, run)).find((job) => job.name === `${failed[0]} / detection`);
   const reanalysis = stages.reanalyze && !stages.implement ? stages.reanalyze : null;
@@ -1818,6 +1824,10 @@ async function report({ github, context, needs }) {
     lines = ["Comment `/speckit-plan [guidance]` to continue the pipeline."];
   }
   if (!error && !failed && !stopped && !unpushed && !rejected) lines.push(...reviewLines(needs, repo, number));
+  if (unchecked) {
+    lines.push("", `Could not check whether this run's work reached the pull request: ${unchecked}. ` +
+      "Compare the pull request's commits with the phase report.");
+  }
   const data = await publishStatus(github, repo, number, title, [
     state ? [progress(stages, { approve, review: reviewIcon(state) })] : [],
     ["### Next step", "", ...lines],
