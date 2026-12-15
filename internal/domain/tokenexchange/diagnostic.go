@@ -216,8 +216,9 @@ const (
 	// DetailSessionRepositoryUnavailable means the broker could not read or lock the stored session, or read the
 	// service registration for a refresh.
 	DetailSessionRepositoryUnavailable FailureDetail = "session_repository_unavailable"
-	// DetailSessionChanged means the user reconnected the service while the broker refreshed the stored session, so
-	// the broker returned no token from either session. A retry uses the new session. It is not a storage failure.
+	// DetailSessionChanged means the user reconnected the service while the broker refreshed or checked the stored
+	// session, twice for a token release, so the broker returned no token from either session. A retry uses the new
+	// session. It is not a storage failure.
 	DetailSessionChanged FailureDetail = "session_changed"
 	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
 	// released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or

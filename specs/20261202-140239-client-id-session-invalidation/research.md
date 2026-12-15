@@ -210,8 +210,8 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
   callback generation as the compared row and the same service version, credential source, and
   canonical ID as the service binding that the comparison used (the locked read projects these
   service columns into `ServiceBinding`). A newer callback generation means the user reconnected:
-  the new session stays untouched and the request returns `client_id_invalidated` without
-  retrying. A changed service binding means the comparison used a stale service, for example an
+  the new session stays untouched and a release re-evaluates the new session once; a second
+  reconnect during that evaluation returns the transient `session_changed` detail. A changed service binding means the comparison used a stale service, for example an
   Admin switch from filesystem A to stored B followed by a reconnect on B before the first session
   read: the request writes nothing and re-evaluates once from a fresh session and service read; a
   second stale binding returns the transient `credential_source_unavailable` failure without

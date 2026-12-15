@@ -1779,9 +1779,12 @@ func (s *OAuth2SessionService) releaseAccessToken(
 		return nil, "", clientIDInvalidatedError(ctx, OperationSessionLookup)
 	}
 	if service.CredentialSource == model.CredentialSourceFilesystem {
-		staleBinding, err := s.checkFileClientIdentityAtRelease(ctx, principal, service, session)
-		if staleBinding {
+		recheck, err := s.checkFileClientIdentityAtRelease(ctx, principal, service, session)
+		if recheck != releaseRecheckNone {
 			if !reevaluate {
+				if recheck == releaseRecheckSession {
+					return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionChanged, ErrSessionChanged)
+				}
 				return nil, "", s.staleServiceBindingError(ctx, OperationSessionLookup, serviceID, credentialOperationTokenRelease)
 			}
 			latest, err := s.findSessionForRelease(ctx, principal, serviceID)
@@ -1883,32 +1886,46 @@ func (s *OAuth2SessionService) releaseAccessToken(
 	}
 }
 
+// releaseRecheck tells a token release why it must evaluate the stored session again.
+type releaseRecheck int
+
+const (
+	releaseRecheckNone releaseRecheck = iota
+	// releaseRecheckSession means the user reconnected after the release read the session.
+	releaseRecheckSession
+	// releaseRecheckServiceBinding means the service's credential source changed.
+	releaseRecheckServiceBinding
+)
+
 // checkFileClientIdentityAtRelease runs steps 3 and 4 of contracts/session-invalidation.md §2 at
 // token release for a filesystem service. It persists a detected Client-ID Invalidation only when
-// the post-lock read shows the compared callback generation and service binding. It returns true,
-// having written nothing, when the service binding changed and the request must re-evaluate.
-func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Context, principal id.Principal, service *model.ThirdpartyOAuth2ProviderEntity, compared *storage.UserSession) (bool, error) {
+// the post-lock read shows the compared callback generation and service binding. When either
+// changed, it writes nothing and tells the request to evaluate the stored session again.
+func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Context, principal id.Principal, service *model.ThirdpartyOAuth2ProviderEntity, compared *storage.UserSession) (releaseRecheck, error) {
 	reason, err := s.compareFileClientID(service.CanonicalID, compared.UpstreamClientID)
 	if err != nil {
 		failure := sessionOperationError(ctx, OperationSessionLookup, DetailCredentialSourceUnavailable, err)
 		s.auditCredentialSourceFailure(ctx, service.ID, credentialOperationTokenRelease, failure)
-		return false, failure
+		return releaseRecheckNone, failure
 	}
 	if reason == "" {
-		return false, nil
+		return releaseRecheckNone, nil
 	}
-	missing, staleBinding, written := false, false, false
+	missing, alreadyInvalidated, written := false, false, false
+	recheck := releaseRecheckNone
 	_, err = s.refreshRepo.WithLockedSession(ctx, principal, service.ID, func(_ context.Context, current *storage.UserSession) (bool, error) {
 		switch {
 		case current == nil:
 			missing = true
 			return false, nil
 		case current.ID != compared.ID || current.CallbackID != compared.CallbackID:
+			recheck = releaseRecheckSession
 			return false, nil
 		case !serviceBindingMatches(current.ServiceBinding, service):
-			staleBinding = true
+			recheck = releaseRecheckServiceBinding
 			return false, nil
 		case current.ClientIDInvalidatedAt != nil:
+			alreadyInvalidated = true
 			return false, nil
 		}
 		markClientIDInvalidated(current)
@@ -1920,15 +1937,19 @@ func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Cont
 		if written {
 			detail = DetailPersistenceFailed
 		}
-		return false, sessionRepositoryError(ctx, detail, err)
+		return releaseRecheckNone, sessionRepositoryError(ctx, detail, err)
 	}
 	if missing {
-		return false, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+		return releaseRecheckNone, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
 	}
-	if staleBinding {
-		return true, nil
+	if recheck != releaseRecheckNone {
+		return recheck, nil
 	}
-	return false, s.committedClientIDInvalidation(ctx, OperationSessionLookup, principal, compared.ID, service.ID, credentialOperationTokenRelease, reason)
+	if alreadyInvalidated {
+		// Another request committed and recorded this invalidation.
+		return releaseRecheckNone, clientIDInvalidatedError(ctx, OperationSessionLookup)
+	}
+	return releaseRecheckNone, s.committedClientIDInvalidation(ctx, OperationSessionLookup, principal, compared.ID, service.ID, credentialOperationTokenRelease, reason)
 }
 
 // staleServiceBindingError is the step 3 failure after a second service binding change.

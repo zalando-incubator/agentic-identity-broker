@@ -2678,7 +2678,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `refresh_unavailable` | A refresh was due or requested but the session has no refresh token, so the user must reconnect to the service; if the access token has already expired when a refresh is due, the detail is `access_token_expired` instead. |
 | `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `repository_unavailable` | The broker could not read or lock the stored session, or read the service registration, so check the storage backend. The session sweep stops at this failure instead of counting it. |
-| `session_changed` | The user reconnected to the service while the broker refreshed the session, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
+| `session_changed` | The user reconnected to the service while the broker refreshed or checked the session, twice for a token release, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
 | `session_missing` | No session is stored for the user and the service, so the user must connect to the service. The background refresh and the session sweep skip such sessions instead of counting a failure. |
 
 ### internal/domain/oauth2session.ErrorKind
@@ -2795,7 +2795,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `resource_repository_unavailable` | Looking up the service for the resource failed in storage, or an access evaluation could not load canonical service IDs. |
 | `resource_unregistered` | No registered service lists the requested resource among its protected resources. |
 | `response_write_failed` | The broker could not encode or fully write its response to the client. |
-| `session_changed` | The user reconnected the service while the broker refreshed the stored session, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
+| `session_changed` | The user reconnected the service while the broker refreshed or checked the stored session, twice for a token release, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
 | `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. |
 | `session_decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `session_encryption_failed` | The broker could not encrypt the tokens from a refresh before storing them, so check the encryption keys. |

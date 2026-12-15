@@ -60,8 +60,8 @@ var (
 	// ErrClientIDInvalidated marks a session whose established client ID was superseded.
 	ErrClientIDInvalidated = errors.New("session client ID invalidated")
 
-	// ErrSessionChanged marks a refresh whose session the user replaced by reconnecting. The
-	// service logs it; a retry uses the new session.
+	// ErrSessionChanged marks a refresh or token release whose session the user replaced by
+	// reconnecting. A retry uses the new session.
 	ErrSessionChanged = errors.New("session changed during refresh")
 
 	// ErrRefreshedTokenExpired marks a request whose unchanged session's access token expired
@@ -130,8 +130,9 @@ const (
 	// established the session, so the user must reconnect to the service. The session stays
 	// unusable even if the client ID changes back.
 	DetailClientIDInvalidated ErrorDetail = "client_id_invalidated"
-	// DetailSessionChanged means the user reconnected to the service while the broker refreshed the session, so the
-	// broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure.
+	// DetailSessionChanged means the user reconnected to the service while the broker refreshed or checked the
+	// session, twice for a token release, so the broker used neither the old nor the new session. A retry uses the
+	// new session. It is not a storage failure.
 	DetailSessionChanged ErrorDetail = "session_changed"
 	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
 	// released it, twice in a row, so the broker released no token. It points to short provider token lifetimes

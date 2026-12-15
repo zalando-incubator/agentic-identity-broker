@@ -267,23 +267,51 @@ func TestClientIdentityAtRelease_MatchingFileIdentityReleasesWithoutReadingTheSe
 	assert.Nil(t, f.stored(t).ClientIDInvalidatedAt)
 }
 
-func TestClientIdentityAtRelease_ReconnectBetweenReadAndWriteKeepsTheNewSession(t *testing.T) {
+func TestClientIdentityAtRelease_ReconnectBetweenReadAndWriteReleasesTheNewSession(t *testing.T) {
 	f := newFileIdentityFixture(t)
 	old := f.stored(t)
 	require.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
 	var reconnected *storage.UserSession
 	f.reader.onNextID(func() { reconnected = f.connect(t) })
+	f.logs.Reset()
 
-	token, err := f.release(context.Background())
+	session, token, err := f.service.GetValidAccessTokenForService(context.Background(), f.principal, f.provider)
 
-	assertClientIDInvalidated(t, err)
-	assert.Empty(t, token)
+	require.NoError(t, err, "a user who reconnected during the request is never told to reconnect")
+	assert.Equal(t, "credential-access", token)
 	require.NotNil(t, reconnected)
+	assert.Equal(t, reconnected.ID, session.ID)
 	current := f.stored(t)
 	assert.NotEqual(t, old.CallbackID, current.CallbackID)
 	assert.Nil(t, current.ClientIDInvalidatedAt, "a newer callback generation is never invalidated by an older comparison")
 	require.NotNil(t, current.UpstreamClientID)
 	assert.Equal(t, id.ClientID("client-B"), *current.UpstreamClientID)
+	assert.Empty(t, credentialSourceRecords(t, f.logs.String()), "no invalidation was committed")
+}
+
+func TestClientIdentityAtRelease_ASecondReconnectDuringTheReevaluationReportsTheSessionChange(t *testing.T) {
+	f := newFileIdentityFixture(t)
+	require.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
+	f.reader.onNextID(func() {
+		f.connect(t)
+		require.NoError(t, publishCredentialGenerationFiles(f.binding, "client-C", "secret-C"))
+		f.reader.onNextID(func() { f.connect(t) })
+	})
+	f.logs.Reset()
+
+	token, err := f.release(context.Background())
+
+	assert.Empty(t, token)
+	require.ErrorIs(t, err, oauth2session.ErrSessionChanged)
+	require.NotErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+	var failure *oauth2session.OperationError
+	require.ErrorAs(t, err, &failure)
+	assert.Equal(t, oauth2session.DetailSessionChanged, failure.Metadata().Detail())
+	current := f.stored(t)
+	assert.Nil(t, current.ClientIDInvalidatedAt)
+	require.NotNil(t, current.UpstreamClientID)
+	assert.Equal(t, id.ClientID("client-C"), *current.UpstreamClientID)
+	assert.Empty(t, credentialSourceRecords(t, f.logs.String()), "no invalidation was committed")
 	token, err = f.release(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "credential-access", token)
