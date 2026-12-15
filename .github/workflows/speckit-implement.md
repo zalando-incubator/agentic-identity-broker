@@ -132,6 +132,11 @@ confirm they fail for the intended reason. Then change the code until they
 pass. Run `just check` and the smallest matching `just` test commands. Never
 weaken, skip, or delete a test.
 
+Up to three other implementers may change other files in the same worktree at
+the same time. Change only the files of your tasks. When `just check` or a test
+fails only in files outside your tasks, do not touch those files: report the
+failure, and rerun the check once before you report it.
+
 Do not edit `spec.md`, `plan.md`, or `tasks.md`. Do not commit, push, call
 GitHub write APIs, or request safe outputs.
 
