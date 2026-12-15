@@ -41,6 +41,15 @@ func TestOPATokenExchangeCast(t *testing.T) {
 	require.NotEmpty(t, session.EncryptedAccessToken)
 }
 
+func TestOPATokenExchangePolicyContextNormalizedResource(t *testing.T) {
+	service := OPATokenExchangeService("https://provider.example.com")
+	service.NormalizeProtectedResources()
+	policyContext := OPATokenExchangePolicyContext(nil, nil, service, OPATokenExchangeAgent(), OPATokenExchangeGrant(), OPATokenExchangePermissionSet())
+	require.Equal(t, "https://mcp.platform.example.com", policyContext["service"].(map[string]any)["resource_uri"])
+	require.Equal(t, "https://mcp.platform.example.com", policyContext["resource"].(map[string]any)["resource_uri"])
+	require.Equal(t, OPATokenExchangeResource, policyContext["request"].(map[string]any)["resource"])
+}
+
 func TestOPATokenExchangePolicy(t *testing.T) {
 	for _, test := range []struct {
 		name, inputType, status, gateway, action string
