@@ -2305,8 +2305,8 @@ const maintainerCommands = [
     "analyzes, and remediates the review and analysis findings on its own, then posts one approval comment " +
     "listing the API changes, ADRs, and consequential decisions with links to them.",
   "- React with 👍 to the approval comment to approve it, then comment `/speckit-implement [guidance]`. " +
-    "The implementation runs in chunks of the phases in `tasks.md`, at most 15 tasks each. " +
-    "Each chunk pushes its commits, and the next one starts automatically, up to 10 chunks per command. " +
+    "The implementation runs in chunks of the phases in `tasks.md`, at most 20 tasks each. " +
+    "Each chunk pushes its commits, and the next one starts automatically, up to 15 chunks per command. " +
     "If the container tests then fail on the implementation's commit, a repair run starts automatically, " +
     "up to 3 times per command. Once they pass after the architecture review and its fixes, " +
     "the pipeline marks the pull request ready for review and stops acting on it until it is a draft again.",
@@ -2718,8 +2718,8 @@ test("only the App named by AGENTIC_WORKFLOWS_APP_SLUG is trusted, and a missing
 const phasedTasks = [
   "# Tasks", "", "## Phase 1: Setup", "", "- [X] T001 Move the ADR drafts", "- [ ] T002 Add the configuration key", "",
   "## Phase 2: Design Preconditions", "", "### Phase 2a: Domain Model", "", "- [ ] T003 Add the glossary entry", "",
-  "### Phase 2b: API Design", "", ...Array.from({ length: 14 }, (_, index) => `- [ ] T${String(index + 4).padStart(3, "0")} Design`),
-  "", "## Phase 3: User Story 1", "", "- [ ] T018 Write the journey test", "- [ ] T019 Implement the journey", "",
+  "### Phase 2b: API Design", "", ...Array.from({ length: 19 }, (_, index) => `- [ ] T${String(index + 4).padStart(3, "0")} Design`),
+  "", "## Phase 3: User Story 1", "", "- [ ] T023 Write the journey test", "- [ ] T024 Implement the journey", "",
   "## Dependencies & Execution Order", "", "Phase 1 before Phase 2.",
 ].join("\n");
 
@@ -2727,16 +2727,16 @@ test("a chunk takes whole phases in file order, splits at sub-phases, and splits
   assert.deepEqual(nextChunk(phasedTasks), {
     phases: ["Phase 1: Setup", "Phase 2: Design Preconditions › Phase 2a: Domain Model"],
     tasks: ["T002", "T003"],
-    later: [...Array.from({ length: 14 }, (_, index) => `T${String(index + 4).padStart(3, "0")}`), "T018", "T019"],
+    later: [...Array.from({ length: 19 }, (_, index) => `T${String(index + 4).padStart(3, "0")}`), "T023", "T024"],
   });
   const designed = phasedTasks.replace(/- \[ \] (T00[23])/g, "- [x] $1");
   const second = nextChunk(designed);
   assert.deepEqual(second.phases, ["Phase 2: Design Preconditions › Phase 2b: API Design"]);
-  assert.equal(second.tasks.length, 14);
-  assert.deepEqual(second.later, ["T018", "T019"]);
-  const big = ["## Phase N: Compliance", ...Array.from({ length: 20 }, (_, index) => `- [ ] T${100 + index} Verify`)].join("\n");
-  assert.deepEqual(nextChunk(big).tasks.length, 15);
-  assert.deepEqual(nextChunk(big).later, ["T115", "T116", "T117", "T118", "T119"]);
+  assert.equal(second.tasks.length, 19);
+  assert.deepEqual(second.later, ["T023", "T024"]);
+  const big = ["## Phase N: Compliance", ...Array.from({ length: 25 }, (_, index) => `- [ ] T${100 + index} Verify`)].join("\n");
+  assert.deepEqual(nextChunk(big).tasks.length, 20);
+  assert.deepEqual(nextChunk(big).later, ["T120", "T121", "T122", "T123", "T124"]);
   const small = "## Phase 1\n- [ ] T001 A\n## Phase 2\n- [ ] T002 B\n## Phase 3\n- [ ] T003 C";
   assert.deepEqual(nextChunk(small), { phases: ["Phase 1", "Phase 2", "Phase 3"], tasks: ["T001", "T002", "T003"], later: [] });
   assert.deepEqual(nextChunk("## Phase 1\n- [X] T001 Done"), { phases: [], tasks: [], later: [] });
@@ -2749,7 +2749,7 @@ test("only an implementation chunk carries a chunk number, and only a chunk is p
   assert.equal(parseResult(comment(result("implement", { status: "partial", chunk: 2 }))).chunk, 2);
   for (const overrides of [
     { status: "partial" },
-    { chunk: 0 }, { chunk: 11 }, { chunk: 1.5 }, { chunk: "2" },
+    { chunk: 0 }, { chunk: 16 }, { chunk: 1.5 }, { chunk: "2" },
     { chunk: 1, repair: 1 },
   ]) assert.equal(parseResult(comment(result("implement", overrides))), null, JSON.stringify(overrides));
   assert.equal(parseResult(comment(result("plan", { chunk: 1 }))), null);
@@ -2790,7 +2790,7 @@ test("a chunk reports partial only after its own tasks, committed and validated,
   const now = new Date().toISOString();
   const context = (overrides = {}) => ({
     phase: "implement", run: "101/1", feature: spec, head,
-    chunk: { index: 2, max: 10, started: now, minutes: 120, phases: ["Phase 1"], tasks: ["T002", "T003"], later: ["T004"] },
+    chunk: { index: 2, max: 15, started: now, minutes: 120, phases: ["Phase 1"], tasks: ["T002", "T003"], later: ["T004"] },
     ...overrides,
   });
   const draft = (overrides = {}) => ({
@@ -2858,7 +2858,7 @@ test("the App's dispatch continues a pushed partial chunk for the maintainer who
     { comments: [pushed(60, "c".repeat(40)), ...chunked(60, 100).slice(1)] },
     { comments: chunked(60, 100, { status: "blocked", next_step: "1. Decide X" }) },
     { comments: chunked(60, 100, { status: "complete" }) },
-    { comments: chunked(60, 100, { chunk: 10 }), runs: { 100: { id: 100, triggering_actor: { login: "maintainer" } } } },
+    { comments: chunked(60, 100, { chunk: 15 }), runs: { 100: { id: 100, triggering_actor: { login: "maintainer" } } } },
     { comments: [...chunked(60, 100), posted(result("plan", { run: "110/1" }), 70, 110)] },
     { runs: { 100: { id: 100, triggering_actor: { login: appBot } } } },
     { comments: second, payload: { inputs: { pr: "42", after: "63" } }, permissions: { maintainer: "read", [appBot]: "read" } },
@@ -2874,7 +2874,7 @@ test("the next chunk is dispatched on the default branch, and only for a continu
   assert.deepEqual(f.dispatched, [{
     owner: "example", repo: "broker", workflow_id: "speckit-assisted.yml", ref: "aw-dev", inputs: { pr: "42", after: "61" },
   }]);
-  for (const comments of [chunked(60, 100, { status: "complete" }), chunked(60, 100, { chunk: 10 })]) {
+  for (const comments of [chunked(60, 100, { status: "complete" }), chunked(60, 100, { chunk: 15 })]) {
     assert.equal(await chunkTarget({ ...chunkFixture({ comments }), pr: "42" }), null);
   }
 });
@@ -2887,7 +2887,7 @@ test("a chunk worker gets its tasks and is re-authorized from the chunk it conti
   first.context.eventName = "issue_comment";
   const data = await prepare({ ...first, inputs: { phase: "implement", pr: 42 } });
   assert.deepEqual({ ...data.chunk, started: undefined }, {
-    index: 1, max: 10, started: undefined, minutes: 120, phases: ["Phase 1", "Phase 2"], tasks: ["T001", "T002"], later: [],
+    index: 1, max: 15, started: undefined, minutes: 120, phases: ["Phase 1", "Phase 2"], tasks: ["T001", "T002"], later: [],
   });
   assert.ok(Date.parse(data.chunk.started) <= Date.now());
   const next = await prepare({ ...chunkFixture(), inputs: { phase: "implement", pr: 42, continuation: 61 } });
@@ -2929,12 +2929,12 @@ test("the status names the queued chunk, a pause, a lost chunk, and a threat det
   assert.ok(body.includes("**Implement ⏩**"));
   assert.ok(body.includes("| Implement chunk 1 | ⏩ partial |"));
 
-  const capped = chunkFixture({ comments: chunked(60, 100, { chunk: 10 }) });
+  const capped = chunkFixture({ comments: chunked(60, 100, { chunk: 15 }) });
   await report({ ...capped, needs: { ...implementing, implement: { result: "success", outputs: { push_commit_sha: head } },
     continue: { result: "success", outputs: {} } } });
   body = capped.created[0].body;
-  assert.ok(body.startsWith("## Spec Kit · ⏸ Implementation paused after 10 chunks\n"), body.slice(0, 80));
-  assert.ok(body.includes("Comment `/speckit-implement` to continue from the current commit with up to 10 more chunks."));
+  assert.ok(body.startsWith("## Spec Kit · ⏸ Implementation paused after 15 chunks\n"), body.slice(0, 80));
+  assert.ok(body.includes("Comment `/speckit-implement` to continue from the current commit with up to 15 more chunks."));
 
   const lost = chunkFixture();
   await report({ ...lost, needs: { ...implementing, implement: { result: "failure", outputs: { push_commit_sha: "" } } } });
@@ -2954,6 +2954,6 @@ test("the status names the queued chunk, a pause, a lost chunk, and a threat det
   const running = chunkFixture();
   await announce({ ...running, needs: { route: { result: "success",
     outputs: { action: "implement", pr: "42", continuation: "61", chunk: "2" } } } });
-  assert.ok(running.created[0].body.startsWith("## Spec Kit · ⏳ Implementing chunk 2 of up to 10\n"));
+  assert.ok(running.created[0].body.startsWith("## Spec Kit · ⏳ Implementing chunk 2 of up to 15\n"));
   assert.ok(running.created[0].body.includes("Started automatically after the previous chunk pushed its commits."));
 });

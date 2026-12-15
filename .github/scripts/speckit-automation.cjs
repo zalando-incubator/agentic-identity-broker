@@ -45,8 +45,8 @@ const reviewBuckets = ["auto", "proposed", "question", "note"];
 const maxReviewItems = 7;
 const maxRepairs = 3;
 // An implementation runs in chunks of tasks.md phases, each pushed on its own, so a late failure loses one chunk.
-const maxChunks = 10;
-const maxChunkTasks = 15;
+const maxChunks = 15;
+const maxChunkTasks = 20;
 const chunkMinutes = 120;
 const taskLine = /^\s*-\s+\[([ xX])\]\s+([A-Z]{1,2}\d+[a-z]?)\b/;
 const testsWorkflow = ".github/workflows/container-tests.yml";
