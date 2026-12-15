@@ -688,6 +688,14 @@ broker:
       # When multiAgentClient.enabled = true: read the agent ID claim directly:
       #   "subject_token.x_agent_id"  (use your configured agentIdClaimName)
       agentIdExpression: "resolveAgentIdByClientId(subject_token.azp)"
+    # Token-exchange OPA chart design (see README for the deployment contract):
+    # broker.tokenExchange.authorization.opa owns policy.configFile OR policy.path,
+    # startupTimeout (30s; 0s default or 1s..5m), package (aib.broker.token_exchange),
+    # decision (result), evaluationTimeout (100ms; 0s default or 10ms..5s).
+    # Render only the selected cel/opa block. Mount bootstrap, rotating token and local bundle
+    # with existing broker.extraVolumes/extraVolumeMounts; no new Secret ownership is introduced.
+    # The design requires rejection of unknown OPA keys and legacy policyUrl/policyPath.
+    # Impersonation keys/ownership stay unchanged; standalone ExtProc settings do not belong here.
     authorization:
       # -- Authorization type: "cel" (recommended)
       type: "cel"

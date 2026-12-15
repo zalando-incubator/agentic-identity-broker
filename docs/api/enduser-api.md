@@ -4,6 +4,43 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
+## Third-party caller policy (End-User API 2.4.0)
+
+Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
+policy with `token_exchange.authorization.type`: CEL by default, or a dedicated OPA engine.
+This does not change impersonation policy ownership, credential verification, claim extraction,
+request shapes, Admin API or the third-party token response.
+
+For OPA exchange, an unregistered resource returns `invalid_target` before policy. After Service
+resolution, the broker attempts Agent/delegation resolution, holds the first failure unchanged and
+skips later resolution steps, then evaluates once. Deny returns the following response regardless
+of grant state; it has no `error_uri` or scope hint:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+Only allow releases the original Agent/grant/coverage error (including its recovery URI); allow
+never bypasses delegation, session usability or later exchange checks. Undefined/malformed decisions,
+evaluation failures, timeouts and cancellation return `500 server_error`, with no policy-produced
+text or consent recovery. CEL ordering and non-OPA statuses remain unchanged.
+
+[AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-240) describes the
+OPA-only HTTP 200 denial variant and HTTP 503 faults. Evaluation and exchange can intentionally
+differ when policies use their actual endpoint envelopes. Each decision authorizes only its own
+operation; ExtProc requires both a valid permit and successful compatible exchange. Its terminal
+403 caller-policy denial is a downstream immediate response, not a broker route. See also
+[approval authentication](approval-endpoints.md#authentication) and the
+[configuration overlay](../../examples/config/token-exchange-opa.yaml).
+
+Supplied stakeholder approval: [mjungsbluth, 2026-12-11T20:13:50Z](https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155).
+Existing permit/consent-denial schemas and request shapes are preserved in
+[the canonical OpenAPI 2.4.0](../../api/enduser/openapi.yaml).
+
 ## Authorization Redirect URIs
 
 For an opaque Agent, an HTTPS callback registration may use `*` within one or more subdomain labels. A wildcard matches characters in one label only; it does not match a dot. Keep the public suffix and effective registrable domain literal. The scheme, port, path, and query must match the registration.

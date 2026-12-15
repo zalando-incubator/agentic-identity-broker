@@ -24,6 +24,26 @@ GO_ENV=production ./agentic-identity-broker --config ./examples/config/config.pr
 
 ## Configuration Files
 
+### `token-exchange-opa.yaml`
+
+The [broker overlay](token-exchange-opa.yaml) selects the dedicated token-exchange OPA caller policy
+for third-party exchange, AuthZEN evaluation and approval create/sync. Merge it with a complete secure
+broker configuration; it contains no credentials. It shows defaults, ranges, source precedence and
+mutually exclusive managed/local sources. It does not configure impersonation or standalone ExtProc.
+
+The [restricted managed bootstrap](opa/token-exchange/bootstrap.yaml) illustrates signed bundles and
+a separately mounted rotating token; its public-key placeholder must be replaced. The
+[local bundle](opa/token-exchange/local/) includes [default-deny Rego](opa/token-exchange/local/governance.rego)
+and [synthetic governance data](opa/token-exchange/local/data.json). The policy constrains the verified
+gateway subject, permits non-production services, and requires an approved application for production.
+A missing environment label denies; production also requires the Agent application label and an
+approved governance record. An explicit approval branch handles calls without Service, Agent or delegation. Admission updates policy and data together; local changes require restart.
+
+Admin Agent/Service writers influence label-based authorization. Use context-only policies for equal
+exchange/evaluation decisions; actual endpoint envelopes may differ. Neither allow overrides the
+other operation's deny or fault, and existing ExtProc permits retain their original expiry (at most
+60 seconds) after policy/label updates. See [the API guidance](../../docs/api/authzen-evaluation.md).
+
 ### `domain-events.yaml`
 
 This [broker configuration excerpt](domain-events.yaml) enables the domain event ledger with a 90-day retention period.

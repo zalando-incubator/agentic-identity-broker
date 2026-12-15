@@ -108,7 +108,16 @@ info:
     holds. The change is additive. Every other permit member, the denial codes, the consent API
     and the token-exchange response are unchanged.
 
-  version: 2.3.0
+    ## Token-Exchange Caller Policy (End-User API 2.4.0)
+
+    Opt-in token-exchange OPA adds an AuthZEN caller-policy denial decision and HTTP 503 policy
+    faults. Existing permit and consent-denial schemas, CEL statuses, token wire format, approval
+    statuses and request shapes are unchanged. Approval create/sync use verified client-assertion
+    authentication followed by the selected CEL/OPA caller policy.
+    Supplied approval: mjungsbluth, 2026-12-11T20:13:50Z,
+    https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155.
+
+  version: 2.4.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -1819,6 +1828,15 @@ paths:
         Exchange a token issued by the Upstream OAuth2 Server for a third-party OAuth2 token
         stored in the token vault.
 
+        With `token_exchange.authorization.type: opa`, an unregistered `resource` returns
+        `invalid_target` before the policy. The policy runs once after agent and delegation
+        resolution is attempted. A deny returns `403 access_denied` ("privileged client
+        authorization failed") without `error_uri` or a scope hint, whatever the grant state;
+        only an allowed caller receives an agent, grant or coverage failure unchanged, including
+        its `error_uri`. The first post-Service failure is held and later resolution steps are
+        skipped. An invalid decision or failed, timed-out or canceled evaluation returns
+        `500 server_error`. Allow never bypasses delegation, session usability or later checks.
+
         Third-party exchange requires the exact `subject_token_type`
         `urn:ietf:params:oauth:token-type:access_token` and `client_assertion_type`
         `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`. Missing, empty, or different
@@ -1836,7 +1854,7 @@ paths:
         `resource` values return `400 invalid_target` because the broker returns one service
         token.
 
-        The token exchange flow:
+        The default CEL token exchange flow (OPA uses the service-first order above):
         1. Gateway authenticates using client_assertion JWT (gateway identity)
         2. System validates subject_token JWT (contains principal + agent identifier)
         3. System evaluates CEL authorization policy
@@ -1846,7 +1864,7 @@ paths:
         7. System returns RFC 8693 compliant response
 
         **Authentication for Token Exchange:**
-        - client_assertion: Gateway JWT authenticated against upstream OAuth2 JWKS
+        - client_assertion: Gateway JWT signature-verified against the dedicated token-exchange client-assertion trust anchor
         - subject_token: User JWT containing principal and agent identifier
         - Both validated to have correct issuer, audience, and expiration
 
@@ -1858,7 +1876,7 @@ paths:
 
         **User Grant Verification:**
         - User must have active (non-revoked, non-expired) grant to agent+service
-        - A missing, expired, or unusable grant returns 403 `access_denied` with
+        - After caller-policy allow, a missing, expired, or unusable grant returns 403 `access_denied` with
           `error_uri` set to the agent consent-management page
           (`<public URL>/agents/{agent-id}`). This includes empty grants, uncovered services,
           and undeclared or removed permission sets. The broker denies before any token-vault lookup.
@@ -2287,7 +2305,7 @@ paths:
                     error: "invalid_client"
                     error_description: "client assertion is not trusted for impersonation"
         "403":
-          description: Forbidden - User has not granted access or CEL authorization failed
+          description: Forbidden - User has not granted access or the selected caller policy denied authorization
           content:
             application/json:
               schema:
@@ -2361,6 +2379,12 @@ paths:
         Creates a pending approval record for a tool invocation that requires human-in-the-loop authorization.
         Called by ExtProc when a tool call is intercepted that requires approval.
         Dual-auth required: subject token + client assertion. The subject token binds the request to user/agent context, while the client assertion proves the trusted gateway caller that is allowed to mint approval prompts.
+        Both credentials are signature-verified before the selected token-exchange caller policy
+        (CEL by default, OPA with `token_exchange.authorization.type: opa`). OPA receives
+        `input.type: approval`, `request.grant_type: approval_create`, verified subject claims,
+        and no Service, Agent or delegation. Authorization precedes state access; policy denial
+        keeps 401 `unauthorized` ("client assertion not authorized"), policy faults keep 503.
+        Consume remains subject-token-only with no caller-policy call.
         Idempotent: returns existing record for duplicate pending requests.
       tags:
         - Approvals
@@ -2421,7 +2445,15 @@ paths:
       description: |
         Returns all active approvals grouped by (principal, agent) pair.
         Supports long-poll via If-None-Match + X-Long-Poll-Timeout headers.
-        Auth: client assertion only (CEL-validated). No subject token is required because this is a gateway control-plane sync channel rather than a user-facing operation.
+        Auth: client assertion only, signature-verified with the token-exchange client-assertion
+        trust anchor, then authorized by the selected token-exchange caller policy (CEL expression
+        by default, or the OPA decision when `token_exchange.authorization.type: opa`).
+        Under OPA the domain authorizer uses `input.type: approval` and `request.grant_type:
+        approval_sync`, with empty `subject_token` claims and no Service, Agent or delegation.
+        No subject token is required because this is a gateway control-plane sync channel rather
+        than a user-facing operation. Caller-policy denial keeps the existing 401 `unauthorized`
+        ("client assertion not authorized"); policy unavailability keeps the existing 503.
+        Authorization precedes state access and the long-poll wait.
       tags:
         - Approvals
       security:
@@ -3227,19 +3259,33 @@ paths:
       description: |
         Evaluates whether the verified user's delegation to the agent identified by the subject
         token covers one protected resource. The evaluation uses the same authoritative resolution
-        as RFC 8693 token exchange (subject and caller validation, the unchanged
-        `token_exchange.authorization.cel.expression` with
-        `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and an empty
-        `request.scope`, resource normalization and grant authorization) but never reads or
-        refreshes a provider session and never returns a credential. The caller-policy result
-        therefore equals that of an exchange without `scope`; a policy that conditions on
-        `request.scope` must treat the empty scope deliberately (ADR 048 §2).
+        as RFC 8693 token exchange (subject and caller validation, selected token-exchange
+        caller policy, resource normalization and grant authorization) but never reads or
+        refreshes a provider session and never returns a credential. The CEL caller policy is
+        unchanged: `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and
+        empty `request.scope`; its result equals an exchange without `scope`.
+
+        With `token_exchange.authorization.type: opa`, the dedicated token-exchange OPA decision
+        replaces the CEL expression. It runs once after Service resolution and attempted Agent
+        and delegation resolution, on `input.type: token_exchange`. The first post-Service
+        failure is held unchanged; later resolution steps are skipped. Deny/fault hides the held
+        failure, only allow releases it. Unregistered resources return before policy. Under
+        unchanged state/revision, equal credentials/resource/empty scope give equal `input.context`
+        to token exchange, not equal actual endpoint envelopes. The broker sets `operation:
+        evaluation` here and `operation: exchange` on token exchange. Each decision authorizes only
+        its own operation; neither allow overrides the other's deny/fault. Consumers require both
+        an unexpired permit and successful compatible exchange. Existing permits retain their
+        original freshness (at most 60 seconds), even after policy admission or label updates.
 
         - A permit returns `decision: true` with a Grant Context and
           `Cache-Control: private, max-age=<0..60>`, bounded by the grant expiry.
         - A grant denial returns `decision: false` with the diagnostic code and the consent URL.
-        - Request, authentication, caller-policy and dependency failures return an
-          `ErrorResponse` and never a decision.
+        - OPA caller-policy denial returns `decision: false` with
+          `context.reason_admin.code: client_policy_denied`, no `reason_user` and no delegation
+          information, hiding any Agent, grant or coverage failure.
+        - Request, authentication, CEL caller-policy and dependency failures return an
+          `ErrorResponse` and never a decision. Invalid OPA decisions and failed, timed-out or
+          canceled OPA evaluations return 503, never a decision.
 
         Unknown request members, including AuthZEN `properties` and other `context` members, are
         ignored as required by the AuthZEN 1.0 HTTPS binding; the supported values below are
@@ -3276,7 +3322,7 @@ paths:
                     agent: 550e8400-e29b-41d4-a716-446655440000
       responses:
         "200":
-          description: A permit or a delegation denial
+          description: A permit, delegation denial or OPA caller-policy denial
           headers:
             Cache-Control:
               description: "`private, max-age=<0..60>` for a permit, `no-store` for a denial"
@@ -3290,7 +3336,15 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AccessEvaluationPermit"
                   - $ref: "#/components/schemas/AccessEvaluationDenial"
+                  - $ref: "#/components/schemas/AccessEvaluationPolicyDenial"
               examples:
+                denyClientPolicy:
+                  summary: The OPA caller policy denied the gateway or agent (OPA only)
+                  value:
+                    decision: false
+                    context:
+                      reason_admin:
+                        code: client_policy_denied
                 permit:
                   summary: Permit with canonical IDs
                   value:
@@ -3459,7 +3513,7 @@ paths:
                     error: unauthorized
                     message: client authentication required
         "403":
-          description: The token-exchange caller policy rejects the gateway or resource.
+          description: 'The token-exchange CEL caller policy rejects the gateway or resource (`type: cel` only).'
           headers:
             Cache-Control:
               $ref: "#/components/headers/AuthZENNoStore"
@@ -3494,6 +3548,25 @@ paths:
                   value:
                     error: server_error
                     message: access evaluation failed
+        "503":
+          description: |
+            The OPA caller policy produced no valid decision (`opa_decision_invalid`) or its
+            evaluation failed, timed out or was canceled (`opa_evaluation_failed`). OPA only.
+            Never a decision; no consent URL or permit.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                policyUnavailable:
+                  value:
+                    error: server_error
+                    message: access evaluation failed
 components:
   securitySchemes:
     SessionAuth:
@@ -3512,9 +3585,11 @@ components:
       type: http
       scheme: bearer
       description: |
-        Gateway client assertion validated via CEL expression for machine-facing approval endpoints
-        and for AuthZEN Access Evaluation (the token-exchange client-assertion trust anchor and the
-        unchanged token-exchange caller policy).
+        Gateway client assertion signature-verified with the token-exchange client-assertion
+        trust anchor, then authorized by the token-exchange caller policy: the CEL expression,
+        or with `token_exchange.authorization.type: opa` the OPA decision (`input.type`
+        `token_exchange` for AuthZEN Access Evaluation, `approval` for machine-facing approval
+        create/sync). Policy authorization never replaces credential validation.
     PrincipalHeader:
       type: apiKey
       in: header
@@ -3633,7 +3708,8 @@ components:
               format: uuid
               description: |
                 Optional consistency anchor. Must equal the agent resolved from the verified subject
-                token; a mismatch returns 400 before any grant is read.
+                token. No grant is read on mismatch. CEL returns 400; OPA holds this failure
+                and returns it only on allow (caller-policy deny/fault takes precedence).
     AccessEvaluationPermit:
       type: object
       required: [decision, context]
@@ -3682,6 +3758,30 @@ components:
                   type: string
                   format: uri
                   example: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000
+    AccessEvaluationPolicyDenial:
+      type: object
+      description: |
+        OPA caller-policy denial. Carries no consent URL and no delegation information.
+        Returned only when `token_exchange.authorization.type` is `opa`. `Cache-Control: no-store`.
+      required: [decision, context]
+      additionalProperties: false
+      properties:
+        decision:
+          type: boolean
+          enum: [false]
+        context:
+          type: object
+          required: [reason_admin]
+          additionalProperties: false
+          properties:
+            reason_admin:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  enum: [client_policy_denied]
     GrantEntityRef:
       type: object
       required: [id]
