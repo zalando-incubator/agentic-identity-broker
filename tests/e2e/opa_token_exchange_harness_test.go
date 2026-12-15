@@ -104,6 +104,7 @@ func NewOPATokenExchangeHarness() *OPATokenExchangeHarness {
 func (j *OPATokenExchangeHarness) Seed() {
 	ctx := context.Background()
 	j.service = fixtures.OPATokenExchangeService(j.upstream.URL())
+	j.service.NormalizeProtectedResources()
 	j.group = fixtures.OPATokenExchangeCapabilityGroup()
 	j.set = fixtures.OPATokenExchangePermissionSet()
 	j.agent = fixtures.OPATokenExchangeAgent()
