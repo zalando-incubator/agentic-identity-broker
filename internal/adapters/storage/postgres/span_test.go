@@ -579,7 +579,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			return err
 		}},
 		{"storage.update.user_grant", func(ctx context.Context) error {
-			return grants.Update(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: principal, AgentID: agentID})
+			return grants.Update(ctx, &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID})
 		}},
 		{"storage.delete.user_grant", func(ctx context.Context) error {
 			return grants.Delete(ctx, id.NewGrantID())
