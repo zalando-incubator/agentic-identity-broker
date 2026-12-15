@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/helpers"
 )
@@ -334,6 +336,53 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		})
 	})
 
+	Context("when an operator runs the session sweep", Label("edge-cases"), func() {
+		// Edge case "Background refresh and sweep" and API-002 from
+		// specs/20261202-140239-client-id-session-invalidation/spec.md (FR-008)
+		It("should skip Admin-invalidated sessions, count a first file detection as failed, and refresh current sessions", func() {
+			fileService, binding := startFilesystemSession(j, "file-crm")
+			storedService := j.register("acme-crm", "stored", nil)
+			Expect(j.connect(j.Principal, storedService)).To(Equal(fixtures.CredentialClientID))
+			j.changeStoredClientID(storedService, fixtures.AlternateCredentialClientID)
+			Expect(j.connect(clientIDThirdPrincipal, storedService)).To(Equal(fixtures.AlternateCredentialClientID))
+			Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
+			due := time.Now().Add(time.Minute)
+			for _, session := range []struct {
+				principal string
+				serviceID id.ServiceID
+			}{{j.Principal, fileService}, {j.Principal, storedService}, {clientIDThirdPrincipal, storedService}} {
+				j.rewriteSession(session.principal, session.serviceID, func(stored *storagedomain.UserSession) { stored.AccessTokenExpiresAt = &due })
+			}
+			tokenRequests := j.tokenRequestCount()
+
+			By("previewing the sweep without a provider request, a file read effect, or a write")
+			preview := j.sweep(`{"lookahead_duration":"PT10M","dry_run":true}`)
+			Expect(preview.DryRun).To(BeTrue())
+			Expect(preview.TotalEvaluated).To(Equal(2), "the Admin-invalidated session is not selected")
+			Expect(j.tokenRequestCount()).To(Equal(tokenRequests))
+			Expect(j.session(j.Principal, fileService).ClientIDInvalidatedAt).To(BeNil(), "a dry run writes nothing")
+
+			By("running the sweep")
+			j.Logs.Reset()
+			result := j.sweep(`{"lookahead_duration":"PT10M"}`)
+			Expect(result).To(Equal(clientIDSweepSummary{Refreshed: 1, Failed: 1, TotalEvaluated: 2}))
+			refreshes := j.Upstream.GetTokenRequests()[tokenRequests:]
+			Expect(refreshes).To(HaveLen(1), "only the current session reaches the provider")
+			clientID, _, err := helpers.CredentialTokenRequest(refreshes[0])
+			Expect(err).NotTo(HaveOccurred())
+			Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
+			Expect(j.session(j.Principal, fileService).ClientIDInvalidatedAt).NotTo(BeNil(), "a first file detection persists the invalidation")
+			j.expectCredentialSourceEvent(fileService, "refresh", "identity_mismatch")
+			Expect(j.session(j.Principal, storedService).ClientIDInvalidatedAt).To(BeNil(), "an Admin change is derived, not written")
+			Expect(j.session(j.Principal, storedService).AccessTokenExpiresAt).To(HaveValue(BeTemporally("~", due, time.Second)), "the Admin-invalidated session is not refreshed")
+
+			By("running the sweep again")
+			next := j.sweep(`{"lookahead_duration":"PT10M"}`)
+			Expect(next).To(Equal(clientIDSweepSummary{}), "both invalidated sessions are excluded, and the refreshed one is not due")
+			Expect(j.Upstream.GetTokenRequests()).To(HaveLen(tokenRequests + 1))
+		})
+	})
+
 	Context("when a user recovers from an invalidated session", Label("US3"), func() {
 		// Scenario US3.1 from specs/20261202-140239-client-id-session-invalidation/spec.md
 		It("should replace an invalidated session through the recovery link with the new client ID", func() {
@@ -352,6 +401,36 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			Expect(err).NotTo(HaveOccurred())
 			Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
 
+			j.expectReleased(j.Principal, serviceID, clientIDRenewedAccessToken)
+			summary, _ := j.sessionSummary(j.Principal, serviceID)
+			Expect(summary).To(HaveKeyWithValue("requires_reauthentication", false))
+		})
+
+		// Journey 2, reconnection after Step 3 (Journey 1 Steps 3–5), from
+		// specs/20261202-140239-client-id-session-invalidation/spec.md (User Story 3, Scenario US3.1
+		// for a filesystem service)
+		It("should replace a file-invalidated session through the recovery link with the file's new client ID", func() {
+			serviceID, binding := startFilesystemSession(j, "file-crm")
+			j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
+			Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
+			body := j.expectRecovery(j.Principal, serviceID, "file-crm")
+			Expect(j.session(j.Principal, serviceID).ClientIDInvalidatedAt).NotTo(BeNil())
+
+			recovery, err := url.Parse(body["error_uri"].(string))
+			Expect(err).NotTo(HaveOccurred())
+			j.Upstream.WithAccessToken(clientIDRenewedAccessToken)
+			initiation, err := j.EndUser.AuthenticatedGET(recovery.RequestURI(), j.Principal)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(j.completeAuthorization(j.Principal, initiation)).To(Equal(fixtures.AlternateCredentialClientID))
+			codeExchange := j.Upstream.GetTokenRequestsForGrant("authorization_code")
+			clientID, secret, err := helpers.CredentialTokenRequest(codeExchange[len(codeExchange)-1])
+			Expect(err).NotTo(HaveOccurred())
+			Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
+			Expect(secret).To(Equal(fixtures.RotatedCredentialSecret))
+
+			reconnected := j.session(j.Principal, serviceID)
+			Expect(reconnected.ClientIDInvalidatedAt).To(BeNil(), "a reconnect clears the invalidation")
+			Expect(reconnected.UpstreamClientID).To(HaveValue(Equal(id.ClientID(fixtures.AlternateCredentialClientID))))
 			j.expectReleased(j.Principal, serviceID, clientIDRenewedAccessToken)
 			summary, _ := j.sessionSummary(j.Principal, serviceID)
 			Expect(summary).To(HaveKeyWithValue("requires_reauthentication", false))

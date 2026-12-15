@@ -482,6 +482,28 @@ func startFilesystemSession(j *clientIDJourney, canonicalID string) (id.ServiceI
 	return serviceID, binding
 }
 
+// clientIDSweepSummary is the response of POST /api/sessions/sweep.
+type clientIDSweepSummary struct {
+	Refreshed      int  `json:"refreshed"`
+	Skipped        int  `json:"skipped"`
+	Failed         int  `json:"failed"`
+	TotalEvaluated int  `json:"total_evaluated"`
+	DryRun         bool `json:"dry_run"`
+}
+
+// sweep runs the Admin session sweep and returns its summary.
+func (j *clientIDJourney) sweep(body string) clientIDSweepSummary {
+	GinkgoHelper()
+	response, err := j.Admin.AuthenticatedPOST("/api/sessions/sweep", fixtures.AdminPrincipal().String(), "application/json", strings.NewReader(body))
+	Expect(err).NotTo(HaveOccurred())
+	defer func() { Expect(response.Body.Close()).To(Succeed()) }()
+	Expect(response.StatusCode).To(Equal(http.StatusOK))
+	var summary clientIDSweepSummary
+	Expect(json.NewDecoder(response.Body).Decode(&summary)).To(Succeed())
+	Expect(summary.Refreshed + summary.Skipped + summary.Failed).To(Equal(summary.TotalEvaluated))
+	return summary
+}
+
 // startStoredSession connects the default principal to a stored confidential service with client ID A.
 func startStoredSession(j *clientIDJourney, canonicalID string) id.ServiceID {
 	GinkgoHelper()
