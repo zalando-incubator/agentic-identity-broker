@@ -963,11 +963,14 @@ func validateCapabilitySelections(agent *storage.Agent, entries []SetGrantReques
 }
 
 // grantedEntries returns the stored form of each request. An intent comes only from the
-// capability form. Full intent: the Full intent or explicit IDs equal to the offered
-// capabilities (FR-004). Read-only intent: the Read-only intent, which validation has already
-// rejected for a set with a mandatory write capability. A Read-only request equal to Full stays
-// Read-only, so a write capability added later is never granted. An included-service request stores its derived
-// capabilities explicitly (FR-010, FR-015), and those go through the same selection rule.
+// capability form. Full intent: the Full intent, or explicit IDs equal to the offered
+// capabilities when the Read-only preset differs from them (FR-004). Explicit IDs equal to both
+// presets may be a Read-only approval that keeps a mandatory write capability, so they stay
+// explicit and never widen. Read-only intent: the Read-only intent, which validation has
+// already rejected for a set with a mandatory write capability. A Read-only request equal to
+// Full stays Read-only, so a write capability added later is never granted. An
+// included-service request stores its derived capabilities explicitly (FR-010, FR-015), and
+// those go through the same selection rule.
 func grantedEntries(agent *storage.Agent, entries []SetGrantRequest, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions) ([]storage.GrantedPermissionSetEntry, error) {
 	granted := make([]storage.GrantedPermissionSetEntry, 0, len(entries))
 	for _, entry := range entries {
@@ -983,7 +986,8 @@ func grantedEntries(agent *storage.Agent, entries []SetGrantRequest, sets map[id
 			case entry.Intent == storage.GrantIntentReadOnly:
 				granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, Intent: storage.GrantIntentReadOnly})
 				continue
-			case entry.Intent == storage.GrantIntentFull || capability.EqualsOffered(offered, entry.CapabilityIDs):
+			case entry.Intent == storage.GrantIntentFull || (capability.EqualsOffered(offered, entry.CapabilityIDs) &&
+				len(capability.ReadOnlyPreset(offered, defs)) != len(offered)):
 				granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, Intent: storage.GrantIntentFull})
 				continue
 			}

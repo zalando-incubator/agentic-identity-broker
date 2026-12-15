@@ -140,6 +140,18 @@ func TestService_GrantConsentCapabilitySelection(t *testing.T) {
 		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, Intent: storage.GrantIntentFull}}, grant.GrantedPermissionSets)
 	})
 
+	// Architecture review of PR #650 (F1): when the Read-only preset keeps a mandatory write
+	// capability and equals Full, the screen sends the Read-only approval as explicit IDs. Full
+	// intent would widen it to write capabilities added later, so it stays a fixed list.
+	t.Run("an explicit selection equal to Full and to the Read-only preset stays explicit", func(t *testing.T) {
+		t.Parallel()
+		f := newCapabilityConsentFixture()
+		f.markReadOnly(f.read, f.write)
+		grant, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.read, f.write, f.audit))
+		require.NoError(t, err)
+		assert.Equal(t, []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.read, f.write, f.audit}}}, grant.GrantedPermissionSets)
+	})
+
 	t.Run("a narrower explicit selection is stored as explicit IDs", func(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()

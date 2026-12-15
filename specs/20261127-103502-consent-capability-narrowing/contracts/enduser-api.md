@@ -136,7 +136,7 @@ CapabilitySelection:
       items: { type: string, format: uuid }
       description: >
         Explicit selection. It must include every capability mandatory for the agent and only offered capabilities.
-        A selection equal to all offered capabilities is stored as Full intent. Either form is accepted for an agent of either Consent Granularity (FR-009).
+        A selection equal to all offered capabilities is stored as Full intent, unless it also equals the Read-only preset; then it stays explicit. Either form is accepted for an agent of either Consent Granularity (FR-009).
 ```
 
 The empty-object and empty-array revoke semantics are unchanged.

@@ -14,7 +14,7 @@ The consent screen lets users narrow an agent per capability. It offers:
 
 No service or scope appears on a permission-set row.
 
-**Grant storage**: a set approved at Full, or at a selection equal to Full, is stored as **Full intent**, and a set approved at Read-only as **Read-only intent**: an `intent` attribute on the granted entry (R1). Every other selection is stored as explicit capability IDs, as the capability model already does.
+**Grant storage**: a set approved at Full, or at a selection equal to Full but not to the Read-only preset, is stored as **Full intent**, and a set approved at Read-only as **Read-only intent**: an `intent` attribute on the granted entry (R1). Every other selection is stored as explicit capability IDs, as the capability model already does.
 
 **Resolution**: one pure rule in `internal/domain/capability/rules.go` resolves Full intent to the agent's current effective capabilities within its service requirements. It is applied by:
 

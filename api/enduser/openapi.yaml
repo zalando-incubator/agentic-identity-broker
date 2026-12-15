@@ -130,7 +130,8 @@ info:
       `{"intent": "read_only"}` or `{"granted_capability_ids": [...]}`. One request uses one
       form. Both forms are accepted for agents of either Consent Granularity.
     - `{"intent": "full"}`, and a capability selection equal to every offered capability, store
-      Full intent: the grant follows capabilities the operator adds to the agent later.
+      Full intent: the grant follows capabilities the operator adds to the agent later. A
+      capability selection that also equals the Read-only preset stays a fixed list.
       `{"intent": "read_only"}` stores Read-only intent: the grant follows read-only
       capabilities added later and never resolves to a write capability. The array form never
       stores an intent.
@@ -5068,7 +5069,8 @@ components:
           description: >
             Explicit selection. It must include every capability mandatory for the agent and only
             offered capabilities. A selection equal to all offered capabilities is stored as Full
-            intent. Either form is accepted for an agent of either Consent Granularity.
+            intent, unless it also equals the Read-only preset (read-only and mandatory
+            capabilities); then it stays a fixed list. Either form is accepted for an agent of either Consent Granularity.
     CreateOrUpdateGrantResponse:
       type: object
       required:

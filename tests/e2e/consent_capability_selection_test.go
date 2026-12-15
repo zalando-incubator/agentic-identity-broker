@@ -267,6 +267,55 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 	})
 
+	Context("when Notifications offers only Post updates, which is mandatory and writes", func() {
+		var notifications fixtures.PermissionSetResponseBody
+		var channels fixtures.CapabilityGroupResponseBody
+		var agentID string
+
+		BeforeEach(func() {
+			slackID := j.slack.ID.String()
+			channels = j.createGroup(fixtures.CapabilityGroupBody{CanonicalID: "channel-updates", Name: "Channels", Description: "Slack channels", Capabilities: []fixtures.CapabilityBody{
+				fixtures.NewCapabilityBody(fixtures.CapabilitySlackChannelsPost, "Post updates", "Post updates to channels", false, slackID, fixtures.SlackChatWriteScope),
+				fixtures.NewCapabilityBody("slack-messages-delete", "Delete messages", "Delete channel messages", false, slackID, fixtures.SlackChatWriteScope),
+			}})
+			notifications = j.createSet(fixtures.PermissionSetBody{CanonicalID: "notifications", Name: "Notifications", Description: "Channel updates",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Mandatory(fixtures.CapabilitySlackChannelsPost)}})
+			agentID = j.createAgent(fixtures.AgentBody{
+				ClientID: "notifier-" + id.NewAgentID().String()[:8], ConsentGranularity: "capabilities", DisplayName: "Notifier", Description: "Posts updates",
+				PermissionSets: []fixtures.AgentPermissionSetBody{{PermissionSetID: notifications.ID, RequirementType: "mandatory"}},
+				ServiceRequirements: []fixtures.AgentServiceRequirementBody{
+					{ServiceID: slackID, RequirementType: "mandatory", RequiredScopes: []string{fixtures.SlackChatWriteScope}},
+				},
+			}).String()
+			j.seedSession(j.slack, fixtures.SlackChatWriteScope)
+		})
+
+		// Scenario US1.10 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 1)
+		It("stores the Read-only approval as a fixed list that a write capability added later does not widen", func() {
+			post := channels.CapabilityID(fixtures.CapabilitySlackChannelsPost)
+			resp := j.userRequest(http.MethodPost, "/api/consent/agents/"+agentID+"/grants",
+				map[string]any{"granted_permission_sets": map[string]any{notifications.ID: map[string]any{"granted_capability_ids": []string{post}}}})
+			Expect(resp.Status).To(Equal(http.StatusCreated), string(resp.Body))
+
+			resp = j.adminRequest(http.MethodPut, "/api/permission-sets/"+notifications.ID, fixtures.PermissionSetBody{
+				CanonicalID: "notifications", Name: "Notifications", Description: "Channel updates",
+				Capabilities: []fixtures.CapabilityEntryBody{fixtures.Mandatory(fixtures.CapabilitySlackChannelsPost), fixtures.Optional("slack-messages-delete")},
+			})
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+
+			resp = j.userRequest(http.MethodGet, "/api/consent/agents/"+agentID+"/grants", nil)
+			Expect(resp.Status).To(Equal(http.StatusOK), string(resp.Body))
+			selection := capabilityDecode[struct {
+				CapabilitySelections map[string]struct {
+					Intent                string   `json:"intent"`
+					ResolvedCapabilityIDs []string `json:"resolved_capability_ids"`
+				} `json:"capability_selections"`
+			}](resp).CapabilitySelections[notifications.ID]
+			Expect(selection.Intent).To(BeEmpty(), "Read-only equals Full here, so the approval is stored without an intent")
+			Expect(selection.ResolvedCapabilityIDs).To(Equal([]string{post}), "Delete messages is never granted without consent")
+		})
+	})
+
 	Context("when the operator requires Slack, which only the optional Notifications set uses", func() {
 		var notifications fixtures.PermissionSetResponseBody
 		var agent fixtures.AgentBody
