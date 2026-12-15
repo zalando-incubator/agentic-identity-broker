@@ -205,7 +205,7 @@ attributes:
   authorization.result_code: 'How the policy evaluation ended: `ok` when the policy returned a supported action, otherwise the reason why it did not.'
   authorization.target_server_name: Name of the MCP server that the request targets.
   authorization.tool_name: Name of the MCP tool that the request calls.
-  bundle: Name of an impersonation policy bundle, from the bundles of the configured OPA bootstrap.
+  bundle: Operator-configured bundle name from the OPA engine's bootstrap. Each engine's bundle-name set bounds this metric dimension; it is never a URL or caller input.
   db.operation: Name of the storage operation, such as `GetAgent`.
   db.system: Database that the storage call uses.
   dry_run: Whether the sweep is a dry run.
@@ -224,7 +224,7 @@ attributes:
   oauth2.refresh.outcome: "Result of the background refresh: `refreshed` when it stored new tokens, `not_due` when no refresh was needed or the session no longer exists, `failed` otherwise."
   oauth2.refresh.triggered_by: Always `background`, because a token exchange started the refresh.
   outcome: Result of the operation that the metric records. Each metric has its own values.
-  reason: Why a candidate impersonation policy revision was rejected, or `none` when it was admitted.
+  reason: 'Candidate OPA revision classification: none for admission; compile_failed, prohibited_builtin, decision_absent, snapshot_failed or bundles_incomplete for rejection. The instrument identifies the engine; manifest labels and admission IDs are not metric dimensions.'
   refreshable: Whether the stored session can be refreshed.
   service_id: Canonical ID of the service when one is set, otherwise its UUID.
   storage.outcome: "Result of a storage call that failed in a way the caller handles: `not_found`, `conflict`, `validation` or `canceled`. Absent on success. The span status stays unset."

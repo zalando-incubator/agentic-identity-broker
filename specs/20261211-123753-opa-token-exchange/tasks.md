@@ -64,7 +64,7 @@ Not applicable: `spec.md:124-126,577-585` excludes UI and newly minted JWT chang
 
 ### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
 
-- [ ] T018 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, then reconcile `contracts/observability.md:12-103` with `docs/reference/telemetry-descriptions.yaml` and the existing `token_exchange` namespace registry before signal implementation (Principle XV, SR-004). List all new instruments and bounded action/input-type/reason sets, audit fields, credential boundaries and typed-principal safety tests; register a namespace only if actually new, documenting any standard amendment and rationale in the PR description, never suppressing enforcement.
+- [X] T018 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, then reconcile `contracts/observability.md:12-103` with `docs/reference/telemetry-descriptions.yaml` and the existing `token_exchange` namespace registry before signal implementation (Principle XV, SR-004). List all new instruments and bounded action/input-type/reason sets, audit fields, credential boundaries and typed-principal safety tests; register a namespace only if actually new, documenting any standard amendment and rationale in the PR description, never suppressing enforcement.
 
 **Checkpoint**: Approved contracts installed, glossary/examples/deployment design reconciled, no schema/UI changes, and all 24 acceptance tests written before feature logic. No approval is implied by reaching this checkpoint.
 
