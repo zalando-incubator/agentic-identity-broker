@@ -333,7 +333,7 @@ func TestClientIdentityAtRelease_AdminSwitchToStoredBeforeTheSessionReadReevalua
 	require.NoError(t, err)
 	assert.Equal(t, "credential-access", token)
 	assert.Equal(t, reconnected.ID, session.ID)
-	assert.Nil(t, f.stored(t).ClientIDInvalidatedAt, "a stale service binding writes nothing")
+	assert.Nil(t, f.stored(t).ClientIDInvalidatedAt, "a stale service state writes nothing")
 }
 
 func TestClientIdentityAtRefresh_ChangedFilePersistsBeforeTheSecretRead(t *testing.T) {

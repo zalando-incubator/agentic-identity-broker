@@ -42,7 +42,7 @@ func TestClientIdentitySessionProjections(t *testing.T) {
 		assert.Nil(t, superseded.ClientIDInvalidatedAt)
 		assert.True(t, superseded.RequiresReauthentication())
 		assert.False(t, superseded.CanRefresh())
-		assert.Nil(t, superseded.ServiceBinding, "only the locked read fills the service binding")
+		assert.Nil(t, superseded.LockedService, "only the locked read fills the locked service state")
 
 		invalidated, err := store.sessions.FindByPrincipalAndService(store.ctx, principal, invalidatedService)
 		require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestClientIdentitySessionProjections(t *testing.T) {
 }
 
 func TestClientIdentityLockedSessionRead(t *testing.T) {
-	t.Run("does not lock the service row and fills the service binding", func(t *testing.T) {
+	t.Run("does not lock the service row and fills the locked service state", func(t *testing.T) {
 		store := newClientIdentityStore(t)
 		principal := id.NewPrincipal("binding@example.com")
 		serviceID := store.seedService(t, "")
@@ -112,9 +112,9 @@ func TestClientIdentityLockedSessionRead(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(store.ctx, 5*time.Second)
 		defer cancel()
-		var binding *storage.ServiceBindingSnapshot
+		var binding *storage.LockedServiceState
 		_, err = store.sessions.WithLockedSession(ctx, principal, serviceID, func(_ context.Context, session *storage.UserSession) (bool, error) {
-			binding = session.ServiceBinding
+			binding = session.LockedService
 			return false, nil
 		})
 		require.NoError(t, err)

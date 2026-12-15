@@ -99,7 +99,7 @@ type userSessionRecord struct {
 }
 
 // lockedUserSessionRecord is the post-lock read of WithLockedSession: the session and the
-// service binding that a file-detected comparison depends on.
+// service state that a file-detected comparison depends on.
 type lockedUserSessionRecord struct {
 	userSessionRecord
 	ServiceVersion          int64   `db:"service_version"`
@@ -429,7 +429,7 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	endLockSpan(nil)
 
 	session := recordToSession(&rec.userSessionRecord)
-	session.ServiceBinding = &storage.ServiceBindingSnapshot{
+	session.LockedService = &storage.LockedServiceState{
 		Version: rec.ServiceVersion, CredentialSource: model.CredentialSource(rec.ServiceCredentialSource), CanonicalID: rec.ServiceCanonicalID,
 	}
 	upstreamClientID := session.UpstreamClientID

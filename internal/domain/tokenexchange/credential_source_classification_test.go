@@ -176,7 +176,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			if tc.missingIdentity {
 				sessionRepo.session.UpstreamClientID = nil
 			}
-			sessionRepo.binding = &storagedomain.ServiceBindingSnapshot{CredentialSource: model.CredentialSourceFilesystem, CanonicalID: &canonicalID}
+			sessionRepo.binding = &storagedomain.LockedServiceState{CredentialSource: model.CredentialSourceFilesystem, CanonicalID: &canonicalID}
 			// Token release reads the client-ID file and compares it before it refreshes, so
 			// client-ID file failures and identity differences stop at release (FR-005).
 			identityChanged := tc.missingIdentity || tc.mismatchedIdentity

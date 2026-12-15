@@ -418,7 +418,7 @@ type UserSessionRepository interface {
 // otherwise the adapter keeps the stored values and returns the merged session. The session that
 // the callback receives carries a ClientIdentitySuperseded value read after the row lock was
 // acquired, so it reflects every client-identity change committed while the call waited for the
-// lock. The same post-lock read fills ServiceBinding (service version, credential source,
+// lock. The same post-lock read fills LockedService (service version, credential source,
 // canonical ID). A callback persists a file-detected ClientIDInvalidatedAt only when that binding
 // and the callback generation match the ones its comparison used. The lock never covers a service
 // or history row.

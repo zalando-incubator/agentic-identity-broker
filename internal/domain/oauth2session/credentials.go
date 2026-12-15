@@ -164,9 +164,9 @@ func fileIdentityReason(err error) model.CredentialSourceReason {
 	return ""
 }
 
-// serviceBindingMatches reports whether the post-lock service binding is the one that a
+// lockedServiceMatches reports whether the post-lock service state is the one that a
 // file-detected comparison used.
-func serviceBindingMatches(binding *storage.ServiceBindingSnapshot, service *model.ThirdpartyOAuth2ProviderEntity) bool {
+func lockedServiceMatches(binding *storage.LockedServiceState, service *model.ThirdpartyOAuth2ProviderEntity) bool {
 	if binding == nil || service == nil {
 		return false
 	}

@@ -97,11 +97,11 @@ func TestUserSessionJSONOmitsClientIdentity(t *testing.T) {
 		ClientIdentityEpoch:      7,
 		ClientIDInvalidatedAt:    &invalidatedAt,
 		ClientIdentitySuperseded: true,
-		ServiceBinding:           &ServiceBindingSnapshot{Version: 3, CredentialSource: model.CredentialSourceStored},
+		LockedService:            &LockedServiceState{Version: 3, CredentialSource: model.CredentialSourceStored},
 	}
 	encoded, err := json.Marshal(session)
 	require.NoError(t, err)
-	for _, forbidden := range []string{"established-client-id", "client_identity", "ClientIdentity", "invalidated", "Invalidated", "ServiceBinding", "service_binding", "2026-12-01T10:00:00Z"} {
+	for _, forbidden := range []string{"established-client-id", "client_identity", "ClientIdentity", "invalidated", "Invalidated", "LockedService", "locked_service", "ServiceBinding", "service_binding", "2026-12-01T10:00:00Z"} {
 		assert.NotContains(t, string(encoded), forbidden)
 	}
 }

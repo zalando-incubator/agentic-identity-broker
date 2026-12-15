@@ -1785,7 +1785,7 @@ func (s *OAuth2SessionService) releaseAccessToken(
 				if recheck == releaseRecheckSession {
 					return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionChanged, ErrSessionChanged)
 				}
-				return nil, "", s.staleServiceBindingError(ctx, OperationSessionLookup, serviceID, credentialOperationTokenRelease)
+				return nil, "", s.staleServiceStateError(ctx, OperationSessionLookup, serviceID, credentialOperationTokenRelease)
 			}
 			latest, err := s.findSessionForRelease(ctx, principal, serviceID)
 			if err != nil {
@@ -1893,13 +1893,13 @@ const (
 	releaseRecheckNone releaseRecheck = iota
 	// releaseRecheckSession means the user reconnected after the release read the session.
 	releaseRecheckSession
-	// releaseRecheckServiceBinding means the service's credential source changed.
-	releaseRecheckServiceBinding
+	// releaseRecheckServiceState means the service's credential source changed.
+	releaseRecheckServiceState
 )
 
 // checkFileClientIdentityAtRelease runs steps 3 and 4 of contracts/session-invalidation.md §2 at
 // token release for a filesystem service. It persists a detected Client-ID Invalidation only when
-// the post-lock read shows the compared callback generation and service binding. When either
+// the post-lock read shows the compared callback generation and service state. When either
 // changed, it writes nothing and tells the request to evaluate the stored session again.
 func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Context, principal id.Principal, service *model.ThirdpartyOAuth2ProviderEntity, compared *storage.UserSession) (releaseRecheck, error) {
 	reason, err := s.compareFileClientID(service.CanonicalID, compared.UpstreamClientID)
@@ -1921,8 +1921,8 @@ func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Cont
 		case current.ID != compared.ID || current.CallbackID != compared.CallbackID:
 			recheck = releaseRecheckSession
 			return false, nil
-		case !serviceBindingMatches(current.ServiceBinding, service):
-			recheck = releaseRecheckServiceBinding
+		case !lockedServiceMatches(current.LockedService, service):
+			recheck = releaseRecheckServiceState
 			return false, nil
 		case current.ClientIDInvalidatedAt != nil:
 			alreadyInvalidated = true
@@ -1952,8 +1952,8 @@ func (s *OAuth2SessionService) checkFileClientIdentityAtRelease(ctx context.Cont
 	return releaseRecheckNone, s.committedClientIDInvalidation(ctx, OperationSessionLookup, principal, compared.ID, service.ID, credentialOperationTokenRelease, reason)
 }
 
-// staleServiceBindingError is the step 3 failure after a second service binding change.
-func (s *OAuth2SessionService) staleServiceBindingError(ctx context.Context, operation Operation, serviceID id.ServiceID, credentialOperation string) error {
+// staleServiceStateError is the step 3 failure after a second service state change.
+func (s *OAuth2SessionService) staleServiceStateError(ctx context.Context, operation Operation, serviceID id.ServiceID, credentialOperation string) error {
 	failure := sessionOperationError(ctx, operation, DetailCredentialSourceUnavailable, model.NewCredentialSourceError(model.CredentialSourceReasonGenerationChanged))
 	s.auditCredentialSourceFailure(ctx, serviceID, credentialOperation, failure)
 	return failure
@@ -2011,24 +2011,24 @@ func (s *OAuth2SessionService) refreshDueSession(ctx context.Context, initiator 
 // A locked row of another generation than initiator is returned unchanged, without a provider
 // request.
 // For a filesystem service, steps 3 and 4 of contracts/session-invalidation.md §2 run under the
-// lock before CanRefresh and before the pair read. A service binding that changed after the
+// lock before CanRefresh and before the pair read. A service state that changed after the
 // provider read writes nothing and re-reads the provider once.
 func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, dueBy func(current *storage.UserSession) time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
 	provider, providerErr := s.getRefreshProvider(ctx, serviceID)
-	current, refreshed, staleBinding, err := s.refreshLockedSessionWith(ctx, initiator, principal, serviceID, dueBy, trigger, provider, providerErr)
-	if !staleBinding {
+	current, refreshed, staleService, err := s.refreshLockedSessionWith(ctx, initiator, principal, serviceID, dueBy, trigger, provider, providerErr)
+	if !staleService {
 		return current, refreshed, provider, err
 	}
 	provider, providerErr = s.getRefreshProvider(ctx, serviceID)
-	current, refreshed, staleBinding, err = s.refreshLockedSessionWith(ctx, initiator, principal, serviceID, dueBy, trigger, provider, providerErr)
-	if staleBinding {
-		return nil, false, provider, s.staleServiceBindingError(ctx, OperationRefresh, serviceID, credentialOperationRefresh)
+	current, refreshed, staleService, err = s.refreshLockedSessionWith(ctx, initiator, principal, serviceID, dueBy, trigger, provider, providerErr)
+	if staleService {
+		return nil, false, provider, s.staleServiceStateError(ctx, OperationRefresh, serviceID, credentialOperationRefresh)
 	}
 	return current, refreshed, provider, err
 }
 
 func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, initiator sessionGeneration, principal id.Principal, serviceID id.ServiceID, dueBy func(current *storage.UserSession) time.Time, trigger RefreshTrigger, provider *model.ThirdpartyOAuth2ProviderEntity, providerErr error) (*storage.UserSession, bool, bool, error) {
-	refreshed, staleBinding, secretDecrypted := false, false, false
+	refreshed, staleService, secretDecrypted := false, false, false
 	var rejected, sourceFailure error
 	var invalidated model.CredentialSourceReason
 	var invalidatedSession id.SessionID
@@ -2060,9 +2060,9 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 			threshold = &due
 		}
 		if providerErr == nil && (effectiveCredentialSource(provider.CredentialSource) == model.CredentialSourceFilesystem ||
-			(current.ServiceBinding != nil && current.ServiceBinding.CredentialSource == model.CredentialSourceFilesystem)) {
-			if !serviceBindingMatches(current.ServiceBinding, provider) {
-				staleBinding = true
+			(current.LockedService != nil && current.LockedService.CredentialSource == model.CredentialSourceFilesystem)) {
+			if !lockedServiceMatches(current.LockedService, provider) {
+				staleService = true
 				return false, nil
 			}
 			if provider.CredentialSource == model.CredentialSourceFilesystem {
@@ -2128,7 +2128,7 @@ func (s *OAuth2SessionService) refreshLockedSessionWith(ctx context.Context, ini
 		}
 		return nil, false, false, sessionRepositoryError(ctx, detail, err)
 	}
-	if staleBinding {
+	if staleService {
 		return nil, false, true, nil
 	}
 	if invalidated != "" {
@@ -2183,7 +2183,7 @@ func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Cont
 		}
 		if !current.CanRefresh() {
 			// Steps 3 and 4 use the binding of this post-lock read, so they need no provider read.
-			if binding := current.ServiceBinding; binding != nil && binding.CredentialSource == model.CredentialSourceFilesystem {
+			if binding := current.LockedService; binding != nil && binding.CredentialSource == model.CredentialSourceFilesystem {
 				reason, err := s.compareFileClientID(binding.CanonicalID, current.UpstreamClientID)
 				if err != nil {
 					sourceFailure = sessionOperationError(ctx, OperationRefresh, DetailCredentialSourceUnavailable, err)

@@ -97,14 +97,14 @@ type UserSession struct {
 	// ClientIdentitySuperseded is the derived rule ClientIdentitySuperseded as the repository read
 	// it. It is never persisted.
 	ClientIdentitySuperseded bool `json:"-" db:"-"`
-	// ServiceBinding is the service state that the post-lock read of WithLockedSession saw; nil on
+	// LockedService is the service state that the post-lock read of WithLockedSession saw; nil on
 	// every other read. It is never persisted.
-	ServiceBinding *ServiceBindingSnapshot `json:"-" db:"-"`
+	LockedService *LockedServiceState `json:"-" db:"-"`
 }
 
-// ServiceBindingSnapshot is the part of a service that a file-detected client-ID comparison is
+// LockedServiceState is the part of a service that a file-detected client-ID comparison is
 // bound to.
-type ServiceBindingSnapshot struct {
+type LockedServiceState struct {
 	Version          int64
 	CredentialSource model.CredentialSource
 	CanonicalID      *string

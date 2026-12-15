@@ -50,7 +50,7 @@ status changes never affect the result (FR-004).
 | `ClientIdentityEpoch` | `int64` | `client_identity_epoch BIGINT NULL` | **New**. The service epoch of the entity that the callback used for the code exchange. Written with every new callback generation. `NULL` on legacy rows reads as 0. |
 | `ClientIDInvalidatedAt` | `*time.Time` | `client_id_invalidated_at TIMESTAMPTZ NULL` | **New**. Persisted by detection at use (file client ID differs or is absent). Cleared only by a new callback generation. |
 | `ClientIdentitySuperseded` | `bool` | — (computed on read) | **New, read-only**. Result of the derived rule (§3) when the repository read the row. Never persisted. |
-| `ServiceBinding` | `*ServiceBindingSnapshot` (`Version int64`, `CredentialSource`, `CanonicalID`) | — (computed on the post-lock read) | **New, read-only**. The service's `version`, `credential_source`, and `canonical_id` as the post-lock statement of `WithLockedSession` read them; `nil` on every other read. Never persisted. |
+| `LockedService` | `*LockedServiceState` (`Version int64`, `CredentialSource`, `CanonicalID`) | — (computed on the post-lock read) | **New, read-only**. The service's `version`, `credential_source`, and `canonical_id` as the post-lock statement of `WithLockedSession` read them; `nil` on every other read. Never persisted. |
 
 All four new fields carry `json:"-"`, as `UpstreamClientID` does, so no JSON encoding of a
 `UserSession` exposes them (SR-003).
@@ -160,7 +160,7 @@ because the history is append-only and the new generation gets the current epoch
 2. `WithLockedSession` persists `ClientIDInvalidatedAt` and `ClientIdentityEpoch`. When the callback
    generation does not change, a stored non-null `ClientIDInvalidatedAt` is kept, and the epoch is
    not changed. A callback persists a file-detected `ClientIDInvalidatedAt` only when the post-lock
-   `ServiceBinding` and callback generation match the ones that its comparison used.
+   `LockedService` and callback generation match the ones that its comparison used.
 3. A new callback generation writes the new `UpstreamClientID`, the new epoch,
    `ClientIDInvalidatedAt = nil`, and `RefreshRejectedAt = nil` together.
 4. Every repository read fills `ClientIdentitySuperseded`.
@@ -169,7 +169,7 @@ because the history is append-only and the new generation gets the current epoch
    `FOR SHARE OF service` lock to serialize issuer and audience checks with provider updates.
    The locked read computes `ClientIdentitySuperseded` in a second statement that starts after the
    row lock is held, in `READ COMMITTED`, so a read that waited for the lock sees every Admin change
-   committed during the wait (research §4). The same statement fills `ServiceBinding` (research §5).
+   committed during the wait (research §4). The same statement fills `LockedService` (research §5).
 6. The release path checks `ClientIDInvalidated()` before `DecryptAccessToken` (SR-004).
 
 ## 4. Glossary
@@ -309,7 +309,7 @@ SELECT 1;
 | Provider `UpdateWithClientIdentityChange` | The existing `Update` transaction plus `client_identity_epoch = client_identity_epoch + 1` in the same `UPDATE` and one history `INSERT` with the returned epoch, before commit. Shares one private implementation with `Update`. Sets `entity.ClientIdentityEpoch`. |
 | `userSessionColumns`, record, `recordToSession` | Add `client_identity_epoch`, `client_id_invalidated_at`, and the computed `ClientIdentitySuperseded`. |
 | Insert, upsert, `CreateIfAbsent` | Write the session's epoch and `client_id_invalidated_at` (`NULL` for a new connection). |
-| `WithLockedSession` | First statement: lock the row with `FOR UPDATE OF user_sessions`. Second statement, after the lock is held: read the session columns, the superseded projection, and the service's `version`, `credential_source`, and `canonical_id` into `ServiceBinding` (invariant 5). Default `READ COMMITTED` isolation. Writes the two persisted columns under invariant 2. |
+| `WithLockedSession` | First statement: lock the row with `FOR UPDATE OF user_sessions`. Second statement, after the lock is held: read the session columns, the superseded projection, and the service's `version`, `credential_source`, and `canonical_id` into `LockedService` (invariant 5). Default `READ COMMITTED` isolation. Writes the two persisted columns under invariant 2. |
 | `usableSessionPredicate`, `listExpiringSessions*Query`, `countSessionsByExpiryQuery` (`refresh_usable`), summary projection | Add `client_id_invalidated_at IS NULL AND NOT (<superseded expression>)`. |
 
 ## 6. Validation rules from requirements

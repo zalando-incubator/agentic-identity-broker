@@ -417,7 +417,7 @@ func (m *MockGrantRepository) CountGrantsReferencingPermissionSet(_ context.Cont
 type MockSessionRepository struct {
 	ports.UserSessionRepository
 	session                        *storagedomain.UserSession
-	binding                        *storagedomain.ServiceBindingSnapshot
+	binding                        *storagedomain.LockedServiceState
 	err                            error
 	findByPrincipalAndServiceCalls int
 	findByPrincipalAndServiceFunc  func(context.Context, id.Principal, id.ServiceID) (*storagedomain.UserSession, error)
@@ -448,7 +448,7 @@ func (m *MockSessionRepository) WithLockedSession(ctx context.Context, _ id.Prin
 		return nil, nil
 	}
 	working := *m.session
-	working.ServiceBinding = m.binding
+	working.LockedService = m.binding
 	changed, err := refresh(ctx, &working)
 	if err != nil {
 		return nil, err

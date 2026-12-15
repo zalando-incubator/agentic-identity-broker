@@ -208,13 +208,13 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
   legacy sessions that exist at deployment.
 - The persisted write happens in `WithLockedSession` only when the post-lock read shows the same
   callback generation as the compared row and the same service version, credential source, and
-  canonical ID as the service binding that the comparison used (the locked read projects these
-  service columns into `ServiceBinding`). A newer callback generation means the user reconnected:
+  canonical ID as the locked service state that the comparison used (the locked read projects these
+  service columns into `LockedService`). A newer callback generation means the user reconnected:
   the new session stays untouched and a release re-evaluates the new session once; a second
-  reconnect during that evaluation returns the transient `session_changed` detail. A changed service binding means the comparison used a stale service, for example an
+  reconnect during that evaluation returns the transient `session_changed` detail. A changed locked service state means the comparison used a stale service, for example an
   Admin switch from filesystem A to stored B followed by a reconnect on B before the first session
   read: the request writes nothing and re-evaluates once from a fresh session and service read; a
-  second stale binding returns the transient `credential_source_unavailable` failure without
+  second stale service state returns the transient `credential_source_unavailable` failure without
   writing.
 - Detection is per replica. Each replica acts on its own mount. While mounts disagree after a
   publication, a lagging replica can release a token of an unmarked session established with the
@@ -226,7 +226,7 @@ resolved `*model.ThirdpartyOAuth2ProviderEntity` when it calls `GetValidAccessTo
 - The session sweep reaches `refreshLockedSession` only for candidates that `CanRefresh()`. A
   candidate without a refresh token goes through `checkUnrefreshableSweepCandidate`. In its locked,
   still-due branch and before it returns unavailable, it runs steps 3 and 4 for a `filesystem`
-  service with the credential source and binding from `ServiceBinding`, without a provider lookup
+  service with the credential source and service state from `LockedService`, without a provider lookup
   or a secret read. A first detection persists the invalidation and counts `failed`; the next
   sweep excludes the session. A dry run reads no file and writes nothing.
 **Rationale**: A file change has no Admin write to record, so detection stays per session and per
