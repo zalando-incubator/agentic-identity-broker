@@ -65,67 +65,69 @@ result := {"action":"approval_required"}
 		}
 	})
 
-	// Scenario 2.6 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-	It("terminates header and body requests on uncached broker policy denial without consent or downstream controls", func(ctx SpecContext) {
-		for _, variant := range variants {
-			By(variant.name)
-			environment, broker := variant.environment, variant.broker
-			client, connection := environment.NewExtProcClient()
-			DeferCleanup(func() { Expect(connection.Close()).To(Succeed()) })
-			for attempt := 1; attempt <= 2; attempt++ {
-				headers := helpers.NewRequestHeaders().WithPath("/").WithBearerToken(broker.Subject).
-					WithAgentgatewayProtocol("mcp").WithTokenExchangeMetadata(broker.Subject, brokerfixtures.OPATokenExchangeResource).
-					WithEndOfStream(!variant.body)
-				var response *extprocv3.ProcessingResponse
-				if variant.body {
-					request := headers.WithHeader(":method", "POST").WithHeader("content-type", "application/json").BuildWithMetadata()
-					first, second := helpers.SendHeadersAndBody(ctx, client, request, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"inventory.read","arguments":{}}}`))
-					Expect(helpers.ExtractMutatedAuthorizationHeader(first)).To(BeEmpty())
-					Expect(second).To(BeNil(), "denial terminates at headers without buffering, local policy, or body forwarding")
-					response = first
-				} else {
-					response = helpers.SendRequestHeaders(ctx, client, headers.BuildWithMetadata())
-				}
-				Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
-				var body map[string]any
-				Expect(json.Unmarshal([]byte(helpers.ExtractImmediateResponseBody(response)), &body)).To(Succeed())
-				Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPATokenExchangeDeniedDescription}))
-				Expect(helpers.ExtractImmediateResponseHeader(response, "Content-Type")).To(Equal("application/json"))
-				Expect(helpers.ExtractImmediateResponseHeader(response, "Cache-Control")).To(Equal("no-store"))
-				Expect(helpers.ExtractImmediateResponseHeader(response, "WWW-Authenticate")).To(BeEmpty())
-				Expect(helpers.ExtractImmediateResponseHeader(response, "Location")).To(BeEmpty())
-				Expect(helpers.ExtractMutatedAuthorizationHeader(response)).To(BeEmpty())
-				Expect(broker.Count("/access/v1/evaluation")).To(Equal(attempt), "denial must never enter the permit cache or stale fallback")
-				evaluations := broker.Responses("/access/v1/evaluation")
-				Expect(evaluations).To(HaveLen(attempt))
-				Expect(evaluations[attempt-1].StatusCode).To(Equal(http.StatusOK))
-				Expect(evaluations[attempt-1].Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"reason_admin": map[string]any{"code": "client_policy_denied"}}}))
-				Expect(environment.PolicyCallCount()).To(BeZero())
-				Expect(environment.MockApprovalBroker.TargetedReadCount()).To(BeZero())
-				Expect(environment.MockApprovalBroker.CreateCount()).To(BeZero())
-				Expect(environment.MockApprovalBroker.ConsumeCount()).To(BeZero())
-				Expect(broker.Count("/api/approvals")).To(BeZero())
-				Expect(broker.Upstream.GetTokenRequests()).To(BeEmpty(), "no provider token fetch or refresh")
-				if variant.body {
-					Expect(broker.Count("/oauth2/token")).To(BeNumerically(">=", 1), "body path completes concurrent exchange without overriding policy denial")
-					exchanges := broker.Responses("/oauth2/token")
-					Expect(exchanges).NotTo(BeEmpty())
-					if variant.grant && variant.exchangeAllow {
-						Expect(exchanges[0].StatusCode).To(Equal(http.StatusOK))
-						Expect(exchanges[0].Body["access_token"]).To(Equal(brokerfixtures.OPATokenExchangeOpaqueToken))
+	Context("Story 2", func() {
+		// Scenario 2.6 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
+		It("terminates header and body requests on uncached broker policy denial without consent or downstream controls", func(ctx SpecContext) {
+			for _, variant := range variants {
+				By(variant.name)
+				environment, broker := variant.environment, variant.broker
+				client, connection := environment.NewExtProcClient()
+				DeferCleanup(func() { Expect(connection.Close()).To(Succeed()) })
+				for attempt := 1; attempt <= 2; attempt++ {
+					headers := helpers.NewRequestHeaders().WithPath("/").WithBearerToken(broker.Subject).
+						WithAgentgatewayProtocol("mcp").WithTokenExchangeMetadata(broker.Subject, brokerfixtures.OPATokenExchangeResource).
+						WithEndOfStream(!variant.body)
+					var response *extprocv3.ProcessingResponse
+					if variant.body {
+						request := headers.WithHeader(":method", "POST").WithHeader("content-type", "application/json").BuildWithMetadata()
+						first, second := helpers.SendHeadersAndBody(ctx, client, request, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"inventory.read","arguments":{}}}`))
+						Expect(helpers.ExtractMutatedAuthorizationHeader(first)).To(BeEmpty())
+						Expect(second).To(BeNil(), "denial terminates at headers without buffering, local policy, or body forwarding")
+						response = first
 					} else {
-						Expect(exchanges[0].StatusCode).To(Equal(http.StatusForbidden))
-						Expect(exchanges[0].Body["error"]).To(Equal("access_denied"))
-						if variant.exchangeAllow {
-							Expect(exchanges[0].Body["error_uri"]).To(Equal(broker.URL + "/agents/" + brokerfixtures.OPATokenExchangeAgentID))
-						} else {
-							Expect(exchanges[0].Body).NotTo(HaveKey("error_uri"))
-						}
+						response = helpers.SendRequestHeaders(ctx, client, headers.BuildWithMetadata())
 					}
-				} else {
-					Expect(broker.Count("/oauth2/token")).To(BeZero(), "header path denies before exchange")
+					Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
+					var body map[string]any
+					Expect(json.Unmarshal([]byte(helpers.ExtractImmediateResponseBody(response)), &body)).To(Succeed())
+					Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPATokenExchangeDeniedDescription}))
+					Expect(helpers.ExtractImmediateResponseHeader(response, "Content-Type")).To(Equal("application/json"))
+					Expect(helpers.ExtractImmediateResponseHeader(response, "Cache-Control")).To(Equal("no-store"))
+					Expect(helpers.ExtractImmediateResponseHeader(response, "WWW-Authenticate")).To(BeEmpty())
+					Expect(helpers.ExtractImmediateResponseHeader(response, "Location")).To(BeEmpty())
+					Expect(helpers.ExtractMutatedAuthorizationHeader(response)).To(BeEmpty())
+					Expect(broker.Count("/access/v1/evaluation")).To(Equal(attempt), "denial must never enter the permit cache or stale fallback")
+					evaluations := broker.Responses("/access/v1/evaluation")
+					Expect(evaluations).To(HaveLen(attempt))
+					Expect(evaluations[attempt-1].StatusCode).To(Equal(http.StatusOK))
+					Expect(evaluations[attempt-1].Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"reason_admin": map[string]any{"code": "client_policy_denied"}}}))
+					Expect(environment.PolicyCallCount()).To(BeZero())
+					Expect(environment.MockApprovalBroker.TargetedReadCount()).To(BeZero())
+					Expect(environment.MockApprovalBroker.CreateCount()).To(BeZero())
+					Expect(environment.MockApprovalBroker.ConsumeCount()).To(BeZero())
+					Expect(broker.Count("/api/approvals")).To(BeZero())
+					Expect(broker.Upstream.GetTokenRequests()).To(BeEmpty(), "no provider token fetch or refresh")
+					if variant.body {
+						Expect(broker.Count("/oauth2/token")).To(BeNumerically(">=", 1), "body path completes concurrent exchange without overriding policy denial")
+						exchanges := broker.Responses("/oauth2/token")
+						Expect(exchanges).NotTo(BeEmpty())
+						if variant.grant && variant.exchangeAllow {
+							Expect(exchanges[0].StatusCode).To(Equal(http.StatusOK))
+							Expect(exchanges[0].Body["access_token"]).To(Equal(brokerfixtures.OPATokenExchangeOpaqueToken))
+						} else {
+							Expect(exchanges[0].StatusCode).To(Equal(http.StatusForbidden))
+							Expect(exchanges[0].Body["error"]).To(Equal("access_denied"))
+							if variant.exchangeAllow {
+								Expect(exchanges[0].Body["error_uri"]).To(Equal(broker.URL + "/agents/" + brokerfixtures.OPATokenExchangeAgentID))
+							} else {
+								Expect(exchanges[0].Body).NotTo(HaveKey("error_uri"))
+							}
+						}
+					} else {
+						Expect(broker.Count("/oauth2/token")).To(BeZero(), "header path denies before exchange")
+					}
 				}
 			}
-		}
+		})
 	})
 })

@@ -1112,7 +1112,7 @@ func expectOPAMissingGrant(response *helpers.AuthZENResponse) {
 	Expect(response.Header.Get("Content-Type")).To(Equal("application/json"))
 	Expect(response.Header.Get("Cache-Control")).To(Equal("no-store"))
 	Expect(response.Header.Get("Pragma")).To(Equal("no-cache"))
-	Expect(response.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": "User authorization is insufficient. Please re-consent.", "error_uri": opaConsentURL()}))
+	Expect(response.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": "User authorization is insufficient. Please re-consent.", "error_uri": opaConsentURL(), "scope": fixtures.OPATokenExchangePublicURL + "/sessions/company-platform"}))
 }
 
 func expectOPAEvaluationDenied(response *helpers.AuthZENResponse) {
