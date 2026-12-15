@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 662
+    "investigation_after": 663
   },
   "issues": [
     {
@@ -432,21 +432,25 @@
       "note": "Revised issue now explicitly requires account/link-version invalidation, authoritative request-time ceiling and stale-grant checks, shared GrantResolver and approval rejection. Prior cache guidance should use this settled contract; no machine implementation."
     },
     {
-      "number": 722,
+      "number": 663,
+      "state": "commented",
+      "updated_at": "2026-12-15",
+      "note": "Both root deadcode JSON scans on 72f4b2bd succeed: 64 test-only functions, 25 tokenexchange, seven Builder methods. Posted cross-package vector/global-setter migration boundaries, three redaction exceptions and structured fail-closed recipe plan. Focused race suites pass; no enforcement implemented."
+    },
+    {
+      "number": 212,
       "state": "deferred",
-      "updated_at": "2026-12-14",
-      "note": "Live issue links active security fix #735 for Go1.27.5 and x/net0.64.0. No duplicate toolchain patch or follow-up comment; existing diagnosis retained pending merge/scan. No fresh full security scan."
+      "updated_at": "2026-12-15",
+      "note": "Maintainer closed #424 unmerged Dec14. No reopening/replacement without new direction; preserve existing issue discussion and avoid repeating prior integration attempts."
+    },
+    {
+      "number": 244,
+      "state": "deferred",
+      "updated_at": "2026-12-15",
+      "note": "Maintainer closed #433 unmerged Dec14. No replacement documentation PR without new direction; existing issue comment remains available."
     }
   ],
   "fixes": [
-    {
-      "issue": 212,
-      "pr": 424,
-      "branch": "repo-assist/fix-issue-212-default-session-redirect-07d7cd244add9c6e",
-      "status": "open",
-      "updated_at": "2026-12-06",
-      "note": "Live non-draft #424 head 70c0c671 remains dirty; check runs and external test statuses pass only old head. Main append delta ~8 MB exceeds prior 4 MiB publication budget; deferred integration, no oversized push/history rewrite."
-    },
     {
       "issue": 416,
       "pr": 432,
@@ -454,14 +458,6 @@
       "status": "blocked",
       "updated_at": "2026-11-20",
       "note": "Head 44269352 unchanged and dirty. Prior oversized publication remains blocked; no repeat push/history rewrite. Current head external pipeline passes, not merge validation. Approved maintainer integration path still needed."
-    },
-    {
-      "issue": 244,
-      "pr": 433,
-      "branch": "repo-assist/fix-issue-244-service-api-docs-1136b4beeff18f5b",
-      "status": "open",
-      "updated_at": "2026-11-06",
-      "note": "Verified live draft #433 and actual published branch; pipeline and unit/integration/all E2E statuses passed. Replaces unresolved publication record; do not duplicate."
     },
     {
       "issue": 353,
@@ -528,46 +524,46 @@
       "follow_up": null
     },
     {
-      "area": "dependencies",
-      "checked_at": "2026-12-12",
-      "result": "#723 module bundle does not change root Go1.27.4 selection; posted #722 toolchain fix guidance. #682 no longer open and removed from fixes; #719 remains merged. No dependency bundle or second PR.",
-      "follow_up": null
-    },
-    {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-14",
-      "result": "Read heads, both check/status channels, reviews/comments/threads for all eight PRs. No code-check failures; classification fails #420/#448/#734, approvals pending. #424/#432/#448/#456 dirty. Known publication/integration blockers retained; no redundant push/comment.",
-      "follow_up": "Maintainer classification and approved conflict integration remain needed; do not retry known oversized publication."
+      "checked_at": "2026-12-15",
+      "result": "Six open Repo Assist PRs: read heads, checks, statuses and feedback. No code-check failures; #420/#448/#734 classification failures, all await approvals. #432/#448/#456 dirty. #424/#433 closed unmerged; removed stale fix/review work. No repeat pushes/comments.",
+      "follow_up": "Keep #432 publication hold; maintainer classification and conflict integration remain needed."
     },
     {
       "area": "code",
-      "checked_at": "2026-12-14",
-      "result": "#662: compared package-local lint helper discovery with module-wide docs associations, generic Origin normalization and unresolved gaps. Posted positioned typed facts, cross-package aggregation and module-build acceptance plan; no extractor implemented.",
-      "follow_up": "Resume oldest-first investigation after #662; next #663. Maintenance-only, no new PRs."
+      "checked_at": "2026-12-15",
+      "result": "#663: successful default-build root deadcode scans still find 64 test-only functions (25 tokenexchange; seven Builder methods). Posted shared-fixture/global-setter migration limits, redaction exceptions and structured comparison/failure requirements. No cleanup/enforcement change.",
+      "follow_up": "Continue #664; review exceptions individually before a reachability gate."
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-14",
-      "result": "Complete telemetrydoc suite including byte-for-byte TestReferenceIsCurrent passes uncached with race detector via just override. telemetrylint module race tests also pass uncached. No code edits, new tests, custom-linter build or full repository gate.",
+      "checked_at": "2026-12-15",
+      "result": "Uncached race-enabled tokenexchange, toolpattern and ExtProc approval suites pass via maintained just override. Initial hyphen-leading override was rejected before execution; corrected invocation passed. No source changes, full gate, browser or Docker run.",
       "follow_up": null
     },
     {
-      "area": "hygiene",
-      "checked_at": "2026-12-14",
-      "result": "Overlapping oldest/newest open-issue lists, unlabelled search and all open PRs inspected; no unlabelled items. All 74 monthly targets remain open; reread comments/checklist, no completed boxes. Refreshed settled #472/#458 designs and active #735 fix in summary.",
-      "follow_up": null
-    },
-    {
-      "area": "release",
-      "checked_at": "2026-12-14",
-      "result": "Latest release remains v0.2.30 with capability metadata #731. No new release proposal; scheduled maintenance-only cap remains eight PRs.",
+      "area": "dependencies",
+      "checked_at": "2026-12-15",
+      "result": "Read six open Dependabot PR file sets. Existing #714/#716/#723 already group web/actions/Go updates; #601 is a React-plugin major and #602 also changes 14 screenshots. No newly established compatible bundle; no duplicate dependency PR or compatibility claim.",
       "follow_up": null
     },
     {
       "area": "ci",
-      "checked_at": "2026-12-14",
-      "result": "#722 remains open and now links active security fix #735. No new scan run or claim of patched main; avoid duplicate patch and stale requests for an unassigned toolchain fix.",
-      "follow_up": "Follow #735 merge and subsequent complete security result."
+      "checked_at": "2026-12-15",
+      "result": "#735 merged; #722 closed. Root selects Go1.27.5 and x/net0.64.0. Latest scheduled Security 49444212882 at 019ab052 passed, including Scan repository step. No local fresh full scan; remove stale pending-toolchain advice.",
+      "follow_up": null
+    },
+    {
+      "area": "hygiene",
+      "checked_at": "2026-12-15",
+      "result": "Reread monthly checklist/comments and overlapping oldest/newest issue inventories. Of 74 prior monthly targets only #424/#433/#722 closed; remove those actions. No completed boxes. Six current Repo Assist drafts, not stale eight-PR inventory.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-15",
+      "result": "Latest release v0.2.32 published today contains #736 and migration Job selector fix #738. Current checkout matches released 72f4b2bd; no release-preparation PR warranted.",
+      "follow_up": null
     }
   ],
   "completed_actions": [
@@ -603,12 +599,12 @@
     {
       "task": 6,
       "item": "Integrate remaining PR conflicts within publication limits",
-      "note": "#640 merged; remove its integration work. Preserve #432 approved-integration and #424 publication-budget blockers. Remaining PRs need current checks before updates; do not repeat blocked pushes."
+      "note": "#424 and #433 closed unmerged; do not revive. #432 retains approved-integration/publication hold; #448/#456 still dirty. Preserve append-only history and do not repeat oversized pushes."
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #662",
-      "note": "#662 shared extractor investigated with both baseline suites passing. Continue #663 production functions called only by tests. #687 already has #734; #659 has #733. Do not duplicate #725/#726/#735."
+      "item": "Resume oldest-first investigation after #663",
+      "note": "Current reachability scans and focused race suites completed; #663 still needs per-symbol review. Next #664 comment-rule evaluation. Avoid duplicating active maintainer stacks."
     }
   ]
 }
