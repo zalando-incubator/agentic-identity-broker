@@ -118,6 +118,7 @@ The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
 `depguard` enforces the hexagonal import boundaries that `internal/AGENTS.md` lists.
 `tools/lintrules/testdata` has a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
+`just lint` first runs `just openapi-validate`, which validates both OpenAPI 3.0.3 documents, including resolved references and examples.
 Security scanner versions are pinned in `scripts/security-scan.sh`.
 
 The frontend and documentation-site manifests use npm overrides for transitive security fixes.
@@ -125,11 +126,14 @@ Commit the corresponding lockfile when changing an override. Verify both site bu
 instrumented frontend build (`VITE_COVERAGE=1 npm run build --prefix web`). The frontend's
 js-yaml 4 override removes the unpatched sprintf-js dependency from coverage tooling.
 
-The root `osv-scanner.toml` temporarily excludes three go-jose v3 advisories and one deepmerge
-advisory until 2026-11-30. Neither package has a patched release. go-jose v3 arrives only through
-ory/fosite, whose HTTP request parsers the broker does not call; deepmerge runs only on
-repository-controlled SVGO configuration during the documentation build. Reassess these
-exceptions at expiry, when fosite moves to go-jose v4, or if either path starts accepting
+The root `osv-scanner.toml` is the source of truth for scanner exceptions. Read the current IDs,
+reasons, and UTC expiry (`ignoreUntil`) there. At the time of writing, it excludes three go-jose v3
+flaws until 2027-01-31 00:00 UTC: CBC-HMAC panics (GHSA-4w3g-jfj2-cw2q), RSA JWK parsing
+(GHSA-mgcc-cww5-fp2q), and JSON parsing panics (GHSA-vvm8-gf78-28g4). GO-2026-6813 is the Go
+vulnerability database's combined entry for the CBC-HMAC and JSON flaws, not a fourth flaw.
+Reassess and remove it together with those two entries. go-jose v3 has no patched release and
+arrives only through ory/fosite, whose HTTP request parsers the broker does not call. Reassess
+these exceptions at expiry, when fosite moves to go-jose v4, or if that path starts accepting
 untrusted input.
 
 Both commands must pass before you open a pull request.

@@ -834,3 +834,31 @@ func TestHelmStoragePostgresModesRenderExpectedResources(t *testing.T) {
 		require.Contains(t, objects, "postgresql/identity-broker-agentic-identity-broker")
 	})
 }
+
+func TestHelmMigrationJobPodLabels(t *testing.T) {
+	t.Run("keeps the job pod out of the broker Deployment, Service and PDB selectors", func(t *testing.T) {
+		output := renderHelmTemplate(t,
+			"--show-only", "templates/job-migrate.yaml",
+			"--set", "postgresql.operator.enabled=true",
+			"--set", "postgresql.operator.teamId=identity",
+			"--set-string", "commonLabels.team=identity",
+			"--set-string", `commonLabels.app\.kubernetes\.io/name=agentic-identity-broker`,
+		)
+		var job struct {
+			Spec struct {
+				Template struct {
+					Metadata struct {
+						Labels map[string]string `yaml:"labels"`
+					} `yaml:"metadata"`
+				} `yaml:"template"`
+			} `yaml:"spec"`
+		}
+		require.NoError(t, yaml.Unmarshal([]byte(output), &job))
+		labels := job.Spec.Template.Metadata.Labels
+
+		require.NotContains(t, labels, "app.kubernetes.io/name")
+		require.Equal(t, "migration", labels["app.kubernetes.io/component"])
+		require.Equal(t, "broker", labels["app.kubernetes.io/instance"])
+		require.Equal(t, "identity", labels["team"], "commonLabels still reach the job pod")
+	})
+}

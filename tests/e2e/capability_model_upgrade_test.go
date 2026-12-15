@@ -65,7 +65,7 @@ const journey2LegacySession = `
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $10)
 `
 
-func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
+func journey2Service(serviceID id.ServiceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
 	service := fixtures.ServiceWithID(serviceID)
 	service.CanonicalID = ptr.To(canonicalID)
 	service.DisplayName = name
@@ -147,8 +147,8 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		By("seeding Journey 2 before the upgrade, at migration 053")
 		legacy, err := storageadapter.NewAdapter(&config.Storage, logger)
 		Expect(err).NotTo(HaveOccurred())
-		github := journey2Service(journey2GitHubID, "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
-		slack := journey2Service(journey2SlackID, "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
+		github := journey2Service(id.MustParseServiceID(journey2GitHubID), "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
+		slack := journey2Service(id.MustParseServiceID(journey2SlackID), "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
 		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
 			Expect(legacy.Services().Create(ctx, service)).To(Succeed())
 		}
@@ -173,7 +173,7 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 		// invalidated existing sessions would fail them.
 		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
 			for serviceID, scope := range map[string]string{journey2GitHubID: journey2GitHubScope, journey2SlackID: journey2SlackScope} {
-				session := fixtures.SessionForServiceWithScopes(principal, serviceID, []string{scope})
+				session := fixtures.SessionForServiceWithScopes(principal, id.MustParseServiceID(serviceID), []string{scope})
 				_, err = db.ExecContext(ctx, journey2LegacySession, session.ID.String(), session.Principal.String(), session.ServiceID.String(),
 					session.EncryptedAccessToken, session.EncryptedRefreshToken, session.TokenType, session.AccessTokenExpiresAt,
 					pq.Array(session.Scope), session.EncryptionContext, session.CreatedAt)

@@ -196,7 +196,7 @@ func (j *clientIDJourney) authorizeAgent(principals []string, services ...id.Ser
 	}
 	covered := append([]id.ServiceID{fixtures.PlaceholderServiceID}, services...)
 	for _, principal := range principals {
-		grant := fixtures.ActiveGrant(principal, j.agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"profile"})
+		grant := fixtures.ActiveGrant(principal, j.agent.ID, fixtures.PlaceholderServiceID, []string{"profile"})
 		grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, covered...)}
 		Expect(j.Storage.UserGrants().Create(ctx, grant)).To(Succeed())
 	}
@@ -540,7 +540,7 @@ func startImpersonationTarget(j *clientIDJourney) impersonationTarget {
 		ServiceID: serviceID, RequirementType: storagedomain.RequirementTypeMandatory, RequiredScopes: []string{"profile"},
 	}}
 	Expect(j.Storage.Agents().Create(ctx, agent)).To(Succeed())
-	grant := fixtures.ActiveGrant(j.Principal, agent.ID.String(), serviceID.String(), []string{"profile"})
+	grant := fixtures.ActiveGrant(j.Principal, agent.ID, serviceID, []string{"profile"})
 	grant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{fixtures.GrantEntry(set.ID, serviceID)}
 	Expect(j.Storage.UserGrants().Create(ctx, grant)).To(Succeed())
 	Expect(j.connect(j.Principal, serviceID)).To(Equal(fixtures.CredentialClientID))
