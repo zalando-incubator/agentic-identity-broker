@@ -2968,3 +2968,22 @@ test("the status names the queued chunk, a pause, a lost chunk, and a threat det
   assert.ok(running.created[0].body.startsWith("## Spec Kit · ⏳ Implementing chunk 2 of up to 15\n"));
   assert.ok(running.created[0].body.includes("Started automatically after the previous chunk pushed its commits."));
 });
+
+test("the automatic architecture review follows only a complete implementation, not a partial chunk", (t) => {
+  const file = path.join(__dirname, "../workflows/speckit-assisted.yml");
+  if (!fs.existsSync(file)) return t.skip("the route job checks out only .github/scripts");
+  const blocks = {};
+  let name;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    const header = line.match(/^  ([a-z]+):$/);
+    if (header) blocks[(name = header[1])] = [];
+    else if (name) blocks[name].push(line);
+  }
+  const verify = blocks.verify.join("\n");
+  assert.match(verify, /^      status: \$\{\{ steps\.verify\.outputs\.status \}\}$/m);
+  assert.match(verify, /const result = await verify\([^)]*\);\n\s*core\.setOutput\('status', result\.status\);/);
+  const condition = blocks.review.join("\n").match(/^    if: >-\n([\s\S]*?)\n    permissions:/m)[1].replace(/\s+/g, " ");
+  assert.ok(condition.includes("needs.route.outputs.action == 'review' ||"), condition);
+  assert.ok(condition.includes("needs.implement.result == 'success' && needs.verify.result == 'success' && " +
+    "needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''"), condition);
+});

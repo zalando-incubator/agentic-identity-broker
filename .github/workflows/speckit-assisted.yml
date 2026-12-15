@@ -467,6 +467,7 @@ jobs:
       pull-requests: read
     outputs:
       error: ${{ steps.verify.outputs.error }}
+      status: ${{ steps.verify.outputs.status }}
     steps:
       - name: Checkout trusted verifier only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -484,7 +485,8 @@ jobs:
           script: |
             const { verify } = require('./.github/scripts/speckit-automation.cjs');
             try {
-              await verify({ github, context, comment: process.env.RESULT_COMMENT, phase: process.env.RESULT_PHASE });
+              const result = await verify({ github, context, comment: process.env.RESULT_COMMENT, phase: process.env.RESULT_PHASE });
+              core.setOutput('status', result.status);
             } catch (error) {
               core.setOutput('error', error.message);
               throw error;
@@ -535,13 +537,15 @@ jobs:
             }
 
   # A completed implementation, or a maintainer's /architecture-review, gets the architectural review in this run.
-  # A CI repair does not: the implementation it repairs was already reviewed.
+  # A CI repair does not: the implementation it repairs was already reviewed. Nor does a partial chunk: the run that
+  # completes the implementation reviews all of it.
   review:
     needs: [route, implement, verify]
     if: >-
       always() && needs.route.result == 'success' &&
       (needs.route.outputs.action == 'review' ||
-        (needs.implement.result == 'success' && needs.verify.result == 'success' && needs.route.outputs.validation == ''))
+        (needs.implement.result == 'success' && needs.verify.result == 'success' &&
+          needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''))
     permissions:
       actions: read
       checks: read
