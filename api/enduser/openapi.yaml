@@ -113,9 +113,9 @@ info:
     Replaces `2.3.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
     established with another client ID: third-party token exchange returns `400 invalid_grant` with
     the service-specific recovery `error_uri` even when the stored access token has not expired, and
-    `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` (including
-    on first detection of a changed filesystem client-ID file, which returned `500 internal_error` in
-    `2.x`). Response shapes do not change.
+    `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. On first
+    detection of a changed filesystem client-ID file, and after an Admin client-ID change on a
+    shared-secret service, it returned `500 internal_error` in `2.x`. Response shapes do not change.
 
   version: 3.0.0
   contact:
