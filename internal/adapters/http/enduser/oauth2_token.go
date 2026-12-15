@@ -22,6 +22,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -177,12 +178,12 @@ func copyForm(form url.Values) url.Values {
 
 // requestAttributes passes the transport facts of the token request to impersonation. Policy
 // decisions and credential filtering stay in the domain.
-func requestAttributes(r *http.Request, rawForm url.Values) impersonation.RequestAttributes {
+func requestAttributes(r *http.Request, rawForm url.Values) policyenvelope.RequestAttributes {
 	headers := make(map[string][]string, len(r.Header))
 	for name, values := range r.Header {
 		headers[name] = append([]string(nil), values...)
 	}
-	return impersonation.RequestAttributes{
+	return policyenvelope.RequestAttributes{
 		Method:      r.Method,
 		Path:        r.URL.Path,
 		RawQuery:    r.URL.RawQuery,

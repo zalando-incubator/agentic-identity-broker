@@ -205,11 +205,11 @@ func (a *App) addKeyFileHealth(components map[string]string) {
 
 // newImpersonationPolicyFactory builds the shared impersonation OPA engine on demand; NewService
 // calls it only when a rule selects OPA.
-func (b *Builder) newImpersonationPolicyFactory() impersonation.PolicySourceFactory {
-	return func(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef,
-		admit ports.ImpersonationPolicyAdmission,
-	) (ports.ImpersonationPolicySource, error) {
-		return policyopa.NewImpersonationPolicySource(cfg, decisions, admit, b.logger)
+func (b *Builder) newImpersonationPolicyFactory() ports.PolicySourceFactory {
+	return func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef,
+		admit ports.PolicyAdmission,
+	) (ports.PolicySource, error) {
+		return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.ImpersonationConsumer, b.logger)
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-func localRevision(t *testing.T, modules map[string]string, data map[string]any, decisions ...ports.ImpersonationPolicyDecisionRef) ports.ImpersonationPolicyRevision {
+func localRevision(t *testing.T, modules map[string]string, data map[string]any, decisions ...ports.PolicyDecisionRef) ports.PolicyRevision {
 	t.Helper()
 	s := &source{decisions: decisions, admit: admitAll, telemetry: newTelemetry(discardLogger()), instance: "test", admitted: make(chan struct{})}
 	require.True(t, s.consider(context.Background(), candidateInput{
@@ -26,11 +26,11 @@ func TestRevisionDecisions(t *testing.T) {
 	}
 	cases := map[string]struct {
 		body   string
-		want   ports.ImpersonationPolicyAction
+		want   ports.PolicyAction
 		target error
 	}{
-		"allow with ignored members": {`result := {"action": "allow", "reasons": ["x"], "approval_context": {}}`, ports.ImpersonationPolicyAllow, nil},
-		"deny":                       {`result := {"action": "deny", "reasons": ["governance"]}`, ports.ImpersonationPolicyDeny, nil},
+		"allow with ignored members": {`result := {"action": "allow", "reasons": ["x"], "approval_context": {}}`, ports.PolicyAllow, nil},
+		"deny":                       {`result := {"action": "deny", "reasons": ["governance"]}`, ports.PolicyDeny, nil},
 		"undefined":                  {`result := {"action": "allow"} if input.never`, "", ports.ErrPolicyDecisionInvalid},
 		"non-object":                 {`result := "allow"`, "", ports.ErrPolicyDecisionInvalid},
 		"set of results":             {`result contains {"action": "allow"}`, "", ports.ErrPolicyDecisionInvalid},
@@ -44,7 +44,7 @@ func TestRevisionDecisions(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			rev := localRevision(t, module(tc.body), nil, decision("rule", "company.impersonation", "result"))
-			action, err := rev.Evaluate(context.Background(), "rule", ports.ImpersonationPolicyInput{"text": "not-a-number"})
+			action, err := rev.Evaluate(context.Background(), "rule", ports.PolicyInput{"text": "not-a-number"})
 			if tc.target != nil {
 				require.ErrorIs(t, err, tc.target)
 				assert.Empty(t, action)
@@ -70,13 +70,13 @@ result := {"action": "allow"} if {
 	data.governance.allowed
 }
 `}, governance(true), decision("rule", "company.impersonation", "result"))
-	action, err := rev.Evaluate(context.Background(), "rule", ports.ImpersonationPolicyInput{"context": map[string]any{
+	action, err := rev.Evaluate(context.Background(), "rule", ports.PolicyInput{"context": map[string]any{
 		"client_assertion": map[string]any{"level": float64(3)},
 		"actor_token":      map[string]any{"groups": []any{"a", "b"}},
 		"subject_token":    map[string]any{"profile": map[string]any{"nested": map[string]any{"k": true}}},
 	}})
 	require.NoError(t, err)
-	assert.Equal(t, ports.ImpersonationPolicyAllow, action)
+	assert.Equal(t, ports.PolicyAllow, action)
 }
 
 func TestRevisionTimeoutAndCancellation(t *testing.T) {
@@ -113,7 +113,7 @@ func TestRevisionExpiredDeadlineNeverAllows(t *testing.T) {
 	ref.EvaluationTimeout = time.Nanosecond
 	rev := localRevision(t, map[string]string{"/p.rego": allowPolicy}, governance(true), ref)
 	for range 200 {
-		action, err := rev.Evaluate(context.Background(), "rule", ports.ImpersonationPolicyInput{"context": map[string]any{}})
+		action, err := rev.Evaluate(context.Background(), "rule", ports.PolicyInput{"context": map[string]any{}})
 		require.ErrorIs(t, err, ports.ErrPolicyEvaluationFailed)
 		require.Empty(t, action)
 	}

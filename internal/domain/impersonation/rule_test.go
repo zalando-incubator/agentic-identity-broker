@@ -63,14 +63,14 @@ func TestValidateRuleInvariantsAcceptsExactlyOneEngine(t *testing.T) {
 }
 
 func TestOPADecisionDefaultsApplyAtUse(t *testing.T) {
-	assert.Equal(t, ports.ImpersonationPolicyDecisionRef{
-		Rule: "governed", Package: "aib.broker.impersonation", Decision: "result", EvaluationTimeout: 100 * time.Millisecond,
+	assert.Equal(t, ports.PolicyDecisionRef{
+		Name: "governed", Package: "aib.broker.impersonation", Decision: "result", EvaluationTimeout: 100 * time.Millisecond,
 	}, opaDecisionRef(opaRule("governed")))
 
 	rule := opaRule("governed")
 	rule.Authorization.OPA = ports.ImpersonationRuleOPADecision{Package: "company.impersonation", Decision: "allow", EvaluationTimeout: time.Second}
-	assert.Equal(t, ports.ImpersonationPolicyDecisionRef{
-		Rule: "governed", Package: "company.impersonation", Decision: "allow", EvaluationTimeout: time.Second,
+	assert.Equal(t, ports.PolicyDecisionRef{
+		Name: "governed", Package: "company.impersonation", Decision: "allow", EvaluationTimeout: time.Second,
 	}, opaDecisionRef(rule))
 }
 

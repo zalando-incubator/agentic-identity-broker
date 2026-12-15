@@ -14,26 +14,26 @@ import (
 
 var governedDecision = decision("governed", "company.impersonation", "result")
 
-func startManaged(t *testing.T, bootstrap string, admit ports.ImpersonationPolicyAdmission, decisions ...ports.ImpersonationPolicyDecisionRef) ports.ImpersonationPolicySource {
+func startManaged(t *testing.T, bootstrap string, admit ports.PolicyAdmission, decisions ...ports.PolicyDecisionRef) ports.PolicySource {
 	t.Helper()
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{
-		Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: bootstrap},
-	}, decisions, admit, discardLogger())
+	src, err := NewPolicySource(ports.OPAEngineConfig{
+		Policy: ports.OPAPolicyLocation{ConfigFile: bootstrap},
+	}, decisions, admit, ImpersonationConsumer, discardLogger())
 	require.NoError(t, err)
 	t.Cleanup(func() { src.Stop(context.Background()) })
 	return src
 }
 
-func awaitReady(t *testing.T, src ports.ImpersonationPolicySource, timeout time.Duration) error {
+func awaitReady(t *testing.T, src ports.PolicySource, timeout time.Duration) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	return src.AwaitReady(ctx)
 }
 
-func evaluate(t *testing.T, rev ports.ImpersonationPolicyRevision) ports.ImpersonationPolicyAction {
+func evaluate(t *testing.T, rev ports.PolicyRevision) ports.PolicyAction {
 	t.Helper()
-	action, err := rev.Evaluate(context.Background(), "governed", ports.ImpersonationPolicyInput{})
+	action, err := rev.Evaluate(context.Background(), "governed", ports.PolicyInput{})
 	require.NoError(t, err)
 	return action
 }
@@ -48,12 +48,12 @@ func TestManagedSourceReadyOnFirstAdmittedSnapshot(t *testing.T) {
 	require.NotNil(t, rev)
 	assert.Equal(t, "impersonation=r1", rev.Label())
 	assert.NotEmpty(t, rev.AdmissionID())
-	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, rev))
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, rev))
 
 	server.publish(t, "impersonation", "r2", map[string]string{"/p.rego": allowPolicy}, governance(false))
 	require.Eventually(t, func() bool { return src.Current().Label() == "impersonation=r2" }, 10*time.Second, 50*time.Millisecond)
-	assert.Equal(t, ports.ImpersonationPolicyDeny, evaluate(t, src.Current()))
-	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, rev), "a held revision is immutable")
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, rev), "a held revision is immutable")
 	assert.NotEqual(t, rev.AdmissionID(), src.Current().AdmissionID())
 
 	held := src.Current()
@@ -92,7 +92,7 @@ func TestManagedSourceKeepsTheActiveRevision(t *testing.T) {
 				return server.requests > before+1
 			}, 10*time.Second, 50*time.Millisecond)
 			assert.Same(t, r1, src.Current())
-			assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
+			assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
 			server.set(func(s *bundleServer) { s.failing = false })
 		})
 	}
@@ -105,7 +105,7 @@ func TestManagedSourceRequiresEveryConfiguredBundleInOneSnapshot(t *testing.T) {
 	src := startManaged(t, server.bootstrap(t, "", "governance", "lookup"), requireDecisions("governed"), governedDecision)
 
 	err := awaitReady(t, src, 3*time.Second)
-	var notReady *ports.ImpersonationPolicyNotReadyError
+	var notReady *ports.PolicyNotReadyError
 	require.ErrorAs(t, err, &notReady)
 	assert.Equal(t, string(reasonProhibitedBuiltin), notReady.Reason)
 	assert.Nil(t, src.Current(), "a usable first-bundle subset is never admitted")
@@ -122,10 +122,10 @@ func TestManagedSourceAllOrNothingAdmission(t *testing.T) {
 	src := startManaged(t, server.bootstrap(t, "", "impersonation"), requireDecisions("governed", "second"), governedDecision, second)
 
 	err := awaitReady(t, src, 3*time.Second)
-	var notReady *ports.ImpersonationPolicyNotReadyError
+	var notReady *ports.PolicyNotReadyError
 	require.ErrorAs(t, err, &notReady)
 	assert.Equal(t, string(reasonDecisionAbsent), notReady.Reason)
-	assert.Equal(t, "second", notReady.Rule)
+	assert.Equal(t, "second", notReady.Name)
 }
 
 func TestManagedSourceStartupBoundWithoutBundles(t *testing.T) {
@@ -147,7 +147,7 @@ func TestManagedSourceEvaluatesWhileAFetchStalls(t *testing.T) {
 	server.set(func(s *bundleServer) { s.latency = 30 * time.Second })
 	time.Sleep(1500 * time.Millisecond)
 	start := time.Now()
-	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
 	assert.Less(t, time.Since(start), time.Second)
 }
 
@@ -190,8 +190,8 @@ func TestManagedSourceRevisionSwapsUnderConcurrentEvaluation(t *testing.T) {
 func TestManagedSourceStopIsIdempotent(t *testing.T) {
 	server := newBundleServer(t)
 	path := server.bootstrap(t, "", "impersonation")
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: path}},
-		[]ports.ImpersonationPolicyDecisionRef{governedDecision}, admitAll, discardLogger())
+	src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{ConfigFile: path}},
+		[]ports.PolicyDecisionRef{governedDecision}, admitAll, ImpersonationConsumer, discardLogger())
 	require.NoError(t, err)
 	src.Stop(context.Background())
 	src.Stop(context.Background())
@@ -216,5 +216,5 @@ func TestManagedSourceRejectedBundleBlocksOtherBundlesUntilRepublished(t *testin
 
 	server.publish(t, "lookup", "l3", lookup("x := 2"), nil, "lookup")
 	require.Eventually(t, func() bool { return src.Current().Label() == "governance=g2,lookup=l3" }, 10*time.Second, 50*time.Millisecond)
-	assert.Equal(t, ports.ImpersonationPolicyDeny, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, src.Current()))
 }
