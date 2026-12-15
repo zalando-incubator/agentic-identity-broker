@@ -337,7 +337,7 @@ func authorizationRef(principal id.Principal, agentID id.AgentID, grant *storage
 
 // resolveGrantCoverage resolves the grant through servicescope.ResolveGrant, replaces grant's
 // entries with the resolved ones, and applies the shared validity and coverage rules for the
-// requested service (FR-011, FR-012). A grant failing servicescope.ResolvedGrant.Validity fails
+// requested service (FR-011, FR-012). A grant failing servicescope.ResolvedGrantEntries.Validity fails
 // closed. Structural failures return an
 // error; coverage failures return their diagnostic detail.
 func (r *GrantResolver) resolveGrantCoverage(

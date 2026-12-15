@@ -51,7 +51,7 @@
 
 **Decision**: Migration `059_user_grant_intent` drops the view `user_grant_included_services`. Its three readers stop deriving services in SQL:
 
-- the dependent agents of a session (`CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID`) are resolved in the OAuth2 session service. It lists the user's grants, expired ones included, with `ListIncludingExpiredByPrincipal`, loads their agents, permission sets and capabilities in one batched lookup each, and resolves every grant with `servicescope.NewResolvedGrant`;
+- the dependent agents of a session (`CountAgentsByPrincipalAndServiceID`, `ListByPrincipalAndServiceID`) are resolved in the OAuth2 session service. It lists the user's grants, expired ones included, with `ListIncludingExpiredByPrincipal`, loads their agents, permission sets and capabilities in one batched lookup each, and resolves every grant with `servicescope.NewResolvedGrantEntries`;
 - the service-deletion guard in `postgres/thirdparty_provider.go` refuses a service any capability is scoped to.
 
 **Rationale**: Resolving intents in SQL would copy the Offered Capability rule into the view, a second implementation that only a parity test could keep aligned with `servicescope.ResolveGrant`. A user holds at most one grant per agent, so resolving them costs four queries per request regardless of the number of sessions; the session list previously ran one count query per session. The deletion guard needs no resolution: a grant reaches a service only through a capability, and a capability an active grant holds cannot be deleted.

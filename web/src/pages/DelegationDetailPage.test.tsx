@@ -135,7 +135,7 @@ describe('DelegationDetailPage', () => {
   });
 
   it('marks a grant that needs a new approval instead of showing it as active', async () => {
-    load(agent(), grant({ approval_required: true }));
+    load(agent(), grant({ reconsent_required: true }));
     renderPage();
     expect(await screen.findByText('Needs approval')).toBeInTheDocument();
     expect(screen.queryByText('Active')).not.toBeInTheDocument();

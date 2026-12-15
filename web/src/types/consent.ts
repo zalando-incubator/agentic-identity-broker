@@ -241,7 +241,7 @@ export interface UserGrant {
   capability_selections?: Record<string, CapabilitySelection>;
 
   /** True when the grant authorizes nothing until the user approves again (End-User API 2.4.0) */
-  approval_required?: boolean;
+  reconsent_required?: boolean;
 
   /** Optional expiration timestamp (null = indefinite) */
   valid_until?: string | null;

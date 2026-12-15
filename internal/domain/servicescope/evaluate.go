@@ -102,7 +102,7 @@ func (o Outcome) Reason() OutcomeReason {
 // snapshot. The grant must be resolved with every selected and declared permission set the
 // caller found, and every capability they reference; declared sets absent from it are not
 // candidates.
-func Evaluate(agent *storage.Agent, grant ResolvedGrant, serviceID id.ServiceID, snapshot SessionSnapshot) Outcome {
+func Evaluate(agent *storage.Agent, grant ResolvedGrantEntries, serviceID id.ServiceID, snapshot SessionSnapshot) Outcome {
 	sets, defs := grant.sets, grant.defs
 	required, fixed := RequiredScopes(agent, serviceID)
 	outcome := Outcome{ServiceID: serviceID, RequiredScopes: slices.Clone(required)}
@@ -119,7 +119,7 @@ func Evaluate(agent *storage.Agent, grant ResolvedGrant, serviceID id.ServiceID,
 		// A set is a candidate only when coverage would accept it as the sole selection: a fixed
 		// requirement without matching scopes, or requirements that leave the service out, make
 		// it supply nothing.
-		if !covers || Cover(agent, ResolvedGrant{entries: []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, GrantedCapabilityIDs: granted}}, sets: sets, defs: defs}, serviceID).Failure != CoverageSatisfied {
+		if !covers || Cover(agent, ResolvedGrantEntries{entries: []storage.GrantedPermissionSetEntry{{PermissionSetID: set.ID, GrantedCapabilityIDs: granted}}, sets: sets, defs: defs}, serviceID).Failure != CoverageSatisfied {
 			continue
 		}
 		supplied := []string{}

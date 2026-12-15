@@ -83,7 +83,7 @@ type GrantResponse struct {
 	ValidUntil            *time.Time                             `json:"valid_until,omitempty"`
 	GrantedPermissionSets map[string][]string                    `json:"granted_permission_sets"`
 	CapabilitySelections  map[string]CapabilitySelectionResponse `json:"capability_selections"`
-	ApprovalRequired      bool                                   `json:"approval_required"`
+	ReconsentRequired     bool                                   `json:"reconsent_required"`
 	CreatedAt             string                                 `json:"created_at"`
 	UpdatedAt             string                                 `json:"updated_at"`
 }
@@ -411,7 +411,7 @@ func toGrantResponse(grant *storage.UserGrant, view consent.GrantView) GrantResp
 		ValidUntil:            grant.ValidUntil,
 		GrantedPermissionSets: psMap,
 		CapabilitySelections:  selections,
-		ApprovalRequired:      view.ApprovalRequired,
+		ReconsentRequired:     view.ReconsentRequired,
 		CreatedAt:             grant.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:             grant.UpdatedAt.Format(time.RFC3339),
 	}

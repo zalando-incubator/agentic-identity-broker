@@ -126,9 +126,9 @@ The architecture review of PR #650 raised findings F1–F7. The maintainer decid
 |---|---|---|
 | R1 | F1: a Read-only approval equal to Full was stored as Full intent and widened to write capabilities added later | Store **Read-only intent**. One `intent` attribute (`full` or `read_only`) replaces the `full` flag in storage and in End-User API 2.4.0. Read-only intent resolves to the read-only Offered Capabilities and never to a write capability. A write capability that becomes mandatory makes the grant fail closed until the user approves again. With a write capability mandatory at approval, `{"intent": "read_only"}` returns `409 read-only intent conflict` and the SPA sends the Read-only preset in explicit form. |
 | R2 | F2: a Full intent grant widened to an unconnected service sends authorize to consent and makes impersonation return `consent_required` | Keep the grant-wide session check. Authorize and impersonation require connecting the new service first; token exchange keeps deciding per service. ADR decision 4, FR-013 and the docs say so. |
-| R3 | F3: the Offered Capability rule exists in Go and SQL, and each reader had to call the resolver | One domain read path: `servicescope.ResolveGrant` returns a `ResolvedGrant`, and coverage and evaluation accept only that type. Migration `059` drops the view, so no secondary copy exists. |
+| R3 | F3: the Offered Capability rule exists in Go and SQL, and each reader had to call the resolver | One domain read path: `servicescope.ResolveGrant` returns a `ResolvedGrantEntries`, and coverage and evaluation accept only that type. Migration `059` drops the view, so no secondary copy exists. |
 | R4 | F4: cross-service widening was not reconciled with `20261127-190555-capability-model` § 1 | The ADR supersedes the no-broadening property of § 1 and migration `057` for intent entries and states why; the § 1 rule that a capability's services are fixed stays binding. |
-| R5 | F5: a missing mandatory capability blocks the whole grant, but the docs said only its set | Keep blocking the whole grant, correct the docs, and give the three readers one shared check order, `ResolvedGrant.Validity`. |
+| R5 | F5: a missing mandatory capability blocks the whole grant, but the docs said only its set | Keep blocking the whole grant, correct the docs, and give the three readers one shared check order, `ResolvedGrantEntries.Validity`. |
 | R6 | F6: no end-to-end test of OAuth2 authorize with the new grant semantics, and no screen-built grant through the gateway | Add both tests. |
 | R7 | F7: the agent repositories derived the Consent Granularity default again | The agents domain service sets it; the repositories reject an agent without a valid value. |
 
@@ -180,8 +180,8 @@ internal/domain/oauth2server/service_scopes.go           # receives resolved ent
 internal/domain/servicescope/evaluator.go                # Evaluate resolves its selection
 internal/adapters/storage/factory.go                     # agent and permission-set ports for the memory grant repository
 internal/domain/consent/requested_services.go            # coverage per capability, resolved selection
-internal/domain/servicescope/grant_coverage.go           # coverage of a ResolvedGrant
-internal/domain/servicescope/resolved_grant.go           # ResolveGrant, ResolvedGrant, Validity (R3, R5)
+internal/domain/servicescope/grant_coverage.go           # coverage of a ResolvedGrantEntries
+internal/domain/servicescope/resolved_grant.go           # ResolveGrant, ResolvedGrantEntries, Validity (R3, R5)
 internal/domain/servicescope/evaluate.go                 # covering capabilities
 internal/domain/tokenexchange/grant_resolver.go, evaluation.go   # resolve before checks and projection
 internal/domain/oauth2/service.go                        # handle ConsentMandatoryCapabilityMissing

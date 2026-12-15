@@ -41,7 +41,7 @@ func TestResolveGrantReportsLookupFailures(t *testing.T) {
 }
 
 func TestResolvedGrantEntriesAreCopies(t *testing.T) {
-	grant := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, castPermissionSets(), castDefinitions())
+	grant := NewResolvedGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID)}, castPermissionSets(), castDefinitions())
 
 	entries := grant.Entries()
 	entries[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
@@ -88,7 +88,7 @@ func TestValidityOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			failure, capabilityID := NewResolvedGrant(tt.agent, tt.entries, sets, defs).Validity(tt.agent)
+			failure, capabilityID := NewResolvedGrantEntries(tt.agent, tt.entries, sets, defs).Validity(tt.agent)
 			assert.Equal(t, tt.want, failure)
 			assert.Equal(t, tt.wantID, capabilityID)
 		})
@@ -102,7 +102,7 @@ func TestMissingMandatoryCapabilityInvalidatesEverySet(t *testing.T) {
 	defs[writeID] = storage.Capability{ID: writeID, CanonicalID: "github-write",
 		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"repo"}}}}
 	sets[readSetID].Capabilities = append(sets[readSetID].Capabilities, storage.CapabilityEntry{CapabilityID: writeID, RequirementType: storage.RequirementTypeMandatory})
-	grant := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID), entry(jiraSetID, jiraID)}, sets, defs)
+	grant := NewResolvedGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{entry(readSetID, githubID), entry(jiraSetID, jiraID)}, sets, defs)
 
 	assert.Equal(t, CoveragePermissionSetMissing, Cover(castAgent(), grant, jiraID).Failure,
 		"a service granted only by an unaffected set is still refused")
@@ -119,14 +119,14 @@ func TestMissingMandatoryCapabilityUsesTheFinalEntryOfARepeatedSet(t *testing.T)
 	sets[readSetID].Capabilities = append(sets[readSetID].Capabilities, storage.CapabilityEntry{CapabilityID: writeID, RequirementType: storage.RequirementTypeMandatory})
 	read := capabilityFor(readSetID, githubID)
 
-	final := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{
+	final := NewResolvedGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{
 		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read}},
 		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read, writeID}},
 	}, sets, defs)
 	failure, _ := final.Validity(castAgent())
 	assert.Equal(t, GrantValid, failure, "the final entry holds the mandatory capability")
 
-	earlier := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{
+	earlier := NewResolvedGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{
 		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read, writeID}},
 		{PermissionSetID: readSetID, GrantedCapabilityIDs: []id.CapabilityID{read}},
 	}, sets, defs)
@@ -138,7 +138,7 @@ func TestMissingMandatoryCapabilityUsesTheFinalEntryOfARepeatedSet(t *testing.T)
 // An intent entry whose set no longer offers anything it resolves to grants nothing, and the
 // grant stays valid: capabilities removed later drop out without failing closed (FR-011).
 func TestIntentResolvingToNothingKeepsTheGrantValid(t *testing.T) {
-	grant := NewResolvedGrant(castAgent(), []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Intent: storage.GrantIntentReadOnly}}, castPermissionSets(), castDefinitions())
+	grant := NewResolvedGrantEntries(castAgent(), []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Intent: storage.GrantIntentReadOnly}}, castPermissionSets(), castDefinitions())
 
 	require.Empty(t, grant.Entries()[0].GrantedCapabilityIDs, "no capability of the set is read-only")
 	failure, _ := grant.Validity(castAgent())
@@ -160,7 +160,7 @@ func TestReadOnlyIntentCoversOnlyReadOnlyCapabilities(t *testing.T) {
 	agent := castAgent()
 	agent.ServiceRequirements = nil
 
-	coverage := Cover(agent, NewResolvedGrant(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Intent: storage.GrantIntentReadOnly}}, sets, defs), githubID)
+	coverage := Cover(agent, NewResolvedGrantEntries(agent, []storage.GrantedPermissionSetEntry{{PermissionSetID: readSetID, Intent: storage.GrantIntentReadOnly}}, sets, defs), githubID)
 
 	assert.Equal(t, CoverageSatisfied, coverage.Failure)
 	assert.Equal(t, []string{"repo", "user:email"}, coverage.EffectiveScopes)
@@ -174,7 +174,7 @@ func TestCandidatesListOnlyOfferedCapabilities(t *testing.T) {
 		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: githubID, Scopes: []string{"repo"}}, {ServiceID: salesforceID, Scopes: []string{"api"}}}}
 	sets[triageSetID].Capabilities = append(sets[triageSetID].Capabilities, storage.CapabilityEntry{CapabilityID: pairID, RequirementType: storage.RequirementTypeOptional})
 
-	outcome := Evaluate(castAgent(), NewResolvedGrant(castAgent(), nil, sets, defs), githubID, SessionSnapshot{Usability: UsabilityUsable, Scopes: []string{"repo", "user:email"}})
+	outcome := Evaluate(castAgent(), NewResolvedGrantEntries(castAgent(), nil, sets, defs), githubID, SessionSnapshot{Usability: UsabilityUsable, Scopes: []string{"repo", "user:email"}})
 
 	for _, candidate := range outcome.Candidates {
 		for _, covering := range candidate.Capabilities {

@@ -358,7 +358,7 @@ Content-Type: application/json
 
 `intent` is `full` or `read_only` when the set holds that intent, and absent for a fixed list. `resolved_capability_ids` lists the capabilities the grant holds now, with the intent resolved. To keep an intent, send the `intent` back; sending these IDs back stores a fixed list, or Full intent only while they still equal every offered capability. `granted_permission_sets` keeps its meaning: the services of the granted capabilities per set.
 
-`approval_required` is `true` when the grant authorizes nothing until the user approves again: it names a permission set or capability the agent no longer declares, a capability that no longer exists or that its set no longer includes, or it lacks a capability that is now mandatory for the agent.
+`reconsent_required` is `true` when the grant authorizes nothing until the user approves again: it names a permission set or capability the agent no longer declares, a capability that no longer exists or that its set no longer includes, or it lacks a capability that is now mandatory for the agent.
 
 ### Errors
 

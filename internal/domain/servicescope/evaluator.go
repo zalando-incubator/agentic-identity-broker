@@ -65,7 +65,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent 
 	if err != nil {
 		return nil, err
 	}
-	grant := NewResolvedGrant(agent, selection, sets, defs)
+	grant := NewResolvedGrantEntries(agent, selection, sets, defs)
 	outcomes := make([]Outcome, len(serviceIDs))
 	for i, serviceID := range serviceIDs {
 		outcomes[i] = Evaluate(agent, grant, serviceID, e.sessions.ServiceSessionSnapshot(ctx, principal, serviceID))

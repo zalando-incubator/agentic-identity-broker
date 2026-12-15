@@ -174,8 +174,8 @@ type CapabilitySelectionView struct {
 type GrantView struct {
 	IncludedServices     map[id.PermissionSetID][]id.ServiceID
 	CapabilitySelections map[id.PermissionSetID]CapabilitySelectionView
-	// ApprovalRequired reports that the grant fails servicescope.ResolvedGrant.Validity.
-	ApprovalRequired bool
+	// ReconsentRequired reports that the grant fails servicescope.ResolvedGrantEntries.Validity.
+	ReconsentRequired bool
 }
 
 // AgentConsentDetail is the unified result of GetAgentConsentDetail, containing everything
@@ -541,7 +541,7 @@ type preparedGrant struct {
 	defs    capability.Definitions
 	granted []storage.GrantedPermissionSetEntry
 	// resolved is granted with every intent resolved.
-	resolved servicescope.ResolvedGrant
+	resolved servicescope.ResolvedGrantEntries
 }
 
 // sameCapabilities reports whether other grants the same capabilities with the same
@@ -638,7 +638,7 @@ func (s *Service) prepareGrant(ctx context.Context, req *GrantRequest) (*prepare
 	if err != nil {
 		return nil, err
 	}
-	resolved := servicescope.NewResolvedGrant(agent, granted, sets, defs)
+	resolved := servicescope.NewResolvedGrantEntries(agent, granted, sets, defs)
 	return &preparedGrant{agent: agent, defs: defs, granted: granted, resolved: resolved}, nil
 }
 
@@ -1046,7 +1046,7 @@ func capabilityIDs(effective []capability.EffectiveCapability) []id.CapabilityID
 
 // includedServiceSelections states the resolved grant as included services, for the session
 // presence check.
-func includedServiceSelections(resolved servicescope.ResolvedGrant) []SetGrantRequest {
+func includedServiceSelections(resolved servicescope.ResolvedGrantEntries) []SetGrantRequest {
 	entries := resolved.Entries()
 	selections := make([]SetGrantRequest, len(entries))
 	for i, entry := range entries {
@@ -1277,13 +1277,13 @@ func (s *Service) GrantView(ctx context.Context, grant *storage.UserGrant) (Gran
 }
 
 // newGrantView builds the read model of a grant resolved for agent.
-func newGrantView(agent *storage.Agent, resolved servicescope.ResolvedGrant) GrantView {
+func newGrantView(agent *storage.Agent, resolved servicescope.ResolvedGrantEntries) GrantView {
 	failure, _ := resolved.Validity(agent)
 	entries := resolved.Entries()
 	view := GrantView{
 		IncludedServices:     make(map[id.PermissionSetID][]id.ServiceID, len(entries)),
 		CapabilitySelections: make(map[id.PermissionSetID]CapabilitySelectionView, len(entries)),
-		ApprovalRequired:     failure != servicescope.GrantValid,
+		ReconsentRequired:    failure != servicescope.GrantValid,
 	}
 	for _, entry := range entries {
 		view.IncludedServices[entry.PermissionSetID] = capability.IncludedServices(entry.GrantedCapabilityIDs, resolved.Definitions())

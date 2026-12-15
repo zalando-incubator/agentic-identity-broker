@@ -78,7 +78,7 @@ func (s *OAuth2SessionService) dependentAgents(ctx context.Context, principal id
 		if agent == nil {
 			continue
 		}
-		resolved := servicescope.NewResolvedGrant(agent, grant.GrantedPermissionSets, sets, defs)
+		resolved := servicescope.NewResolvedGrantEntries(agent, grant.GrantedPermissionSets, sets, defs)
 		for _, serviceID := range resolved.IncludedServices() {
 			if !slices.Contains(dependents[serviceID], grant.AgentID) {
 				dependents[serviceID] = append(dependents[serviceID], grant.AgentID)

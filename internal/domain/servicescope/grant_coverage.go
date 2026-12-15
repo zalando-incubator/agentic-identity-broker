@@ -153,7 +153,7 @@ func effectiveContribution(agent *storage.Agent, serviceID id.ServiceID, union m
 
 // Cover computes the coverage of serviceID by a resolved grant. A grant that fails Validity
 // fails closed with CoveragePermissionSetMissing.
-func Cover(agent *storage.Agent, grant ResolvedGrant, serviceID id.ServiceID) Coverage {
+func Cover(agent *storage.Agent, grant ResolvedGrantEntries, serviceID id.ServiceID) Coverage {
 	if failure, _ := grant.Validity(agent); failure != GrantValid {
 		return Coverage{Failure: CoveragePermissionSetMissing}
 	}

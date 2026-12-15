@@ -92,7 +92,7 @@ export function DelegationDetailPage() {
   const expired = !!grants.valid_until && new Date(grants.valid_until).getTime() <= Date.now();
   const status = expired
     ? { label: 'Expired', positive: false }
-    : grants.approval_required
+    : grants.reconsent_required
       ? { label: 'Needs approval', positive: false }
       : { label: 'Active', positive: true };
 
@@ -124,7 +124,7 @@ export function DelegationDetailPage() {
                 {status.label}
               </Badge>
             </div>
-            {grants.approval_required && !expired && (
+            {grants.reconsent_required && !expired && (
               <p role="status" className="mt-3 text-sm text-neutral-700">
                 {agent.displayName} can do nothing with this delegation until you approve it again.
               </p>
