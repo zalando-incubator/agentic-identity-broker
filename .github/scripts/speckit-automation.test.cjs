@@ -1258,6 +1258,17 @@ test("a code phase whose result never reached the branch reports that nothing wa
   });
   assert.ok(pushed.created[0].body.startsWith("## Spec Kit · ⛔ Implement is blocked\n"), pushed.created[0].body.slice(0, 80));
   assert.ok(pushed.created[0].body.includes("Resume at T002"));
+
+  const unreadable = fixture("issue_comment", commandEvent(command("/speckit-implement")), {
+    comments: [...reviewed, partial],
+    pr: { body: `<!-- speckit-issue: 7 -->\n<!-- speckit-feature: ${spec} -->\n<!-- speckit-feature: ${spec} -->` },
+  });
+  await report({ ...unreadable, needs: { ...implementing, implement: { result: "failure", outputs: { push_commit_sha: "" } } } });
+  const checked = unreadable.created[0].body;
+  assert.ok(checked.startsWith("## Spec Kit · ⛔ Implement is blocked\n"), checked.slice(0, 80));
+  assert.ok(checked.includes("Resume at T002"));
+  assert.ok(checked.includes("Could not check whether this run's work reached the pull request: " +
+    "Multiple Spec Kit feature markers"), checked);
 });
 
 test("an implementation that ends without a result is not explained by an earlier run's blocker", async () => {
