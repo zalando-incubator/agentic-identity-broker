@@ -628,9 +628,9 @@ func TestBackgroundRefresh_DelayedLockNeverHandsAnExpiredReplacementToAJoiningRe
 			return operationTokenResponse(http.StatusOK, `{"access_token":"upstream-access","refresh_token":"upstream-refresh","expires_in":3600}`), nil
 		})
 		lockGate := make(chan struct{})
-		var lockEntries atomic.Int32
+		var lockCalls atomic.Int32
 		service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
-			lockEntries.Add(1)
+			lockCalls.Add(1)
 			<-lockGate
 			return store.withLocked(ctx, principal, serviceID, refresh)
 		})
@@ -660,7 +660,7 @@ func TestBackgroundRefresh_DelayedLockNeverHandsAnExpiredReplacementToAJoiningRe
 			done <- result{token, err}
 		}()
 		synctest.Wait()
-		requireJoinedHeldFlight(t, caller, &lockEntries)
+		requireJoinedHeldFlight(t, caller, &lockCalls)
 		close(lockGate)
 
 		got := <-done
@@ -989,16 +989,17 @@ func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 	}
 }
 
-// requireJoinedHeldFlight checks, while the background flight still holds the lock, that the
-// request waits on a flight and has not entered the lock itself, so it joined the held flight.
-func requireJoinedHeldFlight(t *testing.T, caller *joinedFlightContext, lockEntries *atomic.Int32) {
+// requireJoinedHeldFlight checks, while a test gate still holds the background flight, that the
+// request waits on a flight and has made no WithLockedSession call of its own, so it joined the
+// held flight.
+func requireJoinedHeldFlight(t *testing.T, caller *joinedFlightContext, lockCalls *atomic.Int32) {
 	t.Helper()
 	select {
 	case <-caller.joined:
 	default:
 		require.FailNow(t, "the request must wait on the held background flight")
 	}
-	require.EqualValues(t, 1, lockEntries.Load(), "only the background flight may have entered the lock")
+	require.EqualValues(t, 1, lockCalls.Load(), "only the background flight may have called WithLockedSession")
 }
 
 // Done is first consulted after DoChan registers the on-demand caller with singleflight.
