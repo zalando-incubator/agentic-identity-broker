@@ -79,7 +79,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			agentRepo := &singleAgentRepo{agentID: agentID, agent: agent}
 			future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
-				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
+				ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ValidUntil: &future,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			if tc.name == "no grant" {
@@ -92,7 +92,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				ID: psID, Name: "Test Permission Set", Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: svcID, Scopes: []string{"repo"}, RequirementType: storagedomain.RequirementTypeOptional}),
 			}}}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ServiceID: svcID,
 				EncryptedAccessToken: []byte("access-token"), TokenType: "Bearer", Scope: []string{"repo"}, AccessTokenExpiresAt: &future,
 			}}
 			switch tc.name {

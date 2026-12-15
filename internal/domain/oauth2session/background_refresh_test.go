@@ -41,7 +41,7 @@ type backgroundStore struct {
 }
 
 func backgroundKey(principal id.Principal, serviceID id.ServiceID) string {
-	return principal.String() + "|" + serviceID.String()
+	return string(id.PrincipalKindHuman) + "|" + principal.String() + "|" + serviceID.String()
 }
 
 func newBackgroundStore(sessions ...*storage.UserSession) *backgroundStore {
@@ -139,7 +139,7 @@ func (l *backgroundLog) text() string {
 func backgroundSession(serviceID id.ServiceID, principal id.Principal) *storage.UserSession {
 	expiry := time.Now().Add(2 * time.Minute)
 	return &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken:  []byte("sealed:old-" + principal.String()),
 		EncryptedRefreshToken: []byte("sealed:refresh-" + principal.String()),
 		TokenType:             "Bearer", AccessTokenExpiresAt: &expiry,
@@ -379,6 +379,10 @@ func TestBackgroundRefresh_SubmitIsNonblockingDeduplicatedAndDropsOnlyDistinctSa
 	defer cancelRequest()
 	submitBackground(t, pool, request, first)
 	assert.Equal(t, "first-user", receiveBackground(t, started))
+	_, humanInflight := pool.inflight.Load(backgroundKey(first.Principal, serviceID))
+	assert.True(t, humanInflight, "background coalescing key must explicitly include human kind")
+	_, agentInflight := pool.inflight.Load(string(id.PrincipalKindAgent) + "|" + first.Principal.String() + "|" + serviceID.String())
+	assert.False(t, agentInflight, "human work must not occupy an agent owner's key")
 	cancelRequest() // The admitted refresh must outlive its HTTP caller.
 	submitBackground(t, pool, context.Background(), first)
 	submitBackground(t, pool, context.Background(), second)
@@ -521,7 +525,7 @@ func TestBackgroundRefresh_ShortLivedOnDemandRenewalIsNotRepeated(t *testing.T) 
 	receiveBackground(t, started)
 	flightChannel := service.refreshGroup.DoChan(backgroundKey(session.Principal, session.ServiceID), func() (any, error) {
 		t.Error("on-demand flight ended before the shared result was observed")
-		return nil, nil
+		return refreshFlightResult{}, nil
 	})
 	close(release)
 	require.NoError(t, receiveBackground(t, caller))

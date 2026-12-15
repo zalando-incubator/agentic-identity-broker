@@ -157,7 +157,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			now := time.Now()
 			future, past := now.Add(time.Hour), now.Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
-				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
+				ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ValidUntil: &future,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			psRepo := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{psID: {
@@ -168,7 +168,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				establishedID = id.ClientID(establishedClient)
 			}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID, UpstreamClientID: &establishedID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ServiceID: svcID, UpstreamClientID: &establishedID,
 				EncryptedAccessToken: []byte(expiredAccessToken), EncryptedRefreshToken: []byte(refreshToken),
 				TokenType: "Bearer", Scope: []string{"repo"}, AccessTokenExpiresAt: &past,
 				EncryptionContext: storagedomain.EncryptionContext{ServiceID: svcID},

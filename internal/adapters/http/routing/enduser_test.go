@@ -218,6 +218,7 @@ func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 		set: placeholderPermissionSet("Router Permission Set", "Permission set for consent route tests"),
 		session: &domainstorage.UserSession{
 			ID:                   id.NewSessionID(),
+			PrincipalKind:        id.PrincipalKindHuman,
 			Principal:            id.Principal("user@example.com"),
 			ServiceID:            fixtures.PlaceholderServiceID,
 			EncryptedAccessToken: []byte("opaque-test-token"),

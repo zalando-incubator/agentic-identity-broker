@@ -36,6 +36,35 @@ func (r observedSessionReads) FindByPrincipalAndService(ctx context.Context, pri
 	return session, err
 }
 
+func TestHandleCallback_WritesExplicitHumanKindForUUIDPrincipal(t *testing.T) {
+	ctx := context.Background()
+	service, _, sessions, _, _, providers := setupServiceWithConfig(t, nil)
+	principal := id.Principal(id.NewAgentID().String())
+	serviceID := id.NewServiceID()
+	provider := createTestService(serviceID)
+	endpoint := createMockOAuth2TokenEndpoint(t, mockTokenConfig{
+		accessToken: "human-access", tokenType: "Bearer", expiresIn: 3600,
+		refreshToken: "human-refresh", scope: "repo",
+	})
+	defer endpoint.Close()
+	provider.Endpoints.TokenEndpoint = endpoint.URL
+	require.NoError(t, providers.Create(ctx, provider))
+	flow, err := service.InitiateOAuth2Flow(ctx, principal, serviceID, "https://example.com/sessions")
+	require.NoError(t, err)
+	result, err := service.HandleCallback(ctx, principal, &oauth2session.HandleCallbackRequest{
+		ServiceID: serviceID, Code: "authorization-code", State: flow.StateToken,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Session)
+	assert.Equal(t, id.PrincipalKindHuman, result.Session.PrincipalKind)
+	assert.Equal(t, principal, result.Session.Principal)
+	stored, err := sessions.FindByPrincipalAndService(ctx, principal, serviceID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Equal(t, id.PrincipalKindHuman, stored.PrincipalKind)
+	assert.Equal(t, principal, stored.Principal)
+}
+
 func TestGetValidAccessToken_ConcurrentJoinersDecryptRotatingRefresh(t *testing.T) {
 	ctx := context.Background()
 	_, _, sessions, _, _, providers := setupServiceWithConfig(t, nil)
@@ -80,6 +109,7 @@ func TestGetValidAccessToken_ConcurrentJoinersDecryptRotatingRefresh(t *testing.
 	expired := time.Now().Add(-time.Hour)
 	session := &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             principal,
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  encryptedAccess,
@@ -204,6 +234,7 @@ func TestForceRefreshSession_ConcurrentRotatingRefresh(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             principal,
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  encryptedAccess,
@@ -415,7 +446,7 @@ func newLoggedRefreshFixture(t *testing.T, endpoint string, accessExpiry time.Ti
 	refresh, err := encryption.Encrypt(ctx, []byte("old-refresh"), encryptionContext)
 	require.NoError(t, err)
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: &accessExpiry, RefreshRejectedAt: refreshRejectedAt,
 		Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},

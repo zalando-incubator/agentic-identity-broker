@@ -922,6 +922,7 @@ func (s *OAuth2SessionService) createSession(
 
 	session = &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             principal,
 		ServiceID:             serviceID,
 		CallbackID:            uuid.NewString(),
@@ -1725,7 +1726,7 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 		return session, accessToken, nil
 	}
 
-	key := principal.String() + "|" + serviceID.String()
+	key := string(id.PrincipalKindHuman) + "|" + principal.String() + "|" + serviceID.String()
 	if err := ctx.Err(); err != nil {
 		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, err)
 	}

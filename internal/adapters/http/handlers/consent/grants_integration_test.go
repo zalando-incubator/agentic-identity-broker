@@ -58,6 +58,7 @@ func seedActiveSession(t *testing.T, repo ports.UserSessionRepository, principal
 	t.Helper()
 	require.NoError(t, repo.Create(context.Background(), &storage.UserSession{
 		ID:                   id.NewSessionID(),
+		PrincipalKind:        id.PrincipalKindHuman,
 		Principal:            principal,
 		ServiceID:            serviceID,
 		EncryptedAccessToken: []byte("encrypted-token"),

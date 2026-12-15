@@ -207,6 +207,7 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	includedServiceID := id.NewServiceID()
 	grant := &storage.UserGrant{
 		ID:                    testGrantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
@@ -340,6 +341,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 	validUntil := time.Now().Add(30 * 24 * time.Hour)
 	existingGrant := &storage.UserGrant{
 		ID:                    testGrantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,

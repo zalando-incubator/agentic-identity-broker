@@ -46,8 +46,8 @@ func TestGetServiceSessionDetail(t *testing.T) {
 	catalog.Entries(setID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	wireGrantCapabilities(t, grants, catalog)
 	entry := []storage.GrantedPermissionSetEntry{catalog.Grant(setID, serviceID)}
-	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: alice, AgentID: ownAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
-	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: mallory, AgentID: foreignAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
+	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: alice, AgentID: ownAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
+	require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: mallory, AgentID: foreignAgent.ID, GrantedPermissionSets: entry, CreatedAt: time.Now(), UpdatedAt: time.Now()}))
 
 	for _, identifier := range []string{"github", serviceID.String()} {
 		detail, err := service.GetServiceSessionDetail(ctx, alice, identifier)
@@ -61,7 +61,7 @@ func TestGetServiceSessionDetail(t *testing.T) {
 	expired := time.Now().Add(-time.Hour)
 	rejected := time.Now().Add(-time.Minute)
 	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-		ID: id.NewSessionID(), Principal: alice, ServiceID: serviceID, EncryptedAccessToken: []byte("sealed"),
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: alice, ServiceID: serviceID, EncryptedAccessToken: []byte("sealed"),
 		EncryptedRefreshToken: []byte("sealed"), TokenType: "Bearer", AccessTokenExpiresAt: &expired, RefreshRejectedAt: &rejected,
 		Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, InitiatedAt: time.Now(), CreatedAt: time.Now(),
 	}))

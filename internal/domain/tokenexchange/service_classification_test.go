@@ -42,7 +42,7 @@ func TestExchangeIdentityFailurePreservesClassificationAndCause(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			future := time.Now().Add(time.Hour)
 			fixture := newExchangeFixture(t, exchangeFixtureConfig{coverage: grantCoversRequested, sessionRepo: &MockSessionRepository{session: &storage.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", EncryptedAccessToken: []byte("access"), AccessTokenExpiresAt: &future,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", EncryptedAccessToken: []byte("access"), AccessTokenExpiresAt: &future,
 			}}, encryption: &MockEncryption{}})
 			fixture.svc.agentRepository = failingClassificationAgentRepo{AgentRepository: fixture.svc.agentRepository, cause: tc.cause}
 			response, err := fixture.svc.Exchange(context.Background(), fixture.req)

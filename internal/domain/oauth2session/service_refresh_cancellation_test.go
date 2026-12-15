@@ -67,7 +67,7 @@ func TestGetValidAccessToken_LeaderCancellationDoesNotLoseRotatedToken(t *testin
 	require.NoError(t, err)
 	expired := time.Now().Add(-time.Hour)
 	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: &expired, Scope: []string{"repo"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},

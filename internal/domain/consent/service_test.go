@@ -1062,6 +1062,7 @@ func TestService_GrantConsent(t *testing.T) {
 		sessionRepo := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
 			sessionID: {
 				ID:                    sessionID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal("user@example.com"),
 				ServiceID:             includedServiceID,
 				EncryptedRefreshToken: []byte("refresh"),
@@ -1088,6 +1089,7 @@ func TestService_GrantConsent(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, grant)
 		assert.Equal(t, id.Principal("user@example.com"), grant.Principal)
+		assert.Equal(t, id.PrincipalKindHuman, grant.PrincipalKind)
 		assert.Equal(t, agentID, grant.AgentID)
 		assert.Len(t, grant.GrantedPermissionSets, 1)
 	})
@@ -1144,6 +1146,7 @@ func TestService_GrantConsent(t *testing.T) {
 
 		grant, _, err = newService(map[id.SessionID]*storage.UserSession{sessionID: {
 			ID:                    sessionID,
+			PrincipalKind:         id.PrincipalKindHuman,
 			Principal:             req.Principal,
 			ServiceID:             serviceID1,
 			EncryptedRefreshToken: []byte("refresh"),
@@ -1265,6 +1268,7 @@ func TestService_GrantConsent(t *testing.T) {
 
 		existingGrant := &storage.UserGrant{
 			ID:                    existingGrantID,
+			PrincipalKind:         id.PrincipalKindHuman,
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
 			ValidUntil:            &validUntil,
@@ -1274,7 +1278,7 @@ func TestService_GrantConsent(t *testing.T) {
 		}
 
 		grantRepo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{existingGrantID: existingGrant}}
-		sessionStore := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{id.NewSessionID(): {ID: id.NewSessionID(), Principal: id.Principal("user@example.com"), ServiceID: serviceID1, EncryptedRefreshToken: []byte("refresh")}}}
+		sessionStore := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{id.NewSessionID(): {ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), ServiceID: serviceID1, EncryptedRefreshToken: []byte("refresh")}}}
 		svc := newTestService(
 			&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
 			newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{serviceID1: service1}}),
@@ -1434,6 +1438,7 @@ func TestService_RevokeConsentForPrincipal(t *testing.T) {
 
 	existingGrant := &storage.UserGrant{
 		ID:                    grantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
@@ -1506,6 +1511,7 @@ func TestService_RevokeConsent(t *testing.T) {
 
 	existingGrant := &storage.UserGrant{
 		ID:                    grantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID())},
@@ -1560,6 +1566,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 
 	activeGrant := &storage.UserGrant{
 		ID:                    grantID1,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &future,
@@ -1568,6 +1575,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 
 	expiredGrant := &storage.UserGrant{
 		ID:                    grantID2,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            &past,
@@ -1576,6 +1584,7 @@ func TestService_GetActiveGrants(t *testing.T) {
 
 	indefiniteGrant := &storage.UserGrant{
 		ID:                    grantID3,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
@@ -1673,6 +1682,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 			grants: map[id.GrantID]*storage.UserGrant{
 				grantID1: {
 					ID:                    grantID1,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
@@ -1697,6 +1707,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 			grants: map[id.GrantID]*storage.UserGrant{
 				grantID1: {
 					ID:                    grantID1,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
@@ -1720,6 +1731,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 			grants: map[id.GrantID]*storage.UserGrant{
 				grantID1: {
 					ID:                    grantID1,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
@@ -1729,6 +1741,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 				},
 				grantID2: {
 					ID:                    grantID2,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent2ID,
 					ValidUntil:            &future,
@@ -1769,11 +1782,11 @@ func TestService_GetAgentDelegations(t *testing.T) {
 			name:      "multiple agents are ordered by display name and agent ID",
 			principal: id.Principal("user@example.com"),
 			grants: map[id.GrantID]*storage.UserGrant{
-				id.NewGrantID(): {Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000004"), ValidUntil: &future},
-				id.NewGrantID(): {Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000003"), ValidUntil: &future},
-				id.NewGrantID(): {Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000005"), ValidUntil: &future},
-				id.NewGrantID(): {Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000002"), ValidUntil: &future},
-				id.NewGrantID(): {Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000001"), ValidUntil: &future},
+				id.NewGrantID(): {PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000004"), ValidUntil: &future},
+				id.NewGrantID(): {PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000003"), ValidUntil: &future},
+				id.NewGrantID(): {PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000005"), ValidUntil: &future},
+				id.NewGrantID(): {PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000002"), ValidUntil: &future},
+				id.NewGrantID(): {PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), AgentID: id.MustParseAgentID("00000000-0000-0000-0000-000000000001"), ValidUntil: &future},
 			},
 			agents: map[id.AgentID]*storage.Agent{
 				id.MustParseAgentID("00000000-0000-0000-0000-000000000004"): {ID: id.MustParseAgentID("00000000-0000-0000-0000-000000000004"), DisplayName: "Zebra Agent"},
@@ -1806,6 +1819,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 			grants: map[id.GrantID]*storage.UserGrant{
 				grantID1: {
 					ID:                    grantID1,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &past, // Expired
@@ -1824,6 +1838,7 @@ func TestService_GetAgentDelegations(t *testing.T) {
 			grants: map[id.GrantID]*storage.UserGrant{
 				grantID1: {
 					ID:                    grantID1,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("other@example.com"),
 					AgentID:               agent1ID,
 					ValidUntil:            &future,
@@ -1879,7 +1894,7 @@ func TestService_GetAgentDelegations_BatchesExistingAgents(t *testing.T) {
 	grants := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
 	for _, agentID := range []id.AgentID{firstID, secondID, missingID} {
 		grantID := id.NewGrantID()
-		grants.grants[grantID] = &storage.UserGrant{ID: grantID, AgentID: agentID, Principal: principal, UpdatedAt: time.Now()}
+		grants.grants[grantID] = &storage.UserGrant{ID: grantID, AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, UpdatedAt: time.Now()}
 	}
 	svc := newTestService(agents, newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{}}), grants, grants, nil, nil, &mockConsentRefreshRepo{}, nil, slog.Default())
 	delegations, err := svc.GetAgentDelegations(ctx, principal)
@@ -1957,6 +1972,7 @@ func TestService_GetAgentConsentDetail_WithPermissionSets(t *testing.T) {
 
 	session1 := &storage.UserSession{
 		ID:                    sessionID1,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		ServiceID:             serviceID1,
 		EncryptedRefreshToken: []byte("refresh"),
@@ -2249,6 +2265,7 @@ func TestService_VerifyAgentAccessReturnsDefensiveFoundGrant(t *testing.T) {
 			t.Parallel()
 			stored := &storage.UserGrant{
 				ID:                    id.NewGrantID(),
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             principal,
 				AgentID:               agentID,
 				ValidUntil:            &validUntil,
@@ -2329,8 +2346,8 @@ func TestService_RevokeConsentUsesDeletedGrantWithoutLookup(t *testing.T) {
 			entries := []storage.GrantedPermissionSetEntry{testCapabilities.Grant(id.NewPermissionSetID(), id.NewServiceID(), id.NewServiceID())}
 			repo := &mockGrantRepo{
 				grants: map[id.GrantID]*storage.UserGrant{
-					deletedGrantID: {ID: deletedGrantID, Principal: principal, AgentID: agentID, ValidUntil: &validUntil, UpdatedAt: updatedAt, GrantedPermissionSets: entries},
-					unrelatedID:    {ID: unrelatedID, Principal: id.Principal("other@example.com"), AgentID: agentID},
+					deletedGrantID: {ID: deletedGrantID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID, ValidUntil: &validUntil, UpdatedAt: updatedAt, GrantedPermissionSets: entries},
+					unrelatedID:    {ID: unrelatedID, PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("other@example.com"), AgentID: agentID},
 				},
 				findByPrincipalAndAgentFunc: func(context.Context, id.Principal, id.AgentID) (*storage.UserGrant, error) {
 					return &storage.UserGrant{ID: staleGrantID}, nil
@@ -2423,7 +2440,7 @@ func TestService_RevokeConsentAuditsDeletionWhenRefreshCleanupFails(t *testing.T
 	ctx := t.Context()
 	principal, agentID, grantID := id.Principal("owner@example.com"), id.NewAgentID(), id.NewGrantID()
 	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{
-		grantID: {ID: grantID, Principal: principal, AgentID: agentID},
+		grantID: {ID: grantID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID},
 	}}
 	cleanupErr := errors.New("refresh cleanup unavailable")
 	capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
@@ -2449,7 +2466,7 @@ func TestService_RefreshRevocationAuditPreservesRequestContext(t *testing.T) {
 	ctx := t.Context()
 	principal, agentID, grantID := id.Principal("owner@example.com"), id.NewAgentID(), id.NewGrantID()
 	repo := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{
-		grantID: {ID: grantID, Principal: principal, AgentID: agentID},
+		grantID: {ID: grantID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID},
 	}}
 	capture := &grantAuditLogHandler{Handler: slog.NewJSONHandler(&bytes.Buffer{}, nil)}
 	svc := newTestService(nil, nil, repo, repo, nil, nil, &mockConsentRefreshRepo{}, nil, slog.New(capture))
@@ -2475,7 +2492,7 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 	validUntil := time.Now().Add(time.Hour)
 	repo := &mockGrantRepo{
 		grants: map[id.GrantID]*storage.UserGrant{
-			winningID: {ID: winningID, Principal: principal, AgentID: agentID, CreatedAt: createdAt},
+			winningID: {ID: winningID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID, CreatedAt: createdAt},
 		},
 		findByPrincipalAndAgentFunc: func(context.Context, id.Principal, id.AgentID) (*storage.UserGrant, error) {
 			return nil, ports.ErrNotFound
@@ -2486,7 +2503,7 @@ func TestService_GrantConsentReturnsWinningUpsertMetadata(t *testing.T) {
 	}}
 	sessionID := id.NewSessionID()
 	sessionRepo := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
-		sessionID: {ID: sessionID, Principal: principal, ServiceID: serviceID, EncryptedRefreshToken: []byte("refresh")},
+		sessionID: {ID: sessionID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, EncryptedRefreshToken: []byte("refresh")},
 	}}
 	agentRepo := &mockAgentRepo{agents: map[id.AgentID]*storage.Agent{
 		agentID: {ID: agentID, PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeOptional}}},
@@ -2607,8 +2624,8 @@ func newGrantAuditFixture(t *testing.T, repo ports.UserGrantRepository, queries 
 		secondPS: {ID: secondPS, Name: "Second set", Capabilities: testCapabilities.Entries(secondPS, capabilitytest.ServiceScope{ServiceID: firstService, RequirementType: storage.RequirementTypeOptional})},
 	}}
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
-		id.NewSessionID(): {Principal: principal, ServiceID: firstService, EncryptedRefreshToken: []byte("refresh"), EncryptedAccessToken: []byte("PRIVATE_TOKEN_SENTINEL")},
-		id.NewSessionID(): {Principal: principal, ServiceID: secondService, EncryptedRefreshToken: []byte("refresh")},
+		id.NewSessionID(): {PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: firstService, EncryptedRefreshToken: []byte("refresh"), EncryptedAccessToken: []byte("PRIVATE_TOKEN_SENTINEL")},
+		id.NewSessionID(): {PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: secondService, EncryptedRefreshToken: []byte("refresh")},
 	}}
 	request := &GrantRequest{
 		Principal: principal, AgentID: agentID, ValidUntil: &future,
@@ -2818,7 +2835,7 @@ func TestService_GrantConsentFailureEmitsNoLifecycleAudit(t *testing.T) {
 			case "create":
 				repo.createErr = cause
 			case "update":
-				existing := &storage.UserGrant{ID: id.NewGrantID(), Principal: request.Principal, AgentID: request.AgentID}
+				existing := &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: request.Principal, AgentID: request.AgentID}
 				repo.grants[existing.ID] = existing
 				repo.updateErr = cause
 			}
@@ -2840,7 +2857,7 @@ func TestService_RevokeConsentAuditRetainsOnlyDefensiveOperationalSnapshot(t *te
 	repo := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}}
 	svc, request := newGrantAuditFixture(t, repo, repo, slog.New(capture))
 	deleted := &storage.UserGrant{
-		ID: id.NewGrantID(), Principal: request.Principal, AgentID: request.AgentID,
+		ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: request.Principal, AgentID: request.AgentID,
 		GrantedPermissionSets: storedEntries(request.GrantedPermissionSets),
 		UpdatedAt:             time.Date(2026, time.February, 3, 4, 5, 6, 123456789, time.FixedZone("offset", 60*60)),
 	}
@@ -2897,7 +2914,7 @@ func TestService_VerifyAgentAccessUsesInjectedClock(t *testing.T) {
 	expires := now.Add(time.Hour).In(time.FixedZone("offset", 5*60*60))
 	agentID, principal := id.NewAgentID(), id.Principal("alice")
 	grantID := id.NewGrantID()
-	grants := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grantID: {ID: grantID, Principal: principal, AgentID: agentID, ValidUntil: &expires}}}
+	grants := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grantID: {ID: grantID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID, ValidUntil: &expires}}}
 	svc := newTestService(nil, nil, grants, grants, nil, nil, nil, nil, slog.Default())
 	svc.now = func() time.Time { return now }
 	_, err := svc.VerifyAgentAccess(ctx, principal, agentID)
@@ -3128,7 +3145,7 @@ func (f *capabilityConsentFixture) service() *Service {
 	sessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{}}
 	for _, serviceID := range []id.ServiceID{f.serviceA, f.serviceB, f.serviceC} {
 		sessionID := id.NewSessionID()
-		sessions.sessions[sessionID] = &storage.UserSession{ID: sessionID, Principal: f.principal, ServiceID: serviceID, EncryptedRefreshToken: []byte("refresh")}
+		sessions.sessions[sessionID] = &storage.UserSession{ID: sessionID, PrincipalKind: id.PrincipalKindHuman, Principal: f.principal, ServiceID: serviceID, EncryptedRefreshToken: []byte("refresh")}
 	}
 	return NewService(
 		&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{f.agent.ID: f.agent}},
@@ -3150,6 +3167,19 @@ func (f *capabilityConsentFixture) request(included ...id.ServiceID) *GrantReque
 			IncludedServiceIDs: included,
 		}},
 	}
+}
+
+func TestService_GrantConsentWritesHumanKindForUUIDPrincipal(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	f.principal = id.Principal(f.agent.ID.String())
+	grant, _, err := f.service().GrantConsent(context.Background(), f.request(f.serviceA, f.serviceB, f.serviceC))
+	require.NoError(t, err)
+	require.NotNil(t, grant)
+	assert.Equal(t, id.PrincipalKindHuman, grant.PrincipalKind)
+	assert.Equal(t, f.principal, grant.Principal)
+	require.NotNil(t, f.grants.grants[grant.ID])
+	assert.Equal(t, id.PrincipalKindHuman, f.grants.grants[grant.ID].PrincipalKind)
 }
 
 // Research R5 (FR-010, US2.3, US2.5): the included-service request stores exactly the effective
@@ -3281,7 +3311,7 @@ func TestService_GrantConsentUpdatesGrantWhenDerivedCapabilitiesChange(t *testin
 	existingID := id.NewGrantID()
 	retired := id.NewCapabilityID()
 	f.grants.grants[existingID] = &storage.UserGrant{
-		ID: existingID, Principal: f.principal, AgentID: f.agent.ID, ValidUntil: &validUntil,
+		ID: existingID, PrincipalKind: id.PrincipalKindHuman, Principal: f.principal, AgentID: f.agent.ID, ValidUntil: &validUntil,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{retired, f.audit}}},
 	}
 	req := f.request(f.serviceA, f.serviceC)

@@ -577,6 +577,7 @@ func (s *Service) saveGrant(ctx context.Context, req *GrantRequest, p *preparedG
 		// Create new grant (FR-011)
 		grant = &storage.UserGrant{
 			ID:                    id.NewGrantID(),
+			PrincipalKind:         id.PrincipalKindHuman,
 			Principal:             req.Principal,
 			AgentID:               req.AgentID,
 			ValidUntil:            req.ValidUntil,

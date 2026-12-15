@@ -2085,7 +2085,7 @@ func TestListUserSessions_BatchesProvidersAndPreservesExpiredSessions(t *testing
 	for _, serviceID := range []id.ServiceID{provider.ID, id.NewServiceID()} {
 		past := time.Now().Add(-time.Minute)
 		require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+			ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 			EncryptedAccessToken: []byte("ciphertext"), EncryptedRefreshToken: []byte("refresh"),
 			TokenType: "Bearer", Scope: []string{"read"}, RefreshRejectedAt: &past,
 			AccessTokenExpiresAt: &past,

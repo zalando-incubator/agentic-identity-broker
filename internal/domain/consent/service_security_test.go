@@ -103,6 +103,7 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 			sessionRepo := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
 				sessionID: {
 					ID:                    sessionID,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             principal,
 					ServiceID:             additionalServiceID,
 					EncryptedRefreshToken: []byte("refresh"),
@@ -112,6 +113,7 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 			declaredSessionID := id.NewSessionID()
 			sessionRepo.sessions[declaredSessionID] = &storage.UserSession{
 				ID:                    declaredSessionID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             principal,
 				ServiceID:             declaredServiceID,
 				EncryptedRefreshToken: []byte("refresh"),
@@ -123,6 +125,7 @@ func TestGrantConsent_RejectsUndeclaredPermissionSets(t *testing.T) {
 				createdAt := time.Now().Add(-time.Hour)
 				grantRepo.grants[grantID] = &storage.UserGrant{
 					ID:                    grantID,
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             principal,
 					AgentID:               agentID,
 					ValidUntil:            &future,

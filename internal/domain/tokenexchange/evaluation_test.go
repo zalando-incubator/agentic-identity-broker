@@ -100,9 +100,10 @@ func newEvaluationFixture(t *testing.T) *evaluationFixture {
 		},
 	}
 	grant := &storagedomain.UserGrant{
-		ID:        id.NewGrantID(),
-		AgentID:   agentID,
-		Principal: id.Principal("alice@example.com"),
+		ID:            id.NewGrantID(),
+		AgentID:       agentID,
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     id.Principal("alice@example.com"),
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			testCapabilities.Grant(writerPSID, otherSvcID, serviceID),
 			testCapabilities.Grant(readerPSID, serviceID),

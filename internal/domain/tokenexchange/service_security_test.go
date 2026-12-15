@@ -56,10 +56,11 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			}
 			// Seed a stored grant independently of consent validation.
 			grant := &storagedomain.UserGrant{
-				ID:         id.NewGrantID(),
-				AgentID:    agentID,
-				Principal:  id.Principal("user@example.com"),
-				ValidUntil: &futureTime,
+				ID:            id.NewGrantID(),
+				AgentID:       agentID,
+				PrincipalKind: id.PrincipalKindHuman,
+				Principal:     id.Principal("user@example.com"),
+				ValidUntil:    &futureTime,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 					testCapabilities.Grant(undeclaredSetID, requestedServiceID),
 				},
@@ -116,6 +117,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			sessionRepo := &MockSessionRepository{
 				session: &storagedomain.UserSession{
 					ID:                   id.NewSessionID(),
+					PrincipalKind:        id.PrincipalKindHuman,
 					Principal:            id.Principal("user@example.com"),
 					ServiceID:            requestedServiceID,
 					EncryptedAccessToken: []byte("access-token"),

@@ -96,7 +96,7 @@ func TestSessionDetailReflectsExpiryDuringProviderLookup(t *testing.T) {
 		sessions := &testSessionRepository{}
 		expiry := time.Now().Add(time.Second)
 		require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-			ID: id.NewSessionID(), Principal: principal, ServiceID: provider.ID,
+			ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: provider.ID,
 			EncryptedAccessToken: []byte("ciphertext"), AccessTokenExpiresAt: &expiry,
 			TokenType: "Bearer",
 		}))

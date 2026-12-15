@@ -188,7 +188,7 @@ func TestBuilder_ShutdownDrainsTokenCommitAndRejectsBackgroundWork(t *testing.T)
 			require.NoError(t, err)
 			expiry := time.Now().Add(2 * time.Minute)
 			session := &domstorage.UserSession{
-				ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer",
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, TokenType: "Bearer",
 				EncryptedAccessToken: access, EncryptedRefreshToken: refresh, AccessTokenExpiresAt: &expiry,
 				EncryptionContext: domstorage.EncryptionContext{ServiceID: serviceID},
 			}

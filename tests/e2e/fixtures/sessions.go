@@ -47,6 +47,7 @@ func GitHubSessionForPrincipal(principal string) *storage.UserSession {
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             ghServiceID,
 		EncryptedAccessToken:  EncryptedToken(ghServiceID.String(), "github-token-xyz"),
@@ -71,6 +72,7 @@ func ExpiredGitHubSessionForPrincipal(principal string) *storage.UserSession {
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             ghServiceID,
 		EncryptedAccessToken:  EncryptedToken(ghServiceID.String(), "expired-github-token"),
@@ -96,6 +98,7 @@ func FullyExpiredSessionForPrincipal(principal string, serviceID id.ServiceID) *
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  EncryptedToken(serviceID.String(), "fully-expired-access-token"),
@@ -120,6 +123,7 @@ func SessionForService(principal string, serviceID id.ServiceID) *storage.UserSe
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  EncryptedToken(serviceID.String(), "token-"+serviceID.String()),
@@ -151,6 +155,7 @@ func SessionWithoutRefreshToken(principal string, serviceID id.ServiceID) *stora
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  EncryptedToken(serviceID.String(), "access-token-only"),
