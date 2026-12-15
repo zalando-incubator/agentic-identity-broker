@@ -35,12 +35,16 @@ type UserGrant struct {
 	UpdatedAt             time.Time                   `json:"updated_at" db:"updated_at"`
 }
 
-// Validate performs validation on the UserGrant entity.
+// Validate checks a grant before a write, not when reading potentially expired state.
 func (g *UserGrant) Validate() error {
-	// Required fields
 	if g.ID.IsZero() {
 		return errors.New("grant ID cannot be empty")
 	}
+	return g.ValidateForCreate()
+}
+
+// ValidateForCreate validates a grant before creation.
+func (g *UserGrant) ValidateForCreate() error {
 	if g.Principal.IsZero() {
 		return errors.New("principal is required")
 	}
@@ -48,12 +52,14 @@ func (g *UserGrant) Validate() error {
 		return errors.New("agent_id is required")
 	}
 
-	// valid_until must be in future if provided
-	if g.ValidUntil != nil && g.ValidUntil.Before(time.Now()) {
+	if err := g.validateOwnership(); err != nil {
+		return err
+	}
+
+	if g.ValidUntil != nil && !g.ValidUntil.After(time.Now()) {
 		return errors.New("valid_until must be in the future")
 	}
 
-	// Validate each granted permission set entry
 	for i, entry := range g.GrantedPermissionSets {
 		if entry.PermissionSetID.IsZero() {
 			return fmt.Errorf("granted_permission_sets[%d]: permission_set_id is required", i)
@@ -66,28 +72,13 @@ func (g *UserGrant) Validate() error {
 	return nil
 }
 
-// ValidateForCreate validates a grant before creation.
-func (g *UserGrant) ValidateForCreate() error {
-	if g.Principal.IsZero() {
-		return errors.New("principal is required")
+func (g *UserGrant) validateOwnership() error {
+	if err := g.PrincipalKind.Validate(); err != nil {
+		return err
 	}
-	if g.AgentID.IsZero() {
-		return errors.New("agent_id is required")
+	if g.PrincipalKind == id.PrincipalKindAgent && g.Principal.String() != g.AgentID.String() {
+		return errors.New("agent principal must equal agent_id")
 	}
-
-	if g.ValidUntil != nil && g.ValidUntil.Before(time.Now()) {
-		return errors.New("valid_until must be in the future")
-	}
-
-	for i, entry := range g.GrantedPermissionSets {
-		if entry.PermissionSetID.IsZero() {
-			return fmt.Errorf("granted_permission_sets[%d]: permission_set_id is required", i)
-		}
-		if err := entry.validateCapabilities(i); err != nil {
-			return err
-		}
-	}
-
 	return nil
 }
 
@@ -108,11 +99,13 @@ func (g *UserGrant) Copy() *UserGrant {
 	}
 
 	copy := &UserGrant{
-		ID:        g.ID,
-		Principal: g.Principal,
-		AgentID:   g.AgentID,
-		CreatedAt: g.CreatedAt,
-		UpdatedAt: g.UpdatedAt,
+		ID:            g.ID,
+		PrincipalKind: g.PrincipalKind,
+		Version:       g.Version,
+		Principal:     g.Principal,
+		AgentID:       g.AgentID,
+		CreatedAt:     g.CreatedAt,
+		UpdatedAt:     g.UpdatedAt,
 	}
 
 	if g.ValidUntil != nil {

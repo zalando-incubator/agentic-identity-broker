@@ -10,7 +10,12 @@ const (
 	PrincipalKindAgent PrincipalKind = "agent"
 )
 
-// Validate is unimplemented in the entity scaffold.
-func (PrincipalKind) Validate() error {
-	return errors.New("principal kind validation is not implemented")
+// Validate rejects missing or unsupported owner namespaces without inferring a kind.
+func (k PrincipalKind) Validate() error {
+	switch k {
+	case PrincipalKindHuman, PrincipalKindAgent:
+		return nil
+	default:
+		return errors.New("principal kind must be human or agent")
+	}
 }

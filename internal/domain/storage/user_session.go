@@ -43,7 +43,7 @@ type SessionExpiryGroup struct {
 
 // UserSession represents an authenticated OAuth2 session between a user and a third-party service.
 // This is an aggregate root - it owns the encrypted tokens and manages session lifecycle.
-// One session per (principal, service_id) pair, enforced by database unique constraint.
+// One session per (principal_kind, principal, service_id), enforced by database unique constraint.
 type UserSession struct {
 	ID               id.SessionID `json:"id" db:"id"`
 	Principal        id.Principal `json:"principal" db:"principal"`
@@ -128,6 +128,15 @@ func (s *UserSession) Validate() error {
 	}
 	if s.ServiceID.IsZero() {
 		return errors.New("service_id is required")
+	}
+	if err := s.PrincipalKind.Validate(); err != nil {
+		return err
+	}
+	if s.PrincipalKind == id.PrincipalKindAgent {
+		owner, err := id.ParseAgentID(s.Principal.String())
+		if err != nil || owner.IsZero() || owner.String() != s.Principal.String() {
+			return errors.New("principal must be a canonical agent UUID")
+		}
 	}
 	if s.UpstreamClientID != nil && s.UpstreamClientID.IsZero() {
 		return errors.New("upstream client ID cannot be empty")
