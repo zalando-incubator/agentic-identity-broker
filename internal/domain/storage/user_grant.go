@@ -8,6 +8,12 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
+// GrantRevision identifies one persisted grant incarnation and version.
+type GrantRevision struct {
+	GrantID id.GrantID
+	Version int64
+}
+
 // GrantedPermissionSetEntry pairs a granted permission set with the capabilities of that set
 // the grant holds. Included services are derived from the capabilities.
 type GrantedPermissionSetEntry struct {
@@ -18,6 +24,8 @@ type GrantedPermissionSetEntry struct {
 // UserGrant represents a user delegating specific permissions to an agent
 // for one or more third-party OAuth2 services.
 type UserGrant struct {
+	PrincipalKind         id.PrincipalKind            `json:"-" db:"principal_kind"`
+	Version               int64                       `json:"-" db:"version"`
 	ID                    id.GrantID                  `json:"id" db:"id"`
 	Principal             id.Principal                `json:"principal" db:"principal"`
 	AgentID               id.AgentID                  `json:"agent_id" db:"agent_id"`

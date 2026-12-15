@@ -63,6 +63,9 @@ type Adapter struct {
 	authorizationCodes           ports.AuthorizationCodeRepository
 	pkceSessions                 ports.PKCESessionRepository
 	clientAssertionReplays       ports.ClientAssertionReplayRepository
+	agentGrants                  ports.AgentGrantRepository
+	agentGrantAgents             ports.AgentGrantAgentReader
+	serviceAccountLinks          ports.ServiceAccountLinkRepository
 	serviceAccounts              ports.ServiceAccountRepository
 	domainEvents                 ports.DomainEventAppender
 	domainEventRetention         ports.DomainEventRetention
@@ -146,6 +149,9 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		transactions:                 pgAdapter,
 		pkceSessions:                 postgres.NewPKCESessionRepo(pgAdapter),
 		clientAssertionReplays:       postgres.NewClientAssertionReplayRepo(pgAdapter),
+		agentGrants:                  postgres.NewAgentGrantRepository(pgAdapter),
+		agentGrantAgents:             agents,
+		serviceAccountLinks:          postgres.NewServiceAccountLinkRepository(pgAdapter),
 		serviceAccounts:              postgres.NewServiceAccountRepository(pgAdapter),
 		domainEvents:                 pgAdapter,
 		domainEventRetention:         pgAdapter,
@@ -214,6 +220,21 @@ func (a *Adapter) Services() ports.ThirdpartyOAuth2ProviderRepository {
 // DiscoveryStatusWriter records failed discovery without changing active services.
 func (a *Adapter) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
 	return a.discoveryStatusWriter
+}
+
+// AgentGrants returns the agent-kind grant repository scaffold.
+func (a *Adapter) AgentGrants() ports.AgentGrantRepository {
+	return a.agentGrants
+}
+
+// AgentGrantAgents returns the read-only Agent definition port.
+func (a *Adapter) AgentGrantAgents() ports.AgentGrantAgentReader {
+	return a.agentGrantAgents
+}
+
+// ServiceAccountLinks returns the Agent account-link query scaffold.
+func (a *Adapter) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
+	return a.serviceAccountLinks
 }
 
 // ServiceAccounts returns the service-account repository.

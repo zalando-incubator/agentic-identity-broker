@@ -87,6 +87,8 @@ type UserSession struct {
 	InitiatedAt       time.Time         `json:"initiated_at" db:"initiated_at"`
 	CreatedAt         time.Time         `json:"created_at" db:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at" db:"updated_at"`
+
+	PrincipalKind id.PrincipalKind `json:"-" db:"principal_kind"`
 }
 
 // EncryptionContext holds metadata for token encryption/decryption.

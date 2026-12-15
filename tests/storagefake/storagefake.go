@@ -24,6 +24,9 @@ type Repositories struct {
 	Services                       ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts                ports.ServiceAccountRepository
+	AgentGrants                    ports.AgentGrantRepository
+	AgentGrantAgents               ports.AgentGrantAgentReader
+	ServiceAccountLinks            ports.ServiceAccountLinkRepository
 	UserGrants                     ports.UserGrantRepository
 	UserSessions                   ports.UserSessionRepository
 	UserGrantQueries               ports.UserGrantQueryRepository
@@ -123,7 +126,12 @@ func (s *Storage) Close(context.Context) error                          { return
 func (s *Storage) HealthCheck(context.Context) error                    { return nil }
 func (s *Storage) Users() ports.UserRepository                          { return s.Repos.Users }
 func (s *Storage) Agents() ports.AgentRepository                        { return s.Repos.Agents }
-func (s *Storage) Services() ports.ThirdpartyOAuth2ProviderRepository   { return s.Repos.Services }
+func (s *Storage) AgentGrantAgents() ports.AgentGrantAgentReader        { return s.Repos.AgentGrantAgents }
+func (s *Storage) AgentGrants() ports.AgentGrantRepository              { return s.Repos.AgentGrants }
+func (s *Storage) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
+	return s.Repos.ServiceAccountLinks
+}
+func (s *Storage) Services() ports.ThirdpartyOAuth2ProviderRepository { return s.Repos.Services }
 func (s *Storage) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
 	return s.Repos.DiscoveryStatusWriter
 }

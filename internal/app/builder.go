@@ -72,6 +72,9 @@ type Storage interface {
 	HealthCheck(ctx context.Context) error
 	Users() ports.UserRepository
 	Agents() ports.AgentRepository
+	AgentGrantAgents() ports.AgentGrantAgentReader
+	AgentGrants() ports.AgentGrantRepository
+	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
@@ -1143,7 +1146,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	}
 
 	// Admin handlers
+	agentGrantService := consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents())
 	app.AdminHandlers = &AdminHandlers{
+		AgentSelfGrant:     admin.NewAgentSelfGrantHandler(agentGrantService),
 		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),

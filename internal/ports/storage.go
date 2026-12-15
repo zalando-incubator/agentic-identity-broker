@@ -24,6 +24,12 @@ var (
 	// ErrServiceAccountVersionMismatch identifies a write whose expected version is not the
 	// stored version. It is wrapped in a storage.StorageError of kind conflict.
 	ErrServiceAccountVersionMismatch = errors.New("service account version mismatch")
+	// ErrAgentGrantVersionMismatch identifies an Agent Grant precondition or CAS conflict.
+	ErrAgentGrantVersionMismatch = errors.New("agent grant version mismatch")
+	// ErrServiceAccountLinkInvalid identifies an account link with a missing or mismatched account.
+	ErrServiceAccountLinkInvalid = errors.New("service account link is invalid")
+	// ErrServiceAccountLinked identifies an account protected by an Agent link.
+	ErrServiceAccountLinked = errors.New("service account is linked by an agent")
 )
 
 // IsNotFoundErr returns true if err represents a not-found condition from any
@@ -238,6 +244,41 @@ func WithCapabilityModelWriteLock(ctx context.Context, lock CapabilityModelWrite
 //repolint:drivenport
 type AgentCanonicalIDRepository interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
+}
+
+// AgentGrantRepository persists only agent-kind self-grants.
+// Save with nil expected is insert-only; nonnil expected atomically matches ID and version.
+// Delete with nil expected is unconditional and returns the erased row.
+// Revision conflicts return ErrAgentGrantVersionMismatch.
+//
+//repolint:drivenport
+type AgentGrantRepository interface {
+	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
+	Save(ctx context.Context, grant *storage.UserGrant, expected *storage.GrantRevision) (created bool, err error)
+	Delete(ctx context.Context, agentID id.AgentID, expected *storage.GrantRevision) (*storage.UserGrant, error)
+}
+
+// AgentGrantAgentReader reads Agent definitions without exposing mutations.
+//
+//repolint:drivenport
+type AgentGrantAgentReader interface {
+	Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
+	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
+}
+
+// ServiceAccountCeilingReader reads all linked ceilings in one database snapshot,
+// selecting only account ID, service ID, kind and scopes, without credentials.
+//
+//repolint:drivenport
+type ServiceAccountCeilingReader interface {
+	GetCeilings(ctx context.Context, links map[id.ServiceID]id.ServiceAccountID) ([]model.ServiceAccount, error)
+}
+
+// ServiceAccountLinkRepository checks whether any Agent links an account.
+//
+//repolint:drivenport
+type ServiceAccountLinkRepository interface {
+	IsLinked(ctx context.Context, accountID id.ServiceAccountID) (bool, error)
 }
 
 // UserGrantRepository defines storage operations for user grant entities.

@@ -63,6 +63,8 @@ type Agent struct {
 	ObjectMetadata model.ObjectMetadata `json:"-" db:"-"`
 	CreatedAt      time.Time            `json:"created_at" db:"created_at"`
 	UpdatedAt      time.Time            `json:"updated_at" db:"updated_at"`
+
+	ServiceAccountLinks map[id.ServiceID]id.ServiceAccountID `json:"-" db:"-"`
 }
 
 // Validate performs validation on the Agent entity.
