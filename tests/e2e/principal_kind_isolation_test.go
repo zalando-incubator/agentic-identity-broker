@@ -76,7 +76,7 @@ func NewPrincipalKindUpgradeFixture() *PrincipalKindUpgradeFixture {
   VALUES ($1,$2,$3,$4,'2026-12-11 08:00:00','2026-12-11 08:00:00')`,
 		f.HumanGrantID, f.AgentID.String(), f.AgentID, selection)
 	Expect(err).NotTo(HaveOccurred())
-	session := fixtures.SessionForServiceWithScopes(f.AgentID.String(), f.ServiceID.String(), []string{"read"})
+	session := fixtures.SessionForServiceWithScopes(f.AgentID.String(), f.ServiceID, []string{"read"})
 	f.HumanSessionID = session.ID
 	_, err = f.DB.ExecContext(ctx, `INSERT INTO user_sessions
   (id, principal, service_id, encrypted_access_token, encrypted_refresh_token, token_type,
@@ -336,7 +336,7 @@ var _ = Describe("Principal kind isolation", func() {
 		selfGrantPath = "/api/agents/" + fixture.AgentID.String() + "/self-grant"
 		humanGrantPath = "/api/consent/agents/" + fixture.AgentID.String() + "/grants"
 		sessionPath = "/api/third-party/" + fixture.ServiceID.String() + "/session"
-		session := fixtures.SessionForServiceWithScopes(fixture.AgentID.String(), fixture.ServiceID.String(), []string{"read", "machine-only"})
+		session := fixtures.SessionForServiceWithScopes(fixture.AgentID.String(), fixture.ServiceID, []string{"read", "machine-only"})
 		session.EncryptedAccessToken = fixtures.EncryptedToken(fixture.ServiceID.String(), "machine-only-access")
 		session.EncryptedRefreshToken = fixtures.EncryptedToken(fixture.ServiceID.String(), "machine-only-refresh")
 		machineSession = session.ID

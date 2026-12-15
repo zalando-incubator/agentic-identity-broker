@@ -97,6 +97,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		userPrincipal  string
 
 		// Pre-created test services (needed for the capabilities of permission sets)
+		githubSvcID     id.ServiceID
+		googleSvcID     id.ServiceID
 		githubServiceID string
 		googleServiceID string
 	)
@@ -190,8 +192,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		Expect(err).ToNot(HaveOccurred())
 		err = testStorage.Services().Create(context.Background(), googleSvc)
 		Expect(err).ToNot(HaveOccurred())
-		githubServiceID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-		googleServiceID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+		githubSvcID, googleSvcID = githubSvc.ID, googleSvc.ID
+		githubServiceID, googleServiceID = githubSvcID.String(), googleSvcID.String()
 	})
 
 	AfterEach(func() {
@@ -614,7 +616,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("omits connect button for service with an active session", func() {
 			// US2.S3 — active_session_service_ids includes the service when the user has an active session
 			// Seed an active session for the GitHub service.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
 
 			resp, err := enduserServer.AuthenticatedGET(
 				fmt.Sprintf("/api/consent/agents/%s", agentID),
@@ -726,8 +728,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("updates optional card checked state on toggle without affecting service connections", func() {
 			// US2.S5 — consent grant stores both mandatory + user-selected optional IDs
 			// FR-020: Seed active sessions for both services so grant submission succeeds.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 			grantBody := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{
 					mandatoryPSID: {githubServiceID},
@@ -752,7 +754,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("renders single mandatory card with approve/decline and no toggling", func() {
 			// US2.S6 — consent-info with only mandatory PS; submission with only mandatory ID succeeds
 			// FR-020: Seed active session for github (the only service in the mandatory PS).
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
 			// Submit grant with only mandatory PS
 			grantBody := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{
@@ -778,8 +780,8 @@ var _ = Describe("Permission Sets (019)", func() {
 			// US2.S7 — consent-info returns active_session_service_ids for connected services
 			// When all services in the dynamic set have active sessions, the grant can be submitted.
 			// FR-020: Seed active sessions for both services.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 			resp, err := enduserServer.AuthenticatedGET(
 				fmt.Sprintf("/api/consent/agents/%s", agentID),
 				userPrincipal,
@@ -1079,8 +1081,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("stores granted_permission_sets with per-service inclusion for mandatory + toggled optional IDs", func() {
 			// US4.S1
 			// FR-020: Seed active sessions for both services.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 			grantBody := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{
 					mandatoryPSID: {githubServiceID},
@@ -1112,8 +1114,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		// at unit level by TestResolveEffectiveScopes_SRCeiling (T046).
 		It("stores granted_permission_sets in UserGrant on consent submission", func() {
 			// FR-020: Seed active sessions for both services.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 			// Create a grant with both PS IDs
 			grantBody := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{
@@ -1161,8 +1163,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("includes granted_permission_sets in token exchange response", func() {
 			// US4.S2 — /oauth2/token response includes granted_permission_sets when the grant has PS entries
 			// FR-020: Seed active sessions for both services.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 
 			// Create grant with both PSets via consent API (stores GrantedPermissionSets in UserGrant).
 			grantResp, err := enduserServer.AuthenticatedPOST(
@@ -1182,7 +1184,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			// Seed an active session with real tokens for the github service (used by token exchange).
 			now := time.Now()
 			accessTokenExpires := now.Add(1 * time.Hour)
-			githubSession := fixtures.SessionForServiceWithScopes(userPrincipal, githubServiceID, []string{"repo:read"})
+			githubSession := fixtures.SessionForServiceWithScopes(userPrincipal, githubSvcID, []string{"repo:read"})
 			githubSession.AccessTokenExpiresAt = &accessTokenExpires
 			// Overwrite the session seeded above with an explicit scope.
 			Expect(testStorage.UserSessions().Create(context.Background(), githubSession)).ToNot(HaveOccurred())
@@ -1241,8 +1243,8 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("upserts UserGrant with new granted_permission_sets on re-consent", func() {
 			// US4.S3
 			// FR-020: Seed active sessions for both services before any grant submission.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 			// First grant with both IDs
 			firstGrant := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{
@@ -1327,8 +1329,8 @@ var _ = Describe("Permission Sets (019)", func() {
 				reauthAgentID = parsePS(ar)["id"].(string)
 
 				// FR-020: consent requires sessions for every included service.
-				Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
-				Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+				Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
+				Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 				grantResp, err := enduserServer.AuthenticatedPOST(
 					fmt.Sprintf("/api/consent/agents/%s/grants", reauthAgentID),
 					userPrincipal, "application/json",
@@ -1347,7 +1349,7 @@ var _ = Describe("Permission Sets (019)", func() {
 
 			// US4.S5 from specs/019-permission-sets/spec.md
 			It("redirects to consent when an included optional service session was deleted", func() {
-				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), id.MustParseServiceID(googleServiceID))).To(Succeed())
+				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), googleSvcID)).To(Succeed())
 
 				expectConsent(authorize())
 
@@ -1362,7 +1364,7 @@ var _ = Describe("Permission Sets (019)", func() {
 
 			// US4.S6 from specs/019-permission-sets/spec.md
 			It("proceeds after the user deselects the disconnected optional service on consent", func() {
-				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), id.MustParseServiceID(googleServiceID))).To(Succeed())
+				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), googleSvcID)).To(Succeed())
 				consentURL, err := url.Parse(authorize())
 				Expect(err).ToNot(HaveOccurred())
 				sessionToken := consentURL.Query().Get("session_token")
@@ -1399,7 +1401,7 @@ var _ = Describe("Permission Sets (019)", func() {
 				Expect(err).ToNot(HaveOccurred())
 				_ = deselectResp.Body.Close()
 				Expect(deselectResp.StatusCode).To(Equal(http.StatusCreated))
-				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), id.MustParseServiceID(googleServiceID))).To(Succeed())
+				Expect(testStorage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(userPrincipal), googleSvcID)).To(Succeed())
 
 				expectProceed(authorize())
 			})
@@ -1407,14 +1409,14 @@ var _ = Describe("Permission Sets (019)", func() {
 			// US4.S8 from specs/019-permission-sets/spec.md
 			It("redirects to consent when the provider rejected an included service's refresh token", func() {
 				now := time.Now()
-				rejected := fixtures.ExpiredRefreshableSession(userPrincipal, id.MustParseServiceID(googleServiceID), now)
+				rejected := fixtures.ExpiredRefreshableSession(userPrincipal, googleSvcID, now)
 				rejectedAt := now.Add(-time.Minute)
 				rejected.RefreshRejectedAt = &rejectedAt
 				Expect(testStorage.UserSessions().Create(context.Background(), rejected)).To(Succeed())
 
 				expectConsent(authorize())
 
-				Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+				Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 				expectProceed(authorize())
 			})
 		})
@@ -1423,7 +1425,7 @@ var _ = Describe("Permission Sets (019)", func() {
 		It("computes scope union for two permission sets both covering Service A", func() {
 			// US4.S4 — Create two PSets covering same service (GitHub), each with different scopes
 			// FR-020: Seed active session for GitHub (both PSets use the same service).
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, githubSvcID))).To(Succeed())
 			// PS1 already exists with repo:read (mandatoryPSID)
 			// Create PS2 with different scope for GitHub
 			r3, err := adminServer.DirectRequest(
@@ -1554,7 +1556,7 @@ var _ = Describe("Permission Sets (019)", func() {
 			srOnlyAgent.Description = "SR-only agent for agentUsesPS regression test"
 			srOnlyAgent.ServiceRequirements = []domainstorage.ServiceRequirement{
 				{
-					ServiceID:       id.MustParseServiceID(githubServiceID),
+					ServiceID:       githubSvcID,
 					RequirementType: domainstorage.RequirementTypeMandatory,
 					RequiredScopes:  []string{"repo:read"},
 				},
@@ -1584,7 +1586,7 @@ var _ = Describe("Permission Sets (019)", func() {
 
 			// Update the google service with ProtectedResources so FindByProtectedResource succeeds.
 			googleSvcWithPR := &model.ThirdpartyOAuth2ProviderEntity{
-				ID:          id.MustParseServiceID(googleServiceID),
+				ID:          googleSvcID,
 				DisplayName: "Google",
 				ClientID:    id.ClientID("ps-google-client"),
 				Secret:      fixtures.EncryptedSecret(googleServiceID, "google-secret"),
@@ -1598,12 +1600,12 @@ var _ = Describe("Permission Sets (019)", func() {
 				},
 				ProtectedResources: []string{"https://www.googleapis.com"},
 			}
-			_, version, err := testStorage.Services().ListProtectedResources(context.Background(), id.MustParseServiceID(googleServiceID))
+			_, version, err := testStorage.Services().ListProtectedResources(context.Background(), googleSvcID)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testStorage.Services().Update(context.Background(), googleSvcWithPR, &version)).To(Succeed())
 
 			// Seed an active google session so the exchange passes step 10 and reaches step 11.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleServiceID))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipal, googleSvcID))).To(Succeed())
 
 			// Build JWT tokens for the token exchange request.
 			subjectTokenClaims := map[string]interface{}{

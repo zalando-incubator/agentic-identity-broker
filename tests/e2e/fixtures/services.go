@@ -104,14 +104,14 @@ func MicrosoftService() *model.ThirdpartyOAuth2ProviderEntity {
 
 // ServiceWithID returns a service with the specified ID.
 // Base service can be customized for testing specific scenarios.
-func ServiceWithID(svcID string) *model.ThirdpartyOAuth2ProviderEntity {
+func ServiceWithID(svcID id.ServiceID) *model.ThirdpartyOAuth2ProviderEntity {
 	now := time.Now()
 
 	return &model.ThirdpartyOAuth2ProviderEntity{
-		ID:          id.MustParseServiceID(svcID),
-		DisplayName: "Test Service " + svcID,
-		ClientID:    id.ClientID("test-client-" + svcID),
-		Secret:      EncryptedSecret(svcID, "test-secret-"+svcID),
+		ID:          svcID,
+		DisplayName: "Test Service " + svcID.String(),
+		ClientID:    id.ClientID("test-client-" + svcID.String()),
+		Secret:      EncryptedSecret(svcID.String(), "test-secret-"+svcID.String()),
 		IssuerURI:   "https://test-issuer.example.com",
 		Discovery: model.DiscoveryConfig{
 			EnableDiscovery: false,

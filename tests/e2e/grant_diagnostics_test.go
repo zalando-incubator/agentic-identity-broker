@@ -82,9 +82,9 @@ func newGrantDiagnosticsFixture() *grantDiagnosticsFixture {
 	})
 
 	f.Config = fixtures.EnableTelemetryTracing(fixtures.OAuth2ConfigWithTokenExchange(f.Upstream.URL()))
-	f.S1 = fixtures.ServiceWithID(id.NewServiceID().String())
-	f.S2 = fixtures.ServiceWithID(id.NewServiceID().String())
-	f.S0 = fixtures.ServiceWithID(id.NewServiceID().String())
+	f.S1 = fixtures.ServiceWithID(id.NewServiceID())
+	f.S2 = fixtures.ServiceWithID(id.NewServiceID())
+	f.S0 = fixtures.ServiceWithID(id.NewServiceID())
 	f.S0.Scopes = []model.OAuthScope{}
 	ctx := context.Background()
 	for i, service := range []*model.ThirdpartyOAuth2ProviderEntity{f.S1, f.S2, f.S0} {
@@ -180,7 +180,7 @@ func (f *grantDiagnosticsFixture) Exchange(service *model.ThirdpartyOAuth2Provid
 }
 
 func (f *grantDiagnosticsFixture) SeedSession(service *model.ThirdpartyOAuth2ProviderEntity, scopes []string) {
-	session := fixtures.SessionForServiceWithScopes(f.Principal.String(), service.ID.String(), scopes)
+	session := fixtures.SessionForServiceWithScopes(f.Principal.String(), service.ID, scopes)
 	Expect(f.Storage.UserSessions().Create(context.Background(), session)).To(Succeed())
 }
 

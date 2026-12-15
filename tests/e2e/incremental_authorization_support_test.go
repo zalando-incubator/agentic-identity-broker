@@ -125,11 +125,11 @@ func (j *incrementalJourney) putSession(session *storagedomain.UserSession) {
 }
 
 func (j *incrementalJourney) usableGitHub() {
-	j.putSession(fixtures.SessionForServiceWithScopes(j.principal, j.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+	j.putSession(fixtures.SessionForServiceWithScopes(j.principal, j.cast.GitHub.ID, []string{"repo", "user:email"}))
 }
 
 func (j *incrementalJourney) rejectedGitHub() {
-	j.putSession(fixtures.RejectedRefreshSession(j.principal, j.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+	j.putSession(fixtures.RejectedRefreshSession(j.principal, j.cast.GitHub.ID, []string{"repo", "user:email"}))
 }
 
 func (j *incrementalJourney) currentGrant() *storagedomain.UserGrant {

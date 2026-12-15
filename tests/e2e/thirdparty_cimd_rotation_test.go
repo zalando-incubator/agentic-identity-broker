@@ -308,7 +308,7 @@ var _ = Describe("CIMD client-authentication key rotation", func() {
 	Context("when no usable CIMD key exists", func() {
 		BeforeEach(func() {
 			setupCIMDService(false)
-			session := fixtures.SessionForService(principal, service.ID.String())
+			session := fixtures.SessionForService(principal, service.ID)
 			Expect(testStorage.UserSessions().Create(context.Background(), session)).To(Succeed())
 		})
 

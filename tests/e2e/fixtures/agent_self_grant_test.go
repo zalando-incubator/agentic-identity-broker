@@ -120,7 +120,7 @@ func (s *sessionSQL) ExecContext(_ context.Context, query string, args ...any) (
 
 func TestSeedAgentKindSession(t *testing.T) {
 	owner := id.NewAgentID()
-	session := fixtures.SessionForService(owner.String(), id.NewServiceID().String())
+	session := fixtures.SessionForService(owner.String(), id.NewServiceID())
 	db := &sessionSQL{}
 	require.NoError(t, fixtures.SeedAgentKindSession(context.Background(), db, owner, session))
 	require.Contains(t, db.query, "principal_kind")
@@ -136,7 +136,7 @@ func TestSeedAgentKindSession(t *testing.T) {
 
 func TestSeedAgentKindSessionRejectsMismatchedOwner(t *testing.T) {
 	db := &sessionSQL{}
-	session := fixtures.SessionForService("human@example.com", id.NewServiceID().String())
+	session := fixtures.SessionForService("human@example.com", id.NewServiceID())
 	require.Error(t, fixtures.SeedAgentKindSession(context.Background(), db, id.NewAgentID(), session))
 	require.Empty(t, db.query)
 }

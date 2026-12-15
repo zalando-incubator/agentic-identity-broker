@@ -15,7 +15,7 @@ import (
 )
 
 func refreshTestService(serviceID id.ServiceID) *model.ThirdpartyOAuth2ProviderEntity {
-	svc := fixtures.ServiceWithID(serviceID.String())
+	svc := fixtures.ServiceWithID(serviceID)
 	svc.DisplayName = "Refreshable Service"
 	svc.ClientID = id.ClientID("refreshable-client")
 	svc.Secret = fixtures.EncryptedSecret(serviceID.String(), "refreshable-secret")
@@ -51,7 +51,7 @@ var _ = Describe("Third-Party Sessions Refresh Button", func() {
 			err := GetTestStorage().Services().Create(ctx, refreshTestService(serviceID))
 			Expect(err).NotTo(HaveOccurred(), "Failed to create refreshable third-party service")
 
-			session := fixtures.SessionForService(principal, serviceID.String())
+			session := fixtures.SessionForService(principal, serviceID)
 			err = GetTestStorage().UserSessions().Create(ctx, session)
 			Expect(err).NotTo(HaveOccurred(), "Failed to create refreshable session")
 		}
@@ -104,7 +104,7 @@ var _ = Describe("Third-Party Sessions Rejected Refresh Token", func() {
 		serviceID = id.NewServiceID()
 		Expect(GetTestStorage().Services().Create(ctx, refreshTestService(serviceID))).To(Succeed())
 
-		session := fixtures.SessionForService(principal, serviceID.String())
+		session := fixtures.SessionForService(principal, serviceID)
 		expired := time.Now().Add(-time.Minute)
 		session.AccessTokenExpiresAt = &expired
 		Expect(GetTestStorage().UserSessions().Create(ctx, session)).To(Succeed())
@@ -161,7 +161,7 @@ var _ = Describe("Third-Party Sessions Login Offer", func() {
 
 	// Scenario 1.7 from specs/008-thirdparty-oauth2-sessions/spec.md
 	It("offers Login next to Terminate when the provider rejected the refresh token but the access token is valid", func() {
-		session := fixtures.SessionForService(principal, serviceID.String())
+		session := fixtures.SessionForService(principal, serviceID)
 		rejectedAt := time.Now().Add(-time.Minute)
 		session.RefreshRejectedAt = &rejectedAt
 		Expect(GetTestStorage().UserSessions().Create(ctx, session)).To(Succeed())
@@ -180,7 +180,7 @@ var _ = Describe("Third-Party Sessions Login Offer", func() {
 
 	// Scenario 1.8 from specs/008-thirdparty-oauth2-sessions/spec.md
 	It("offers neither Login nor Refresh for a usable session without a refresh token", func() {
-		Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionWithoutRefreshToken(principal, serviceID.String()))).To(Succeed())
+		Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionWithoutRefreshToken(principal, serviceID))).To(Succeed())
 
 		Expect(sessionsPage.NavigateToSessions(ctx)).To(Succeed())
 		Expect(sessionsPage.WaitForTerminateButton(ctx)).To(Succeed())
@@ -193,7 +193,7 @@ var _ = Describe("Third-Party Sessions Login Offer", func() {
 	// Scenario 1.9 from specs/008-thirdparty-oauth2-sessions/spec.md
 	It("tells the user to log in after the provider rejects the refresh token", func() {
 		GetMockUpstream().WithErrorResponse("invalid_grant")
-		Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForService(principal, serviceID.String()))).To(Succeed())
+		Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForService(principal, serviceID))).To(Succeed())
 
 		Expect(sessionsPage.NavigateToSessions(ctx)).To(Succeed())
 		Expect(sessionsPage.ClickRefreshButton(ctx)).To(Succeed())
