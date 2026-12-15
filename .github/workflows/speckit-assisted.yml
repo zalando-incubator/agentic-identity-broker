@@ -71,6 +71,7 @@ jobs:
       review: ${{ steps.route.outputs.review }}
       proposal: ${{ steps.route.outputs.proposal }}
       validation: ${{ steps.route.outputs.validation }}
+      slot: ${{ steps.route.outputs.slot }}
       round: ${{ steps.route.outputs.round }}
       continuation: ${{ steps.route.outputs.continuation }}
       chunk: ${{ steps.route.outputs.chunk }}
@@ -95,6 +96,8 @@ jobs:
             try {
               const result = await route({ github, context });
               for (const [key, value] of Object.entries(result)) core.setOutput(key, value);
+              // Expressions have no modulo, so the PR number picks one of the four implementation slots here.
+              core.setOutput('slot', String(Number(result.pr || 0) % 4));
               core.info(`Spec Kit route: ${result.action}`);
             } catch (error) {
               core.setOutput('error', error.message);
@@ -448,6 +451,7 @@ jobs:
       comment: ${{ fromJSON(needs.route.outputs.comment || '0') }}
       validation: ${{ fromJSON(needs.route.outputs.validation || '0') }}
       continuation: ${{ fromJSON(needs.route.outputs.continuation || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}

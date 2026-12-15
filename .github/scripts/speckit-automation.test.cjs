@@ -2987,3 +2987,16 @@ test("the automatic architecture review follows only a complete implementation, 
   assert.ok(condition.includes("needs.implement.result == 'success' && needs.verify.result == 'success' && " +
     "needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''"), condition);
 });
+
+test("implementation runs in one of four agent job slots chosen by the pull request number", (t) => {
+  const workflows = path.join(__dirname, "../workflows");
+  if (!fs.existsSync(path.join(workflows, "speckit-assisted.yml"))) return t.skip("the route job checks out only .github/scripts");
+  const assisted = fs.readFileSync(path.join(workflows, "speckit-assisted.yml"), "utf8");
+  assert.match(assisted, /^      slot: \$\{\{ steps\.route\.outputs\.slot \}\}$/m);
+  assert.match(assisted, /core\.setOutput\('slot', String\(Number\(result\.pr \|\| 0\) % 4\)\);/);
+  assert.match(assisted, /^      slot: \$\{\{ fromJSON\(needs\.route\.outputs\.slot \|\| '0'\) \}\}$/m);
+  assert.match(fs.readFileSync(path.join(workflows, "speckit-implement.md"), "utf8"),
+    /^concurrency:\n  job-discriminator: \$\{\{ inputs\.slot \}\}$/m);
+  assert.match(fs.readFileSync(path.join(workflows, "speckit-implement.lock.yml"), "utf8"),
+    /group: "gh-aw-pi-speckit-implement-\$\{\{ inputs\.slot \}\}"/);
+});

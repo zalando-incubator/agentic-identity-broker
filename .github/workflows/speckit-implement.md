@@ -21,9 +21,15 @@ on:
       continuation:
         type: number
         default: 0
+      # One of four agent job slots, so up to four pull requests implement at the same time.
+      slot:
+        type: number
+        default: 0
   # A repair run is started by the Container tests run that the App dispatched, so the App's bot is its actor.
   # speckit-assisted.yml routes a repair only for a base implementation that a maintainer started.
   bots: ["${{ vars.AGENTIC_WORKFLOWS_APP_SLUG }}[bot]"]
+concurrency:
+  job-discriminator: ${{ inputs.slot }}
 imports:
   - shared/speckit-common.md
   - shared/speckit-phase-instructions.md
