@@ -47,5 +47,5 @@ just telemetry-doc            # expect no telemetry change
 ## Expected acceptance evidence
 
 - All 13 scenarios in `spec.md` pass in their canonical `It` blocks (see the scenario map in [plan.md](plan.md)).
-- The screenshots under `tests/e2e/screenshots/agent_icons_configured_*.png` show the configured icon on the delegation overview, Agent detail, and tool-approval detail surfaces.
+- The screenshots under `tests/e2e/screenshots/agent_icons_*.png` show the configured icon on the delegation overview, Agent detail, and tool-approval detail surfaces, and one representative capture each of the unset, failed-load, recovered, replaced, removed, and inert external-reference states.
 - Chromium records no network request and no script execution caused by accepted artwork with external references.
