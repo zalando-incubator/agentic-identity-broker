@@ -48,7 +48,7 @@ const maxRepairs = 3;
 const maxChunks = 10;
 const maxChunkTasks = 15;
 const chunkMinutes = 120;
-const taskLine = /^\s*-\s+\[([ xX])\]\s+(T\d+)\b/;
+const taskLine = /^\s*-\s+\[([ xX])\]\s+([A-Z]{1,2}\d+[a-z]?)\b/;
 const testsWorkflow = ".github/workflows/container-tests.yml";
 const pipelineWorkflow = ".github/workflows/speckit-assisted.yml";
 // The phase workflows push only to pull requests whose title starts with titlePrefix.
@@ -877,7 +877,7 @@ async function verify({ github, context, comment, phase }) {
     return result;
   }
   requireResult(result, phase === "clarify" ? ["spec.md"] : documents, current.hashes);
-  if (codePhases.includes(phase) && /^\s*-\s+\[ \]\s+T\d+/m.test(current.files[`${current.feature}/tasks.md`])) {
+  if (codePhases.includes(phase) && [...taskStates(current.files[`${current.feature}/tasks.md`]).values()].includes(false)) {
     throw new Error("Implementation left unfinished tasks");
   }
   return result;
@@ -1887,7 +1887,7 @@ function writeResult() {
     if (context.validation && execFileSync("git", ["rev-list", "--count", `${context.head}..HEAD`], { encoding: "utf8" }).trim() === "0") {
       throw new Error("A repair that commits nothing must report blocked with the failure it could not fix");
     }
-    if ((draft.status === "complete" && /^\s*-\s+\[ \]\s+T\d+/m.test(files[`${feature}/tasks.md`] || "")) ||
+    if ((draft.status === "complete" && [...states.values()].includes(false)) ||
         !draft.checks?.includes("just check") ||
         !draft.checks.some((command) => /^just (test[\w-]*|web-test|cdk-test|verify)(\s|$)/.test(command))) {
       throw new Error("Implementation requires completed tasks, just check, and matching test suites");

@@ -2741,6 +2741,8 @@ test("a chunk takes whole phases in file order, splits at sub-phases, and splits
   assert.deepEqual(nextChunk(small), { phases: ["Phase 1", "Phase 2", "Phase 3"], tasks: ["T001", "T002", "T003"], later: [] });
   assert.deepEqual(nextChunk("## Phase 1\n- [X] T001 Done"), { phases: [], tasks: [], later: [] });
   assert.equal(nextChunk("## Phase 1\n1. Write the code\n"), null);
+  assert.deepEqual(nextChunk("## Phase 2\n- [ ] T010a Write the tests\n- [ ] TN01 Verify\n- [ ] L001 Extend\n- [ ] E2E tests exist").tasks,
+    ["T010a", "TN01", "L001"]);
 });
 
 test("only an implementation chunk carries a chunk number, and only a chunk is partial", () => {
