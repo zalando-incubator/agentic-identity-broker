@@ -39,12 +39,26 @@ published under a path prefix, such as `https://example.com/broker`, consumers r
 
 The gateway authenticates with `Authorization: Bearer <client assertion>`, validated by the
 token-exchange client-assertion trust anchor. The assertion must carry a non-blank `sub`, which
-audit records as the calling peer. The caller is authorized by the unchanged
-`token_exchange.authorization.cel.expression`, with
+audit records as the calling peer. The selected token-exchange caller policy then authorizes it.
+The default CEL expression (`token_exchange.authorization.cel.expression`) is unchanged, with
 `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange`,
-`request.resource = resource.id` and an empty `request.scope`. A policy cannot tell evaluation from
-an exchange without `scope`, so evaluation is never more permissive than an exchange without
-`scope`. A policy that conditions on `request.scope` must treat the empty scope deliberately.
+`request.resource = resource.id` and empty `request.scope`. CEL cannot distinguish evaluation from
+an exchange without scope; policies must treat the empty scope deliberately.
+
+With `token_exchange.authorization.type: opa`, a dedicated engine evaluates once after resolving
+Service and attempting Agent/delegation resolution. The first post-Service failure is held unchanged,
+with later resolution steps skipped; deny/fault hides it and only allow releases it. Invalid or
+unregistered resources still return before policy. The input has `type: token_exchange`, verified
+claims, authoritative Service, current loaded Agent labels, and all-or-nothing delegation members.
+See the [configuration example](../../examples/config/token-exchange-opa.yaml).
+
+Under unchanged state/revision, equal credentials/resource/empty scope give the same `input.context`
+as exchange. Actual endpoint envelopes differ, and the broker sets `operation: evaluation` here and
+`operation: exchange` for exchange. Use context-only policies for equal decisions; endpoint-aware
+policies can intentionally diverge in either direction. Each allow authorizes only its operation,
+never overrides the other's denial/fault. Consumers need both an unexpired permit and successful
+compatible exchange; permits keep their original freshness (at most 60 seconds) after policy/label
+updates. No atomic label/revision snapshot or immediate revocation is promised.
 
 ```http
 POST /access/v1/evaluation HTTP/1.1
@@ -62,7 +76,8 @@ X-Request-ID: delegation-001
 - `subject.type`, `action.name` and `resource.type` must have exactly these values.
 - `resource.id` is an absolute URI, normalized as in token exchange.
 - `context` is optional. `context.agent` is an optional Agent UUID anchor; it must equal the agent
-  resolved from the verified subject token, and a mismatch returns 400 before any grant is read.
+  resolved from the verified subject token; no grant is read on mismatch. CEL returns 400 as before;
+  OPA holds that failure and returns it only on allow (deny/fault takes precedence).
 - Unknown members, AuthZEN `properties` and other `context` members are ignored, as the AuthZEN
   HTTPS binding requires. They never influence the decision.
 - The body is limited to 64 KiB. A supplied `X-Request-ID` is echoed on every response.
@@ -173,6 +188,40 @@ administrator can repair it.
 matches the agent's declaration), the coverage codes `grant_empty`, `grant_service_omitted`,
 `grant_service_requirement_excluded` and `grant_scope_intersection_empty`, `account_link_missing`,
 `account_ceiling_exceeded` or `account_kind_unsupported`.
+### OPA caller-policy denial (End-User API 2.4.0)
+
+OPA denial is a third decision variant, separate from consent denial. It carries no grant details,
+consent URL, permit context or `reason_user`, even when delegation resolution failed:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+X-Request-ID: delegation-001
+
+{"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}
+```
+
+Only this exact variant permits absent consent recovery. Unknown or malformed no-consent responses
+remain invalid responses, not denials that consumers may silently accept.
+
+An undefined/malformed decision (`opa_decision_invalid`), failed evaluation, timeout or cancellation
+(`opa_evaluation_failed`) returns 503, not a decision or consent recovery:
+
+```http
+HTTP/1.1 503 Service Unavailable
+Content-Type: application/json
+Cache-Control: no-store
+X-Request-ID: delegation-001
+
+{"error":"server_error","message":"access evaluation failed"}
+```
+
+The diagnostic names distinguish fault categories internally; they are not public response fields.
+The supplied approval by mjungsbluth at 2026-12-11T20:13:50Z covers these API outcomes, token
+endpoint documentation, approval authorization and the ExtProc response:
+[PR #726 approval comment](https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155).
+Existing permit/consent-denial schemas, CEL statuses and request shapes are unchanged.
 
 ### Errors
 
@@ -183,16 +232,40 @@ Errors are never decisions. Every error is `Cache-Control: no-store` and uses th
 |---|---|---|
 | 400 | `invalid_request` | Malformed or oversized body, wrong `Content-Type`, missing or unsupported member, invalid or expired subject token, `context.agent` mismatch, unregistered resource |
 | 401 | `unauthorized` | Missing, invalid or expired client assertion, or one without a `sub`; `WWW-Authenticate: Bearer`, with `error="invalid_token"` for an invalid credential |
-| 403 | `forbidden` | The token-exchange caller policy rejects the gateway or resource |
-| 500 | `server_error` | Configuration or dependency failure, such as a grant-repository outage |
+| 403 | `forbidden` | The CEL caller policy rejects the gateway or resource (`type: cel` only) |
+| 500 | `server_error` | Configuration or dependency failure, such as a grant-repository outage (OPA releases held resolution faults only on allow) |
+| 503 | `server_error` | OPA caller policy has no valid decision or evaluation fails, times out or is canceled; message `access evaluation failed`, never a decision |
 
 ## ExtProc consumer
+
+### Terminal caller-policy denial
+
+With `grant_context.enabled`, the exact broker `client_policy_denied` decision becomes a distinct,
+uncached caller-policy denial, not consent denial or `invalid_response`. On both header-only and
+body-bearing paths ExtProc returns this **downstream immediate response**, not a broker HTTP route:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+It has no `error_uri`, `WWW-Authenticate`, consent URL or permit context. Denial takes precedence
+over resolution/exchange errors and concurrent exchange success. It never borrows a concurrent
+exchange consent link. There is no caching, local OPA evaluation, approval lookup/consume,
+Authorization-header mutation, upstream forwarding or stale fallback after denial. Other malformed
+no-consent responses still fail closed with 503. Consent-denial URL validation, permit freshness,
+result binding and grant-context-disabled behavior remain unchanged.
+
+### Permit and consent-denial handling
 
 The standalone ExtProc service can consume this endpoint before every policy decision. Enable it
 with `grant_context.enabled` (see
 [ExtProc grant context configuration](../configuration.md#extproc-grant-context-configuration)).
 ExtProc caches only permits, for at most `min(max-age, max_staleness)` from the moment it sent the
-request, and fails closed: a denial returns 403 with the consent URL, and a broker failure or an
+request, and fails closed: a consent denial returns 403 with the consent URL, and a broker failure or an
 expired permit returns 503. The denial carries no service, so only on the body path, where exchange
 runs concurrently, does ExtProc add the service-scope `insufficient_scope` challenge from a matching
 exchange `access_denied` ([incremental authorization guide](../guides/incremental-authorization.md#initial-challenge)). ExtProc requires a positive `max-age`: a permit with `max-age=0`, which the broker sends when less than one second of the grant remains, is an unusable response and also returns 503. ExtProc rechecks the original deadline before final forwarding, including after header-only exchange and body or batch policy evaluation, and before the approval gate. A body the approval gate grants is forwarded even if the permit expires during the gate's broker call, so a consumed one-time approval is never lost. Expiry returns `{"error":"service_unavailable","error_description":"grant context unavailable"}` without forwarding or re-resolution. OPA policies receive `input.context.principal`, `agent`, `resource`,

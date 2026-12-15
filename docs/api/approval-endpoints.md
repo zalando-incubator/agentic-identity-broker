@@ -9,13 +9,31 @@ user approves or denies the request in the consent interface.
 | Endpoint | Auth Method |
 |---|---|
 | `POST /api/approvals` | Subject token + client assertion (dual-auth) |
-| `GET /api/approvals` (sync) | Client assertion (CEL) |
+| `GET /api/approvals` (sync) | Signature-verified client assertion, then selected CEL/OPA caller policy |
 | `GET /api/approvals/permanent` | `X-Remote-User` header |
 | `GET /api/approvals/{id}` | `X-Remote-User` header |
 | `POST /api/approvals/{id}/approve` | `X-Remote-User` header |
 | `POST /api/approvals/{id}/deny` | `X-Remote-User` header |
 | `POST /api/approvals/{id}/consume` | Subject token (Bearer) |
 | `POST /api/approvals/{id}/revoke` | `X-Remote-User` header |
+
+Client assertions are signature-verified with the token-exchange client-assertion trust anchor,
+then authorized by the selected token-exchange caller policy: CEL by default, or the dedicated OPA
+decision with `token_exchange.authorization.type: opa`. CEL does not verify signatures. Create
+requires the human subject bearer plus `X-Client-Assertion`; sync uses only the client assertion
+bearer. Authentication/authorization precede state access and the long-poll wait.
+
+OPA receives `input.type: approval` and `request.grant_type: approval_create` or `approval_sync`.
+Sync has empty `subject_token` claims; neither operation loads Service, Agent or delegation for
+policy input. A default-deny policy needs an explicit approval branch (see the
+[example policy](../../examples/config/opa/token-exchange/local/governance.rego)). Deny preserves
+401 `unauthorized` / `client assertion not authorized`; policy unavailability preserves 503.
+Consume remains human subject-token-only with no client assertion or caller-policy evaluation;
+ownership checks and existing 401/403/503 outcomes are unchanged.
+
+This authorization documentation is part of End-User API 2.4.0, covered by the supplied
+[mjungsbluth approval, 2026-12-11T20:13:50Z](https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155).
+There is no approval request/response wire change.
 
 ## Approval Flow
 

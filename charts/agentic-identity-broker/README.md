@@ -117,6 +117,37 @@ helm install broker ./charts/agentic-identity-broker \
 
 The ServiceAccount will be automatically annotated with `iam.amazonaws.com/role`, enabling the broker pods to assume the IAM role and access KMS/DynamoDB without credentials.
 
+## Token-exchange OPA design
+
+The approved broker chart design follows
+[20261211-131810-opa-token-exchange-authorization](../../adrs/20261211-131810-opa-token-exchange-authorization.md).
+**This is the design contract, not implemented chart support yet**: current rendering remains CEL-only.
+Do not set the following OPA values until the chart rendering/schema implementation is available.
+
+| Designed value under `broker.tokenExchange.authorization` | Type / default | Constraint |
+| --- | --- | --- |
+| `type` | string / `cel` | `cel` or `opa`; only the selected engine block renders |
+| `opa.policy.configFile` | string / unset | Absolute managed bootstrap path; exactly one policy source |
+| `opa.policy.path` | string / unset | Absolute local bundle directory; read once at startup |
+| `opa.startupTimeout` | duration / `30s` | Omitted/zero selects default; positive range `1s..5m` inclusive |
+| `opa.package` | string / `aib.broker.token_exchange` | Dot-separated Rego identifiers without `data.` prefix |
+| `opa.decision` | string / `result` | One Rego identifier; exact decision rule required |
+| `opa.evaluationTimeout` | duration / `100ms` | Omitted/zero selects default; positive range `10ms..5s` inclusive |
+
+Map these to broker snake_case keys under `token_exchange.authorization.opa`; render `cel`
+only for `type: cel` and `opa` only for `type: opa`. Inactive configuration must be empty,
+including clearing the chart's existing CEL defaults when selecting OPA. The schema must reject
+unknown OPA/policy keys and legacy `policyUrl`/`policyPath`. Durations never disable deadlines.
+
+Use existing `broker.extraVolumes` and `broker.extraVolumeMounts` for the bootstrap, rotating bundle
+token and local bundle; no new chart-managed credentials or mount mechanism is needed. The
+[broker overlay](../../examples/config/token-exchange-opa.yaml) and
+[bootstrap/local bundle](../../examples/config/opa/token-exchange/) show synthetic inputs.
+Impersonation keeps its existing values, defaults and engine ownership. The standalone ExtProc
+runtime is not deployed by this chart; its `authorization.*` and `grant_context.*` settings must
+never enter the broker ConfigMap. These design annotations do not change defaults, schema acceptance
+or rendered broker configuration.
+
 ## Configuration
 
 See [values.yaml](values.yaml) for the complete list of configuration options.
