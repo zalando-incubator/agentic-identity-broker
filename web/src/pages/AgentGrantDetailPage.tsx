@@ -150,6 +150,7 @@ export function AgentGrantDetailPage() {
   const {
     isSubmitting,
     error: submitError,
+    isConflict: isSubmitConflict,
     submit,
     clearError,
   } = useToggleGrant(resolvedAgentId);
@@ -916,9 +917,16 @@ export function AgentGrantDetailPage() {
           )}
 
           {/* Submit error */}
-          {submitError && (
-            <InlineError error={submitError} onRetry={handleSubmit} />
-          )}
+          {submitError &&
+            (isSubmitConflict ? (
+              <InlineError
+                error={submitError}
+                onRetry={() => window.location.reload()}
+                retryLabel="Reload page"
+              />
+            ) : (
+              <InlineError error={submitError} onRetry={handleSubmit} />
+            ))}
 
           {/* End date section */}
           <div>

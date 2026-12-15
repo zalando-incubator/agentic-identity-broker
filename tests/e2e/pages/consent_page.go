@@ -1808,6 +1808,32 @@ func (cp *ConsentPage) KeepsWriteAccess(_ context.Context, setName string) (stri
 	return strings.TrimSpace(text), err
 }
 
+// saveConflictAlert is the inline save error that offers a page reload.
+func (cp *ConsentPage) saveConflictAlert() playwright.Locator {
+	return cp.page().GetByRole("alert").Filter(playwright.LocatorFilterOptions{
+		Has: cp.page().GetByRole("button", playwright.PageGetByRoleOptions{Name: "Reload page", Exact: playwright.Bool(true)}),
+	})
+}
+
+// SaveConflictMessage waits for the inline save error that offers a reload and returns its
+// message.
+func (cp *ConsentPage) SaveConflictMessage(_ context.Context) (string, error) {
+	message := cp.saveConflictAlert().Locator("p").First()
+	if err := message.WaitFor(); err != nil {
+		return "", fmt.Errorf("save conflict message not shown: %w", err)
+	}
+	text, err := message.InnerText()
+	return strings.TrimSpace(text), err
+}
+
+// ReloadAfterSaveConflict clicks Reload page in the save error and waits for the agent page.
+func (cp *ConsentPage) ReloadAfterSaveConflict(ctx context.Context) error {
+	if err := cp.saveConflictAlert().GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Reload page"}).Click(); err != nil {
+		return fmt.Errorf("failed to click Reload page: %w", err)
+	}
+	return cp.waitForAgentNameHeading(ctx)
+}
+
 func (cp *ConsentPage) capabilityDetailsButton(setName string) playwright.Locator {
 	return cp.permissionSetCard(setName).Locator("[data-accordion-button]")
 }

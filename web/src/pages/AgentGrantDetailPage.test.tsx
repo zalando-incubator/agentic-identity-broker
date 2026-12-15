@@ -1089,6 +1089,34 @@ describe('AgentGrantDetailPage - capability screen', () => {
     });
   });
 
+  // Review of PR #650: a 409 means the page's permissions are out of date, for example a write
+  // capability became mandatory after it loaded, so the only way forward is a reload.
+  it('offers a reload when the save conflicts with changed permissions', async () => {
+    vi.spyOn(consentApi, 'createOrUpdateGrant').mockRejectedValue({
+      status: 409,
+      code: 'CONFLICT',
+      message: 'permission set slack: mandatory write capabilities [post-updates]',
+    });
+    const reload = vi.fn();
+    const location = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...location, reload } });
+    try {
+      mockLoad(capabilityAgent({ active_session_service_ids: [google, dropbox, slackService] }));
+      renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Approve & Delegate' }));
+      const reloadButton = await screen.findByRole('button', { name: 'Reload page' });
+      const alert = reloadButton.closest<HTMLElement>('[role="alert"]')!;
+      expect(alert).toHaveTextContent(
+        "This agent's permissions changed after you opened this page. Reload the page to review them, then save again.",
+      );
+      expect(within(alert).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      fireEvent.click(reloadButton);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: location });
+    }
+  });
+
   it('rebuilds checkboxes, presets, Custom and Partly from capability_selections', async () => {
     mockLoad(
       capabilityAgent(),

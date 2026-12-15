@@ -677,6 +677,42 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 	})
 
+	Context("when the operator makes Create and edit events mandatory while Alice's page is open in Read-only mode", func() {
+		var agent *capabilityAgent
+
+		BeforeEach(func() {
+			agent = s.workspaceAssistant()
+			s.seedSession(s.google, fixtures.WorkspaceGoogleScopes...)
+			Expect(s.consent.NavigateToAgent(s.ctx, agent.ID)).To(Succeed())
+			Expect(s.consent.SetReadOnlyMode(s.ctx, true)).To(Succeed())
+			s.expectReadOnlyMode(true, "")
+			for i, entry := range agent.Body.PermissionSets[0].Capabilities {
+				if entry.CapabilityID == fixtures.CapabilityGoogleCalendarEdit {
+					agent.Body.PermissionSets[0].Capabilities[i] = fixtures.Mandatory(fixtures.CapabilityGoogleCalendarEdit)
+				}
+			}
+			s.replaceAgent(agent)
+		})
+
+		// Scenario US1.9 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 1)
+		It("asks for a reload instead of saving, then stores the Read-only preset with the kept write capability explicitly", func() {
+			Expect(s.consent.SubmitConsent(s.ctx)).To(Succeed())
+			Expect(s.consent.SaveConflictMessage(s.ctx)).To(Equal(
+				"This agent's permissions changed after you opened this page. Reload the page to review them, then save again."))
+			Expect(s.consent.TakeScreenshot(s.ctx, "consent_capabilities_save_conflict_reload")).To(Succeed())
+			s.expectNoGrant(agent)
+
+			Expect(s.consent.ReloadAfterSaveConflict(s.ctx)).To(Succeed())
+			Expect(s.consent.SetReadOnlyMode(s.ctx, true)).To(Succeed())
+			Expect(s.consent.KeepsWriteAccess(s.ctx, googleWorkspace)).To(ContainSubstring("Create and edit events"))
+			s.approveOnScreen()
+			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
+					fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleChatRead),
+			}}))
+		})
+	})
+
 	Context("when Workspace Assistant's set also offers Join meetings on Zoom", func() {
 		var agent *capabilityAgent
 
