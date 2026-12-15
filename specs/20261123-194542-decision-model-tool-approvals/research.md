@@ -339,7 +339,7 @@ instances and is fresh after the read.
 **Evidence**:
 
 - `ListAllActive` returns each record that is not consumed, and a `pending` record only if `expires_at` is in the future (`tool_approval_repository.go:810-811`). `ApplyExactPatterns` gives each pending approval exact patterns on creation.
-- The case "returns an unexpired pending approval with exact patterns and keeps it on a duplicate create (D-07 verification)" in `tests/e2e/approval_api_test.go` passed against the real broker with in-memory storage. The sync response contained the record with `status: pending`, `tool_pattern: drive.share_file`, and `params_pattern` equal to the two arguments. A second create request with a different description returned HTTP 200, the same identifier, and the same `created_at`. The detail kept the first description.
+- The case "returns an unexpired pending approval with exact patterns and keeps it on a duplicate create (D-07 verification)" in `tests/e2e/approval_api_test.go` passed on 2026-11-24 against the real broker with the in-memory storage of that time. After `20261204-150000-postgres-only-storage`, the suite runs on PostgreSQL, and the case passed there in the backend E2E job of this pull request on 2026-12-14 (commit `21aa3a3`). The sync response contained the record with `status: pending`, `tool_pattern: drive.share_file`, and `params_pattern` equal to the two arguments. A second create request with a different description returned HTTP 200, the same identifier, and the same `created_at`. The detail kept the first description.
 - The PostgreSQL integration tests `TestToolApprovalRepository_CRUD` (subtests `Create_idempotent` and `ListAllActive`) and `TestToolApprovalRepository_DedupReturnsPersistedApprovalWithoutSyncBump` passed. The last test shows that a duplicate create returns the stored record unchanged and does not change the sync version.
 
 **Consequences**:
@@ -441,7 +441,12 @@ match, and it denies the call if that read fails or is malformed. An assessment 
 that read confirmed a miss. Before `Gate.CreatePending`, ExtProc checks the permit deadline
 (FR-046), and the gate matches the call again against the cache it holds, without a broker read.
 The match has its own result for stale state, because `Cache.Match` returns a miss for stale
-state before it looks at denials. A held permanent denial denies the call, also in stale state.
+state before it looks at denials. A pair without approval records has no cache entry after
+`ReplaceForPrincipal`, thus `freshLocked` cannot use a per-pair time for it and falls back to the
+global sync time. The cache therefore records the time of each accepted broker read for each
+principal. For a pair without an entry, the state is fresh if that time or the global sync time
+is within `tool_approvals.max_staleness`. The gate read that confirmed a miss thus makes the
+missing pair fresh for that period, also while the long-poll sync lags. A held permanent denial denies the call, also in stale state.
 A matching approval applies as in `036-extproc-approval-cache-and-gate` only in fresh state. Only
 a miss, or stale state without a held permanent denial, creates a pending approval. Thus, the assessment adds a maximum of the
 model deadline and one evaluation deadline to the path of today, also with a stale cache. The

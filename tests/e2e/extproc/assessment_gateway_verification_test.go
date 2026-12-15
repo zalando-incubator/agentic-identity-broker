@@ -841,8 +841,8 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 		})
 
 		It("waits for a slow ExtProc answer in the request-body phase for the time budget of the assessment (MCP "+protocol+")", NodeTimeout(2*time.Minute), func(ctx SpecContext) {
-			// The assessment budget is the 5 s gate timeout, the 500 ms model request, and two
-			// 100 ms evaluations. The case uses 6 s to include all of them.
+			// The wait covers the 5 s gate timeout, the 500 ms model request, and two 100 ms
+			// evaluations. The case uses 6 s to include all of them.
 			recorder.setSlowDelay(6 * time.Second)
 			DeferCleanup(func() { recorder.setSlowDelay(0) })
 			client := verifyConnect(ctx, gatewayPorts[verifySingleTargetPort], token, protocol)

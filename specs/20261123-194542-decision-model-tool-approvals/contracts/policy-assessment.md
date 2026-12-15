@@ -119,8 +119,11 @@ form of a `deny` action only. The first evaluation keeps that behavior: each of 
 call. The second evaluation reads the outcome, so that an error is not a policy denial and a
 policy denial is not an error (D-05).
 
-The permanent-denial lookup applies only to a result that lets the call proceed. A call that
-waits for a person keeps the approval state of the last read from the broker.
+The permanent-denial lookup before a forward applies only to a result that lets the call proceed.
+Each call that goes to the approval path after an assessment is matched again against the
+approval state that ExtProc holds, after the permit check of FR-046: a held permanent denial
+denies the call, also in stale state; a matching approval applies only in fresh state; and only
+a miss, or stale state without a held permanent denial, creates a pending approval (FR-042).
 
 The system sends the description and the risk level to the broker in the existing fields of the
 create request, with the existing rules. It adds no other value of the assessment to that request
