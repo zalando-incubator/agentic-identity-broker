@@ -263,7 +263,7 @@ func (s *capabilityScreen) capabilityIDs(canonicalIDs ...string) []string {
 // seedSession stores a usable session of the browser user for service with scopes.
 func (s *capabilityScreen) seedSession(service *model.ThirdpartyOAuth2ProviderEntity, scopes ...string) {
 	GinkgoHelper()
-	Expect(GetTestStorage().UserSessions().Create(s.ctx, fixtures.SessionForServiceWithScopes(s.principal, service.ID.String(), scopes))).To(Succeed())
+	Expect(GetTestStorage().UserSessions().Create(s.ctx, fixtures.SessionForServiceWithScopes(s.principal, service.ID, scopes))).To(Succeed())
 }
 
 // approve consents through the end-user API with the selection per set.
