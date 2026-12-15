@@ -279,7 +279,7 @@ Use the [fixture factories](fixtures/README.md):
 ```go
 agent := fixtures.ValidAgent()
 principal := fixtures.DefaultPrincipal().String()
-grant := fixtures.ActiveGrant(principal, agent.ID.String(), service.ID.String(), []string{"repo"})
+grant := fixtures.ActiveGrant(principal, agent.ID, service.ID, []string{"repo"})
 ```
 
 This excerpt assumes a service fixture named `service`.

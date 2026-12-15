@@ -99,8 +99,8 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Given: Feature enabled, agent has active grant
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
-					fixtures.GitHubService().ID.String(),
+					alpha.ID,
+					fixtures.GitHubService().ID,
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
@@ -128,8 +128,8 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Active grant for the default principal
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
-					fixtures.GitHubService().ID.String(),
+					alpha.ID,
+					fixtures.GitHubService().ID,
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
@@ -380,8 +380,8 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Given: Feature disabled; alpha has an active grant
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
-					fixtures.GitHubService().ID.String(),
+					alpha.ID,
+					fixtures.GitHubService().ID,
 					[]string{"read"},
 				)
 				Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())
@@ -440,8 +440,8 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Grant alpha agent access to GitHub service (required by token exchange flow).
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
-					githubService.ID.String(),
+					alpha.ID,
+					githubService.ID,
 					[]string{"repo", "user"},
 				)
 				Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
@@ -615,8 +615,8 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// Grant alpha agent access to GitHub service.
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					alpha.ID.String(),
-					githubService.ID.String(),
+					alpha.ID,
+					githubService.ID,
 					[]string{"repo", "user"},
 				)
 				Expect(testStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
@@ -766,8 +766,8 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 
 			grant := fixtures.ActiveGrant(
 				fixtures.DefaultPrincipal().String(),
-				agent.ID.String(),
-				fixtures.GitHubService().ID.String(),
+				agent.ID,
+				fixtures.GitHubService().ID,
 				[]string{"read"},
 			)
 			Expect(testStorage.UserGrants().Create(context.Background(), grant)).ToNot(HaveOccurred())

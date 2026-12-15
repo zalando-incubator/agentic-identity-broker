@@ -39,7 +39,7 @@ var (
 
 func selPreservationService(svcID id.ServiceID, displayName, clientID, issuerURI string, scopes []model.OAuthScope) *model.ThirdpartyOAuth2ProviderEntity {
 	now := time.Now()
-	svc := fixtures.ServiceWithID(svcID.String())
+	svc := fixtures.ServiceWithID(svcID)
 	svc.DisplayName = displayName
 	svc.ClientID = id.ClientID(clientID)
 	svc.Secret = fixtures.EncryptedSecret(svcID.String(), "secret-"+clientID)
