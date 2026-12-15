@@ -17,6 +17,7 @@ import (
 
 	httpadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
 	enduserhttp "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/oauth2_sessions"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/routing"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -25,6 +26,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
@@ -384,4 +386,59 @@ func TestSetupEnduserRoutes_AuthZENRouteAuditUsesFinalizedIdentity(t *testing.T)
 			require.Equal(t, tt.want, record["principal"], "the route audit must name the finalized resource owner")
 		})
 	}
+}
+
+func thirdPartySessionRoutes(t *testing.T, handlers *app.EnduserHandlers) []string {
+	t.Helper()
+
+	router := chi.NewRouter()
+	routing.SetupEnduserRoutes(router, handlers, routing.EnduserRouteConfig{
+		Authentication: ports.AuthenticationConfig{Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"}},
+		Logger:         slog.Default(),
+	})
+	var routes []string
+	require.NoError(t, chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		// chi.Walk keeps the wildcard of the authenticated subrouter, which is mounted at "/".
+		route = strings.ReplaceAll(route, "/*/", "/")
+		if strings.HasPrefix(route, "/api/third-party/") {
+			routes = append(routes, method+" "+route)
+		}
+		return nil
+	}))
+	return routes
+}
+
+func TestSetupEnduserRoutes_RegistersThirdPartySessionRoutesOnlyWithHandler(t *testing.T) {
+	t.Parallel()
+
+	require.ElementsMatch(t, []string{
+		"GET /api/third-party/sessions",
+		"GET /api/third-party/sessions/{service}",
+		"GET /api/third-party/{serviceId}/oauth2/authorize",
+		"POST /api/third-party/{serviceId}/oauth2/authorize",
+		"GET /api/third-party/{serviceId}/oauth2/callback",
+		"GET /api/third-party/{serviceId}/session",
+		"DELETE /api/third-party/{serviceId}/session",
+		"POST /api/third-party/{serviceId}/session/refresh",
+	}, thirdPartySessionRoutes(t, &app.EnduserHandlers{OAuth2Sessions: oauth2_sessions.NewHandler(nil, slog.Default())}))
+
+	require.Empty(t, thirdPartySessionRoutes(t, &app.EnduserHandlers{}))
+}
+
+func TestSetupEnduserRoutes_ThirdPartyAuthorizeRejectsCrossSitePost(t *testing.T) {
+	t.Parallel()
+
+	router := chi.NewRouter()
+	routing.SetupEnduserRoutes(router, &app.EnduserHandlers{OAuth2Sessions: oauth2_sessions.NewHandler(nil, slog.Default())}, routing.EnduserRouteConfig{
+		Authentication: ports.AuthenticationConfig{Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"}},
+		Logger:         slog.Default(),
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/api/third-party/"+fixtures.PlaceholderServiceID.String()+"/oauth2/authorize", nil)
+	request.Header.Set("X-Remote-User", "user@example.com")
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusForbidden, response.Code)
 }
