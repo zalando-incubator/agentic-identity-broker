@@ -108,7 +108,7 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 ### Tests for User Story 2 [MANDATORY — Principle VIII]
 
-- [ ] T035 [P] [US2] Add map validation/deep-copy tests in `internal/domain/storage/agent_test.go`, covering zero IDs, shared-map mutation and nil/empty equality (FR-009–FR-010; data-model.md § Agent).
+- [X] T035 [P] [US2] Add map validation/deep-copy tests in `internal/domain/storage/agent_test.go`, covering zero IDs, shared-map mutation and nil/empty equality (FR-009–FR-010; data-model.md § Agent).
 - [ ] T036 [P] [US2] Add PostgreSQL link tests in `internal/adapters/storage/postgres/agent_repository_test.go` and `service_account_link_repository_test.go`: all read forms including batched list/GetByIDs, atomic replacement/rollback, foreign-service/missing-account rejection, agent cascade, IsLinked and concurrent link-insert/account-delete integrity/error classification (FR-009–FR-011, FR-018; DB-003).
 - [ ] T037 [P] [US2] Add focused-port tests in `internal/domain/agents/service_test.go` and `reconcile_test.go` for account ownership, missing dependencies failing closed, exact desired-state replacement, unchanged timestamps/no audit on replay and map audit keys; do not validate saved grants during link changes (FR-009–FR-010, FR-015, FR-018; research § R10).
 - [ ] T038 [P] [US2] Add agent wire-contract tests in `internal/adapters/http/handlers/admin/agents_handler_test.go` for UUID-only map keys/values, malformed maps, omission/null/empty clearing, always-present response map and canonical preference leaving link UUIDs unchanged across create/update/reconciliation/list/read (API-002, API-004; contracts/admin-api.md § 1).
