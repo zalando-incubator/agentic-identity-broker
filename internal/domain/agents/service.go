@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -25,7 +26,7 @@ var ErrInvalidExternalID = errors.New("invalid external_id")
 // owning the policies that were previously scattered across the handler and builder.
 type Service struct {
 	repo              ports.AgentRepository
-	serviceAccounts   ports.ServiceAccountRepository
+	serviceAccounts   ServiceAccountReader
 	providerService   ServiceRequirementValidator
 	permissionSets    PermissionSetResolver
 	capabilities      capability.Resolver
@@ -46,6 +47,11 @@ type PermissionSetResolver interface {
 	GetByIDs(context.Context, []id.PermissionSetID) ([]*storage.PermissionSet, error)
 }
 
+// ServiceAccountReader resolves the exact service-owned account named by a link.
+type ServiceAccountReader interface {
+	Get(context.Context, id.ServiceID, id.ServiceAccountID) (*model.ServiceAccount, error)
+}
+
 // NewService creates a new agent domain service.
 func NewService(
 	repo ports.AgentRepository,
@@ -64,6 +70,12 @@ func NewService(
 		logger:            logger,
 		multiAgentEnabled: multiAgentEnabled,
 	}
+}
+
+// WithServiceAccounts supplies the reader used to validate account-link ownership.
+func (s *Service) WithServiceAccounts(accounts ServiceAccountReader) *Service {
+	s.serviceAccounts = accounts
+	return s
 }
 
 // WithCapabilities sets the capability resolver used for capability-list validation and
@@ -114,6 +126,9 @@ func (s *Service) create(ctx context.Context, agent *storage.Agent) error {
 		return storage.NewStorageError("Create", storage.ErrorKindValidation, err, err.Error())
 	}
 
+	if err := s.validateServiceAccountLinks(ctx, agent); err != nil {
+		return err
+	}
 	if err := s.validatePermissionSetCapabilities(ctx, agent); err != nil {
 		return err
 	}
@@ -133,12 +148,14 @@ func (s *Service) create(ctx context.Context, agent *storage.Agent) error {
 
 	definition := (&storage.Agent{
 		PermissionSets: agent.PermissionSets, ServiceRequirements: agent.ServiceRequirements,
+		ServiceAccountLinks: agent.ServiceAccountLinks,
 	}).Copy()
 	s.logger.InfoContext(ctx, "agent created",
 		"event", "agents.agent.created",
 		"agent_id", agent.ID,
 		"permission_sets", definition.PermissionSets,
-		"service_requirements", definition.ServiceRequirements)
+		"service_requirements", definition.ServiceRequirements,
+		"service_account_links", definition.ServiceAccountLinks)
 	return nil
 }
 
@@ -182,6 +199,9 @@ func (s *Service) updateCandidate(ctx context.Context, existing, desired *storag
 		return nil, storage.NewStorageError("Update", storage.ErrorKindValidation, err, err.Error())
 	}
 
+	if err := s.validateServiceAccountLinks(ctx, agent); err != nil {
+		return nil, err
+	}
 	if err := s.validatePermissionSetCapabilities(ctx, agent); err != nil {
 		return nil, err
 	}
@@ -207,12 +227,15 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 
 	definition := (&storage.Agent{
 		PermissionSets: agent.PermissionSets, ServiceRequirements: agent.ServiceRequirements,
+		ServiceAccountLinks: agent.ServiceAccountLinks,
 	}).Copy()
 	s.logger.InfoContext(ctx, "agent updated",
 		"event", "agents.agent.updated",
 		"agent_id", agent.ID,
 		"permission_sets", definition.PermissionSets,
 		"service_requirements", definition.ServiceRequirements,
+		"service_account_links", definition.ServiceAccountLinks,
+		"previous_observed_service_account_links", previous.ServiceAccountLinks,
 		"previous_observed_permission_sets", previous.PermissionSets,
 		"previous_observed_service_requirements", previous.ServiceRequirements,
 		"previous_observed_updated_at", previous.UpdatedAt.UTC().Format(time.RFC3339Nano))
@@ -285,6 +308,29 @@ func validateExternalID(externalID id.ExternalID) error {
 
 func invalidExternalID(message string) error {
 	return storage.NewStorageError("ValidateExternalID", storage.ErrorKindValidation, ErrInvalidExternalID, message)
+}
+
+func (s *Service) validateServiceAccountLinks(ctx context.Context, agent *storage.Agent) error {
+	const operation = "ValidateAgent"
+	for serviceID, accountID := range agent.ServiceAccountLinks {
+		if s.serviceAccounts == nil {
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, nil,
+				fmt.Sprintf("service_account_links[%s]: service account reader is required", serviceID))
+		}
+		account, err := s.serviceAccounts.Get(ctx, serviceID, accountID)
+		if err != nil {
+			var storageErr *storage.StorageError
+			notFound := errors.Is(err, ports.ErrNotFound) || errors.As(err, &storageErr) && storageErr.Kind == storage.ErrorKindNotFound
+			if !notFound {
+				return fmt.Errorf("resolve service account link for service %s: %w", serviceID, err)
+			}
+		}
+		if err != nil || account == nil || account.ID != accountID || account.ServiceID != serviceID {
+			return storage.NewStorageError(operation, storage.ErrorKindValidation, ports.ErrServiceAccountLinkInvalid,
+				fmt.Sprintf("service_account_links[%s]: account does not exist or belongs to another service", serviceID))
+		}
+	}
+	return nil
 }
 
 // FR-019 requires every service requirement to be covered by a declared permission set.
