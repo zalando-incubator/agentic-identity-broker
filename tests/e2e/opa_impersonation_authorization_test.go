@@ -680,11 +680,11 @@ var _ = Describe("OPA Impersonation Authorization", func() {
 				{"OPA rule without the shared engine block", func() *ports.Config {
 					return j.config(governed())
 				}, "oauth2_authorization_server.impersonation.opa"},
-				{"ordinary exchange selecting OPA", func() *ports.Config {
+				{"ordinary exchange selecting OPA without a policy location", func() *ports.Config {
 					config := j.config(j.rule("governed-inventory").CEL("true"))
 					config.TokenExchange.Authorization = ports.AuthorizationConfig{Type: "opa"}
 					return config
-				}, "token_exchange.authorization.type: OPA is supported only on impersonation rules"},
+				}, "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path"},
 			} {
 				By(variant.name)
 				err := j.build(variant.config())

@@ -75,7 +75,7 @@ result := {"action":"approval_required"}
 				DeferCleanup(func() { Expect(connection.Close()).To(Succeed()) })
 				for attempt := 1; attempt <= 2; attempt++ {
 					headers := helpers.NewRequestHeaders().WithPath("/").WithBearerToken(broker.Subject).
-						WithAgentgatewayProtocol("mcp").WithTokenExchangeMetadata(broker.Subject, brokerfixtures.OPATokenExchangeResource).
+						WithAgentgatewayProtocol("mcp").WithTokenExchangeMetadata(broker.Subject, brokerfixtures.OPACallerPolicyResource).
 						WithEndOfStream(!variant.body)
 					var response *extprocv3.ProcessingResponse
 					if variant.body {
@@ -90,7 +90,7 @@ result := {"action":"approval_required"}
 					Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)), "response: %s; evaluations: %+v", helpers.ExtractImmediateResponseBody(response), broker.Responses("/access/v1/evaluation"))
 					var body map[string]any
 					Expect(json.Unmarshal([]byte(helpers.ExtractImmediateResponseBody(response)), &body)).To(Succeed())
-					Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPATokenExchangeDeniedDescription}))
+					Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPACallerPolicyDeniedDescription}))
 					Expect(helpers.ExtractImmediateResponseHeader(response, "Content-Type")).To(Equal("application/json"))
 					Expect(helpers.ExtractImmediateResponseHeader(response, "Cache-Control")).To(Equal("no-store"))
 					Expect(helpers.ExtractImmediateResponseHeader(response, "WWW-Authenticate")).To(BeEmpty())
@@ -113,12 +113,12 @@ result := {"action":"approval_required"}
 						Expect(exchanges).NotTo(BeEmpty())
 						if variant.grant && variant.exchangeAllow {
 							Expect(exchanges[0].StatusCode).To(Equal(http.StatusOK))
-							Expect(exchanges[0].Body["access_token"]).To(Equal(brokerfixtures.OPATokenExchangeOpaqueToken))
+							Expect(exchanges[0].Body["access_token"]).To(Equal(brokerfixtures.OPACallerPolicySyntheticProviderValue))
 						} else {
 							Expect(exchanges[0].StatusCode).To(Equal(http.StatusForbidden))
 							Expect(exchanges[0].Body["error"]).To(Equal("access_denied"))
 							if variant.exchangeAllow {
-								Expect(exchanges[0].Body["error_uri"]).To(Equal(broker.URL + "/agents/" + brokerfixtures.OPATokenExchangeAgentID))
+								Expect(exchanges[0].Body["error_uri"]).To(Equal(broker.URL + "/agents/" + brokerfixtures.OPACallerPolicyAgentID))
 							} else {
 								Expect(exchanges[0].Body).NotTo(HaveKey("error_uri"))
 							}

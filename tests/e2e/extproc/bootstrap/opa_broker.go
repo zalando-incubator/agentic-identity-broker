@@ -61,7 +61,7 @@ func NewOPABroker(ctx context.Context, logger *slog.Logger) (_ *OPABroker, err e
 	if err != nil {
 		return nil, err
 	}
-	b.Upstream = brokerhelpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse().WithAccessToken(brokerfixtures.OPATokenExchangeOpaqueToken)
+	b.Upstream = brokerhelpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse().WithAccessToken(brokerfixtures.OPACallerPolicySyntheticProviderValue)
 	b.issuer = brokerhelpers.NewMockJWKSServer()
 	b.proxy = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b.mu.Lock()
@@ -139,11 +139,11 @@ func (b *OPABroker) Start(ctx context.Context, logger *slog.Logger, presentGrant
 		return err
 	}
 	var err error
-	b.Subject, err = brokerhelpers.SignTestJWT(map[string]any{"iss": b.Upstream.URL(), "sub": brokerfixtures.OPATokenExchangePrincipal, "azp": brokerfixtures.OPATokenExchangeAgentID, "aud": brokerfixtures.OPATokenExchangeAudience, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()}, b.Upstream.GetPrivateKeyPEM())
+	b.Subject, err = brokerhelpers.SignTestJWT(map[string]any{"iss": b.Upstream.URL(), "sub": brokerfixtures.OPACallerPolicyPrincipal, "azp": brokerfixtures.OPACallerPolicyAgentID, "aud": brokerfixtures.OPACallerPolicyAudience, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()}, b.Upstream.GetPrivateKeyPEM())
 	if err != nil {
 		return err
 	}
-	b.Assertion, err = b.issuer.SignJWT(map[string]any{"iss": brokerfixtures.OPATokenExchangeAssertionIssuer, "sub": brokerfixtures.OPATokenExchangeGateway, "aud": brokerfixtures.OPATokenExchangeAudience, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
+	b.Assertion, err = b.issuer.SignJWT(map[string]any{"iss": brokerfixtures.OPACallerPolicyAssertionIssuer, "sub": brokerfixtures.OPACallerPolicyGateway, "aud": brokerfixtures.OPACallerPolicyAudience, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix()})
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,7 @@ result := {"action":"allow"} if { input.operation == "exchange"; %t }
 	if err := os.WriteFile(filepath.Join(bundle, "policy.rego"), []byte(policy), 0o600); err != nil {
 		return err
 	}
-	authorization := map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": bundle}, "package": brokerfixtures.OPATokenExchangePackage, "decision": "result", "evaluation_timeout": "1s"}}
+	authorization := map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": bundle}, "package": brokerfixtures.OPACallerPolicyPackage, "decision": "result", "evaluation_timeout": "1s"}}
 	document := brokerfixtures.OPATokenExchangeConfigDocument(b.Upstream.URL(), b.issuer.JWKSURL(), brokerbootstrap.ConnectionURLForStorage(b.Storage), authorization)
 	config, err := brokerhelpers.LoadBrokerConfigOverlay(ctx, filepath.Join(b.dir, "broker.yaml"), document, "")
 	if err != nil {

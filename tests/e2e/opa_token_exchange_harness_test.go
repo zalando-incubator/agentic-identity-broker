@@ -81,7 +81,7 @@ func NewOPATokenExchangeHarness() *OPATokenExchangeHarness {
 	j.storage, err = factory.NewTestStorage()
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(func() { Expect(factory.CloseStorage(j.storage)).To(Succeed()) })
-	j.upstream = helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse().WithAccessToken(fixtures.OPATokenExchangeOpaqueToken)
+	j.upstream = helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse().WithAccessToken(fixtures.OPACallerPolicySyntheticProviderValue)
 	DeferCleanup(j.upstream.Close)
 	j.issuer = helpers.NewMockJWKSServer()
 	DeferCleanup(j.issuer.Close)
@@ -89,12 +89,12 @@ func NewOPATokenExchangeHarness() *OPATokenExchangeHarness {
 	DeferCleanup(j.bundles.Close)
 	j.Seed()
 	j.subject, err = helpers.SignTestJWT(map[string]any{
-		"iss": j.upstream.URL(), "sub": fixtures.OPATokenExchangePrincipal, "azp": fixtures.OPATokenExchangeAgentID,
-		"aud": fixtures.OPATokenExchangeAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix(),
+		"iss": j.upstream.URL(), "sub": fixtures.OPACallerPolicyPrincipal, "azp": fixtures.OPACallerPolicyAgentID,
+		"aud": fixtures.OPACallerPolicyAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix(),
 	}, j.upstream.GetPrivateKeyPEM())
 	Expect(err).NotTo(HaveOccurred())
 	j.assertion, err = j.issuer.SignJWT(map[string]any{
-		"iss": fixtures.OPATokenExchangeAssertionIssuer, "sub": fixtures.OPATokenExchangeGateway, "aud": fixtures.OPATokenExchangeAudience,
+		"iss": fixtures.OPACallerPolicyAssertionIssuer, "sub": fixtures.OPACallerPolicyGateway, "aud": fixtures.OPACallerPolicyAudience,
 		"iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix(),
 	})
 	Expect(err).NotTo(HaveOccurred())
@@ -132,12 +132,12 @@ func (j *OPATokenExchangeHarness) Config(authorization map[string]any, overlay s
 func (j *OPATokenExchangeHarness) ManagedAuthorization(startup, evaluation time.Duration) map[string]any {
 	return map[string]any{"type": "opa", "opa": map[string]any{
 		"policy":          map[string]any{"config_file": j.WriteYAML("token-exchange-bootstrap.yaml", helpers.OPAManagedBootstrap(j.bundles, opaTokenExchangeBundle))},
-		"startup_timeout": startup.String(), "package": fixtures.OPATokenExchangePackage, "decision": fixtures.OPATokenExchangeDecision, "evaluation_timeout": evaluation.String(),
+		"startup_timeout": startup.String(), "package": fixtures.OPACallerPolicyPackage, "decision": fixtures.OPACallerPolicyDecision, "evaluation_timeout": evaluation.String(),
 	}}
 }
 
 func (j *OPATokenExchangeHarness) LocalAuthorization(path string, evaluation time.Duration) map[string]any {
-	return map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": path}, "package": fixtures.OPATokenExchangePackage, "decision": fixtures.OPATokenExchangeDecision, "evaluation_timeout": evaluation.String()}}
+	return map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": path}, "package": fixtures.OPACallerPolicyPackage, "decision": fixtures.OPACallerPolicyDecision, "evaluation_timeout": evaluation.String()}}
 }
 
 func (j *OPATokenExchangeHarness) WriteYAML(name string, document any) string {
@@ -199,7 +199,7 @@ func (j *OPATokenExchangeHarness) AwaitStartup(ctx context.Context) error {
 
 func (j *OPATokenExchangeHarness) ExchangeForm() url.Values {
 	return url.Values{
-		"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "resource": {fixtures.OPATokenExchangeResource},
+		"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "resource": {fixtures.OPACallerPolicyResource},
 		"subject_token": {j.subject}, "subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
 		"client_assertion": {j.assertion}, "client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
 	}
@@ -210,7 +210,7 @@ func (j *OPATokenExchangeHarness) Exchange(ctx context.Context, form url.Values)
 }
 
 func (j *OPATokenExchangeHarness) Evaluate(ctx context.Context) *helpers.AuthZENResponse {
-	return j.Request(ctx, http.MethodPost, "/access/v1/evaluation", "application/json", bytes.NewReader(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPATokenExchangeResource, nil)), map[string]string{"Authorization": "Bearer " + j.assertion, "X-Request-ID": "opa-evaluation"})
+	return j.Request(ctx, http.MethodPost, "/access/v1/evaluation", "application/json", bytes.NewReader(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPACallerPolicyResource, nil)), map[string]string{"Authorization": "Bearer " + j.assertion, "X-Request-ID": "opa-evaluation"})
 }
 
 func (j *OPATokenExchangeHarness) CreateApproval(ctx context.Context, invocation string) *helpers.AuthZENResponse {
@@ -225,7 +225,7 @@ func (j *OPATokenExchangeHarness) SyncApprovals(ctx context.Context, etag string
 	if etag != "" {
 		headers["If-None-Match"] = etag
 	}
-	return j.Request(ctx, http.MethodGet, "/api/approvals?principal="+url.QueryEscape(fixtures.OPATokenExchangePrincipal), "", nil, headers)
+	return j.Request(ctx, http.MethodGet, "/api/approvals?principal="+url.QueryEscape(fixtures.OPACallerPolicyPrincipal), "", nil, headers)
 }
 
 func (j *OPATokenExchangeHarness) Request(ctx context.Context, method, path, contentType string, body io.Reader, headers map[string]string) *helpers.AuthZENResponse {
