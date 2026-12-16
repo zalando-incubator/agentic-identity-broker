@@ -73,11 +73,11 @@ func OPATokenExchangeGrant() *storage.UserGrant {
 }
 
 func OPATokenExchangeSession(now time.Time) *storage.UserSession {
-	session := SessionForServiceWithScopes(OPACallerPolicyPrincipal, OPACallerPolicyServiceID, []string{OPACallerPolicyScope})
+	session := SessionForServiceWithScopes(OPACallerPolicyPrincipal, id.MustParseServiceID(OPACallerPolicyServiceID), []string{OPACallerPolicyScope})
 	session.EncryptedAccessToken = EncryptedToken(OPACallerPolicyServiceID, OPACallerPolicySyntheticProviderValue)
 	session.EncryptedRefreshToken = nil
 	session.AccessTokenExpiresAt = ptr.To(now.Add(time.Hour))
-	session.UpstreamClientID = ptr.To(ServiceWithID(OPACallerPolicyServiceID).ClientID)
+	session.UpstreamClientID = ptr.To(ServiceWithID(id.MustParseServiceID(OPACallerPolicyServiceID)).ClientID)
 	return session
 }
 
