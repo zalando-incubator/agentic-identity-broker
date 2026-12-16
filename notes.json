@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 664
+    "investigation_after": 681
   },
   "issues": [
     {
@@ -448,6 +448,24 @@
       "state": "commented",
       "updated_at": "2026-12-16",
       "note": "Posted two current temporal-invariant false positives for future-state wording, task-ID vs FR distinction and directive/generated/API-doc negative fixtures. Scoped review only; complete prototype precision measurement and accepted-rule fixtures remain."
+    },
+    {
+      "number": 681,
+      "state": "deferred",
+      "updated_at": "2026-12-16",
+      "note": "Human decision settles bounded synchronous refresh and expires_in cap; active #698 owns implementation. Forced/sweep invalidation separately tracked as #732. No duplicate fix or comment."
+    },
+    {
+      "number": 746,
+      "state": "awaiting_approval",
+      "updated_at": "2026-12-16",
+      "note": "Submitted needs investigation label. Report leaves strict RFC parsing versus a bounded unquoted-URI exception undecided. No parser relaxation or provider request; maintainer compatibility decision needed."
+    },
+    {
+      "number": 753,
+      "state": "deferred",
+      "updated_at": "2026-12-16",
+      "note": "Submitted bug label for missing required CIMD client_name; active draft #754 owns fix. No duplicate implementation or provider request."
     }
   ],
   "fixes": [
@@ -458,14 +476,6 @@
       "status": "blocked",
       "updated_at": "2026-11-20",
       "note": "Head 44269352 unchanged and dirty. Prior oversized publication remains blocked; no repeat push/history rewrite. Current head external pipeline passes, not merge validation. Approved maintainer integration path still needed."
-    },
-    {
-      "issue": 353,
-      "pr": 448,
-      "branch": "repo-assist/tests-approval-metric-contract-2026-11-08-2b7f82b08ef390de",
-      "status": "open",
-      "updated_at": "2026-12-06",
-      "note": "Live a9d4fb44 remains dirty. Both check/status channels show no code failure; required classification label missing and approval pending. Allowed bug label cannot satisfy required classification. Integration and maintainer label still needed."
     },
     {
       "issue": 386,
@@ -493,11 +503,19 @@
     },
     {
       "issue": 708,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-708-empty-principal-header",
+      "pr": 750,
+      "branch": "repo-assist/fix-issue-708-empty-principal-header-86c438e51dea711d",
       "status": "open",
       "updated_at": "2026-12-16",
-      "note": "Committed e9dbc127; draft declaration prepared this run. Explicit headerSet plus presence assertion prevents empty/missing fixture duplication. Race principal tests, integration, build/check pass. Full verify stops at govulncheck exit137; confirm published PR next run."
+      "note": "Verified published draft #750 at 7f549b1e. Both check and status channels show code/test pipelines pass; classification label missing and approvals pending. No duplicate fix."
+    },
+    {
+      "issue": 710,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-710-opa-audit-fields",
+      "status": "open",
+      "updated_at": "2026-12-16",
+      "note": "Committed b88e9e05; draft declaration prepared. Nine early/CEL/OPA outcome cases assert values and case-specific allow-list. Race package, check, build and telemetry pass; verify stops at OSV TLS. Confirm publication next run."
     }
   ],
   "checks": [
@@ -514,27 +532,9 @@
       "follow_up": null
     },
     {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-15",
-      "result": "Six open Repo Assist PRs: read heads, checks, statuses and feedback. No code-check failures; #420/#448/#734 classification failures, all await approvals. #432/#448/#456 dirty. #424/#433 closed unmerged; removed stale fix/review work. No repeat pushes/comments.",
-      "follow_up": "Keep #432 publication hold; maintainer classification and conflict integration remain needed."
-    },
-    {
-      "area": "dependencies",
-      "checked_at": "2026-12-15",
-      "result": "Read six open Dependabot PR file sets. Existing #714/#716/#723 already group web/actions/Go updates; #601 is a React-plugin major and #602 also changes 14 screenshots. No newly established compatible bundle; no duplicate dependency PR or compatibility claim.",
-      "follow_up": null
-    },
-    {
       "area": "performance",
       "checked_at": "2026-12-16",
       "result": "Inspected ExtProc approval cache snapshotRecords: nested ID reconciliation already belongs to open draft #420. No duplicate optimization or unsupported speedup claim. Task8 fell back to testing; #708 supplies distinct valuable coverage.",
-      "follow_up": null
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-16",
-      "result": "#708 fixture assertion fails on old headerValue guard, then passes with headerSet. Uncached race principal integration tests and maintained self-contained integration suite pass. Test-only change; production authentication unchanged.",
       "follow_up": null
     },
     {
@@ -544,34 +544,52 @@
       "follow_up": "Review all findings before enabling a comment heuristic."
     },
     {
-      "area": "tooling",
+      "area": "release",
       "checked_at": "2026-12-16",
-      "result": "Standalone just check passes: zero issues, 116 deliberate violations rejected. Initial concurrent check/build attempts did not complete; sequential standalone runs supersede them.",
+      "result": "Latest v0.2.34 includes #733 plus #742/#743 workflow changes. Current checkout 9d54360b is released #733; no release-preparation PR warranted.",
       "follow_up": null
     },
     {
-      "area": "build",
+      "area": "dependencies",
       "checked_at": "2026-12-16",
-      "result": "Standalone just build passes; git diff --check passes. Only tests/integration/principal_middleware_test.go changed; commit e9dbc127. No internal/cmd Go changes require telemetry regeneration.",
+      "result": "Main includes merged semver #752 and Vite #755 fixes; latest Security run 49891221316 succeeds on dd8e4247. Existing grouped Dependabot PRs and security-workflow draft #756 remain; no duplicate investment PR.",
       "follow_up": null
     },
     {
       "area": "ci",
       "checked_at": "2026-12-16",
-      "result": "Local just verify reaches security: gosec reports zero issues, govulncheck exits137. Later full-gate stages not reached. Separate focused integration/build/check pass; no complete Security/E2E result claimed.",
+      "result": "Local just verify passes static checks and gosec/govulncheck module scans, then OSV querybatch fails certificate validation (exit127). No suppression/TLS bypass; later full-gate tests not reached. Live main Security workflow succeeds separately.",
+      "follow_up": null
+    },
+    {
+      "area": "tooling",
+      "checked_at": "2026-12-16",
+      "result": "just fmt and just check pass: zero lint issues and 116 deliberate violations rejected. No formatter/linter changes.",
+      "follow_up": null
+    },
+    {
+      "area": "build",
+      "checked_at": "2026-12-16",
+      "result": "just build and telemetry-doc pass; generated telemetry unchanged. git diff --check passes. Only oauth2_token_audit_test.go committed as b88e9e05.",
+      "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-16",
+      "result": "#710 expanded audit test fails on old allow-list, then full end-user package passes uncached with race detection. Nine early/CEL/OPA outcome cases enforce revision values and absent CEL policy fields. Production logging unchanged.",
       "follow_up": null
     },
     {
       "area": "hygiene",
       "checked_at": "2026-12-16",
-      "result": "Live overlapping oldest/newest inventories cover prior monthly targets. #659 closed by merged #733; remove action and resolved memory. Six existing Repo Assist drafts, no #708 duplicate. Monthly comments/checklist have no new maintainer acknowledgement or checked boxes.",
+      "result": "Live overlapping inventories cover all 145 open issues. #448 closed unmerged; remove stale fix/review action. #708 published as #750; repair escaped monthly temporary reference. No new checked boxes or human monthly comments.",
       "follow_up": null
     },
     {
-      "area": "release",
+      "area": "repo_assist_prs",
       "checked_at": "2026-12-16",
-      "result": "Latest v0.2.34 includes #733 plus #742/#743 workflow changes. Current checkout 9d54360b is released #733; no release-preparation PR warranted.",
-      "follow_up": null
+      "result": "Six live Repo Assist drafts; #750 verified against head 7f549b1e with both check/status channels. Code/test pipelines pass; classification and approval still required. #448 closed; no repeat integration attempt.",
+      "follow_up": "Respect #432 publication hold; verify #710 publication next run."
     }
   ],
   "completed_actions": [
@@ -607,12 +625,17 @@
     {
       "task": 6,
       "item": "Integrate remaining PR conflicts within publication limits",
-      "note": "#424 and #433 closed unmerged; do not revive. #432 retains approved-integration/publication hold; #448/#456 still dirty. Preserve append-only history and do not repeat oversized pushes."
+      "note": "#424/#433/#448 closed unmerged; do not revive. #432 retains publication hold; #456 still needs approved integration. Preserve append-only history."
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #664",
-      "note": "Scoped comment-rule review posted; full precision evaluation still needed. Skip unchanged prior interactions and active maintainer stacks. Verify the #708 draft publication before any repeat fix."
+      "item": "Resume oldest-first investigation after #681",
+      "note": "Skip unchanged interactions and active maintainer stacks; #698 owns #681. #750 publication verified. Confirm #710 draft before repeating its fix."
+    },
+    {
+      "task": 3,
+      "item": "Correct #707 service-requirement fixtures",
+      "note": "Inspected unknown-service and invalid-scopes E2E payloads: both omit permission_sets and assert only a nonempty error. Supply valid permission entries, assert fault-specific messages and coordinate #493 example/spec mapping."
     }
   ]
 }
