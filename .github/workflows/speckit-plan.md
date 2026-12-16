@@ -5,6 +5,10 @@ intent: Turn the clarified feature into an actionable and constitution-compliant
 on:
   workflow_call:
     inputs:
+      # One of four agent job slots, so up to four pull requests run this workflow at the same time.
+      slot:
+        type: number
+        default: 0
       phase:
         type: string
         default: plan
@@ -17,6 +21,8 @@ on:
       review:
         type: number
         default: 0
+concurrency:
+  job-discriminator: ${{ inputs.slot }}
 imports:
   - shared/speckit-common.md
   - shared/speckit-phase-instructions.md

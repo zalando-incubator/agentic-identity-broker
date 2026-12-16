@@ -5,6 +5,10 @@ intent: Give maintainers a skeptical, ADR-aware architectural review of a pull r
 on:
   workflow_call:
     inputs:
+      # One of four agent job slots, so up to four pull requests run this workflow at the same time.
+      slot:
+        type: number
+        default: 0
       pr:
         type: number
         required: true
@@ -17,6 +21,8 @@ on:
       dimensions:
         type: string
         default: ""
+concurrency:
+  job-discriminator: ${{ inputs.slot }}
 engine: pi
 model: copilot/claude-opus-5.5
 checkout:

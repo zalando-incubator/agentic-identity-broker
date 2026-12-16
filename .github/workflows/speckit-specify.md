@@ -5,6 +5,10 @@ intent: Give maintainers a reviewable specification derived only from the reques
 on:
   workflow_call:
     inputs:
+      # One of four agent job slots, so up to four pull requests run this workflow at the same time.
+      slot:
+        type: number
+        default: 0
       phase:
         type: string
         default: specify
@@ -14,6 +18,8 @@ on:
       comment:
         type: number
         default: 0
+concurrency:
+  job-discriminator: ${{ inputs.slot }}
 imports:
   - shared/speckit-common.md
 timeout-minutes: 40

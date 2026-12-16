@@ -566,7 +566,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			// And: User has an active session for the mandatory service with required scopes.
 			// Mandatory requirement validation is session-based — having a grant is necessary
 			// but not sufficient; the user must also have an active third-party session.
-			session := fixtures.SessionForServiceWithScopes(userPrincipal, githubService.ID.String(), []string{"repo", "user:email"})
+			session := fixtures.SessionForServiceWithScopes(userPrincipal, githubService.ID, []string{"repo", "user:email"})
 			err = testStorage.UserSessions().Create(context.Background(), session)
 			Expect(err).ToNot(HaveOccurred(), "Failed to create session for mandatory service")
 
@@ -1251,7 +1251,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 		// that encodes an original_url (the authorize redirect URL).
 		It("should include redirect_url in response body when session_token encodes an original_url", func() {
 			// FR-020: Seed active session for githubService.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID.String()))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID))).To(Succeed())
 
 			// Build a session token whose original_url contains the redirect destination.
 			claims, err := sessiontoken.NewAuthorizationSessionClaims(agent.ID, id.Principal(userPrincipalForGrant), "/callback", nil)
@@ -1291,7 +1291,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 		// Spec: redirect_url in response body carries the full original_url from the session token.
 		It("should carry the full original_url from the session_token as redirect_url in the response", func() {
 			// FR-020: Seed active session for githubService.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID.String()))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID))).To(Succeed())
 
 			customCallback := "/oauth2/callback?code=abc123&state=xyz"
 			claims, err := sessiontoken.NewAuthorizationSessionClaims(agent.ID, id.Principal(userPrincipalForGrant), customCallback, nil)
@@ -1330,7 +1330,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 		// Spec: Return 200 OK with success response when no redirect_uri provided
 		It("should return 200/201 without redirect when no redirect_uri parameter provided", func() {
 			// FR-020: Seed active session for githubService.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID.String()))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID))).To(Succeed())
 			// Given: User approves consent without redirect_uri parameter
 			payload := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{testPermissionSetID.String(): {githubService.ID.String()}},
@@ -1361,7 +1361,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 		// Spec: Accept same-origin redirect_uri and relative URLs
 		It("should accept same-origin redirect_uri and relative URLs", func() {
 			// FR-020: Seed active session for githubService.
-			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID.String()))).To(Succeed())
+			Expect(testStorage.UserSessions().Create(context.Background(), fixtures.SessionForService(userPrincipalForGrant, githubService.ID))).To(Succeed())
 			// Given: Valid same-origin redirect_uri
 			payload := map[string]interface{}{
 				"granted_permission_sets": map[string][]string{testPermissionSetID.String(): {githubService.ID.String()}},
