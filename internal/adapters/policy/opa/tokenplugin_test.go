@@ -26,7 +26,7 @@ func TestTokenPluginReadsTheTokenBeforeEveryRequest(t *testing.T) {
 	var logs bytes.Buffer
 	path := filepath.Join(t.TempDir(), "token")
 	writeToken(t, path, "SYNTHETIC-TOKEN-ONE\n")
-	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newTelemetry(slog.New(slog.NewJSONHandler(&logs, nil)))}
+	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newConsumerTelemetry(ImpersonationConsumer, slog.New(slog.NewJSONHandler(&logs, nil)))}
 
 	prepare := func() (string, error) {
 		req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/b.tar.gz", nil)
@@ -58,7 +58,7 @@ func TestTokenPluginRejectsALinkOutsideItsDirectory(t *testing.T) {
 	writeToken(t, outside, "OTHER-SECRET")
 	path := filepath.Join(dir, "token")
 	require.NoError(t, os.Symlink(outside, path))
-	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newTelemetry(discardLogger())}
+	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newConsumerTelemetry(ImpersonationConsumer, discardLogger())}
 	req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/b.tar.gz", nil)
 	require.ErrorIs(t, plugin.Prepare(req), errTokenUnavailable)
 	assert.Empty(t, req.Header.Get("Authorization"))

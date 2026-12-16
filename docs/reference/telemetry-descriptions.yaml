@@ -164,6 +164,7 @@ spans:
   tokenexchange.exchange: RFC 8693 token exchange request in the broker.
   tokenexchange.get_valid_access_token: Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.
   tokenexchange.impersonation: RFC 8693 impersonation request in the broker.
+  tokenexchange.token_exchange.opa_evaluate: Evaluates the third-party caller policy on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
   tokenexchange.impersonation.opa_evaluate: Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request.
   tokenexchange.verify_agent_access: Checks that the principal has an active grant for the agent.
 attributes:
@@ -205,6 +206,7 @@ attributes:
   impersonation.target_agent_id: ID of the agent that the impersonation request names as its audience.
   impersonation.rule: Name of the impersonation rule whose OPA decision the span evaluates, from the configured rule names.
   impersonation.authorization.action: Outcome of the OPA decision.
+  token_exchange.authorization.action: Bounded outcome of the third-party caller policy evaluation (allow, deny, invalid, error or caller-canceled). Invalid decisions and evaluation failures fail closed; cancellation is not a span error.
   oauth2.refresh.outcome: "Result of the background refresh: `refreshed` when it stored new tokens, `not_due` when no refresh was needed or the session no longer exists, `failed` otherwise."
   oauth2.refresh.triggered_by: Always `background`, because a token exchange started the refresh.
   outcome: Result of the operation that the metric records. Each metric has its own values.

@@ -74,11 +74,26 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Policy
 	if !ok {
 		return "", fmt.Errorf("rule has no prepared decision: %w", ports.ErrPolicyEvaluationFailed)
 	}
+	if r.telemetry.consumer.EvaluateSpan == tokenExchangeEvaluateSpan {
+		ctx, span := otel.Tracer(telemetryScope).Start(ctx, tokenExchangeEvaluateSpan, trace.WithSpanKind(trace.SpanKindInternal))
+		defer span.End()
+		return evaluateQuery(ctx, q, input, func(action evaluationAction, errorType evaluationErrorType) {
+			span.SetAttributes(attribute.String(attrTokenExchangeAction, string(action)))
+			recordEvaluationError(span, errorType, "token exchange policy evaluation failed")
+		})
+	}
 	ctx, span := otel.Tracer(telemetryScope).Start(ctx, evaluateSpan, trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attribute.String(attrRule, rule)))
 	defer span.End()
+	return evaluateQuery(ctx, q, input, func(action evaluationAction, errorType evaluationErrorType) {
+		span.SetAttributes(attribute.String(attrAction, string(action)))
+		recordEvaluationError(span, errorType, "impersonation policy evaluation failed")
+	})
+}
+
+func evaluateQuery(ctx context.Context, q decisionQuery, input ports.PolicyInput, record func(evaluationAction, evaluationErrorType)) (ports.PolicyAction, error) {
 	if ctx.Err() != nil {
-		recordEvaluation(span, actionCanceled, "")
+		record(actionCanceled, "")
 		return "", fmt.Errorf("policy evaluation canceled: %w: %w", ports.ErrPolicyEvaluationFailed, ctx.Err())
 	}
 	evalCtx, cancel := context.WithTimeout(ctx, q.timeout)
@@ -86,7 +101,7 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Policy
 
 	value, err := ast.InterfaceToValue(map[string]any(input))
 	if err != nil {
-		recordEvaluation(span, actionError, errorTypeEvaluationFailed)
+		record(actionError, errorTypeEvaluationFailed)
 		return "", fmt.Errorf("policy input conversion failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	results, err := q.query.Eval(evalCtx, rego.EvalParsedInput(value))
@@ -96,21 +111,21 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Policy
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			recordEvaluation(span, actionCanceled, "")
+			record(actionCanceled, "")
 			return "", fmt.Errorf("policy evaluation canceled: %w: %w", ports.ErrPolicyEvaluationFailed, ctx.Err())
 		}
-		recordEvaluation(span, actionError, errorTypeEvaluationFailed)
+		record(actionError, errorTypeEvaluationFailed)
 		return "", fmt.Errorf("policy evaluation failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	action, ok := parseDecision(results)
 	if !ok {
-		recordEvaluation(span, actionInvalid, errorTypeDecisionInvalid)
+		record(actionInvalid, errorTypeDecisionInvalid)
 		return "", fmt.Errorf("policy decision is not allow or deny: %w", ports.ErrPolicyDecisionInvalid)
 	}
 	if action == ports.PolicyAllow {
-		recordEvaluation(span, actionAllow, "")
+		record(actionAllow, "")
 	} else {
-		recordEvaluation(span, actionDeny, "")
+		record(actionDeny, "")
 	}
 	return action, nil
 }

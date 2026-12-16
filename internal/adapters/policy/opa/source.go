@@ -1,4 +1,4 @@
-// Package opa is the driven adapter that owns the one shared impersonation OPA engine. It builds
+// Package opa is the driven adapter that owns independent consumer OPA engines. It builds
 // immutable, broker-admitted revisions from managed bundles or a local bundle directory and
 // evaluates rule decisions against them. It imports no other adapter and nothing from ExtProc.
 package opa
@@ -33,6 +33,7 @@ const defaultEvaluationTimeout = 100 * time.Millisecond
 // source is the shared engine. The active revision is swapped atomically; in-flight requests keep
 // the revision they read.
 type source struct {
+	consumer  Consumer
 	decisions []ports.PolicyDecisionRef
 	admit     ports.PolicyAdmission
 	telemetry *telemetry
@@ -66,18 +67,19 @@ func NewPolicySource(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecision
 	admit ports.PolicyAdmission, consumer Consumer, logger *slog.Logger,
 ) (ports.PolicySource, error) {
 	if logger == nil {
-		return nil, errors.New("impersonation policy logger is required")
+		return nil, fmt.Errorf("%s logger is required", consumer.LogSubject)
 	}
 	if admit == nil {
-		return nil, errors.New("impersonation policy admission is required")
+		return nil, fmt.Errorf("%s admission is required", consumer.LogSubject)
 	}
-	if consumer.newTelemetry == nil {
+	if consumer.ConfigField == "" {
 		return nil, errors.New("policy consumer is required")
 	}
 	s := &source{
+		consumer:     consumer,
 		decisions:    append([]ports.PolicyDecisionRef(nil), decisions...),
 		admit:        admit,
-		telemetry:    consumer.newTelemetry(logger),
+		telemetry:    newConsumerTelemetry(consumer, logger),
 		instance:     uuid.NewString(),
 		started:      time.Now(),
 		admitted:     make(chan struct{}),
@@ -108,7 +110,7 @@ func NewPolicySource(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecision
 		}
 		s.telemetry.startupFailed(reason, "", time.Since(s.started))
 		s.Stop(context.Background())
-		return nil, err
+		return nil, consumer.configurationError(err)
 	}
 	return s, nil
 }
@@ -142,7 +144,7 @@ func (s *source) startManaged(path string) error {
 		Logger:        logging.NewNoOpLogger(),
 		ConsoleLogger: logging.NewNoOpLogger(),
 		Plugins:       factories,
-		ManagerOpts:   []func(*plugins.Manager){bundleTracingOption()},
+		ManagerOpts:   []func(*plugins.Manager){bundleTracingOption(s.consumer)},
 	})
 	if err != nil {
 		return &configError{field: "policy.config_file", reason: reasonInvalidOPAConfiguration}
