@@ -39,12 +39,17 @@ func withApprovalAuthContext(ctx context.Context, values ApprovalAuthContext) co
 }
 
 type ApprovalRequestAuthenticator struct {
+	authorizer   tokenexchange.ApprovalAuthorizer
 	jwtValidator *tokenexchange.JWTValidator
 	celEvaluator *tokenexchange.CELEvaluator
 }
 
 func NewApprovalRequestAuthenticator(jwtValidator *tokenexchange.JWTValidator, celEvaluator *tokenexchange.CELEvaluator) *ApprovalRequestAuthenticator {
 	return &ApprovalRequestAuthenticator{jwtValidator: jwtValidator, celEvaluator: celEvaluator}
+}
+
+func NewApprovalRequestAuthenticatorWithAuthorizer(authorizer tokenexchange.ApprovalAuthorizer) *ApprovalRequestAuthenticator {
+	return &ApprovalRequestAuthenticator{authorizer: authorizer}
 }
 
 type approvalAuthError struct {
