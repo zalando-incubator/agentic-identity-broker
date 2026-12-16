@@ -1059,14 +1059,27 @@ func TestAgentGrantFailedWritesDoNotAudit(t *testing.T) {
 }
 
 func TestAgentGrantPostCommitAuditKeys(t *testing.T) {
-	for _, operation := range []string{"created", "updated", "revoked"} {
-		t.Run(operation, func(t *testing.T) {
+	for _, tc := range []struct {
+		operation  string
+		withExpiry bool
+	}{
+		{"created", true}, {"created", false},
+		{"updated", true}, {"updated", false},
+		{"revoked", true}, {"revoked", false},
+	} {
+		t.Run(fmt.Sprintf("%s/expiry=%t", tc.operation, tc.withExpiry), func(t *testing.T) {
+			operation := tc.operation
 			f := newAgentGrantFixture(t)
+			f.link(id.NewServiceID())
+			f.ceilings.rows[0].Credential = model.NewEncryptedSecret([]byte("PRIVATE_GRANT_ACCOUNT_CREDENTIAL"))
+			f.ceilings.rows[0].Summary = model.CredentialSummary{Fingerprint: "PRIVATE_GRANT_ACCOUNT_SUMMARY"}
 			expiry := f.now.Add(time.Hour)
 			var before, after *storage.UserGrant
 			if operation != "created" {
 				f.seed()
-				f.repo.row.ValidUntil = &expiry
+				if tc.withExpiry || operation == "updated" {
+					f.repo.row.ValidUntil = &expiry
+				}
 				before = f.repo.row.Copy()
 			}
 			f.auditObserver = func(record slog.Record) {
@@ -1090,16 +1103,26 @@ func TestAgentGrantPostCommitAuditKeys(t *testing.T) {
 				require.NoError(t, f.service.Delete(f.ctx, f.agents.row.ID.String(), nil))
 				after = before
 			} else {
-				nextExpiry := expiry.Add(time.Hour)
-				view, _, err := f.replace(&nextExpiry, nil)
+				var nextExpiry *time.Time
+				if tc.withExpiry {
+					value := expiry.Add(time.Hour)
+					nextExpiry = &value
+				}
+				view, _, err := f.replace(nextExpiry, nil)
 				require.NoError(t, err)
 				after = view.Grant
 				assert.Equal(t, after, f.repo.row, "the audited write must be committed")
 			}
+			for _, forbidden := range []string{"PRIVATE_GRANT_ACCOUNT_CREDENTIAL", "PRIVATE_GRANT_ACCOUNT_SUMMARY", "credential", "summary"} {
+				assert.NotContains(t, f.logs.String(), forbidden)
+			}
 			decoder := json.NewDecoder(&f.logs)
 			var record map[string]any
 			require.NoError(t, decoder.Decode(&record))
-			keys := []string{"time", "level", "msg", "event", "operator_principal", "agent_id", "grant_id", "granted_permission_sets", "valid_until", "version"}
+			keys := []string{"time", "level", "msg", "event", "operator_principal", "agent_id", "grant_id", "granted_permission_sets", "version"}
+			if after.ValidUntil != nil {
+				keys = append(keys, "valid_until")
+			}
 			if operation == "updated" {
 				keys = append(keys, "previous_observed_granted_permission_sets", "previous_observed_valid_until")
 			}
@@ -1120,7 +1143,11 @@ func TestAgentGrantPostCommitAuditKeys(t *testing.T) {
 			gotEntries, err := json.Marshal(record["granted_permission_sets"])
 			require.NoError(t, err)
 			assert.JSONEq(t, string(wantEntries), string(gotEntries))
-			assert.Equal(t, after.ValidUntil.Format(time.RFC3339), record["valid_until"])
+			if after.ValidUntil != nil {
+				assert.Equal(t, after.ValidUntil.Format(time.RFC3339), record["valid_until"])
+			} else {
+				assert.NotContains(t, record, "valid_until")
+			}
 			if operation == "updated" {
 				oldEntries, err := json.Marshal(before.GrantedPermissionSets)
 				require.NoError(t, err)

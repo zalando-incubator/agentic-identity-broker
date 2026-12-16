@@ -670,7 +670,9 @@ func agentAuditFields(t *testing.T, record slog.Record) map[string]any {
 	assert.NotContains(t, fields, "trace_id", "direct domain calls must not invent a trace")
 	encoded, err := json.Marshal(fields)
 	require.NoError(t, err)
-	assert.NotContains(t, string(encoded), "PRIVATE_AGENT_METADATA")
+	for _, forbidden := range []string{"PRIVATE_AGENT_METADATA", "PRIVATE_ACCOUNT_CREDENTIAL", "PRIVATE_ACCOUNT_SUMMARY"} {
+		assert.NotContains(t, string(encoded), forbidden)
+	}
 	return fields
 }
 
@@ -695,7 +697,11 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 	serviceID := id.NewServiceID()
 	agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: id.NewServiceAccountID()}
 	svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
-		return &model.ServiceAccount{ID: accountID, ServiceID: serviceID}, nil
+		return &model.ServiceAccount{
+			ID: accountID, ServiceID: serviceID,
+			Credential: model.NewEncryptedSecret([]byte("PRIVATE_ACCOUNT_CREDENTIAL")),
+			Summary:    model.CredentialSummary{Fingerprint: "PRIVATE_ACCOUNT_SUMMARY"},
+		}, nil
 	}})
 	want := agent.Copy()
 	coverRequirements(svc, agent.ServiceRequirements)
@@ -754,7 +760,11 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	capture := &agentAuditCapture{}
 	svc := NewService(repo, &mockServiceReqValidator{}, slog.New(capture), true, nil)
 	svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
-		return &model.ServiceAccount{ID: accountID, ServiceID: serviceID}, nil
+		return &model.ServiceAccount{
+			ID: accountID, ServiceID: serviceID,
+			Credential: model.NewEncryptedSecret([]byte("PRIVATE_ACCOUNT_CREDENTIAL")),
+			Summary:    model.CredentialSummary{Fingerprint: "PRIVATE_ACCOUNT_SUMMARY"},
+		}, nil
 	}})
 	ctx := context.WithValue(context.Background(), agentAuditContextKey{}, "operation-context")
 	coverRequirements(svc, agent.ServiceRequirements)

@@ -328,7 +328,7 @@ func TestAgentSelfGrantHandlerServiceErrorEnvelopes(t *testing.T) {
 		}{
 			{"unknown agent", consent.ErrAgentNotFound, 404, "not found", "agent not found"},
 			{"no grant", consent.ErrGrantNotFound, 404, "not found", "agent has no self-grant"},
-			{"dependency", errors.New("dependency credential=do-not-disclose"), 500, "internal server error", ""},
+			{"dependency", errors.New("dependency credential=do-not-disclose credential_summary=private-summary"), 500, "internal server error", ""},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				f := newSelfGrantHTTPFixture()
@@ -337,7 +337,25 @@ func TestAgentSelfGrantHandlerServiceErrorEnvelopes(t *testing.T) {
 				assert.Equal(t, 1, f.service.calls, "unknown-agent decisions belong to lifecycle")
 				assert.Equal(t, "unknown-agent", f.service.ref)
 				assertErrorBody(t, w, tc.status, tc.code, tc.message)
-				assert.NotContains(t, w.Body.String(), "do-not-disclose")
+				for _, forbidden := range []string{"do-not-disclose", "private dependency detail", "credential_summary"} {
+					assert.NotContains(t, w.Body.String(), forbidden)
+					assert.NotContains(t, f.logs.String(), forbidden)
+				}
+				if tc.status != http.StatusInternalServerError {
+					assert.Empty(t, f.logs.String())
+					return
+				}
+				lines := strings.Split(strings.TrimSpace(f.logs.String()), "\n")
+				require.Len(t, lines, 1, "one failure diagnostic and no mutation audit")
+				var record map[string]any
+				require.NoError(t, json.Unmarshal([]byte(lines[0]), &record))
+				keys := make([]string, 0, len(record))
+				for key := range record {
+					keys = append(keys, key)
+				}
+				assert.ElementsMatch(t, []string{"time", "level", "msg", "error_kind"}, keys)
+				assert.Equal(t, "ERROR", record["level"])
+				assert.Equal(t, string(storage.ErrorKindUnknown), record["error_kind"])
 			})
 		}
 	}

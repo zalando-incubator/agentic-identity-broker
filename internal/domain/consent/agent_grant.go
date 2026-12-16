@@ -364,8 +364,10 @@ func (s *AgentGrantService) auditGrant(ctx context.Context, grant, previous *sto
 		"agent_id", grant.AgentID,
 		"grant_id", grant.ID,
 		"granted_permission_sets", grant.Copy().GrantedPermissionSets,
-		"valid_until", grantAuditValidUntil(grant.ValidUntil),
 		"version", grant.Version,
+	}
+	if grant.ValidUntil != nil {
+		fields = append(fields, "valid_until", grantAuditValidUntil(grant.ValidUntil))
 	}
 	if previous != nil {
 		fields = append(fields, "previous_observed_granted_permission_sets", previous.Copy().GrantedPermissionSets,
