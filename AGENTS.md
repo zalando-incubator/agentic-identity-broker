@@ -59,7 +59,7 @@ Read the source that governs the change. The summaries here do not replace the c
 ### API Contracts
 
 `api/enduser/openapi.yaml` | End-user API: consent, OAuth2, sessions, and approvals
-`api/admin/openapi.yaml` | Admin API: agents, services, resources, permission sets, and session sweep
+`api/admin/openapi.yaml` | Admin API: agents, self-grants/account links, services, resources, permission sets, and session sweep
 
 ### Specs (Feature Requirements)
 
@@ -217,7 +217,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 045 | `adrs/045-agent-subject-impersonation.md` | Signed self-agent issuance without user delegation; target-derived subject; configurable third-party detection |
 | 046 | `adrs/046-observed-refresh-token-rejection.md` | Observed provider refresh rejection replaces predicted refresh expiry; `requires_reauthentication`; no schema change |
 | 047 | `adrs/047-unique-agent-external-id-reconcile.md` | Unique Agent external IDs, collection PUT reconciliation, safe migration 047, and Admin API 3.0.0 |
-| 048 | `adrs/048-authzen-delegation-pip.md` | AuthZEN delegation PDP sharing exchange resolution; opt-in ExtProc grant-context resolver with bounded permit freshness and identity-safe permit-bound result reuse; `granted_permission_sets` deprecation |
+| 048 | `adrs/048-authzen-delegation-pip.md` | AuthZEN delegation PDP sharing exchange resolution; opt-in ExtProc grant-context resolver with bounded permit freshness and identity-safe permit-bound result reuse; `granted_permission_sets` deprecation. `20261211-130600-agent-self-grants-and-service-account-links` partly supersedes §10 only for future #473 agent-kind `(GrantID, Version)` revision binding; current human bindings remain unchanged. |
 | 048 | `adrs/048-wildcard-web-redirect-uris.md` | Bounded HTTPS host wildcards for opaque Agent redirect URIs; CIMD callbacks remain exact |
 | 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
@@ -262,7 +262,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Capability Entry** | `{capability_id, requirement_type}` in a Permission Set or an agent's permission-set entry. |
 | **Effective Capability** | The agent entry's capability list, or every set entry when it lists none; mandatory if either entry says so. Owned by `capability.Effective`. |
 | **PermissionSet** | Bundle of Capability Entries that agents declare and users consent to; scopes per service are the union of its capabilities' scopes. |
-| **UserGrant** | Shared persisted delegation record, human or agent kind, storing explicit capability IDs per set, optional expiry and Grant Revision. Unique per `(PrincipalKind, Principal, AgentID)`; human consent uses human kind only. |
+| **UserGrant** | Shared persisted delegation record, human or agent kind, storing explicit capability IDs per set, optional expiry and authoritative Grant Revision `(GrantID, Version)`. Unique per `(PrincipalKind, Principal, AgentID)`; human consent, User Delegation and Resolved Grant remain human-kind. Links and credentials are not grant-owned. |
 | **Agent Grant** | Canonical consent-context delegation to an agent acting as itself; self-grant is only its admin-resource alias. Agent-kind UserGrant with `Principal = AgentID.String()`, owning selections but no links or credentials; no new UUID entity or bounded context. |
 | **Account Link** | Agent-owned service UUID → service-account UUID reference, at most one per service. Account must belong to that service; deletion is restricted while linked. Links cascade with the Agent, not with grant revocation. |
 | **Grant Revision** | Authoritative stored `(GrantID, Version)` pair; version starts at 1 and committed row changes increment it; recreation gets a fresh GrantID. #473 must bind agent permits/result reuse to this pair. `UpdatedAt` is metadata; current human runtime/wire `updated_at` projections remain unchanged. |
@@ -271,7 +271,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Self-Agent Issuance** | Rule-authorized agent-category impersonation under `045-agent-subject-impersonation`, minting for the target itself without human User Delegation; consumes no Agent Grant here. |
 | **AuthorizationSessionClaims** | JWE-sealed authorization context with a 10-minute TTL. |
 | **UserSession** | Kind-qualified third-party OAuth2 state with encrypted tokens, unique per `(PrincipalKind, Principal, ServiceID)`. Only human production writers exist here; agent owners must be canonical existing Agent UUIDs with database-enforced cascade. Encryption AAD stays `service_id` only. |
-| **Principal** | `id.Principal` owner identifier interpreted with Principal Kind for stored ownership. Request authentication still supplies the human/operator principal, never the target Agent. |
+| **Principal** | `id.Principal` owner identifier interpreted only together with explicit Principal Kind for stored grant/session ownership; text alone is never an ownership key. Request authentication still supplies the human/operator principal, never the target Agent. |
 | **Principal Kind** | Required persisted namespace `human` or `agent`, never inferred from text or defaulted. Distinct from impersonation Subject Category and credential-behavior Service Account Kind. |
 | **Kind-qualified Ownership** | `(PrincipalKind, Principal)` distinguishes grant/session owners even for identical strings. Agent-kind principal is canonical Agent UUID text; existing rows migrate as human. |
 | **Secret** | Value object with exclusive plaintext, encrypted, or absent state. |
@@ -285,7 +285,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Local Key Set** | Validated JWK Set from an inline or file Key Set Source: public asymmetric keys only, unique `kid`, at most 1 MiB. Never published. |
 | **Trust Directory** | Directory `security.trust_material_dir`, the only place the broker reads key-set files, opened through `os.Root`. |
 | **Grant Decision** | AuthZEN evaluation outcome: permit with a Grant Context and ≤60 s freshness, consent denial with a grant detail and consent URL, or a request failure that is never a decision. |
-| **Grant Context** | Credential-free projection of authorized human-kind delegation: human principal, agent, resource/effective scopes, grant version/expiry, granted sets and required `granted_capabilities` (`{id, canonical_id}`, sorted by canonical ID). Unset canonical IDs are omitted. Current human grant-version/wire projections retain `updated_at`, not the stored Grant Revision; no agent context is enabled here. |
+| **Grant Context** | Credential-free projection of authorized human-kind delegation: human principal, agent, resource/effective scopes, grant version/expiry, granted sets and required `granted_capabilities` (`{id, canonical_id}`, sorted by canonical ID). Unset canonical IDs are omitted. Current human grant-version/wire projections retain `updated_at`, not the authoritative stored Grant Revision `(GrantID, Version)`; #473 must bind future agent permits/result reuse to both components, preserving other principal/agent/scope identity checks. No agent context is enabled here. |
 | **ExchangeResultBinding** | Permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle. Exchange response identities must match the permit before claim; mismatch fails closed. Shared results cannot be rebound; new identities may carry identical provider bytes. This guarantees compatible reuse, not provider downscoping or exchange provenance, and is not IETF Token Binding proof of possession (ADR 048 §10). |
 | **PermitResolver** | ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`), distinct from the broker's invariant-enforcing `tokenexchange.GrantResolver`. The permit's wire `subject.id` becomes the principal for OPA. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity. |
 | **PDP identifier** | AuthZEN `policy_decision_point`: the end-user public URL without a trailing slash, compared exactly by consumers before sending credentials. |

@@ -51,7 +51,13 @@ Expected: every `It` listed in plan.md § Testing Strategy passes. One `It` maps
 
 ## 4. Validate the upgrade and rollback boundary
 
-The proposed D3 transition deliberately interrupts broker availability. Mixed kind-unaware/kind-aware brokers on schema 059 or later are unsupported, including read-only legacy brokers. A failed old insert does not isolate old readers/deleters. Follow contracts/migrations-059-061.md § Upgrade and binary rollback boundary.
+A1, D1–D5 and ADR1 were approved by mjungsbluth on 2026-12-11 in
+[comment 7635141751](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7635141751).
+The governing decision is the relocated
+[20261211-130600-agent-self-grants-and-service-account-links](../../adrs/20261211-130600-agent-self-grants-and-service-account-links.md).
+The frozen spec/plan's proposal wording does not make these items pending.
+
+The approved D3 transition deliberately interrupts broker availability. Mixed kind-unaware/kind-aware brokers on schema 059 or later are unsupported, including read-only legacy brokers. A failed old insert does not isolate old readers/deleters. Follow contracts/migrations-059-061.md § Upgrade and binary rollback boundary.
 
 Validate with the transition tests in `just test-integration-postgres` and Scenario 4.3 in `just test-e2e-backend`:
 
@@ -61,17 +67,33 @@ Validate with the transition tests in `just test-integration-postgres` and Scena
 4. Verify rollback preflight and the guarded 059 down refuse agent rows. Before any real down sequence, stop every broker/job and preflight agent-row absence, so 061 does not discard account choices before discovering that 059 cannot roll back.
 5. After explicit agent-row cleanup, keep all brokers stopped through 061/060/059 down. At verified schema 058, restart the historical fixture and read preserved human state. If any down step fails, leave brokers stopped pending a compatible recovery. Account links lost by 061 down must be re-established after re-upgrade.
 
-#473 inherits canonical UUID session owners, owner FK and cascade. These transition/isolation fixtures do not authorize a machine-session writer.
+#473 inherits canonical UUID session owners, owner FK and cascade, or must supersede that
+shape with an ADR and migration. These transition/isolation fixtures do not authorize a
+machine-session writer. Approved D5 is a future #473 design obligation: saved explicit
+membership intersects current `EffectiveForAgent` eligibility, links and ceilings, subject to
+expiry and current mandatory conditions. Its runtime validation must deny requested access
+until repair on mismatch/missing link/unsupported kind/ceiling failure, never silently trim,
+auto-fill or expand membership. Runtime scopes stay with `servicescope.Cover`, including
+agent caps. Do not expect or claim that runtime behavior in this feature's validation.
 
 ## 5. Manual walkthrough (optional)
 
 Start the broker as described in `CONTRIBUTING.md`. Then follow spec.md Journeys 1–3 against the admin server with the request bodies shown there:
 
 1. Create the Platform service, the `platform-triage` account (ceiling `[read, write, drive]`), the Read and Write capabilities, the Reader and Operator sets, and the `triage-bot` agent.
-2. Send `PUT /api/agents/{id}` with `service_account_links`. The response echoes the map.
+2. Send a complete desired agent definition to `PUT /api/agents/{id}`, using the returned
+   agent UUID and repeating every unrelated field and existing link to keep. Include
+   `service_account_links` with service UUID keys and account UUID values. The response echoes
+   the map. Validate that omission, `null` and `{}` each clear links on ID PUT and External ID
+   reconciliation, with isolated fixtures rather than an agent whose choices must be retained.
 3. Send `PUT /api/agents/{id}/self-grant` with the Operator/Write selection. The response is `201` with an opaque ETag such as `"aa0e8400-e29b-41d4-a716-446655440030:1"`, and the body includes Reader/Read. Copy that full ETag; do not parse or construct it.
 4. Read with and without `Prefer: reference-id=canonical`; both return identical saved UUID body bytes/ETags and no `Preference-Applied` or preference-related `Vary`. Rename the Reader permission set's canonical ID to `platform-reader` without changing its UUID/capabilities and repeat both reads: bytes and ETag remain identical. Reorder unchanged agent permission-set declarations and the sets' capability entries; both reads must still return those saved bytes and ETag. Send the original UUID body back with `If-Match` set to the returned full ETag. The response is `200` with the same bytes and ETag, even when the preference is supplied. Canonical input references still resolve on later writes.
 5. Send `DELETE` with a stale `If-Match`. The response is `412`. Delete with the current ETag, recreate with the same body, then verify both PUT and DELETE with the old incarnation's validator return `412` and preserve the recreated grant. Delete with its new ETag.
 6. Delete the account. The response is `409` until you remove the link from the agent.
 
-Run `docs/guides/manage-agents-and-services.md` § "Grant an agent capabilities for its own use" as written. Each step must produce the documented result.
+Run [Grant an agent capabilities for its own use](../../docs/guides/manage-agents-and-services.md#grant-an-agent-capabilities-for-its-own-use)
+as written, substituting returned fixture UUIDs. Check the complete definition replacement,
+explicit Operator/Write choice plus mandatory Reader/Read, saved-body conditional no-op,
+revocation preserving links and human state, and final unlink before account deletion against
+`api/admin/openapi.yaml`. Each step must produce the documented result. This quickstart defines
+validation procedures and expected outcomes, not evidence that any particular run passed.
