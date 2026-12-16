@@ -364,25 +364,31 @@ needs a measured query first.
 | `AGENTS.md`, `internal/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md` | Glossary, package map, port catalogue. The ledger rows of `internal/ports/AGENTS.md` ("No ledger read or update port") and `internal/adapters/AGENTS.md` ("Keep ledger ports … write-only") change together with the port, before the adapters. |
 | `docs/reference/telemetry-descriptions.yaml`, `docs/reference/telemetry.md` | The new span, then `just telemetry-doc` |
 
-## R16 — No new ADR
+## R16 — One ADR for owner matching and pagination
 
-**Decision**: The feature adds no ADR.
+**Decision**: The feature adds one ADR, `20261216-071624-activity-owner-matching-and-pagination`. It
+records the rule for a principal policy change (R3) and the pagination convention of the end-user
+API (R11). It extends Decision 7 of `20261118-125900-domain-events-as-typed-log-records`.
 
 **Rationale**: The feature follows two Accepted ADRs and deviates from neither.
 `20261118-125900-domain-events-as-typed-log-records` already binds a consumer of the ledger
 (Decision 10: a known owner-visible definition, the consumer's own allow-list, matching
 ownership), and `20261202-115313-domain-event-references` already binds the disclosure of
-references (Decision 9). Decision 7 of the first ADR requires that a per-owner reader resolves the
-policy contract before it exposes rows. FR-006, FR-007, and SR-006 resolve it, and the guard test
-enforces it. The remaining choices (read port, package, keyset paging, cursor format, strict query
-parameters, `404`) are feature design, recorded in the spec and in this file.
+references (Decision 9). The remaining choices (read port, package, keyset paging, cursor format,
+strict query parameters, `404`) are feature design, recorded in the spec and in this file.
 
-Two rules reach beyond this feature: the rule for a principal policy change (R3) and the
-pagination convention of the end-user API (R11). `ARCHITECTURE.md`, the source of truth for system
-design, states both. A change of the principal policy changes Decision 7 behavior and needs its
-own ADR in any case.
+Two rules reach beyond this feature. Decision 7 requires that a per-owner reader resolves the
+principal-policy contract before it exposes rows, and the rule for a policy change binds every
+later change of that security control. The pagination convention binds every later paginated
+end-user operation. Principle II protects such rules only as an ADR, so the ADR records both.
+`ARCHITECTURE.md` states them for readers of the design.
+
+**History**: The plan first chose no ADR (2026-12-07). The architecture review of pull request 675
+(findings F1 and F5) showed that both rules were then protected only by `ARCHITECTURE.md` and a
+code comment. The maintainer chose one ADR for both on 2026-12-16.
 
 **Alternatives considered**: an ADR for all design decisions of the feature (rejected: it repeated
-the spec and the Accepted ADRs); an ADR for the two rules only (rejected: the guard test is the
-enforcement of the first rule, and the convention is documentation of an API form that the OpenAPI
-contract already fixes).
+the spec and the Accepted ADRs); no ADR, with the rules in `ARCHITECTURE.md` only (the first
+choice; rejected after the review); an ADR for the policy rule only, with the convention stated as
+specific to this operation (rejected: a second paginated operation would then need its own
+decision).

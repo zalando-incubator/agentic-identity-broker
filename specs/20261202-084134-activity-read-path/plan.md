@@ -15,8 +15,9 @@ Ownership is the exact equality of the stored principal with the policy renderin
 authenticated principal. Paging is keyset paging on `(occurred_at, id)`, newest first, with an
 opaque cursor. The first and only supported event is `consent.grant.revoked`, with the display
 names that the ledger records. [research.md](./research.md) holds the design decisions. The
-feature follows the two Accepted ledger ADRs and adds no ADR
-([research R16](./research.md#r16--no-new-adr)).
+feature follows the two Accepted ledger ADRs and adds ADR
+`20261216-071624-activity-owner-matching-and-pagination` for the owner-matching contract and the end-user
+pagination convention ([research R16](./research.md#r16--one-adr-for-owner-matching-and-pagination)).
 
 The feature adds no migration, no configuration key, no dependency, and no UI.
 
@@ -39,7 +40,7 @@ No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves eve
 
 | ID | Item | Where | Status |
 |---|---|---|---|
-| NO-ADR | The feature adds no ADR. The rule for a principal policy change and the end-user pagination convention go into `ARCHITECTURE.md`. | [research R16](./research.md#r16--no-new-adr) | Decided by the maintainer on 2026-12-07 |
+| ADR | The feature adds one ADR, `20261216-071624-activity-owner-matching-and-pagination`. It records the rule for a principal policy change and the end-user pagination convention, which `ARCHITECTURE.md` also states. | [research R16](./research.md#r16--one-adr-for-owner-matching-and-pagination) | Decided by the maintainer on 2026-12-07 (no ADR); revised by the maintainer on 2026-12-16 after the architecture review (findings F1 and F5) |
 | API-ACTIVITY | Confirm the operation, the schemas, the error bodies, and version `2.4.0` (API-005). The contract today is `2.3.0`. Six points need an explicit answer: the list form of `granted_permission_sets`, its elements with `permission_set_id` only, the open `attributes` object, the tag `User`, the messages for a repeated or an empty `limit` or `cursor`, and the availability-before-validation precedence, undecodable-query rejection, and inline middleware error responses (`401`, `400`, `503`). | [contracts/activity-api.md](./contracts/activity-api.md#points-for-the-maintainers-confirmation) | Confirmed by the maintainer on 2026-12-11: the operation, the schemas, the error bodies, version `2.4.0`, and all six points, without a change |
 | SPEC-US3.6 | US3.6 and Journey 2, Step 3 reject any cursor value that the broker cannot read, any limit outside `1..100` or not written in canonical decimal, any repeated or empty `limit` or `cursor`, and any query string that cannot be decoded (FR-014, FR-017, FR-021, [research R6](./research.md#r6--cursor-format), [research R10](./research.md#r10--http-handler)). | [spec.md](./spec.md) | Confirmed by the maintainer on 2026-12-11, without a change |
 | DOC-ENABLED | The description of `domain_events.enabled` in `docs/configuration.md`, `examples/config/domain-events.yaml`, `cmd/agentic-identity-broker/root.go`, and the Helm chart (`values.yaml`, `values.schema.json` description only, and `README.md`) also names the activity API. No key, default, schema constraint, or template changes. | [research R15](./research.md#r15--documents-that-change) | Confirmed by the maintainer on 2026-12-11, without a change |
@@ -78,7 +79,7 @@ confirmed non-applicable requirement.
 
 - [x] **Security-First**: The reader fails closed. It serves nothing when the ledger is off or the principal policy is not declared owner-matchable. It has no switch that widens ownership, eligibility, or attributes. Authentication runs before every other check.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` section 4.3 naming the new packages with the rule for a principal policy change (forward and rollback), glossary, the pagination convention, and the End-User API `2.4.0` paragraph in section 5 (research R15). The texts that say today that the ledger has no reader change: the Domain Event Ledger glossary entry, section 4.3, `charts/agentic-identity-broker/README.md`, `internal/ports/AGENTS.md`, and `internal/adapters/AGENTS.md`.
-- [x] **ADRs**: None. The feature follows `20261118-125900-domain-events-as-typed-log-records` (Decisions 7 and 10) and `20261202-115313-domain-event-references` (Decision 9) and deviates from neither ([research R16](./research.md#r16--no-new-adr)).
+- [x] **ADRs**: `20261216-071624-activity-owner-matching-and-pagination` extends `20261118-125900-domain-events-as-typed-log-records` Decision 7. The feature follows that ADR (Decisions 7 and 10) and `20261202-115313-domain-event-references` (Decision 9) and deviates from neither ([research R16](./research.md#r16--one-adr-for-owner-matching-and-pagination)).
 - [x] **Library-First Security**: No cryptography. The cursor is validated input, not a credential ([research R6](./research.md#r6--cursor-format)). `encoding/base64` and `encoding/binary` only.
 - [x] **Zalando Guidelines**: Cursor-based pagination, `snake_case` members, the existing `data` envelope and `ErrorResponse` of the end-user API.
 - [x] **End-User Docs**: `docs/api/enduser-api.md` gets a section "Activity": what a user gets and how to page. No operational or implementation text.

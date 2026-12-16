@@ -205,7 +205,7 @@ func (a *Adapter) ListByPrincipal(ctx context.Context, query ports.DomainEventOw
 	if a.db == nil {
 		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
 	}
-	if query.Principal == "" {
+	if query.StoredPrincipal == "" {
 		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "principal cannot be empty")
 	}
 	if query.Limit < 1 {
@@ -225,10 +225,10 @@ func (a *Adapter) ListByPrincipal(ctx context.Context, query ports.DomainEventOw
 	}
 
 	statement := listDomainEventsByPrincipalFirstPageQuery
-	args := []any{query.Principal, pq.Array(query.Events), query.Limit}
+	args := []any{query.StoredPrincipal, pq.Array(query.Events), query.Limit}
 	if query.Before != nil {
 		statement = listDomainEventsByPrincipalCursorPageQuery
-		args = []any{query.Principal, pq.Array(query.Events), query.Before.OccurredAt.UTC(), query.Before.ID, query.Limit}
+		args = []any{query.StoredPrincipal, pq.Array(query.Events), query.Before.OccurredAt.UTC(), query.Before.ID, query.Limit}
 	}
 	rows, err := a.db.QueryContext(execCtx, statement, args...)
 	if err != nil {

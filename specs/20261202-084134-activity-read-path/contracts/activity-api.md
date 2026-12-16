@@ -221,9 +221,9 @@ GrantRevokedActivityAttributes:
         deletion does not change them. Select a reference by `type` and `id`. The position has
         no meaning. An ID in this entry can have no reference.
       items:
-        $ref: "#/components/schemas/ActivityReference"
+        $ref: "#/components/schemas/EventReference"
 
-ActivityReference:
+EventReference:
   type: object
   required:
     - type

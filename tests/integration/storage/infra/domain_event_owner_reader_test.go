@@ -61,7 +61,7 @@ func sortedDescending(ids []id.DomainEventID) []id.DomainEventID {
 }
 
 func ownerQuery(principal string) ports.DomainEventOwnerQuery {
-	return ports.DomainEventOwnerQuery{Principal: principal, Events: []string{ownerReaderEvent}, Limit: 100}
+	return ports.DomainEventOwnerQuery{StoredPrincipal: principal, Events: []string{ownerReaderEvent}, Limit: 100}
 }
 
 func TestDomainEventOwnerReaderComparesPrincipalLiterally(t *testing.T) {
@@ -119,7 +119,7 @@ func TestDomainEventOwnerReaderFiltersEvents(t *testing.T) {
 
 	t.Run("listed events", func(t *testing.T) {
 		records, err := store.DomainEventOwners().ListByPrincipal(t.Context(), ports.DomainEventOwnerQuery{
-			Principal: alice, Events: []string{"test.owner.first", "test.owner.third", "test.owner.absent"}, Limit: 100,
+			StoredPrincipal: alice, Events: []string{"test.owner.first", "test.owner.third", "test.owner.absent"}, Limit: 100,
 		})
 		require.NoError(t, err)
 		require.Equal(t, []id.DomainEventID{third, first}, ownerRecordIDs(records))
@@ -129,7 +129,7 @@ func TestDomainEventOwnerReaderFiltersEvents(t *testing.T) {
 
 	t.Run("identifier is compared literally", func(t *testing.T) {
 		records, err := store.DomainEventOwners().ListByPrincipal(t.Context(), ports.DomainEventOwnerQuery{
-			Principal: alice, Events: []string{"test.owner.%", "TEST.OWNER.FIRST"}, Limit: 100,
+			StoredPrincipal: alice, Events: []string{"test.owner.%", "TEST.OWNER.FIRST"}, Limit: 100,
 		})
 		require.NoError(t, err)
 		require.Empty(t, records)
@@ -138,7 +138,7 @@ func TestDomainEventOwnerReaderFiltersEvents(t *testing.T) {
 	for name, events := range map[string][]string{"nil event list": nil, "empty event list": {}} {
 		t.Run(name, func(t *testing.T) {
 			records, err := store.DomainEventOwners().ListByPrincipal(t.Context(), ports.DomainEventOwnerQuery{
-				Principal: alice, Events: events, Limit: 100,
+				StoredPrincipal: alice, Events: events, Limit: 100,
 			})
 			require.NoError(t, err)
 			require.Empty(t, records)
@@ -250,7 +250,7 @@ func TestDomainEventOwnerReaderValidatesInput(t *testing.T) {
 	appendOwnerEvent(t, store, ownerReaderEvent, nil, nil, ownerReaderInstant, nil)
 
 	for name, change := range map[string]func(*ports.DomainEventOwnerQuery){
-		"empty principal": func(q *ports.DomainEventOwnerQuery) { q.Principal = "" },
+		"empty principal": func(q *ports.DomainEventOwnerQuery) { q.StoredPrincipal = "" },
 		"limit of zero":   func(q *ports.DomainEventOwnerQuery) { q.Limit = 0 },
 		"negative limit":  func(q *ports.DomainEventOwnerQuery) { q.Limit = -1 },
 		"position with a nanosecond remainder": func(q *ports.DomainEventOwnerQuery) {
@@ -259,7 +259,7 @@ func TestDomainEventOwnerReaderValidatesInput(t *testing.T) {
 		"position with a sub-microsecond remainder": func(q *ports.DomainEventOwnerQuery) {
 			q.Before = &ports.DomainEventPosition{OccurredAt: ownerReaderInstant.Add(time.Hour + 999*time.Nanosecond), ID: id.NewDomainEventID()}
 		},
-		"empty principal with an empty event list": func(q *ports.DomainEventOwnerQuery) { q.Principal, q.Events = "", nil },
+		"empty principal with an empty event list": func(q *ports.DomainEventOwnerQuery) { q.StoredPrincipal, q.Events = "", nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			query := ownerQuery(alice)
@@ -454,13 +454,13 @@ func TestDomainEventOwnerReaderQueryPlan(t *testing.T) {
 	require.NoError(t, err)
 
 	const limit = 51
-	firstPage, err := store.DomainEventOwners().ListByPrincipal(ctx, ports.DomainEventOwnerQuery{Principal: owner, Events: events, Limit: limit})
+	firstPage, err := store.DomainEventOwners().ListByPrincipal(ctx, ports.DomainEventOwnerQuery{StoredPrincipal: owner, Events: events, Limit: limit})
 	require.NoError(t, err)
 	require.Len(t, firstPage, limit)
 	firstStatement := lastOwnerStatement(t, db)
 	last := firstPage[limit-1]
 	position := &ports.DomainEventPosition{OccurredAt: last.OccurredAt, ID: last.ID}
-	cursorPage, err := store.DomainEventOwners().ListByPrincipal(ctx, ports.DomainEventOwnerQuery{Principal: owner, Events: events, Before: position, Limit: limit})
+	cursorPage, err := store.DomainEventOwners().ListByPrincipal(ctx, ports.DomainEventOwnerQuery{StoredPrincipal: owner, Events: events, Before: position, Limit: limit})
 	require.NoError(t, err)
 	require.Len(t, cursorPage, limit)
 	cursorStatement := lastOwnerStatement(t, db)

@@ -35,7 +35,8 @@ var principalPolicy = identityPrincipalPolicy
 // a row holds no mark of the policy that rendered it, so a value from one policy can equal the
 // value of another person under the other policy. The change that sets it to true again must
 // first decide how rows of the earlier policy are matched and how an older build is kept from
-// reading rows of the new policy after a rollback. See ARCHITECTURE.md section 4.3.
+// reading rows of the new policy after a rollback. ADR
+// 20261216-071624-activity-owner-matching-and-pagination records this rule.
 const principalPolicyOwnerMatchable = true
 
 type declaredPrincipalPolicy struct{}

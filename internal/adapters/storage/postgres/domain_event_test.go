@@ -306,7 +306,7 @@ func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
 	}{
 		{
 			name:  "first page",
-			query: ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
+			query: ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
 			config: signingKeyRepoTestConfig{queryColumns: columns, queryRows: [][]driver.Value{
 				{eventID.String(), "test.ledger.recorded", occurredAt, []byte(`{"agent_id":"a"}`)},
 			}},
@@ -317,13 +317,13 @@ func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
 		},
 		{
 			name:        "cursor page",
-			query:       ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Before: before, Limit: 2},
+			query:       ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Before: before, Limit: 2},
 			config:      signingKeyRepoTestConfig{queryColumns: columns},
 			wantQueries: 1,
 		},
 		{
 			name:  "empty event list skips the query",
-			query: ports.DomainEventOwnerQuery{Principal: "rendered:owner", Limit: 2},
+			query: ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Limit: 2},
 		},
 		{
 			name:      "empty principal",
@@ -333,14 +333,14 @@ func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
 		},
 		{
 			name:      "limit below one",
-			query:     ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}},
+			query:     ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}},
 			wantError: true,
 			outcome:   "validation",
 		},
 		{
 			name: "position with a sub-microsecond remainder",
 			query: ports.DomainEventOwnerQuery{
-				Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2,
+				StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2,
 				Before: &ports.DomainEventPosition{OccurredAt: occurredAt.Add(time.Nanosecond), ID: eventID},
 			},
 			wantError: true,
@@ -348,7 +348,7 @@ func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
 		},
 		{
 			name:        "deadline",
-			query:       ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
+			query:       ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
 			config:      signingKeyRepoTestConfig{queryErr: context.DeadlineExceeded},
 			wantQueries: 1,
 			wantError:   true,
@@ -357,7 +357,7 @@ func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
 		},
 		{
 			name:        "connection",
-			query:       ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Before: before, Limit: 2},
+			query:       ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Before: before, Limit: 2},
 			config:      signingKeyRepoTestConfig{queryErr: &pgconn.PgError{Code: "08006"}},
 			wantQueries: 1,
 			wantError:   true,
@@ -366,7 +366,7 @@ func TestDomainEventListByPrincipalStorageSpans(t *testing.T) {
 		},
 		{
 			name:  "stored document that is not an object",
-			query: ports.DomainEventOwnerQuery{Principal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
+			query: ports.DomainEventOwnerQuery{StoredPrincipal: "rendered:owner", Events: []string{"test.ledger.recorded"}, Limit: 2},
 			config: signingKeyRepoTestConfig{queryColumns: columns, queryRows: [][]driver.Value{
 				{eventID.String(), "test.ledger.recorded", occurredAt, []byte(`[`)},
 			}},

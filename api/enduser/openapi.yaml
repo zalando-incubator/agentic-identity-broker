@@ -5306,8 +5306,8 @@ components:
             deletion does not change them. Select a reference by `type` and `id`. The position has
             no meaning. An ID in this entry can have no reference.
           items:
-            $ref: "#/components/schemas/ActivityReference"
-    ActivityReference:
+            $ref: "#/components/schemas/EventReference"
+    EventReference:
       type: object
       required:
         - type

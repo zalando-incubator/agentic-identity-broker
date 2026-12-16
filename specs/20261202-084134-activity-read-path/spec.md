@@ -939,8 +939,8 @@ that the ledger has no read.*
 
 - The ownership rule of FR-006 and FR-007 fulfils the contract that Decision 7 of ADR
   `20261118-125900-domain-events-as-typed-log-records` leaves to the first per-owner reader.
-  This spec and `ARCHITECTURE.md` record the rule. It needs no new ADR, and the accepted ADR does
-  not change.
+  ADR `20261216-071624-activity-owner-matching-and-pagination` records the rule, and this spec and
+  `ARCHITECTURE.md` state it. The accepted ADR does not change.
 - Today the broker stores a principal in the ledger unchanged, and no setting alters that. A
   different rendering can arrive only with a code change, and FR-007 then keeps activity
   unavailable until its own decision exists.

@@ -99,8 +99,9 @@ type DomainEventPosition struct {
 
 // DomainEventOwnerQuery selects one page of the occurrences of one owner.
 type DomainEventOwnerQuery struct {
-	// Principal is the stored, policy-rendered owner value. It is compared literally.
-	Principal string
+	// StoredPrincipal is the policy-rendered owner value as the ledger stores it, not an
+	// id.Principal. It is compared literally.
+	StoredPrincipal string
 	// Events are the event identifiers to include.
 	Events []string
 	// Before is an exclusive upper bound in the ledger order. Nil starts at the newest.
@@ -122,9 +123,9 @@ type DomainEventOwnerRecord struct {
 //
 //repolint:drivenport
 type DomainEventOwnerReader interface {
-	// ListByPrincipal returns at most Limit records whose principal equals Principal and whose
-	// event is in Events, ordered by OccurredAt descending and then ID descending. An empty
-	// Principal, a Limit below 1, or a Before.OccurredAt that is not in whole microseconds is a
+	// ListByPrincipal returns at most Limit records whose principal equals StoredPrincipal and
+	// whose event is in Events, ordered by OccurredAt descending and then ID descending. An empty
+	// StoredPrincipal, a Limit below 1, or a Before.OccurredAt that is not in whole microseconds is a
 	// validation error. An empty Events returns no record.
 	ListByPrincipal(ctx context.Context, query DomainEventOwnerQuery) ([]DomainEventOwnerRecord, error)
 }

@@ -158,7 +158,7 @@ func TestListSendsTheRenderedPrincipalAndEligibleEvents(t *testing.T) {
 	assert.Empty(t, page.NextCursor)
 	assert.Equal(t, []id.Principal{alice}, policy.rendered, "the principal is rendered one time for each request")
 	require.Len(t, reader.queries, 1, "one storage call for each request")
-	assert.Equal(t, "rendered:Alice@example.com", reader.queries[0].Principal)
+	assert.Equal(t, "rendered:Alice@example.com", reader.queries[0].StoredPrincipal)
 	assert.Equal(t, []string{secondDefinition.Name(), visibleDefinition.Name()}, reader.queries[0].Events,
 		"a supported identifier is eligible only with an owner-visible definition")
 	assert.Nil(t, reader.queries[0].Before)
@@ -483,7 +483,7 @@ func TestListSendsThePositionOfTheCursor(t *testing.T) {
 	assert.True(t, query.Before.OccurredAt.Truncate(time.Microsecond).Equal(query.Before.OccurredAt))
 	assert.Equal(t, examplePosition.ID, query.Before.ID)
 	assert.Equal(t, 8, query.Limit)
-	assert.Equal(t, "rendered:Alice@example.com", query.Principal, "the cursor holds no principal")
+	assert.Equal(t, "rendered:Alice@example.com", query.StoredPrincipal, "the cursor holds no principal")
 	assert.Equal(t, []string{secondDefinition.Name(), visibleDefinition.Name()}, query.Events, "the cursor holds no eligibility")
 }
 

@@ -130,10 +130,10 @@ func (s *Service) List(ctx context.Context, request ListRequest) (Page, error) {
 	}
 	// One record more than the limit shows whether a further page exists.
 	records, err := s.reader.ListByPrincipal(ctx, ports.DomainEventOwnerQuery{
-		Principal: s.policy.Render(request.Principal),
-		Events:    slices.Clone(s.eligible),
-		Before:    before,
-		Limit:     limit + 1,
+		StoredPrincipal: s.policy.Render(request.Principal),
+		Events:          slices.Clone(s.eligible),
+		Before:          before,
+		Limit:           limit + 1,
 	})
 	if err != nil {
 		return Page{}, err

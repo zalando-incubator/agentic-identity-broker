@@ -242,7 +242,7 @@ The check is in Phase 3 (T049, wired in T052). This phase adds no code.
 
 **Architecture & Documentation** (Principle II):
 
-- [X] T079 Verify that `ARCHITECTURE.md` states the rule for a principal policy change (forward and rollback), the pagination convention, and End-User API `2.4.0`, that no text (including `charts/agentic-identity-broker/README.md`) still says that the ledger has no reader, and that the feature adds no ADR (research R16)
+- [X] T079 Verify that `ARCHITECTURE.md` states the rule for a principal policy change (forward and rollback), the pagination convention, and End-User API `2.4.0`, that no text (including `charts/agentic-identity-broker/README.md`) still says that the ledger has no reader, and that the feature adds only ADR `20261216-071624-activity-owner-matching-and-pagination` (research R16)
 
 **Configuration** (Principle VII):
 
