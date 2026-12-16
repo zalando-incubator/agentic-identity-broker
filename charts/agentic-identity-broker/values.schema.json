@@ -649,7 +649,7 @@
           "properties": {
             "clientName": {
               "type": "string",
-              "description": "Optional broker or platform name mapped to third_party_oauth2.client_name. An absent or whitespace-only name blocks DCR registration, not startup, manual services, or hosted CIMD."
+              "description": "Optional broker or platform name mapped to third_party_oauth2.client_name. Hosted CIMD documents publish it as client_name. An absent or whitespace-only name blocks DCR registration, not startup, manual services, or hosted CIMD."
             },
             "jweSigningKey": {
               "type": "string",

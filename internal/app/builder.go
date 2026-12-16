@@ -622,7 +622,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	app.CIMDKeyService = cimdKeyService
 	app.CIMDKeyReadiness = cimdKeyService
 	app.CIMDAssertionSigner = cimdclient.NewAssertionSigner(cimdKeyService)
-	app.CIMDMetadataProvider = cimdclient.NewMetadataService(app.ProviderService, cimdKeyService, cimdKeyService, b.config.Server.EndUser.PublicURL)
+	app.CIMDMetadataProvider = cimdclient.NewMetadataService(app.ProviderService, cimdKeyService, cimdKeyService, b.config.Server.EndUser.PublicURL).
+		WithClientName(b.config.ThirdPartyOAuth2.ClientName)
 	if app.ProviderService != nil {
 		app.ProviderService.WithCIMDKeyReadiness(cimdKeyService)
 	}

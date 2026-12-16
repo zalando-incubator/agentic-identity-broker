@@ -158,3 +158,14 @@ The existing `GET /oauth2/jwks.json` behavior remains unchanged.
 Issue #264 approves independent client registration and the new `cimd` plus `none` mode.
 The stakeholder confirmed D-C on 2026-10-22: the five-member document, keyless availability, JWK Set `404`, and closed variant shape.
 The stakeholder confirmed end-user version `1.1.0` under D-D on the same date. The stakeholder also accepted the decision now in ADR 044, including the rolling-upgrade limitation.
+
+## 7. Increment 3 (issue #753): client name
+
+The canonical end-user OpenAPI `info.version` changes from `2.3.0` to `2.4.0` (API-015). The change is additive.
+Both closed variants gain the optional, non-empty member `client_name`.
+The broker sets it from `third_party_oauth2.client_name` when that value is non-blank, and omits it otherwise (FR-050).
+The required members, status, headers, `404` responses and JWK Set are unchanged.
+
+```json
+{"client_id":"https://broker.example.com/.well-known/oauth-client/770e8400-e29b-41d4-a716-446655440002","client_name":"Example Platform","redirect_uris":["https://broker.example.com/api/third-party/770e8400-e29b-41d4-a716-446655440002/oauth2/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}
+```

@@ -154,6 +154,34 @@ func TestCIMDMetadataHandler_PublicMetadata(t *testing.T) {
 	}, document)
 }
 
+func TestCIMDMetadataHandler_PublicMetadataWithClientName(t *testing.T) {
+	serviceID := id.NewServiceID()
+	clientID := "https://broker.example.com/.well-known/oauth-client/" + serviceID.String()
+	callback := "https://broker.example.com/api/third-party/" + serviceID.String() + "/oauth2/callback"
+	provider := &cimdMetadataProviderFake{metadata: &ports.CIMDClientMetadata{
+		ClientID:                clientID,
+		ClientName:              "Example Platform",
+		RedirectURIs:            []string{callback},
+		GrantTypes:              []string{"authorization_code", "refresh_token"},
+		ResponseTypes:           []string{"code"},
+		TokenEndpointAuthMethod: "none",
+	}}
+	response := httptest.NewRecorder()
+	newCIMDMetadataHandlerForTest(provider).Metadata(response, newCIMDMetadataRequest(http.MethodGet, "/.well-known/oauth-client/"+serviceID.String(), serviceID))
+
+	require.Equal(t, http.StatusOK, response.Code)
+	var document map[string]any
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&document))
+	assert.Equal(t, map[string]any{
+		"client_id":                  clientID,
+		"client_name":                "Example Platform",
+		"redirect_uris":              []any{callback},
+		"grant_types":                []any{"authorization_code", "refresh_token"},
+		"response_types":             []any{"code"},
+		"token_endpoint_auth_method": "none",
+	}, document)
+}
+
 func TestCIMDMetadataHandler_PublicJWKSetReturnsUniformNotFound(t *testing.T) {
 	serviceID := id.NewServiceID()
 	provider := &cimdMetadataProviderFake{jwkSetErr: ports.ErrCIMDPublicKeyUnavailable}

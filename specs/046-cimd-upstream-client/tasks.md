@@ -19,7 +19,7 @@ description: "Task list for CIMD client authentication for third-party OAuth2 se
 - `[US#]` identifies the user story served by the task.
 - `private_key_jwt` is explicit; it is never inferred from missing input or provider metadata.
 - Do not introduce a frontend surface. This feature changes backend, API, persistence, documentation, and E2E coverage only.
-- `cimd-upstream-client` labels both increments. The non-performance filter selects 51 scenarios: 31 from increment 1 and 20 from increment 2. `cimd-public-client` selects only the 20 new scenarios.
+- `cimd-upstream-client` labels all increments. The non-performance filter selects 53 scenarios: 31 from increment 1, 20 from increment 2, and 2 from increment 3. `cimd-public-client` selects only the 20 increment 2 scenarios. `cimd-client-name` selects only the 2 increment 3 scenarios.
 
 ---
 
@@ -449,3 +449,18 @@ Then run T070; it exercises the shared US1 mapper and adds no speculative produc
 **Execution order**: T089 → Phase 2a → 2b → 2c → 2d → 2e → 2f (T101–T103 can run concurrently after T100) → US6 (tests before code) → US7 → US8 → Phase N. US7 and US8 may proceed after US6 shared state is green. Do not run builds, tests, linters, or formatters inside parallel agents; the integration owner runs checkpoint commands after their edits.
 
 **Parallel examples**: After T104, T105–T108 use disjoint test files. After T113, T114/T115 are independent except for `internal/adapters/http/handlers/admin/services_handler_test.go`; sequence any overlapping edit. After T116, T117/T118 use separate packages. The earliest independently useful increment is US6 registration and keyless metadata; the full P1 end-user journey requires US8.
+
+---
+
+## Increment 3 (issue #753): client name in hosted documents
+
+**Date**: 2026-12-16. This increment augments feature 046 in place. T001–T123 remain unchanged.
+
+**Gate**: Issue #753 records the proposal. It adds no configuration key, Admin API field, migration, frontend, ExtProc behaviour, or CIMD key lifecycle change.
+
+- [X] T124 Amend `specs/046-cimd-upstream-client/spec.md` and `specs/046-cimd-upstream-client/contracts/enduser-api.md` with the Increment 3 context, the 2026-12-16 clarifications, US2-S8, US8-S9, FR-023/FR-039 amendments, FR-050/FR-051, API-015, SC-014, and the Journey 2 example (Principles II/XIV).
+- [X] T125 [P] Add optional `client_name` to both closed CIMD metadata variants in `api/enduser/openapi.yaml`, with examples, and bump its version to 2.4.0 (API-015; Principle IV).
+- [X] T126 [P] [US2] [US8] Write failing tests: table cases in `internal/domain/cimdclient/metadata_service_test.go` (confidential and public, named and whitespace-only), one handler case in `internal/adapters/http/handlers/enduser/cimd_metadata_handler_test.go`, and US2-S8 and US8-S9 in `tests/e2e/thirdparty_cimd_metadata_test.go` and `tests/e2e/thirdparty_cimd_public_authentication_test.go` with `Label("cimd-upstream-client", "cimd-client-name")` (FR-050; Principles VIII/XIII).
+- [X] T127 [US2] [US8] Add `ClientName` to `ports.CIMDClientMetadata`, `MetadataService.WithClientName`, and the builder wiring from `third_party_oauth2.client_name`. Turn T126 green (FR-050/FR-051).
+- [X] T128 Update `ARCHITECTURE.md`, `docs/configuration.md`, `docs/guides/manage-agents-and-services.md`, the chart README and values schema, the flag help, and the Broker client name entity in `specs/050-oauth2-protected-resource-discovery/spec.md` so that none calls the name DCR-only (Principle X).
+- [ ] T129 Run `just check`, `just openapi-validate`, the `cimd-client-name`, `cimd-public-client`, and `cimd-upstream-client && !performance` Ginkgo filters, and `just docs-build` (SC-014).
