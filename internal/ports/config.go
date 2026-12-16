@@ -1032,20 +1032,15 @@ type ClaimExtractionConfig struct {
 // It does not control ExtProc request/tool authorization in internal/extproc, which is a
 // separate service boundary with its own configuration schema.
 type AuthorizationConfig struct {
-	// Type specifies the broker-side authorization method. Only "cel" is supported; any other
-	// value, including "opa", fails startup. OPA authorization is available only on impersonation
-	// rules (oauth2_authorization_server.impersonation.rules[].authorization).
-	// Default: "cel"
-	Type string `mapstructure:"type" validate:"required,oneof=cel"`
+	// Type selects CEL (the default) or the independent OPA caller-policy engine.
+	Type string `mapstructure:"type" validate:"omitempty,oneof=cel opa"`
 
 	// CEL contains CEL-based authorization configuration.
 	// This is used when Type is "cel".
 	CEL CELAuthorizationConfig `mapstructure:"cel"`
 
-	// OPA is not read: third-party token-exchange authorization is CEL-only. It is distinct from
-	// the ExtProc OPA authorizer used by cmd/extproc-token-exchange and from the impersonation OPA
-	// engine.
-	OPA OPAAuthorizationConfig `mapstructure:"opa"`
+	// OPA is independent of the impersonation and ExtProc engines.
+	OPA TokenExchangeOPAConfig `mapstructure:"opa"`
 }
 
 // CELAuthorizationConfig defines CEL-based authorization for token exchange.
@@ -1075,16 +1070,38 @@ type CELAuthorizationConfig struct {
 	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout" validate:"min=10ms,max=5s"`
 }
 
-// OPAAuthorizationConfig is reserved for future broker-side OPA support.
-// It does not refer to ExtProc's standalone OPA request authorizer.
-type OPAAuthorizationConfig struct {
-	// PolicyURL is the broker-side OPA server endpoint (e.g., "http://opa:8181").
-	// Not implemented in the current broker token-exchange flow.
-	PolicyURL string `mapstructure:"policy_url"`
+// TokenExchangeOPAConfig selects an independent caller-policy engine. Defaults apply at use.
+type TokenExchangeOPAConfig struct {
+	Policy            OPAPolicyLocation `mapstructure:"policy"`
+	StartupTimeout    time.Duration     `mapstructure:"startup_timeout"`
+	Package           string            `mapstructure:"package"`
+	Decision          string            `mapstructure:"decision"`
+	EvaluationTimeout time.Duration     `mapstructure:"evaluation_timeout"`
+}
 
-	// PolicyPath is the broker-side OPA policy path for token exchange evaluation.
-	// Not implemented in the current broker token-exchange flow.
-	PolicyPath string `mapstructure:"policy_path"`
+func (c TokenExchangeOPAConfig) EffectiveStartupTimeout() time.Duration {
+	if c.StartupTimeout == 0 {
+		return 30 * time.Second
+	}
+	return c.StartupTimeout
+}
+func (c TokenExchangeOPAConfig) EffectiveEvaluationTimeout() time.Duration {
+	if c.EvaluationTimeout == 0 {
+		return 100 * time.Millisecond
+	}
+	return c.EvaluationTimeout
+}
+func (c TokenExchangeOPAConfig) EffectivePackage() string {
+	if c.Package == "" {
+		return "aib.broker.token_exchange"
+	}
+	return c.Package
+}
+func (c TokenExchangeOPAConfig) EffectiveDecision() string {
+	if c.Decision == "" {
+		return "result"
+	}
+	return c.Decision
 }
 
 // SecurityConfig contains security-related configuration.
