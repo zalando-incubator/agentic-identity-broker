@@ -38,7 +38,7 @@ placeholder. The Admin API moves from `4.1.0` to `5.0.0`.
   before the body. The write can name a new issuer and endpoints, change to or from Google flavor,
   and end discovery management
   ([R8](./research.md#r8--the-service-credential-write),
-  [R9](./research.md#r9--discovery-managed-services)).
+  [R9](./research.md#r9--discovery-backed-services)).
 - **Reads without decryption.** Admin API reads no longer decrypt secrets and no longer return
   `client_secret` ([R11](./research.md#r11--reads-without-decryption-and-without-a-placeholder)).
 - **Service accounts follow the rule.** The update loses `credential`; a credential-only
@@ -85,7 +85,7 @@ SR-007). A stored operator secret never reaches a destination for which it was n
 (SR-003). Existing credentials stay usable without operator action (FR-032). The migration is
 atomic and reads no row (DB-002, DB-003).
 
-**Scale/Scope**: An administrative registry of tens to hundreds of services. 53 acceptance
+**Scale/Scope**: An administrative registry of tens to hundreds of services. 58 acceptance
 scenarios. The contract change reaches about 30 E2E suites, 4 integration tests, 3 scripts and 11
 documentation pages in the repository ([R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository)).
 
@@ -121,7 +121,7 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
   implementation, not before planning; the new ADR records the confirmation.
 - [x] **Database Design**: `059_add_service_credential_changed_at.{up,down}.sql`, go-migrate
   naming, atomic ([schema](./data-model.md#postgresql-schema--migration-059_add_service_credential_changed_at)).
-- [x] **E2E Acceptance Tests**: Planned for all 53 scenarios before implementation
+- [x] **E2E Acceptance Tests**: Planned for all 58 scenarios before implementation
   ([Testing Strategy](#testing-strategy)).
 - [x] **E2E Test Mapping**: One `It()` per scenario ([Scenario Mapping](#scenario-mapping)).
 - [x] **E2E Red Phase**: Tests assert concrete status codes, headers, bodies and the credentials
@@ -176,7 +176,9 @@ dependency and no exception to a principle. Complexity Tracking is empty.
 
 The maintainer confirms or corrects each item with the contract. The new ADR records the result.
 SPEC-DISCOVERY and DEC-LEAVE-DISCOVERY were answered on 2026-12-14 (spec, Clarifications, analysis
-remediation) and are now part of FR-010. The other nine items are open.
+remediation) and are now part of FR-010. The other fourteen items are open. FS-BINDING to
+FLAVOR-OMIT come from the reviews of pull request #737 (spec, Clarifications, Session
+2026-12-16).
 
 | ID | Item | Proposal | Source |
 |---|---|---|---|
@@ -184,13 +186,18 @@ remediation) and are now part of FR-010. The other nine items are open.
 | API-OPERATOR | Operator identity on the service credential write | `401` without an operator principal, as for service accounts and keys; the read needs none | [R15](./research.md#r15--operator-identity-on-credential-writes) |
 | API-ECHO | Members that the echoed `credential` block omits | Not compared; only stated members are compared | [R5](./research.md#r5--the-echoed-credential-block) |
 | DEC-LEVEL | Meaning of "`client_secret` at any level" | Top level and inside `credential`; `metadata` keys are not credential members | [R4](./research.md#r4--members-that-the-service-configuration-write-refuses) |
-| SPEC-DISCOVERY | FR-010 first said that conversion of a manual service to a discovery-managed client "MUST stay available". The code has no such conversion (`client_method_changed`). | **Answered 2026-12-14**: keep the present behaviour; add only the `409` for a service with a stored operator secret. FR-010 now says "keeps its present rules". | [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code) |
-| DEC-LEAVE-DISCOVERY | A configuration write that removes `discovery.resource_url` from a discovery-managed service | **Answered 2026-12-14**: `409`; the conversion is a credential write (FR-014). Recorded as FR-010 (c) and User Story 2 Scenario 11. | [R9](./research.md#r9--discovery-managed-services) |
-| DEC-DCR-TIME | `changed_at` of a discovery-managed client | Set when discovery stores a new client | [R16](./research.md#r16--stored-time-of-the-last-credential-change) |
+| SPEC-DISCOVERY | FR-010 first said that conversion of a manual service to a discovery-backed client "MUST stay available". The code has no such conversion (`client_method_changed`). | **Answered 2026-12-14**: keep the present behaviour; add only the `409` for a service with a stored operator secret. FR-010 now says "keeps its present rules". | [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code) |
+| DEC-LEAVE-DISCOVERY | A configuration write that removes `discovery.resource_url` from a discovery-backed service | **Answered 2026-12-14**: `409`; the conversion is a credential write (FR-014). Recorded as FR-010 (c) and User Story 2 Scenario 11. | [R9](./research.md#r9--discovery-backed-services) |
+| DEC-DCR-TIME | `changed_at` of a discovery-backed client | Set when discovery stores a new client | [R16](./research.md#r16--stored-time-of-the-last-credential-change) |
 | DEC-AUDIT | Names, typing and scope of the two records | Typed ledger events `service.thirdparty.credential_changed` and `credential_rejected`; rejection record only for `400` credential rules and `409` stored-state rules; no `references` | [R14](./research.md#r14--audit-records) |
 | DB-059 | Schema change | One nullable column, no backfill | [R16](./research.md#r16--stored-time-of-the-last-credential-change) |
 | ADR-NEW | Slug and supersessions of the new ADR | `separate-credential-writes`; one superseded, four partly superseded | [R19](./research.md#r19--decision-record-and-architecture-documents) |
-| TEST-RETENTION | `tests/e2e/service_client_secret_retention_test.go` | Removed with its ADR; User Story 1 Scenario 1 and User Story 2 Scenario 6 replace it | [R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository) |
+| TEST-RETENTION | `tests/e2e/service_client_secret_retention_test.go` | Removed with its ADR; User Story 1 Scenario 1, User Story 2 Scenario 6 and the refresh leg of User Story 3 Scenario 1 replace it | [R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository) |
+| FS-BINDING | A rename or destination change of a filesystem service on the configuration write | `409`; the credential write with source `filesystem` states the new `canonical_id` and destination (FR-035, FR-009, FR-013). Alternative: allow the rename and write a credential record | [R6](./research.md#r6--destination-rule-on-the-configuration-write) |
+| DEC-DCR-REREG | DCR re-registration on a configuration write of a discovery-backed service | Keep it as the one stated exception to FR-006; client, ciphertext and `credential_changed_at` in one statement; no `credential_changed` record (FR-036). Alternative: route it through `ReplaceCredential` and write a record | [R9](./research.md#r9--discovery-backed-services) |
+| CRED-WRITE-UUID | A canonical name given to a new entity at the same version as a stale `If-Match` | Credential writes address both entities by UUID; a canonical ID answers `400` (FR-037). Alternative: an opaque ETag that binds UUID and version on every write | [R8](./research.md#r8--the-service-credential-write) |
+| GOOGLE-LEAVE | Leaving Google flavor in one write | The credential write states the target flavor, the complete credential and the destination, for every target mode (FR-013, FR-014) | [R10](./research.md#r10--google-flavor) |
+| FLAVOR-OMIT | An omitted `oauth2_flavor` on a configuration write | Keeps the stored flavor; no inference from the token endpoint (FR-005) | [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code) |
 
 ## Project Structure
 
@@ -295,7 +302,7 @@ one test file changes; no production code there changes.
 |-------|---------|------------------|
 | **Phase 0** | Pre-implementation refactoring | Split configuration validation from credential validation; no behaviour change |
 | **Phase 1** | Setup | None beyond the branch; no dependency |
-| **Phase 2** | Design Preconditions | Stakeholder confirmation; new ADR and supersession notes; glossary; `api/admin/openapi.yaml` `5.0.0`; migration `059` with its tests; the 53 E2E tests in the red phase |
+| **Phase 2** | Design Preconditions | Stakeholder confirmation; new ADR and supersession notes; glossary; `api/admin/openapi.yaml` `5.0.0`; migration `059` with its tests; the 58 E2E tests in the red phase |
 | **Phase 2.5** | Foundational infrastructure | `CredentialChangedAt` and `ServiceCredentialMetadata`; the scoped-writer port and its two statements; non-decrypting reads; the new response shape and create with nested `credential`; fixtures and scripts on the new contract |
 | **Phase 3** | User Story 1 (P1) | Configuration write keeps the credential for every mode and refuses a credential member with `400`, so that no phase accepts and ignores one |
 | **Phase 4** | User Story 2 (P1) | Echo rule, destination rule and conversion rules (`409`); the refused members are complete from Phase 3 |
@@ -349,30 +356,34 @@ through the mock provider and reading the client ID and secret that the provider
 | US1.4 | `tests/e2e/service_configuration_write_test.go` | `It("keeps a CIMD public service public when no registration or method is stated")` |
 | US1.5 | `tests/e2e/service_configuration_write_test.go` | `It("keeps the discovery-selected client on a protected-resource refresh")` |
 | US1.6 | `tests/e2e/service_configuration_write_test.go` | `It("changes the ETag and not changed_at when only labels are replaced")` |
+| US1.7 | `tests/e2e/service_configuration_write_test.go` | `It("registers a new DCR client on an issuer change and reports its changed_at")` |
 | US2.1 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a client_secret and names the credential resource")` |
 | US2.2 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses the placeholder REDACTED as a client_secret")` |
 | US2.3 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a null or empty client_secret")` |
 | US2.4 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses each top-level credential member")` |
 | US2.5 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("names the refused member without the submitted value")` |
 | US2.6 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a changed issuer or token endpoint of a service with a stored secret")` |
-| US2.7 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses conversion to a discovery-managed client before any discovery request")` |
+| US2.7 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses conversion to a discovery-backed client before any discovery request")` |
 | US2.8 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a change of oauth2_flavor to or from google")` |
 | US2.9 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses top-level credential members on create and creates no service")` |
 | US2.10 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses an echoed credential block that differs from the stored credential")` |
 | US2.11 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses to leave discovery management without a credential write")` |
-| US3.1 | `tests/e2e/service_credential_write_test.go` | `It("rotates the client secret and leaves the configuration unchanged")` |
-| US3.2 | `tests/e2e/service_credential_write_test.go` | `It("replaces the JSON key of a Google-flavor service")` |
+| US2.12 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a rename or destination change of a filesystem service")` |
+| US3.1 | `tests/e2e/service_credential_write_test.go` | `It("rotates the client secret, leaves the configuration unchanged and refreshes with the new secret")` |
+| US3.2 | `tests/e2e/service_credential_write_test.go` | `It("replaces the JSON key of a Google-flavor service and stores its token endpoint")` |
 | US3.3 | `tests/e2e/service_credential_write_test.go` | `It("moves a stored service to filesystem credentials and removes the stored secret")` |
 | US3.4 | `tests/e2e/service_credential_write_test.go` | `It("moves a filesystem service to a stored credential and requires both members")` |
 | US3.5 | `tests/e2e/service_credential_write_test.go` | `It("makes a confidential client public and erases the stored secret")` |
 | US3.6 | `tests/e2e/service_credential_write_test.go` | `It("changes a static service to CIMD registration and back")` |
 | US3.7 | `tests/e2e/service_credential_write_test.go` | `It("binds a supplied secret to a new issuer and token endpoint in one write")` |
-| US3.8 | `tests/e2e/service_credential_write_test.go` | `It("replaces a discovery-managed client with an operator client")` |
+| US3.8 | `tests/e2e/service_credential_write_test.go` | `It("replaces a discovery-backed client with an operator client")` |
 | US3.9 | `tests/e2e/service_credential_write_test.go` | `It("converts a standard-flavor service to Google flavor with a JSON key")` |
 | US3.10 | `tests/e2e/service_credential_write_test.go` | `It("refuses the placeholder, a missing secret and a secret-only body")` |
 | US3.11 | `tests/e2e/service_credential_write_test.go` | `It("refuses a combination that the registration and source rules do not allow")` |
 | US3.12 | `tests/e2e/service_credential_write_test.go` | `It("answers 404 for the credential resource of an unknown service")` |
 | US3.13 | `tests/e2e/service_credential_write_test.go` | `It("creates a service with a nested credential and uses it at the provider")` |
+| US3.14 | `tests/e2e/service_credential_write_test.go` | `It("converts a Google-flavor service to a standard client with a new destination")` |
+| US3.15 | `tests/e2e/service_credential_write_test.go` | `It("rebinds a filesystem service to another canonical ID")` |
 | US4.1 | `tests/e2e/service_credential_read_test.go` | `It("reads a stored confidential service without client_secret or a placeholder")` |
 | US4.2 | `tests/e2e/service_credential_read_test.go` | `It("lists services of every credential mode with the credential block of the single read")` |
 | US4.3 | `tests/e2e/service_credential_read_test.go` | `It("shows no client ID, path or value for a filesystem service")` |
@@ -388,19 +399,22 @@ through the mock provider and reading the client ID and secret that the provider
 | US5.7 | `tests/e2e/service_account_credential_test.go` | `It("makes a failed account ready with a valid new JWT")` |
 | US5.8 | `tests/e2e/service_account_credential_test.go` | `It("answers 404 for the credential resource of an unknown account")` |
 | US6.1 | `tests/e2e/credential_write_concurrency_test.go` | `It("requires a current If-Match on a service credential write")` |
-| US6.2 | `tests/e2e/credential_write_concurrency_test.go` | `It("keeps a rotation when a configuration write from an earlier read follows")` |
+| US6.2 | `tests/e2e/credential_write_concurrency_test.go` | `It("keeps a rotation when a configuration write from an earlier read follows without If-Match")` |
 | US6.3 | `tests/e2e/credential_write_concurrency_test.go` | `It("refuses a credential write with the ETag from before a configuration write")` |
 | US6.4 | `tests/e2e/credential_write_concurrency_test.go` | `It("requires a current If-Match on a service-account credential write")` |
 | US6.5 | `tests/e2e/credential_write_concurrency_test.go` | `It("leaves credential, configuration and ETag unchanged after a refused credential write")` |
 | US6.6 | `tests/e2e/credential_write_concurrency_test.go` | `It("refuses a configuration write built before the client became public")` |
+| US6.7 | `tests/e2e/credential_write_concurrency_test.go` | `It("does not let a reused canonical ID receive a credential write meant for the earlier entity")` |
 | US7.1 | `tests/e2e/service_credential_audit_test.go` | `It("records one credential change with operator, service and metadata and no secret")` |
 | US7.2 | `tests/e2e/service_credential_audit_test.go` | `It("records one rejection with the failed rule and no submitted value")` |
 | US7.3 | `tests/e2e/service_credential_audit_test.go` | `It("records no credential change for a configuration write")` |
 
 *Line numbers are added to this table when the tests are written in Phase 2.*
 
-US1.5 states the present behaviour of a discovery refresh and passes before the feature; every
-other scenario fails first. US2.7 tests only the `409` for a service with a stored secret
+US1.5 states the present behaviour of a discovery refresh, and US5.1 the present behaviour of a
+service-account update without a credential; both pass before the feature and are the baseline
+that later phases must not break. Every other scenario fails first, on an assertion tied to
+missing behaviour. US2.7 tests only the `409` for a service with a stored secret
 (SPEC-DISCOVERY). US3.12 and US5.8 send their `404` write with a well-formed `If-Match`; without
 it the answer is `428`. US7.3 exercises one service; the count of SC-005 is proved by a domain
 unit test.
@@ -438,8 +452,12 @@ unit test.
 - `service_credential_audit_test.go` builds the server with `DomainEvents.Enabled` and reads rows
   with `helpers.CommittedDomainEvents`, as `domain_event_ledger_test.go` does. It also captures
   the JSON log to prove that no record contains a secret.
-- Discovery scenarios (US1.5, US2.7, US2.11, US3.8, US4.4) use the protected-resource mock
+- Discovery scenarios (US1.5, US1.7, US2.7, US2.11, US3.8, US4.4) use the protected-resource mock
   documents of `fixtures/protected_resource.go`; US2.7 asserts that the mock received no request.
+- Filesystem scenarios (US1.3, US2.12, US3.15) configure two `credential_files` bindings with
+  distinct client pairs, as the `oauth2_secret_file_*` suites do.
+- Provider-level checks: US2.1 to US2.12 and US6.2 also read the client ID and secret that the
+  mock provider receives on the next token request, as their Independent Tests state.
 
 **Helper Utilities**:
 
@@ -463,7 +481,7 @@ client, discovery to manual) send the transition to the credential resource.
 |---|---|
 | `internal/domain/model/thirdparty_oauth2_provider_test.go` and siblings | Phase 0: the split validation equals the present result for every mode; afterwards: configuration validation without a secret, including Google flavor |
 | `internal/domain/model/service_credential_metadata_test.go` | Derivation of every member per mode; predicates; log group; CIMD client ID redaction |
-| `internal/domain/thirdparty/service_test.go` | Every row of the service write-outcome tables; guard order; no `Decrypt` call on a configuration write or a read, and no `Encrypt` call on a configuration write of an operator-managed service; `CredentialChangedAt`; transition marker; audit records and their absence, also over 50 services (SC-005); secret absent from the log buffer |
+| `internal/domain/thirdparty/service_test.go` | Every row of the service write-outcome tables, including the filesystem binding key, the omitted flavor, leaving Google flavor and a Google key on another token path; guard order; no `Decrypt` call on a configuration write or a read, and no `Encrypt` call on a configuration write of an operator-managed service; `CredentialChangedAt`; transition marker; audit records and their absence, also over 50 services (SC-005); secret absent from the log buffer |
 | `internal/domain/thirdparty/service_account_service_test.go` | Credential-only operation; no-change detection; required version; update without credential |
 | `internal/adapters/http/handlers/admin/services_handler_test.go` | Refused members and fixed messages; `428` before the body is read; `400` for invalid and stale; `401`; response without `client_secret`; echo block passed to the domain |
 | `internal/adapters/http/handlers/admin/service_accounts_handler_test.go` | `credential` refused on update; credential GET and PUT status codes and headers |
@@ -475,6 +493,7 @@ client, discovery to manual) send the transition to the credential resource.
 |---|---|
 | `tests/integration/migrations/service_credential_changed_at_migration_test.go` | Up, down, up; existing rows keep `NULL`; ciphertext, marker and session columns byte-identical (DB-002, DB-003) |
 | `tests/integration/storage/infra/thirdparty_service_scoped_writer_test.go` | `UpdateConfiguration` leaves all credential columns byte-identical; `ReplaceCredential` leaves the other configuration columns unchanged; version conflicts; session-count conflicts (DB-004). The span cases are in `internal/adapters/storage/postgres/` |
+| `tests/integration/storage/infra/thirdparty_service_scoped_writer_test.go` (discovery cases) | The retained full-row `Update` of a discovery-backed service: an unchanged issuer keeps client ID, ciphertext and `credential_changed_at` byte-identical; an accepted re-registration commits the new client ID, ciphertext and `credential_changed_at` together; a refused or failed registration keeps the row and version; a reload reports the stored time (DB-001, DB-004, FR-018, FR-036). `ReplaceCredential` of a Google key on another token path stores the new endpoint and client ID with the key |
 | `tests/integration/storage/infra/thirdparty_service_write_race_test.go` | Concurrent configuration and credential writes on one row, repeated: no run restores earlier state (SC-007) |
 | `tests/integration/storage/infra/service_account_test.go` | The service-account domain service on the PostgreSQL repository: a configuration write and a refused credential write leave `service_accounts.credential_encrypted` byte-identical (DB-004) |
 | `tests/integration/service_account_encryption_test.go` (fake repository, no PostgreSQL) | An accepted service-account credential write encrypts under the owning service's `service_id` context (SR-001) |
@@ -487,7 +506,7 @@ client, discovery to manual) send the transition to the credential resource.
   the rejection record; every credential-absence assertion of
   [contracts/observability.md](./contracts/observability.md#7-required-tests).
 - Integration: both new statements, the migration in both directions, and DB-004.
-- E2E: 100% of the 53 acceptance scenarios (Principle XIII).
+- E2E: 100% of the 58 acceptance scenarios (Principle XIII).
 - Frontend E2E: not applicable.
 
 ## Complexity Tracking

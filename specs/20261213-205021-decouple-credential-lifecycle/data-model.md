@@ -17,7 +17,8 @@ change through different writes.
 |---|---|---|
 | Configuration | `DisplayName`, `CanonicalID`, `IconSVG`, `Flavor` (`standard`, `github`), `IssuerURI`, `Endpoints`, `Discovery`, `Scopes`, `ProtectedResources`, `AuthorizationParams`, `Metadata` | configuration write |
 | Service Credential | `CredentialSource`, `ClientRegistration`, `TokenEndpointAuthMethod`, `ClientID`, `Secret`, `CredentialSourceTransitioned`, `CredentialChangedAt` (new) | create, credential write, discovery selection |
-| Token Destination | `IssuerURI`, `Endpoints.TokenEndpoint` | configuration write when no stored operator secret is held; otherwise credential write |
+| Token Destination | `IssuerURI`, `Endpoints.TokenEndpoint` | configuration write when no operator secret is held; otherwise credential write |
+| Filesystem binding key | `CanonicalID` of a service with source `filesystem` | credential write with source `filesystem` (FR-035); the configuration write for every other service |
 | Flavor boundary | `Flavor` to or from `google` | credential write |
 | Bookkeeping | `ID`, `Version`, `CreatedAt`, `UpdatedAt` | every accepted write |
 
@@ -25,7 +26,7 @@ New field:
 
 | Field | Type | Rule |
 |---|---|---|
-| `CredentialChangedAt` | `*time.Time` (UTC) | `nil` for a credential that was set before this feature. Set to the request time by create, by each accepted credential write and by a discovery write that stores a new client. Never changed by a configuration write of a manual service. |
+| `CredentialChangedAt` | `*time.Time` (UTC) | `nil` for a credential that was set before this feature. Set to the request time by create, by each accepted credential write and by a discovery write that stores a new client, in the same statement as the client (FR-036). Never changed by a configuration write of an operator-managed service, or by a discovery refresh that keeps the client. |
 
 Removed from the entity: the transport flags `ClientSecretProvided` and `ClientSecretRetained` and
 the method `RedactedCopy`. The other presence flags (`CredentialSourceProvided`,
@@ -34,9 +35,11 @@ the method `RedactedCopy`. The other presence flags (`CredentialSourceProvided`,
 Invariants:
 
 1. A service always has a valid credential state: one of the modes below.
-2. A configuration write never changes a Service Credential field of a manual service.
-3. A stored operator secret is paired only with the Token Destination for which the operator
-   supplied it.
+2. A configuration write never changes a Service Credential field of an operator-managed
+   service. On a discovery-backed service it may replace the broker-issued client in a new
+   registration, and then writes client, secret and `CredentialChangedAt` together (FR-036).
+3. An operator secret, stored or mounted, is paired only with the Token Destination for which the
+   operator supplied it, and a mounted one only with its binding key.
 4. `CredentialSourceTransitioned` becomes true when a credential write changes the source and is
    never reset.
 5. No write changes `upstream_client_id` of a session.
@@ -77,14 +80,21 @@ is logged through `security.RedactURL` (LOGGING.md section 6.2).
 
 | Predicate | True when | Used by |
 |---|---|---|
-| holds a stored operator secret | `credential_source` is `stored`, `secret_stored` is true and `managed_by` is `operator` | destination rule, conversion rule |
-| discovery-managed | `managed_by` is `discovery` | choice of the configuration write path, credential write conversion |
+| holds a stored operator secret | `credential_source` is `stored`, `secret_stored` is true and `managed_by` is `operator` | conversion rule |
+| holds an operator secret | holds a stored operator secret, or `credential_source` is `filesystem` | destination rule, binding-key rule |
+| discovery-backed | `managed_by` is `discovery` | choice of the configuration write path, credential write conversion |
 | credential block differs | a stated `credential_source`, `client_registration`, `token_endpoint_auth_method` or `client_id` is not equal to the stored value | echo rule |
 
 ### Token Destination
 
 The pair of `issuer_uri` and the resolved token endpoint. Two destinations are equal when both
 members are equal after the normalisation that the model already applies.
+
+### Filesystem binding key
+
+The `canonical_id` of a service with source `filesystem`. The broker selects the mounted file pair
+by it (`third_party_oauth2.credential_files`). Changing it changes the credential in effect, so
+only the credential write changes it (FR-035).
 
 ## Credential modes
 
@@ -101,13 +111,13 @@ what they allow.
 | CIMD public | `stored` | `cimd` | `none` | assigned by the broker | none | false |
 | Google flavor | `stored` | `static` | absent | read from the key | the JSON key | true |
 | Filesystem | `filesystem` | `static` | absent | from the mounted file, not stored | none | false |
-| Discovery-managed (DCR or CIMD) | `stored` | set by discovery | set by discovery | set by discovery | never from an operator | true for a DCR confidential client |
+| Discovery-backed (DCR or CIMD) | `stored` | set by discovery | set by discovery | set by discovery | never from an operator | true for a DCR confidential client |
 
 The present model functions decide which members each mode accepts; the table summarises them and
 adds no rule.
 
-A discovery-managed state is not reachable by a credential write. A credential write on a
-discovery-managed service selects one of the other modes and ends discovery management.
+A discovery-backed state is not reachable by a credential write. A credential write on a
+discovery-backed service selects one of the other modes and ends discovery management.
 
 ## Write operations and outcomes
 
@@ -136,18 +146,23 @@ Checks run in this order. The first that fails decides the answer, and nothing i
 | 4 | echoed `credential` block differs | `409` |
 | 5 | `oauth2_flavor` changes to or from `google` | `409` |
 | 6 | `discovery.resource_url` added while a stored operator secret is held | `409`, no outbound request |
-| 7 | `discovery.resource_url` removed from a discovery-managed service (FR-010 (c)) | `409` |
-| 8 | `issuer_uri` differs while a stored operator secret is held | `409`, no outbound request |
+| 7 | `discovery.resource_url` removed from a discovery-backed service (FR-010 (c)) | `409` |
+| 8 | `issuer_uri` differs while an operator secret is held, or `canonical_id` differs on a filesystem service (FR-035) | `409`, no outbound request, no file read |
 | 9 | configuration validation (present rules) | `400` |
-| 10 | resolved token endpoint differs while a stored operator secret is held | `409` |
+| 10 | resolved token endpoint differs while an operator secret is held | `409` |
 | 11 | version differs at the write | `412` with `If-Match`, else `409` |
 
 An accepted write changes configuration columns, `updated_at` and `version`, also when the body
 equals the stored configuration: the write is not compared with the stored state (FR-025). A
-discovery-managed service follows the present rules of
-`040-protected-resource-discovery-and-dcr` after check 7. On that path the broker never decrypts
-a stored secret, and it encrypts only the secret of a client that a new dynamic registration
-returned.
+discovery-backed service follows the present rules of
+`040-protected-resource-discovery-and-dcr` after check 7, through the full-row `Update`. On that
+path the broker never decrypts a stored secret, and it encrypts only the secret of a client that a
+new dynamic registration returned. A new registration writes the new client ID, its ciphertext and
+`credential_changed_at` in the same conditional statement as the configuration, and increments
+the version once. A refresh that keeps the client leaves those three columns byte-identical. A
+refused or failed registration writes nothing (FR-036).
+
+An omitted `oauth2_flavor` keeps the stored flavor; it is not inferred from the token endpoint.
 
 ### Service credential write (`PUT /api/services/{service-id}/credential`)
 
@@ -155,7 +170,7 @@ returned.
 |---|---|---|---|
 | 1 | no operator principal | `401` | no |
 | 2 | `If-Match` absent | `428` | no |
-| 3 | `If-Match` weak or malformed | `400` | no |
+| 3 | `If-Match` weak or malformed, or a path identifier that is not a UUID (FR-037) | `400` | no |
 | 4 | body not valid JSON, too large, or with an unknown member | `400` | no (no service is read) |
 | 5 | service not found (reached only with a well-formed `If-Match`) | `404` | no |
 | 6 | credential rules ([R8](./research.md#r8--the-service-credential-write)) | `400` | yes |
@@ -167,11 +182,13 @@ Accepted write, by what the request states:
 
 | Request states | Changes besides the seven credential columns |
 |---|---|
-| credential only | none |
-| `issuer_uri` and/or `endpoints` (source `stored`, with a secret) | Token Destination; endpoints resolved as a configuration write resolves them |
+| credential only, not Google flavor | none |
+| a JSON key on a Google-flavor service, without flavor or endpoints | the client ID, token endpoint and issuer that the key defines, in the same statement |
+| `issuer_uri` and/or `endpoints` (source `stored` with a secret, or source `filesystem`) | Token Destination; endpoints resolved as a configuration write resolves them |
+| `canonical_id` with source `filesystem` | `CanonicalID`, the binding key (FR-035) |
 | `oauth2_flavor: google` with a JSON key | `Flavor`, and the client ID, token endpoint and issuer that the key defines |
-| another flavor on a Google-flavor service | `Flavor`, and the stated destination |
-| any operator credential on a discovery-managed service | discovery source, DCR credential and discovery timestamps are cleared |
+| another flavor on a Google-flavor service, with the complete target credential, `issuer_uri` and `endpoints` | `Flavor` and the stated destination; without a destination the write answers `400` |
+| any operator credential on a discovery-backed service | discovery source, DCR credential and discovery timestamps are cleared |
 
 Always: `CredentialChangedAt` is the request time, `Version` increases by one, `UpdatedAt` is the
 request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
@@ -190,7 +207,7 @@ request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
 |---|---|---|
 | 1 | no operator principal | `401` |
 | 2 | `If-Match` absent | `428` |
-| 3 | `If-Match` weak or malformed | `400` |
+| 3 | `If-Match` weak or malformed, or a service or account path identifier that is not a UUID (FR-037) | `400` |
 | 4 | service or account not found (reached only with a well-formed `If-Match`) | `404` |
 | 5 | credential breaks a rule of `20261125-154231-service-accounts-stored-jwt` | `400`, record `service.service_account.credential_rejected` |
 | 6 | version differs | `412` |
@@ -204,13 +221,15 @@ request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
 | Method | Contract |
 |---|---|
 | `UpdateConfiguration(ctx, entity, expectedVersion)` | Writes configuration columns, `updated_at` and `version + 1` when the stored version equals `expectedVersion`. Replaces protected resources under the present rule. Keeps the present session-count conflicts. Never writes a credential column. |
-| `ReplaceCredential(ctx, entity, expectedVersion)` | Writes the credential columns, `credential_changed_at`, `updated_at`, `version + 1`, and the destination, flavor and discovery columns that the entity changed, when the stored version equals `expectedVersion`. Keeps the present session-count conflicts. Never writes another configuration column. |
+| `ReplaceCredential(ctx, entity, expectedVersion)` | Writes the credential columns, `credential_changed_at`, `updated_at`, `version + 1`, and the destination, flavor, binding-key (`canonical_id`) and discovery columns that the write changes, when the stored version equals `expectedVersion`. For a Google-flavor entity it always writes the key-defined client ID, token endpoint and issuer. Keeps the present session-count conflicts. Never writes another configuration column. |
 
 Errors are `storage.StorageError` values: `not_found`, and `conflict` that wraps the present
 version and session sentinels. The interface is marked `//repolint:drivenport`.
 
-`ThirdpartyOAuth2ProviderRepository` is unchanged in shape. Its `Create` and its read methods also
-carry `credential_changed_at`. Its `Update` stays for the discovery-managed configuration write.
+`ThirdpartyOAuth2ProviderRepository` is unchanged in shape. Its `Create`, its read methods and
+its full-row `Update` also carry `credential_changed_at`. Its `Update` stays for the
+discovery-backed configuration write only, and writes the client columns and
+`credential_changed_at` in one conditional statement (FR-036).
 
 `ServiceAccountRepository` is unchanged.
 
@@ -218,7 +237,7 @@ carry `credential_changed_at`. Its `Update` stays for the discovery-managed conf
 
 | Operation | Replaces | Decrypts |
 |---|---|---|
-| `ThirdpartyOAuth2ProviderService.UpdateConfiguration` | `Update` | no (operator-managed: no encryption either; discovery-managed: encrypts only a newly registered client's secret) |
+| `ThirdpartyOAuth2ProviderService.UpdateConfiguration` | `Update` | no (operator-managed: no encryption either; discovery-backed: encrypts only a newly registered client's secret) |
 | `ThirdpartyOAuth2ProviderService.ReplaceCredential` | the credential branches of `Update` | no (encrypts) |
 | `ThirdpartyOAuth2ProviderService.Describe`, `DescribeAll` | `Get` and `List` for the Admin API reads | no |
 | `ServiceAccountService.ReplaceCredential` | the credential branch of `Update` | no (encrypts) |
@@ -257,22 +276,22 @@ column is read with its row and never filtered on. The migration reads no row, s
 ```mermaid
 stateDiagram-v2
     [*] --> OperatorManaged: create with credential
-    [*] --> DiscoveryManaged: discovery create
-    OperatorManaged --> OperatorManaged: credential write (any operator mode)
-    DiscoveryManaged --> DiscoveryManaged: configuration write (refresh, issuer change)
-    DiscoveryManaged --> OperatorManaged: credential write with an operator credential
+    [*] --> DiscoveryBacked: discovery create
+    OperatorManaged --> OperatorManaged: credential write (any operator mode, rebind, flavor change)
+    DiscoveryBacked --> DiscoveryBacked: configuration write (refresh keeps the client; issuer change registers a new one)
+    DiscoveryBacked --> OperatorManaged: credential write with an operator credential
     OperatorManaged --> OperatorManaged: configuration write (credential unchanged)
 ```
 
 No transition leads to a state without a credential, and none leads from operator-managed to
-discovery-managed (see [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code)).
+discovery-backed (see [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code)).
 
 ## Glossary entries (`ARCHITECTURE.md` and the root `AGENTS.md`)
 
 | Term | Definition |
 |---|---|
 | **Configuration Write** | The update of a service or service account that owns every member except secret material. It cannot create, replace or erase an operator-supplied secret. |
-| **Credential Write** | The replacement of an entity's credential through its `credential` resource. It states the complete credential, requires `If-Match`, and leaves configuration unchanged except for a Token Destination or flavor that it names. |
-| **Service Credential** | How one ThirdpartyOAuth2Service identifies and authenticates itself at its provider: source, registration, authentication method, client ID and secret material. One per service; replaced whole. |
-| **Credential Metadata** | The non-secret view of a Service Credential in every read: its mode, client ID, whether a secret is stored, who manages it (`operator` or `discovery`) and when it last changed. Contains no digest of a secret. Admin API schema `ServiceCredentialMetadata`. Not the service-account Credential Summary. |
-| **Token Destination** | The issuer and resolved token endpoint to which a stored operator secret is sent. A change needs a Credential Write that supplies the secret again. |
+| **Credential Write** | The Admin API replacement of an entity's credential through its `credential` resource, addressed by UUID. It states the complete credential, requires `If-Match`, and leaves configuration unchanged except for a Token Destination, flavor or filesystem binding key that it names. Unrelated to the authorization-code credential write of Callback Generation. |
+| **Service Credential** | How one ThirdpartyOAuth2Service identifies and authenticates itself at its provider: source, registration, authentication method, client ID and secret material. Its secret material is the ClientCredential. One per service; replaced whole. |
+| **Credential Metadata** | The non-secret view of a Service Credential in every read: its mode, client ID, whether a secret is stored, who manages it (`operator` or `discovery`) and when it last changed. Contains no digest of a secret. Admin API schema `ServiceCredentialMetadata`. Unlike the service-account Credential Summary, it holds no fingerprint. |
+| **Token Destination** | The issuer and resolved token endpoint to which an operator secret, stored or mounted, is sent. A change needs a Credential Write that states the credential again. |

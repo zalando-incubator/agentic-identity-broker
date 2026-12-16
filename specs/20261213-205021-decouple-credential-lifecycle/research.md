@@ -69,7 +69,7 @@ branches to skip parts of it.
 | Operation | Columns written | Never written |
 |---|---|---|
 | Configuration write | `display_name`, `canonical_id`, `icon_svg`, `oauth2_flavor`, `issuer_uri`, endpoint and discovery columns, `scopes`, authorization parameters, `labels`, `annotations`, `updated_at`, `version` | `client_id`, `client_secret_encrypted`, `token_endpoint_auth_method`, `credential_source`, `credential_source_transitioned`, `client_registration`, `credential_changed_at` |
-| Credential write | the seven credential columns, `updated_at`, `version`; and, only when the request states them, `issuer_uri`, endpoint columns, `oauth2_flavor` and the discovery state that a conversion ends | every other configuration column |
+| Credential write | the seven credential columns, `updated_at`, `version`; `issuer_uri`, endpoint columns and `oauth2_flavor` when the request states them or a Google key defines them (every write that carries a key, R10); `canonical_id` when a filesystem write states it (R6); and the discovery state that a conversion ends | every other configuration column |
 
 Both statements lock the row, compare the version, and keep the session-count rules of the present
 `Update` for an issuer or resource change (`ErrIssuerChangeHasSessions`,
@@ -78,9 +78,14 @@ Both statements lock the row, compare the version, and keep the session-count ru
 The storage adapter returns it from a new accessor, as it does for
 `ThirdpartyOAuth2ProviderDiscoveryStatusWriter`.
 
-The present full-row `Update` stays for one caller: a configuration write of a discovery-managed
+The present full-row `Update` stays for one caller: a configuration write of a discovery-backed
 service, where the broker itself selects or registers the client (R9). No operator secret is
-involved on that path.
+involved on that path. Its column list gains `credential_changed_at`, so that a new registration
+commits the new client ID, its ciphertext and the time in the same conditional statement, and a
+refresh that keeps the client writes the stored values back unchanged (FR-036). This is the path
+selection rule: an operator-managed service always takes `UpdateConfiguration`; a
+discovery-backed service takes the full-row `Update`; every credential write takes
+`ReplaceCredential`.
 
 **Rationale**: FR-001 and FR-026 hold by construction: the configuration statement cannot change a
 credential column, whatever the domain service passes. DB-004 is then a direct test of the
@@ -146,9 +151,11 @@ then pass without notice. *Refuse the block.* Rejected: a read-modify-write woul
 ## R6 — Destination rule on the configuration write
 
 **Decision**: A service *holds a stored operator secret* when its source is `stored`, secret
-material is stored, and no discovery resource manages the client
-([data-model.md](./data-model.md#derived-predicates)). For such a service the configuration write
-answers `409` with `issuer_uri or token_endpoint change requires a credential write` when:
+material is stored, and no discovery resource manages the client. A service *holds an operator
+secret* when it holds a stored operator secret or its source is `filesystem`: the mounted pair
+is operator-supplied too ([data-model.md](./data-model.md#derived-predicates)). For a service
+that holds an operator secret the configuration write answers `409` with `issuer_uri or
+token_endpoint change requires a credential write` when:
 
 1. the stated `issuer_uri` differs from the stored one (checked before any outbound request); or
 2. the token endpoint that the write resolves differs from the stored one. This covers explicit
@@ -157,8 +164,16 @@ answers `409` with `issuer_uri or token_endpoint change requires a credential wr
 A Google-flavor service holds a stored operator secret (its JSON key), so case 1 applies to it. Its
 token endpoint comes from the key and cannot change in a configuration write.
 
-Services without a stored operator secret (public, CIMD, filesystem, discovery-managed) change
-issuer and endpoints as before.
+A filesystem service is also refused, with `canonical_id change of a filesystem service requires
+a credential write; use PUT /api/services/{service-id}/credential`, when the write changes its
+`canonical_id`: the broker selects its credential files by that key
+(`internal/domain/oauth2session/credentials.go`), so a rename could select another file pair or
+none (FR-035). The check reads no file. A credential write with source `filesystem` may state
+`canonical_id` and the destination; it changes binding, destination, `changed_at` and the ETag
+in one statement, and writes the audit record of R14.
+
+Services without an operator secret (public, CIMD, discovery-backed) change issuer and endpoints
+as before.
 
 **Rationale**: SR-003. The check uses the same resolution code as today, so "resolved as a
 configuration write resolves them" (FR-013) has one meaning.
@@ -171,7 +186,7 @@ discovery re-run can move the token endpoint without a change in the body (spec,
 **Decision**: The configuration write answers `409` and makes no outbound request when:
 
 - the body adds `discovery.resource_url` to a service that holds a stored operator secret, with
-  the message `conversion to a discovery-managed client requires a service without a stored
+  the message `conversion to a discovery-backed client requires a service without a stored
   secret`; or
 - the body changes `oauth2_flavor` to or from `google`, with the message `oauth2_flavor change to
   or from google requires a credential write; use PUT /api/services/{service-id}/credential`.
@@ -179,8 +194,13 @@ discovery re-run can move the token endpoint without a change in the body (spec,
 For a service that holds no stored operator secret, a body that adds `discovery.resource_url`
 reaches the existing discovery rules without change.
 
+An omitted `oauth2_flavor` keeps the stored flavor. Today the update handler infers a flavor from
+the token endpoint when the member is absent (`InferOAuth2Flavor`), which would answer `409` for
+every Google-flavor service whose body omits it. The configuration write no longer infers it
+(FR-005).
+
 **Finding (SPEC-DISCOVERY), answered on 2026-12-14**: FR-010 and the clarification of 2026-12-13
-first said that the conversion of a manual service to a discovery-managed client "MUST stay
+first said that the conversion of a manual service to a discovery-backed client "MUST stay
 available" on the configuration write. It is not available today. `prepareDiscoveryUpdate`
 (`internal/domain/thirdparty/service.go`) answers `client_method_changed` when the stored service
 has no `discovery.resource_url`, for every credential mode, and the contract of feature 050
@@ -189,7 +209,7 @@ direction. This plan keeps that behaviour: it adds the `409` of FR-010 (a) in fr
 no conversion. The maintainer accepted this reading on 2026-12-14, and FR-010 now says that the
 request "keeps its present rules" (spec, Clarifications, analysis remediation).
 
-**Rationale**: A new conversion from a manual client to a discovery-managed client changes which
+**Rationale**: A new conversion from a manual client to a discovery-backed client changes which
 client the broker presents to a provider. That is a security-relevant capability with its own
 session and audience preconditions, and no requirement of #694 asks for it.
 
@@ -202,7 +222,10 @@ Rejected as outside the scope of #694 (constitution, Feature Scope).
 
 1. Resolve the operator principal; `401` when there is none (R15).
 2. Check `If-Match`: absent answers `428`, weak or malformed answers `400`. The body is not read
-   before this step (spec, Edge Cases).
+   before this step (spec, Edge Cases). A path identifier that is not a UUID answers `400` with
+   `a credential write addresses the service by its UUID` (FR-037). The version-only ETag
+   cannot tell an entity from a new one that took its canonical ID and started at the same
+   version; a UUID path can. The read of the credential resource still accepts both.
 3. Decode the body strictly (512 KiB limit, unknown members refused).
 4. Read the service; `404` when it does not exist.
 5. Validate the stated credential against the stored configuration. A failure answers `400`, or
@@ -224,11 +247,16 @@ Body rules (FR-011 to FR-015):
   (filesystem needs a valid canonical ID and takes no inline member), the CIMD key precondition and
   Google key validation apply through the existing model functions.
 - `client_secret` equal to the exact text `REDACTED` is refused. The comparison is case-sensitive.
-- `issuer_uri` and `endpoints` are accepted only with source `stored` and a non-empty secret. For
-  another mode they answer `400`, because a service without a stored operator secret changes its
-  destination by a configuration write.
+- `issuer_uri` and `endpoints` are accepted with source `stored` and a non-empty secret, with
+  source `filesystem`, and with a change of `oauth2_flavor` away from `google` for every target
+  mode (FR-013). Otherwise they answer `400`, because a service without an operator secret
+  changes its destination by a configuration write.
 - `oauth2_flavor` is accepted only to state a change to or from `google` (FR-014). A change
-  between `standard` and `github` belongs to the configuration write and answers `400` here.
+  between `standard` and `github` belongs to the configuration write and answers `400` here. A
+  change away from `google` requires `issuer_uri` and `endpoints`; without them it answers
+  `400` and the Google configuration stays.
+- `canonical_id` is accepted only with source `filesystem` (FR-035) and follows the present
+  canonical-ID rules, including uniqueness.
 - The broker does not compare the submitted secret with the stored one. Each accepted write is a
   change (spec, Assumptions).
 
@@ -245,17 +273,24 @@ unconditional requests unprocessed, and matches the service-account precedent of
 2026-12-14 (complete statement only). *`POST .../credential/rotations`.* Rejected: the resource
 holds one state and a `PUT` of that state is idempotent in form and matches the read.
 
-## R9 — Discovery-managed services
+## R9 — Discovery-backed services
 
 **Decision**:
 
-- A configuration write of a discovery-managed service keeps the rules of
+- A configuration write of a discovery-backed service keeps the rules of
   `040-protected-resource-discovery-and-dcr`: refresh, issuer change with a new registration, and
-  the full-row storage write, because the broker selects the client on that path. When that path
-  stores a new client, it sets `credential_changed_at`.
-- The conversion from a discovery-managed client to an operator client moves to the credential
+  the full-row storage write, because the broker selects the client on that path. This is the one
+  stated exception to FR-006 (FR-036): a new registration stores the new client ID, its encrypted
+  secret and `credential_changed_at` in the same conditional statement as the configuration, and
+  the version increases once. A refresh that keeps the client writes the stored client ID,
+  ciphertext and time back unchanged. A refused or failed registration stores nothing. The path
+  never decrypts a stored secret; it encrypts only the secret of a newly registered client. It
+  keeps `service.thirdparty.provider_updated` and writes no `credential_changed` record: the
+  configuration write has no operator principal (R15), and the client was issued to the broker,
+  not supplied by an operator (plan Review Item DEC-DCR-REREG).
+- The conversion from a discovery-backed client to an operator client moves to the credential
   write (FR-014, User Story 3 Scenario 8). A configuration write that removes
-  `discovery.resource_url` from a discovery-managed service answers `409` with `leaving discovery
+  `discovery.resource_url` from a discovery-backed service answers `409` with `leaving discovery
   management requires a credential write; use PUT /api/services/{service-id}/credential`
   (FR-010 (c), User Story 2 Scenario 11). The
   credential write ends the discovery state (discovery source, DCR credential, discovery
@@ -275,11 +310,14 @@ there.* Rejected: it breaks FR-001 and FR-007.
 **Decision**: The JSON key stays in `client_secret`. The configuration write of a Google-flavor
 service does not decrypt the key: the client ID, token endpoint and issuer that
 `enrichForGoogleFlavor` derived at the last credential write are stored columns, and the
-configuration validation of R2 reads them from the stored row. The credential write with a new key
-runs `enrichForGoogleFlavor` and may change client ID and token endpoint in the same statement.
-A change to Google flavor states `oauth2_flavor: google` with the key; a change from Google flavor
-states the target flavor with the new credential, and `issuer_uri` and `endpoints` where the
-target needs them.
+configuration validation of R2 reads them from the stored row. Every credential write that
+carries a key runs `enrichForGoogleFlavor` and stores the client ID, token endpoint and issuer
+that the key defines in the same statement as the key, also when the request states no flavor
+and no endpoints: a new key may name another token path on the same host. An issuer mismatch
+refuses the write and keeps the row and the version. A change to Google flavor states
+`oauth2_flavor: google` with the key; a change from Google flavor states the target flavor, the
+complete target credential, and `issuer_uri` and `endpoints`, for every target mode (FR-013,
+FR-014). Flavor, destination and credential change in one statement.
 
 **Rationale**: FR-006, FR-014 and User Story 1 Scenario 2. The derived values are already
 persisted, so no key is needed to validate scopes or labels.
@@ -320,7 +358,9 @@ Why no interleaving restores earlier state (FR-026): each statement writes only 
 (R3) and only at the version on which its guards were evaluated. A configuration write that read
 the service before a rotation of the same client and is sent afterwards reads the current row,
 passes the echo comparison and writes configuration columns only, so the rotation stays (User
-Story 6 Scenario 2). The service-account repository keeps its one `Update`: the domain service
+Story 6 Scenario 2). That scenario sends no `If-Match` and no `protected_resources`: with
+the earlier ETag, the present rule for a `protected_resources` replacement answers `412`, and the
+scenario checks that too. The service-account repository keeps its one `Update`: the domain service
 writes at the read version and re-reads on a mismatch, so a configuration write always carries the
 current ciphertext.
 
@@ -430,15 +470,17 @@ messages:
 | `400` | `validation failed` | `credential is not accepted here; use PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential` | service-account configuration write |
 | `400` | `validation failed` | `client_secret must not be a redaction placeholder` | service create, service credential write |
 | `400` | `validation failed` | the present credential validation messages | service credential write |
+| `400` | `validation failed` | `a credential write addresses the service by its UUID` (R8) | both credential writes |
 | `409` | `conflict` | `issuer_uri or token_endpoint change requires a credential write` (R6) | service configuration write |
 | `409` | `conflict` | `credential differs from the stored credential; use PUT /api/services/{service-id}/credential` (R5) | service configuration write |
-| `409` | `conflict` | `conversion to a discovery-managed client requires a service without a stored secret` (R7) | service configuration write |
+| `409` | `conflict` | `conversion to a discovery-backed client requires a service without a stored secret` (R7) | service configuration write |
 | `409` | `conflict` | `oauth2_flavor change to or from google requires a credential write; use PUT /api/services/{service-id}/credential` (R7) | service configuration write |
 | `409` | `conflict` | `leaving discovery management requires a credential write; use PUT /api/services/{service-id}/credential` (R9) | service configuration write |
+| `409` | `conflict` | `canonical_id change of a filesystem service requires a credential write; use PUT /api/services/{service-id}/credential` (R6) | service configuration write |
 | `412` | `precondition failed` | present text | both credential writes |
 | `428` | `precondition required` | `If-Match is required` | both credential writes |
 
-The configuration write has five fixed `409` messages; the contract delta has one example for
+The configuration write has six fixed `409` messages; the contract delta has one example for
 each. Messages name a member or a rule and never repeat a value. They follow `repolint`'s
 `errortext` rules.
 
@@ -475,7 +517,7 @@ the contract (API-005).
 | `20261202-083036-service-put-keeps-stored-client-secret` | superseded |
 | `041-oauth2-client-secret-file-overrides` | partly superseded: source transitions by full replacement |
 | `044-client-registration-independent-of-authentication` | partly superseded: mode transitions by full replacement |
-| `040-protected-resource-discovery-and-dcr` | partly superseded: conversion of a discovery-managed service to a manual client |
+| `040-protected-resource-discovery-and-dcr` | partly superseded: conversion of a discovery-backed service to a manual client |
 | `20261125-154231-service-accounts-stored-jwt` | partly superseded: decision 7, credential in the update |
 
 Each of the five files gets a note that names the new ADR. `ARCHITECTURE.md` gets Admin API
@@ -483,6 +525,15 @@ Each of the five files gets a note that names the new ADR. `ARCHITECTURE.md` get
 rewritten credential paragraphs of the sections "3.1.5. Encryption Vault for OAuth Tokens" (the
 second of two headings with that number), 3.1.z and 3.1.z.1, and the glossary terms Configuration Write, Credential Write, Service Credential, Credential
 Metadata and Token Destination. The root `AGENTS.md` gets the ADR index row and the glossary rows.
+
+Vocabulary (Principle V, architecture review of pull request #737): the feature uses
+"discovery-backed", the term `ARCHITECTURE.md` already uses, and not "discovery-backed"; the
+member `managed_by` keeps its name. The glossary entry of Service Credential states that its
+secret material is the existing ClientCredential. Credential Metadata states that, unlike the
+service-account Credential Summary, it holds no fingerprint. Credential Write states that it is
+an Admin API write and unrelated to the authorization-code credential write of Callback
+Generation. The service record keeps the verb `credential_changed`, because a service credential
+write also changes mode, source and destination, which `credential_rotated` would misname.
 
 **Rationale**: Principle II (a deviation from a merged ADR needs a superseding ADR) and Principle
 V. One ADR is enough because the five changes follow from one rule.
@@ -506,7 +557,8 @@ Consumers that change in the same delivery:
 | E2E suites that write or read service credentials | `oauth2_secret_file_*` (6), `thirdparty_cimd_service`, `thirdparty_cimd_public_service`, `thirdparty_client_registration`, `thirdparty_public_client`, `thirdparty_protected_resource_*` (5), `oauth2_provider_flavor`, `oauth2_provider_github_flavor`, `service_accounts_lifecycle`, `service_accounts_register`, `service_protected_resources`, `service_icons`, `object_metadata`, `canonical_resource_ids`, `provider_authorization_params`, `token_exchange`, `frontend/service_icons_test.go` |
 | E2E suite removed | `service_client_secret_retention_test.go` (its ADR is superseded; User Story 1 Scenario 1 and User Story 2 Scenario 6 replace it) |
 | Integration, Docker-backed (`just test-integration-infra`) | `tests/integration/infra/service_credential_source_api_test.go`, `tests/integration/infra/credential_source_metadata_test.go` |
-| Integration, process-level on embedded PostgreSQL (`just test-integration-postgres`) | `internal/config/credential_files_runtime_test.go`, `cmd/agentic-identity-broker/credential_files_integration_test.go` (both create services and assert the top-level `credential_source`) |
+| Integration, process-level on embedded PostgreSQL (`just test-integration-postgres`) | `internal/config/credential_files_runtime_test.go` (asserts top-level `credential_source`, `client_id` and the placeholder `client_secret`), `cmd/agentic-identity-broker/credential_files_integration_test.go` (asserts the filesystem response at the top level only) |
+| Go callers of the removed operations | `internal/domain/thirdparty/service_test.go` (CIMD transitions through `Update`), `internal/domain/thirdparty/service_account_service_test.go` (`ServiceAccountUpdate` literals with `Credential`), `tests/integration/storage/infra/thirdparty_service_test.go` (public-to-confidential and discovery-to-manual through `Update`), and the four `credential_source*_test.go` suites of `internal/domain/thirdparty/` |
 | Scripts | `scripts/setup-dev-data.sh` (also reads `client_id` from the list), `scripts/seed-sample-data.sh`, `scripts/register-mock-thirdparty-service.sh` |
 | User documentation | `docs/guides/manage-agents-and-services.md` (new contract and the 4.x migration table, FR-031), `docs/reference/api.md`, `docs/api/enduser-api.md`, `docs/api/protected-resource-subresources.md`, `docs/reference/token-exchange.md`, `docs/concepts/encryption.md`, `docs/resources/security.md`, `docs/configuration.md` (credential-files section text), `charts/agentic-identity-broker/README.md`, `examples/config/README.md`, `mocks/third-party-service/README.md` |
 
@@ -540,10 +592,10 @@ of R20.
 These are described here and not planned. The maintainer decides whether to file an issue for
 each.
 
-1. **A body built from a read of a discovery-managed service is refused.** The read response
+1. **A body built from a read of a discovery-backed service is refused.** The read response
    contains the read-only `discovery.client_method`, and the handler answers `400` (`discovery.client_method
    must be selected by the broker`) when a write repeats it. The read-modify-write of User Story 1
-   therefore still needs the operator to drop that member for discovery-managed services. No
+   therefore still needs the operator to drop that member for discovery-backed services. No
    requirement of #694 covers it.
 2. **Service audit records carry no operator.** `service.thirdparty.provider_created`,
    `provider_updated` and `provider_deleted` have no `operator_principal`, although LOGGING.md

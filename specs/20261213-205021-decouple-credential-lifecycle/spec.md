@@ -32,7 +32,7 @@ Issue #694 does not decide these points. The maintainer answered them on 2026-12
 
 - Q: What does a configuration write do when it changes the issuer or the resolved token endpoint of a service that holds a stored client secret? → A: It answers `409` and changes nothing. The credential write supplies the secret again and can name the new issuer and endpoints, so that both change in one atomic write. A stored secret never goes to a new destination unless the operator supplies it again. Recorded in FR-009, FR-013, User Story 2 Scenario 6, User Story 3 Scenario 7.
 - Q: Do create requests still accept the first credential? → A: Yes. `POST /api/services` and `POST .../service-accounts` stay atomic, and a service or service account always holds a valid credential. There is no state without a credential and no `DELETE` on the credential resource. Recorded in FR-002, FR-016, Assumptions.
-- Q: Where do in-place conversions go that change which secret material a service holds? → A: A conversion that needs operator secret material (to an operator-supplied client, to or from Google flavor) is made by the credential write. The configuration write answers `409` for such a conversion. A conversion to a discovery-managed client keeps its present rules on the configuration write, and is always refused with `409` when the service holds a stored operator secret (corrected on 2026-12-14; see the analysis remediation session). Recorded in FR-010, FR-014, User Story 2 Scenarios 7, 8 and 11, User Story 3 Scenarios 8 to 9.
+- Q: Where do in-place conversions go that change which secret material a service holds? → A: A conversion that needs operator secret material (to an operator-supplied client, to or from Google flavor) is made by the credential write. The configuration write answers `409` for such a conversion. A conversion to a discovery-backed client keeps its present rules on the configuration write, and is always refused with `409` when the service holds a stored operator secret (corrected on 2026-12-14; see the analysis remediation session). Recorded in FR-010, FR-014, User Story 2 Scenarios 7, 8 and 11, User Story 3 Scenarios 8 to 9.
 
 ### Session 2026-12-14
 
@@ -46,9 +46,20 @@ Issue #694 does not decide these points. The maintainer answered them on 2026-12
 
 The cross-artifact analysis of 2026-12-14 found these points. The maintainer accepted its recommendations on the same day.
 
-- Q: FR-010 said that a conversion to a discovery-managed client "MUST stay available" on the configuration write for a service without a stored operator secret. The broker has no such conversion today. Does this feature add it? → A: No. The configuration write keeps its present rules for that request. This feature adds only the `409` for a service that holds a stored operator secret. A new conversion is a separate feature. Recorded in FR-010, User Story 2 Scenario 7 (plan Review Item SPEC-DISCOVERY).
-- Q: What does a configuration write do when it removes `discovery.resource_url` from a discovery-managed service? → A: It answers `409`, names the credential resource and changes nothing. Leaving discovery management needs an operator credential, and only the credential write accepts one. Recorded in FR-010 (c), FR-014, User Story 2 Scenario 11, Edge Cases (plan Review Item DEC-LEAVE-DISCOVERY).
+- Q: FR-010 said that a conversion to a discovery-backed client "MUST stay available" on the configuration write for a service without a stored operator secret. The broker has no such conversion today. Does this feature add it? → A: No. The configuration write keeps its present rules for that request. This feature adds only the `409` for a service that holds a stored operator secret. A new conversion is a separate feature. Recorded in FR-010, User Story 2 Scenario 7 (plan Review Item SPEC-DISCOVERY).
+- Q: What does a configuration write do when it removes `discovery.resource_url` from a discovery-backed service? → A: It answers `409`, names the credential resource and changes nothing. Leaving discovery management needs an operator credential, and only the credential write accepts one. Recorded in FR-010 (c), FR-014, User Story 2 Scenario 11, Edge Cases (plan Review Item DEC-LEAVE-DISCOVERY).
 - Q: Does a service write that repeats the stored state keep the ETag? → A: No. The broker does not compare a service configuration write or a service secret with the stored state, so each accepted service write increments the ETag. Only a refused request and a service-account write that changes nothing keep it. Recorded in FR-025, Edge Cases.
+
+### Session 2026-12-16 (review of pull request #737)
+
+The reviews of pull request #737 found these points. The answers below are proposals. The maintainer confirms or corrects each one with the plan's Review Items (named in brackets) before implementation.
+
+- Q: The broker selects a filesystem service's credential files by its `canonical_id`, and the configuration write owns `canonical_id`. Can a rename switch the credential in effect? → A: No. A configuration write answers `409` when it changes the `canonical_id` of a filesystem service, and when it changes the Token Destination of a filesystem service, because the mounted secret is operator-supplied too. The credential write with source `filesystem` can state a new `canonical_id` and a new destination, so that the binding and the destination change in one atomic write with `changed_at` and an audit record. Recorded in FR-009, FR-013, FR-035, User Story 2 Scenario 12, User Story 3 Scenario 15, Edge Cases [FS-BINDING].
+- Q: A configuration write that changes the issuer of a discovery-backed DCR service registers a new client. Does the feature keep that? → A: Yes, as the one stated exception to FR-006. The client was issued to the broker, not supplied by an operator. The new client ID, its secret and `changed_at` are committed in the same conditional statement as the configuration, and the ETag advances once. A refused or failed registration leaves the previous client, `changed_at` and the ETag unchanged. The write keeps the present `service.thirdparty.provider_updated` record and writes no `credential_changed` record. Recorded in FR-006, FR-029, FR-036, DB-004, User Story 1 Scenario 7 [DEC-DCR-REREG].
+- Q: The ETag holds only the version, and a canonical name can be given to a new entity that starts at version 1. Can a pending credential write with an old `If-Match` replace the credential of the new entity? → A: No. A credential write addresses the service, and the service account, by UUID. A canonical ID in the path of a credential write answers `400`. The read of the credential resource still accepts both. Recorded in FR-037, User Story 6 Scenario 7 [CRED-WRITE-UUID].
+- Q: How does an operator leave Google flavor? → A: With one credential write that states the target `oauth2_flavor` and the complete target credential, and the `issuer_uri` and `endpoints` that the target uses, for every target mode. Flavor, destination and credential change together; a refused write leaves the Google configuration usable. Recorded in FR-013, FR-014, FR-017, User Story 3 Scenario 14 [GOOGLE-LEAVE].
+- Q: What does a configuration write do with an omitted `oauth2_flavor`? → A: It keeps the stored flavor. It no longer infers the flavor from the token endpoint, so a Google-flavor service is not refused for an omitted flavor. Recorded in FR-005, User Story 1 Scenario 2 [FLAVOR-OMIT].
+- Q: A new Google key can define another token endpoint on the same host. Is that endpoint stored with the key? → A: Yes. Each accepted credential write that carries a Google key stores the client ID, token endpoint and issuer that the key defines in the same statement as the key, also when the request names no flavor and no endpoints. Recorded in FR-017, User Story 3 Scenario 2.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -63,11 +74,12 @@ A platform operator changes the icon, scopes, labels or endpoints of many servic
 **Acceptance Scenarios**:
 
 1. **Given** a stored static confidential service, **When** an operator reads it, changes `icon_svg` in the response body and sends that body as the configuration write, **Then** the broker answers `200`, the response reports the same credential metadata with the same `changed_at`, and the next token request to the provider uses the original client ID and secret.
-2. **Given** a Google-flavor service, **When** an operator sends a configuration write that adds a scope and carries no JSON key, **Then** the broker answers `200` and the next token request to the provider authenticates with the original key.
+2. **Given** a Google-flavor service, **When** an operator sends a configuration write that adds a scope and carries no JSON key and no `oauth2_flavor`, **Then** the broker answers `200`, the flavor stays `google`, and the next token request to the provider authenticates with the original key.
 3. **Given** a filesystem service, **When** an operator sends a configuration write that changes `display_name`, **Then** the broker answers `200`, the credential source stays `filesystem`, and the broker reads no credential file for this request.
 4. **Given** a CIMD public service, **When** an operator sends a configuration write that states no registration and no authentication method, **Then** the broker answers `200` and the service keeps registration `cimd`, method `none` and its hosted client identifier URL.
 5. **Given** a discovery-backed service, **When** an operator sends a protected-resource refresh without a changed issuer, **Then** the broker answers `200` and keeps the discovery-selected client and its stored secret, as before this feature.
 6. **Given** a stored static confidential service, **When** an operator sends a configuration write that replaces `metadata` labels only, **Then** the service ETag changes and the credential metadata, including `changed_at`, does not.
+7. **Given** a discovery-backed service with a confidential DCR client and no user sessions, **When** an operator sends a configuration write that changes its issuer, **Then** the broker answers `200`, registers a new client, and reports the new client ID, `managed_by: discovery` and a new `changed_at`; the ETag changes once, and the next token request uses the new client. This is the one configuration write that changes a credential: the client was issued to the broker (FR-036).
 
 ---
 
@@ -87,11 +99,12 @@ An operator uses a tool written for the old contract, or pastes a secret into th
 4. **Given** any service, **When** a configuration write carries a top-level `client_id`, `credential_source`, `client_registration` or `token_endpoint_auth_method`, **Then** the broker answers `400`, names the credential resource, and nothing changes.
 5. **Given** any refused request above, **When** the operator reads the error, **Then** it names the refused member and does not contain the submitted value or any part of it.
 6. **Given** a stored static confidential service, **When** a configuration write changes `issuer_uri` or results in a different resolved token endpoint, **Then** the broker answers `409` with the message `issuer_uri or token_endpoint change requires a credential write`, and the service, its credential and its ETag are unchanged.
-7. **Given** a stored static confidential service, **When** a configuration write adds `discovery.resource_url` to convert it to a discovery-managed client, **Then** the broker answers `409` before any discovery traffic, and nothing changes.
+7. **Given** a stored static confidential service, **When** a configuration write adds `discovery.resource_url` to convert it to a discovery-backed client, **Then** the broker answers `409` before any discovery traffic, and nothing changes.
 8. **Given** a standard-flavor service, **When** a configuration write sets `oauth2_flavor` to `google`, or a Google-flavor service is set to another flavor, **Then** the broker answers `409`, names the credential resource, and nothing changes.
 9. **Given** no service named *Atlas Files*, **When** a create request carries a top-level `client_id`, `client_secret`, `credential_source`, `client_registration` or `token_endpoint_auth_method`, **Then** the broker answers `400`, names the `credential` member, and creates no service.
 10. **Given** a stored static confidential service, **When** a configuration write carries a `credential` block whose `token_endpoint_auth_method`, `credential_source`, `client_registration` or `client_id` differs from the stored state, **Then** the broker answers `409`, names the credential resource, and the service, its credential and its ETag are unchanged.
 11. **Given** a discovery-backed service, **When** a configuration write removes `discovery.resource_url` to leave discovery management, **Then** the broker answers `409` with the message `leaving discovery management requires a credential write; use PUT /api/services/{service-id}/credential`, and the service, its discovery-selected client and its ETag are unchanged.
+12. **Given** a filesystem service with canonical ID `files-a`, bound to one credential file pair, and a second binding `files-b`, **When** a configuration write changes `canonical_id` to `files-b` or to an unbound ID, or changes the token endpoint, **Then** the broker answers `409`, names the credential resource, reads no credential file, and the service, its ETag and the client ID and secret that the provider receives on the next token request are those of `files-a`. A configuration write that keeps the canonical ID and changes only `display_name` answers `200`.
 
 ---
 
@@ -105,8 +118,8 @@ The provider issues a new client secret, or the operator moves a service to moun
 
 **Acceptance Scenarios**:
 
-1. **Given** a stored static confidential service, **When** an operator sends a credential write that states source `stored`, the same `client_id` and a new non-empty `client_secret`, **Then** the broker answers `200` with credential metadata and no secret, the ETag and `changed_at` change, every configuration member is unchanged, and the next token request to the provider uses the new secret.
-2. **Given** a Google-flavor service, **When** an operator sends a credential write with a new JSON key, **Then** the broker answers `200`, reports the client ID read from the new key, and the next token request authenticates with the new key.
+1. **Given** a stored static confidential service, **When** an operator sends a credential write that states source `stored`, the same `client_id` and a new non-empty `client_secret`, **Then** the broker answers `200` with credential metadata and no secret, the ETag and `changed_at` change, every configuration member is unchanged, and the next token request to the provider uses the new secret, both for a new connection and for the refresh of a session that was established before the rotation.
+2. **Given** a Google-flavor service, **When** an operator sends a credential write with a new JSON key whose `token_uri` names another path on the same host, and no flavor and no endpoints, **Then** the broker answers `200`, reports the client ID read from the new key, a read of the service shows the token endpoint of the new key, and the next token request goes to that endpoint and authenticates with the new key.
 3. **Given** a stored static confidential service with a canonical ID, **When** an operator sends a credential write that states source `filesystem` and no inline member, **Then** the broker answers `200`, the stored client ID and secret are removed in the same step, and the response reports source `filesystem` with `secret_stored: false`.
 4. **Given** a filesystem service, **When** an operator sends a credential write that states source `stored`, a `client_id` and a non-empty `client_secret`, **Then** the broker answers `200` and the service uses the stored credential; the same write without either member answers `400` and changes nothing.
 5. **Given** a stored static confidential service, **When** an operator sends a credential write that states `token_endpoint_auth_method: none` and a `client_id`, **Then** the broker answers `200`, the stored secret is erased, and the response reports `secret_stored: false`.
@@ -118,6 +131,8 @@ The provider issues a new client secret, or the operator moves a service to moun
 11. **Given** any service, **When** a credential write states a combination that the registration and authentication rules do not allow (for example `static` with `private_key_jwt`, or `filesystem` with an inline member), **Then** the broker answers `400` and nothing changes.
 12. **Given** a service identifier that matches no service, **When** an operator reads its credential resource, or writes it with a well-formed `If-Match`, **Then** the broker answers `404`.
 13. **Given** no service named *Atlas Files*, **When** an operator creates it with a `credential` member that states a stored confidential client with a client ID and a secret, **Then** the broker answers `201` with the `credential` block (`secret_stored: true`, `changed_at` at the time of the request) and no secret, and the next token request to the provider uses the supplied client ID and secret.
+14. **Given** a Google-flavor service, **When** an operator sends a credential write that states `oauth2_flavor: standard`, source `stored`, a `client_id`, a non-empty `client_secret`, and a new `issuer_uri` and `endpoints`, **Then** the broker answers `200`, the flavor, destination and credential change together with one ETag change, the other configuration members are unchanged, and the next token request goes to the new endpoint with the new client; the same write without `endpoints` answers `400`, and the service stays a usable Google-flavor service.
+15. **Given** a filesystem service with canonical ID `files-a`, **When** an operator sends a credential write that states source `filesystem` and `canonical_id: files-b`, **Then** the broker answers `200`, the service has canonical ID `files-b`, `changed_at` and the ETag change, and the next token request uses the file pair bound to `files-b`.
 
 ---
 
@@ -172,11 +187,12 @@ One operator rotates a secret while a script updates labels on the same service.
 **Acceptance Scenarios**:
 
 1. **Given** a service whose current ETag is `"8"`, **When** a credential write carries `If-Match: "7"`, **Then** the broker answers `412` and nothing changes; the same write without `If-Match` answers `428` and changes nothing; with `If-Match: "8"` it is carried out.
-2. **Given** an operator read a service before a rotation of its secret that kept the mode and client ID, **When** the operator sends a configuration write built from that earlier read, **Then** the broker answers `200`, the rotated credential stays in effect and `changed_at` still states the rotation.
+2. **Given** an operator read a service before a rotation of its secret that kept the mode and client ID, **When** the operator sends a configuration write built from that earlier read, with the earlier `credential` block, a changed `display_name`, no `protected_resources` and no `If-Match`, **Then** the broker answers `200`, the new display name and the rotated credential are both in effect, `changed_at` still states the rotation, and the next token request uses the rotated secret; the same body with `protected_resources` and the `If-Match` of the earlier read answers `412`, and nothing changes.
 3. **Given** an operator read a service's credential before a configuration write changed its scopes, **When** the operator sends a credential write with the ETag of that earlier read, **Then** the broker answers `412`; after a new read, the same write with the current ETag stores the new credential and keeps the changed scopes.
 4. **Given** a service account whose current ETag is `"3"`, **When** a credential write carries `If-Match: "2"`, **Then** the broker answers `412` and the account is unchanged; the same write without `If-Match` answers `428` and the account is unchanged.
 5. **Given** a credential write that is refused for any reason, **When** the service or account is read, **Then** its credential, configuration and ETag equal the state before the request.
 6. **Given** an operator read a service before a credential write changed it from a confidential to a public client, **When** the operator sends a configuration write built from that earlier read, **Then** the broker answers `409`, and the service stays a public client with its configuration unchanged.
+7. **Given** an operator read service account `bot-a` (or a service) at version 1 by its canonical ID, and another operator then renamed it and created a new entity with the old canonical ID, which also has version 1, **When** the first operator sends a credential write with `If-Match` of version 1, **Then** a write addressed by the canonical ID answers `400` and changes nothing; a write addressed by the UUID of the entity that was read answers `412` and changes nothing, and the new entity keeps its credential; after a new read, the write with the current ETag succeeds.
 
 ---
 
@@ -201,17 +217,21 @@ A security reviewer asks who changed a service's credential and when, and wants 
 - **Echoed `credential` block in a configuration write**: a body built from a read response contains the read-only `credential` block. The broker never applies it. It compares the members `credential_source`, `client_registration`, `token_endpoint_auth_method` and `client_id` that the block states with the stored state; a difference answers `409`. `secret_stored`, `managed_by` and `changed_at` are not compared, so a body read before a rotation of the same client still succeeds. A secret member inside the block is refused with `400`.
 - **The literal `REDACTED`**: refused as a service secret on create and on the credential write. The comparison is exact and case-sensitive; no other value is treated as a placeholder.
 - **Discovery re-run finds a moved token endpoint**: a configuration write with discovery enabled that resolves a token endpoint different from the stored one, on a service with a stored operator secret, answers `409` like an explicit change. The operator sends a credential write that names the issuer; the broker then resolves the endpoints again and binds the supplied secret to them.
-- **Destination change on a service without a stored operator secret**: public, CIMD and filesystem services hold no stored secret, so a configuration write can change their issuer and endpoints as before.
-- **Google flavor**: the client ID and the token endpoint come from the JSON key. A credential write with a new key can therefore change both. The existing consistency check between the key's `token_uri` and a configured issuer stays.
-- **Discovery-managed secrets**: a DCR secret is issued to the broker, not supplied by an operator. Protected-resource refresh and issuer change keep the rules of `040-protected-resource-discovery-and-dcr`, including a new registration after an approved issuer change.
+- **Destination change on a service without an operator secret**: public and CIMD services hold no operator secret, so a configuration write can change their issuer and endpoints as before. A filesystem service holds a mounted operator secret: its destination changes only by a credential write (FR-009, FR-013).
+- **Filesystem binding key**: the broker selects a filesystem service's credential files by `canonical_id`. A configuration write that changes it answers `409`; a credential write with source `filesystem` and the new `canonical_id` rebinds the service in one step (FR-035).
+- **Google flavor**: the client ID and the token endpoint come from the JSON key. A credential write with a new key stores both with the key, also when it names no flavor and no endpoints. The existing consistency check between the key's `token_uri` and a configured issuer stays.
+- **Omitted `oauth2_flavor` on a configuration write**: the stored flavor stays. The flavor is not inferred from the token endpoint.
+- **Leaving Google flavor**: one credential write states the target flavor, the complete target credential and the destination. Without a destination it answers `400`, and the Google configuration stays usable.
+- **Discovery-backed secrets**: a DCR secret is issued to the broker, not supplied by an operator. Protected-resource refresh and issuer change keep the rules of `040-protected-resource-discovery-and-dcr`, including a new registration after an approved issuer change. A refresh that keeps the client leaves the client ID, the ciphertext and `changed_at` unchanged. A new registration stores the new client ID, its secret and `changed_at` with the configuration in one statement; a refused or failed registration stores nothing (FR-036).
 - **Secret-only rotation body**: a credential write that carries only `client_secret` is refused with `400`. There is no short form that keeps the stored mode and client ID; the operator repeats them from the read response.
 - **Identical service secret sent again**: the broker does not compare secrets. Each accepted service credential write that carries a secret counts as a change: new `changed_at`, new ETag, one audit record.
-- **Identical service configuration sent again**: the broker does not compare a service configuration write with the stored configuration. Each accepted write increments the ETag and never changes `changed_at`. A service account keeps its ETag when a write changes nothing, as today.
-- **Leaving discovery management**: a configuration write that removes `discovery.resource_url` from a discovery-managed service answers `409`. The operator sends a credential write with an operator credential; that write ends discovery management (User Story 3 Scenario 8).
+- **Identical service configuration sent again**: the broker does not compare a service configuration write with the stored configuration. Each accepted write increments the ETag and never changes `changed_at` of an operator-managed service. A service account keeps its ETag when a write changes nothing, as today.
+- **Leaving discovery management**: a configuration write that removes `discovery.resource_url` from a discovery-backed service answers `409`. The operator sends a credential write with an operator credential; that write ends discovery management (User Story 3 Scenario 8).
 - **Unknown entity and `If-Match`**: a credential write without `If-Match` answers `428` before the entity is looked up. A write to an unknown service or account answers `404` only when it carries a well-formed `If-Match`.
 - **Source transition evidence**: a credential write that changes the source sets the internal transition marker exactly as the old full replacement did. A write that keeps the source, and every configuration write, preserves it.
 - **Established identity**: a credential write that changes the client ID does not rewrite `upstream_client_id` on existing sessions. A mismatch still requires a new connection.
-- **Filesystem target without a canonical ID**: a credential write to source `filesystem` on a service without a valid canonical ID answers `400`. The operator sets the canonical ID with a configuration write first.
+- **Filesystem target without a canonical ID**: a credential write to source `filesystem` on a service without a valid canonical ID answers `400` unless the same write states a valid `canonical_id`.
+- **Credential write by canonical ID**: a credential write addresses the entity by UUID and answers `400` for a canonical ID in its path, so that a name given to a new entity cannot receive a write meant for the old one (FR-037).
 - **Switch to CIMD confidential without a usable CIMD key**: refused as today; nothing changes.
 - **Encryption unavailable**: a credential write fails with a server error and stores nothing. There is no plaintext fallback, and the previous credential stays.
 - **Request that is both invalid and stale**: an invalid credential write answers `400` even when its `If-Match` is stale, as service accounts do today.
@@ -349,7 +369,7 @@ Under Admin API 4.x this request stored the text `REDACTED` as the client secret
 **Step 2 — 11:05:00: the operator rotates the secret**
 
 ```http
-PUT /api/services/github-prod/credential HTTP/1.1
+PUT /api/services/770e8400-e29b-41d4-a716-446655440002/credential HTTP/1.1
 Host: broker-admin.example.com
 X-Remote-User: ops-admin@example.com
 Content-Type: application/json
@@ -378,6 +398,8 @@ ETag: "9"
 ```
 
 Variant (User Story 6, Scenario 1): the same request with `If-Match: "7"` answers `412 Precondition Failed` and changes nothing.
+
+Variant (User Story 6, Scenario 7): the same request to `/api/services/github-prod/credential` answers `400` with `{"error": "validation failed", "message": "a credential write addresses the service by its UUID"}`, because a credential write does not accept a canonical ID in its path.
 
 **Observable result**: The icon, scopes and endpoints of Service A are as Journey 1 left them. `changed_at` states the rotation, and the provider receives `synthetic-secret-2026-12` on the next token request.
 
@@ -418,7 +440,7 @@ The stored secret would otherwise be sent to a host for which the operator never
 **Step 2 — 14:02:00: the operator supplies the secret again and names the new destination**
 
 ```http
-PUT /api/services/atlas-files/credential HTTP/1.1
+PUT /api/services/660e8400-e29b-41d4-a716-446655440005/credential HTTP/1.1
 Host: broker-admin.example.com
 X-Remote-User: ops-admin@example.com
 Content-Type: application/json
@@ -515,7 +537,7 @@ Variant (Scenario 2): the same request with a `credential` member answers `400` 
 **Step 2 — 15:10:00: the administrator replaces the JWT**
 
 ```http
-PUT /api/services/company-platform/service-accounts/platform-triage-bot/credential HTTP/1.1
+PUT /api/services/880e8400-e29b-41d4-a716-446655440020/service-accounts/990e8400-e29b-41d4-a716-446655440031/credential HTTP/1.1
 Host: broker-admin.example.com
 X-Remote-User: ops-admin@example.com
 Content-Type: application/json
@@ -600,7 +622,7 @@ Variant (User Story 2, Scenario 9): the same request with `client_id` and `clien
 
 ### Functional Requirements
 
-Requirement numbers are stable identifiers, not a reading order. FR-033 and FR-034 were added by the clarification of 2026-12-14 and stand with the create request.
+Requirement numbers are stable identifiers, not a reading order. FR-033 and FR-034 were added by the clarification of 2026-12-14 and stand with the create request. FR-035 to FR-037 were added by the review of pull request #737.
 
 **The rule for every entity that holds secret material**
 
@@ -611,28 +633,34 @@ Requirement numbers are stable identifiers, not a reading order. FR-033 and FR-0
 
 **Service configuration write** (`PUT /api/services/{service-id}`)
 
-- **FR-005**: The configuration write MUST own `display_name`, `canonical_id`, `icon_svg`, `oauth2_flavor` (between `standard` and `github`), `issuer_uri`, `discovery`, `endpoints`, `scopes`, `protected_resources`, `authorization_params` and `metadata`, with their existing validation and omission rules.
-- **FR-006**: The configuration write MUST keep the service's credential state as stored (source, registration, authentication method, client ID, secret material and transition marker) for every credential mode, including Google flavor, without any credential input.
+- **FR-005**: The configuration write MUST own `display_name`, `canonical_id`, `icon_svg`, `oauth2_flavor` (between `standard` and `github`), `issuer_uri`, `discovery`, `endpoints`, `scopes`, `protected_resources`, `authorization_params` and `metadata`, with their existing validation and omission rules. An omitted `oauth2_flavor` MUST keep the stored flavor. For a filesystem service, `canonical_id` is also the binding key of FR-035.
+- **FR-006**: The configuration write MUST keep the service's credential state as stored (source, registration, authentication method, client ID, secret material and transition marker) for every operator-managed credential mode, including Google flavor and filesystem, without any credential input. A discovery-backed service keeps its client except in the re-registration of FR-036.
 - **FR-007**: The configuration write MUST answer `400` and change nothing when the body carries `client_secret` at any level with any value (a string, `"REDACTED"`, an empty string or `null`), or a top-level `client_id`, `credential_source`, `client_registration` or `token_endpoint_auth_method`. The message MUST name the credential resource and MUST NOT repeat the submitted value.
 - **FR-008**: The configuration write MUST accept the read-only `credential` block of a read response in its body and MUST NOT apply it. When a `credential_source`, `client_registration`, `token_endpoint_auth_method` or `client_id` that the block states differs from the stored state, the write MUST answer `409`, name the credential resource and change nothing. It MUST NOT compare `secret_stored`, `managed_by` or `changed_at`.
-- **FR-009**: The configuration write MUST answer `409` and change nothing when it would change `issuer_uri` or the resolved token endpoint of a service that holds a stored operator-supplied secret. This includes a token endpoint that a discovery re-run resolves differently.
-- **FR-010**: The configuration write MUST answer `409` and change nothing when it would (a) convert a service that holds a stored operator-supplied secret to a discovery-managed client, (b) change `oauth2_flavor` to or from `google`, or (c) remove `discovery.resource_url` from a discovery-managed service. For a service that holds no stored operator secret, a request to convert it to a discovery-managed client keeps its present rules; this feature adds no conversion.
+- **FR-009**: The configuration write MUST answer `409` and change nothing when it would change `issuer_uri` or the resolved token endpoint of a service that holds an operator-supplied secret: a stored one, or the mounted one of a filesystem service. This includes a token endpoint that a discovery re-run resolves differently.
+- **FR-010**: The configuration write MUST answer `409` and change nothing when it would (a) convert a service that holds a stored operator-supplied secret to a discovery-backed client, (b) change `oauth2_flavor` to or from `google`, or (c) remove `discovery.resource_url` from a discovery-backed service. For a service that holds no stored operator secret, a request to convert it to a discovery-backed client keeps its present rules; this feature adds no conversion.
 
 **Service credential resource** (`/api/services/{service-id}/credential`)
 
 - **FR-011**: The broker MUST offer a credential write that states the complete resulting credential of a service: source, registration, authentication method, client ID and secret material. Nothing is kept by omission: `credential_source` is required, a mode with an operator client ID requires it, and a mode that needs a secret requires a non-empty one in the request. A body that carries only a secret MUST answer `400` and change nothing.
 - **FR-012**: The credential write MUST apply the existing combination rules without change: the four registration and authentication modes of `044-client-registration-independent-of-authentication`, the source rules and transition evidence of `041-oauth2-client-secret-file-overrides`, the CIMD key precondition, and Google key validation.
-- **FR-013**: The credential write MUST accept optional `issuer_uri` and `endpoints` members together with a non-empty secret for a stored operator-supplied credential. When they are present, the new destination and the supplied secret MUST take effect in one atomic step, and the endpoints MUST be resolved as a configuration write resolves them.
-- **FR-014**: The credential write MUST perform the conversions that need operator secret material: from a discovery-managed client to an operator-supplied client, and to or from Google flavor (stated with `oauth2_flavor`). The session and audience preconditions that apply to these conversions today MUST still apply.
+- **FR-013**: The credential write MUST accept optional `issuer_uri` and `endpoints` members in three cases: with a non-empty secret for a stored operator-supplied credential, with source `filesystem`, and with a change of `oauth2_flavor` away from `google` for every target mode. When they are present, the new destination and the stated credential MUST take effect in one atomic step, and the endpoints MUST be resolved as a configuration write resolves them.
+- **FR-014**: The credential write MUST perform the conversions that need operator secret material: from a discovery-backed client to an operator-supplied client, and to or from Google flavor. It MUST accept `oauth2_flavor` for a change to or from `google`, and MUST change the flavor, the destination and the credential together. The session and audience preconditions that apply to these conversions today MUST still apply.
 - **FR-015**: The credential write and the service create request MUST answer `400` and store nothing when the secret is the literal `REDACTED`.
 - **FR-016**: The credential resource MUST NOT offer a delete. A service always holds a valid credential state; an operator who wants no stored secret selects a mode without one (public, CIMD or filesystem).
-- **FR-017**: An accepted credential write MUST change no configuration member, except the issuer and endpoints of FR-013, the values that a Google key defines, and the discovery state that a conversion of FR-014 ends.
+- **FR-017**: An accepted credential write MUST change no configuration member, except the issuer and endpoints of FR-013, `oauth2_flavor` in a conversion of FR-014, the `canonical_id` of FR-035, the discovery state that a conversion of FR-014 ends, and the client ID, token endpoint and issuer that a Google key defines. Each write that carries a Google key MUST store those key-defined values in the same statement as the key.
 - **FR-018**: A read of the credential resource and the `credential` block of every service response MUST report: source, registration, authentication method, client ID (absent for filesystem), whether secret material is stored, who manages the credential (`operator` or `discovery`), and the time the credential last changed (`null` when it was set before this feature). It MUST report nothing else about the secret.
 
 **Service create** (`POST /api/services`)
 
 - **FR-033**: The create request MUST take the first credential in a `credential` member with the shape of the credential write, without the destination and flavor members, which create states at the top level as before. The creation defaults stay: an omitted `credential_source` selects `stored`, and an omitted `client_registration` resolves from the authentication method. A protected-resource discovery create omits the `credential` member.
 - **FR-034**: The create request MUST answer `400` and create nothing when it carries one of the five top-level members that FR-007 refuses: `client_secret`, `client_id`, `credential_source`, `client_registration` or `token_endpoint_auth_method`. The message MUST name the `credential` member.
+
+**Bindings, discovery and addressing** (added by the review of pull request #737)
+
+- **FR-035**: The configuration write MUST answer `409`, read no credential file and change nothing when it would change the `canonical_id` of a filesystem service, because the broker selects the credential files by that key. The credential write with source `filesystem` MUST accept an optional `canonical_id` and change the binding key, `changed_at` and the ETag in one atomic step.
+- **FR-036**: A configuration write of a discovery-backed service MAY replace the broker-issued client when the rules of `040-protected-resource-discovery-and-dcr` register a new one. It MUST then store the new client ID, its encrypted secret and `changed_at` in the same conditional statement as the configuration, and increment the ETag once. A refresh that keeps the client MUST leave the client ID, the ciphertext and `changed_at` byte-identical. A refused or failed registration MUST leave the previous client, `changed_at` and the ETag unchanged.
+- **FR-037**: A credential write MUST address the service, and for a service account also the account, by UUID. A canonical ID in the path of a credential write MUST answer `400` and change nothing. A read of a credential resource MUST accept a UUID or a canonical ID.
 
 **Service accounts**
 
@@ -652,7 +680,7 @@ Requirement numbers are stable identifiers, not a reading order. FR-033 and FR-0
 **Audit, contract and migration**
 
 - **FR-028**: The broker MUST emit one credential-free audit record for each accepted service credential write and one for each write that validation refuses. An accepted record MUST name the operation and the previous and new non-secret credential metadata. Service-account credential writes MUST keep their existing records.
-- **FR-029**: A configuration write MUST emit no credential-change record.
+- **FR-029**: A configuration write MUST emit no credential-change record. A re-registration of FR-036 keeps the present `service.thirdparty.provider_updated` record.
 - **FR-030**: The Admin API MUST move to a new major version, `5.0.0`, on the existing routes, without a compatibility endpoint or alias.
 - **FR-031**: The administrator guide MUST describe the new contract and how a client of Admin API 4.x migrates: for each removed request or response member, the member or resource that replaces it.
 - **FR-032**: Credentials that exist before the upgrade MUST stay usable without operator action, and their mode MUST be reported unchanged.
@@ -728,8 +756,8 @@ sequenceDiagram
 - **ServiceAccount**: invariant unchanged: an account always holds one valid credential.
 
 **Value Objects**:
-- **Service Credential**: the client identity of a service at its provider and how it authenticates: source, registration, authentication method, client ID and secret material. Replaced whole by a credential write.
-- **Credential Metadata**: the non-secret view of a Service Credential: every member except the secret, plus whether a secret is stored, who manages it and when it last changed.
+- **Service Credential**: the client identity of a service at its provider and how it authenticates: source, registration, authentication method, client ID and secret material. Its secret material is the existing **ClientCredential**. Replaced whole by a credential write.
+- **Credential Metadata**: the non-secret view of a Service Credential: every member except the secret, plus whether a secret is stored, who manages it and when it last changed. Unlike the service-account **Credential Summary**, it holds no fingerprint (SR-005).
 - **Token Destination**: the issuer and resolved token endpoint to which a stored secret is sent.
 
 **Domain Events**:
@@ -755,7 +783,7 @@ sequenceDiagram
 - **DB-001**: The time a service credential last changed MUST be stored. Existing rows MUST get no invented value; they report `null`.
 - **DB-002**: Schema changes MUST be one atomic migration pair in `migrations/` with the next free number, tested in both directions against PostgreSQL with the production migrations.
 - **DB-003**: The migration MUST NOT read, rewrite or re-encrypt stored secret material, and MUST NOT change `credential_source_transitioned` or session `upstream_client_id`.
-- **DB-004**: PostgreSQL integration tests MUST show that a configuration write leaves the stored ciphertext bytes of a service and of a service account unchanged, and that a refused credential write leaves them unchanged.
+- **DB-004**: PostgreSQL integration tests MUST show that a configuration write that keeps the client leaves the stored ciphertext bytes of a service and of a service account unchanged, and that a refused credential write leaves them unchanged. For a discovery-backed service they MUST also show that an unchanged issuer keeps the bytes, that an accepted re-registration commits the new client ID, ciphertext and `credential_changed_at` together, and that a refused or failed registration keeps the previous row and version (FR-036).
 
 ### Security Requirements
 

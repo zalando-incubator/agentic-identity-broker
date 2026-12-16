@@ -35,8 +35,8 @@ Expected to pass, among others:
 | Package | Proves |
 |---|---|
 | `internal/domain/model` | The split validation gives the same result as before for every credential mode; `ServiceCredentialMetadata` derivation and its log group; the three derived predicates |
-| `internal/domain/thirdparty` | Each row of the write-outcome tables in [data-model.md](./data-model.md#write-operations-and-outcomes); no decryption on a configuration write or an Admin API read; audit records and their absence; no secret in the log buffer |
-| `internal/adapters/http/handlers/admin` | Refused members with fixed messages; `428` before the body is read; `400` for an invalid and stale request; `401` on credential writes; response shapes without `client_secret` and without the text `REDACTED` |
+| `internal/domain/thirdparty` | Each row of the write-outcome tables in [data-model.md](./data-model.md#write-operations-and-outcomes), including the filesystem binding key, an omitted flavor, leaving Google flavor and the DCR re-registration; no decryption on a configuration write or an Admin API read; audit records and their absence; no secret in the log buffer |
+| `internal/adapters/http/handlers/admin` | Refused members with fixed messages; `428` before the body is read; `400` for a credential write addressed by canonical ID; `400` for an invalid and stale request; `401` on credential writes; response shapes without `client_secret` and without the text `REDACTED` |
 | `internal/adapters/telemetry` | Both new events reach the ledger handler as typed definitions |
 
 ## 3. Acceptance tests
@@ -47,7 +47,7 @@ ginkgo -v --label-filter="!performance && !docker" \
   ./tests/e2e/
 ```
 
-Expected: one passing `It()` for each of the 53 acceptance scenarios. The mapping is in
+Expected: one passing `It()` for each of the 58 acceptance scenarios. The mapping is in
 [plan.md](./plan.md#scenario-mapping).
 
 Then the whole backend suite, to show that every reworked suite follows the new contract:
@@ -74,11 +74,15 @@ Expected:
   stored ciphertext byte-identical (DB-004).
 - A service-account configuration write leaves `service_accounts.credential_encrypted`
   byte-identical (DB-004; `tests/integration/storage/infra/service_account_test.go`).
+- A configuration write of a discovery-backed service that keeps its client leaves the client ID,
+  the ciphertext and `credential_changed_at` byte-identical. A re-registration commits all three
+  with the configuration at one new version; a refused one keeps the previous row (DB-004, FR-036).
 - Two writes that race on one row end with one accepted and one refused, or with both applied to
   their own columns; no run restores an earlier credential or earlier configuration (SC-007).
 - The process-level tests `internal/config/credential_files_runtime_test.go` and
   `cmd/agentic-identity-broker/credential_files_integration_test.go` pass with the `5.0.0` create
-  body and the `credential` block.
+  body and the `credential` block: `credential.credential_source`, `credential.client_id` and
+  `credential.secret_stored`, and none of the removed top-level members.
 
 With Docker available, also run:
 
@@ -100,11 +104,12 @@ services through the new contract. Replay Journeys 1 to 3 of the
 | Read | `GET /api/services/{service}` | `200`, `ETag`, a `credential` block; no `client_secret`, no `REDACTED` |
 | Read-modify-write | `PUT /api/services/{service}` with the body of the read and a changed `icon_svg` | `200`, new `ETag`, same `credential.changed_at` |
 | Old client | `PUT /api/services/{service}` with `"client_secret": "REDACTED"` | `400`, the message names `PUT /api/services/{service-id}/credential`; `ETag` unchanged |
-| No precondition | `PUT /api/services/{service}/credential` without `If-Match` | `428` |
+| No precondition | `PUT /api/services/{service-uuid}/credential` without `If-Match` | `428` |
 | Rotate | the same with `If-Match` and a new secret | `200`, new `ETag`, new `changed_at`, no secret in the body |
 | Stale rotation | the same request again with the old `If-Match` | `412` |
+| Canonical path | the rotation sent to `PUT /api/services/{canonical-id}/credential` with the current `If-Match` | `400`, `a credential write addresses the service by its UUID`; `ETag` unchanged |
 | Move the token endpoint | `PUT /api/services/{service}` with a new `token_endpoint` | `409`, `issuer_uri or token_endpoint change requires a credential write` |
-| Supply the secret again | `PUT /api/services/{service}/credential` with `issuer_uri`, `endpoints` and the secret | `200`; the service read shows the new endpoint |
+| Supply the secret again | `PUT /api/services/{service-uuid}/credential` with `issuer_uri`, `endpoints` and the secret | `200`; the service read shows the new endpoint |
 
 In the broker log, expect one `service.thirdparty.credential_changed` record for each accepted
 credential write, one `service.thirdparty.credential_rejected` record for a credential write with

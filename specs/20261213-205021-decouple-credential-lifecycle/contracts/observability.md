@@ -22,7 +22,10 @@ Both records are typed domain events. Their definitions are package-level
 
 One record per request. A write that answers `401`, `404`, `412` or `428`, or `400` for a
 malformed body or `If-Match`, writes neither record: no credential was examined, or the request
-lost a race. A configuration write writes neither record (FR-029).
+lost a race. A `400` for a canonical ID in the path of a credential write (FR-037) writes neither
+record. A configuration write writes neither record (FR-029), also when a discovery-backed
+service registers a new client (FR-036): that write keeps `service.thirdparty.provider_updated`,
+and the new client is visible in `changed_at`.
 
 ### 1.1 `service.thirdparty.credential_changed`
 
@@ -31,12 +34,18 @@ lost a race. A configuration write writes neither record (FR-029).
 | `operator_principal` | `id.Principal` of the acting operator |
 | `service_id` | `id.ServiceID` |
 | `operation` | `credential_write` |
-| `changes` | List from the closed set `secret`, `client_id`, `credential_source`, `client_registration`, `token_endpoint_auth_method`, `token_destination`, `oauth2_flavor`, `discovery_ended` |
+| `changes` | List from the closed set `secret`, `client_id`, `credential_source`, `client_registration`, `token_endpoint_auth_method`, `token_destination`, `oauth2_flavor`, `binding_key`, `discovery_ended` |
 | `credential` | Credential metadata group after the write, section 3 |
 | `previous_observed_credential` | Credential metadata group that the write read before it changed anything |
 
 `secret` is in `changes` whenever the request carried secret material. The broker does not compare
-secrets, so the entry does not state that the value differs.
+secrets, so the entry does not state that the value differs. `binding_key` is in `changes` when a
+filesystem write changed `canonical_id` (FR-035); the record names neither key, because a file
+binding is configuration that the operator owns, and `service_id` identifies the service.
+
+The verb is `credential_changed`, not the service-account `credential_rotated`: a service credential
+write also changes source, registration, method, destination, flavor and binding, which a rotation
+would misname.
 
 ### 1.2 `service.thirdparty.credential_rejected`
 
@@ -57,7 +66,10 @@ secrets, so the entry does not state that the value differs.
 | `secret_placeholder` | The secret is the exact text `REDACTED` |
 | `canonical_id_required` | Source `filesystem` on a service without a valid canonical ID |
 | `google_key_invalid` | The JSON key fails Google key validation or its issuer consistency check |
-| `destination_not_accepted` | `issuer_uri` or `endpoints` without a stored secret in the same request |
+| `destination_not_accepted` | `issuer_uri` or `endpoints` without a stored secret, without source `filesystem` and without a change away from `google` in the same request |
+| `destination_required` | A change of `oauth2_flavor` away from `google` without `issuer_uri` and `endpoints` |
+| `canonical_id_not_accepted` | `canonical_id` without source `filesystem` |
+| `canonical_id_invalid` | The stated `canonical_id` fails the present canonical-ID rules, including uniqueness |
 | `destination_invalid` | The named issuer or endpoints fail configuration validation or resolution |
 | `flavor_not_accepted` | `oauth2_flavor` that states no change to or from `google` |
 | `cimd_key_unavailable` | No usable CIMD client key for `private_key_jwt` |
@@ -86,8 +98,8 @@ No new identifier. Encryption failure on a credential write keeps
 `service.service_account.write_failed`. Each failure is logged one time, by the domain service.
 The handler logs no second record.
 
-A refused configuration write (`400` for a credential member, `409` for a destination or
-conversion rule) writes no audit record: it changed nothing and examined no credential.
+A refused configuration write (`400` for a credential member, `409` for a destination, binding-key
+or conversion rule) writes no audit record: it changed nothing and examined no credential.
 
 ## 3. Credential metadata group
 
