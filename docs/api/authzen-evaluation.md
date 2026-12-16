@@ -50,7 +50,11 @@ Service and attempting Agent/delegation resolution. The first post-Service failu
 with later resolution steps skipped; deny/fault hides it and only allow releases it. Invalid or
 unregistered resources still return before policy. The input has `type: token_exchange`, verified
 claims, authoritative Service, current loaded Agent labels, and all-or-nothing delegation members.
-See the [configuration example](../../examples/config/token-exchange-opa.yaml).
+See the [configuration example](../../examples/config/token-exchange-opa.yaml) and
+[complete closed input and default-deny policy](../reference/token-exchange.md#opa-third-party-caller-policy).
+`context.service.id` and its normalized `resource_uri` identify the resolved target even when
+no delegation resolves. When present, `context.resource` matches that target and its `scopes`
+are the effective ceiling. Raw request/envelope resource spellings are not target authorities.
 
 Under unchanged state/revision, equal credentials/resource/empty scope give the same `input.context`
 as exchange. Actual endpoint envelopes differ, and the broker sets `operation: evaluation` here and
@@ -58,7 +62,20 @@ as exchange. Actual endpoint envelopes differ, and the broker sets `operation: e
 policies can intentionally diverge in either direction. Each allow authorizes only its operation,
 never overrides the other's denial/fault. Consumers need both an unexpired permit and successful
 compatible exchange; permits keep their original freshness (at most 60 seconds) after policy/label
-updates. No atomic label/revision snapshot or immediate revocation is promised.
+updates, including a newly denying revision. No atomic label/revision snapshot or immediate
+revocation is promised. Writes completed before each object lookup are visible; later racing writes
+may affect only later requests. Managed policy/data follows bundle polling/admission; local bundles
+require restart. Failed downloads or rejected revisions retain the previous admitted revision with
+no new age cutoff. Admin Agent/Service label writers influence authorization; labels are not secrets
+or automatic token claims. Policy/label changes do not automatically revoke issued tokens.
+
+| Divergence | Required consumer behavior |
+| --- | --- |
+| Exchange allows, evaluation denies/fails | A token is not a delegation permit; do not forward without a valid permit. |
+| Evaluation allows, exchange denies/fails | A permit does not override issuance denial/failure; do not forward. |
+
+Both operations retain their own authority. Enabled ExtProc also enforces identity-compatible
+exchange-result binding and its remaining local policy and approval controls.
 
 ```http
 POST /access/v1/evaluation HTTP/1.1
@@ -198,6 +215,11 @@ Errors are never decisions. Every error is `Cache-Control: no-store` and uses th
 ## ExtProc consumer
 
 ### Terminal caller-policy denial
+
+**Coordinated compatibility:** use an ExtProc version that understands the End-User API 2.4.0
+no-consent `client_policy_denied` variant when enabling broker OPA authorization with grant context.
+Older consumers may reject it as `invalid_response`/503 rather than return the intended terminal
+403. This is not a consent problem; opening a consent screen cannot override caller policy.
 
 With `grant_context.enabled`, the exact broker `client_policy_denied` decision becomes a distinct,
 uncached caller-policy denial, not consent denial or `invalid_response`. On both header-only and

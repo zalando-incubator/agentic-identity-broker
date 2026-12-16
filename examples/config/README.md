@@ -31,13 +31,62 @@ for third-party exchange, AuthZEN evaluation and approval create/sync. Merge it 
 broker configuration; it contains no credentials. It shows defaults, ranges, source precedence and
 mutually exclusive managed/local sources. It does not configure impersonation or standalone ExtProc.
 
+#### Caller-policy settings and sources
+
+Keys below are relative to `token_exchange.authorization`. Each key also accepts the CLI flag
+`--token_exchange.authorization.<key>` and environment variable
+`IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_<KEY>` (upper-case, dots replaced with underscores).
+For example, `opa.policy.config_file` maps to
+`--token_exchange.authorization.opa.policy.config_file` and
+`IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_POLICY_CONFIG_FILE`.
+
+| Key | Default | Form/range |
+| --- | --- | --- |
+| `type` | `cel` | `cel` or `opa`; empty selects CEL. |
+| `opa.policy.config_file` | unset | Absolute managed-bootstrap path; exactly one policy source. |
+| `opa.policy.path` | unset | Absolute local bundle-directory path; exactly one policy source. |
+| `opa.startup_timeout` | `30s` | `0s` (use default), or `1s`–`5m` inclusive; validated for both sources, deadline applies only to managed startup. |
+| `opa.package` | `aib.broker.token_exchange` | Dot-separated Rego identifiers, no `data.` prefix. |
+| `opa.decision` | `result` | One Rego identifier; an exact rule must exist in every admitted revision. |
+| `opa.evaluation_timeout` | `100ms` | `0s` (use default), or `10ms`–`5s` inclusive. |
+
+Explicit flag > environment variable > file > use-time default, per key. Explicit `0s` overrides
+a lower-priority positive duration and selects the bounded default, never an unlimited wait.
+Unset bindings do not create an OPA block. The same rules apply to programmatic configuration.
+With OPA omit CEL (nonempty `cel.expression` or nonzero `cel.evaluation_timeout` is rejected);
+with CEL omit OPA or leave all its known values empty/zero. CEL keeps its existing defaults
+(`expression: "true"`, `evaluation_timeout: 100ms`, range `10ms`–`5s`). Changing `type` alone
+does not clear other keys. Empty inactive blocks are accepted; nonempty inactive blocks are not.
+
+Negative/out-of-range timeouts, relative paths, malformed package/decision names, neither/both
+sources, and unknown keys under `opa`/`opa.policy` fail startup naming the key. Legacy
+`opa.policy_url` and `opa.policy_path` fail whenever present, even if empty or using CEL.
+Replace them with a supported nested policy source; do not keep both alternatives.
+
+The Helm mapping is `broker.tokenExchange.authorization.type` and
+`broker.tokenExchange.authorization.opa.{policy.configFile,policy.path,startupTimeout,package,decision,evaluationTimeout}`.
+Only the selected engine block renders; unknown keys and legacy `policyUrl`/`policyPath` are
+rejected. Mount files with `extraVolumes`/`extraVolumeMounts`. Neither these settings nor their
+source bindings change impersonation settings. Both configured broker engines must become ready;
+a managed engine that exceeds its effective startup deadline stops the broker.
+See the [full configuration reference](../../docs/configuration.md#token-exchange-caller-authorization).
+
 The [restricted managed bootstrap](opa/token-exchange/bootstrap.yaml) illustrates signed bundles and
 a separately mounted rotating token; its public-key placeholder must be replaced. The
 [local bundle](opa/token-exchange/local/) includes [default-deny Rego](opa/token-exchange/local/governance.rego)
 and [synthetic governance data](opa/token-exchange/local/data.json). The policy constrains the verified
 gateway subject, permits non-production services, and requires an approved application for production.
 A missing environment label denies; production also requires the Agent application label and an
-approved governance record. An explicit approval branch handles calls without Service, Agent or delegation. Admission updates policy and data together; local changes require restart.
+approved governance record. An explicit approval branch handles calls without Service, Agent or delegation.
+Only `services`, `bundles`, `keys`, `labels`, and `plugins.aib_bearer_token_file` are accepted in
+the bootstrap; OPA-native file references and decision logs are rejected. The bootstrap is at
+most 1 MiB and read once; its edits require restart. The token file is re-read per bundle
+request (at most 64 KiB). Local bundles accept Rego/data files and an optional root `.manifest`,
+at most 1,000 files and 16 MiB, with contained paths. Admission updates policy and data together;
+managed updates follow bundle polling (the example uses 30–60 seconds), not live CMDB queries.
+Local changes require restart. Rejected updates or download failures retain the previous admitted
+revision with no new maximum-age cutoff, so governance can become stale. Invalid local bundles
+fail startup. Issued tokens are not automatically revoked by policy/data or label changes.
 
 Admin Agent/Service writers influence label-based authorization. Use context-only policies for equal
 exchange/evaluation decisions; actual endpoint envelopes may differ. Neither allow overrides the

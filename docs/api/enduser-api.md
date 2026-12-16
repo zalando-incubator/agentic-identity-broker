@@ -37,8 +37,39 @@ operation; ExtProc requires both a valid permit and successful compatible exchan
 [approval authentication](approval-endpoints.md#authentication) and the
 [configuration overlay](../../examples/config/token-exchange-opa.yaml).
 
-Supplied stakeholder approval: [mjungsbluth, 2026-12-11T20:13:50Z](https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155).
-Existing permit/consent-denial schemas and request shapes are preserved in
+For example, the default-deny [bundled-governance policy](../reference/token-exchange.md#default-deny-governance-policy)
+allows a trusted gateway accessing a production Service only when the loaded Agent's application
+label selects an approved record in `data.cmdb.applications`. Changing that record to blocked in
+a newly admitted bundle gives the 403 above, even if the user's grant is missing. Restoring
+policy approval without restoring the grant instead releases the existing consent error:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"access_denied","error_description":"user has not granted permission for this agent to access the requested service","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
+```
+
+Both responses deny issuance, but only the second offers consent recovery. An allow still needs
+a usable provider session. Policy faults instead return a non-recoverable server error:
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"server_error","error_description":"internal server error during token exchange"}
+```
+
+See the [complete closed policy input](../reference/token-exchange.md#closed-policy-input),
+[operation authority and parity](../reference/token-exchange.md#exchangeevaluation-authority-and-parity)
+and [coordinated ExtProc compatibility](../reference/token-exchange.md#coordinated-extproc-compatibility).
+A permit may remain reusable until its original expiry (at most 60 seconds) after a denying
+policy/label change; neither update automatically revokes issued tokens. Existing
+permit/consent-denial schemas and request shapes are preserved in
 [the canonical OpenAPI 2.4.0](../../api/enduser/openapi.yaml).
 
 ## Authorization Redirect URIs
@@ -219,7 +250,7 @@ A detection failure returns `503 service_unavailable`. `GET /api/approvals` auth
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
 ## Health and Readiness
 
-`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine that loads managed bundles, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. A local bundle (`policy.path`) is admitted before the server starts. Point readiness probes at `/ready` and liveness probes at `/health`.
+`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until every configured managed OPA engine (token exchange and/or impersonation) admits its first complete policy revision. Each engine has its own startup deadline; exceeding either stops the broker. The token-exchange engine defaults to a bounded 30 seconds, including when its timeout is explicitly zero. A local bundle (`policy.path`) is admitted before the server starts, and invalid contents fail startup. Point readiness probes at `/ready` and liveness probes at `/health`.
 
 ## Incremental Service Authorization
 
