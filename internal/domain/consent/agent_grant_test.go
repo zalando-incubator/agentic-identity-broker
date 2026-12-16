@@ -1009,7 +1009,10 @@ func TestAgentGrantCASRetryRejectsFreshInvalidDefinitions(t *testing.T) {
 	}
 	_, _, err := f.replace(nil, nil)
 	require.Error(t, err)
-	require.NotErrorIs(t, err, ErrAgentGrantNotImplemented)
+	require.ErrorIs(t, err, ErrGrantValidation)
+	var invalid *AgentGrantValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, AgentGrantUnknownReference, invalid.Reason)
 	assert.Equal(t, 1, f.repo.saves, "a retry must reject capabilities removed since the failed attempt")
 	assert.Equal(t, 2, f.lock.calls)
 	assert.Equal(t, 2, f.capabilities.calls)

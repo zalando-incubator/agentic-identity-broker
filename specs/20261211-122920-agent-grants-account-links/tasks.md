@@ -224,7 +224,7 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 **Architecture Patterns** (Principles VI, XII):
 
-- [ ] T080 Verify `internal/app/builder.go`, `internal/app/handlers.go`, `internal/adapters/http/routing/admin.go`, new repositories and domain services follow Builder-only wiring, registration-only routing and domain-owned invariants with focused port fakes; remove all 501/not-implemented scaffolding and production test helpers (Principles VI, IX, XII).
+- [X] T080 Verify `internal/app/builder.go`, `internal/app/handlers.go`, `internal/adapters/http/routing/admin.go`, new repositories and domain services follow Builder-only wiring, registration-only routing and domain-owned invariants with focused port fakes; remove all 501/not-implemented scaffolding and production test helpers (Principles VI, IX, XII).
 
 **Testing** (Principles VIII, XIII):
 

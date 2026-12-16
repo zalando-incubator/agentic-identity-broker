@@ -235,7 +235,7 @@ func (a *Adapter) AgentGrantAgents() ports.AgentGrantAgentReader {
 	return a.agentGrantAgents
 }
 
-// ServiceAccountLinks returns the Agent account-link query scaffold.
+// ServiceAccountLinks returns the Agent account-link query repository.
 func (a *Adapter) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 	return a.serviceAccountLinks
 }

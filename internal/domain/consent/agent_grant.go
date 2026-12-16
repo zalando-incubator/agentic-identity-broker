@@ -19,9 +19,6 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// ErrAgentGrantNotImplemented identifies the unimplemented Agent Grant scaffold.
-var ErrAgentGrantNotImplemented = errors.New("agent grant management is not implemented")
-
 // AgentGrantView carries the saved grant and its strong representation validator.
 type AgentGrantView struct {
 	Grant *storage.UserGrant
