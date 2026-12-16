@@ -118,6 +118,7 @@ The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
 `depguard` enforces the hexagonal import boundaries that `internal/AGENTS.md` lists.
 `tools/lintrules/testdata` has a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
+`just lint` first runs `just openapi-validate`, which validates both OpenAPI 3.0.3 documents, including resolved references and examples.
 Security scanner versions are pinned in `scripts/security-scan.sh`.
 
 The frontend and documentation-site manifests use npm overrides for transitive security fixes.

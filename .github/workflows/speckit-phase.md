@@ -5,6 +5,10 @@ intent: Produce a clarified and consistent feature design before implementation.
 on:
   workflow_call:
     inputs:
+      # One of four agent job slots, so up to four pull requests run this workflow at the same time.
+      slot:
+        type: number
+        default: 0
       phase:
         type: string
         required: true
@@ -17,6 +21,8 @@ on:
       review:
         type: number
         default: 0
+concurrency:
+  job-discriminator: ${{ inputs.slot }}
 imports:
   - shared/speckit-common.md
   - shared/speckit-phase-instructions.md

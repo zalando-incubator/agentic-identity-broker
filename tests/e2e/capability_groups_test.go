@@ -155,7 +155,7 @@ func (e *capabilityEnv) createAgent(body fixtures.AgentBody) id.AgentID {
 
 // seedSession stores a usable session of the user for service with scopes.
 func (e *capabilityEnv) seedSession(service *model.ThirdpartyOAuth2ProviderEntity, scopes ...string) {
-	session := fixtures.SessionForServiceWithScopes(e.user.String(), service.ID.String(), scopes)
+	session := fixtures.SessionForServiceWithScopes(e.user.String(), service.ID, scopes)
 	Expect(e.store.UserSessions().Create(context.Background(), session)).To(Succeed())
 }
 

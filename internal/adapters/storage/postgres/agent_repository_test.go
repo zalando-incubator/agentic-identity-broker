@@ -1038,7 +1038,7 @@ func TestAgentRepository_GetByExternalID(t *testing.T) {
 		check(t, id.ExternalID("URN:EXAMPLE:AI-REGISTRY:AGENT:7F3A9C"))
 		check(t, id.ExternalID(" "+string(shared)))
 		check(t, id.ExternalID(canonical))
-		check(t, id.ExternalID(clientID))
+		check(t, id.ExternalID(clientID.String()))
 		check(t, id.ExternalID(first.ID.String()))
 		accented := id.ExternalID("urn:example:café")
 		accentedAgent := newAgent(t, "Accented", &accented)

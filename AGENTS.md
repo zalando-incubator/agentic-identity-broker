@@ -313,6 +313,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just test-integration-postgres` | Integration suites on embedded PostgreSQL (no Docker) |
 | `just test-integration-infra` | Integration suites that also need the AWS emulator (Docker required) |
 | `just test-integration-all` | All integration layers |
+| `just openapi-validate` | Validate both OpenAPI 3.0.3 documents, including resolved references and examples |
 | `just postgres-prefetch` | Download embedded PostgreSQL for the tests; the PostgreSQL-backed recipes run it first |
 | `just cdk-test` | CDK unit tests |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |
@@ -332,7 +333,7 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 - **Match surrounding style** — Keep naming, error handling, and file structure consistent with adjacent code.
 - **Explicit over clever** — Make intent clear without tracing abstractions.
 - **Extend, do not duplicate** — Use an existing mechanism (for example, JWE for ephemeral state). Do not introduce a competing one.
-- **Explicit SQL columns** — List required result columns in SQL queries, including queries in migrations and tests. Do not use `SELECT *`, `table.*`, or `RETURNING *`. Wildcard projections hide data dependencies and couple readers to schema changes. `COUNT(*)` and `EXISTS (SELECT 1 ...)` are permitted.
+- **Explicit SQL columns** — List required result columns in SQL queries, including queries in migrations and tests. Do not use `SELECT *`, `table.*`, or `RETURNING *`. Wildcard projections hide data dependencies and couple readers to schema changes. `COUNT(*)` and `EXISTS (SELECT 1 ...)` are permitted. The `sqlprojection` analyzer in `tools/repolint/` enforces this rule for constant SQL statements in Go code.
 
 - **Structured logging** — Follow `coding-standards/LOGGING.md`. Log principals only as `id.Principal`. Never log credentials.
 - **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`. Never put a principal in a metric or a credential in any signal.
