@@ -1906,6 +1906,229 @@ func TestAgentsHandler_PermissionSetCapabilities(t *testing.T) {
 	})
 }
 
+type agentLinksFixture struct {
+	agentCapabilityFixture
+	serviceID id.ServiceID
+	accountID id.ServiceAccountID
+}
+
+func newAgentLinksFixture(t *testing.T) agentLinksFixture {
+	t.Helper()
+	f := newAgentCapabilityFixture(t)
+	service := f.do(http.MethodGet, "/api/services/agent-service", "")
+	require.Equal(t, http.StatusOK, service.Code, service.Body.String())
+	serviceID, err := id.ParseServiceID(f.decode(service)["id"].(string))
+	require.NoError(t, err)
+	return agentLinksFixture{agentCapabilityFixture: f, serviceID: serviceID, accountID: id.NewServiceAccountID()}
+}
+
+func (f agentLinksFixture) linksJSON() string {
+	return `{"` + f.serviceID.String() + `":"` + f.accountID.String() + `"}`
+}
+
+func (f agentLinksFixture) body(links string) string {
+	body := agentWithCapabilities("Linked agent", "")
+	if links == "" {
+		return body
+	}
+	return strings.TrimSuffix(body, "}") + `,"service_account_links":` + links + `}`
+}
+
+func (f agentLinksFixture) seed(t *testing.T, links map[id.ServiceID]id.ServiceAccountID) *storage.Agent {
+	t.Helper()
+	created := f.do(http.MethodPut, "/api/agents?external_id=registry", f.body(""))
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	agentID, err := id.ParseAgentID(f.decode(created)["id"].(string))
+	require.NoError(t, err)
+	stored, err := f.agents.Get(context.Background(), agentID)
+	require.NoError(t, err)
+	// Seed through storage so response and clearing tests do not depend on request mapping.
+	stored.ServiceAccountLinks = links
+	require.NoError(t, f.agents.Update(context.Background(), stored))
+	return stored
+}
+
+func assertAgentLinksResponse(t *testing.T, recorder *httptest.ResponseRecorder, want map[string]string, list bool) {
+	t.Helper()
+	var response map[string]json.RawMessage
+	if list {
+		var responses []map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &responses))
+		require.Len(t, responses, 1)
+		response = responses[0]
+	} else {
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+	}
+	require.Contains(t, response, "service_account_links", "every Agent response includes the map")
+	var got map[string]string
+	require.NoError(t, json.Unmarshal(response["service_account_links"], &got))
+	require.NotNil(t, got, "an unlinked Agent returns {}, never null")
+	assert.Equal(t, want, got)
+}
+
+func TestAgentsHandler_ServiceAccountLinksWriteReplacement(t *testing.T) {
+	for _, operation := range []string{"POST", "PUT", "reconcile create", "reconcile update", "reconcile replay"} {
+		for _, member := range []string{"UUID map", "omitted", "null", "empty"} {
+			for _, prefer := range []string{"", "reference-id=canonical"} {
+				t.Run(operation+"/"+member+"/"+prefer, func(t *testing.T) {
+					f := newAgentLinksFixture(t)
+					links := map[id.ServiceID]id.ServiceAccountID{f.serviceID: f.accountID}
+					wantStored := map[id.ServiceID]id.ServiceAccountID{}
+					wantResponse := map[string]string{}
+					memberJSON := ""
+					switch member {
+					case "UUID map":
+						memberJSON = f.linksJSON()
+						wantStored = links
+						wantResponse[f.serviceID.String()] = f.accountID.String()
+					case "null":
+						memberJSON = "null"
+					case "empty":
+						memberJSON = "{}"
+					}
+					method, path, status := http.MethodPost, "/api/agents", http.StatusCreated
+					var existing *storage.Agent
+					switch operation {
+					case "PUT", "reconcile update", "reconcile replay":
+						seedLinks := links
+						if operation == "reconcile replay" {
+							seedLinks = wantStored
+						} else if member == "UUID map" {
+							seedLinks = map[id.ServiceID]id.ServiceAccountID{f.serviceID: id.NewServiceAccountID()}
+						}
+						existing = f.seed(t, seedLinks)
+						method, path, status = http.MethodPut, "/api/agents?external_id=registry", http.StatusOK
+						if operation == "PUT" {
+							path = "/api/agents/" + existing.ID.String()
+						}
+					case "reconcile create":
+						method, path = http.MethodPut, "/api/agents?external_id=registry"
+					}
+					f.logs.Reset()
+					req := httptest.NewRequest(method, path, strings.NewReader(f.body(memberJSON)))
+					req.Header.Set("Prefer", prefer)
+					recorder := httptest.NewRecorder()
+					f.router.ServeHTTP(recorder, req)
+					require.Equal(t, status, recorder.Code, recorder.Body.String())
+					agentID, err := id.ParseAgentID(f.decode(recorder)["id"].(string))
+					require.NoError(t, err)
+					stored, err := f.agents.Get(context.Background(), agentID)
+					require.NoError(t, err)
+					if len(wantStored) == 0 {
+						assert.Empty(t, stored.ServiceAccountLinks, "omission, null and {} replace all stored links")
+					} else {
+						assert.Equal(t, wantStored, stored.ServiceAccountLinks)
+					}
+					if existing != nil {
+						assert.Equal(t, existing.ID, stored.ID)
+					}
+					if operation == "reconcile replay" {
+						assert.Equal(t, existing.CreatedAt, stored.CreatedAt)
+						assert.Equal(t, existing.UpdatedAt, stored.UpdatedAt)
+						assert.Empty(t, f.logs.String(), "unchanged reconciliation emits no mutation audit")
+					}
+					assertAgentLinksResponse(t, recorder, wantResponse, false)
+				})
+			}
+		}
+	}
+}
+
+func TestAgentsHandler_ServiceAccountLinksReadPresentation(t *testing.T) {
+	for _, state := range []string{"nil", "empty", "linked"} {
+		for _, path := range []string{"read", "list", "filtered list"} {
+			for _, prefer := range []string{"", "reference-id=canonical"} {
+				t.Run(state+"/"+path+"/"+prefer, func(t *testing.T) {
+					f := newAgentLinksFixture(t)
+					var links map[id.ServiceID]id.ServiceAccountID
+					want := map[string]string{}
+					if state != "nil" {
+						links = map[id.ServiceID]id.ServiceAccountID{}
+					}
+					if state == "linked" {
+						links[f.serviceID] = f.accountID
+						want[f.serviceID.String()] = f.accountID.String()
+					}
+					stored := f.seed(t, links)
+					url := "/api/agents"
+					switch path {
+					case "read":
+						url += "/" + stored.ID.String()
+					case "filtered list":
+						url += "?external_id=registry"
+					}
+					req := httptest.NewRequest(http.MethodGet, url, nil)
+					req.Header.Set("Prefer", prefer)
+					recorder := httptest.NewRecorder()
+					f.router.ServeHTTP(recorder, req)
+					require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+					if prefer != "" {
+						assert.Equal(t, prefer, recorder.Header().Get("Preference-Applied"))
+					}
+					assertAgentLinksResponse(t, recorder, want, path != "read")
+					after, err := f.agents.Get(context.Background(), stored.ID)
+					require.NoError(t, err)
+					assert.Equal(t, stored, after, "presentation does not rewrite link UUIDs")
+				})
+			}
+		}
+	}
+}
+
+func TestAgentsHandler_ServiceAccountLinksRejectInvalidMaps(t *testing.T) {
+	const serviceID = "880e8400-e29b-41d4-a716-446655440010"
+	const accountID = "990e8400-e29b-41d4-a716-446655440020"
+	for _, tc := range []struct {
+		name, value string
+		uuidError   bool
+	}{
+		{"canonical service key", `{"agent-service":"` + accountID + `"}`, true},
+		{"canonical account value", `{"` + serviceID + `":"robot-account"}`, true},
+		{"invalid service key", `{"not a UUID":"` + accountID + `"}`, true},
+		{"invalid account value", `{"` + serviceID + `":"not a UUID"}`, true},
+		{"empty service key", `{"":"` + accountID + `"}`, true},
+		{"empty account value", `{"` + serviceID + `":""}`, true},
+		{"array", `[]`, false},
+		{"string", `"links"`, false},
+		{"number", `42`, false},
+		{"boolean", `true`, false},
+		{"null account", `{"` + serviceID + `":null}`, false},
+		{"numeric account", `{"` + serviceID + `":42}`, false},
+		{"boolean account", `{"` + serviceID + `":true}`, false},
+		{"array account", `{"` + serviceID + `":[]}`, false},
+		{"object account", `{"` + serviceID + `":{}}`, false},
+	} {
+		for _, operation := range []string{"POST", "PUT", "reconcile create", "reconcile update"} {
+			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+				f := newAgentLinksFixture(t)
+				stored := f.seed(t, map[id.ServiceID]id.ServiceAccountID{f.serviceID: f.accountID})
+				before, err := f.agents.List(context.Background())
+				require.NoError(t, err)
+				method, path := http.MethodPost, "/api/agents"
+				switch operation {
+				case "PUT":
+					method, path = http.MethodPut, "/api/agents/"+stored.ID.String()
+				case "reconcile create":
+					method, path = http.MethodPut, "/api/agents?external_id=new-registry"
+				case "reconcile update":
+					method, path = http.MethodPut, "/api/agents?external_id=registry"
+				}
+				recorder := f.do(method, path, f.body(tc.value))
+				assert.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+				if tc.uuidError && recorder.Code == http.StatusBadRequest {
+					var response ErrorResponse
+					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+					assert.Equal(t, "validation failed", response.Error)
+					assert.Equal(t, "service_account_links keys and values must be UUIDs", response.Message)
+				}
+				after, err := f.agents.List(context.Background())
+				require.NoError(t, err)
+				assert.Equal(t, before, after, "invalid link maps cannot partially write an Agent")
+			})
+		}
+	}
+}
+
 func TestAgentsHandler_CapabilityLookupFailuresAreServerErrors(t *testing.T) {
 	outage := storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindConnection, nil, "connection refused")
 	for _, tc := range []struct {
