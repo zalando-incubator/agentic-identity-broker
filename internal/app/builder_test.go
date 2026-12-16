@@ -2105,11 +2105,12 @@ func TestBuilderStartsAndStopsTheImpersonationPolicyEngine(t *testing.T) {
 	assert.Len(t, logs.records(t, "impersonation policy revision admitted"), 1)
 
 	app, logs, err = buildTrustAnchorApp(t, opaBuilderConfig(t, "package other\n\nimport rego.v1\n\nresult := 1\n"))
-	require.NoError(t, err, "building never waits for the policy")
-	assert.False(t, app.EnduserReady())
-	err = app.AwaitStartup(context.Background())
-	require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.opa.startup_timeout")
-	require.ErrorContains(t, err, "decision_absent for rules[0] (governed)")
+	require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.opa")
+	assert.Nil(t, app, "local admission must finish before servers can bind")
+	var notReady *ports.PolicyNotReadyError
+	require.ErrorAs(t, err, &notReady)
+	assert.Equal(t, "decision_absent", notReady.Reason)
+	assert.Equal(t, "governed", notReady.Name)
 	assert.Len(t, logs.records(t, "impersonation policy not ready"), 1)
 }
 
@@ -2163,16 +2164,16 @@ func TestBuilderSelectedExchangeOPAStartupAndWiring(t *testing.T) {
 			store.Repos.Agents = &builderTestAgentRepo{}
 			logs := &logBuffer{}
 			app, err := NewBuilder().WithConfig(cfg).WithStorage(store).WithLogger(slog.New(slog.NewJSONHandler(logs, nil))).Build()
+			if !tc.ready {
+				require.ErrorContains(t, err, "token_exchange.authorization.opa.policy.path")
+				assert.Nil(t, app)
+				return
+			}
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, app.Shutdown(context.Background())) })
 			require.NotNil(t, app.TokenExchangeService, "OPA is a configured exchange policy without a CEL expression")
 			require.Len(t, app.policyEngines, 1, "the selected exchange engine participates in startup")
 			err = app.AwaitStartup(context.Background())
-			if !tc.ready {
-				require.ErrorContains(t, err, "token exchange policy readiness")
-				assert.False(t, app.EnduserReady())
-				return
-			}
 			require.NoError(t, err)
 			assert.True(t, app.EnduserReady())
 			assert.Len(t, logs.records(t, "token exchange policy revision admitted"), 1)

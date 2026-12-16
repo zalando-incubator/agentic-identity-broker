@@ -267,13 +267,13 @@ func (h *OAuth2TokenHandler) handleTokenExchange(w http.ResponseWriter, r *http.
 
 	if h.TokenExchange == nil {
 		diagnostic := tokenexchange.NewDiagnostic(tokenexchange.StageExchangeRouting, tokenexchange.DetailInternalUnclassified)
-		h.observeTokenExchange(ctx, span, diagnostic, nil, tokenexchange.ServiceRef{}, tokenexchange.AuthorizationRef{})
+		h.observeTokenExchange(ctx, span, diagnostic, nil, tokenexchange.ServiceRef{}, tokenexchange.AuthorizationRef{}, tokenexchange.PolicyDecisionRecord{})
 		writeErr := writeTokenExchangeErrorJSON(w, http.StatusBadRequest, map[string]string{
 			"error":             "unsupported_grant_type",
 			"error_description": "token exchange is not available in this deployment mode",
 		})
 		if writeErr != nil {
-			h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, diagnostic.ExchangeKind(), tokenexchange.ServiceRef{}, tokenexchange.AuthorizationRef{})
+			h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, diagnostic.ExchangeKind(), tokenexchange.ServiceRef{}, tokenexchange.AuthorizationRef{}, tokenexchange.PolicyDecisionRecord{})
 		}
 		return
 	}
@@ -396,29 +396,33 @@ func (h *OAuth2TokenHandler) writeTokenExchangeFailure(ctx context.Context, span
 	diagnostic := fallback
 	service := tokenexchange.ServiceRef{}
 	authorization := tokenexchange.AuthorizationRef{}
+	decision := tokenexchange.PolicyDecisionRecord{}
 	var exchangeErr *tokenexchange.TokenExchangeError
 	if errors.As(err, &exchangeErr) {
 		diagnostic = exchangeErr.Diagnostic().WithExchangeKind(fallback.ExchangeKind())
 		service = exchangeErr.Service()
 		if fallback.ExchangeKind() == tokenexchange.ExchangeThirdParty {
 			authorization = exchangeErr.Authorization()
+			decision = exchangeErr.PolicyDecision()
 		}
 	}
-	h.observeTokenExchange(ctx, span, diagnostic, err, service, authorization)
+	h.observeTokenExchange(ctx, span, diagnostic, err, service, authorization, decision)
 	if writeErr := h.handleTokenExchangeError(w, err); writeErr != nil {
-		h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, diagnostic.ExchangeKind(), service, authorization)
+		h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, diagnostic.ExchangeKind(), service, authorization, decision)
 	}
 }
 
 func (h *OAuth2TokenHandler) writeTokenExchangeSuccess(ctx context.Context, span trace.Span, w http.ResponseWriter, response *tokenexchange.TokenExchangeResponse, kind tokenexchange.ExchangeKind) {
 	authorization := tokenexchange.AuthorizationRef{}
+	decision := tokenexchange.PolicyDecisionRecord{}
 	if kind == tokenexchange.ExchangeThirdParty {
 		authorization = response.Authorization
+		decision = response.PolicyDecision
 	}
 	body, err := json.Marshal(response) // #nosec G117 -- OAuth2 token response is serialized for its direct HTTP response, not logging.
 	if err != nil {
 		diagnostic := tokenexchange.NewDiagnostic(tokenexchange.StageResponseWrite, tokenexchange.DetailResponseWriteFailed).WithExchangeKind(kind)
-		h.writeTokenExchangeFailure(ctx, span, w, tokenexchange.NewServerError("token exchange response could not be encoded").WithCause(err).WithObservation(diagnostic, response.Service, authorization), diagnostic)
+		h.writeTokenExchangeFailure(ctx, span, w, tokenexchange.NewServerError("token exchange response could not be encoded").WithCause(err).WithObservation(diagnostic, response.Service, authorization).WithPolicyDecision(decision), diagnostic)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -426,21 +430,21 @@ func (h *OAuth2TokenHandler) writeTokenExchangeSuccess(ctx context.Context, span
 	w.Header().Set("Pragma", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	if n, writeErr := w.Write(body); writeErr != nil || n != len(body) {
-		h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, kind, response.Service, authorization)
+		h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, kind, response.Service, authorization, decision)
 		return
 	}
-	h.observeTokenExchange(ctx, span, tokenexchange.SuccessDiagnostic(kind), nil, response.Service, authorization)
+	h.observeTokenExchange(ctx, span, tokenexchange.SuccessDiagnostic(kind), nil, response.Service, authorization, decision)
 }
 
-func (h *OAuth2TokenHandler) observeTokenExchangeResponseWriteFailure(ctx context.Context, span trace.Span, cause error, kind tokenexchange.ExchangeKind, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef) {
+func (h *OAuth2TokenHandler) observeTokenExchangeResponseWriteFailure(ctx context.Context, span trace.Span, cause error, kind tokenexchange.ExchangeKind, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef, decision tokenexchange.PolicyDecisionRecord) {
 	diagnostic := tokenexchange.NewDiagnostic(tokenexchange.StageResponseWrite, tokenexchange.DetailResponseWriteFailed).WithExchangeKind(kind)
 	if ctx.Err() != nil && errors.Is(cause, ctx.Err()) {
 		diagnostic = tokenexchange.NewDiagnostic(tokenexchange.StageResponseWrite, tokenexchange.DetailCallerCanceled).WithExchangeKind(kind)
 	}
-	h.observeTokenExchange(ctx, span, diagnostic, nil, service, authorization)
+	h.observeTokenExchange(ctx, span, diagnostic, nil, service, authorization, decision)
 }
 
-func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trace.Span, diagnostic tokenexchange.Diagnostic, err error, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef) {
+func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trace.Span, diagnostic tokenexchange.Diagnostic, err error, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef, decision tokenexchange.PolicyDecisionRecord) {
 	attrs := []attribute.KeyValue{
 		attribute.String("token_exchange.outcome", string(diagnostic.Outcome())),
 		attribute.String("token_exchange.recovery_action", string(diagnostic.RecoveryAction())),
@@ -496,6 +500,16 @@ func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trac
 		}
 		for _, attr := range attrs {
 			logAttrs = append(logAttrs, slog.Any(string(attr.Key), attr.Value.AsInterface()))
+		}
+		logAttrs = appendPolicyAuditAttrs(logAttrs, decision)
+		if !service.ID.IsZero() {
+			logAttrs = append(logAttrs, slog.Any("service_id", service.ID))
+		}
+		if !authorization.AgentID.IsZero() {
+			logAttrs = append(logAttrs, slog.Any("agent_id", authorization.AgentID))
+		}
+		if !authorization.GrantID.IsZero() {
+			logAttrs = append(logAttrs, slog.Any("grant_id", authorization.GrantID))
 		}
 		if succeeded {
 			h.Logger.LogAttrs(ctx, slog.LevelInfo, "token exchange succeeded", logAttrs...)

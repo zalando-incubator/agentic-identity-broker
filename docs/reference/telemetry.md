@@ -189,7 +189,7 @@ Error status: whether the span can end with status `Error`.
 | [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead. |
 | [`tokenexchange.impersonation`](#tokenexchangeimpersonation) | Internal | `tokenexchange` | Yes | RFC 8693 impersonation request in the broker. |
 | [`tokenexchange.impersonation.opa_evaluate`](#tokenexchangeimpersonationopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request. |
-| [`tokenexchange.token_exchange.opa_evaluate`](#tokenexchangetoken_exchangeopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates the third-party caller policy on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed. |
+| [`tokenexchange.token_exchange.opa_evaluate`](#tokenexchangetoken_exchangeopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed. |
 | [`tokenexchange.verify_agent_access`](#tokenexchangeverify_agent_access) | Internal | `tokenexchange` | Yes | Checks that the principal has an active grant for the agent. |
 
 ## Metrics
@@ -2331,7 +2331,7 @@ Started in `internal/adapters/policy/opa/revision.go`.
 
 ### tokenexchange.token_exchange.opa_evaluate
 
-Evaluates the third-party caller policy on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
+Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
 
 Started in `internal/adapters/policy/opa/revision.go`.
 
@@ -2564,7 +2564,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 
 | Attribute | Description |
 |---|---|
-| `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`. |
+| `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant, or a caller-policy denial without consent recovery. `error` is a failed request, with the status in `http.response.status_code`. |
 | `access_evaluation.max_age` | Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry. |
 | `agent_id` | ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent. |
 | `approval.agent_id` | ID of the agent that asked to call the tool. |
@@ -2828,8 +2828,8 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `jwks_unavailable` | The broker could not fetch the signing keys that it needs to verify the subject token, an actor token or the client assertion. |
 | `jwt_configuration` | The token validation settings, such as issuers, audience or clock skew, are invalid, which stops the broker at startup instead of failing a request. |
 | `none` | The exchange or access evaluation succeeded, and broker spans and logs then leave out the failure detail. |
-| `opa_decision_invalid` | An impersonation rule's OPA decision was undefined for the request or was not exactly one allow or deny object. Give the policy a default decision. Later rules are not tried. |
-| `opa_evaluation_failed` | An impersonation rule's OPA policy failed, raised a built-in error, or timed out while it ran. The request fails without trying later rules. |
+| `opa_decision_invalid` | An OPA decision was undefined for the request or was not exactly one allow or deny object during third-party caller authorization or impersonation. Give the policy a default decision. Impersonation does not try later rules. |
+| `opa_evaluation_failed` | An OPA policy failed, raised a built-in error, or timed out during third-party caller authorization or impersonation. The request fails closed; impersonation does not try later rules. |
 | `provider_client_rejected` | The provider answered the refresh with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the service. |
 | `provider_rejected` | The provider refused the refresh with a 4xx error that is neither a client rejection nor `invalid_grant`. |
 | `provider_response_invalid` | The provider answered the refresh with a success status but a malformed or oversized body, or one without an access token. |

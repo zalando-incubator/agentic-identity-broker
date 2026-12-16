@@ -256,6 +256,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	var serviceRef ServiceRef
 	var serviceScope string
 	var authRef AuthorizationRef
+	var decision PolicyDecisionRecord
 	stage := StageRequestValidation
 	defer func() {
 		if err == nil {
@@ -276,7 +277,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		if serviceScope != "" && tokenErr.ErrorURI() != "" {
 			tokenErr = tokenErr.WithScope(serviceScope)
 		}
-		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef)
+		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef).WithPolicyDecision(decision)
 	}()
 	if ctx.Err() != nil {
 		return nil, NewServerErrorWithCause("token exchange canceled", ctx.Err()).WithDiagnostic(NewDiagnostic(stage, DetailCallerCanceled))
@@ -300,12 +301,14 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	if err != nil {
 		var tokenErr *TokenExchangeError
 		if errors.As(err, &tokenErr) {
+			decision = tokenErr.PolicyDecision()
 			stage = tokenErr.Diagnostic().Stage()
 			serviceRef = tokenErr.Service()
 			authRef = tokenErr.Authorization()
 		}
 		return nil, err
 	}
+	decision = resolved.PolicyDecision
 	principal, agent, service, grant := resolved.Principal, resolved.Agent, resolved.Service, resolved.Grant
 	serviceRef = ServiceRef{ID: service.ID}
 	serviceScope = s.oauth2SessionService.ServiceScope(service)
@@ -389,6 +392,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	response.AgentID = agent.ID.String()
 	response.Service = serviceRef
 	response.Authorization = authRef
+	response.PolicyDecision = decision
 
 	return response, nil
 }

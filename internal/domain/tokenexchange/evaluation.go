@@ -95,15 +95,16 @@ const (
 // consent URL. A RequestFailure carries the HTTP Status. Diagnostic, Service and
 // Authorization are the credential-free observation for audit.
 type GrantDecision struct {
-	Kind          DecisionKind
-	Context       *GrantContext
-	MaxAge        int
-	Detail        FailureDetail
-	ConsentURL    string
-	Status        int
-	Diagnostic    Diagnostic
-	Service       ServiceRef
-	Authorization AuthorizationRef
+	Kind           DecisionKind
+	Context        *GrantContext
+	MaxAge         int
+	Detail         FailureDetail
+	ConsentURL     string
+	Status         int
+	Diagnostic     Diagnostic
+	Service        ServiceRef
+	Authorization  AuthorizationRef
+	PolicyDecision PolicyDecisionRecord `json:"-"`
 }
 
 // ServiceCanonicalIDReader batch-loads canonical service IDs.
@@ -149,7 +150,9 @@ func IsConsentDenialDetail(detail FailureDetail) bool {
 }
 
 // Evaluate validates the request, resolves the resolved and classifies the result.
-func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvaluationRequest, clientAssertion string) GrantDecision {
+func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvaluationRequest, clientAssertion string) (decision GrantDecision) {
+	var policyDecision PolicyDecisionRecord
+	defer func() { decision.PolicyDecision = policyDecision }()
 	anchor, err := validateEvaluationRequest(req)
 	if err != nil {
 		return requestFailure(err)
@@ -171,8 +174,13 @@ func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvalua
 		RequireCallingPeer: true,
 	})
 	if err != nil {
+		var tokenErr *TokenExchangeError
+		if errors.As(err, &tokenErr) {
+			policyDecision = tokenErr.PolicyDecision()
+		}
 		return s.classify(err)
 	}
+	policyDecision = resolved.PolicyDecision
 
 	grantRef := authorizationRef(resolved.Principal, resolved.Agent.ID, resolved.Grant)
 	serviceRef := ServiceRef{ID: resolved.Service.ID}

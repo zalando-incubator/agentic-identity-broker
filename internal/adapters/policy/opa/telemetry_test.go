@@ -308,11 +308,8 @@ func TestStartupAndRejectedSourcesNeverExportPolicyOrBootstrapValues(t *testing.
 				writeTree(t, dir, map[string]string{"p.rego": tc.module, "data.json": `{"private":"` + telemetryMarker + `"}`})
 				src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: dir}},
 					[]ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), consumer, c.logger())
-				require.NoError(t, err)
-				defer src.Stop(context.Background())
-				err = awaitReady(t, src, time.Second)
-				require.Error(t, err)
-				assert.Nil(t, src.Current())
+				require.Error(t, err, "invalid local revisions fail before the application can bind")
+				assert.Nil(t, src)
 				assert.NotContains(t, err.Error(), telemetryMarker)
 				assert.Contains(t, c.logs.String(), consumer.EventPrefix+".revision_rejected")
 				assert.Contains(t, c.logs.String(), consumer.EventPrefix+".startup_failed")
