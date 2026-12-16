@@ -915,7 +915,7 @@ func TestServiceAccountService_Delete(t *testing.T) {
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
-		assert.Equal(t, "service account is bound by an agent grant", storageErr.Message)
+		assert.Equal(t, "service account is linked by an agent", storageErr.Message)
 
 		h.bindings.bound, h.bindings.err = false, errors.New("grant store down")
 		require.Error(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil))
@@ -923,6 +923,86 @@ func TestServiceAccountService_Delete(t *testing.T) {
 		assert.Len(t, h.repo.accounts, 1)
 		assert.Empty(t, h.eventRecords(t, "service.service_account.deleted"))
 	})
+}
+
+type serviceAccountTestLinks map[id.AgentID]id.ServiceAccountID
+
+func (links serviceAccountTestLinks) IsBound(_ context.Context, accountID id.ServiceAccountID) (bool, error) {
+	for _, linkedID := range links {
+		if linkedID == accountID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func TestServiceAccountService_DeleteLinkProtection(t *testing.T) {
+	ctx := context.Background()
+	h := newSAHarness(t)
+	jwt := h.token(t, "k", h.now.Add(time.Hour))
+	created := h.create(t, "linked-account", jwt)
+	first, second := id.NewAgentID(), id.NewAgentID()
+	links := serviceAccountTestLinks{first: created.Account.ID, second: created.Account.ID}
+	h.service.bindings = links
+	h.resetLogs()
+	writes := h.repo.writes
+
+	for _, remaining := range []int{2, 1} {
+		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
+		require.ErrorIs(t, err, ErrServiceAccountBound)
+		var storageErr *storage.StorageError
+		require.ErrorAs(t, err, &storageErr)
+		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+		assert.Equal(t, "service account is linked by an agent", storageErr.Message)
+		assert.Len(t, links, remaining)
+		assert.Equal(t, writes, h.repo.writes)
+		assert.Equal(t, created.Account, h.repo.accounts[created.Account.ID])
+		assert.Empty(t, h.eventRecords(t, "service.service_account.deleted"))
+		delete(links, first)
+	}
+
+	delete(links, second)
+	require.NoError(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil))
+	assert.Empty(t, h.repo.accounts)
+	assert.Equal(t, writes+1, h.repo.writes)
+	require.Len(t, h.eventRecords(t, "service.service_account.deleted"), 1)
+	h.assertLogsFreeOf(t, jwt)
+}
+
+func TestServiceAccountService_DeleteLinkFKRace(t *testing.T) {
+	for _, conditional := range []bool{false, true} {
+		t.Run(strconv.FormatBool(conditional), func(t *testing.T) {
+			ctx := context.Background()
+			h := newSAHarness(t)
+			jwt := h.token(t, "k", h.now.Add(time.Hour))
+			created := h.create(t, "racing-account", jwt)
+			h.resetLogs()
+			writes := h.repo.writes
+			h.repo.deleteErr = storage.NewStorageError("Delete", storage.ErrorKindConflict,
+				ports.ErrServiceAccountLinked, ports.ErrServiceAccountLinked.Error())
+			var expected *int64
+			if conditional {
+				expected = &created.Account.Version
+			}
+
+			err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, expected)
+
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+			assert.Equal(t, "service account is linked by an agent", storageErr.Message)
+			assert.Equal(t, writes, h.repo.writes)
+			assert.Equal(t, created.Account, h.repo.accounts[created.Account.ID])
+			assert.Empty(t, h.eventRecords(t, "service.service_account.deleted"))
+			require.ErrorIs(t, err, ErrServiceAccountBound)
+			records := h.eventRecords(t, "service.service_account.write_failed")
+			require.Len(t, records, 1)
+			assert.Equal(t, "WARN", records[0]["level"])
+			assert.Equal(t, "conflict", records[0]["error_kind"])
+			assert.Equal(t, "delete", records[0]["operation"])
+			h.assertLogsFreeOf(t, jwt)
+		})
+	}
 }
 
 // ---- concurrent writers and response status ----

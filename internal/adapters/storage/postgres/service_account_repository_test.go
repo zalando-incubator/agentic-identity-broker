@@ -7,11 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
@@ -22,6 +24,64 @@ func serviceAccountIntegrationFixture(serviceID id.ServiceID, canonicalID string
 		Scopes: []string{"read"}, Credential: model.NewEncryptedSecret([]byte("ciphertext")),
 		Summary:   model.CredentialSummary{Format: model.CredentialFormatSignedJWT, Use: model.CredentialUseAccessToken, Fingerprint: "SHA256:x"},
 		CreatedAt: now, UpdatedAt: now,
+	}
+}
+
+func TestServiceAccountRepository_DeleteLinkProtection(t *testing.T) {
+	for _, expiredGrant := range []bool{false, true} {
+		name := "absent self-grants"
+		if expiredGrant {
+			name = "expired self-grants"
+		}
+		t.Run(name, func(t *testing.T) {
+			adapter, cleanup := setupMigratedAdapter(t)
+			defer cleanup()
+			ctx := context.Background()
+			account := newLinkTestAccount(t, adapter)
+			accounts := NewServiceAccountRepository(adapter)
+			agents := NewAgentRepository(adapter)
+			first, second := newLinkTestAgent(t, adapter, "first"), newLinkTestAgent(t, adapter, "second")
+			for _, agent := range []*storage.Agent{first, second} {
+				require.NoError(t, agents.Create(ctx, agent))
+				seedAgentAccountLinks(t, adapter, agent.ID, map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID})
+				if expiredGrant {
+					past := time.Now().UTC().Add(-time.Hour)
+					_, err := adapter.db.ExecContext(ctx, `INSERT INTO user_grants
+						(id, principal_kind, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
+						VALUES ($1, 'agent', $2, $3, $4, '[]'::jsonb, $4, $4)`,
+						id.NewGrantID(), agent.ID.String(), agent.ID, past)
+					require.NoError(t, err)
+				}
+			}
+
+			for _, agent := range []*storage.Agent{first, second} {
+				recorder := recordStorageSpans(t)
+				err := accounts.Delete(ctx, account.ServiceID, account.ID, nil)
+				assert.ErrorIs(t, err, ports.ErrServiceAccountLinked)
+				var storageErr *storage.StorageError
+				require.ErrorAs(t, err, &storageErr)
+				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+				assert.Equal(t, "service account is linked by an agent", storageErr.Message)
+				assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, "storage.delete.service_account"), codes.Unset, "", "conflict")
+				stored, err := accounts.Get(ctx, account.ServiceID, account.ID)
+				require.NoError(t, err)
+				assert.Equal(t, account, stored)
+				assert.Equal(t, map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID}, storedAgentAccountLinks(t, adapter, agent.ID))
+				_, err = adapter.db.ExecContext(ctx, `DELETE FROM agent_service_account_links WHERE agent_id = $1`, agent.ID)
+				require.NoError(t, err)
+			}
+
+			require.NoError(t, accounts.Delete(ctx, account.ServiceID, account.ID, nil))
+			_, err := accounts.Get(ctx, account.ServiceID, account.ID)
+			assert.True(t, ports.IsNotFoundErr(err))
+			var grants int
+			require.NoError(t, adapter.db.GetContext(ctx, &grants, `SELECT COUNT(*) FROM user_grants WHERE principal_kind = 'agent'`))
+			if expiredGrant {
+				assert.Equal(t, 2, grants, "removing links and deleting an account leaves saved grants untouched")
+			} else {
+				assert.Zero(t, grants)
+			}
+		})
 	}
 }
 
