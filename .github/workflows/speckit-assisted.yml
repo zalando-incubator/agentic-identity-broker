@@ -71,6 +71,7 @@ jobs:
       review: ${{ steps.route.outputs.review }}
       proposal: ${{ steps.route.outputs.proposal }}
       validation: ${{ steps.route.outputs.validation }}
+      slot: ${{ steps.route.outputs.slot }}
       round: ${{ steps.route.outputs.round }}
       continuation: ${{ steps.route.outputs.continuation }}
       chunk: ${{ steps.route.outputs.chunk }}
@@ -95,6 +96,8 @@ jobs:
             try {
               const result = await route({ github, context });
               for (const [key, value] of Object.entries(result)) core.setOutput(key, value);
+              // Expressions have no modulo, so the PR or issue number picks one of the four agent slots here.
+              core.setOutput('slot', String(Number(result.pr || result.issue || 0) % 4));
               core.info(`Spec Kit route: ${result.action}`);
             } catch (error) {
               core.setOutput('error', error.message);
@@ -191,6 +194,7 @@ jobs:
     with:
       issue: ${{ fromJSON(needs.route.outputs.issue) }}
       comment: ${{ fromJSON(needs.route.outputs.comment || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -217,6 +221,7 @@ jobs:
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.action == 'clarify' && needs.route.outputs.comment || '0') }}
       review: ${{ fromJSON(needs.route.outputs.action == 'clarify' && needs.route.outputs.review || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -305,6 +310,7 @@ jobs:
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.action == 'plan' && needs.route.outputs.comment || '0') }}
       review: ${{ fromJSON(needs.route.outputs.action == 'plan' && needs.route.outputs.review || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -326,6 +332,7 @@ jobs:
     with:
       phase: tasks
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -359,6 +366,7 @@ jobs:
         data-model.md, contracts/, quickstart.md) and any ADR or API contract drafts. Judge each dimension by what the
         plan commits to build, and report gaps and contradictions in the design, not missing code. Phrase every
         recommended change as an edit to the planning artifacts.
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -380,6 +388,7 @@ jobs:
     with:
       phase: analyze
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -402,6 +411,7 @@ jobs:
     with:
       phase: remediate
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -423,6 +433,7 @@ jobs:
     with:
       phase: reanalyze
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -448,6 +459,7 @@ jobs:
       comment: ${{ fromJSON(needs.route.outputs.comment || '0') }}
       validation: ${{ fromJSON(needs.route.outputs.validation || '0') }}
       continuation: ${{ fromJSON(needs.route.outputs.continuation || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -467,6 +479,7 @@ jobs:
       pull-requests: read
     outputs:
       error: ${{ steps.verify.outputs.error }}
+      status: ${{ steps.verify.outputs.status }}
     steps:
       - name: Checkout trusted verifier only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -484,7 +497,8 @@ jobs:
           script: |
             const { verify } = require('./.github/scripts/speckit-automation.cjs');
             try {
-              await verify({ github, context, comment: process.env.RESULT_COMMENT, phase: process.env.RESULT_PHASE });
+              const result = await verify({ github, context, comment: process.env.RESULT_COMMENT, phase: process.env.RESULT_PHASE });
+              core.setOutput('status', result.status);
             } catch (error) {
               core.setOutput('error', error.message);
               throw error;
@@ -535,13 +549,15 @@ jobs:
             }
 
   # A completed implementation, or a maintainer's /architecture-review, gets the architectural review in this run.
-  # A CI repair does not: the implementation it repairs was already reviewed.
+  # A CI repair does not: the implementation it repairs was already reviewed. Nor does a partial chunk: the run that
+  # completes the implementation reviews all of it.
   review:
     needs: [route, implement, verify]
     if: >-
       always() && needs.route.result == 'success' &&
       (needs.route.outputs.action == 'review' ||
-        (needs.implement.result == 'success' && needs.verify.result == 'success' && needs.route.outputs.validation == ''))
+        (needs.implement.result == 'success' && needs.verify.result == 'success' &&
+          needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''))
     permissions:
       actions: read
       checks: read
@@ -552,6 +568,7 @@ jobs:
     with:
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.action == 'review' && needs.route.outputs.comment || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -615,6 +632,7 @@ jobs:
     with:
       phase: remediate-review
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -639,6 +657,7 @@ jobs:
       phase: apply-review
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
       proposal: ${{ fromJSON(needs.route.outputs.proposal) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -697,6 +716,7 @@ jobs:
       focus: >-
         Verify that the findings of the previous architecture review are resolved by the remediation commits,
         and check those commits for new concerns. Keep the review of unchanged code brief.
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}

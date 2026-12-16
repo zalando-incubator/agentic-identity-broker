@@ -5,6 +5,10 @@ intent: Deliver the maintainer-approved remediation of architecture review findi
 on:
   workflow_call:
     inputs:
+      # One of four agent job slots, so up to four pull requests run this workflow at the same time.
+      slot:
+        type: number
+        default: 0
       phase:
         type: string
         default: apply-review
@@ -14,6 +18,8 @@ on:
       proposal:
         type: number
         required: true
+concurrency:
+  job-discriminator: ${{ inputs.slot }}
 imports:
   - shared/speckit-common.md
   - shared/speckit-review-instructions.md
