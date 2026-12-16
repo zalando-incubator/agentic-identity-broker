@@ -434,8 +434,9 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 				}
 				switch surface {
 				case pages.AgentIconOverview:
-					Expect(j.consent.ClickOverviewRevokeButton(j.ctx)).To(Succeed())
+					Expect(j.consent.ClickOverviewRevokeButtonForAgent(j.ctx, j.agents[0].Name)).To(Succeed())
 					Expect(j.consent.WaitForRevokeDialog(j.ctx)).To(Succeed())
+					Expect(j.consent.GetRevokeDialog(j.ctx).InnerText()).To(ContainSubstring(j.agents[0].Name))
 					Expect(j.consent.CancelRevoke(j.ctx)).To(Succeed())
 				case pages.AgentIconDetail:
 					Expect(j.consent.ExpectGrantSuccess(func() error { return j.consent.SaveConsent(j.ctx) })).To(Succeed())
