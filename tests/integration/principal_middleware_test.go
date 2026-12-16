@@ -167,12 +167,14 @@ func TestPrincipalMiddlewareValidation(t *testing.T) {
 
 	tests := []struct {
 		name           string
+		headerSet      bool
 		headerValue    string
 		expectedStatus int
 		description    string
 	}{
 		{
 			name:           "valid principal",
+			headerSet:      true,
 			headerValue:    "admin@example.com",
 			expectedStatus: http.StatusOK,
 			description:    "Should allow valid principal",
@@ -185,18 +187,21 @@ func TestPrincipalMiddlewareValidation(t *testing.T) {
 		},
 		{
 			name:           "empty header value",
+			headerSet:      true,
 			headerValue:    "",
 			expectedStatus: http.StatusUnauthorized,
 			description:    "Should reject empty principal",
 		},
 		{
 			name:           "whitespace only",
+			headerSet:      true,
 			headerValue:    "   ",
 			expectedStatus: http.StatusUnauthorized,
 			description:    "Should reject whitespace-only principal",
 		},
 		{
 			name:           "too long principal",
+			headerSet:      true,
 			headerValue:    strings.Repeat("a", 201),
 			expectedStatus: http.StatusBadRequest,
 			description:    "Should reject principal exceeding 200 characters",
@@ -209,9 +214,10 @@ func TestPrincipalMiddlewareValidation(t *testing.T) {
 			req, err := http.NewRequest(http.MethodGet, url, nil)
 			require.NoError(t, err)
 
-			if tt.headerValue != "" {
+			if tt.headerSet {
 				req.Header.Set("X-Remote-User", tt.headerValue)
 			}
+			require.Equal(t, tt.headerSet, req.Header.Values("X-Remote-User") != nil, "principal header presence")
 
 			client := &http.Client{}
 			resp, err := client.Do(req)
