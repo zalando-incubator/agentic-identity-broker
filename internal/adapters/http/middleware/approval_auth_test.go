@@ -44,7 +44,7 @@ func (p *staticJWKSProvider) GetKey(_ context.Context, kid string) (jwk.Key, err
 	return key, nil
 }
 
-func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpression string) (*ApprovalRequestAuthenticator, *rsa.PrivateKey) {
+func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpression string, agentSubjectExpression ...string) (*ApprovalRequestAuthenticator, *rsa.PrivateKey) {
 	t.Helper()
 
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -72,7 +72,12 @@ func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpressio
 	)
 	require.NoError(t, err)
 
+	var detector string
+	if len(agentSubjectExpression) != 0 {
+		detector = agentSubjectExpression[0]
+	}
 	celEvaluator, err := tokenexchange.NewCELEvaluator(tokenexchange.CELEvaluatorConfig{
+		AgentSubjectExpression:  detector,
 		PrincipalExpression:     "subject_token.sub",
 		AgentIDExpression:       "subject_token.azp",
 		AuthorizationExpression: authorizationExpression,
@@ -80,7 +85,7 @@ func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpressio
 	})
 	require.NoError(t, err)
 
-	return NewApprovalRequestAuthenticator(jwtValidator, celEvaluator), privateKey
+	return NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(jwtValidator, celEvaluator, tokenexchange.NewCELCallerPolicy(celEvaluator))), privateKey
 }
 
 func signApprovalJWT(t *testing.T, privateKey *rsa.PrivateKey, claims map[string]any) string {
@@ -304,7 +309,7 @@ func TestRequireApprovalSubjectTokenAndClientAssertion(t *testing.T) {
 	})
 
 	t.Run("returns 503 when validation dependencies are unavailable", func(t *testing.T) {
-		handler := RequireApprovalSubjectTokenAndClientAssertion(NewApprovalRequestAuthenticator(nil, nil))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := RequireApprovalSubjectTokenAndClientAssertion(NewApprovalRequestAuthenticatorWithAuthorizer(nil))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		}))
 
@@ -472,13 +477,7 @@ func TestApprovalAuthRejectsAgentSubjectTokens(t *testing.T) {
 	}
 
 	t.Run("detector failure fails closed", func(t *testing.T) {
-		auth, privateKey := newApprovalRequestAuthenticatorForTest(t, "true")
-		evaluator, err := tokenexchange.NewCELEvaluator(tokenexchange.CELEvaluatorConfig{
-			PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp",
-			AgentSubjectExpression: "subject_token.sub == subject_token.missing", AuthorizationExpression: "true",
-		})
-		require.NoError(t, err)
-		auth.celEvaluator = evaluator
+		auth, privateKey := newApprovalRequestAuthenticatorForTest(t, "true", "subject_token.sub == subject_token.missing")
 		called := false
 		handler := RequireApprovalSubjectToken(auth)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			called = true

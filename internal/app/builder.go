@@ -742,7 +742,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	approvalAuthRequested := b.config.TokenExchange.ClaimExtraction.AgentSubjectExpression != "" ||
 		b.config.TokenExchange.ClaimExtraction.PrincipalExpression != "" ||
 		b.config.TokenExchange.ClaimExtraction.AgentIDExpression != "" ||
-		b.config.TokenExchange.Authorization.CEL.Expression != ""
+		b.config.TokenExchange.Authorization.CEL.Expression != "" ||
+		b.config.TokenExchange.Authorization.Type == "opa"
 	if approvalAuthRequested && clientAssertionIssuerURI == "" {
 		return nil, fmt.Errorf("token exchange / approval authentication is configured (token_exchange.claim_extraction or authorization) but no client-assertion trust anchor is set: set token_exchange.client_assertion.issuer_uri (required in local mode; defaults to oauth2_authorization_server.proxy.upstream_issuer_uri in proxy/hybrid mode)")
 	}
@@ -1437,10 +1438,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}
 
-	app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(nil, nil)
+	app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticatorWithAuthorizer(nil)
 
 	var approvalJWTValidator *tokenexchange.JWTValidator
 	var approvalCELEvaluator *tokenexchange.CELEvaluator
+	var callerPolicy tokenexchange.CallerPolicy
 	if approvalAuthEnabled {
 		if jwksPublisher == nil {
 			return nil, fmt.Errorf("approval authentication requires JWKS publisher, but none was wired")
@@ -1507,9 +1509,20 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create JWT validator for approval authentication: %w", err)
 		}
-		if b.config.TokenExchange.Authorization.Type != "opa" {
-			app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(approvalJWTValidator, approvalCELEvaluator)
+		callerPolicy = tokenexchange.NewCELCallerPolicy(approvalCELEvaluator)
+		if b.config.TokenExchange.Authorization.Type == "opa" {
+			policy, err := tokenexchange.NewOPACallerPolicy(b.config.TokenExchange.Authorization.OPA,
+				func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
+					return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.TokenExchangeConsumer, b.logger)
+				}, b.config.Server.EndUser.PublicURL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
+			}
+			app.addPolicyEngine(policyEngineLifecycle{await: policy.AwaitReady, ready: policy.Ready, close: policy.Close})
+			callerPolicy = policy
 		}
+		approvalAuthorizer := tokenexchange.NewApprovalAuthorizationService(approvalJWTValidator, approvalCELEvaluator, callerPolicy)
+		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticatorWithAuthorizer(approvalAuthorizer)
 	}
 
 	var authzenConfiguration *enduser.AuthZENConfigurationHandler
@@ -1531,18 +1544,6 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
-		}
-		callerPolicy := tokenexchange.NewCELCallerPolicy(approvalCELEvaluator)
-		if b.config.TokenExchange.Authorization.Type == "opa" {
-			policy, err := tokenexchange.NewOPACallerPolicy(b.config.TokenExchange.Authorization.OPA,
-				func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
-					return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.TokenExchangeConsumer, b.logger)
-				}, b.config.Server.EndUser.PublicURL)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
-			}
-			app.addPolicyEngine(policyEngineLifecycle{await: policy.AwaitReady, ready: policy.Ready, close: policy.Close})
-			callerPolicy = policy
 		}
 		tokenExchangeService.WithCallerPolicy(callerPolicy, app.ProviderService).WithCapabilities(app.CapabilityService)
 		app.TokenExchangeService = tokenExchangeService

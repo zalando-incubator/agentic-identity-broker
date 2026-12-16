@@ -2198,7 +2198,15 @@ func TestBuilderSelectedExchangeOPAStartupAndWiring(t *testing.T) {
 			approvalReq.Header.Set("Authorization", "Bearer "+string(signed))
 			recorder = httptest.NewRecorder()
 			httpmiddleware.RequireApprovalClientAssertion(app.ApprovalRequestAuthenticator)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(recorder, approvalReq)
-			assert.Equal(t, http.StatusServiceUnavailable, recorder.Code, "approval selected-policy wiring is deferred, never fall back to permissive CEL")
+			switch tc.detail {
+			case tokenexchange.DetailClientPolicyDenied:
+				assert.Equal(t, http.StatusUnauthorized, recorder.Code, "approvals share the selected denying policy")
+				assert.JSONEq(t, `{"error":"unauthorized","message":"client assertion not authorized"}`, recorder.Body.String())
+			case tokenexchange.DetailAgentMissing:
+				assert.Equal(t, http.StatusNoContent, recorder.Code, "approval authorization performs no Agent lookup")
+			default:
+				assert.Equal(t, http.StatusServiceUnavailable, recorder.Code, "approval policy faults fail closed without CEL fallback")
+			}
 		})
 	}
 }
