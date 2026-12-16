@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -114,6 +116,87 @@ func TestReconcileServiceAccountLinksLifecycle(t *testing.T) {
 			assert.Equal(t, got, again)
 			assert.Equal(t, before+1, writes)
 			assert.Empty(t, logs.String())
+		})
+	}
+}
+
+type incidentGrantRepository struct {
+	row    *storage.UserGrant
+	writes int
+}
+
+func (r *incidentGrantRepository) Get(context.Context, id.AgentID) (*storage.UserGrant, error) {
+	return r.row.Copy(), nil
+}
+
+func (r *incidentGrantRepository) Save(context.Context, *storage.UserGrant, *storage.GrantRevision) (bool, error) {
+	r.writes++
+	return false, errors.New("incident changes must not save a grant")
+}
+
+func (r *incidentGrantRepository) Delete(context.Context, id.AgentID, *storage.GrantRevision) (*storage.UserGrant, error) {
+	r.writes++
+	return nil, errors.New("incident changes must not delete a grant")
+}
+
+var _ ports.AgentGrantRepository = (*incidentGrantRepository)(nil)
+
+func TestReconcileIncidentChangesPreserveSavedGrant(t *testing.T) {
+	for _, change := range []string{"remove link", "rebind smaller ceiling", "drop declaration", "new mandatory capability", "broaden declaration"} {
+		t.Run(change, func(t *testing.T) {
+			f := newCapabilityFixture()
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}
+			oldAccount, smaller := id.NewServiceAccountID(), id.NewServiceAccountID()
+			existing.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{f.serviceA: oldAccount}
+			repo.agents[existing.ID] = existing.Copy()
+			saved := &storage.UserGrant{ID: id.NewGrantID(), Version: 3, PrincipalKind: id.PrincipalKindAgent,
+				Principal: id.NewPrincipal(existing.ID.String()), AgentID: existing.ID,
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.capA}}}}
+			grants := &incidentGrantRepository{row: saved.Copy()}
+			reader := consent.NewAgentGrantService(grants, repo)
+			before, err := reader.Get(t.Context(), existing.ID.String())
+			require.NoError(t, err)
+			svc := f.service(repo)
+			accountReads := 0
+			svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+				accountReads++
+				return &model.ServiceAccount{ID: accountID, ServiceID: serviceID, Kind: model.ServiceAccountKindJWTBearer, Scopes: []string{"smaller-than-a"}}, nil
+			}})
+			candidate := existing.Copy()
+			switch change {
+			case "remove link":
+				candidate.ServiceAccountLinks = nil
+			case "rebind smaller ceiling":
+				candidate.ServiceAccountLinks[f.serviceA] = smaller
+			case "drop declaration":
+				candidate.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capB, storage.RequirementTypeOptional))}
+			case "new mandatory capability":
+				candidate.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeMandatory))}
+			case "broaden declaration":
+				candidate.PermissionSets[0].Capabilities = nil
+			}
+			outcome, err := writeAgent(t, svc, repo, existing, candidate, "reconcile update")
+			require.NoError(t, err, "current definition validation must not consult or veto a stale saved grant")
+			assert.Equal(t, ReconcileUpdated, outcome)
+			assert.Equal(t, candidate.PermissionSets, repo.agents[existing.ID].PermissionSets)
+			assert.True(t, maps.Equal(candidate.ServiceAccountLinks, repo.agents[existing.ID].ServiceAccountLinks))
+			assert.Equal(t, len(candidate.ServiceAccountLinks), accountReads, "only linked-account ownership is checked")
+			after, err := reader.Get(t.Context(), existing.ID.String())
+			require.NoError(t, err)
+			assert.Equal(t, before, after, "GET returns saved IDs and revision, never repaired membership")
+			assert.Zero(t, grants.writes)
+			if change == "new mandatory capability" || change == "broaden declaration" {
+				defs := capability.NewDefinitions(mapValues(f.catalog.Definitions()))
+				selection, err := capability.AgentGrantSelection(candidate, map[id.PermissionSetID]*storage.PermissionSet{f.set.ID: f.set}, defs, saved.GrantedPermissionSets)
+				require.NoError(t, err)
+				if change == "new mandatory capability" {
+					assert.Contains(t, selection[0].GrantedCapabilityIDs, f.capB, "only an explicit grant rewrite fills new mandatory entries")
+				}
+				assert.Equal(t, []id.CapabilityID{f.capA}, after.Grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+			}
 		})
 	}
 }

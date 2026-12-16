@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,15 +150,18 @@ func (r *agentGrantCapabilityFake) GetByIDs(_ context.Context, ids []id.Capabili
 type agentGrantCeilingFake struct {
 	rows       []model.ServiceAccount
 	calls      int
+	requests   []map[id.ServiceID]id.ServiceAccountID
+	err        error
 	beforeRead func()
 }
 
-func (r *agentGrantCeilingFake) GetCeilings(context.Context, map[id.ServiceID]id.ServiceAccountID) ([]model.ServiceAccount, error) {
+func (r *agentGrantCeilingFake) GetCeilings(_ context.Context, links map[id.ServiceID]id.ServiceAccountID) ([]model.ServiceAccount, error) {
 	r.calls++
+	r.requests = append(r.requests, maps.Clone(links))
 	if r.beforeRead != nil {
 		r.beforeRead()
 	}
-	return slices.Clone(r.rows), nil
+	return slices.Clone(r.rows), r.err
 }
 
 type agentGrantLockFake struct {
@@ -245,6 +250,417 @@ func (f *agentGrantFixture) seed() *storage.UserGrant {
 }
 func (f *agentGrantFixture) replace(expiry *time.Time, expected *storage.GrantRevision) (*AgentGrantView, bool, error) {
 	return f.service.Replace(f.ctx, f.agents.row.ID.String(), f.request, expiry, expected)
+}
+
+func (f *agentGrantFixture) link(serviceID id.ServiceID, scopes ...string) {
+	accountID := id.NewServiceAccountID()
+	if f.agents.row.ServiceAccountLinks == nil {
+		f.agents.row.ServiceAccountLinks = make(map[id.ServiceID]id.ServiceAccountID)
+	}
+	f.agents.row.ServiceAccountLinks[serviceID] = accountID
+	f.ceilings.rows = append(f.ceilings.rows, model.ServiceAccount{
+		ID: accountID, ServiceID: serviceID, Kind: model.ServiceAccountKindJWTBearer, Scopes: scopes,
+	})
+}
+
+func assertAgentGrantValidation(t *testing.T, err error, reason AgentGrantRejectionReason, serviceID id.ServiceID) {
+	t.Helper()
+	require.ErrorIs(t, err, ErrGrantValidation)
+	var invalid *AgentGrantValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, reason, invalid.Reason)
+	assert.Contains(t, invalid.Message, serviceID.String())
+	require.NotErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)
+}
+
+func TestAgentGrantSelectedServiceView(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		setup  func(*agentGrantFixture, id.ServiceID, id.ServiceID)
+		reason AgentGrantRejectionReason
+	}{
+		{"mandatory selected capability needs a link", func(f *agentGrantFixture, _, _ id.ServiceID) {
+			f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+		}, AgentGrantMissingAccountLink},
+		{"agent capability tightening needs a link", func(f *agentGrantFixture, _, _ id.ServiceID) {
+			f.agents.row.PermissionSets[0].Capabilities = []storage.CapabilityEntry{{CapabilityID: f.capabilities.rows[0].ID, RequirementType: storage.RequirementTypeMandatory}}
+		}, AgentGrantMissingAccountLink},
+		{"mandatory set alone does not make an optional capability mandatory", func(f *agentGrantFixture, _, _ id.ServiceID) {
+			f.agents.row.PermissionSets[0].RequirementType = storage.RequirementTypeMandatory
+		}, ""},
+		{"optional selected capability may remain unlinked", func(_ *agentGrantFixture, _, _ id.ServiceID) {}, ""},
+		{"mandatory service requirement alone needs no link", func(f *agentGrantFixture, a, _ id.ServiceID) {
+			f.agents.row.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: a, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{"read"}}}
+		}, ""},
+		{"unselected optional set contributes no mandatory link", func(f *agentGrantFixture, a, b id.ServiceID) {
+			f.capabilities.rows[2].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: b, Scopes: []string{"write"}}}
+			f.sets.rows[1].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+			f.agents.row.ServiceRequirements = []storage.ServiceRequirement{
+				{ServiceID: a, RequirementType: storage.RequirementTypeOptional},
+				{ServiceID: b, RequirementType: storage.RequirementTypeMandatory},
+			}
+		}, ""},
+		{"unselected capability scopes do not enter the union", func(f *agentGrantFixture, a, _ id.ServiceID) {
+			f.capabilities.rows[1].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"write"}}}
+			f.link(a, "read")
+		}, ""},
+		{"linked optional capability still checks its ceiling", func(f *agentGrantFixture, a, _ id.ServiceID) {
+			f.link(a, "write")
+		}, AgentGrantCeilingExceeded},
+		{"raw scopes are not capped by agent required scopes", func(f *agentGrantFixture, a, _ id.ServiceID) {
+			f.capabilities.rows[0].ServiceScopes[0].Scopes = []string{"read", "write"}
+			f.agents.row.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: a, RequiredScopes: []string{"read"}, RequirementType: storage.RequirementTypeOptional}}
+			f.link(a, "read")
+		}, AgentGrantCeilingExceeded},
+		{"scope-less mandatory service still needs a link", func(f *agentGrantFixture, _, _ id.ServiceID) {
+			f.capabilities.rows[0].ServiceScopes[0].Scopes = nil
+			f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+		}, AgentGrantMissingAccountLink},
+		{"scope-less service with a supported linked account succeeds", func(f *agentGrantFixture, a, _ id.ServiceID) {
+			f.capabilities.rows[0].ServiceScopes[0].Scopes = nil
+			f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+			f.link(a, "unrelated")
+		}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a, b := id.NewServiceID(), id.NewServiceID()
+			f.request = f.request[:1]
+			f.request[0].GrantedCapabilityIDs = f.request[0].GrantedCapabilityIDs[:1]
+			f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+			tc.setup(f, a, b)
+			links := f.agents.row.Copy().ServiceAccountLinks
+			view, _, err := f.replace(nil, nil)
+			if tc.reason != "" {
+				assertAgentGrantValidation(t, err, tc.reason, a)
+				assert.Zero(t, f.repo.saves)
+				assert.Nil(t, f.repo.row)
+				assert.Empty(t, f.logs.String())
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, f.request, view.Grant.GrantedPermissionSets)
+				assert.Equal(t, links, f.agents.row.ServiceAccountLinks, "no implicit account selection or link creation")
+			}
+		})
+	}
+}
+
+func TestAgentGrantSelectedServiceUnion(t *testing.T) {
+	for _, missing := range []string{"", "second service link", "read", "write", "post"} {
+		t.Run(missing, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a, b := id.NewServiceID(), id.NewServiceID()
+			f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{
+				{ServiceID: a, Scopes: []string{"read", "write"}}, {ServiceID: b, Scopes: []string{"post"}},
+			}
+			f.capabilities.rows[1].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+			f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+			// The same capability is optional in the second selected set.
+			f.sets.rows[1].Capabilities = []storage.CapabilityEntry{{CapabilityID: f.capabilities.rows[0].ID, RequirementType: storage.RequirementTypeOptional}}
+			f.request[1].GrantedCapabilityIDs = []id.CapabilityID{f.capabilities.rows[0].ID}
+			aScopes, bScopes := []string{"read", "write"}, []string{"post"}
+			aScopes = slices.DeleteFunc(aScopes, func(scope string) bool { return scope == missing })
+			bScopes = slices.DeleteFunc(bScopes, func(scope string) bool { return scope == missing })
+			f.link(a, aScopes...)
+			if missing != "second service link" {
+				f.link(b, bScopes...)
+			}
+			view, _, err := f.replace(nil, nil)
+			if missing == "" {
+				require.NoError(t, err)
+				assert.Equal(t, f.request, view.Grant.GrantedPermissionSets, "shared IDs remain selected in each set without duplicate scope requirements")
+			} else {
+				serviceID, reason := a, AgentGrantCeilingExceeded
+				if missing == "post" || missing == "second service link" {
+					serviceID = b
+				}
+				if missing == "second service link" {
+					reason = AgentGrantMissingAccountLink
+				}
+				assertAgentGrantValidation(t, err, reason, serviceID)
+				assert.Zero(t, f.repo.saves)
+				assert.Nil(t, f.repo.row)
+				assert.Empty(t, f.logs.String())
+			}
+		})
+	}
+}
+
+func TestAgentGrantAllLinkedCeilingsSnapshot(t *testing.T) {
+	f := newAgentGrantFixture(t)
+	a, b, outside := id.NewServiceID(), id.NewServiceID(), id.NewServiceID()
+	f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+	f.capabilities.rows[1].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: b}}
+	f.link(a, "read")
+	f.link(b, "anything")
+	f.link(outside, "unselected")
+	links := maps.Clone(f.agents.row.ServiceAccountLinks)
+	assertLocked := func() { assert.True(t, f.lock.held) }
+	f.sets.beforeRead, f.capabilities.beforeRead, f.ceilings.beforeRead = assertLocked, assertLocked, assertLocked
+	f.agents.beforeGet = func(id.AgentID) {
+		if f.agents.gets > 1 {
+			assertLocked()
+		}
+	}
+	_, _, err := f.replace(nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []map[id.ServiceID]id.ServiceAccountID{links}, f.ceilings.requests, "one batch includes every exact linked pair, not just selected services")
+	assert.Equal(t, 1, f.ceilings.calls)
+	assert.Equal(t, 1, f.sets.calls)
+	assert.Equal(t, 1, f.capabilities.calls)
+	assert.Equal(t, links, f.agents.row.ServiceAccountLinks)
+}
+
+func TestAgentGrantCeilingSnapshotExactCoverage(t *testing.T) {
+	for _, mutation := range []string{"missing row", "wrong service", "wrong account", "duplicate row", "extra row"} {
+		t.Run(mutation, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a, b := id.NewServiceID(), id.NewServiceID()
+			f.link(a, "read")
+			f.link(b, "read")
+			before := f.seed()
+			switch mutation {
+			case "missing row":
+				f.ceilings.rows = f.ceilings.rows[1:]
+			case "wrong service":
+				f.ceilings.rows[0].ServiceID = id.NewServiceID()
+			case "wrong account":
+				f.ceilings.rows[0].ID = id.NewServiceAccountID()
+			case "duplicate row":
+				f.ceilings.rows = append(f.ceilings.rows, f.ceilings.rows[0])
+			case "extra row":
+				f.ceilings.rows = append(f.ceilings.rows, model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: id.NewServiceID(), Kind: model.ServiceAccountKindJWTBearer})
+			}
+			_, _, err := f.replace(nil, nil)
+			require.ErrorIs(t, err, ErrGrantValidation, "incomplete or inexact snapshot coverage must fail closed even for an equal selection")
+			assert.Zero(t, f.repo.gets)
+			assert.Zero(t, f.repo.saves)
+			assert.Equal(t, before, f.repo.row)
+			assert.Empty(t, f.logs.String())
+		})
+	}
+}
+
+func TestAgentGrantSnapshotReadFailureIsAtomic(t *testing.T) {
+	f := newAgentGrantFixture(t)
+	f.link(id.NewServiceID(), "read")
+	before := f.seed()
+	f.ceilings.err = errors.New("snapshot unavailable")
+	_, _, err := f.replace(nil, nil)
+	require.ErrorIs(t, err, f.ceilings.err)
+	assert.Zero(t, f.repo.gets)
+	assert.Zero(t, f.repo.saves)
+	assert.Equal(t, before, f.repo.row)
+	assert.Empty(t, f.logs.String())
+}
+
+func TestAgentGrantUnsupportedLinkedKinds(t *testing.T) {
+	for _, view := range []string{"mandatory", "scope-less", "optional", "outside selected view"} {
+		for _, kind := range []model.ServiceAccountKind{"", "undefined"} {
+			t.Run(view+"/"+string(kind), func(t *testing.T) {
+				f := newAgentGrantFixture(t)
+				a := id.NewServiceID()
+				if view != "outside selected view" {
+					f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+				}
+				if view == "scope-less" {
+					f.capabilities.rows[0].ServiceScopes[0].Scopes = nil
+				}
+				if view == "mandatory" {
+					f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+				}
+				f.link(a, "read")
+				f.ceilings.rows[0].Kind = kind
+				before := f.seed()
+				_, _, err := f.replace(nil, nil)
+				assertAgentGrantValidation(t, err, AgentGrantUnsupportedAccountKind, a)
+				require.EqualError(t, err, fmt.Sprintf("linked service account for service %s has an unsupported kind", a))
+				assert.Zero(t, f.repo.saves)
+				assert.Zero(t, f.repo.gets)
+				assert.Equal(t, before, f.repo.row)
+				assert.Empty(t, f.logs.String())
+			})
+		}
+	}
+}
+
+func TestAgentGrantLinkedKindValidationPrecedesExpiryAndSelection(t *testing.T) {
+	for _, fault := range []string{"expired", "undeclared selection"} {
+		t.Run(fault, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a := id.NewServiceID()
+			f.link(a, "read")
+			f.ceilings.rows[0].Kind = "undefined"
+			var expiry *time.Time
+			if fault == "expired" {
+				expiry = &f.now
+			} else {
+				f.request[0].PermissionSetID = id.NewPermissionSetID()
+			}
+			_, _, err := f.replace(expiry, nil)
+			assertAgentGrantValidation(t, err, AgentGrantUnsupportedAccountKind, a)
+			assert.Zero(t, f.repo.gets)
+			assert.Zero(t, f.repo.saves)
+			assert.Empty(t, f.logs.String())
+		})
+	}
+}
+
+func TestAgentGrantMissingUnselectedDefinitionsFailClosed(t *testing.T) {
+	for _, missing := range []string{"set", "capability"} {
+		t.Run(missing, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			f.request = f.request[:1]
+			before := f.seed()
+			if missing == "set" {
+				f.sets.rows = f.sets.rows[:1]
+			} else {
+				f.capabilities.rows = f.capabilities.rows[:3]
+			}
+			_, _, err := f.replace(nil, nil)
+			require.ErrorIs(t, err, ErrGrantValidation, "every definition offered by the declaration is required, even outside the selected view")
+			assert.Equal(t, before, f.repo.row)
+			assert.Zero(t, f.repo.gets)
+			assert.Zero(t, f.repo.saves)
+			assert.Empty(t, f.logs.String())
+		})
+	}
+}
+
+func TestAgentGrantServiceErrorsDeterministic(t *testing.T) {
+	for _, reason := range []AgentGrantRejectionReason{AgentGrantMissingAccountLink, AgentGrantCeilingExceeded, AgentGrantUnsupportedAccountKind} {
+		t.Run(string(reason), func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			ids := []id.ServiceID{id.NewServiceID(), id.NewServiceID()}
+			slices.SortFunc(ids, func(a, b id.ServiceID) int { return strings.Compare(a.String(), b.String()) })
+			// Catalogue, declaration and snapshot order deliberately oppose UUID order.
+			f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: ids[1], Scopes: []string{"read"}}, {ServiceID: ids[0], Scopes: []string{"read"}}}
+			f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+			if reason != AgentGrantMissingAccountLink {
+				f.link(ids[1], "write")
+				f.link(ids[0], "write")
+			}
+			if reason == AgentGrantUnsupportedAccountKind {
+				for i := range f.ceilings.rows {
+					f.ceilings.rows[i].Kind = "undefined"
+				}
+			}
+			_, _, err := f.replace(nil, nil)
+			assertAgentGrantValidation(t, err, reason, ids[0])
+			assert.NotContains(t, err.Error(), ids[1].String())
+			assert.Zero(t, f.repo.saves)
+			assert.Empty(t, f.logs.String())
+		})
+	}
+}
+
+func TestAgentGrantCurrentValidationBeforePreconditionOrNoop(t *testing.T) {
+	for _, fault := range []string{"missing link", "ceiling exceeded", "unsupported kind", "missing set", "missing capability"} {
+		for _, precondition := range []string{"absent", "current", "stale"} {
+			t.Run(fault+"/"+precondition, func(t *testing.T) {
+				f := newAgentGrantFixture(t)
+				a := id.NewServiceID()
+				f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+				f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+				f.link(a, "read")
+				before := f.seed()
+				var expected *storage.GrantRevision
+				if precondition != "absent" {
+					r := grantRevision(before)
+					if precondition == "stale" {
+						r.Version--
+					}
+					expected = &r
+				}
+				switch fault {
+				case "missing link":
+					delete(f.agents.row.ServiceAccountLinks, a)
+					f.ceilings.rows = nil
+				case "ceiling exceeded":
+					f.ceilings.rows[0].Scopes = []string{"write"}
+				case "unsupported kind":
+					f.ceilings.rows[0].Kind = "undefined"
+				case "missing set":
+					f.sets.rows = f.sets.rows[1:]
+				case "missing capability":
+					f.capabilities.rows = f.capabilities.rows[1:]
+				}
+				_, _, err := f.replace(nil, expected)
+				require.ErrorIs(t, err, ErrGrantValidation)
+				require.NotErrorIs(t, err, ports.ErrAgentGrantVersionMismatch, "invalid current inputs are 400 even with stale If-Match, never an accepted no-op")
+				assert.Zero(t, f.repo.gets)
+				assert.Zero(t, f.repo.saves)
+				assert.Equal(t, before, f.repo.row)
+				assert.Empty(t, f.logs.String())
+			})
+		}
+	}
+}
+
+func TestAgentGrantUsesFreshLockedServiceDefinitions(t *testing.T) {
+	for _, change := range []string{"scope widening", "link removal", "mandatory tightening"} {
+		t.Run(change, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a := id.NewServiceID()
+			f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+			f.link(a, "read")
+			f.lock.beforeLock = func() {
+				switch change {
+				case "scope widening":
+					f.capabilities.rows[0].ServiceScopes[0].Scopes = []string{"read", "write"}
+				case "link removal":
+					f.agents.row.ServiceAccountLinks = nil
+					f.ceilings.rows = nil
+					f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+				case "mandatory tightening":
+					f.capabilities.rows[1].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: id.NewServiceID()}}
+					f.sets.rows[0].Capabilities[1].RequirementType = storage.RequirementTypeMandatory
+				}
+			}
+			f.sets.beforeRead = func() { assert.True(t, f.lock.held) }
+			f.capabilities.beforeRead = func() { assert.True(t, f.lock.held) }
+			f.ceilings.beforeRead = func() { assert.True(t, f.lock.held) }
+			_, _, err := f.replace(nil, nil)
+			require.ErrorIs(t, err, ErrGrantValidation)
+			assert.Zero(t, f.repo.saves)
+			assert.Empty(t, f.logs.String())
+		})
+	}
+}
+
+func TestAgentGrantCASRetryRevalidatesLinksScopesAndCeilings(t *testing.T) {
+	for _, change := range []string{"link removal", "ceiling reduction", "scope widening", "unsupported kind"} {
+		t.Run(change, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a := id.NewServiceID()
+			f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+			f.sets.rows[0].Capabilities[0].RequirementType = storage.RequirementTypeMandatory
+			f.link(a, "read")
+			f.repo.save = func(*storage.UserGrant, *storage.GrantRevision) (bool, error) {
+				switch change {
+				case "link removal":
+					f.agents.row.ServiceAccountLinks = nil
+					f.ceilings.rows = nil
+				case "ceiling reduction":
+					f.ceilings.rows[0].Scopes = []string{"write"}
+				case "scope widening":
+					f.capabilities.rows[0].ServiceScopes[0].Scopes = []string{"read", "write"}
+				case "unsupported kind":
+					f.ceilings.rows[0].Kind = "undefined"
+				}
+				return false, ports.ErrAgentGrantVersionMismatch
+			}
+			_, _, err := f.replace(nil, nil)
+			require.ErrorIs(t, err, ErrGrantValidation, "a CAS conflict restarts the entire validation against current inputs")
+			assert.Equal(t, 1, f.repo.saves)
+			assert.Equal(t, 2, f.lock.calls)
+			assert.Equal(t, 2, f.sets.calls)
+			assert.Equal(t, 2, f.capabilities.calls)
+			assert.Equal(t, 2, f.ceilings.calls)
+			assert.Nil(t, f.repo.row)
+			assert.Empty(t, f.logs.String())
+		})
+	}
 }
 
 func TestAgentGrantLifecycle(t *testing.T) {

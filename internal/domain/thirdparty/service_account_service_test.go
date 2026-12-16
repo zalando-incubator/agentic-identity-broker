@@ -31,6 +31,7 @@ import (
 
 type fakeServiceAccountRepo struct {
 	accounts   map[id.ServiceAccountID]*model.ServiceAccount
+	grants     []*storage.UserGrant
 	writes     int
 	createErr  error
 	updateErr  error
@@ -744,6 +745,43 @@ func TestServiceAccountService_UpdateOutcomes(t *testing.T) {
 		assert.Equal(t, 1, reordered.repo.writes)
 		assert.Empty(t, reordered.eventRecords(t, "service.service_account."))
 	})
+}
+
+func TestServiceAccountService_IncidentCeilingReductionPreservesSavedGrant(t *testing.T) {
+	h := newSAHarness(t)
+	created, err := h.service.Create(t.Context(), saOperator, h.serviceID, ServiceAccountCreate{
+		CanonicalID: "incident-account", Kind: model.ServiceAccountKindJWTBearer,
+		Scopes: []string{"read", "write"}, Credential: credentialInput(h.token(t, "k", h.now.Add(time.Hour))),
+	})
+	require.NoError(t, err)
+	agentID, setID, capabilityID := id.NewAgentID(), id.NewPermissionSetID(), id.NewCapabilityID()
+	saved := &storage.UserGrant{ID: id.NewGrantID(), Version: 9, PrincipalKind: id.PrincipalKindAgent,
+		Principal: id.NewPrincipal(agentID.String()), AgentID: agentID,
+		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{capabilityID}}}}
+	h.repo.grants = []*storage.UserGrant{saved.Copy()}
+	h.links.linked = true
+	h.resetLogs()
+	h.now = h.now.Add(time.Minute)
+	updated, outcome, err := h.service.Update(t.Context(), saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}})
+	require.NoError(t, err, "a linked account's ceiling may be reduced without consulting or repairing saved grants")
+	assert.Equal(t, ServiceAccountUpdated, outcome)
+	assert.Equal(t, created.Account.ID, updated.Account.ID)
+	assert.Equal(t, []string{"read"}, updated.Account.Scopes)
+	assert.Equal(t, created.Account.Version+1, updated.Account.Version)
+	assert.Equal(t, []string{"read"}, h.repo.accounts[created.Account.ID].Scopes)
+	assert.Equal(t, []*storage.UserGrant{saved}, h.repo.grants)
+	assert.Zero(t, h.encryption.decrypts)
+	assert.Len(t, h.encryption.plaintexts, 1, "lowering the ceiling neither rotates nor decrypts the credential")
+	records := h.eventRecords(t, "service.service_account.")
+	require.Len(t, records, 1)
+	assert.Equal(t, "service.service_account.ceiling_changed", records[0]["event"])
+	h.resetLogs()
+	err = h.service.Delete(t.Context(), saOperator, h.serviceID, created.Account.ID, nil)
+	require.ErrorIs(t, err, ErrServiceAccountLinked, "incident ceiling changes do not weaken link deletion protection")
+	assert.Equal(t, []*storage.UserGrant{saved}, h.repo.grants)
+	assert.Equal(t, []string{"read"}, h.repo.accounts[created.Account.ID].Scopes)
+	assert.Empty(t, h.eventRecords(t, "service.service_account.deleted"))
+	require.Len(t, h.eventRecords(t, "service.service_account.write_failed"), 1)
 }
 
 func TestServiceAccountService_UpdateRefusals(t *testing.T) {

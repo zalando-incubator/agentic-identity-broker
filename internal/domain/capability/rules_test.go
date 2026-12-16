@@ -273,6 +273,88 @@ func TestAgentGrantSelection(t *testing.T) {
 	}
 }
 
+func TestAgentGrantSavedMembershipSurvivesDefinitionChanges(t *testing.T) {
+	for _, change := range []string{"catalogue expansion", "scope widening", "declaration drop", "new mandatory capability", "broaden declaration"} {
+		t.Run(change, func(t *testing.T) {
+			f := newFixture()
+			ps := set(entry(f.view, optional), entry(f.edit, optional))
+			agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: ps.ID, RequirementType: optional}}}
+			if change == "broaden declaration" {
+				agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{entry(f.view, optional)}
+			}
+			saved := &storage.UserGrant{ID: id.NewGrantID(), Version: 4, PrincipalKind: id.PrincipalKindAgent,
+				Principal: id.NewPrincipal(agent.ID.String()), AgentID: agent.ID,
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: ps.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}}}
+			before := saved.Copy()
+			switch change {
+			case "catalogue expansion":
+				ps.Capabilities = append(ps.Capabilities, entry(f.post, optional))
+			case "scope widening":
+				definition := f.defs[f.view.ID]
+				definition.ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: f.google, Scopes: []string{"calendar.readonly", "drive"}}}
+				f.defs[f.view.ID] = definition
+			case "declaration drop":
+				agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{entry(f.edit, optional)}
+			case "new mandatory capability":
+				ps.Capabilities = append(ps.Capabilities, entry(f.post, mandatory))
+			case "broaden declaration":
+				agent.PermissionSets[0].Capabilities = nil
+			}
+			effective := EffectiveForAgent(agent, ps, agent.PermissionSets[0], f.defs)
+			assert.NotEmpty(t, effective, "otherwise-valid current declarations are independent of stored grant membership")
+			selected, err := AgentGrantSelection(agent, map[id.PermissionSetID]*storage.PermissionSet{ps.ID: ps}, f.defs, saved.GrantedPermissionSets)
+			switch change {
+			case "declaration drop":
+				var invalid *SelectionError
+				require.ErrorAs(t, err, &invalid, "only the later grant rewrite rejects stale membership")
+				assert.Equal(t, f.view.ID, invalid.CapabilityID)
+			case "new mandatory capability":
+				require.NoError(t, err)
+				assert.Equal(t, []id.CapabilityID{f.view.ID, f.post.ID}, selected[0].GrantedCapabilityIDs)
+			default:
+				require.NoError(t, err)
+				assert.Equal(t, before.GrantedPermissionSets, selected, "an omitted agent list is not a live all-capabilities grant")
+			}
+			if change == "scope widening" {
+				view := ServiceView([]EffectiveCapability{effective[0]}, f.defs)
+				require.Len(t, view, 1)
+				assert.ElementsMatch(t, []string{"calendar.readonly", "drive"}, view[0].Scopes)
+			}
+			assert.Equal(t, before, saved, "definition changes and rewrite selection never mutate saved IDs or revisions")
+		})
+	}
+}
+
+func TestAgentGrantCatalogueEditsDoNotGateOnSavedGrantReferences(t *testing.T) {
+	for _, change := range []string{"catalogue expansion", "scope widening"} {
+		t.Run(change, func(t *testing.T) {
+			f := newServiceFixture()
+			original := f.created(t)
+			capabilityID := original.Capabilities[0].ID
+			f.grants.references[capabilityID] = 1
+			f.groups.setReferences[capabilityID] = 1
+			candidate := original.Copy()
+			if change == "catalogue expansion" {
+				candidate.Capabilities = append(candidate.Capabilities, capabilityOn("calendar-edit", on(f.calendar, "calendar.events")))
+			} else {
+				candidate.Capabilities[0].ServiceScopes[0].Scopes = []string{"calendar.readonly", "calendar.events"}
+			}
+			require.NoError(t, f.svc.Update(t.Context(), candidate), "grant references protect deletion, not otherwise-valid catalogue or scope edits")
+			stored, err := f.groups.Get(t.Context(), original.ID)
+			require.NoError(t, err)
+			assert.Equal(t, capabilityID, stored.Capabilities[0].ID)
+			assert.Equal(t, 1, f.grants.references[capabilityID])
+			assert.Equal(t, 1, f.groups.updates)
+			if change == "catalogue expansion" {
+				require.Len(t, stored.Capabilities, 3)
+				assert.NotEqual(t, capabilityID, stored.Capabilities[2].ID)
+			} else {
+				assert.Equal(t, []string{"calendar.readonly", "calendar.events"}, stored.Capabilities[0].ServiceScopes[0].Scopes)
+			}
+		})
+	}
+}
+
 func TestUndeclaredSets(t *testing.T) {
 	first, second, unknown := id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID()
 	declared := []storage.AgentPermissionSetEntry{
