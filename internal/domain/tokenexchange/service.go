@@ -271,6 +271,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	var serviceRef ServiceRef
 	var serviceScope string
 	var authRef AuthorizationRef
+	var decision PolicyDecisionRecord
 	stage := StageRequestValidation
 	defer func() {
 		if err == nil {
@@ -291,7 +292,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		if serviceScope != "" && tokenErr.ErrorURI() != "" {
 			tokenErr = tokenErr.WithScope(serviceScope)
 		}
-		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef)
+		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef).WithPolicyDecision(decision)
 	}()
 	if ctx.Err() != nil {
 		return nil, NewServerErrorWithCause("token exchange canceled", ctx.Err()).WithDiagnostic(NewDiagnostic(stage, DetailCallerCanceled))
@@ -315,12 +316,14 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	if err != nil {
 		var tokenErr *TokenExchangeError
 		if errors.As(err, &tokenErr) {
+			decision = tokenErr.PolicyDecision()
 			stage = tokenErr.Diagnostic().Stage()
 			serviceRef = tokenErr.Service()
 			authRef = tokenErr.Authorization()
 		}
 		return nil, err
 	}
+	decision = resolved.PolicyDecision
 	if resolved.SubjectCategory == id.SubjectCategoryAgent {
 		serviceRef = ServiceRef{ID: resolved.Service.ID}
 		authRef = agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
@@ -402,6 +405,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	response.SubjectCategory = id.SubjectCategoryHuman
 	response.Service = serviceRef
 	response.Authorization = authRef
+	response.PolicyDecision = decision
 
 	return response, nil
 }
@@ -465,6 +469,7 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	response.ExcessScopes = result.ExcessScopes
 	response.Service = serviceRef
 	response.Authorization = authRef
+	response.PolicyDecision = resolved.PolicyDecision
 	return response, nil
 }
 

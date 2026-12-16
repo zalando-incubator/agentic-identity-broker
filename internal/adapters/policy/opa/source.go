@@ -47,8 +47,6 @@ type source struct {
 	admitted     chan struct{}
 	admittedOnce sync.Once
 	sdkReady     chan struct{}
-	final        chan struct{}
-	localMode    bool
 
 	mu            sync.Mutex
 	lastRejection *rejection
@@ -84,7 +82,6 @@ func NewPolicySource(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecision
 		started:      time.Now(),
 		admitted:     make(chan struct{}),
 		sdkReady:     make(chan struct{}),
-		final:        make(chan struct{}),
 		lastRequest:  map[string]time.Time{},
 		lastDownload: map[string]time.Time{},
 	}
@@ -324,8 +321,6 @@ func (s *source) AwaitReady(ctx context.Context) error {
 	for _, ready := range []<-chan struct{}{s.sdkReady, s.admitted} {
 		select {
 		case <-ready:
-		case <-s.final:
-			return s.notReady("local_bundle_invalid")
 		case <-ctx.Done():
 			// A cancelled wait is a shutdown, not a startup failure.
 			if errors.Is(ctx.Err(), context.Canceled) {

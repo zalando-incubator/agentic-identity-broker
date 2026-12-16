@@ -191,13 +191,12 @@ func TestLocalBundleRejections(t *testing.T) {
 		require.ErrorAs(t, err, &cfgErr)
 		assert.Equal(t, reasonFileTooLarge, cfgErr.reason)
 	})
-	t.Run("rejected candidate fails readiness immediately", func(t *testing.T) {
+	t.Run("rejected candidate fails construction immediately", func(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"p.rego": "package other\n\nimport rego.v1\n\nresult := 1\n"})
-		src, err := loadLocalSource(t, dir, discardLogger())
-		require.NoError(t, err)
 		start := time.Now()
-		err = awaitReady(t, src, 10*time.Second)
+		src, err := loadLocalSource(t, dir, discardLogger())
+		assert.Nil(t, src)
 		var notReady *ports.PolicyNotReadyError
 		require.ErrorAs(t, err, &notReady)
 		assert.Equal(t, string(reasonDecisionAbsent), notReady.Reason)

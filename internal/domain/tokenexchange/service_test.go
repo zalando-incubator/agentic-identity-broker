@@ -2786,7 +2786,7 @@ func TestExchange_OPAPreservesSessionAndScopeChecks(t *testing.T) {
 				reads++
 				return sessionRepo.session, nil
 			}
-			revision := &callerRevision{action: tc.action}
+			revision := &callerRevision{action: tc.action, label: "policy=r1", admission: "pinned-admission"}
 			canonical := &stubCanonicalIDs{ids: map[id.ServiceID]string{fixture.serviceID: "provider"}}
 			fixture.svc.WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: revision}}, canonical)
 			resolver := fixture.svc.GrantResolver()
@@ -2800,11 +2800,13 @@ func TestExchange_OPAPreservesSessionAndScopeChecks(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, response)
 				assert.Equal(t, "provider-token", response.AccessToken)
+				assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: revision.Label(), PolicyAdmissionID: revision.AdmissionID()}, response.PolicyDecision)
 			} else {
 				var exchangeErr *TokenExchangeError
 				require.ErrorAs(t, err, &exchangeErr)
 				assert.Nil(t, response)
 				assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+				assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: revision.Label(), PolicyAdmissionID: revision.AdmissionID()}, exchangeErr.PolicyDecision())
 				if tc.action == ports.PolicyDeny {
 					assert.Empty(t, exchangeErr.ErrorURI())
 				} else {

@@ -179,12 +179,12 @@ spans:
   tokenexchange.exchange: RFC 8693 token exchange request in the broker.
   tokenexchange.get_valid_access_token: Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.
   tokenexchange.impersonation: RFC 8693 impersonation request in the broker.
-  tokenexchange.token_exchange.opa_evaluate: Evaluates the third-party caller policy on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
+  tokenexchange.token_exchange.opa_evaluate: Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
   tokenexchange.impersonation.opa_evaluate: Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request.
   tokenexchange.resolve_agent_grant: Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential.
   tokenexchange.verify_agent_access: Checks that the principal has an active grant for the agent.
 attributes:
-  access_evaluation.decision: Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`.
+  access_evaluation.decision: Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant, or a caller-policy denial without consent recovery. `error` is a failed request, with the status in `http.response.status_code`.
   access_evaluation.max_age: Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry.
   agent_id: ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent.
   approval.agent_id: ID of the agent that asked to call the tool.

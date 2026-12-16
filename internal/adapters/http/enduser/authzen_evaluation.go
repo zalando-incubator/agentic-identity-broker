@@ -352,6 +352,7 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 			logAttrs = append(logAttrs, slog.Any(key, attr.Value.AsInterface()))
 		}
 		logAttrs = append(logAttrs, logIDs...)
+		logAttrs = appendPolicyAuditAttrs(logAttrs, decision.PolicyDecision)
 		h.Logger.LogAttrs(ctx, level, "access evaluation completed", logAttrs...)
 	}
 }

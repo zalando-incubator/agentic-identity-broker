@@ -29,7 +29,7 @@ func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 	for name, input := range inputs {
 		t.Run(name, func(t *testing.T) {
 			var asAny any = input
-			_, isValuer := asAny.(slog.LogValuer)
+			_, isValuer := any(&input).(slog.LogValuer)
 			_, isStringer := asAny.(fmt.Stringer)
 			_, isGoStringer := asAny.(fmt.GoStringer)
 			assert.True(t, isValuer && isStringer && isGoStringer)
@@ -69,6 +69,13 @@ func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 		slog.New(slog.NewTextHandler(&buf, nil)).InfoContext(context.Background(), "evaluate", slog.Any("input", input))
 		assert.Contains(t, buf.String(), "input=[REDACTED]")
 	})
+
+	encoded, err := json.Marshal(populated)
+	require.NoError(t, err)
+	assert.JSONEq(t, `"[REDACTED]"`, string(encoded))
+	full, err := json.Marshal(map[string]any(populated))
+	require.NoError(t, err)
+	assert.Contains(t, string(full), marker, "the explicit policy document retains full evaluation semantics")
 
 	assert.Equal(t, marker, populated["context"].(map[string]any)["subject_token"].(map[string]any)["sub"],
 		"evaluation still receives the full typed document")

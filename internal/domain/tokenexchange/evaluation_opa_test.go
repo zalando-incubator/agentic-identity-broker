@@ -83,6 +83,7 @@ func TestAccessEvaluationOPA_ResponseClassification(t *testing.T) {
 
 			decision := svc.Evaluate(t.Context(), f.request(t), f.token(t, nil))
 
+			assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: "governance", PolicyAdmissionID: "revision-1"}, decision.PolicyDecision)
 			assert.Equal(t, tc.kind, decision.Kind)
 			assert.Equal(t, tc.status, decision.Status)
 			assert.Equal(t, StageClientAuthorization, decision.Diagnostic.Stage())
@@ -141,7 +142,9 @@ func TestAccessEvaluationOPA_HeldFailurePrecedence(t *testing.T) {
 					assert.Nil(t, decision.Context)
 					assert.Zero(t, decision.MaxAge)
 					if outcome == "allow" {
-						assert.Equal(t, original, decision, "allow releases the original non-OPA classification and observations")
+						assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: "governance", PolicyAdmissionID: "revision-1"}, decision.PolicyDecision)
+						decision.PolicyDecision = original.PolicyDecision
+						assert.Equal(t, original, decision, "allow releases the original non-OPA classification and observations, plus deciding revision audit metadata")
 						if original.Kind == DecisionDeny {
 							assert.NotEmpty(t, decision.ConsentURL)
 						}
@@ -196,7 +199,10 @@ func TestAccessEvaluationOPA_PermitProjectionAndFreshness(t *testing.T) {
 			decision := svc.Evaluate(t.Context(), f.request(t), f.token(t, nil))
 
 			require.Equal(t, DecisionPermit, decision.Kind)
-			assert.Equal(t, want, decision, "OPA must preserve the CEL permit projection and freshness")
+			assert.Equal(t, PolicyDecisionRecord{Engine: "cel"}, want.PolicyDecision)
+			assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: "governance", PolicyAdmissionID: "revision-1"}, decision.PolicyDecision)
+			want.PolicyDecision = decision.PolicyDecision
+			assert.Equal(t, want, decision, "OPA must preserve the CEL permit projection and freshness, with its own audit metadata")
 			assert.Equal(t, tc.maxAge, decision.MaxAge)
 			require.Len(t, policy.inputs, 1)
 			assert.Same(t, policy.inputs[0].GrantContext, decision.Context, "reuse the authorized projection, not a second lookup")

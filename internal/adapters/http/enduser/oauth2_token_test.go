@@ -2375,7 +2375,7 @@ func newTokenExchangeServiceForContextPropagationTest(t *testing.T, keySet jwk.S
 		celEvaluator,
 		providerService,
 		&oauth2session.OAuth2SessionService{},
-		consent.NewService(agentRepo, providerService, &mockGrantRepository{}, nil, nil, nil, slog.New(slog.DiscardHandler)),
+		consent.NewService(agentRepo, providerService, &mockGrantRepository{}, &mockGrantRepository{}, nil, nil, nil, nil, slog.New(slog.DiscardHandler)),
 		permissionSetService,
 		agentRepo,
 		&ports.TokenExchangeConfig{
