@@ -227,9 +227,10 @@ making code review significantly easier.
 **⚠️ WHEN TO INCLUDE**: Include when the feature introduces NEW domain entities requiring new ports,
 PostgreSQL repositories, and HTTP handlers. Skip if the feature only extends existing entities.
 
-**📝 REVIEW DISCIPLINE**: Boilerplate commits SHOULD be in a SEPARATE PR (or isolated commit batch)
-from business logic. Reviewers can quickly approve structural scaffolding (empty methods returning
-501), then devote full attention to business logic in user story PRs.
+**📝 REVIEW DISCIPLINE**: Commit boilerplate SEPARATELY from business logic: its own commit(s),
+ahead of the business-logic commits in the same PR. A separate PR is not required. Reviewers can
+check the structural scaffolding (empty methods returning 501) quickly, then review the business
+logic commits.
 
 <!--
   CUSTOMIZABLE SECTION: Duplicate the block below for each new entity from Phase 2a.
@@ -561,7 +562,7 @@ Task: "Create [Entity2] model in src/models/[entity2].py"
    - 2e: Frontend/design system review (if applicable)
    - 2f: E2E acceptance test design (tests written first; seen failing where they run locally)
    - 2g: Observability design against the binding coding standards (if telemetry changes)
-4. **(If new entities) Complete Phase 2.7**: Entity boilerplate — separate PR, project compiles
+4. **(If new entities) Complete Phase 2.7**: Entity boilerplate — separate commit(s), project compiles
 5. Complete Phase 2.5: Foundational Infrastructure (CRITICAL - blocks all stories)
 6. Complete Phase 3: User Story 1
 7. **STOP and VALIDATE**: Test User Story 1 independently

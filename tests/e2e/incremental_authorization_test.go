@@ -256,7 +256,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 			Expect(journey.store.UserGrants().Create(context.Background(), grant)).To(Succeed())
 		}
 		unverifiableGitHub := func() {
-			journey.putSession(fixtures.ExpiredAccessWithRefresh(journey.principal, journey.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+			journey.putSession(fixtures.ExpiredAccessWithRefresh(journey.principal, journey.cast.GitHub.ID, []string{"repo", "user:email"}))
 			journey.provider.WithTransientTokenFailures(http.StatusServiceUnavailable, 1000)
 		}
 
@@ -344,7 +344,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 	Context("when GitHub access expired but the provider refresh succeeds", func() {
 		BeforeEach(func() {
 			journey = newIncrementalJourney("local", nil)
-			journey.putSession(fixtures.ExpiredAccessWithRefresh(journey.principal, journey.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+			journey.putSession(fixtures.ExpiredAccessWithRefresh(journey.principal, journey.cast.GitHub.ID, []string{"repo", "user:email"}))
 		})
 
 		// US1 S7 from specs/055-incremental-service-authorization/spec.md.
@@ -359,7 +359,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 				agent.ServiceRequirements[0].RequiredScopes = nil
 				agent.ServiceRequirements[0].RequireAllScopes = true
 			})
-			journey.putSession(fixtures.SessionForServiceWithScopes(journey.principal, journey.cast.GitHub.ID.String(), []string{"repo"}))
+			journey.putSession(fixtures.SessionForServiceWithScopes(journey.principal, journey.cast.GitHub.ID, []string{"repo"}))
 			location, _ := journey.authorize(ordinary + " " + journey.githubScope())
 			coverage := coverageFor(journey.consentDetail(journey.expectConsentRedirect(location)), journey.cast.GitHub.ID)
 			Expect(coverage["required_scopes"]).To(BeEmpty())
@@ -412,7 +412,7 @@ var _ = Describe("Incremental Service Authorization", func() {
 				agent.ServiceRequirements[0].RequiredScopes = nil
 				agent.ServiceRequirements[0].RequireAllScopes = true
 			})
-			journey.putSession(fixtures.SessionForServiceWithScopes(journey.principal, journey.cast.GitHub.ID.String(), []string{"repo"}))
+			journey.putSession(fixtures.SessionForServiceWithScopes(journey.principal, journey.cast.GitHub.ID, []string{"repo"}))
 			status, body = journey.refresh(successor, named)
 			Expect(status).To(Equal(http.StatusBadRequest))
 			Expect(body).To(Equal(unsatisfied))

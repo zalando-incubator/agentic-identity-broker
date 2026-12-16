@@ -30,6 +30,7 @@ jobs:
       action: ${{ steps.route.outputs.action }}
       pr: ${{ steps.route.outputs.pr }}
       comment: ${{ steps.route.outputs.comment }}
+      slot: ${{ steps.route.outputs.slot }}
       error: ${{ steps.route.outputs.error }}
     steps:
       - name: Checkout trusted automation only
@@ -49,6 +50,8 @@ jobs:
             try {
               const result = await route({ github, context });
               for (const [key, value] of Object.entries(result)) core.setOutput(key, value);
+              // Expressions have no modulo, so the PR number picks one of the four agent slots here.
+              core.setOutput('slot', String(Number(result.pr || 0) % 4));
               core.info(`Architecture review route: ${result.action}`);
             } catch (error) {
               core.setOutput('error', error.message);
@@ -99,6 +102,7 @@ jobs:
     with:
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.comment || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
