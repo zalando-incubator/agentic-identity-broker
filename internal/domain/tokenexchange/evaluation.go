@@ -88,6 +88,7 @@ const (
 	DecisionPermit DecisionKind = iota + 1
 	DecisionDeny
 	DecisionRequestFailure
+	DecisionPolicyDeny
 )
 
 // GrantDecision is the outcome of an access evaluation.
