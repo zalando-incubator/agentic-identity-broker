@@ -1,4 +1,4 @@
-package app // want package:`admin.go:10 GET /api/agents, .*admin.go:52 POST /api/block\}$`
+package app // want package:`admin.go:10 GET /api/agents, .*admin.go:54 GET /helper-only, .*admin.go:57 GET /api/helper-only\}$`
 
 // The fact of this package carries the comments of the handler packages to routing.
 

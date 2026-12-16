@@ -1,4 +1,4 @@
-package admin // want package:`\) internal/adapters/http/handlers/admin/admin\.go:10 GET /api/agents, internal/adapters/http/handlers/admin/admin\.go:13 POST /api/agents, internal/adapters/http/handlers/admin/admin\.go:16 GET /api/agents/\{agent-id\}, internal/adapters/http/handlers/admin/admin\.go:19 PUT /api/agents/:agent-id, internal/adapters/http/handlers/admin/admin\.go:22 DELETE /api/agents/\{id\}, internal/adapters/http/handlers/admin/admin\.go:25 GET /api/agents/\{agent-id\}/keys/, internal/adapters/http/handlers/admin/admin\.go:28 GET /api/files/\{path\}, internal/adapters/http/handlers/admin/admin\.go:31 DELETE /api/sessions, internal/adapters/http/handlers/admin/admin\.go:31 GET /api/sessions, internal/adapters/http/handlers/admin/admin\.go:31 POST /api/sessions, internal/adapters/http/handlers/admin/admin\.go:36 POST /api/third-party/oauth2/clients, internal/adapters/http/handlers/admin/admin\.go:39 GET /api/agent/:agent-id, internal/adapters/http/handlers/admin/admin\.go:42 PATCH /api/agents, internal/adapters/http/handlers/admin/admin\.go:45 GET /api/sessions/\{id\}, internal/adapters/http/handlers/admin/admin\.go:45 HEAD /api/sessions, internal/adapters/http/handlers/admin/admin\.go:48 GET /health, internal/adapters/http/handlers/admin/admin\.go:52 POST /api/block\}$`
+package admin // want package:`\) internal/adapters/http/handlers/admin/admin\.go:10 GET /api/agents, internal/adapters/http/handlers/admin/admin\.go:13 POST /api/agents, internal/adapters/http/handlers/admin/admin\.go:16 GET /api/agents/\{agent-id\}, internal/adapters/http/handlers/admin/admin\.go:19 PUT /api/agents/:agent-id, internal/adapters/http/handlers/admin/admin\.go:22 DELETE /api/agents/\{id\}, internal/adapters/http/handlers/admin/admin\.go:25 GET /api/agents/\{agent-id\}/keys/, internal/adapters/http/handlers/admin/admin\.go:28 GET /api/files/\{path\}, internal/adapters/http/handlers/admin/admin\.go:31 DELETE /api/sessions, internal/adapters/http/handlers/admin/admin\.go:31 GET /api/sessions, internal/adapters/http/handlers/admin/admin\.go:31 POST /api/sessions, internal/adapters/http/handlers/admin/admin\.go:36 POST /api/third-party/oauth2/clients, internal/adapters/http/handlers/admin/admin\.go:39 GET /api/agent/:agent-id, internal/adapters/http/handlers/admin/admin\.go:42 PATCH /api/agents, internal/adapters/http/handlers/admin/admin\.go:45 GET /api/sessions/\{id\}, internal/adapters/http/handlers/admin/admin\.go:45 HEAD /api/sessions, internal/adapters/http/handlers/admin/admin\.go:48 GET /health, internal/adapters/http/handlers/admin/admin\.go:52 POST /api/block, internal/adapters/http/handlers/admin/admin\.go:54 GET /helper-only, internal/adapters/http/handlers/admin/admin\.go:57 GET /api/helper-only\}$`
 
 // The comments of these handlers name routes. internal/adapters/http/routing imports this package
 // only through internal/app.
@@ -51,6 +51,12 @@ func health(http.ResponseWriter, *http.Request) {}
 /*
 Block handles POST /api/block in a block comment.
 */
+// HelperUnprefixed handles GET /helper-only.
+func (*AgentsHandler) HelperUnprefixed(http.ResponseWriter, *http.Request) {}
+
+// Helper handles GET /api/helper-only.
+func (*AgentsHandler) Helper(http.ResponseWriter, *http.Request) {}
+
 func Block(http.ResponseWriter, *http.Request) {
 	// The words handles GET without a path, handles requests, and Handles GET /api/upper are
 	// not handler comments.

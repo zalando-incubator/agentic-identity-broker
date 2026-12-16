@@ -75,6 +75,31 @@ func TestRouteTable(t *testing.T) {
 	analysistest.Run(t, routesTestData(), routeReport, "routetable")
 }
 
+func TestRouteShape(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "simple parameter", path: "/api/agents/{id}", want: "/api/agents/{}"},
+		{name: "wildcard matcher", path: "/api/files/{resource:.*}", want: "/api/files/{}"},
+		{name: "nested brace matcher", path: "/items/{id:[0-9]{4}}", want: "/items/{}"},
+		{name: "nested brace matcher with suffix", path: "/items/{id:[0-9]{2,4}}/detail", want: "/items/{}/detail"},
+		{name: "trailing slash", path: "/api/agents/{id}/", want: "/api/agents/{}"},
+		{name: "root path", path: "/", want: "/"},
+		{name: "empty path", path: "", want: "/"},
+		{name: "catch-all wildcard", path: "/*", want: "/*"},
+		{name: "literal colon segment", path: "/api/:health", want: "/api/:health"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := repolint.RouteShape(test.path); got != test.want {
+				t.Fatalf("RouteShape(%q) = %q, want %q", test.path, got, test.want)
+			}
+		})
+	}
+}
+
 func TestHandlerComment(t *testing.T) {
 	analysistest.Run(t, routesTestData(), repolint.HandlerComment,
 		brokerInternal+"/adapters/http/routing", brokerInternal+"/adapters/http/handlers/admin", brokerInternal+"/app")

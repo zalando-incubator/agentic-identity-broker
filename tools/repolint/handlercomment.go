@@ -17,6 +17,8 @@ const (
 	httpMethods          = `(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE)`
 )
 
+var serverSetups = []string{"SetupAdminRoutes", "SetupEnduserRoutes"}
+
 // handlesComment matches "handles <METHOD> <path>" and "handles <METHOD> and <METHOD> <path>".
 var handlesComment = regexp.MustCompile(`\bhandles (` + httpMethods + `(?:(?:,| and|, and) ` + httpMethods + `)*) (/\S*)`)
 
@@ -34,7 +36,8 @@ handlercomment reads each comment of the form
 
 in the production code of internal/adapters/http/routing and of the packages that it imports,
 directly or through other packages. It reports a comment whose method and path are not a route
-that internal/adapters/http/routing registers (the result of routetable).
+that SetupAdminRoutes or SetupEnduserRoutes in internal/adapters/http/routing registers (the
+result of routetable).
 
 A path parameter is {name} or :name. The parameter name is not compared, and the comparison
 ignores a trailing slash and trailing punctuation.
@@ -122,23 +125,40 @@ func runHandlerComment(pass *analysis.Pass) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("routetable returned %T", pass.ResultOf[RouteTable])
 	}
-	if len(routes.Setups) == 0 {
+	var setups []*RouteSetup
+	for _, name := range serverSetups {
+		if setup := routes.Setup(name); setup != nil {
+			setups = append(setups, setup)
+		}
+	}
+	if len(setups) == 0 {
 		return nil, nil
 	}
 	registered := map[string]bool{}
-	for _, setup := range routes.Setups {
+	for _, setup := range setups {
 		for _, route := range setup.Routes {
 			registered[route.Method+" "+RouteShape(route.Path)] = true
 		}
 	}
 	for _, comment := range comments {
-		if registered[comment.Method+" "+RouteShape(comment.Path)] {
+		if registered[comment.Method+" "+commentRouteShape(comment.Path)] {
 			continue
 		}
-		pass.Reportf(routes.Setups[0].Pos, "%s:%d: the handler comment names %s %s, which is not a registered route; correct the comment or register the route (%s)",
+		pass.Reportf(setups[0].Pos, "%s:%d: the handler comment names %s %s, which is not a registered route; correct the comment or register the route (%s)",
 			comment.File, comment.Line, comment.Method, comment.Path, handlerCommentSource)
 	}
 	return nil, nil
+}
+
+// commentRouteShape normalizes a handler comment path, where :name is shorthand for a parameter.
+func commentRouteShape(path string) string {
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		if strings.HasPrefix(segment, ":") {
+			segments[i] = "{}"
+		}
+	}
+	return RouteShape(strings.Join(segments, "/"))
 }
 
 func readHandlerComments(pass *analysis.Pass) []handlerComment {

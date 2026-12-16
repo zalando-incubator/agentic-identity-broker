@@ -81,6 +81,7 @@ func Setup(r chi.Router, enabled bool) {
 		r.Route("/named", named)
 		r.Group(named)
 		server{}.routes("name", r)
+		server.routes(server{}, "name", r)
 	})
 
 	r.Route("/health", func(chi.Router) {})
@@ -112,7 +113,7 @@ func recurse(r chi.Router, depth int) {
 type server struct{}
 
 func (server) routes(name string, r chi.Router) {
-	r.Get("/method", handle) // want `^Setup: GET /api/method$` `^server.routes: GET /method$`
+	r.Get("/method", handle) // want `^Setup: GET /api/method$` `^Setup: GET /api/method$` `^server.routes: GET /method$`
 }
 
 func (*server) pointerReceiver(_ int, first chi.Router, second *chi.Mux) {
@@ -164,6 +165,44 @@ func Reassigned(r chi.Router) {
 	asserted.Get("/asserted", handle)
 }
 
+func CallbackReassign(r chi.Router) {
+	r = r.Route("/api", func(child chi.Router) {
+		r = child
+		child.Get("/inside", handle) // want `^CallbackReassign: GET /api/inside$`
+	})
+	r.Get("/me", handle) // want `^CallbackReassign: GET /api/me$`
+}
+
+type routerDeps struct {
+	Router chi.Router
+}
+
+func UnknownProvenance(r chi.Router, deps routerDeps) {
+	r = deps.Router
+	r.Get("/hidden", handle)                    // want `^UnknownProvenance: unextracted: the router has no known path prefix`
+	r.With(middleware).Post("/chained", handle) // want `^UnknownProvenance: unextracted: the router has no known path prefix`
+	deps.Router.Delete("/direct", handle)       // want `^UnknownProvenance: unextracted: the router has no known path prefix`
+}
+
+func EscapesAndMethodValues(r chi.Router, ch chan chi.Router) {
+	get := r.Get // want `^EscapesAndMethodValues: unextracted: the router method Get is used as a value; call Get directly on the router$`
+	get("/hidden", handle)
+
+	chi.Router.Get(r, "/method-expr", handle) // want `^EscapesAndMethodValues: unextracted: the router method Get is used as a method expression; call Get directly on the router$`
+
+	takeStruct(routerDeps{Router: r}) // want `^EscapesAndMethodValues: unextracted: the router is stored in a composite value; pass the router directly$`
+	takePtr(&r)                       // want `^EscapesAndMethodValues: unextracted: the address of a router is taken; pass the router directly$`
+
+	var holder routerDeps
+	holder.Router = r // want `^EscapesAndMethodValues: unextracted: the router is stored outside a local variable; use a local variable for each router$`
+	_ = holder
+
+	ch <- r // want `^EscapesAndMethodValues: unextracted: the router is sent on a channel; pass the router directly$`
+}
+
+func takeStruct(routerDeps) {}
+func takePtr(*chi.Router)   {}
+
 func build(r chi.Router) (chi.Router, error) {
 	r.Get("/build", handle) // want `^Reassigned: GET /api/build$` `^build: GET /build$`
 	return chi.NewRouter(), nil
@@ -183,8 +222,11 @@ func FunctionLiterals(r chi.Router) {
 	func(_ int, sub chi.Router) {
 		sub.Get("/argument", handle) // want `^FunctionLiterals: GET /sub/argument$`
 	}(0, r.Route("/sub", func(chi.Router) {}))
-	defer func() {
-		r.Get("/deferred", handle) // want `^FunctionLiterals: GET /deferred$`
+	defer func() { // want `^FunctionLiterals: unextracted: a deferred call uses the router; register the routes directly$`
+		r.Get("/deferred", handle)
+	}()
+	go func() { // want `^FunctionLiterals: unextracted: a goroutine call uses the router; register the routes directly$`
+		r.Get("/goroutine", handle)
 	}()
 }
 
@@ -229,6 +271,20 @@ func Conditional(r chi.Router, enabled bool, kind int) {
 		local = local.Route("/deeper", func(chi.Router) {})
 		local.Get("/x", handle) // want `^Conditional: GET /local/deeper/x$`
 	}
+
+	alias := r
+	if enabled {
+		alias = alias.With(middleware)
+		alias = alias.Route("/sub", func(chi.Router) {}) // want `^Conditional: unextracted: the router variable alias has a different value on another path through the function`
+	}
+	alias.Get("/alias", handle) // want `^Conditional: GET /sub/alias$`
+
+	shortCircuit := r
+	_ = enabled && func() bool {
+		shortCircuit = shortCircuit.Route("/short", func(chi.Router) {}) // want `^Conditional: unextracted: the router variable shortCircuit has a different value on another path through the function`
+		return true
+	}()
+	shortCircuit.Get("/short", handle) // want `^Conditional: GET /short/short$`
 }
 
 func Recursive(r chi.Router, depth int) {
