@@ -2,11 +2,16 @@ package opa
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -52,6 +57,77 @@ func TestRevisionDecisions(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, action)
+		})
+	}
+}
+
+func TestParseDecisionMatrix(t *testing.T) {
+	result := func(value any) rego.Result {
+		return rego.Result{Expressions: []*rego.ExpressionValue{{Value: value}}}
+	}
+	for _, tc := range []struct {
+		name    string
+		results rego.ResultSet
+		want    ports.PolicyAction
+	}{
+		{"undefined", nil, ""},
+		{"multiple results", rego.ResultSet{result(map[string]any{"action": "allow"}), result(map[string]any{"action": "deny"})}, ""},
+		{"no expressions", rego.ResultSet{{}}, ""},
+		{"multiple expressions", rego.ResultSet{{Expressions: []*rego.ExpressionValue{{Value: map[string]any{"action": "allow"}}, {Value: map[string]any{"action": "allow"}}}}}, ""},
+		{"null", rego.ResultSet{result(nil)}, ""},
+		{"string", rego.ResultSet{result("allow")}, ""},
+		{"boolean", rego.ResultSet{result(true)}, ""},
+		{"array", rego.ResultSet{result([]any{map[string]any{"action": "allow"}})}, ""},
+		{"missing action", rego.ResultSet{result(map[string]any{})}, ""},
+		{"null action", rego.ResultSet{result(map[string]any{"action": nil})}, ""},
+		{"boolean action", rego.ResultSet{result(map[string]any{"action": true})}, ""},
+		{"numeric action", rego.ResultSet{result(map[string]any{"action": 1})}, ""},
+		{"object action", rego.ResultSet{result(map[string]any{"action": map[string]any{"allow": true}})}, ""},
+		{"unknown action", rego.ResultSet{result(map[string]any{"action": "unknown"})}, ""},
+		{"approval required", rego.ResultSet{result(map[string]any{"action": "approval_required"})}, ""},
+		{"empty action", rego.ResultSet{result(map[string]any{"action": ""})}, ""},
+		{"case sensitive", rego.ResultSet{result(map[string]any{"action": "ALLOW"})}, ""},
+		{"no trimming", rego.ResultSet{result(map[string]any{"action": "allow "})}, ""},
+		{"allow private extras", rego.ResultSet{result(map[string]any{"action": "allow", "reasons": []any{telemetryMarker}, "private": map[string]any{"action": "deny"}})}, ports.PolicyAllow},
+		{"deny private extras", rego.ResultSet{result(map[string]any{"action": "deny", "reasons": []any{telemetryMarker}, "private": map[string]any{"action": "allow"}})}, ports.PolicyDeny},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			action, valid := parseDecision(tc.results)
+			assert.Equal(t, tc.want != "", valid)
+			assert.Equal(t, tc.want, action)
+		})
+	}
+}
+
+func TestRevisionPrivateExtrasNeverExported(t *testing.T) {
+	for _, action := range []ports.PolicyAction{ports.PolicyAllow, ports.PolicyDeny} {
+		t.Run(string(action), func(t *testing.T) {
+			captured := captureTelemetry(t)
+			s := &source{decisions: []ports.PolicyDecisionRef{decision("rule", "company.policy", "result")}, admit: admitAll,
+				telemetry: newConsumerTelemetry(TokenExchangeConsumer, captured.logger()), instance: "test", admitted: make(chan struct{})}
+			require.True(t, s.consider(t.Context(), candidateInput{
+				modules: map[string]string{"/p.rego": `package company.policy
+import rego.v1
+result := {"action": "` + string(action) + `", "reasons": ["` + telemetryMarker + `"], "private": {"nested": "` + telemetryMarker + `"}}`},
+				label: "local=", configured: []string{"local"}, activated: []string{"local"},
+			}))
+			ctx, parent := otel.Tracer("tokenexchange").Start(t.Context(), "tokenexchange.test")
+			got, err := s.Current().Evaluate(ctx, "rule", nil)
+			parent.End()
+			require.NoError(t, err)
+			assert.Equal(t, action, got)
+			spans := captured.spans.Ended()
+			require.Len(t, spans, 2)
+			assert.Equal(t, parent.SpanContext().TraceID(), spans[0].SpanContext().TraceID())
+			assert.Equal(t, map[string]string{"token_exchange.authorization.action": string(action)}, attributeMap(attribute.NewSet(spans[0].Attributes()...)))
+			assert.Equal(t, codes.Unset, spans[0].Status().Code)
+			assert.NotContains(t, captured.logs.String(), telemetryMarker)
+			assert.NotContains(t, fmt.Sprintf("%+v", captured.metrics(t)), telemetryMarker)
+			for _, span := range spans {
+				assert.NotContains(t, fmt.Sprintf("%+v", span.Attributes()), telemetryMarker)
+				assert.NotContains(t, fmt.Sprintf("%+v", span.Events()), telemetryMarker)
+				assert.NotContains(t, span.Status().Description, telemetryMarker)
+			}
 		})
 	}
 }
