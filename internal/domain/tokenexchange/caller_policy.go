@@ -86,6 +86,10 @@ func (p *opaCallerPolicy) AwaitReady(ctx context.Context) error {
 	}
 	if err != nil {
 		_ = p.Close(context.Background())
+		var notReady *ports.PolicyNotReadyError
+		if errors.As(err, &notReady) {
+			return fmt.Errorf("token_exchange.authorization.opa.startup_timeout: no admissible policy revision within %s: %w", p.startupTimeout, err)
+		}
 		return fmt.Errorf("token exchange policy readiness: %w", err)
 	}
 	return nil

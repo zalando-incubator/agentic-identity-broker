@@ -515,8 +515,8 @@ result := {"action":"allow"} if { data.owner == "impersonation"; input.type == "
 			Expect(j.AwaitStartup(ctx)).To(Succeed())
 			Expect(helpers.ProvisionSigningKey(j.admin.BaseURL())).To(Succeed())
 			Expect(j.probePolicyHealth("/ready")).To(Equal(http.StatusOK))
+			j.subject = j.expectIndependentImpersonation(ctx, form)
 			expectOPAExchangeToken(j.Exchange(ctx, j.ExchangeForm()))
-			j.expectIndependentImpersonation(ctx, form)
 			before := len(j.policyEvents(revisionAdmittedEvent))
 			j.admitPolicy("tx-2", opaOperationPolicy(`data.owner == "impersonation"`), map[string]any{"owner": "token-exchange"})
 			expectOPAExchangeDenied(j.Exchange(ctx, j.ExchangeForm()))
@@ -538,12 +538,13 @@ result := {"action":"allow"} if { data.owner == "impersonation"; input.type == "
 				name, policy string
 				data         map[string]any
 			}{
-				{"absent", `package other
-import rego.v1
-result := {"action":"deny"}`, nil},
 				{"data only", `package other
 import rego.v1
 result := {"action":"deny"}`, map[string]any{"aib": map[string]any{"broker": map[string]any{"token_exchange": map[string]any{"result": map[string]any{"action": "deny"}}}}}},
+				// Clear SDK data before activating a rule at the same path; broker admission retains the original revision.
+				{"absent", `package other
+import rego.v1
+result := {"action":"deny"}`, nil},
 				{"nested only", `package aib.broker.token_exchange.result
 import rego.v1
 action := "deny"`, nil},
@@ -593,7 +594,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 					stalled.SetGate(gate)
 					config, err := candidate.Config(candidate.ManagedAuthorization(2*time.Second, time.Second), "")
 					Expect(err).NotTo(HaveOccurred())
-					candidate.configureIndependentImpersonation(config, impersonationBundles)
+					form := candidate.configureIndependentImpersonation(config, impersonationBundles)
 					config.OAuth2AuthServer.Impersonation.OPA.StartupTimeout = 2 * time.Second
 					Expect(candidate.Start(config)).To(Succeed())
 					startupDone := make(chan error, 1)
@@ -605,6 +606,8 @@ result := {"action":"allow"}`}})).To(Succeed())
 						release()
 						Eventually(startupDone, 5*time.Second).Should(Receive(Succeed()))
 						Expect(candidate.probePolicyHealth("/ready")).To(Equal(http.StatusOK))
+						Expect(helpers.ProvisionSigningKey(candidate.admin.BaseURL())).To(Succeed())
+						candidate.subject = candidate.expectIndependentImpersonation(ctx, form)
 						expectOPAExchangeToken(candidate.Exchange(ctx, candidate.ExchangeForm()))
 					} else {
 						var startupErr error
@@ -708,8 +711,8 @@ result := {"action":"allow"}`}})).To(Succeed())
 				{"status", "status:\n  console: true\n", "status"},
 				{"unknown plugin", "plugins:\n  arbitrary:\n    value: " + marker + "\n", "plugins"},
 				{"native token file", "services:\n  governance:\n    url: " + j.bundles.URL() + "\n    credentials:\n      bearer:\n        token_path: " + filepath.Join(outside, "token") + "\n", "token_path"},
-				{"parent escape", "plugins:\n  aib_bearer_token_file:\n    path: ../" + filepath.Base(outside) + "/token\n", "policy.config_file"},
-				{"symlink escape", "plugins:\n  aib_bearer_token_file:\n    path: " + filepath.Join(j.dir, "escaping-token") + "\n", "policy.config_file"},
+				{"parent escape", "plugins:\n  aib_bearer_token_file:\n    path: ../" + filepath.Base(outside) + "/token\n", "plugins.aib_bearer_token_file.path: path_not_absolute"},
+				{"symlink escape", "plugins:\n  aib_bearer_token_file:\n    path: " + filepath.Join(j.dir, "escaping-token") + "\n", "plugins.aib_bearer_token_file.path: escaping_link"},
 			} {
 				By(variant.name)
 				authorization := j.ManagedAuthorization(time.Second, time.Second)
@@ -1055,7 +1058,10 @@ func (j *OPATokenExchangeHarness) probePolicyHealth(path string) int {
 func (j *OPATokenExchangeHarness) configureIndependentImpersonation(config *ports.Config, bundles *helpers.OPABundleServer) url.Values {
 	local := fixtures.LocalConfig()
 	config.OAuth2AuthServer.Mode = local.OAuth2AuthServer.Mode
+	config.OAuth2AuthServer.Proxy = local.OAuth2AuthServer.Proxy
 	config.OAuth2AuthServer.Local = local.OAuth2AuthServer.Local
+	config.OAuth2AuthServer.Local.TokenClaimsExpression = fmt.Sprintf(`{"aud": %q}`, fixtures.OPATokenExchangeAudience)
+	config.TokenExchange.ClaimExtraction.AgentIDExpression = "subject_token.agent_id"
 	config.OAuth2AuthServer.Impersonation = &ports.ImpersonationConfig{
 		AudiencePrefix: fixtures.ImpersonationAudience,
 		OPA:            ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{ConfigFile: j.WriteYAML("independent-impersonation.yaml", helpers.OPAManagedBootstrap(bundles, "impersonation"))}, StartupTimeout: 10 * time.Second},
@@ -1076,7 +1082,7 @@ func (j *OPATokenExchangeHarness) configureIndependentImpersonation(config *port
 	}
 }
 
-func (j *OPATokenExchangeHarness) expectIndependentImpersonation(ctx context.Context, form url.Values) {
+func (j *OPATokenExchangeHarness) expectIndependentImpersonation(ctx context.Context, form url.Values) string {
 	GinkgoHelper()
 	response := j.Exchange(ctx, form)
 	Expect(response.StatusCode).To(Equal(http.StatusOK), "body: %v", response.Body)
@@ -1085,6 +1091,7 @@ func (j *OPATokenExchangeHarness) expectIndependentImpersonation(ctx context.Con
 	Expect(claims["sub"]).To(Equal(fixtures.OPATokenExchangePrincipal))
 	Expect(claims["agent_id"]).To(Equal(j.agent.ID.String()))
 	Expect(claims["scope"]).To(Equal(fixtures.OPATokenExchangeScope))
+	return response.Body["access_token"].(string)
 }
 
 func opaConsentURL() string {
