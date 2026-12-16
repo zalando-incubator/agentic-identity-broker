@@ -2968,3 +2968,47 @@ test("the status names the queued chunk, a pause, a lost chunk, and a threat det
   assert.ok(running.created[0].body.startsWith("## Spec Kit · ⏳ Implementing chunk 2 of up to 15\n"));
   assert.ok(running.created[0].body.includes("Started automatically after the previous chunk pushed its commits."));
 });
+
+test("the automatic architecture review follows only a complete implementation, not a partial chunk", (t) => {
+  const file = path.join(__dirname, "../workflows/speckit-assisted.yml");
+  if (!fs.existsSync(file)) return t.skip("the route job checks out only .github/scripts");
+  const blocks = {};
+  let name;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    const header = line.match(/^  ([a-z]+):$/);
+    if (header) blocks[(name = header[1])] = [];
+    else if (name) blocks[name].push(line);
+  }
+  const verify = blocks.verify.join("\n");
+  assert.match(verify, /^      status: \$\{\{ steps\.verify\.outputs\.status \}\}$/m);
+  assert.match(verify, /const result = await verify\([^)]*\);\n\s*core\.setOutput\('status', result\.status\);/);
+  const condition = blocks.review.join("\n").match(/^    if: >-\n([\s\S]*?)\n    permissions:/m)[1].replace(/\s+/g, " ");
+  assert.ok(condition.includes("needs.route.outputs.action == 'review' ||"), condition);
+  assert.ok(condition.includes("needs.implement.result == 'success' && needs.verify.result == 'success' && " +
+    "needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''"), condition);
+});
+
+test("every pipeline phase runs in one of four agent job slots chosen by the pull request or issue number", (t) => {
+  const workflows = path.join(__dirname, "../workflows");
+  if (!fs.existsSync(path.join(workflows, "speckit-assisted.yml"))) return t.skip("the route job checks out only .github/scripts");
+  const read = (name) => fs.readFileSync(path.join(workflows, name), "utf8");
+  const assisted = read("speckit-assisted.yml");
+  assert.match(assisted, /^      slot: \$\{\{ steps\.route\.outputs\.slot \}\}$/m);
+  assert.match(assisted, /core\.setOutput\('slot', String\(Number\(result\.pr \|\| result\.issue \|\| 0\) % 4\)\);/);
+  const review = read("architecture-review-assisted.yml");
+  assert.match(review, /core\.setOutput\('slot', String\(Number\(result\.pr \|\| 0\) % 4\)\);/);
+  for (const [name, text] of [["speckit-assisted.yml", assisted], ["architecture-review-assisted.yml", review]]) {
+    const calls = text.split(/^    uses: \.\/\.github\/workflows\/[a-z-]+\.lock\.yml$/m).slice(1);
+    assert.ok(calls.length, name);
+    for (const call of calls) {
+      const inputs = call.split(/^    secrets:$/m)[0];
+      assert.match(inputs, /^      slot: \$\{\{ fromJSON\(needs\.route\.outputs\.slot \|\| '0'\) \}\}$/m, `${name}: ${inputs.slice(0, 120)}`);
+    }
+  }
+  const phases = ["speckit-specify", "speckit-phase", "speckit-plan", "speckit-analyze", "speckit-implement",
+    "speckit-remediate-review", "speckit-apply-review", "architecture-review"];
+  for (const phase of phases) {
+    assert.match(read(`${phase}.md`), /^concurrency:\n  job-discriminator: \$\{\{ inputs\.slot \}\}$/m, phase);
+    assert.ok(read(`${phase}.lock.yml`).includes(`group: "gh-aw-pi-${phase}-\${{ inputs.slot }}"`), phase);
+  }
+});
