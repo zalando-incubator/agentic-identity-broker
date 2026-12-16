@@ -157,6 +157,56 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name: "yaml alias as an operation key",
+			edits: []edit{
+				{enduserFile, "paths:\n", "x-method: &verb post\npaths:\n"},
+				{enduserFile, "  /api/me:\n", "  /api/me:\n    *verb :\n      responses:\n        \"204\":\n          description: No Content\n"},
+			},
+			want: []string{
+				enduserFile + ":18: the operation POST /api/me has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+			},
+		},
+		{
+			name: "operations next to a path item reference",
+			edits: []edit{{
+				enduserFile,
+				"paths:\n  /health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+				"x-path-items:\n  health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n" +
+					"paths:\n  /health:\n    $ref: \"#/x-path-items/health\"\n    post:\n      responses:\n        \"204\":\n          description: No Content\n",
+			}},
+			want: []string{
+				enduserFile + ":14: the operation POST /health has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+			},
+		},
+		{
+			name: "percent-encoded reference fragment",
+			edits: []edit{{
+				enduserFile,
+				"paths:\n  /health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+				"x-path-items:\n  health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n" +
+					"paths:\n  /health:\n    $ref: \"#/x-path-items%2Fhealth\"\n",
+			}},
+		},
+		{
+			name:  "trailing slash on a literal leaf",
+			edits: []edit{{enduserFile, "  /api/me:\n", "  /api/me/:\n"}},
+			want: []string{
+				routingFile + ":40:4: the route GET /api/me is not an operation of api/enduser/openapi.yaml; define the operation in the document before the route" + sourceSuffix,
+				enduserFile + ":17: the operation GET /api/me/ has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+			},
+		},
+		{
+			name:  "subrouter root with a trailing slash",
+			edits: []edit{{adminFile, "  /api/agents:\n", "  /api/agents/:\n"}},
+		},
+		{
+			name: "double trailing slash",
+			edits: []edit{
+				{routingFile, `authenticated.Get("/me", h.Agents)`, `authenticated.Get("/me//", h.Agents)`},
+				{enduserFile, "  /api/me:\n", "  /api/me//:\n"},
+			},
+		},
+		{
 			name:  "method differs",
 			edits: []edit{{routingFile, `authenticated.Get("/me", h.Agents)`, `authenticated.Post("/me", h.Agents)`}},
 			want: []string{
@@ -230,6 +280,16 @@ func TestCheckErrors(t *testing.T) {
 			name:  "cyclic path item reference",
 			edits: []edit{{adminFile, "paths:\n", "x-items:\n  a:\n    $ref: \"#/x-items/b\"\n  b:\n    $ref: \"#/x-items/a\"\npaths:\n  /api/cycle:\n    $ref: \"#/x-items/a\"\n"}},
 			want:  "has a cyclic reference \"#/x-items/a\"",
+		},
+		{
+			name: "method next to a reference and in the referenced path item",
+			edits: []edit{{
+				enduserFile,
+				"paths:\n  /health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+				"x-path-items:\n  health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n" +
+					"paths:\n  /health:\n    $ref: \"#/x-path-items/health\"\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+			}},
+			want: "openapi.yaml:14: the path item of /health has get both next to its $ref and in the referenced path item, which OpenAPI leaves undefined",
 		},
 		{
 			name:  "invalid yaml merge target",

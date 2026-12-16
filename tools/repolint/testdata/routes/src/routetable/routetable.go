@@ -25,8 +25,8 @@ func Setup(r chi.Router, enabled bool) {
 		r.Use(middleware)
 
 		r.Route("/agents", func(r chi.Router) {
-			r.Get("/", handle)                // want `^Setup: GET /api/agents$`
-			r.Post("/", handle)               // want `^Setup: POST /api/agents$`
+			r.Get("/", handle)                // want `^Setup: GET /api/agents \(also with a trailing slash\)$`
+			r.Post("/", handle)               // want `^Setup: POST /api/agents \(also with a trailing slash\)$`
 			r.Put("/{agent-id}", handle)      // want `^Setup: PUT /api/agents/\{agent-id\}$`
 			r.Patch("/{agent-id}", handle)    // want `^Setup: PATCH /api/agents/\{agent-id\}$`
 			r.Delete("/{agent-id}", handle)   // want `^Setup: DELETE /api/agents/\{agent-id\}$`
@@ -34,12 +34,12 @@ func Setup(r chi.Router, enabled bool) {
 			r.Options("/{agent-id}", handle)  // want `^Setup: OPTIONS /api/agents/\{agent-id\}$`
 			r.Connect("/{agent-id}", handle)  // want `^Setup: CONNECT /api/agents/\{agent-id\}$`
 			r.Trace("/{agent-id}", handle)    // want `^Setup: TRACE /api/agents/\{agent-id\}$`
-			r.Get("/{agent-id}/", handle)     // want `^Setup: GET /api/agents/\{agent-id\}$`
+			r.Get("/{agent-id}/", handle)     // want `^Setup: GET /api/agents/\{agent-id\}/$`
 			r.Get("/{resource:.*}/x", handle) // want `^Setup: GET /api/agents/\{resource:\.\*\}/x$`
 
 			r.Route("/{agent-id}/keys", func(keys chi.Router) {
 				keys.Route("/{kid}", func(key chi.Router) {
-					key.Get("/", handle)        // want `^Setup: GET /api/agents/\{agent-id\}/keys/\{kid\}$`
+					key.Get("/", handle)        // want `^Setup: GET /api/agents/\{agent-id\}/keys/\{kid\} \(also with a trailing slash\)$`
 					key.Put("/current", handle) // want `^Setup: PUT /api/agents/\{agent-id\}/keys/\{kid\}/current$`
 				})
 			})
@@ -47,7 +47,7 @@ func Setup(r chi.Router, enabled bool) {
 
 		if enabled {
 			r.Route("/optional", func(r chi.Router) {
-				r.Get("/", handle) // want `^Setup: GET /api/optional$`
+				r.Get("/", handle) // want `^Setup: GET /api/optional \(also with a trailing slash\)$`
 			})
 		}
 
@@ -62,7 +62,7 @@ func Setup(r chi.Router, enabled bool) {
 		})
 
 		r.With(middleware).Post("/sweep", handle)                        // want `^Setup: POST /api/sweep$`
-		r.With(middleware).With(middleware, middleware).Get("/", handle) // want `^Setup: GET /api$`
+		r.With(middleware).With(middleware, middleware).Get("/", handle) // want `^Setup: GET /api \(also with a trailing slash\)$`
 		(r.With(middleware)).Route("/with", func(r chi.Router) {
 			r.With(middleware).Get("/{id}", handle) // want `^Setup: GET /api/with/\{id\}$`
 		})
@@ -292,6 +292,86 @@ func Recursive(r chi.Router, depth int) {
 		Recursive(r.Route("/nested", func(chi.Router) {}), depth-1) // want `^Recursive: unextracted: the recursive call of Recursive gives the router a different path prefix; register the routes without recursion$`
 	}
 	r.Get("/x", handle) // want `^Recursive: GET /x$`
+}
+
+func TrailingSlashes(r chi.Router) {
+	r.Get("/leaf/", handle)   // want `^TrailingSlashes: GET /leaf/$`
+	r.Get("/items//", handle) // want `^TrailingSlashes: GET /items//$`
+	r.Route("/sub", func(r chi.Router) {
+		r.Get("/", handle) // want `^TrailingSlashes: GET /sub \(also with a trailing slash\)$`
+	})
+	r.Route("/slash/", func(r chi.Router) {
+		r.Get("/", handle) // want `^TrailingSlashes: GET /slash/$`
+	})
+}
+
+func QueryAndGroupNil(r chi.Router) {
+	r.Query("/search", handle)     // want `^QueryAndGroupNil: QUERY /search$`
+	r.Group(nil).Get("/x", handle) // want `^QueryAndGroupNil: GET /x$`
+}
+
+var saved chi.Router
+
+func PackageVariable(r chi.Router) {
+	saved = r // want `^PackageVariable: unextracted: the router is stored in the package variable saved; use a local variable for each router$`
+	registerSaved()
+}
+
+func registerSaved() {
+	saved.Get("/saved", handle)
+}
+
+func RangeAssign(r chi.Router, routers []chi.Router) {
+	q := r
+	for _, q = range routers { // want `^RangeAssign: unextracted: the router variable q is assigned by a range clause; use one variable for each router$`
+	}
+	q.Get("/private", handle)
+
+	for _, fresh := range routers {
+		fresh.Get("/fresh", handle)
+	}
+}
+
+func SwitchCases(r chi.Router, kind int) {
+	later := r
+	switch kind {
+	case 0:
+	case func() int {
+		later = r.Route("/later", func(chi.Router) {}) // want `^SwitchCases: unextracted: the router variable later has a different value on another path through the function`
+		return 1
+	}():
+	}
+	later.Get("/x", handle) // want `^SwitchCases: GET /later/x$`
+
+	first := r
+	switch {
+	default:
+	case func() bool {
+		first = r.Route("/first", func(chi.Router) {})
+		return true
+	}():
+	}
+	first.Get("/x", handle) // want `^SwitchCases: GET /first/x$`
+}
+
+func Variadic(r chi.Router) {
+	addAll(r)                // want `^Variadic: unextracted: the router is passed to the variadic parameter of addAll; pass each router to a parameter of a chi router type$`
+	func(rs ...chi.Router) { // want `^Variadic: unextracted: the router is passed to the variadic parameter of the function literal`
+		for _, q := range rs {
+			q.Get("/literal", handle)
+		}
+	}(r)
+	addFirst(r, r) // want `^Variadic: unextracted: the router is passed to the variadic parameter of addFirst`
+}
+
+func addAll(rs ...chi.Router) {
+	for _, q := range rs {
+		q.Get("/x", handle)
+	}
+}
+
+func addFirst(first chi.Router, _ ...chi.Router) {
+	first.Get("/first", handle) // want `^Variadic: GET /first$` `^addFirst: GET /first$`
 }
 
 func notASetup(mux *http.ServeMux) {

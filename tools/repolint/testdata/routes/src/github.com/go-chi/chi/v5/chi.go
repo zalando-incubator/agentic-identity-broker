@@ -26,6 +26,7 @@ type Router interface {
 	Post(pattern string, h http.HandlerFunc)
 	Put(pattern string, h http.HandlerFunc)
 	Trace(pattern string, h http.HandlerFunc)
+	Query(pattern string, h http.HandlerFunc)
 
 	NotFound(h http.HandlerFunc)
 	MethodNotAllowed(h http.HandlerFunc)

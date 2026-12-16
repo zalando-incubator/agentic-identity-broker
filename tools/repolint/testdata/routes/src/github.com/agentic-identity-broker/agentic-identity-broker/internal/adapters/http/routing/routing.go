@@ -1,4 +1,4 @@
-package routing // want package:`admin.go:10 GET /api/agents, .*admin.go:54 GET /helper-only, .*internal/adapters/http/routing/routing.go:11 GET /api/local, internal/adapters/http/routing/routing.go:11 GET /api/missing-local\}$`
+package routing // want package:`admin.go:10 GET /api/agents, .*admin.go:54 GET /helper-only, .*internal/adapters/http/routing/routing.go:11 GET /api/local, internal/adapters/http/routing/routing.go:11 GET /api/missing-local, internal/adapters/http/routing/routing.go:32 GET /api/:literal\}$`
 
 import (
 	"net/http"
@@ -24,9 +24,13 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers) { // want `^internal/a
 		})
 		r.Get("/files/{path:.*}", h.Agents.File)
 		r.Get("/local", local)
+		r.Get("/:literal", literal)
 		registerHelper(r, h)
 	})
 }
+
+// literal handles GET /api/:literal, which chi registers as literal text.
+func literal(http.ResponseWriter, *http.Request) {}
 
 func registerHelper(r chi.Router, h *app.AdminHandlers) {
 	r.Get("/helper-only", h.Agents.Helper)

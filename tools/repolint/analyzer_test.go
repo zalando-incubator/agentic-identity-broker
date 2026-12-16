@@ -57,7 +57,11 @@ var routeReport = &analysis.Analyzer{
 		}
 		for _, setup := range routes.Setups {
 			for _, route := range setup.Routes {
-				pass.Reportf(route.Pos, "%s: %s %s", setup.Name, route.Method, route.Path)
+				path := route.Path
+				if route.TrailingSlash {
+					path += " (also with a trailing slash)"
+				}
+				pass.Reportf(route.Pos, "%s: %s %s", setup.Name, route.Method, path)
 			}
 			for _, unextracted := range setup.Unextracted {
 				pass.Reportf(unextracted.Pos, "%s: unextracted: %s", setup.Name, unextracted.Reason)
@@ -85,7 +89,8 @@ func TestRouteShape(t *testing.T) {
 		{name: "wildcard matcher", path: "/api/files/{resource:.*}", want: "/api/files/{}"},
 		{name: "nested brace matcher", path: "/items/{id:[0-9]{4}}", want: "/items/{}"},
 		{name: "nested brace matcher with suffix", path: "/items/{id:[0-9]{2,4}}/detail", want: "/items/{}/detail"},
-		{name: "trailing slash", path: "/api/agents/{id}/", want: "/api/agents/{}"},
+		{name: "trailing slash", path: "/api/agents/{id}/", want: "/api/agents/{}/"},
+		{name: "double trailing slash", path: "/api/items//", want: "/api/items//"},
 		{name: "root path", path: "/", want: "/"},
 		{name: "empty path", path: "", want: "/"},
 		{name: "catch-all wildcard", path: "/*", want: "/*"},

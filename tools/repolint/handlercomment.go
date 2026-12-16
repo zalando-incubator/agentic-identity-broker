@@ -137,11 +137,15 @@ func runHandlerComment(pass *analysis.Pass) (any, error) {
 	registered := map[string]bool{}
 	for _, setup := range setups {
 		for _, route := range setup.Routes {
-			registered[route.Method+" "+RouteShape(route.Path)] = true
+			for _, shape := range route.Shapes() {
+				registered[route.Method+" "+withoutTrailingSlash(shape)] = true
+			}
 		}
 	}
 	for _, comment := range comments {
-		if registered[comment.Method+" "+commentRouteShape(comment.Path)] {
+		// chi reads :name as literal text, so a registered literal segment is tried first.
+		if registered[comment.Method+" "+withoutTrailingSlash(RouteShape(comment.Path))] ||
+			registered[comment.Method+" "+withoutTrailingSlash(commentRouteShape(comment.Path))] {
 			continue
 		}
 		pass.Reportf(setups[0].Pos, "%s:%d: the handler comment names %s %s, which is not a registered route; correct the comment or register the route (%s)",
@@ -159,6 +163,13 @@ func commentRouteShape(path string) string {
 		}
 	}
 	return RouteShape(strings.Join(segments, "/"))
+}
+
+func withoutTrailingSlash(shape string) string {
+	if trimmed := strings.TrimSuffix(shape, "/"); trimmed != "" {
+		return trimmed
+	}
+	return "/"
 }
 
 func readHandlerComments(pass *analysis.Pass) []handlerComment {

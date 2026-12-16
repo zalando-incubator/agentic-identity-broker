@@ -14,7 +14,9 @@
 //   - an entry of the exception list that permits no difference
 //
 // Parameter names and parameter matchers are not compared: /api/x/{id}, /api/x/{resource:.*}, and
-// /api/x/{x-id} are the same path.
+// /api/x/{x-id} are the same path. A trailing slash is compared, because chi serves /api/x and
+// /api/x/ as different routes. The "/" route of a Route subrouter matches both forms, because chi
+// serves it at both.
 //
 // Exit codes: 0 when the routes and the documents agree, 1 when they differ, 2 on a usage or load
 // error.
@@ -28,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -197,6 +200,21 @@ func resolveAlias(node *yaml.Node) *yaml.Node {
 	return node
 }
 
+// resolveKey returns the node that an alias key names, at the line of the alias. Any other key is
+// returned as it is.
+func resolveKey(key *yaml.Node) *yaml.Node {
+	if key.Kind != yaml.AliasNode {
+		return key
+	}
+	resolved := resolveAlias(key)
+	if resolved == nil {
+		return key
+	}
+	at := *resolved
+	at.Line, at.Column = key.Line, key.Column
+	return &at
+}
+
 func mappingPairs(file string, node *yaml.Node) ([]yamlPair, error) {
 	return mappingPairsVisiting(file, node, map[*yaml.Node]bool{})
 }
@@ -214,7 +232,7 @@ func mappingPairsVisiting(file string, node *yaml.Node, visiting map[*yaml.Node]
 
 	explicit := map[string]bool{}
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		key := node.Content[i]
+		key := resolveKey(node.Content[i])
 		if key.Tag != "!!merge" {
 			explicit[key.Value] = true
 		}
@@ -223,7 +241,7 @@ func mappingPairsVisiting(file string, node *yaml.Node, visiting map[*yaml.Node]
 	var pairs []yamlPair
 	emitted := map[string]bool{}
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		key, val := node.Content[i], resolveAlias(node.Content[i+1])
+		key, val := resolveKey(node.Content[i]), resolveAlias(node.Content[i+1])
 		if key.Tag != "!!merge" {
 			pairs = append(pairs, yamlPair{key: key, value: val})
 			emitted[key.Value] = true
@@ -322,6 +340,16 @@ func readPathItemOperations(file string, doc *yaml.Node, path string, pathLine i
 	if err != nil {
 		return nil, err
 	}
+	var operations []operation
+	methods := map[string]bool{}
+	add := func(op operation, at int) error {
+		if methods[op.method] {
+			return fmt.Errorf("%s:%d: the path item of %s has %s both next to its $ref and in the referenced path item, which OpenAPI leaves undefined", file, at, path, strings.ToLower(op.method))
+		}
+		methods[op.method] = true
+		operations = append(operations, op)
+		return nil
+	}
 	for _, pair := range pairs {
 		if pair.key.Value != "$ref" {
 			continue
@@ -330,7 +358,7 @@ func readPathItemOperations(file string, doc *yaml.Node, path string, pathLine i
 		if val == nil || val.Kind != yaml.ScalarNode || val.Tag != "!!str" {
 			return nil, fmt.Errorf("%s:%d: the path item $ref of %s is not a string", file, pair.key.Line, path)
 		}
-		target, err := resolveLocalRef(file, doc, val.Value, path, pair.key.Line, visiting)
+		target, pointer, err := resolveLocalRef(file, doc, val.Value, path, pair.key.Line, visiting)
 		if err != nil {
 			return nil, err
 		}
@@ -338,12 +366,18 @@ func readPathItemOperations(file string, doc *yaml.Node, path string, pathLine i
 		if line == 0 {
 			line = pair.key.Line
 		}
-		visiting[val.Value] = true
-		ops, err := readPathItemOperations(file, doc, path, pair.key.Line, target, visiting, line)
-		delete(visiting, val.Value)
-		return ops, err
+		visiting[pointer] = true
+		referenced, err := readPathItemOperations(file, doc, path, pair.key.Line, target, visiting, line)
+		delete(visiting, pointer)
+		if err != nil {
+			return nil, err
+		}
+		for _, op := range referenced {
+			if err := add(op, pair.key.Line); err != nil {
+				return nil, err
+			}
+		}
 	}
-	var operations []operation
 	for _, pair := range pairs {
 		switch pair.key.Value {
 		case "get", "put", "post", "delete", "options", "head", "patch", "trace":
@@ -351,35 +385,43 @@ func readPathItemOperations(file string, doc *yaml.Node, path string, pathLine i
 			if refLine != 0 {
 				line = refLine
 			}
-			operations = append(operations, operation{method: strings.ToUpper(pair.key.Value), path: path, line: line})
+			if err := add(operation{method: strings.ToUpper(pair.key.Value), path: path, line: line}, pair.key.Line); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return operations, nil
 }
 
-func resolveLocalRef(file string, doc *yaml.Node, ref, path string, line int, visiting map[string]bool) (*yaml.Node, error) {
-	if !strings.HasPrefix(ref, "#/") {
-		return nil, fmt.Errorf("%s:%d: the path item of %s references %q, which openapiroutes cannot resolve", file, line, path, ref)
+// resolveLocalRef returns the node that ref, a reference within the document, names, and the JSON
+// Pointer of ref. The fragment is percent-decoded before the pointer is split (RFC 6901, section 6).
+func resolveLocalRef(file string, doc *yaml.Node, ref, path string, line int, visiting map[string]bool) (*yaml.Node, string, error) {
+	fragment, local := strings.CutPrefix(ref, "#")
+	if !local {
+		return nil, "", fmt.Errorf("%s:%d: the path item of %s references %q, which openapiroutes cannot resolve", file, line, path, ref)
 	}
-	if visiting[ref] {
-		return nil, fmt.Errorf("%s:%d: the path item of %s has a cyclic reference %q", file, line, path, ref)
+	pointer, err := url.PathUnescape(fragment)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s:%d: the path item of %s has an invalid reference %q: %w", file, line, path, ref, err)
+	}
+	if !strings.HasPrefix(pointer, "/") {
+		return nil, "", fmt.Errorf("%s:%d: the path item of %s references %q, which openapiroutes cannot resolve", file, line, path, ref)
+	}
+	if visiting[pointer] {
+		return nil, "", fmt.Errorf("%s:%d: the path item of %s has a cyclic reference %q", file, line, path, ref)
 	}
 	cur := doc
-	for _, raw := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
-		unescaped, err := url.PathUnescape(raw)
-		if err != nil {
-			return nil, fmt.Errorf("%s:%d: the path item of %s has an invalid reference %q: %w", file, line, path, ref, err)
-		}
-		token := strings.ReplaceAll(strings.ReplaceAll(unescaped, "~1", "/"), "~0", "~")
+	for _, raw := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
+		token := strings.ReplaceAll(strings.ReplaceAll(raw, "~1", "/"), "~0", "~")
 		cur = resolveAlias(cur)
 		if cur == nil {
-			return nil, fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
+			return nil, "", fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
 		}
 		switch cur.Kind {
 		case yaml.MappingNode:
 			pairs, err := mappingPairs(file, cur)
 			if err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			var next *yaml.Node
 			for _, pair := range pairs {
@@ -389,20 +431,20 @@ func resolveLocalRef(file string, doc *yaml.Node, ref, path string, line int, vi
 				}
 			}
 			if next == nil {
-				return nil, fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
+				return nil, "", fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
 			}
 			cur = next
 		case yaml.SequenceNode:
 			idx, err := strconv.Atoi(token)
 			if err != nil || idx < 0 || idx >= len(cur.Content) {
-				return nil, fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
+				return nil, "", fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
 			}
 			cur = cur.Content[idx]
 		default:
-			return nil, fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
+			return nil, "", fmt.Errorf("%s:%d: the path item of %s references %q, which does not resolve", file, line, path, ref)
 		}
 	}
-	return resolveAlias(cur), nil
+	return resolveAlias(cur), pointer, nil
 }
 
 // compare returns one line for each difference between the operations of a document and the
@@ -430,7 +472,9 @@ func compare(document string, operations []operation, setup *repolint.RouteSetup
 	}
 	registered := map[string]bool{}
 	for _, route := range setup.Routes {
-		registered[key(route.Method, route.Path)] = true
+		for _, shape := range route.Shapes() {
+			registered[route.Method+" "+shape] = true
+		}
 	}
 
 	var findings []string
@@ -440,7 +484,7 @@ func compare(document string, operations []operation, setup *repolint.RouteSetup
 	}
 	for _, route := range setup.Routes {
 		routeKey := key(route.Method, route.Path)
-		if documented[routeKey] {
+		if slices.ContainsFunc(route.Shapes(), func(shape string) bool { return documented[route.Method+" "+shape] }) {
 			continue
 		}
 		if exception := permitted[routeWithoutOperation][routeKey]; exception != nil {

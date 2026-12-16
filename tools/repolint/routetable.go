@@ -20,8 +20,12 @@ type Route struct {
 	// Method is the HTTP method in upper case.
 	Method string
 	// Path is the full chi pattern: the patterns of the enclosing Route calls and the pattern of
-	// the registration, without a trailing slash.
+	// the registration. For the "/" pattern of a Route subrouter, it is the pattern of the Route
+	// call, without a trailing slash.
 	Path string
+	// TrailingSlash reports that chi also serves Path with a trailing slash: a Route subrouter
+	// serves its "/" pattern with and without one. Any other route is served only at Path.
+	TrailingSlash bool
 	// Pos is the position of the registering call.
 	Pos token.Pos
 }
@@ -73,11 +77,11 @@ The parameter has the empty path prefix.
 
 It follows:
 
-  - Get, Post, Put, Patch, Delete, Head, Options, Connect, and Trace
+  - Get, Post, Put, Patch, Delete, Head, Options, Connect, Trace, and Query
   - Method and MethodFunc with a constant method
   - Route with a function literal or a function of the same package, which adds the pattern to
     the prefix, also when Route calls are nested
-  - Group, and With chains, which keep the prefix
+  - Group, also with a nil function, and With chains, which keep the prefix
   - a router that is assigned to a variable
   - a call that passes a router to a function of the same package
   - a function literal that is called where it is written
@@ -85,18 +89,20 @@ It follows:
 A registration in an if statement is a route: the table is the set of routes that the function
 can register. A Route call without registrations adds no route.
 
-A path has no trailing slash, because chi serves a Route subrouter's "/" pattern at the prefix.
-A parameter matcher, such as {resource:.*}, stays in the path. RouteShape removes it for a
-comparison.
+A path keeps the trailing slash of its pattern. The "/" pattern of a Route subrouter is the
+exception: its path is the prefix without a trailing slash, and TrailingSlash is set, because chi
+serves it with and without one. A parameter matcher, such as {resource:.*}, stays in the path.
+RouteShape removes it for a comparison.
 
 It records as unextracted, without a route: Handle and HandleFunc, which register every method;
 Mount; a pattern or a method that is not a constant; and a router that is passed to a function
 outside the package. It also records as unextracted each place where it cannot tell which router
 a registration uses: a function literal that uses a router and is not an argument of Route or
 Group, a deferred or goroutine call that uses a router, a router method used as a value, a router
-that escapes into a pointer, composite value, field, element, or channel, a router variable whose
-value depends on the path through the function, a router with no known prefix, and a recursive
-call that changes the prefix. A caller that needs the full table must fail when a function has
+that escapes into a pointer, composite value, field, element, channel, or package variable, a
+router variable whose value depends on the path through the function, a router variable that a
+range clause assigns, a router that is passed to a variadic parameter, a router with no known
+prefix, and a recursive call that changes the prefix. A caller that needs the full table must fail when a function has
 unextracted registrations. Test files are not read.`,
 	Run:        runRouteTable,
 	ResultType: reflect.TypeFor[*Routes](),
@@ -285,7 +291,15 @@ func (w *routeWalker) walk(node ast.Node) {
 			w.branch(n.Body, n.Post)
 		case *ast.RangeStmt:
 			w.walk(n.X)
+			if n.Tok == token.ASSIGN {
+				w.rangeAssign(n.Key)
+				w.rangeAssign(n.Value)
+			}
 			w.branch(n.Body)
+		case *ast.SwitchStmt:
+			w.walk(n.Init)
+			w.walk(n.Tag)
+			w.switchClauses(n.Body)
 		case *ast.CaseClause:
 			for _, expr := range n.List {
 				w.walk(expr)
@@ -298,6 +312,44 @@ func (w *routeWalker) walk(node ast.Node) {
 		}
 		return false
 	})
+}
+
+// switchClauses follows the clauses of an expression switch. Only the first case expression always
+// runs: a later one runs only when no earlier expression matches.
+func (w *routeWalker) switchClauses(body *ast.BlockStmt) {
+	first := true
+	for _, stmt := range body.List {
+		clause, ok := stmt.(*ast.CaseClause)
+		if !ok {
+			continue
+		}
+		for _, expr := range clause.List {
+			if first {
+				w.walk(expr)
+				first = false
+				continue
+			}
+			w.branch(expr)
+		}
+		w.branch(statements(clause.Body)...)
+	}
+}
+
+// rangeAssign handles target, a key or value that a range clause with = assigns on each iteration.
+func (w *routeWalker) rangeAssign(target ast.Expr) {
+	if target == nil {
+		return
+	}
+	w.walk(target)
+	ident, ok := ast.Unparen(target).(*ast.Ident)
+	if !ok {
+		return
+	}
+	obj := w.pass.TypesInfo.ObjectOf(ident)
+	if b, ok := w.routers[obj]; ok && b.value.tracked() {
+		w.unextracted(target, fmt.Sprintf("the router variable %s is assigned by a range clause; use one variable for each router", ident.Name))
+		w.routers[obj] = binding{value: routerValue{kind: routerDetached}, region: w.region}
+	}
 }
 
 func (w *routeWalker) compositeLit(lit *ast.CompositeLit) {
@@ -430,6 +482,12 @@ func (w *routeWalker) bind(variables, values []ast.Expr, define bool) {
 		if obj == nil {
 			continue
 		}
+		if obj.Parent() == w.pass.Pkg.Scope() {
+			if result.router.tracked() {
+				w.unextracted(variable, fmt.Sprintf("the router is stored in the package variable %s; use a local variable for each router", ident.Name))
+			}
+			continue
+		}
 		previous, bound := w.routers[obj]
 		declared := define && w.pass.TypesInfo.Defs[ident] != nil
 		if bound && !declared && previous.value.tracked() && result.router != previous.value && !w.replaces(previous.region) {
@@ -538,7 +596,7 @@ func isNewChiRouter(fn *types.Func) bool {
 
 func isRoutingMethod(name string) bool {
 	switch name {
-	case "Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "Connect", "Trace",
+	case "Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "Connect", "Trace", "Query",
 		"Method", "MethodFunc", "Handle", "HandleFunc", "Mount",
 		"Route", "Group", "With":
 		return true
@@ -587,6 +645,7 @@ func (w *routeWalker) call(call *ast.CallExpr) routerValue {
 		return w.fallbackRouter(call)
 	case *ast.FuncLit:
 		routers := w.evalArgs(call)
+		w.dropVariadic(call, fun.Type, "the function literal", routers)
 		w.bindParams(fun.Type, routers)
 		w.walk(fun.Body)
 		return w.fallbackRouter(call)
@@ -639,7 +698,9 @@ func (w *routeWalker) routerCall(call *ast.CallExpr, name, prefix string) router
 	case "Group":
 		if len(call.Args) > 0 {
 			w.walkArgs(call, 0)
-			w.subrouter(call, call.Args[0], routerValue{kind: routerKnown, prefix: prefix})
+			if !isUntypedNil(w.pass, call.Args[0]) {
+				w.subrouter(call, call.Args[0], routerValue{kind: routerKnown, prefix: prefix})
+			}
 			return routerValue{kind: routerKnown, prefix: prefix}
 		}
 	case "With":
@@ -648,7 +709,7 @@ func (w *routeWalker) routerCall(call *ast.CallExpr, name, prefix string) router
 	}
 	w.walkArgs(call, -1)
 	switch name {
-	case "Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "Connect", "Trace":
+	case "Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "Connect", "Trace", "Query":
 		if len(call.Args) > 0 {
 			w.route(call, strings.ToUpper(name), prefix, call.Args[0])
 		}
@@ -719,11 +780,14 @@ func (w *routeWalker) route(call *ast.CallExpr, method, prefix string, patternAr
 		w.unextracted(call, "the pattern is not a constant string")
 		return
 	}
-	path := strings.TrimSuffix(joinPattern(prefix, pattern), "/")
-	if path == "" {
-		path = "/"
+	route := Route{Method: method, Path: joinPattern(prefix, pattern), Pos: call.Pos()}
+	// chi mounts a Route subrouter at the prefix and at the prefix with a slash, unless the Route
+	// pattern ends in a slash, and serves the subrouter's "/" pattern at both.
+	if pattern == "/" && prefix != "" && !strings.HasSuffix(prefix, "/") {
+		route.Path = prefix
+		route.TrailingSlash = true
 	}
-	w.setup.Routes = append(w.setup.Routes, Route{Method: method, Path: path, Pos: call.Pos()})
+	w.setup.Routes = append(w.setup.Routes, route)
 }
 
 // subrouter follows fn, the function argument of a Route or Group call, with that router value.
@@ -768,6 +832,10 @@ func (w *routeWalker) delegate(at *ast.CallExpr, fun ast.Expr, routers map[int]r
 		w.unextracted(at, fmt.Sprintf("the router is passed to %s, which is not a function of this package; register the routes in this package", name))
 		return
 	}
+	w.dropVariadic(at, decl.Type, callee.Name(), routers)
+	if len(routers) == 0 {
+		return
+	}
 	if received, ok := w.active[decl]; ok {
 		if !maps.Equal(received, routers) {
 			w.unextracted(at, fmt.Sprintf("the recursive call of %s gives the router a different path prefix; register the routes without recursion", callee.Name()))
@@ -781,6 +849,32 @@ func (w *routeWalker) delegate(at *ast.CallExpr, fun ast.Expr, routers map[int]r
 	w.walk(decl.Body)
 	delete(w.active, decl)
 	w.routers = caller
+}
+
+// dropVariadic records the routers in routers that a call passes to the variadic parameter of fn as
+// unextracted, and removes them: the walker binds a router only to a parameter of a router type.
+func (w *routeWalker) dropVariadic(at *ast.CallExpr, fn *ast.FuncType, name string, routers map[int]routerValue) {
+	params := fn.Params.List
+	if len(params) == 0 {
+		return
+	}
+	if _, ok := params[len(params)-1].Type.(*ast.Ellipsis); !ok {
+		return
+	}
+	variadic := 0
+	for _, field := range params[:len(params)-1] {
+		variadic += max(len(field.Names), 1)
+	}
+	dropped := false
+	for index := range routers {
+		if index >= variadic {
+			delete(routers, index)
+			dropped = true
+		}
+	}
+	if dropped {
+		w.unextracted(at, fmt.Sprintf("the router is passed to the variadic parameter of %s; pass each router to a parameter of a chi router type", name))
+	}
 }
 
 // function returns the function or method that fun names.
@@ -814,10 +908,10 @@ func joinPattern(prefix, pattern string) string {
 	return strings.TrimSuffix(prefix, "/") + pattern
 }
 
-// RouteShape returns path in the form that identifies a route: each parameter is {} and the path
-// has no trailing slash. It accepts the parameter forms of chi ({name} and {name:matcher}) and of
-// OpenAPI ({name}). Two paths with the same shape differ only in parameter names and matchers,
-// and name the same route.
+// RouteShape returns path in the form that identifies a route: each parameter is {}. It accepts
+// the parameter forms of chi ({name} and {name:matcher}) and of OpenAPI ({name}). Two paths with
+// the same shape differ only in parameter names and matchers, and name the same route. A trailing
+// slash stays: chi serves /a and /a/ as different routes.
 func RouteShape(path string) string {
 	var shape strings.Builder
 	depth := 0
@@ -834,8 +928,17 @@ func RouteShape(path string) string {
 			shape.WriteRune(r)
 		}
 	}
-	if trimmed := strings.TrimSuffix(shape.String(), "/"); trimmed != "" {
-		return trimmed
+	if shape.Len() == 0 {
+		return "/"
 	}
-	return "/"
+	return shape.String()
+}
+
+// Shapes returns the shapes of the request paths that chi serves for the route.
+func (r Route) Shapes() []string {
+	shape := RouteShape(r.Path)
+	if r.TrailingSlash {
+		return []string{shape, shape + "/"}
+	}
+	return []string{shape}
 }
