@@ -49,6 +49,21 @@ func MissingMandatorySets(declared []storage.AgentPermissionSetEntry, selected [
 	return missing
 }
 
+// SelectionError identifies an invalid permission-set or capability selection.
+type SelectionError struct {
+	PermissionSetID id.PermissionSetID
+	CapabilityID    id.CapabilityID
+}
+
+func (e *SelectionError) Error() string {
+	return "invalid agent grant selection"
+}
+
+// AgentGrantSelection resolves explicit agent-grant capability selections.
+func AgentGrantSelection(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions, requested []storage.GrantedPermissionSetEntry) ([]storage.GrantedPermissionSetEntry, error) {
+	return nil, nil
+}
+
 // Definitions indexes capability definitions by ID.
 type Definitions map[id.CapabilityID]storage.Capability
 
