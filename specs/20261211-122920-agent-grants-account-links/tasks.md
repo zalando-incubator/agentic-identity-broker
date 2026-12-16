@@ -188,14 +188,14 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 #### Design Phase Verification [MANDATORY]
 
-- [ ] T070 Verify `tasks.md`, `spec.md` and `plan.md` scope traceability and all design preconditions: glossary/model, supplied approval for A1/D1/D2/D3/D4/D5/ADR1 and satisfaction of the separate scaffold commit prerequisite, approved API in `api/admin/openapi.yaml`, atomic schema, all 22 authored scenarios and observability inventory; verify no configuration/Helm or UI work became necessary without approval (Principles II, IV, V, VII, IX–XI, XIII, XV).
-- [ ] T071 Verify all four linked journeys in `spec.md` against the implemented `api/admin/openapi.yaml` and the 22 scenario comments in `tests/e2e/agent_*test.go` and `principal_kind_isolation_test.go`; ensure realistic expectations, isolated fixtures, production Builder, Given/When/Then organization, no placeholder/skipped/pending tests and only minimal fixture changes to existing tests (Principles VIII, XIII, XIV).
+- [X] T070 Verify `tasks.md`, `spec.md` and `plan.md` scope traceability and all design preconditions: glossary/model, supplied approval for A1/D1/D2/D3/D4/D5/ADR1 and satisfaction of the separate scaffold commit prerequisite, approved API in `api/admin/openapi.yaml`, atomic schema, all 22 authored scenarios and observability inventory; verify no configuration/Helm or UI work became necessary without approval (Principles II, IV, V, VII, IX–XI, XIII, XV).
+- [X] T071 Verify all four linked journeys in `spec.md` against the implemented `api/admin/openapi.yaml` and the 22 scenario comments in `tests/e2e/agent_*test.go` and `principal_kind_isolation_test.go`; ensure realistic expectations, isolated fixtures, production Builder, Given/When/Then organization, no placeholder/skipped/pending tests and only minimal fixture changes to existing tests (Principles VIII, XIII, XIV).
 
 #### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope** (Development Requirements):
 
-- [ ] T072 Review the changed paths against `spec.md` §§ Requirements, Assumptions and `plan.md` § Approval Items; exclude unrelated fixes and optional improvements, confirm no unapproved new external dependency/configuration/policy input, and keep any user-approved follow-up issue URLs only as Future Work notes (Feature Scope & Deferred Findings; FR-017).
+- [X] T072 Review the changed paths against `spec.md` §§ Requirements, Assumptions and `plan.md` § Approval Items; exclude unrelated fixes and optional improvements, confirm no unapproved new external dependency/configuration/policy input, and keep any user-approved follow-up issue URLs only as Future Work notes (Feature Scope & Deferred Findings; FR-017).
 
 **API & Documentation** (Principles IV, X):
 
