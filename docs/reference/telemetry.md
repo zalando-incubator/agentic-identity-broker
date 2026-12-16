@@ -43,7 +43,7 @@ Error status: whether the span can end with status `Error`.
 | [`encryption.encrypt`](#encryptionencrypt) | Client | `encryption` | Yes | Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
 | [`extproc.approval.gate`](#extprocapprovalgate) | Internal | `extproc` | No | Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval. |
 | [`extproc.client_assertion.refresh`](#extprocclient_assertionrefresh) | Internal | `extproc` | Yes | Obtains a new client assertion through the client credentials grant. |
-| [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. |
+| [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery. |
 | [`extproc.grant_context.resolve`](#extprocgrant_contextresolve) | Internal | `extproc` | Yes | Returns the delegation permit for the subject token and the requested resource, from ExtProc's permit cache or from the broker. With `grant_context.enabled`, ExtProc resolves it once per request, in the headers phase, and uses it for every OPA decision of the request, including each message of an MCP batch. A permit that expires before a decision fails the request; ExtProc does not resolve it again. |
 | [`extproc.opa.evaluate`](#extprocopaevaluate) | Internal | `extproc` | No | Evaluates the OPA policy for a request. |
 | [`extproc.token_exchange`](#extproctoken_exchange) | Server | `extproc` | Yes | Handles the request headers of one gateway request in ExtProc. It validates the request metadata and gets an exchanged token from ExtProc's cache or from the broker. For a request with a body, the OPA decision on the body comes after the span ends. |
@@ -398,7 +398,7 @@ Started in `internal/extproc/server/exchanger.go`.
 
 ### extproc.grant_context.evaluate
 
-Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource.
+Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery.
 
 Started in `internal/extproc/grantcontext/client.go`.
 
@@ -2948,7 +2948,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `configuration` | ExtProc's own configuration is unusable: it could not build the request to the broker, or the client assertion type is neither `id_token` nor `access_token`. |
 | `consent_required` | The broker answered `access_denied` with an `error_uri`, and ExtProc returned that URL to the client in a 403 `insufficient_scope` challenge. |
 | `credential_rejected` | The broker answered `invalid_grant` without an `error_uri`, which it does only when the subject token fails validation, or the OAuth provider did so during refresh. The client gets no sign-in URL. |
-| `grant_context_denied` | The broker's grant context evaluation denied the delegation, and ExtProc answered 403 `access_denied` with the consent URL as `error_uri`. |
+| `grant_context_denied` | The broker denied delegation or caller policy, and ExtProc answered 403 `access_denied`. Only consent denials carry an `error_uri`; caller-policy denials have no recovery. |
 | `grant_context_unavailable` | ExtProc had no usable delegation permit and answered 503: the broker evaluation failed or could not run, the request was canceled meanwhile, the permit expired or was invalid, or the exchange result did not match it. |
 | `internal_unclassified` | ExtProc could not classify the failure, such as an unexpected error or an OAuth error code that it does not map to a detail. |
 | `none` | Nothing failed; metrics of successful requests and successful `extproc.grant_context.*` spans carry it, while other successful spans and logs leave out the failure detail. |
@@ -3003,7 +3003,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `fix_configuration` | An operator should fix ExtProc's configuration or the gateway's metadata; ExtProc suggests it for `configuration` and `policy_configuration`. |
 | `none` | ExtProc suggests no recovery: the request succeeded or was canceled, or no listed action fits, as for rejected credentials and policy denials. |
 | `reauthenticate` | The user should sign in again at the `error_uri` that ExtProc returned; ExtProc suggests it only for `session_reauth_required`. |
-| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and `grant_context_denied`. |
+| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and consent variants of `grant_context_denied`. |
 | `retry` | The failure may be temporary and a later request may succeed; ExtProc suggests it for every `infrastructure_error` outcome. |
 
 ### internal/extproc/server.RecoveryTarget

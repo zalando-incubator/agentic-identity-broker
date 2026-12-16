@@ -357,6 +357,73 @@ func TestGrantContext_BatchPathGivesEveryDecisionGrantedCapabilities(t *testing.
 	}
 }
 
+func TestGrantContext_PolicyDenialIsTerminal(t *testing.T) {
+	for _, headerOnly := range []bool{false, true} {
+		for _, exchangeErr := range []error{nil, errors.New("exchange-error-marker"), context.Canceled, &server.BrokerExchangeError{StatusCode: 403, Code: "access_denied", ErrorURI: consentURL}} {
+			t.Run(fmt.Sprintf("headers=%t/error=%v", headerOnly, exchangeErr), func(t *testing.T) {
+				h := newGrantContextHarness(t, func() (grantcontext.Result, error) { return grantcontext.Result{}, &grantcontext.PolicyDeniedError{} })
+				h.exchangeFn = func() (server.ExchangeResult, error) {
+					return server.ExchangeResult{Token: "must-not-forward"}, exchangeErr
+				}
+				var response *extprocv3.ProcessingResponse
+				if headerOnly {
+					var err error
+					response, err = sendRequestHeadersWithMetadata(t, h.client, map[string]string{":method": "GET"}, validTokenExchangeMetadata("mcp"), true)
+					require.NoError(t, err)
+				} else {
+					var bodyResponse *extprocv3.ProcessingResponse
+					response, bodyResponse = sendHeadersThenBodyWithMetadata(t, h.client, map[string]string{":method": "POST"}, validTokenExchangeMetadata("mcp"), mcpCall)
+					assert.Nil(t, bodyResponse)
+				}
+				status, body := immediate(t, response)
+				assert.Equal(t, http.StatusForbidden, status)
+				assert.Equal(t, map[string]string{"error": "access_denied", "error_description": "privileged client authorization failed"}, body)
+				headers := map[string]string{}
+				for _, h := range response.GetImmediateResponse().GetHeaders().GetSetHeaders() {
+					headers[h.Header.Key] = string(h.Header.RawValue)
+				}
+				assert.Equal(t, "no-store", headers["cache-control"])
+				assert.Equal(t, "application/json", headers["content-type"])
+				assert.NotContains(t, headers, "www-authenticate")
+				assert.Zero(t, h.policies.Load())
+				if headerOnly {
+					assert.Zero(t, h.exchanges.Load())
+				} else {
+					assert.Equal(t, int32(1), h.exchanges.Load())
+				}
+				require.Len(t, h.sentResponses(), 1)
+				assert.Nil(t, response.GetRequestHeaders(), "no authorization mutation or forwarding")
+			})
+		}
+	}
+}
+
+func TestGrantContext_EvaluationAllowCannotOverrideExchangeDeny(t *testing.T) {
+	for _, headerOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("headers=%t", headerOnly), func(t *testing.T) {
+			var h *grantContextHarness
+			h = newGrantContextHarness(t, func() (grantcontext.Result, error) { return samplePermit(h.clock.Now().Add(time.Minute)), nil })
+			h.exchangeFn = func() (server.ExchangeResult, error) {
+				return server.ExchangeResult{}, &server.BrokerExchangeError{StatusCode: 403, Code: "access_denied"}
+			}
+			var response *extprocv3.ProcessingResponse
+			if headerOnly {
+				var err error
+				response, err = sendRequestHeadersWithMetadata(t, h.client, map[string]string{":method": "GET"}, validTokenExchangeMetadata("mcp"), true)
+				require.NoError(t, err)
+			} else {
+				var bodyResponse *extprocv3.ProcessingResponse
+				response, bodyResponse = sendHeadersThenBodyWithMetadata(t, h.client, map[string]string{":method": "POST"}, validTokenExchangeMetadata("mcp"), mcpCall)
+				assert.Nil(t, bodyResponse)
+			}
+			status, body := immediate(t, response)
+			assert.Equal(t, http.StatusInternalServerError, status)
+			assert.Equal(t, "token_exchange_failed", body["error"])
+			assert.Nil(t, response.GetRequestHeaders())
+		})
+	}
+}
+
 func TestGrantContext_BodyPathPrecedence(t *testing.T) {
 	denied := &grantcontext.DeniedError{Code: "grant_missing", ConsentURL: consentURL}
 	unavailable := &grantcontext.Error{Category: grantcontext.CategoryUnavailable}
@@ -368,6 +435,9 @@ func TestGrantContext_BodyPathPrecedence(t *testing.T) {
 		status      int
 		errorCode   string
 	}{
+		{"policy denial wins over exchange success", &grantcontext.PolicyDeniedError{}, nil, 403, "access_denied"},
+		{"policy denial wins over exchange error", &grantcontext.PolicyDeniedError{}, exchangeErr, 403, "access_denied"},
+		{"policy denial wins over exchange cancellation", &grantcontext.PolicyDeniedError{}, context.Canceled, 403, "access_denied"},
 		{"denial wins over exchange success", denied, nil, 403, "access_denied"},
 		{"denial wins over exchange error", denied, exchangeErr, 403, "access_denied"},
 		{"denial wins over exchange cancellation", denied, context.Canceled, 403, "access_denied"},
@@ -418,7 +488,11 @@ func TestGrantContext_BodyPathPrecedence(t *testing.T) {
 				assert.Zero(t, h.policies.Load())
 				assert.Equal(t, tt.status, status)
 				assert.Equal(t, tt.errorCode, body["error"])
+				var policyDenied *grantcontext.PolicyDeniedError
 				switch {
+				case errors.As(tt.resolveErr, &policyDenied):
+					assert.Equal(t, "privileged client authorization failed", body["error_description"])
+					assert.NotContains(t, body, "error_uri")
 				case tt.status == 403:
 					assert.Equal(t, "delegation denied: grant_missing", body["error_description"])
 					assert.Equal(t, consentURL, body["error_uri"])

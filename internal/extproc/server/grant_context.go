@@ -16,7 +16,7 @@ import (
 )
 
 // PermitResolver is the fourth ExtProc port (ADR 048). It returns a fresh broker
-// delegation permit, a *grantcontext.DeniedError, or an error. hit reports a cache hit.
+// delegation permit, a consent or caller-policy denial, or an error. hit reports a cache hit.
 type PermitResolver interface {
 	Resolve(ctx context.Context, subjectToken, resourceURI string) (result grantcontext.Result, hit bool, err error)
 	Shutdown()
@@ -57,7 +57,10 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 	logger = logger.With("operation", "grant_resolution", "grant_context.cache", cache)
 	if err != nil {
 		var denied *grantcontext.DeniedError
-		if errors.As(err, &denied) {
+		var policyDenied *grantcontext.PolicyDeniedError
+		if errors.As(err, &policyDenied) {
+			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", "client_policy_denied"), slog.LevelInfo, "caller policy denied", policyDenialDiagnostic())
+		} else if errors.As(err, &denied) {
 			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", denied.Code), slog.LevelInfo, "delegation denied", NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied))
 		} else {
 			category := "unavailable"
@@ -73,11 +76,15 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 	return &result, nil
 }
 
-// grantContextFailureResponse maps a resolution failure to the client response: 403 with the
-// consent URL for a denial, otherwise 503. A denial also carries the disabled-mode
-// insufficient_scope challenge when the concurrent body-path exchange names the service
+// grantContextFailureResponse returns 403 for consent or caller-policy denial, otherwise 503.
+// Only consent denials offer recovery, including the disabled-mode insufficient_scope challenge
+// when the concurrent body-path exchange names the service
 // (adrs/20261122-103452-virtual-service-scopes-revision-2.md); the header-only path passes no exchange error.
 func (s *Server) grantContextFailureResponse(ctx context.Context, err, exchangeErr error, resourceMetadata *structpb.Value) (*extprocv3.ProcessingResponse, Diagnostic) {
+	var policyDenied *grantcontext.PolicyDeniedError
+	if errors.As(err, &policyDenied) {
+		return immediateResponseWithHeaders(httpv3.StatusCode_Forbidden, `{"error":"access_denied","error_description":"privileged client authorization failed"}`, map[string]string{"cache-control": "no-store"}), policyDenialDiagnostic()
+	}
 	var denied *grantcontext.DeniedError
 	if !errors.As(err, &denied) {
 		return immediateResponse(httpv3.StatusCode_ServiceUnavailable, grantContextUnavailableBody), NewDiagnostic(StageClientAuthorization, DetailGrantContextUnavailable).asServerError(KindUnavailable)
@@ -101,6 +108,12 @@ func (s *Server) grantContextFailureResponse(ctx context.Context, err, exchangeE
 		slog.Bool("token_exchange.challenge_resource_metadata_present", metadataURL != ""))
 	return immediateResponseWithHeaders(httpv3.StatusCode_Forbidden, string(body),
 		map[string]string{"www-authenticate": serviceScopeChallenge(description, denied.ConsentURL, scope, metadataURL)}), diagnostic
+}
+
+func policyDenialDiagnostic() Diagnostic {
+	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
+	diagnostic.action, diagnostic.target = RecoveryNone, TargetNone
+	return diagnostic
 }
 
 // denialServiceScope returns the service scope of an authoritative broker access_denied for

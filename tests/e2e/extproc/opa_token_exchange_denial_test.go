@@ -87,7 +87,7 @@ result := {"action":"approval_required"}
 					} else {
 						response = helpers.SendRequestHeaders(ctx, client, headers.BuildWithMetadata())
 					}
-					Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
+					Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)), "response: %s; evaluations: %+v", helpers.ExtractImmediateResponseBody(response), broker.Responses("/access/v1/evaluation"))
 					var body map[string]any
 					Expect(json.Unmarshal([]byte(helpers.ExtractImmediateResponseBody(response)), &body)).To(Succeed())
 					Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPATokenExchangeDeniedDescription}))
