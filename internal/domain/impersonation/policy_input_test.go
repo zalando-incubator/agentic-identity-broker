@@ -70,7 +70,7 @@ func TestBuildPolicyInput(t *testing.T) {
 	for _, reserved := range []string{"principal", "resource", "grant", "permission_sets", "granted_permission_sets", "granted_permission_sets_available", "agent_session_id"} {
 		assert.NotContains(t, context, reserved)
 	}
-	for _, absent := range []string{"mcp", "source", "destination", "id", "raw_body"} {
+	for _, absent := range []string{"mcp", "source", "destination", "id", "raw_body", "operation"} {
 		assert.NotContains(t, input, absent)
 	}
 	assert.NotContains(t, http, "body")
