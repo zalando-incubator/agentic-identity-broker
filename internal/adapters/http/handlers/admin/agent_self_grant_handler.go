@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -251,10 +252,10 @@ func (h *AgentSelfGrantHandler) domainError(w http.ResponseWriter, r *http.Reque
 	var validation *consent.AgentGrantValidationError
 	switch {
 	case errors.As(err, &validation) && agentGrantClosedReason(validation.Reason):
-		h.rejected(r, validation.Reason)
+		h.rejected(r, err, validation.Reason)
 		h.writeError(w, http.StatusBadRequest, "validation failed", validation.Message)
 	case errors.Is(err, ports.ErrAgentGrantVersionMismatch):
-		h.rejected(r, consent.AgentGrantVersionMismatch)
+		h.rejected(r, err, consent.AgentGrantVersionMismatch)
 		h.writeError(w, http.StatusPreconditionFailed, "precondition failed", "self-grant version does not match")
 	case errors.Is(err, consent.ErrAgentNotFound):
 		h.writeError(w, http.StatusNotFound, "not found", "agent not found")
@@ -279,8 +280,17 @@ func agentGrantClosedReason(reason consent.AgentGrantRejectionReason) bool {
 	}
 }
 
-func (h *AgentSelfGrantHandler) rejected(r *http.Request, reason consent.AgentGrantRejectionReason) {
-	h.logger.WarnContext(r.Context(), "agent grant write rejected", "agent_id", chi.URLParam(r, "agent-id"), "reason", reason)
+func (h *AgentSelfGrantHandler) rejected(r *http.Request, err error, reason consent.AgentGrantRejectionReason) {
+	fields := []any{"reason", reason}
+	var rejected *consent.AgentGrantWriteError
+	if errors.As(err, &rejected) {
+		fields = append(fields, "agent_id", rejected.AgentID)
+	}
+	h.logger.WarnContext(r.Context(), "agent grant write rejected", fields...)
+}
+
+func agentGrantETag(revision storage.GrantRevision) string {
+	return fmt.Sprintf("\"%s:%d\"", revision.GrantID, revision.Version)
 }
 
 func (h *AgentSelfGrantHandler) writeGrant(w http.ResponseWriter, status int, view *consent.AgentGrantView) {
@@ -296,7 +306,7 @@ func (h *AgentSelfGrantHandler) writeGrant(w http.ResponseWriter, status int, vi
 		Entries []storage.GrantedPermissionSetEntry `json:"granted_permission_sets"`
 		Expiry  *string                             `json:"valid_until,omitempty"`
 	}{entries, expiry}
-	w.Header().Set("ETag", view.ETag)
+	w.Header().Set("ETag", agentGrantETag(view.Revision))
 	h.writeJSON(w, status, response)
 }
 

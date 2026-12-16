@@ -109,7 +109,7 @@ func newSelfGrantHTTPFixture() *selfGrantHTTPFixture {
 		Grant: &storage.UserGrant{ID: grantID, Version: 7, AgentID: f.agent,
 			PrincipalKind: id.PrincipalKindAgent, Principal: id.NewPrincipal(f.agent.String()),
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set, GrantedCapabilityIDs: []id.CapabilityID{f.capability}}}},
-		ETag: fmt.Sprintf(`"%s:7"`, grantID),
+		Revision: storage.GrantRevision{GrantID: grantID, Version: 7},
 	}}
 	f.sets = &selfGrantSetReferences{ids: map[string]id.PermissionSetID{"work": f.set}}
 	f.caps = &selfGrantCapabilityReferences{ids: map[string]id.CapabilityID{"read": f.capability}}
@@ -263,9 +263,26 @@ func TestAgentSelfGrantHandlerRequiresOperator(t *testing.T) {
 	}
 }
 
+func TestAgentSelfGrantHandlerETagFormat(t *testing.T) {
+	grantID, err := id.ParseGrantID("770e8400-e29b-41d4-a716-446655440001")
+	require.NoError(t, err)
+	f := newSelfGrantHTTPFixture()
+	f.service.view.Grant.ID = grantID
+	f.service.view.Revision = storage.GrantRevision{GrantID: grantID, Version: 7}
+	response := f.request(http.MethodGet, "agent-canonical", "", nil, true)
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, `"770e8400-e29b-41d4-a716-446655440001:7"`, response.Header().Get("ETag"))
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		w := f.request(method, "agent-canonical", `{}`, http.Header{"If-Match": {response.Header().Get("ETag")}}, true)
+		assert.Less(t, w.Code, http.StatusBadRequest)
+		require.NotNil(t, f.service.receivedRevision)
+		assert.Equal(t, f.service.view.Revision, *f.service.receivedRevision)
+	}
+}
+
 func TestAgentSelfGrantHandlerIfMatchSyntax(t *testing.T) {
 	f := newSelfGrantHTTPFixture()
-	tag := f.service.view.ETag
+	tag := agentGrantETag(f.service.view.Revision)
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
 		for _, values := range [][]string{{"W/" + tag}, {"*"}, {"7"}, {`"7"`}, {`"not-a-uuid:1"`}, {`"` + id.NewGrantID().String() + `:0"`}, {`"` + id.NewGrantID().String() + `:-1"`}, {`"` + id.NewGrantID().String() + `:9223372036854775808"`}, {tag + ", " + tag}, {tag, tag}} {
 			t.Run(method+strings.Join(values, "/"), func(t *testing.T) {
@@ -380,8 +397,8 @@ func TestAgentSelfGrantHandlerTypedValidationDiagnostics(t *testing.T) {
 		t.Run(string(tc.reason), func(t *testing.T) {
 			f := newSelfGrantHTTPFixture()
 			before := f.service.view.Grant.Copy()
-			f.service.err = fmt.Errorf("unknown-kind-secret raw dependency credential=do-not-disclose: %w", &consent.AgentGrantValidationError{Reason: tc.reason, Message: tc.message})
-			w := f.put(`{"valid_until":"2000-01-01T00:00:00Z"}`, http.Header{"If-Match": {fmt.Sprintf(`"%s:1"`, id.NewGrantID())}})
+			f.service.err = &consent.AgentGrantWriteError{AgentID: f.agent, Err: fmt.Errorf("unknown-kind-secret raw dependency credential=do-not-disclose: %w", &consent.AgentGrantValidationError{Reason: tc.reason, Message: tc.message})}
+			w := f.request(http.MethodPut, "agent-canonical", `{"valid_until":"2000-01-01T00:00:00Z"}`, http.Header{"If-Match": {fmt.Sprintf(`"%s:1"`, id.NewGrantID())}}, true)
 			assert.Equal(t, 1, f.service.calls, "expiry, selection and precondition precedence are lifecycle decisions")
 			assertErrorBody(t, w, http.StatusBadRequest, "validation failed", tc.message)
 			assert.Equal(t, before, f.service.view.Grant)
@@ -439,7 +456,7 @@ func TestAgentSelfGrantHandlerSavedUUIDRepresentationAndReplay(t *testing.T) {
 					require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 					assert.Equal(t, before+1, f.service.calls)
 					assert.Equal(t, baseline.Body.Bytes(), w.Body.Bytes())
-					assert.Equal(t, f.service.view.ETag, w.Header().Get("ETag"))
+					assert.Equal(t, agentGrantETag(f.service.view.Revision), w.Header().Get("ETag"))
 					assert.Empty(t, w.Header().Get("Preference-Applied"))
 					assert.NotContains(t, strings.ToLower(w.Header().Get("Vary")), "prefer")
 					assert.Empty(t, w.Header().Get("Location"))
@@ -496,16 +513,39 @@ func TestAgentSelfGrantHandlerEmptyCapabilitySelectionDelegated(t *testing.T) {
 }
 
 func TestAgentSelfGrantHandlerVersionMismatchDiagnostic(t *testing.T) {
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		for _, spelling := range []string{"canonical", "uppercase UUID"} {
+			t.Run(method+"/"+spelling, func(t *testing.T) {
+				f := newSelfGrantHTTPFixture()
+				f.service.err = &consent.AgentGrantWriteError{AgentID: f.agent, Err: ports.ErrAgentGrantVersionMismatch}
+				ref := "agent-canonical"
+				if spelling == "uppercase UUID" {
+					ref = strings.ToUpper(f.agent.String())
+				}
+				w := f.request(method, ref, `{}`, nil, true)
+				assertErrorBody(t, w, http.StatusPreconditionFailed, "precondition failed", "self-grant version does not match")
+				lines := strings.Split(strings.TrimSpace(f.logs.String()), "\n")
+				require.Len(t, lines, 1)
+				var record map[string]any
+				require.NoError(t, json.Unmarshal([]byte(lines[0]), &record))
+				delete(record, "time")
+				assert.Equal(t, map[string]any{"level": "WARN", "msg": "agent grant write rejected", "agent_id": f.agent.String(), "reason": "version_mismatch"}, record)
+			})
+		}
+	}
+}
+
+func TestAgentSelfGrantHandlerUnresolvedReferenceDiagnostic(t *testing.T) {
 	f := newSelfGrantHTTPFixture()
-	f.service.err = ports.ErrAgentGrantVersionMismatch
-	w := f.put(`{}`, nil)
-	assertErrorBody(t, w, http.StatusPreconditionFailed, "precondition failed", "self-grant version does not match")
-	lines := strings.Split(strings.TrimSpace(f.logs.String()), "\n")
-	require.Len(t, lines, 1)
+	f.sets.err = ports.ErrNotFound
+	w := f.request(http.MethodPut, "unresolved-agent", `{"granted_permission_sets":[{"permission_set_id":"unknown-set"}]}`, nil, true)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Zero(t, f.service.calls)
 	var record map[string]any
-	require.NoError(t, json.Unmarshal([]byte(lines[0]), &record))
-	delete(record, "time")
-	assert.Equal(t, map[string]any{"level": "WARN", "msg": "agent grant write rejected", "agent_id": f.agent.String(), "reason": "version_mismatch"}, record)
+	require.NoError(t, json.Unmarshal(f.logs.Bytes(), &record))
+	assert.NotContains(t, record, "agent_id", "no target has been resolved by the lifecycle service")
+	assert.NotContains(t, f.logs.String(), "unresolved-agent")
+	assert.Equal(t, string(consent.AgentGrantUnknownReference), record["reason"])
 }
 
 func TestAgentSelfGrantHandlerUUIDResolutionOutage(t *testing.T) {
@@ -538,7 +578,7 @@ func TestAgentSelfGrantHandlerCreatedLocationAndExpiry(t *testing.T) {
 	w := f.request(http.MethodPut, "agent-canonical", `{}`, http.Header{"Prefer": {"reference-id=canonical"}}, true)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	assert.Equal(t, "/api/agents/"+f.agent.String()+"/self-grant", w.Header().Get("Location"))
-	assert.Equal(t, f.service.view.ETag, w.Header().Get("ETag"))
+	assert.Equal(t, agentGrantETag(f.service.view.Revision), w.Header().Get("ETag"))
 	assert.Equal(t, expiry.Format(time.RFC3339), decodeObject(t, w)["valid_until"])
 	assert.Empty(t, w.Header().Get("Preference-Applied"))
 	assert.NotContains(t, strings.ToLower(w.Header().Get("Vary")), "prefer")

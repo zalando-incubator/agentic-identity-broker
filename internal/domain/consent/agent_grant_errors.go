@@ -1,5 +1,7 @@
 package consent
 
+import "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+
 // AgentGrantRejectionReason is a credential-free classification of a refused write.
 type AgentGrantRejectionReason string
 
@@ -25,3 +27,13 @@ type AgentGrantValidationError struct {
 func (e *AgentGrantValidationError) Error() string { return e.Message }
 
 func (*AgentGrantValidationError) Unwrap() error { return ErrGrantValidation }
+
+// AgentGrantWriteError identifies the resolved target of a refused grant mutation.
+type AgentGrantWriteError struct {
+	AgentID id.AgentID
+	Err     error
+}
+
+func (e *AgentGrantWriteError) Error() string { return e.Err.Error() }
+
+func (e *AgentGrantWriteError) Unwrap() error { return e.Err }

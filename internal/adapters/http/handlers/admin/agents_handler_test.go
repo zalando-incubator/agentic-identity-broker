@@ -2145,6 +2145,34 @@ func TestAgentsHandler_ServiceAccountLinksRejectInvalidMaps(t *testing.T) {
 	}
 }
 
+func TestAgentsHandler_ServiceAccountLinksRejectDuplicateServiceIDs(t *testing.T) {
+	for _, operation := range []string{"POST", "PUT", "reconcile create", "reconcile update"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newAgentLinksFixture(t)
+			stored := f.seed(t, map[id.ServiceID]id.ServiceAccountID{f.serviceID: f.accountID})
+			before, err := f.agents.List(context.Background())
+			require.NoError(t, err)
+			serviceID := f.serviceID.String()
+			require.NotEqual(t, serviceID, strings.ToUpper(serviceID))
+			links := `{"` + serviceID + `":"` + f.accountID.String() + `","` + strings.ToUpper(serviceID) + `":"` + f.accountID.String() + `"}`
+			method, path := http.MethodPost, "/api/agents"
+			switch operation {
+			case "PUT":
+				method, path = http.MethodPut, "/api/agents/"+stored.ID.String()
+			case "reconcile create":
+				method, path = http.MethodPut, "/api/agents?external_id=new-registry"
+			case "reconcile update":
+				method, path = http.MethodPut, "/api/agents?external_id=registry"
+			}
+			response := f.do(method, path, f.body(links))
+			assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			after, err := f.agents.List(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+}
+
 func TestAgentsHandler_CapabilityLookupFailuresAreServerErrors(t *testing.T) {
 	outage := storage.NewStorageError("ResolveCapabilityCanonicalID", storage.ErrorKindConnection, nil, "connection refused")
 	for _, tc := range []struct {

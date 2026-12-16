@@ -937,6 +937,10 @@ func (h *AgentsHandler) requestServiceAccountLinks(w http.ResponseWriter, r *htt
 			h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", "service_account_links keys and values must be UUIDs")
 			return nil, false
 		}
+		if _, duplicate := links[serviceID]; duplicate {
+			h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", "service_account_links must contain at most one account per service")
+			return nil, false
+		}
 		links[serviceID] = accountID
 	}
 	return links, true

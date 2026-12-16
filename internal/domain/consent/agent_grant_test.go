@@ -81,7 +81,6 @@ func (r *agentGrantRepositoryFake) Delete(_ context.Context, agentID id.AgentID,
 func grantRevision(g *storage.UserGrant) storage.GrantRevision {
 	return storage.GrantRevision{GrantID: g.ID, Version: g.Version}
 }
-func grantETag(g *storage.UserGrant) string { return fmt.Sprintf("\"%s:%d\"", g.ID, g.Version) }
 
 type agentGrantAgentFake struct {
 	row                 *storage.Agent
@@ -271,6 +270,38 @@ func assertAgentGrantValidation(t *testing.T, err error, reason AgentGrantReject
 	assert.Equal(t, reason, invalid.Reason)
 	assert.Contains(t, invalid.Message, serviceID.String())
 	require.NotErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)
+}
+
+func TestAgentGrantRejectionsCarryResolvedAgentID(t *testing.T) {
+	for _, operation := range []string{"validation", "replace precondition", "replace retries", "delete precondition"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			expected := &storage.GrantRevision{GrantID: id.NewGrantID(), Version: 1}
+			var err error
+			switch operation {
+			case "validation":
+				expiry := f.now
+				_, _, err = f.service.Replace(f.ctx, "test-agent", f.request, &expiry, nil)
+				require.ErrorIs(t, err, ErrGrantValidation)
+			case "replace precondition":
+				_, _, err = f.service.Replace(f.ctx, "test-agent", f.request, nil, expected)
+				require.ErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)
+			case "replace retries":
+				f.repo.save = func(*storage.UserGrant, *storage.GrantRevision) (bool, error) {
+					return false, ports.ErrAgentGrantVersionMismatch
+				}
+				_, _, err = f.service.Replace(f.ctx, "test-agent", f.request, nil, nil)
+				require.ErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)
+				assert.Equal(t, 3, f.repo.saves)
+			case "delete precondition":
+				err = f.service.Delete(f.ctx, "test-agent", expected)
+				require.ErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)
+			}
+			var rejected *AgentGrantWriteError
+			require.ErrorAs(t, err, &rejected)
+			assert.Equal(t, f.agents.row.ID, rejected.AgentID)
+		})
+	}
 }
 
 func TestAgentGrantSelectedServiceView(t *testing.T) {
@@ -714,7 +745,7 @@ func TestAgentGrantLifecycle(t *testing.T) {
 	assert.Equal(t, f.agents.row.ID.String(), view.Grant.Principal.String())
 	assert.Equal(t, f.agents.row.ID, view.Grant.AgentID)
 	assert.Equal(t, int64(1), view.Grant.Version)
-	assert.Equal(t, grantETag(view.Grant), view.ETag)
+	assert.Equal(t, grantRevision(view.Grant), view.Revision)
 	original := view.Grant.Copy()
 	f.now = expiry.Add(time.Second)
 	expired, err := f.service.Get(f.ctx, f.agents.row.ID.String())
@@ -790,7 +821,7 @@ func TestAgentGrantNoopPreservesStoredRepresentation(t *testing.T) {
 	afterBytes, err := json.Marshal(view.Grant)
 	require.NoError(t, err)
 	assert.Equal(t, beforeBytes, afterBytes, "saved arrays and timestamps must survive membership-equivalent permutations")
-	assert.Equal(t, grantETag(before), view.ETag)
+	assert.Equal(t, grantRevision(before), view.Revision)
 	assert.Zero(t, f.repo.saves)
 	assert.Empty(t, f.logs.String())
 }
@@ -1019,7 +1050,7 @@ func TestAgentGrantCASRetryRejectsFreshInvalidDefinitions(t *testing.T) {
 	assert.Empty(t, f.logs.String())
 }
 
-func TestAgentGrantEqualTimestampsDistinctRevisionETags(t *testing.T) {
+func TestAgentGrantEqualTimestampsDistinctRevisions(t *testing.T) {
 	f := newAgentGrantFixture(t)
 	first := f.seed()
 	firstView, err := f.service.Get(f.ctx, f.agents.row.ID.String())
@@ -1030,9 +1061,9 @@ func TestAgentGrantEqualTimestampsDistinctRevisionETags(t *testing.T) {
 	secondView, err := f.service.Get(f.ctx, f.agents.row.ID.String())
 	require.NoError(t, err)
 	assert.Equal(t, firstView.Grant.UpdatedAt, secondView.Grant.UpdatedAt)
-	assert.NotEqual(t, firstView.ETag, secondView.ETag)
-	assert.Equal(t, grantETag(first), firstView.ETag)
-	assert.Equal(t, grantETag(f.repo.row), secondView.ETag)
+	assert.NotEqual(t, firstView.Revision, secondView.Revision)
+	assert.Equal(t, grantRevision(first), firstView.Revision)
+	assert.Equal(t, grantRevision(f.repo.row), secondView.Revision)
 	stale := grantRevision(first)
 	_, _, err = f.replace(nil, &stale)
 	require.ErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)

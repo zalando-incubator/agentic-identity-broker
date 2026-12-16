@@ -19,10 +19,10 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// AgentGrantView carries the saved grant and its strong representation validator.
+// AgentGrantView carries the saved grant and its storage revision.
 type AgentGrantView struct {
-	Grant *storage.UserGrant
-	ETag  string
+	Grant    *storage.UserGrant
+	Revision storage.GrantRevision
 }
 
 // AgentGrantService manages administrative Agent Grants independently of human consent.
@@ -123,7 +123,9 @@ func (s *AgentGrantService) Replace(ctx context.Context, reference string, reque
 			continue
 		}
 		if err != nil {
-			return nil, false, err
+			rejected := new(AgentGrantWriteError)
+			rejected.AgentID, rejected.Err = agent.ID, err
+			return nil, false, rejected
 		}
 		if changed {
 			if created {
@@ -134,7 +136,9 @@ func (s *AgentGrantService) Replace(ctx context.Context, reference string, reque
 		}
 		return agentGrantView(saved), created, nil
 	}
-	return nil, false, ports.ErrAgentGrantVersionMismatch
+	rejected := new(AgentGrantWriteError)
+	rejected.AgentID, rejected.Err = agent.ID, ports.ErrAgentGrantVersionMismatch
+	return nil, false, rejected
 }
 
 // Delete atomically removes the matching grant without taking the definition write lock.
@@ -148,7 +152,9 @@ func (s *AgentGrantService) Delete(ctx context.Context, reference string, expect
 		return ErrGrantNotFound
 	}
 	if err != nil {
-		return err
+		rejected := new(AgentGrantWriteError)
+		rejected.AgentID, rejected.Err = agent.ID, err
+		return rejected
 	}
 	s.auditGrant(ctx, deleted, nil, "revoked")
 	return nil
@@ -327,7 +333,8 @@ func agentGrantValidationError(reason, message string) error {
 
 func agentGrantView(grant *storage.UserGrant) *AgentGrantView {
 	view := new(AgentGrantView)
-	view.Grant, view.ETag = grant.Copy(), fmt.Sprintf("\"%s:%d\"", grant.ID, grant.Version)
+	view.Grant = grant.Copy()
+	view.Revision = storage.GrantRevision{GrantID: grant.ID, Version: grant.Version}
 	return view
 }
 
