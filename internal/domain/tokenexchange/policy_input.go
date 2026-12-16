@@ -3,6 +3,7 @@ package tokenexchange
 import (
 	"errors"
 	"net/url"
+	"strings"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -20,7 +21,16 @@ func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInp
 			return nil, errors.New("token exchange policy requires a resolved service")
 		}
 	}
-	envelope, err := policyenvelope.Build(in.HTTP, publicURL)
+	httpFacts := in.HTTP
+	if in.Type == "approval" {
+		httpFacts.Headers = make(map[string][]string, len(in.HTTP.Headers))
+		for name, values := range in.HTTP.Headers {
+			if !strings.EqualFold(name, "x-client-assertion") {
+				httpFacts.Headers[name] = values
+			}
+		}
+	}
+	envelope, err := policyenvelope.Build(httpFacts, publicURL)
 	if err != nil {
 		return nil, err
 	}
