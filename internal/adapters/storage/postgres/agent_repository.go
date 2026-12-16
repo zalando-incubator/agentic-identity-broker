@@ -109,6 +109,57 @@ func insertClientURIs(ctx context.Context, tx *sql.Tx, agentID id.AgentID, uris 
 	return nil
 }
 
+func replaceAgentServiceAccountLinks(ctx context.Context, tx *sql.Tx, agent *storage.Agent) error {
+	const operation = "replaceAgentServiceAccountLinks"
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_service_account_links WHERE agent_id = $1`, agent.ID); err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to delete existing service account links")
+	}
+	for serviceID, accountID := range agent.ServiceAccountLinks {
+		_, err := tx.ExecContext(ctx, `INSERT INTO agent_service_account_links
+			(agent_id, service_id, service_account_id) VALUES ($1, $2, $3)`, agent.ID, serviceID, accountID)
+		if err != nil {
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
+				return storage.NewStorageError(operation, storage.ErrorKindValidation, errors.Join(ports.ErrServiceAccountLinkInvalid, err), "service account link is invalid")
+			}
+			return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to insert service account link")
+		}
+	}
+	return nil
+}
+
+func (r *AgentRepository) loadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) error {
+	const operation = "loadAgentServiceAccountLinks"
+	if len(agents) == 0 {
+		return nil
+	}
+	agentIDs := make([]id.AgentID, len(agents))
+	byID := make(map[id.AgentID]*storage.Agent, len(agents))
+	for i, agent := range agents {
+		agentIDs[i] = agent.ID
+		byID[agent.ID] = agent
+		agent.ServiceAccountLinks = make(map[id.ServiceID]id.ServiceAccountID)
+	}
+	rows, err := r.adapter.db.QueryContext(ctx, `SELECT agent_id, service_id, service_account_id
+		FROM agent_service_account_links WHERE agent_id = ANY($1::uuid[])`, pq.Array(agentIDs))
+	if err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to query service account links")
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var agentID id.AgentID
+		var serviceID id.ServiceID
+		var accountID id.ServiceAccountID
+		if err := rows.Scan(&agentID, &serviceID, &accountID); err != nil {
+			return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to scan service account link")
+		}
+		byID[agentID].ServiceAccountLinks[serviceID] = accountID
+	}
+	if err := rows.Err(); err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "error iterating service account link rows")
+	}
+	return nil
+}
+
 // Create creates a new agent entity in PostgreSQL.
 // Generates a UUID for the agent if ID is empty.
 // Returns StorageError with Kind=Conflict if agent ID, client_id, or a client_uri already exists.
@@ -243,6 +294,10 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 		return err
 	}
 
+	if err := replaceAgentServiceAccountLinks(execCtx, tx, agent); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return storage.NewStorageError("CreateAgent", storage.ErrorKindConnection, err, "failed to commit transaction")
 	}
@@ -336,6 +391,9 @@ func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *stora
 		return nil, err
 	}
 	agent.ClientURIs = uris
+	if err := r.loadServiceAccountLinks(queryCtx, []*storage.Agent{agent}); err != nil {
+		return nil, err
+	}
 
 	return agent.Copy(), nil
 }
@@ -565,6 +623,10 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err
 		}
 	}
 
+	if err := replaceAgentServiceAccountLinks(execCtx, tx, agent); err != nil {
+		return err
+	}
+
 	if err = tx.Commit(); err != nil {
 		return storage.NewStorageError("UpdateAgent", storage.ErrorKindConnection, err, "failed to commit transaction")
 	}
@@ -734,6 +796,9 @@ func (r *AgentRepository) scanAgentRows(ctx context.Context, rows *sql.Rows, ope
 	for i, agent := range agents {
 		agentIDs[i] = agent.ID
 	}
+	if err := r.loadServiceAccountLinks(ctx, agents); err != nil {
+		return nil, err
+	}
 	uriMap, err := r.batchFetchClientURIs(ctx, agentIDs)
 	if err != nil {
 		return nil, err
@@ -858,6 +923,9 @@ func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientI
 	}
 
 	if agent.ObjectMetadata, err = restoreObjectMetadata("GetAgentByClientID", labelsJSON, annotationsJSON); err != nil {
+		return nil, err
+	}
+	if err := r.loadServiceAccountLinks(queryCtx, []*storage.Agent{agent}); err != nil {
 		return nil, err
 	}
 
@@ -1011,6 +1079,9 @@ func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (_ *st
 	}
 
 	if agent.ObjectMetadata, err = restoreObjectMetadata("GetAgentByClientURI", labelsJSON, annotationsJSON); err != nil {
+		return nil, err
+	}
+	if err := r.loadServiceAccountLinks(queryCtx, []*storage.Agent{agent}); err != nil {
 		return nil, err
 	}
 
