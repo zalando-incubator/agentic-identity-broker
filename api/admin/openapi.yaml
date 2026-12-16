@@ -6403,11 +6403,15 @@ components:
         Invalid request body or Agent validation failure; no Agent is created or changed.
         Icon errors never echo source. On `POST` and ID-addressed `PUT`, a member with the
         wrong JSON type, such as a non-string, non-null `icon_svg`, returns
-        `invalid request body` with `<member> has an invalid JSON type`, and a body that is
-        not a JSON object returns `request body must be a JSON object`; these messages name
-        no internal types. External-ID reconciliation keeps its fixed decode message.
-        Size/UTF-8, document, and named-content failures use the fixed messages below. Only Agent PUT bodies have the 1 MiB cap;
-        POST body-read behavior is unchanged. Other Agent validation errors are unchanged.
+        `invalid request body` with `<member> has an invalid JSON type`, and a non-null,
+        non-object JSON body (such as an array or primitive) returns
+        `request body must be a JSON object`; these messages name no internal types. A
+        top-level JSON `null` body decodes as an empty definition and fails validation
+        (`validation failed`). External-ID reconciliation keeps its fixed decode message.
+        Size/UTF-8 (including malformed wire UTF-8 or unpaired UTF-16 surrogates in
+        `icon_svg`), document, and named-content failures use the fixed messages below.
+        Only Agent PUT bodies have the 1 MiB cap; POST body-read behavior is unchanged.
+        Other Agent validation errors are unchanged.
       content:
         application/json:
           schema:

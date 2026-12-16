@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -121,6 +123,48 @@ type AgentRequest struct {
 	iconSVGProvided bool
 }
 
+var errIconSVGInvalidUTF8 = errors.New("icon_svg must contain 1 to 65536 UTF-8 bytes")
+
+// validateIconSVGWireUTF8 decodes the effective last case-insensitive icon_svg
+// JSON string strictly so malformed raw UTF-8 and unpaired UTF-16 surrogates
+// fail instead of being replaced with U+FFFD by encoding/json.
+func validateIconSVGWireUTF8(data []byte) error {
+	decoder := jsontext.NewDecoder(bytes.NewReader(data), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+	token, err := decoder.ReadToken()
+	if err != nil {
+		return errIconSVGInvalidUTF8
+	}
+	if token.Kind() != '{' {
+		return nil
+	}
+	var lastRaw jsontext.Value
+	for decoder.PeekKind() != '}' {
+		name, err := decoder.ReadToken()
+		if err != nil {
+			return errIconSVGInvalidUTF8
+		}
+		if strings.EqualFold(name.String(), "icon_svg") {
+			value, err := decoder.ReadValue()
+			if err != nil {
+				return errIconSVGInvalidUTF8
+			}
+			lastRaw = value.Clone()
+			continue
+		}
+		if err := decoder.SkipValue(); err != nil {
+			return errIconSVGInvalidUTF8
+		}
+	}
+	if len(lastRaw) == 0 {
+		return nil
+	}
+	var strict string
+	if err := jsonv2.Unmarshal(lastRaw, &strict); err != nil {
+		return errIconSVGInvalidUTF8
+	}
+	return nil
+}
+
 // UnmarshalJSON decodes icon value and presence with the same JSON key matching.
 func (req *AgentRequest) UnmarshalJSON(data []byte) error {
 	type requestFields AgentRequest
@@ -140,6 +184,11 @@ func (req *AgentRequest) UnmarshalJSON(data []byte) error {
 	} else {
 		req.IconSVG = *decoded.IconSVG
 		req.iconSVGProvided = req.IconSVG != nil
+	}
+	if req.IconSVG != nil {
+		if err := validateIconSVGWireUTF8(data); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -246,6 +295,11 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentRequest
 	if err := json.Unmarshal(body, &req); err != nil {
+		if errors.Is(err, errIconSVGInvalidUTF8) {
+			h.logger.WarnContext(r.Context(), "agent reconciliation validation failed", "error", errors.New("invalid agent definition"))
+			h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", errIconSVGInvalidUTF8.Error())
+			return
+		}
 		h.logger.WarnContext(r.Context(), "failed to decode request body", "error", errors.New("request body must be an AgentCreateRequest"))
 		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request body", "request body must be an AgentCreateRequest")
 		return
@@ -335,6 +389,10 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentRequest
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
+		if errors.Is(err, errIconSVGInvalidUTF8) {
+			h.writeError(ctx, w, http.StatusBadRequest, "validation failed", errIconSVGInvalidUTF8.Error())
+			return
+		}
 		message := agentRequestDecodeMessage(err)
 		h.logger.WarnContext(ctx, "failed to decode request body", "error", errors.New(message))
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", message)
@@ -452,6 +510,10 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 
 	var req AgentRequest
 	if err := json.Unmarshal(body, &req); err != nil {
+		if errors.Is(err, errIconSVGInvalidUTF8) {
+			h.writeError(ctx, w, http.StatusBadRequest, "validation failed", errIconSVGInvalidUTF8.Error())
+			return
+		}
 		message := agentRequestDecodeMessage(err)
 		h.logger.WarnContext(ctx, "failed to decode request body", "error", errors.New(message))
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", message)

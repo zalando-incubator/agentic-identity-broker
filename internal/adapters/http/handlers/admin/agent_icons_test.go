@@ -203,6 +203,65 @@ func TestAgentWriteDecodeErrorsNamePublicMembersOnly(t *testing.T) {
 			assert.Equal(t, "request body must be a JSON object", f.decode(response)["message"])
 			assert.NotContains(t, response.Body.String(), "struct")
 		})
+		t.Run(path+"/null body", func(t *testing.T) {
+			f := newAgentMetadataFixture(t)
+			method, target, _ := agentIconTarget(t, f, path)
+			response := f.do(method, target, `null`)
+			require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			assert.Equal(t, "validation failed", f.decode(response)["error"])
+			assert.Equal(t, "at least one permission set entry is required", f.decode(response)["message"])
+		})
+	}
+}
+
+func TestAgentIconWireUTF8AndSurrogates(t *testing.T) {
+	const (
+		svgPrefix = `<svg xmlns=\"http://www.w3.org/2000/svg\"><text>ICON_SENTINEL `
+		svgSuffix = `</text></svg>`
+	)
+	rejected := []struct{ name, members string }{
+		{"unpaired high surrogate", `"icon_svg":"` + svgPrefix + `\ud800` + svgSuffix + `"`},
+		{"unpaired low surrogate", `"icon_svg":"` + svgPrefix + `\udc00` + svgSuffix + `"`},
+		{"case variant unpaired surrogate", `"ICON_SVG":"` + svgPrefix + `\ud800` + svgSuffix + `"`},
+		{"raw invalid UTF-8 byte", "\"icon_svg\":\"" + svgPrefix + "\xff" + svgSuffix + "\""},
+		{"duplicate valid then invalid", `"icon_svg":` + agentIconJSON(t, agentIconReplacement) + `,"ICON_SVG":"` + svgPrefix + `\ud800` + svgSuffix + `"`},
+	}
+	for _, path := range []string{"POST", "ID PUT", "reconcile create", "reconcile update"} {
+		for _, tc := range rejected {
+			t.Run(path+"/"+tc.name, func(t *testing.T) {
+				f := newAgentMetadataFixture(t)
+				method, target, _ := agentIconTarget(t, f, path)
+				before, err := f.agents.List(context.Background())
+				require.NoError(t, err)
+				f.logs.Reset()
+				response := f.do(method, target, agentIconMembers(agentBody(f.permissionSetID, "must-not-change", ""), tc.members))
+				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+				body := f.decode(response)
+				assert.Equal(t, "validation failed", body["error"])
+				assert.Equal(t, "icon_svg must contain 1 to 65536 UTF-8 bytes", body["message"])
+				assert.NotContains(t, response.Body.String(), "ICON_SENTINEL")
+				assert.NotContains(t, f.logs.String(), "ICON_SENTINEL")
+				after, err := f.agents.List(context.Background())
+				require.NoError(t, err)
+				assert.Equal(t, before, after, "malformed wire UTF-8 must not create or mutate an Agent")
+			})
+		}
+		t.Run(path+"/valid surrogate pair accepted", func(t *testing.T) {
+			f := newAgentMetadataFixture(t)
+			method, target, status := agentIconTarget(t, f, path)
+			want := `<svg xmlns="http://www.w3.org/2000/svg"><text>😀</text></svg>`
+			response := f.do(method, target, agentIconMembers(agentBody(f.permissionSetID, "", ""), `"icon_svg":"<svg xmlns=\"http://www.w3.org/2000/svg\"><text>\ud83d\ude00</text></svg>"`))
+			require.Equal(t, status, response.Code, response.Body.String())
+			assertAgentIcon(t, f.decode(response), want)
+		})
+		t.Run(path+"/duplicate invalid then valid accepted", func(t *testing.T) {
+			f := newAgentMetadataFixture(t)
+			method, target, status := agentIconTarget(t, f, path)
+			members := `"icon_svg":"` + svgPrefix + `\ud800` + svgSuffix + `","ICON_SVG":` + agentIconJSON(t, agentIconReplacement)
+			response := f.do(method, target, agentIconMembers(agentBody(f.permissionSetID, "", ""), members))
+			require.Equal(t, status, response.Code, response.Body.String())
+			assertAgentIcon(t, f.decode(response), agentIconReplacement)
+		})
 	}
 }
 
