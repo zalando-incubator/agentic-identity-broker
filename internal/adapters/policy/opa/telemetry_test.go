@@ -61,6 +61,7 @@ func (c *capturedTelemetry) metrics(t *testing.T) map[string]metricdata.Aggregat
 	for _, scope := range rm.ScopeMetrics {
 		assert.Equal(t, "tokenexchange", scope.Scope.Name)
 		for _, m := range scope.Metrics {
+			assertInstrumentMetadata(t, m)
 			wantKeys := []string{}
 			switch {
 			case strings.HasSuffix(m.Name, ".revisions"):
@@ -176,6 +177,20 @@ func TestConsumerTelemetryIsolation(t *testing.T) {
 			assert.NotContains(t, record, "rule_count")
 		}
 	}
+	impersonationID, impersonationLabel := impersonation.Current().AdmissionID(), impersonation.Current().Label()
+	exchangeID := exchange.Current().AdmissionID()
+	assert.True(t, exchange.(*source).consider(t.Context(), candidateInput{
+		modules: map[string]string{"/p.rego": allowPolicy}, data: governance(true), label: "policy=exchange-only",
+	}))
+	updated := c.metrics(t)
+	assert.Equal(t, impersonationID, impersonation.Current().AdmissionID())
+	assert.Equal(t, impersonationLabel, impersonation.Current().Label())
+	assert.NotEqual(t, exchangeID, exchange.Current().AdmissionID())
+	assert.Equal(t, revisionCounts(t, metrics, "tokenexchange.impersonation_opa"), revisionCounts(t, updated, "tokenexchange.impersonation_opa"))
+	assert.Equal(t, downloadCounts(t, metrics, "tokenexchange.impersonation_opa"), downloadCounts(t, updated, "tokenexchange.impersonation_opa"))
+	assert.Equal(t, int64(2), revisionCounts(t, updated, "tokenexchange.token_exchange_opa")["admitted/none"])
+	assert.Equal(t, 1, strings.Count(c.logs.String(), `"event":"oauth2_server.impersonation_policy.revision_admitted"`))
+	assert.Equal(t, 2, strings.Count(c.logs.String(), `"event":"token_exchange.policy.revision_admitted"`))
 	exchange.Stop(context.Background())
 	after := c.metrics(t)
 	assert.NotContains(t, after, "tokenexchange.token_exchange_opa.revision_age")
@@ -276,13 +291,19 @@ func TestEvaluationSpan(t *testing.T) {
 				} else {
 					assert.NotContains(t, attrs, "token_exchange.policy.input_type")
 				}
+				wantAttrs := map[string]string{consumer.ActionAttribute: tc.action}
+				if consumer.NameAttribute != "" {
+					wantAttrs[consumer.NameAttribute] = "governed-inventory"
+				} else {
+					wantAttrs["token_exchange.policy.input_type"] = "token_exchange"
+				}
 				if tc.errorType != "" {
-					assert.Equal(t, tc.errorType, attrs["error.type"])
+					wantAttrs["error.type"] = tc.errorType
 					assert.Equal(t, codes.Error, span.Status().Code)
 				} else {
-					assert.NotContains(t, attrs, "error.type")
-					assert.NotEqual(t, codes.Error, span.Status().Code)
+					assert.Equal(t, codes.Unset, span.Status().Code)
 				}
+				assert.Equal(t, wantAttrs, attrs)
 				assert.NotContains(t, span.Status().Description, telemetryMarker)
 				for key, value := range attrs {
 					assert.NotContains(t, key, telemetryMarker)
