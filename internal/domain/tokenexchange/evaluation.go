@@ -185,6 +185,8 @@ func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvalua
 			WithDiagnostic(NewDiagnostic(StageRequestValidation, DetailCallerCanceled)))
 	}
 	resolved, err := s.resolver.Resolve(ctx, GrantResolutionRequest{
+		HTTP:            req.HTTP,
+		Operation:       "evaluation",
 		SubjectToken:    req.SubjectID,
 		ClientAssertion: clientAssertion,
 		Resource:        req.ResourceID,
@@ -208,14 +210,17 @@ func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvalua
 		return s.grantExpired(resolved, serviceRef, grantRef)
 	}
 
-	grantContextContext, err := projectGrantContext(ctx, resolved, s.canonicalIDs)
-	if err != nil {
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return s.classify(NewServerErrorWithCause("access evaluation canceled", err).
-				WithObservation(NewDiagnostic(StageResourceResolution, DetailCallerCanceled), serviceRef, grantRef))
+	grantContext := resolved.GrantContext
+	if grantContext == nil {
+		grantContext, err = projectGrantContext(ctx, resolved, s.canonicalIDs)
+		if err != nil {
+			if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+				return s.classify(NewServerErrorWithCause("access evaluation canceled", err).
+					WithObservation(NewDiagnostic(StageResourceResolution, DetailCallerCanceled), serviceRef, grantRef))
+			}
+			return s.classify(NewServerErrorWithCause("failed to load canonical service identifiers", err).
+				WithObservation(NewDiagnostic(StageResourceResolution, DetailResourceRepositoryUnavailable), serviceRef, grantRef))
 		}
-		return s.classify(NewServerErrorWithCause("failed to load canonical service identifiers", err).
-			WithObservation(NewDiagnostic(StageResourceResolution, DetailResourceRepositoryUnavailable), serviceRef, grantRef))
 	}
 	// The canonical-ID lookup takes time; freshness is computed after it so a permit
 	// never outlives the grant.
@@ -225,7 +230,7 @@ func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvalua
 	}
 	return GrantDecision{
 		Kind:          DecisionPermit,
-		Context:       grantContextContext,
+		Context:       grantContext,
 		MaxAge:        maxAge,
 		Diagnostic:    SuccessDiagnostic(ExchangeThirdParty),
 		Service:       serviceRef,
@@ -300,6 +305,23 @@ func (s *AccessEvaluationService) classify(err error) GrantDecision {
 		return requestFailure(err)
 	}
 	diagnostic := tokenErr.Diagnostic()
+	if tokenErr.PolicyDecision().Engine == "opa" && diagnostic.Stage() == StageClientAuthorization {
+		switch diagnostic.Detail() {
+		case DetailClientPolicyDenied:
+			return GrantDecision{
+				Kind:          DecisionPolicyDeny,
+				Detail:        DetailClientPolicyDenied,
+				Diagnostic:    diagnostic,
+				Service:       tokenErr.Service(),
+				Authorization: tokenErr.Authorization(),
+			}
+		case DetailOPADecisionInvalid, DetailOPAEvaluationFailed, DetailCallerCanceled:
+			decision := requestFailure(tokenErr)
+			decision.Status = 503
+			return decision
+		default:
+		}
+	}
 	if tokenErr.Authorization().SubjectCategory == id.SubjectCategoryAgent {
 		detail := diagnostic.Detail()
 		if detail == DetailAgentMissing {
