@@ -87,8 +87,10 @@ is logged through `security.RedactURL` (LOGGING.md section 6.2).
 
 ### Token Destination
 
-The pair of `issuer_uri` and the resolved token endpoint. Two destinations are equal when both
-members are equal after the normalisation that the model already applies.
+The pair of `issuer_uri` and the resolved token endpoint. Two destinations are equal when the
+stored `issuer_uri` string equals the stated `issuer_uri` string and the stored token-endpoint
+string equals the effective token-endpoint string after endpoint resolution (exact string equality;
+no URL equivalence or trailing-slash rewriting is assumed).
 
 ### Filesystem binding key
 
@@ -141,7 +143,7 @@ Checks run in this order. The first that fails decides the answer, and nothing i
 | # | Check | Answer |
 |---|---|---|
 | 1 | refused member present ([R4](./research.md#r4--members-that-the-service-configuration-write-refuses)) | `400` |
-| 2 | `protected_resources` present without `If-Match` (unchanged) | `428` |
+| 2 | `protected_resources` present without `If-Match` (v5 precedence: runs before lookup and configuration validation), or a supplied `If-Match` on any configuration write is weak or malformed | `428` (absent with `protected_resources`) / `400` (malformed supplied `If-Match`) |
 | 3 | service not found | `404` |
 | 4 | echoed `credential` block differs | `409` |
 | 5 | `oauth2_flavor` changes to or from `google` | `409` |
@@ -160,7 +162,9 @@ path the broker never decrypts a stored secret, and it encrypts only the secret 
 new dynamic registration returned. A new registration writes the new client ID, its ciphertext and
 `credential_changed_at` in the same conditional statement as the configuration, and increments
 the version once. A refresh that keeps the client leaves those three columns byte-identical. A
-refused or failed registration writes nothing (FR-036).
+refused or failed registration leaves the active configuration, client ID, ciphertext,
+`credential_changed_at` and version unchanged while preserving the ADR 040 status-only discovery
+failure write (`RecordDiscoveryFailure`) (FR-036).
 
 An omitted `oauth2_flavor` keeps the stored flavor; it is not inferred from the token endpoint.
 
@@ -183,10 +187,10 @@ Accepted write, by what the request states:
 | Request states | Changes besides the seven credential columns |
 |---|---|
 | credential only, not Google flavor | none |
-| a JSON key on a Google-flavor service, without flavor or endpoints | the client ID, token endpoint and issuer that the key defines, in the same statement |
-| `issuer_uri` and/or `endpoints` (source `stored` with a secret, or source `filesystem`) | Token Destination; endpoints resolved as a configuration write resolves them |
-| `canonical_id` with source `filesystem` | `CanonicalID`, the binding key (FR-035) |
-| `oauth2_flavor: google` with a JSON key | `Flavor`, and the client ID, token endpoint and issuer that the key defines |
+| a JSON key on a Google-flavor service, without flavor or endpoints | the client ID and token endpoint that the key defines, in the same statement; an existing valid nonempty issuer is retained, and the issuer is derived from `token_uri` only when empty |
+| `issuer_uri` and/or `endpoints` (source `stored` with a secret, or source `filesystem`) | Token Destination; when only `endpoints` is supplied, stored `issuer_uri` is kept. For non-Google services not leaving Google flavor or discovery management, endpoints are resolved using stored `discovery.enable_discovery` and `discovery.metadata_url` (discovered endpoints take precedence over explicit `endpoints` on success, falling back to explicit `endpoints` on failure; when `enable_discovery` is false or leaving Google flavor / discovery management, explicit `endpoints` are used; supplying `issuer_uri` without `endpoints` when discovery is disabled or fails answers `400` `destination_invalid`) |
+| `canonical_id` with source `filesystem` | `CanonicalID`, the binding key (FR-035; no credential file is read during the write, and an unbound key is stored as a valid mode that fails closed at token acquisition) |
+| `oauth2_flavor: google` with a JSON key | `Flavor`, and the key-defined client ID and token endpoint (retaining an existing valid nonempty issuer, deriving from `token_uri` only when empty) |
 | another flavor on a Google-flavor service, with the complete target credential, `issuer_uri` and `endpoints` | `Flavor` and the stated destination; without a destination the write answers `400` |
 | any operator credential on a discovery-backed service | discovery source, DCR credential and discovery timestamps are cleared |
 
@@ -209,9 +213,9 @@ request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
 | 2 | `If-Match` absent | `428` |
 | 3 | `If-Match` weak or malformed, or a service or account path identifier that is not a UUID (FR-037) | `400` |
 | 4 | service or account not found (reached only with a well-formed `If-Match`) | `404` |
-| 5 | credential breaks a rule of `20261125-154231-service-accounts-stored-jwt` | `400`, record `service.service_account.credential_rejected` |
+| 5 | credential breaks a rule of `20261125-154231-service-accounts-stored-jwt` (including an expired JWT, even when it repeats the stored JWT) | `400`, record `service.service_account.credential_rejected` |
 | 6 | version differs | `412` |
-| 7 | same fingerprint, format and use as stored | `200`, same ETag, nothing written, no record |
+| 7 | valid credential with the same fingerprint, format and use as stored | `200`, same ETag, nothing written, no record |
 | 8 | otherwise | `200`, new summary, new ETag, record `service.service_account.credential_rotated` |
 
 ## Ports
@@ -221,7 +225,7 @@ request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
 | Method | Contract |
 |---|---|
 | `UpdateConfiguration(ctx, entity, expectedVersion)` | Writes configuration columns, `updated_at` and `version + 1` when the stored version equals `expectedVersion`. Replaces protected resources under the present rule. Keeps the present session-count conflicts. Never writes a credential column. |
-| `ReplaceCredential(ctx, entity, expectedVersion)` | Writes the credential columns, `credential_changed_at`, `updated_at`, `version + 1`, and the destination, flavor, binding-key (`canonical_id`) and discovery columns that the write changes, when the stored version equals `expectedVersion`. For a Google-flavor entity it always writes the key-defined client ID, token endpoint and issuer. Keeps the present session-count conflicts. Never writes another configuration column. |
+| `ReplaceCredential(ctx, entity, expectedVersion)` | Writes the credential columns, `credential_changed_at`, `updated_at`, `version + 1`, and the destination, flavor, binding-key (`canonical_id`) and discovery columns that the write changes, when the stored version equals `expectedVersion`. For a Google-flavor entity it always writes the key-defined client ID and token endpoint and the validated issuer (retained when nonempty, derived when empty). Keeps the present session-count conflicts. Never writes another configuration column. |
 
 Errors are `storage.StorageError` values: `not_found`, and `conflict` that wraps the present
 version and session sentinels. The interface is marked `//repolint:drivenport`.

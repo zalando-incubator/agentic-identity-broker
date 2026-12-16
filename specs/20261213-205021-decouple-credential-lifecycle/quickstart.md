@@ -76,7 +76,9 @@ Expected:
   byte-identical (DB-004; `tests/integration/storage/infra/service_account_test.go`).
 - A configuration write of a discovery-backed service that keeps its client leaves the client ID,
   the ciphertext and `credential_changed_at` byte-identical. A re-registration commits all three
-  with the configuration at one new version; a refused one keeps the previous row (DB-004, FR-036).
+  with the configuration at one new version; a refused or failed one keeps the active
+  configuration, client ID, ciphertext, `credential_changed_at` and version unchanged while
+  preserving the ADR 040 status-only discovery failure columns (DB-004, FR-036).
 - Two writes that race on one row end with one accepted and one refused, or with both applied to
   their own columns; no run restores an earlier credential or earlier configuration (SC-007).
 - The process-level tests `internal/config/credential_files_runtime_test.go` and
@@ -95,14 +97,19 @@ against Admin API `5.0.0`, with real encryption.
 
 ## 5. Manual journey (optional)
 
-Start the broker with the development configuration (`scripts/start-broker.sh`), which seeds
-services through the new contract. Replay Journeys 1 to 3 of the
-[spec](./spec.md#concrete-example-journeys-mandatory) against the admin server.
+Start the broker with the development configuration (`scripts/start-broker.sh`), which runs
+`scripts/setup-dev-data.sh` to seed mock services through the `5.0.0` contract (it does not
+create the synthetic *GitHub Production* service from the spec's example cast). First list
+services with `GET /api/services` and pick a seeded stored confidential service (for example the
+mock OAuth2 service whose `credential.client_id` is `weather-api-client`), then read it with
+`GET /api/services/{service}` to obtain its actual `id` (UUID), `canonical_id` (if set) and
+`ETag` response header. Replay Journeys 1 to 3 of the
+[spec](./spec.md#concrete-example-journeys-mandatory) against that seeded service:
 
 | Step | Request | Expected |
 |---|---|---|
 | Read | `GET /api/services/{service}` | `200`, `ETag`, a `credential` block; no `client_secret`, no `REDACTED` |
-| Read-modify-write | `PUT /api/services/{service}` with the body of the read and a changed `icon_svg` | `200`, new `ETag`, same `credential.changed_at` |
+| Read-modify-write | `PUT /api/services/{service}` with the body of the read and a changed `icon_svg` (include `If-Match` with the read `ETag` when `protected_resources` is present; omit `endpoints` and `discovery.client_method` for a discovery-backed service) | `200`, new `ETag`, same `credential.changed_at` |
 | Old client | `PUT /api/services/{service}` with `"client_secret": "REDACTED"` | `400`, the message names `PUT /api/services/{service-id}/credential`; `ETag` unchanged |
 | No precondition | `PUT /api/services/{service-uuid}/credential` without `If-Match` | `428` |
 | Rotate | the same with `If-Match` and a new secret | `200`, new `ETag`, new `changed_at`, no secret in the body |

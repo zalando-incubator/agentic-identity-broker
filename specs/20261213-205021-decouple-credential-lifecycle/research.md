@@ -115,9 +115,9 @@ The message is fixed text per member: `<member> is not accepted here; use PUT
 submitted value (FR-007, User Story 2 Scenario 5). The decoder records presence only and does not
 keep the value.
 
-"At any level" (FR-007) means the two places where a secret member can stand in a service body:
-the top level and the `credential` object. A label or annotation key named `client_secret` under
-`metadata` is data that the operator owns and is not refused.
+FR-007 applies to the two places where a secret member can stand in a service body: the top level
+and the `credential` object. A label or annotation key named `client_secret` under `metadata` is
+data that the operator owns and is not refused.
 
 `POST /api/services` applies the same list at the top level with the message `<member> is not
 accepted here; use the credential member` (FR-034).
@@ -175,8 +175,22 @@ in one statement, and writes the audit record of R14.
 Services without an operator secret (public, CIMD, discovery-backed) change issuer and endpoints
 as before.
 
-**Rationale**: SR-003. The check uses the same resolution code as today, so "resolved as a
-configuration write resolves them" (FR-013) has one meaning.
+Token Destination equality compares the stored `issuer_uri` string with the stated `issuer_uri`
+string and the stored token-endpoint string with the effective token-endpoint string after
+resolution (exact string comparison; the model does not rewrite trailing slashes).
+
+On a credential write that supplies `issuer_uri` and/or `endpoints`, omitting `issuer_uri` keeps
+the stored `issuer_uri`. For a non-Google service not leaving Google flavor or discovery
+management, endpoint resolution applies the service's stored `discovery.enable_discovery` and
+`discovery.metadata_url` settings against the effective `issuer_uri`: when `enable_discovery` is
+true and discovery succeeds, discovered endpoints take precedence over explicit `endpoints`
+(falling back to explicit `endpoints` on discovery failure); when `enable_discovery` is false, or
+when leaving Google flavor or discovery management, explicit `endpoints` are used. Supplying
+`issuer_uri` without explicit `endpoints` when discovery is disabled or fails answers `400`
+(`destination_invalid`) rather than pairing a new issuer with stale stored endpoints.
+
+**Rationale**: SR-003. Reusing the stored discovery settings makes the destination resolution of a
+credential write unambiguous even though the closed credential body carries no `discovery` block.
 
 **Alternatives considered**: *Compare only the request body with the stored row.* Rejected: a
 discovery re-run can move the token endpoint without a change in the body (spec, Edge Cases).
@@ -199,15 +213,12 @@ the token endpoint when the member is absent (`InferOAuth2Flavor`), which would 
 every Google-flavor service whose body omits it. The configuration write no longer infers it
 (FR-005).
 
-**Finding (SPEC-DISCOVERY), answered on 2026-12-14**: FR-010 and the clarification of 2026-12-13
-first said that the conversion of a manual service to a discovery-backed client "MUST stay
-available" on the configuration write. It is not available today. `prepareDiscoveryUpdate`
+**Confirmed on 2026-12-14 (SPEC-DISCOVERY)**: `prepareDiscoveryUpdate`
 (`internal/domain/thirdparty/service.go`) answers `client_method_changed` when the stored service
 has no `discovery.resource_url`, for every credential mode, and the contract of feature 050
 (`specs/050-oauth2-protected-resource-discovery/contracts/admin-api.md`) lists only the opposite
 direction. This plan keeps that behaviour: it adds the `409` of FR-010 (a) in front of it and adds
-no conversion. The maintainer accepted this reading on 2026-12-14, and FR-010 now says that the
-request "keeps its present rules" (spec, Clarifications, analysis remediation).
+no conversion.
 
 **Rationale**: A new conversion from a manual client to a discovery-backed client changes which
 client the broker presents to a provider. That is a security-relevant capability with its own
@@ -256,7 +267,9 @@ Body rules (FR-011 to FR-015):
   change away from `google` requires `issuer_uri` and `endpoints`; without them it answers
   `400` and the Google configuration stays.
 - `canonical_id` is accepted only with source `filesystem` (FR-035) and follows the present
-  canonical-ID rules, including uniqueness.
+  canonical-ID rules, including uniqueness. The write never reads credential files; an unbound
+  `canonical_id` without mounted files is accepted as a valid stored mode and fails closed at
+  token acquisition (`041-oauth2-client-secret-file-overrides`).
 - The broker does not compare the submitted secret with the stored one. Each accepted write is a
   change (spec, Assumptions).
 
@@ -283,11 +296,13 @@ holds one state and a `PUT` of that state is idempotent in form and matches the 
   stated exception to FR-006 (FR-036): a new registration stores the new client ID, its encrypted
   secret and `credential_changed_at` in the same conditional statement as the configuration, and
   the version increases once. A refresh that keeps the client writes the stored client ID,
-  ciphertext and time back unchanged. A refused or failed registration stores nothing. The path
-  never decrypts a stored secret; it encrypts only the secret of a newly registered client. It
-  keeps `service.thirdparty.provider_updated` and writes no `credential_changed` record: the
-  configuration write has no operator principal (R15), and the client was issued to the broker,
-  not supplied by an operator (plan Review Item DEC-DCR-REREG).
+ciphertext and time back unchanged. A refused or failed registration leaves the active
+configuration, client ID, ciphertext, `credential_changed_at` and version unchanged while
+preserving the ADR 040 status-only discovery failure write (`RecordDiscoveryFailure`). The path
+never decrypts a stored secret; it encrypts only the secret of a newly registered client. It
+keeps `service.thirdparty.discovered_service_updated` and writes no `credential_changed` record:
+the configuration write has no operator principal (R15), and the client was issued to the broker,
+not supplied by an operator (plan Review Item DEC-DCR-REREG).
 - The conversion from a discovery-backed client to an operator client moves to the credential
   write (FR-014, User Story 3 Scenario 8). A configuration write that removes
   `discovery.resource_url` from a discovery-backed service answers `409` with `leaving discovery
@@ -311,9 +326,11 @@ there.* Rejected: it breaks FR-001 and FR-007.
 service does not decrypt the key: the client ID, token endpoint and issuer that
 `enrichForGoogleFlavor` derived at the last credential write are stored columns, and the
 configuration validation of R2 reads them from the stored row. Every credential write that
-carries a key runs `enrichForGoogleFlavor` and stores the client ID, token endpoint and issuer
-that the key defines in the same statement as the key, also when the request states no flavor
-and no endpoints: a new key may name another token path on the same host. An issuer mismatch
+carries a key runs `enrichForGoogleFlavor` and stores the key-defined client ID and token endpoint
+in the same statement as the key, also when the request states no flavor and no endpoints: a new
+key may name another token path on the same host. Matching `enrichForGoogleFlavor`, an existing
+valid nonempty issuer (including a path-bearing override) is retained after host consistency
+validation, and the issuer is derived from `token_uri` only when empty. An issuer mismatch
 refuses the write and keeps the row and the version. A change to Google flavor states
 `oauth2_flavor: google` with the key; a change from Google flavor states the target flavor, the
 complete target credential, and `issuer_uri` and `endpoints`, for every target mode (FR-013,
@@ -349,7 +366,7 @@ it keeps a decryption that has no use.
 
 | Write | `If-Match` | Version condition | Lost race |
 |---|---|---|---|
-| Service configuration | required only to replace `protected_resources` (unchanged) | the supplied version, or the version that the write read | `412` with `If-Match`, otherwise the present `409` stale answer |
+| Service configuration | required to replace `protected_resources` (v5 precedence: `428` checked before lookup and validation); optional on other writes including `canonical_id` renames (`400` if malformed, `412` if stale when supplied) | the supplied version, or the version that the write read | `412` with `If-Match`, otherwise the present `409` stale answer |
 | Service credential | required | the supplied version | `412` |
 | Service-account configuration | optional (unchanged) | the supplied version, or the read version with up to three re-reads (unchanged) | `412` with `If-Match` |
 | Service-account credential | required | the supplied version | `412` |
@@ -413,7 +430,11 @@ closed set. Neither carries a secret, a part of one, a digest, or a file path.
 No record is written for `401`, `404`, `412` and `428`: in those cases no credential was examined
 or the request lost a race. Encryption and storage failures keep their present `Error` records.
 A configuration write emits no credential record (FR-029); the present
-`service.thirdparty.provider_updated` record stays.
+`service.thirdparty.provider_updated` (manual) and `service.thirdparty.discovered_service_updated`
+(discovery-backed, including FR-036 re-registration) records stay. `ReplaceCredential` also keeps
+the ADR 044 CIMD lifecycle records (`service.thirdparty.cimd_confidential_service_updated`,
+`cimd_confidential_service_update_rejected`, `cimd_public_service_updated`,
+`cimd_public_service_update_rejected`) when updating or rejecting a CIMD service.
 
 The records carry no `references` list. The affected resource is the service and is named by
 `service_id`; the record relates to no other object
@@ -555,7 +576,7 @@ Consumers that change in the same delivery:
 |---|---|
 | E2E builders | `tests/e2e/fixtures/services.go` (`ValidGoogleServiceRequest`, `ValidGitHubServiceRequest`, `CredentialServiceRequest`), `tests/e2e/fixtures/service_account.go` (`ServiceAccountUpdateBody`) |
 | E2E suites that write or read service credentials | `oauth2_secret_file_*` (6), `thirdparty_cimd_service`, `thirdparty_cimd_public_service`, `thirdparty_client_registration`, `thirdparty_public_client`, `thirdparty_protected_resource_*` (5), `oauth2_provider_flavor`, `oauth2_provider_github_flavor`, `service_accounts_lifecycle`, `service_accounts_register`, `service_protected_resources`, `service_icons`, `object_metadata`, `canonical_resource_ids`, `provider_authorization_params`, `token_exchange`, `frontend/service_icons_test.go` |
-| E2E suite removed | `service_client_secret_retention_test.go` (its ADR is superseded; User Story 1 Scenario 1 and User Story 2 Scenario 6 replace it) |
+| E2E suite migrated and retained | `service_client_secret_retention_test.go` (migrated to Admin API `5.0.0` requests so the end-to-end conflicting manual vs discovered endpoint precedence and token-refresh journey stays covered) |
 | Integration, Docker-backed (`just test-integration-infra`) | `tests/integration/infra/service_credential_source_api_test.go`, `tests/integration/infra/credential_source_metadata_test.go` |
 | Integration, process-level on embedded PostgreSQL (`just test-integration-postgres`) | `internal/config/credential_files_runtime_test.go` (asserts top-level `credential_source`, `client_id` and the placeholder `client_secret`), `cmd/agentic-identity-broker/credential_files_integration_test.go` (asserts the filesystem response at the top level only) |
 | Go callers of the removed operations | `internal/domain/thirdparty/service_test.go` (CIMD transitions through `Update`), `internal/domain/thirdparty/service_account_service_test.go` (`ServiceAccountUpdate` literals with `Credential`), `tests/integration/storage/infra/thirdparty_service_test.go` (public-to-confidential and discovery-to-manual through `Update`), and the four `credential_source*_test.go` suites of `internal/domain/thirdparty/` |
@@ -593,10 +614,10 @@ These are described here and not planned. The maintainer decides whether to file
 each.
 
 1. **A body built from a read of a discovery-backed service is refused.** The read response
-   contains the read-only `discovery.client_method`, and the handler answers `400` (`discovery.client_method
-   must be selected by the broker`) when a write repeats it. The read-modify-write of User Story 1
-   therefore still needs the operator to drop that member for discovery-backed services. No
-   requirement of #694 covers it.
+   contains the read-only `endpoints` and `discovery.client_method` members, and the handler
+   answers `400` when a protected-resource discovery write repeats either member. The
+   read-modify-write of User Story 1 therefore requires the operator to omit both `endpoints` and
+   `discovery.client_method` for discovery-backed services. No requirement of #694 changes this.
 2. **Service audit records carry no operator.** `service.thirdparty.provider_created`,
    `provider_updated` and `provider_deleted` have no `operator_principal`, although LOGGING.md
    section 8 asks for one on each audit record. This feature adds the operator only to the two new

@@ -35,5 +35,4 @@
 - "No implementation details": the spec names HTTP methods, paths, status codes and member names. The feature is an Admin API contract change, and the project template (API Requirements) and Constitution Principles X and XIV require the contract and RFC-style exchanges in the spec. It names no language, framework, package or code structure. The stored time in DB-001 is stated as a requirement, not as a schema.
 - "Written for non-technical stakeholders": the readers are platform operators and the API stakeholder who confirms the contract. User stories and success criteria are stated as operator outcomes.
 - Three points that issue #694 leaves open were answered by the maintainer on 2026-12-13 and are recorded under Clarifications: the token-destination rule, credentials on create, and in-place conversions.
-- Open for `/speckit-plan`, not for the spec: the exact OpenAPI schemas and audit record names; whether any schema change beyond DB-001 is needed.
 - The template sections Configuration Requirements and Frontend/Design System Requirements are removed: no configuration key and no user interface changes.

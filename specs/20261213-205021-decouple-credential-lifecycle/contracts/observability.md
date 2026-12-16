@@ -24,8 +24,8 @@ One record per request. A write that answers `401`, `404`, `412` or `428`, or `4
 malformed body or `If-Match`, writes neither record: no credential was examined, or the request
 lost a race. A `400` for a canonical ID in the path of a credential write (FR-037) writes neither
 record. A configuration write writes neither record (FR-029), also when a discovery-backed
-service registers a new client (FR-036): that write keeps `service.thirdparty.provider_updated`,
-and the new client is visible in `changed_at`.
+service registers a new client (FR-036): that write keeps
+`service.thirdparty.discovered_service_updated`, and the new client is visible in `changed_at`.
 
 ### 1.1 `service.thirdparty.credential_changed`
 
@@ -83,6 +83,8 @@ not change.
 | `event` | Change |
 |---|---|
 | `service.thirdparty.provider_created`, `provider_updated`, `provider_deleted` | none |
+| `service.thirdparty.discovered_service_created`, `discovered_service_create_rejected`, `discovered_service_updated`, `discovered_service_update_rejected` | none; a discovery-backed configuration write (including FR-036 DCR re-registration) keeps `discovered_service_updated` |
+| `service.thirdparty.cimd_confidential_service_updated`, `cimd_confidential_service_update_rejected`, `cimd_public_service_updated`, `cimd_public_service_update_rejected` | preserved as required by `044-client-registration-independent-of-authentication` when `ReplaceCredential` transitions to or updates a CIMD service or rejects a CIMD credential write (alongside `service.thirdparty.credential_changed` / `credential_rejected`) |
 | `service.thirdparty.secret_encrypted`, `secret_encrypt_failed`, `secret_decrypted`, `secret_decrypt_failed` | none; a configuration write and an Admin API read no longer cause `secret_decrypted` |
 | `service.service_account.credential_rotated` | written by the service-account credential write; `operation` is `credential_write` |
 | `service.service_account.credential_rejected` | written by the service-account credential write; `operation` is `credential_write` |

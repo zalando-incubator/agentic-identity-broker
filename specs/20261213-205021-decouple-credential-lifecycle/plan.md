@@ -185,14 +185,14 @@ FLAVOR-OMIT come from the reviews of pull request #737 (spec, Clarifications, Se
 | API-CONTRACT | Paths, member names and status codes of Admin API `5.0.0` | As in [the contract delta](./contracts/admin-credential-openapi.yaml) | spec API-005 |
 | API-OPERATOR | Operator identity on the service credential write | `401` without an operator principal, as for service accounts and keys; the read needs none | [R15](./research.md#r15--operator-identity-on-credential-writes) |
 | API-ECHO | Members that the echoed `credential` block omits | Not compared; only stated members are compared | [R5](./research.md#r5--the-echoed-credential-block) |
-| DEC-LEVEL | Meaning of "`client_secret` at any level" | Top level and inside `credential`; `metadata` keys are not credential members | [R4](./research.md#r4--members-that-the-service-configuration-write-refuses) |
-| SPEC-DISCOVERY | FR-010 first said that conversion of a manual service to a discovery-backed client "MUST stay available". The code has no such conversion (`client_method_changed`). | **Answered 2026-12-14**: keep the present behaviour; add only the `409` for a service with a stored operator secret. FR-010 now says "keeps its present rules". | [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code) |
+| DEC-LEVEL | Scope of `client_secret` refusal in FR-007 | Top level and inside `credential`; `metadata` keys keep normal validation and are not refused | [R4](./research.md#r4--members-that-the-service-configuration-write-refuses) |
+| SPEC-DISCOVERY | Conversion of a manual service without a stored operator secret to a discovery-backed client | **Answered 2026-12-14**: keep the present behaviour (`client_method_changed`); add only the `409` for a service with a stored operator secret (FR-010). | [R7](./research.md#r7--conversions-on-the-configuration-write-and-a-difference-between-the-spec-and-the-code) |
 | DEC-LEAVE-DISCOVERY | A configuration write that removes `discovery.resource_url` from a discovery-backed service | **Answered 2026-12-14**: `409`; the conversion is a credential write (FR-014). Recorded as FR-010 (c) and User Story 2 Scenario 11. | [R9](./research.md#r9--discovery-backed-services) |
 | DEC-DCR-TIME | `changed_at` of a discovery-backed client | Set when discovery stores a new client | [R16](./research.md#r16--stored-time-of-the-last-credential-change) |
 | DEC-AUDIT | Names, typing and scope of the two records | Typed ledger events `service.thirdparty.credential_changed` and `credential_rejected`; rejection record only for `400` credential rules and `409` stored-state rules; no `references` | [R14](./research.md#r14--audit-records) |
 | DB-059 | Schema change | One nullable column, no backfill | [R16](./research.md#r16--stored-time-of-the-last-credential-change) |
 | ADR-NEW | Slug and supersessions of the new ADR | `separate-credential-writes`; one superseded, four partly superseded | [R19](./research.md#r19--decision-record-and-architecture-documents) |
-| TEST-RETENTION | `tests/e2e/service_client_secret_retention_test.go` | Removed with its ADR; User Story 1 Scenario 1, User Story 2 Scenario 6 and the refresh leg of User Story 3 Scenario 1 replace it | [R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository) |
+| TEST-RETENTION | `tests/e2e/service_client_secret_retention_test.go` | Migrated to Admin API `5.0.0` requests and retained as a separate check so the conflicting manual vs discovered endpoint precedence and token-refresh journey stays covered end to end | [R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository) |
 | FS-BINDING | A rename or destination change of a filesystem service on the configuration write | `409`; the credential write with source `filesystem` states the new `canonical_id` and destination (FR-035, FR-009, FR-013). Alternative: allow the rename and write a credential record | [R6](./research.md#r6--destination-rule-on-the-configuration-write) |
 | DEC-DCR-REREG | DCR re-registration on a configuration write of a discovery-backed service | Keep it as the one stated exception to FR-006; client, ciphertext and `credential_changed_at` in one statement; no `credential_changed` record (FR-036). Alternative: route it through `ReplaceCredential` and write a record | [R9](./research.md#r9--discovery-backed-services) |
 | CRED-WRITE-UUID | A canonical name given to a new entity at the same version as a stale `If-Match` | Credential writes address both entities by UUID; a canonical ID answers `400` (FR-037). Alternative: an opaque ETag that binds UUID and version on every write | [R8](./research.md#r8--the-service-credential-write) |
@@ -267,7 +267,7 @@ tests/
 │   ├── service_account_credential_test.go             # new, User Story 5
 │   ├── credential_write_concurrency_test.go           # new, User Story 6
 │   ├── service_credential_audit_test.go               # new, User Story 7
-│   ├── service_client_secret_retention_test.go        # removed
+│   ├── service_client_secret_retention_test.go        # migrated to v5 and retained
 │   ├── fixtures/services.go, fixtures/service_account.go   # builders for the new contract
 │   ├── helpers/oauth2_credential_journey.go           # credential-resource calls with If-Match
 │   └── (existing suites of research R20)              # request and response shape only
@@ -352,7 +352,7 @@ through the mock provider and reading the client ID and secret that the provider
 |---------------|-------------------|------------------|
 | US1.1 | `tests/e2e/service_configuration_write_test.go` | `It("keeps the stored client secret when a read response with a new icon is sent back")` |
 | US1.2 | `tests/e2e/service_configuration_write_test.go` | `It("adds a scope to a Google-flavor service without its JSON key")` |
-| US1.3 | `tests/e2e/service_configuration_write_test.go` | `It("renames a filesystem service without reading a credential file")` |
+| US1.3 | `tests/e2e/service_configuration_write_test.go` | `It("changes the display name of a filesystem service without reading a credential file")` |
 | US1.4 | `tests/e2e/service_configuration_write_test.go` | `It("keeps a CIMD public service public when no registration or method is stated")` |
 | US1.5 | `tests/e2e/service_configuration_write_test.go` | `It("keeps the discovery-selected client on a protected-resource refresh")` |
 | US1.6 | `tests/e2e/service_configuration_write_test.go` | `It("changes the ETag and not changed_at when only labels are replaced")` |
@@ -415,8 +415,9 @@ US1.5 states the present behaviour of a discovery refresh, and US5.1 the present
 service-account update without a credential; both pass before the feature and are the baseline
 that later phases must not break. Every other scenario fails first, on an assertion tied to
 missing behaviour. US2.7 tests only the `409` for a service with a stored secret
-(SPEC-DISCOVERY). US3.12 and US5.8 send their `404` write with a well-formed `If-Match`; without
-it the answer is `428`. US7.3 exercises one service; the count of SC-005 is proved by a domain
+(SPEC-DISCOVERY). US3.12 and US5.8 send their `404` write to unknown UUIDs with a well-formed `If-Match` (without
+it the answer is `428`, and a canonical ID on PUT answers `400` per FR-037) and assert the API
+error envelope so an unmatched route cannot pass. US7.3 exercises one service; the count of SC-005 is proved by a domain
 unit test.
 
 **Red Phase Requirements**:
@@ -433,8 +434,9 @@ unit test.
   `fixtures.ValidGoogleServiceRequest`, `fixtures.ValidGitHubServiceRequest` (nested
   `credential`), `fixtures.ServiceAccountUpdateBody` (no credential).
 - New fixtures: `fixtures.ServiceCredentialWrite(mode, ...)` for each credential mode, and a
-  service-account credential document builder. A service "set before this feature" (US4.6) is
-  seeded through storage with no `credential_changed_at`.
+  service-account credential document builder. A service "set before this feature" (US4.6 / SC-008)
+  is seeded at schema `058` through `bootstrap.NewPostgresFixtureAtVersion(ctx, 58)` and upgraded
+  with `fixture.MigrateTo(59)` before booting the E2E server.
 - Synthetic values only; the secrets under test are distinct strings so that the absence checks
   are exact.
 
@@ -516,6 +518,11 @@ No Constitution Check violation needs a justification.
 ## Findings Outside the Scope
 
 Two findings are described in
-[research.md](./research.md#findings-outside-the-scope-of-this-feature) and are not planned: a
-write that repeats the read-only `discovery.client_method` is refused, and the present service
-audit records carry no operator. The maintainer decides whether to file an issue for each.
+[research.md](./research.md#findings-outside-the-scope-of-this-feature) and are not planned:
+
+1. A discovery-backed write that repeats the read-only `endpoints` or `discovery.client_method`
+   members is refused with `400` (operators omit both on discovery-backed configuration writes).
+2. **Follow-up issue (recorded, not filed here)**: the existing service audit records
+   (`service.thirdparty.provider_created`, `provider_updated`, `provider_deleted`) omit
+   `operator_principal` (`internal/domain/thirdparty/service.go:1023`). File a separate tracking
+   issue to add operator attribution to those pre-existing records outside this feature.
