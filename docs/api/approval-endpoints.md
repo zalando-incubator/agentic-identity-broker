@@ -31,9 +31,51 @@ policy input. A default-deny policy needs an explicit approval branch (see the
 Consume remains human subject-token-only with no client assertion or caller-policy evaluation;
 ownership checks and existing 401/403/503 outcomes are unchanged.
 
-This authorization documentation is part of End-User API 2.4.0, covered by the supplied
-[mjungsbluth approval, 2026-12-11T20:13:50Z](https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155).
-There is no approval request/response wire change.
+This caller-policy selection is available in End-User API 2.4.0, with no approval
+request/response wire change. See the [complete policy input and governance example](../reference/token-exchange.md#opa-third-party-caller-policy).
+
+For example, after validating a sync assertion, a representative sanitized policy input contains:
+
+```json
+{
+  "type": "approval",
+  "version": {"ext_authz": "v3", "encoding": "protojson"},
+  "attributes": {"request": {"http": {
+    "method": "GET", "path": "/api/approvals",
+    "protocol": "HTTP/1.1", "host": "broker.example.com", "scheme": "https",
+    "headers": {"x-long-poll-timeout": "1"}
+  }}},
+  "parsed_path": ["api", "approvals"],
+  "parsed_query": {"principal": ["alice@example.com"]},
+  "parsed_body": null,
+  "truncated_body": false,
+  "context": {
+    "client_assertion": {"sub": "system:serviceaccount:gateway:agentgateway"},
+    "subject_token": {},
+    "request": {"resource": "", "grant_type": "approval_sync", "scope": "", "principal": "alice@example.com", "agent_id": ""}
+  }
+}
+```
+
+Claims are abbreviated for readability. There is no `operation` or token-exchange Service/Agent/
+delegation projection. Sync's `request.principal` is the query filter, not an authenticated user.
+Create instead
+uses `request.grant_type: approval_create` and verified subject claims/extracted identity.
+Both `Authorization` and `X-Client-Assertion` are excluded case-insensitively, and JSON request
+bodies are not projected. Each create/sync request is authorized once before state access or a
+long-poll wait, using its current admitted revision. If its approval branch denies, both return:
+
+```http
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{"error":"unauthorized","message":"client assertion not authorized"}
+```
+
+Denied create makes no prompt; denied sync returns no state or ETag and does not wait.
+An invalid decision, evaluation error or timeout instead returns the existing
+`503 service_unavailable`, with no CEL fallback. Removing the approval allow branch from a
+default-deny policy denies these callers even if third-party exchange is allowed.
 
 ## Approval Flow
 
