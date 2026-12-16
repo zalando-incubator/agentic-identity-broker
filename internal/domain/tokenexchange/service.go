@@ -41,6 +41,8 @@ import (
 // Thread-safe: All methods are safe for concurrent use. The service maintains
 // no mutable state, only dependency references.
 type TokenExchangeService struct {
+	callerPolicy CallerPolicy
+	canonicalIDs ServiceCanonicalIDReader
 	capabilities capability.Resolver
 	// jwtValidator validates JWT signatures and claims
 	jwtValidator *JWTValidator
@@ -192,6 +194,13 @@ func (s *TokenExchangeService) WithAgentSubject(deps AgentSubjectDependencies) *
 	return s
 }
 
+// WithCallerPolicy selects caller authorization and its canonical-ID projection reader.
+func (s *TokenExchangeService) WithCallerPolicy(policy CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *TokenExchangeService {
+	s.callerPolicy = policy
+	s.canonicalIDs = canonicalIDs
+	return s
+}
+
 // GrantResolver returns the resolver for exchange steps 2–9a over this service's
 // dependencies. It is stateless, so access evaluation and exchange resolve identically.
 func (s *TokenExchangeService) GrantResolver() *GrantResolver {
@@ -200,6 +209,8 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 		consentBaseURL = s.oauth2SessionService.GetCallbackBaseURL()
 	}
 	return &GrantResolver{
+		callerPolicy:         s.callerPolicy,
+		canonicalIDs:         s.canonicalIDs,
 		jwtValidator:         s.jwtValidator,
 		celEvaluator:         s.celEvaluator,
 		providerService:      s.providerService,
@@ -298,6 +309,8 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		Resource:        req.Resource,
 		GrantType:       req.GrantType,
 		Scope:           req.Scope,
+		HTTP:            req.HTTP,
+		Operation:       "exchange",
 	})
 	if err != nil {
 		var tokenErr *TokenExchangeError

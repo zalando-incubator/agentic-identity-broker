@@ -176,7 +176,7 @@ func copyForm(form url.Values) url.Values {
 	return copied
 }
 
-// requestAttributes passes the transport facts of the token request to impersonation. Policy
+// requestAttributes passes the transport facts of the token request to the domain. Policy
 // decisions and credential filtering stay in the domain.
 func requestAttributes(r *http.Request, rawForm url.Values) policyenvelope.RequestAttributes {
 	headers := make(map[string][]string, len(r.Header))
@@ -287,6 +287,7 @@ func (h *OAuth2TokenHandler) handleTokenExchange(w http.ResponseWriter, r *http.
 		resource,
 		formData.Get("scope"),
 	)
+	req.HTTP = requestAttributes(r, rawForm)
 	if req.Resource == "" {
 		diagnostic := tokenexchange.NewDiagnostic(tokenexchange.StageRequestValidation, tokenexchange.DetailResourceMissing)
 		err := tokenexchange.NewInvalidRequestError("resource parameter is required").WithDiagnostic(diagnostic)
@@ -579,6 +580,9 @@ func writeTokenExchangeErrorJSON(w http.ResponseWriter, status int, body map[str
 
 func tokenExchangeErrorDescription(err *tokenexchange.TokenExchangeError) string {
 	diagnostic := err.Diagnostic()
+	if diagnostic.Detail() == tokenexchange.DetailClientPolicyDenied && err.PolicyDecision().Engine == "opa" {
+		return "privileged client authorization failed"
+	}
 	if diagnostic.Detail() == tokenexchange.DetailSubjectCategoryIneligible {
 		return "impersonation not permitted"
 	}

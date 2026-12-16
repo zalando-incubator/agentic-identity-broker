@@ -769,7 +769,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	}
 	tokenExchangeEnabled := clientAssertionIssuerURI != "" &&
 		b.config.TokenExchange.ClaimExtraction.PrincipalExpression != "" &&
-		b.config.TokenExchange.Authorization.CEL.Expression != ""
+		(b.config.TokenExchange.Authorization.CEL.Expression != "" ||
+			b.config.TokenExchange.Authorization.Type == "opa")
 	approvalAuthEnabled := clientAssertionIssuerURI != "" && approvalAuthRequested
 
 	// Create OAuth2 service — mode-specific config drives all decisions.
@@ -1536,7 +1537,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create JWT validator for approval authentication: %w", err)
 		}
-		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(approvalJWTValidator, approvalCELEvaluator)
+		if b.config.TokenExchange.Authorization.Type != "opa" {
+			app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(approvalJWTValidator, approvalCELEvaluator)
+		}
 	}
 
 	var authzenConfiguration *enduser.AuthZENConfigurationHandler
@@ -1583,6 +1586,19 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			Tokens:      serviceAccountSessions,
 			Now:         time.Now,
 		})
+		callerPolicy := tokenexchange.NewCELCallerPolicy(approvalCELEvaluator)
+		if b.config.TokenExchange.Authorization.Type == "opa" {
+			policy, err := tokenexchange.NewOPACallerPolicy(b.config.TokenExchange.Authorization.OPA,
+				func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
+					return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.TokenExchangeConsumer, b.logger)
+				}, b.config.Server.EndUser.PublicURL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
+			}
+			app.addPolicyEngine(policyEngineLifecycle{await: policy.AwaitReady, ready: policy.Ready, close: policy.Close})
+			callerPolicy = policy
+		}
+		tokenExchangeService.WithCallerPolicy(callerPolicy, app.ProviderService)
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)
