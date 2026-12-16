@@ -19,6 +19,11 @@ import (
 
 var _ ports.ServiceAccountRepository = (*ServiceAccountRepository)(nil)
 
+// GetCeilings is the batch ceiling-reader scaffold.
+func (*ServiceAccountRepository) GetCeilings(context.Context, map[id.ServiceID]id.ServiceAccountID) ([]model.ServiceAccount, error) {
+	return nil, errors.New("service account ceiling reader is not implemented")
+}
+
 const serviceAccountColumns = `id, service_id, canonical_id, kind, scopes, credential_encrypted, credential_summary,
 	credential_expires_at, labels, annotations, version, created_at, updated_at`
 
