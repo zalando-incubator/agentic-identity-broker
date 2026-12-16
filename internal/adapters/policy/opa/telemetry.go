@@ -140,8 +140,13 @@ func newConsumerTelemetry(consumer Consumer, logger *slog.Logger) *telemetry {
 }
 
 func (t *telemetry) instrumentFailed(err error) {
-	if err != nil {
-		t.log(slog.LevelWarn, "impersonation policy instrument unavailable", "token exchange policy instrument unavailable", "error_kind", "instrument_creation")
+	if err == nil {
+		return
+	}
+	if t.consumer.LogSubject == "token exchange policy" {
+		t.logger.WarnContext(context.Background(), "token exchange policy instrument unavailable", "error_kind", "instrument_creation")
+	} else {
+		t.logger.WarnContext(context.Background(), "impersonation policy instrument unavailable", "error_kind", "instrument_creation")
 	}
 }
 
@@ -241,7 +246,11 @@ func (t *telemetry) revisionAdmitted(rev *revision, bundleCount, ruleCount int, 
 	if t.consumer.NameAttribute != "" {
 		attrs = append(attrs, "rule_count", ruleCount)
 	}
-	t.log(slog.LevelInfo, "impersonation policy revision admitted", "token exchange policy revision admitted", attrs...)
+	if t.consumer.LogSubject == "token exchange policy" {
+		t.logger.InfoContext(context.Background(), "token exchange policy revision admitted", attrs...)
+	} else {
+		t.logger.InfoContext(context.Background(), "impersonation policy revision admitted", attrs...)
+	}
 }
 
 func (t *telemetry) revisionRejected(rej *rejection, label string) {
@@ -262,7 +271,11 @@ func (t *telemetry) revisionRejected(rej *rejection, label string) {
 	if rej.module != "" {
 		attrs = append(attrs, "module", rej.module)
 	}
-	t.log(slog.LevelWarn, "impersonation policy revision rejected", "token exchange policy revision rejected", attrs...)
+	if t.consumer.LogSubject == "token exchange policy" {
+		t.logger.WarnContext(context.Background(), "token exchange policy revision rejected", attrs...)
+	} else {
+		t.logger.WarnContext(context.Background(), "impersonation policy revision rejected", attrs...)
+	}
 }
 
 func (t *telemetry) startupFailed(reason, rule string, duration time.Duration) {
@@ -274,42 +287,46 @@ func (t *telemetry) startupFailed(reason, rule string, duration time.Duration) {
 	if rule != "" && t.consumer.NameAttribute != "" {
 		attrs = append(attrs, "rule", rule)
 	}
-	t.log(slog.LevelError, "impersonation policy not ready", "token exchange policy not ready", attrs...)
+	if t.consumer.LogSubject == "token exchange policy" {
+		t.logger.ErrorContext(context.Background(), "token exchange policy not ready", attrs...)
+	} else {
+		t.logger.ErrorContext(context.Background(), "impersonation policy not ready", attrs...)
+	}
 }
 
 func (t *telemetry) localMode(label string, fileCount int) {
-	t.log(slog.LevelInfo, "impersonation policy loaded from local bundle", "token exchange policy loaded from local bundle",
-		"event", t.consumer.EventPrefix+".local_mode",
-		"policy_label", label,
-		"file_count", fileCount,
-		"updates", "restart_only")
+	logger := t.logger.With("event", t.consumer.EventPrefix+".local_mode",
+		"policy_label", label, "file_count", fileCount, "updates", "restart_only")
+	if t.consumer.LogSubject == "token exchange policy" {
+		logger.InfoContext(context.Background(), "token exchange policy loaded from local bundle")
+	} else {
+		logger.InfoContext(context.Background(), "impersonation policy loaded from local bundle")
+	}
 }
 
 func (t *telemetry) bundleDownload(bundle string, outcome downloadOutcome, kind downloadErrorKind) {
 	t.downloads.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String(attrBundle, bundle), attribute.String(attrOutcome, string(outcome))))
 	if outcome == downloadFailure && t.allowLog("download:"+bundle) {
-		t.log(slog.LevelWarn, "impersonation policy bundle download failed", "token exchange policy bundle download failed",
-			"event", t.consumer.EventPrefix+".bundle_download_failed",
-			"bundle", bundle,
-			"error_kind", string(kind))
+		logger := t.logger.With("event", t.consumer.EventPrefix+".bundle_download_failed",
+			"bundle", bundle, "error_kind", string(kind))
+		if t.consumer.LogSubject == "token exchange policy" {
+			logger.WarnContext(context.Background(), "token exchange policy bundle download failed")
+		} else {
+			logger.WarnContext(context.Background(), "impersonation policy bundle download failed")
+		}
 	}
 }
 
 func (t *telemetry) tokenUnavailable(reason string) {
 	if t.allowLog("token") {
-		t.log(slog.LevelWarn, "impersonation policy bundle token unavailable", "token exchange policy bundle token unavailable",
-			"event", t.consumer.EventPrefix+".token_unavailable",
-			"reason", reason)
+		logger := t.logger.With("event", t.consumer.EventPrefix+".token_unavailable", "reason", reason)
+		if t.consumer.LogSubject == "token exchange policy" {
+			logger.WarnContext(context.Background(), "token exchange policy bundle token unavailable")
+		} else {
+			logger.WarnContext(context.Background(), "impersonation policy bundle token unavailable")
+		}
 	}
-}
-
-func (t *telemetry) log(level slog.Level, impersonationMessage, tokenExchangeMessage string, attrs ...any) {
-	message := impersonationMessage
-	if t.consumer.LogSubject == "token exchange policy" {
-		message = tokenExchangeMessage
-	}
-	t.logger.Log(context.Background(), level, message, attrs...) //nolint:sloglint // Forwards the caller's constant, consumer-specific lifecycle message.
 }
 
 // allowLog rate-limits a lifecycle record to once per minute per key.
