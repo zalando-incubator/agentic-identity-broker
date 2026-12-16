@@ -47,7 +47,7 @@ func TestOPATokenExchangePolicyContextNormalizedResource(t *testing.T) {
 	policyContext := OPATokenExchangePolicyContext(nil, nil, service, OPATokenExchangeAgent(), OPATokenExchangeGrant(), OPATokenExchangePermissionSet())
 	require.Equal(t, "https://mcp.platform.example.com", policyContext["service"].(map[string]any)["resource_uri"])
 	require.Equal(t, "https://mcp.platform.example.com", policyContext["resource"].(map[string]any)["resource_uri"])
-	require.Equal(t, OPATokenExchangeResource, policyContext["request"].(map[string]any)["resource"])
+	require.Equal(t, OPACallerPolicyResource, policyContext["request"].(map[string]any)["resource"])
 }
 
 func TestOPATokenExchangePolicy(t *testing.T) {
@@ -55,11 +55,11 @@ func TestOPATokenExchangePolicy(t *testing.T) {
 		name, inputType, status, gateway, action string
 		approvals                                bool
 	}{
-		{name: "approved application", inputType: "token_exchange", status: "approved", gateway: OPATokenExchangeGateway, action: "allow"},
-		{name: "blocked application", inputType: "token_exchange", status: "blocked", gateway: OPATokenExchangeGateway, action: "deny"},
+		{name: "approved application", inputType: "token_exchange", status: "approved", gateway: OPACallerPolicyGateway, action: "allow"},
+		{name: "blocked application", inputType: "token_exchange", status: "blocked", gateway: OPACallerPolicyGateway, action: "deny"},
 		{name: "untrusted gateway", inputType: "token_exchange", status: "approved", gateway: "untrusted", action: "deny"},
-		{name: "approval branch enabled", inputType: "approval", gateway: OPATokenExchangeGateway, action: "allow", approvals: true},
-		{name: "approval branch removed", inputType: "approval", gateway: OPATokenExchangeGateway, action: "deny"},
+		{name: "approval branch enabled", inputType: "approval", gateway: OPACallerPolicyGateway, action: "allow", approvals: true},
+		{name: "approval branch removed", inputType: "approval", gateway: OPACallerPolicyGateway, action: "deny"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := map[string]any{"type": test.inputType, "context": map[string]any{

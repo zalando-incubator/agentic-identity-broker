@@ -107,7 +107,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 			}{
 				{"agent missing", "internal server error during token exchange", "identity_resolution", "agent_missing", 500, false, func() {
 					var err error
-					j.subject, err = helpers.SignTestJWT(map[string]any{"iss": j.upstream.URL(), "sub": fixtures.OPATokenExchangePrincipal, "azp": "550e8400-e29b-41d4-a716-446655440099", "aud": fixtures.OPATokenExchangeAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()}, j.upstream.GetPrivateKeyPEM())
+					j.subject, err = helpers.SignTestJWT(map[string]any{"iss": j.upstream.URL(), "sub": fixtures.OPACallerPolicyPrincipal, "azp": "550e8400-e29b-41d4-a716-446655440099", "aud": fixtures.OPACallerPolicyAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()}, j.upstream.GetPrivateKeyPEM())
 					Expect(err).NotTo(HaveOccurred())
 				}, func() { j.subject = originalSubject }},
 				{"grant expired", "User authorization is insufficient. Please re-consent.", "grant_authorization", "grant_expired", 403, true, func() {
@@ -303,7 +303,7 @@ result := {"action":"approval_required"} if { input.operation != %q }`, operatio
 					data := response.Body["data"].(map[string]any)
 					Expect(data["status"]).To(Equal("pending"))
 					Expect(data["created_at"]).NotTo(BeEmpty())
-					Expect(data["approval_url"]).To(Equal(fixtures.OPATokenExchangePublicURL + "/approvals/" + data["id"].(string)))
+					Expect(data["approval_url"]).To(Equal(fixtures.OPACallerPolicyPublicURL + "/approvals/" + data["id"].(string)))
 					if index == 0 {
 						approvalID = data["id"].(string)
 						Expect(approvalID).NotTo(BeEmpty())
@@ -317,8 +317,8 @@ result := {"action":"approval_required"} if { input.operation != %q }`, operatio
 					pairs := response.Body["data"].(map[string]any)["pairs"].([]any)
 					Expect(pairs).To(HaveLen(1))
 					pair := pairs[0].(map[string]any)
-					Expect(pair["principal"]).To(Equal(fixtures.OPATokenExchangePrincipal))
-					Expect(pair["agent_id"]).To(Equal(fixtures.OPATokenExchangeAgentID))
+					Expect(pair["principal"]).To(Equal(fixtures.OPACallerPolicyPrincipal))
+					Expect(pair["agent_id"]).To(Equal(fixtures.OPACallerPolicyAgentID))
 					Expect(pair["granted_permission_sets"]).To(Equal(map[string]any{}))
 					approvals := pair["approvals"].([]any)
 					Expect(approvals).To(HaveLen(1))
@@ -349,13 +349,13 @@ result := {"action":"approval_required"} if { input.operation != %q }`, operatio
 			j.expectPolicyCalls(7)
 
 			By("consume authenticates only the human subject even when caller policy denies")
-			approved := j.Request(ctx, http.MethodPost, "/api/approvals/"+approvalID+"/approve", "application/json", strings.NewReader(`{"persistence":"once"}`), map[string]string{"X-Remote-User": fixtures.OPATokenExchangePrincipal})
+			approved := j.Request(ctx, http.MethodPost, "/api/approvals/"+approvalID+"/approve", "application/json", strings.NewReader(`{"persistence":"once"}`), map[string]string{"X-Remote-User": fixtures.OPACallerPolicyPrincipal})
 			Expect(approved.StatusCode).To(Equal(http.StatusOK))
 			j.admitPolicy("consume-policy-denied", opaOperationPolicy(`false`), nil)
 			path := "/api/approvals/" + approvalID + "/consume"
 			unauthorized := j.Request(ctx, http.MethodPost, path, "application/json", nil, nil)
 			Expect(unauthorized.StatusCode).To(Equal(http.StatusUnauthorized))
-			otherSubject, err := helpers.SignTestJWT(map[string]any{"iss": j.upstream.URL(), "sub": "bob@example.com", "azp": fixtures.OPATokenExchangeAgentID, "aud": fixtures.OPATokenExchangeAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()}, j.upstream.GetPrivateKeyPEM())
+			otherSubject, err := helpers.SignTestJWT(map[string]any{"iss": j.upstream.URL(), "sub": "bob@example.com", "azp": fixtures.OPACallerPolicyAgentID, "aud": fixtures.OPACallerPolicyAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()}, j.upstream.GetPrivateKeyPEM())
 			Expect(err).NotTo(HaveOccurred())
 			foreign := j.Request(ctx, http.MethodPost, path, "application/json", nil, helpers.ApprovalSubjectTokenHeaders(otherSubject))
 			Expect(foreign.StatusCode).To(Equal(http.StatusForbidden))
@@ -438,7 +438,7 @@ result contains {"action":"deny"}`},
 				path, contentType, body := "/oauth2/token", "application/x-www-form-urlencoded", j.ExchangeForm().Encode()
 				if evaluation {
 					path, contentType = "/access/v1/evaluation", "application/json"
-					body = string(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPATokenExchangeResource, nil))
+					body = string(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPACallerPolicyResource, nil))
 				}
 				request, err := http.NewRequestWithContext(requestContext, http.MethodPost, j.enduser.BaseURL()+path, strings.NewReader(body))
 				Expect(err).NotTo(HaveOccurred())
@@ -822,7 +822,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 				Expect(permit.StatusCode).To(Equal(http.StatusOK))
 				Expect(permit.Body["decision"]).To(BeTrue())
 				original := j.assertion
-				j.assertion, err = j.issuer.SignJWT(map[string]any{"iss": fixtures.OPATokenExchangeAssertionIssuer, "sub": "unauthorized-gateway", "aud": fixtures.OPATokenExchangeAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()})
+				j.assertion, err = j.issuer.SignJWT(map[string]any{"iss": fixtures.OPACallerPolicyAssertionIssuer, "sub": "unauthorized-gateway", "aud": fixtures.OPACallerPolicyAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()})
 				Expect(err).NotTo(HaveOccurred())
 				denied := j.Exchange(ctx, j.ExchangeForm())
 				Expect(denied.StatusCode).To(Equal(http.StatusForbidden))
@@ -837,7 +837,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 			missing := j.Exchange(ctx, j.ExchangeForm())
 			Expect(missing.StatusCode).To(Equal(http.StatusForbidden))
 			Expect(missing.Header.Get("Cache-Control")).To(Equal("no-store"))
-			Expect(missing.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": "User authorization is insufficient. Please re-consent.", "error_uri": opaConsentURL(), "scope": fixtures.OPATokenExchangePublicURL + "/sessions/company-platform"}))
+			Expect(missing.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": "User authorization is insufficient. Please re-consent.", "error_uri": opaConsentURL(), "scope": fixtures.OPACallerPolicyPublicURL + "/sessions/company-platform"}))
 		})
 
 		// Scenario 4.8 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
@@ -890,11 +890,11 @@ result := {"action":"allow"} if {
 			}
 			response := j.Request(ctx, http.MethodPost, "/oauth2/token?operation=evaluation", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), map[string]string{"Authorization": "Bearer " + credential, "Proxy-Authorization": "Bearer " + credential, "Cookie": "session=" + credential})
 			expectOPAExchangeToken(response)
-			permit := j.Request(ctx, http.MethodPost, "/access/v1/evaluation", "application/json", strings.NewReader(string(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPATokenExchangeResource, nil))), map[string]string{"Authorization": "Bearer " + j.assertion, "Proxy-Authorization": "Bearer " + credential, "Cookie": "session=" + credential})
+			permit := j.Request(ctx, http.MethodPost, "/access/v1/evaluation", "application/json", strings.NewReader(string(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPACallerPolicyResource, nil))), map[string]string{"Authorization": "Bearer " + j.assertion, "Proxy-Authorization": "Bearer " + credential, "Cookie": "session=" + credential})
 			Expect(permit.StatusCode).To(Equal(http.StatusOK))
 			Expect(permit.Body).To(Equal(map[string]any{"decision": true, "context": j.expectedPermitContext(expected)}))
 			markers := []string{agentLabel, serviceLabel, "agent-marker", "service-marker", annotation, credential, j.subject, j.assertion, "synthetic-platform-client-secret", "synthetic-private-value"}
-			signalMarkers := append(append([]string{}, markers...), fixtures.OPATokenExchangeOpaqueToken, j.bundles.URL())
+			signalMarkers := append(append([]string{}, markers...), fixtures.OPACallerPolicySyntheticProviderValue, j.bundles.URL())
 			for _, marker := range markers {
 				Expect(response.Raw).NotTo(ContainSubstring(marker))
 				Expect(permit.Raw).NotTo(ContainSubstring(marker))
@@ -1060,14 +1060,14 @@ func (j *OPATokenExchangeHarness) configureIndependentImpersonation(config *port
 	config.OAuth2AuthServer.Mode = local.OAuth2AuthServer.Mode
 	config.OAuth2AuthServer.Proxy = local.OAuth2AuthServer.Proxy
 	config.OAuth2AuthServer.Local = local.OAuth2AuthServer.Local
-	config.OAuth2AuthServer.Local.TokenClaimsExpression = fmt.Sprintf(`{"aud": %q}`, fixtures.OPATokenExchangeAudience)
+	config.OAuth2AuthServer.Local.TokenClaimsExpression = fmt.Sprintf(`{"aud": %q}`, fixtures.OPACallerPolicyAudience)
 	config.TokenExchange.ClaimExtraction.AgentIDExpression = "subject_token.agent_id"
 	config.OAuth2AuthServer.Impersonation = &ports.ImpersonationConfig{
 		AudiencePrefix: fixtures.ImpersonationAudience,
 		OPA:            ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{ConfigFile: j.WriteYAML("independent-impersonation.yaml", helpers.OPAManagedBootstrap(bundles, "impersonation"))}, StartupTimeout: 10 * time.Second},
 		Rules:          []ports.ImpersonationRuleConfig{(fixtures.ImpersonationRuleSpec{Name: "independent", IssuerURI: j.issuer.URL(), JWKSURI: j.issuer.JWKSURL()}).OPA("independent.impersonation", "result", time.Second)},
 	}
-	j.agent.AllowedScopes = []string{fixtures.OPATokenExchangeScope}
+	j.agent.AllowedScopes = []string{fixtures.OPACallerPolicyScope}
 	Expect(j.storage.Agents().Update(context.Background(), j.agent)).To(Succeed())
 	sign := func(subject string) string {
 		token, err := j.issuer.SignJWT(map[string]any{"iss": j.issuer.URL(), "sub": subject, "aud": fixtures.ImpersonationAudience, "iat": j.now.Unix(), "exp": j.now.Add(time.Hour).Unix()})
@@ -1075,10 +1075,10 @@ func (j *OPATokenExchangeHarness) configureIndependentImpersonation(config *port
 		return token
 	}
 	return url.Values{
-		"grant_type": {imperGrant}, "audience": {fixtures.ImpersonationAudience + "/" + j.agent.ID.String()}, "scope": {fixtures.OPATokenExchangeScope},
+		"grant_type": {imperGrant}, "audience": {fixtures.ImpersonationAudience + "/" + j.agent.ID.String()}, "scope": {fixtures.OPACallerPolicyScope},
 		"client_assertion_type": {imperBearerTyp}, "client_assertion": {sign("gateway-prod")},
 		"actor_token_type": {imperJWTType}, "actor_token": {sign("research-runner")},
-		"subject_token_type": {imperJWTType}, "subject_token": {sign(fixtures.OPATokenExchangePrincipal)},
+		"subject_token_type": {imperJWTType}, "subject_token": {sign(fixtures.OPACallerPolicyPrincipal)},
 	}
 }
 
@@ -1088,14 +1088,14 @@ func (j *OPATokenExchangeHarness) expectIndependentImpersonation(ctx context.Con
 	Expect(response.StatusCode).To(Equal(http.StatusOK), "body: %v", response.Body)
 	Expect(response.Body["token_type"]).To(Equal("Bearer"))
 	claims := decodeJWTClaims(response.Body["access_token"].(string))
-	Expect(claims["sub"]).To(Equal(fixtures.OPATokenExchangePrincipal))
+	Expect(claims["sub"]).To(Equal(fixtures.OPACallerPolicyPrincipal))
 	Expect(claims["agent_id"]).To(Equal(j.agent.ID.String()))
-	Expect(claims["scope"]).To(Equal(fixtures.OPATokenExchangeScope))
+	Expect(claims["scope"]).To(Equal(fixtures.OPACallerPolicyScope))
 	return response.Body["access_token"].(string)
 }
 
 func opaConsentURL() string {
-	return fixtures.OPATokenExchangePublicURL + "/agents/" + fixtures.OPATokenExchangeAgentID
+	return fixtures.OPACallerPolicyPublicURL + "/agents/" + fixtures.OPACallerPolicyAgentID
 }
 
 func expectOPAExchangeToken(response *helpers.AuthZENResponse) {
@@ -1104,7 +1104,7 @@ func expectOPAExchangeToken(response *helpers.AuthZENResponse) {
 	Expect(response.Header.Get("Content-Type")).To(Equal("application/json"))
 	Expect(response.Header.Get("Cache-Control")).To(Equal("no-store"))
 	Expect(response.Header.Get("Pragma")).To(Equal("no-cache"))
-	Expect(response.Body).To(HaveKeyWithValue("access_token", fixtures.OPATokenExchangeOpaqueToken))
+	Expect(response.Body).To(HaveKeyWithValue("access_token", fixtures.OPACallerPolicySyntheticProviderValue))
 	Expect(response.Body).To(HaveKeyWithValue("token_type", "Bearer"))
 	Expect(response.Body).To(HaveKeyWithValue("issued_token_type", "urn:ietf:params:oauth:token-type:access_token"))
 	Expect(response.Body["expires_in"]).To(BeNumerically(">", 0))
@@ -1117,7 +1117,7 @@ func expectOPAExchangeDenied(response *helpers.AuthZENResponse) {
 	Expect(response.Header.Get("Content-Type")).To(Equal("application/json"))
 	Expect(response.Header.Get("Cache-Control")).To(Equal("no-store"))
 	Expect(response.Header.Get("Pragma")).To(Equal("no-cache"))
-	Expect(response.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": fixtures.OPATokenExchangeDeniedDescription}))
+	Expect(response.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": fixtures.OPACallerPolicyDeniedDescription}))
 }
 
 func expectOPAMissingGrant(response *helpers.AuthZENResponse) {
@@ -1126,7 +1126,7 @@ func expectOPAMissingGrant(response *helpers.AuthZENResponse) {
 	Expect(response.Header.Get("Content-Type")).To(Equal("application/json"))
 	Expect(response.Header.Get("Cache-Control")).To(Equal("no-store"))
 	Expect(response.Header.Get("Pragma")).To(Equal("no-cache"))
-	Expect(response.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": "User authorization is insufficient. Please re-consent.", "error_uri": opaConsentURL(), "scope": fixtures.OPATokenExchangePublicURL + "/sessions/company-platform"}))
+	Expect(response.Body).To(Equal(map[string]any{"error": "access_denied", "error_description": "User authorization is insufficient. Please re-consent.", "error_uri": opaConsentURL(), "scope": fixtures.OPACallerPolicyPublicURL + "/sessions/company-platform"}))
 }
 
 func expectOPAEvaluationDenied(response *helpers.AuthZENResponse) {
@@ -1238,5 +1238,5 @@ func (j *OPATokenExchangeHarness) expectedPolicyContext() map[string]any {
 }
 
 func (j *OPATokenExchangeHarness) expectedPermitContext(policy map[string]any) map[string]any {
-	return map[string]any{"subject": map[string]any{"id": fixtures.OPATokenExchangePrincipal}, "agent": map[string]any{"id": j.agent.ID.String(), "canonical_id": *j.agent.CanonicalID}, "resource": policy["resource"], "grant": policy["grant"], "permission_sets": policy["permission_sets"], "granted_capabilities": policy["granted_capabilities"]}
+	return map[string]any{"subject": map[string]any{"id": fixtures.OPACallerPolicyPrincipal}, "agent": map[string]any{"id": j.agent.ID.String(), "canonical_id": *j.agent.CanonicalID}, "resource": policy["resource"], "grant": policy["grant"], "permission_sets": policy["permission_sets"], "granted_capabilities": policy["granted_capabilities"]}
 }

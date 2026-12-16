@@ -18,7 +18,7 @@ func TestOPAApprovalJourneyCredentialSplitAndChronology(t *testing.T) {
 	for index, step := range steps {
 		require.Equal(t, statuses[index], step.StatusCode)
 		require.Equal(t, index < 4, step.PolicyAllowed)
-		request, err := step.Request(context.Background(), fixtures.OPATokenExchangePublicURL, `"observed-version"`)
+		request, err := step.Request(context.Background(), fixtures.OPACallerPolicyPublicURL, `"observed-version"`)
 		require.NoError(t, err)
 		if request.Method == http.MethodPost {
 			require.Equal(t, "Bearer signed-subject", request.Header.Get("Authorization"))

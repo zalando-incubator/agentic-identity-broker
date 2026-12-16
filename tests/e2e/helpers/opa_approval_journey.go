@@ -49,7 +49,7 @@ func (s OPAApprovalStep) Request(ctx context.Context, baseURL, observedETag stri
 		request.Header.Set(ApprovalClientAssertionHeader, s.assertion)
 		return request, nil
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/approvals?principal="+url.QueryEscape(fixtures.OPATokenExchangePrincipal), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/approvals?principal="+url.QueryEscape(fixtures.OPACallerPolicyPrincipal), nil)
 	if err != nil {
 		return nil, err
 	}
