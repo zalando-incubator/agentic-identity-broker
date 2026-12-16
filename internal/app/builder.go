@@ -934,6 +934,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		ov.multiAgentClient.Enabled,
 		b.storage.PermissionSets(),
 	).WithCapabilities(b.storage.Capabilities()).
+		WithServiceAccounts(b.storage.ServiceAccounts()).
 		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,

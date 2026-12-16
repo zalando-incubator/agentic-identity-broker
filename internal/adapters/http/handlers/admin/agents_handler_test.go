@@ -1919,7 +1919,23 @@ func newAgentLinksFixture(t *testing.T) agentLinksFixture {
 	require.Equal(t, http.StatusOK, service.Code, service.Body.String())
 	serviceID, err := id.ParseServiceID(f.decode(service)["id"].(string))
 	require.NoError(t, err)
-	return agentLinksFixture{agentCapabilityFixture: f, serviceID: serviceID, accountID: id.NewServiceAccountID()}
+	accountID := id.NewServiceAccountID()
+	f.agentService.WithServiceAccounts(agentLinksAccountReader{serviceID: serviceID, accountID: accountID})
+	return agentLinksFixture{agentCapabilityFixture: f, serviceID: serviceID, accountID: accountID}
+}
+
+type agentLinksAccountReader struct {
+	serviceID id.ServiceID
+	accountID id.ServiceAccountID
+}
+
+var _ agents.ServiceAccountReader = agentLinksAccountReader{}
+
+func (r agentLinksAccountReader) Get(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+	if serviceID != r.serviceID || accountID != r.accountID {
+		return nil, storage.NewStorageError("GetServiceAccount", storage.ErrorKindNotFound, nil, "account not found")
+	}
+	return &model.ServiceAccount{ID: r.accountID, ServiceID: r.serviceID}, nil
 }
 
 func (f agentLinksFixture) linksJSON() string {
