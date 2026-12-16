@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 663
+    "investigation_after": 664
   },
   "issues": [
     {
@@ -390,12 +390,6 @@
       "note": "Read current project and maintainer analyzer-doc convention proposal. #676 already supplies plugin and errortext; no duplicate implementation or reply to policy discussion. Continue remaining subissues."
     },
     {
-      "number": 659,
-      "state": "commented",
-      "updated_at": "2026-12-11",
-      "note": "Posted folded SQL/tokenizer negative controls, object-based cross-ID and MustParse selection, generated UUID bridge and invalid-constant panic-test exception. Existing ID and plugin race tests pass; no analyzer implemented."
-    },
-    {
       "number": 660,
       "state": "commented",
       "updated_at": "2026-12-12",
@@ -448,6 +442,12 @@
       "state": "deferred",
       "updated_at": "2026-12-15",
       "note": "Maintainer closed #433 unmerged Dec14. No replacement documentation PR without new direction; existing issue comment remains available."
+    },
+    {
+      "number": 664,
+      "state": "commented",
+      "updated_at": "2026-12-16",
+      "note": "Posted two current temporal-invariant false positives for future-state wording, task-ID vs FR distinction and directive/generated/API-doc negative fixtures. Scoped review only; complete prototype precision measurement and accepted-rule fixtures remain."
     }
   ],
   "fixes": [
@@ -490,15 +490,17 @@
       "status": "open",
       "updated_at": "2026-12-13",
       "note": "Verified published draft #734 at c8e53a8f. Check runs and commit statuses pass code/test pipelines; approval pending and required classification missing. No duplicate fix or branch update."
+    },
+    {
+      "issue": 708,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-708-empty-principal-header",
+      "status": "open",
+      "updated_at": "2026-12-16",
+      "note": "Committed e9dbc127; draft declaration prepared this run. Explicit headerSet plus presence assertion prevents empty/missing fixture duplication. Race principal tests, integration, build/check pass. Full verify stops at govulncheck exit137; confirm published PR next run."
     }
   ],
   "checks": [
-    {
-      "area": "performance",
-      "checked_at": "2026-11-10",
-      "result": "Inspected in-memory grant pair lookup and agent index: lookups already use maps and return defensive copies. No representative measurement supports an optimization; existing snapshot optimization remains #420.",
-      "follow_up": "Task 8 fell back to Task 9; added high-value context logging regressions with #414 instead of speculative optimization."
-    },
     {
       "area": "qa",
       "checked_at": "2026-11-19",
@@ -512,34 +514,10 @@
       "follow_up": null
     },
     {
-      "area": "build",
-      "checked_at": "2026-12-12",
-      "result": "just build passes; just telemetry-doc succeeds with no diff. Working tree clean after focused four-file commit.",
-      "follow_up": null
-    },
-    {
-      "area": "tooling",
-      "checked_at": "2026-12-12",
-      "result": "Standalone just check passes: zero lint issues and 111 deliberate violations rejected. Earlier initial check timed out after linter output; successful rerun supersedes it.",
-      "follow_up": null
-    },
-    {
       "area": "repo_assist_prs",
       "checked_at": "2026-12-15",
       "result": "Six open Repo Assist PRs: read heads, checks, statuses and feedback. No code-check failures; #420/#448/#734 classification failures, all await approvals. #432/#448/#456 dirty. #424/#433 closed unmerged; removed stale fix/review work. No repeat pushes/comments.",
       "follow_up": "Keep #432 publication hold; maintainer classification and conflict integration remain needed."
-    },
-    {
-      "area": "code",
-      "checked_at": "2026-12-15",
-      "result": "#663: successful default-build root deadcode scans still find 64 test-only functions (25 tokenexchange; seven Builder methods). Posted shared-fixture/global-setter migration limits, redaction exceptions and structured comparison/failure requirements. No cleanup/enforcement change.",
-      "follow_up": "Continue #664; review exceptions individually before a reachability gate."
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-15",
-      "result": "Uncached race-enabled tokenexchange, toolpattern and ExtProc approval suites pass via maintained just override. Initial hyphen-leading override was rejected before execution; corrected invocation passed. No source changes, full gate, browser or Docker run.",
-      "follow_up": null
     },
     {
       "area": "dependencies",
@@ -548,21 +526,51 @@
       "follow_up": null
     },
     {
+      "area": "performance",
+      "checked_at": "2026-12-16",
+      "result": "Inspected ExtProc approval cache snapshotRecords: nested ID reconciliation already belongs to open draft #420. No duplicate optimization or unsupported speedup claim. Task8 fell back to testing; #708 supplies distinct valuable coverage.",
+      "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-16",
+      "result": "#708 fixture assertion fails on old headerValue guard, then passes with headerSet. Uncached race principal integration tests and maintained self-contained integration suite pass. Test-only change; production authentication unchanged.",
+      "follow_up": null
+    },
+    {
+      "area": "code",
+      "checked_at": "2026-12-16",
+      "result": "#664 scoped source review: future wording documents expiry invariants in ClientAssertion and GrantConsent. Commented with exact negative controls and task-ID/requirement distinction; no full precision measurement or analyzer implementation claimed.",
+      "follow_up": "Review all findings before enabling a comment heuristic."
+    },
+    {
+      "area": "tooling",
+      "checked_at": "2026-12-16",
+      "result": "Standalone just check passes: zero issues, 116 deliberate violations rejected. Initial concurrent check/build attempts did not complete; sequential standalone runs supersede them.",
+      "follow_up": null
+    },
+    {
+      "area": "build",
+      "checked_at": "2026-12-16",
+      "result": "Standalone just build passes; git diff --check passes. Only tests/integration/principal_middleware_test.go changed; commit e9dbc127. No internal/cmd Go changes require telemetry regeneration.",
+      "follow_up": null
+    },
+    {
       "area": "ci",
-      "checked_at": "2026-12-15",
-      "result": "#735 merged; #722 closed. Root selects Go1.27.5 and x/net0.64.0. Latest scheduled Security 49444212882 at 019ab052 passed, including Scan repository step. No local fresh full scan; remove stale pending-toolchain advice.",
+      "checked_at": "2026-12-16",
+      "result": "Local just verify reaches security: gosec reports zero issues, govulncheck exits137. Later full-gate stages not reached. Separate focused integration/build/check pass; no complete Security/E2E result claimed.",
       "follow_up": null
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-15",
-      "result": "Reread monthly checklist/comments and overlapping oldest/newest issue inventories. Of 74 prior monthly targets only #424/#433/#722 closed; remove those actions. No completed boxes. Six current Repo Assist drafts, not stale eight-PR inventory.",
+      "checked_at": "2026-12-16",
+      "result": "Live overlapping oldest/newest inventories cover prior monthly targets. #659 closed by merged #733; remove action and resolved memory. Six existing Repo Assist drafts, no #708 duplicate. Monthly comments/checklist have no new maintainer acknowledgement or checked boxes.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-15",
-      "result": "Latest release v0.2.32 published today contains #736 and migration Job selector fix #738. Current checkout matches released 72f4b2bd; no release-preparation PR warranted.",
+      "checked_at": "2026-12-16",
+      "result": "Latest v0.2.34 includes #733 plus #742/#743 workflow changes. Current checkout 9d54360b is released #733; no release-preparation PR warranted.",
       "follow_up": null
     }
   ],
@@ -603,8 +611,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #663",
-      "note": "Current reachability scans and focused race suites completed; #663 still needs per-symbol review. Next #664 comment-rule evaluation. Avoid duplicating active maintainer stacks."
+      "item": "Resume oldest-first investigation after #664",
+      "note": "Scoped comment-rule review posted; full precision evaluation still needed. Skip unchanged prior interactions and active maintainer stacks. Verify the #708 draft publication before any repeat fix."
     }
   ]
 }
