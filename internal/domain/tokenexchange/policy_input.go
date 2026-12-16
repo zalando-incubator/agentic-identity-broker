@@ -1,0 +1,124 @@
+package tokenexchange
+
+import (
+	"errors"
+	"net/url"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+)
+
+func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInput, error) {
+	if in.Type != "token_exchange" && in.Type != "approval" {
+		return nil, errors.New("unsupported caller policy input type")
+	}
+	if in.Type == "token_exchange" {
+		if in.Operation != "exchange" && in.Operation != "evaluation" {
+			return nil, errors.New("unsupported token exchange policy operation")
+		}
+		if in.Service == nil {
+			return nil, errors.New("token exchange policy requires a resolved service")
+		}
+	}
+	envelope, err := policyenvelope.Build(in.HTTP, publicURL)
+	if err != nil {
+		return nil, err
+	}
+	projection := map[string]any{
+		"client_assertion": copyPolicyClaims(in.ClientClaims),
+		"subject_token":    copyPolicyClaims(in.SubjectClaims),
+		"request":          in.Request.ToMap(),
+	}
+	if in.Type == "token_exchange" {
+		envelope["operation"] = in.Operation
+		projection["subject_category"] = "human"
+		labels := make(map[string]any)
+		for key, value := range in.Service.ObjectMetadata.Labels() {
+			labels[key] = value
+		}
+		service := map[string]any{"id": in.Service.ID.String(), "resource_uri": Normalize(in.Request.Resource), "labels": labels}
+		optionalPolicyString(service, "canonical_id", deref(in.Service.CanonicalID))
+		projection["service"] = service
+		if in.Agent != nil {
+			projection["agent"] = policyenvelope.NewAgentContext(in.Agent).Map()
+		}
+		if grant := in.GrantContext; grant != nil {
+			if in.Agent == nil || grant.Resource.ServiceID != in.Service.ID.String() || grant.Resource.ResourceURI != service["resource_uri"] {
+				return nil, errors.New("policy delegation does not match the resolved target")
+			}
+			projectPolicyDelegation(projection, grant)
+		}
+	}
+	envelope["type"] = in.Type
+	envelope["context"] = projection
+	return ports.PolicyInput(envelope), nil
+}
+
+func projectPolicyDelegation(out map[string]any, grant *GrantContext) {
+	out["principal"] = grant.Subject.ID
+	resource := map[string]any{"service_id": grant.Resource.ServiceID, "resource_uri": grant.Resource.ResourceURI, "scopes": policyStrings(grant.Resource.Scopes)}
+	optionalPolicyString(resource, "canonical_id", grant.Resource.CanonicalID)
+	out["resource"] = resource
+	details := map[string]any{"id": grant.Grant.ID, "updated_at": grant.Grant.UpdatedAt}
+	optionalPolicyString(details, "valid_until", grant.Grant.ValidUntil)
+	out["grant"] = details
+	sets := make([]any, 0, len(grant.PermissionSets))
+	for _, set := range grant.PermissionSets {
+		services := make([]any, 0, len(set.Services))
+		for _, service := range set.Services {
+			projected := map[string]any{"id": service.ID, "scopes": policyStrings(service.Scopes)}
+			optionalPolicyString(projected, "canonical_id", service.CanonicalID)
+			services = append(services, projected)
+		}
+		projected := map[string]any{"id": set.ID, "services": services}
+		optionalPolicyString(projected, "canonical_id", set.CanonicalID)
+		sets = append(sets, projected)
+	}
+	out["permission_sets"] = sets
+	capabilities := make([]any, 0, len(grant.GrantedCapabilities))
+	for _, ref := range grant.GrantedCapabilities {
+		projected := map[string]any{"id": ref.ID}
+		optionalPolicyString(projected, "canonical_id", ref.CanonicalID)
+		capabilities = append(capabilities, projected)
+	}
+	out["granted_capabilities"] = capabilities
+}
+
+func optionalPolicyString(out map[string]any, key, value string) {
+	if value != "" {
+		out[key] = value
+	}
+}
+
+func policyStrings(values []string) []any {
+	out := make([]any, 0, len(values))
+	for _, value := range values {
+		out = append(out, value)
+	}
+	return out
+}
+
+func copyPolicyClaims(claims map[string]any) map[string]any {
+	out := make(map[string]any, len(claims))
+	for key, value := range claims {
+		out[key] = copyPolicyClaim(value)
+	}
+	return out
+}
+
+func copyPolicyClaim(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return copyPolicyClaims(typed)
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = copyPolicyClaim(item)
+		}
+		return out
+	case []string:
+		return append([]string{}, typed...)
+	default:
+		return value
+	}
+}
