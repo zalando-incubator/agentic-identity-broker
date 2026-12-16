@@ -73,19 +73,21 @@ var _ = Describe("Activity read path", func() {
 		base        time.Time
 	)
 
-	read := func(principal, query string) (int, string) {
+	// read returns the status, the Cache-Control header, and the body of one activity response.
+	read := func(principal, query string) (int, string, string) {
 		resp, err := server.DirectRequest(http.MethodGet, activityPath+query, principal, nil, nil)
 		ExpectWithOffset(1, err).NotTo(HaveOccurred())
 		defer func() { ExpectWithOffset(1, resp.Body.Close()).To(Succeed()) }()
 		body, err := io.ReadAll(resp.Body)
 		ExpectWithOffset(1, err).NotTo(HaveOccurred())
-		return resp.StatusCode, string(body)
+		return resp.StatusCode, resp.Header.Get("Cache-Control"), string(body)
 	}
 
 	// page reads one page and checks the envelope: data is a list, and next_cursor is absent or a nonempty string.
 	page := func(principal, query string) (activityPage, string) {
-		status, body := read(principal, query)
+		status, cacheControl, body := read(principal, query)
 		ExpectWithOffset(1, status).To(Equal(http.StatusOK), body)
+		ExpectWithOffset(1, cacheControl).To(Equal("no-store"), "a shared cache must not keep an owner's page")
 		var envelope map[string]json.RawMessage
 		ExpectWithOffset(1, json.Unmarshal([]byte(body), &envelope)).To(Succeed(), body)
 		ExpectWithOffset(1, envelope).To(HaveKey("data"))
@@ -99,8 +101,9 @@ var _ = Describe("Activity read path", func() {
 	}
 
 	expectRejected := func(principal, query, message string) {
-		status, body := read(principal, query)
+		status, cacheControl, body := read(principal, query)
 		ExpectWithOffset(1, status).To(Equal(http.StatusBadRequest), "%s: %s", query, body)
+		ExpectWithOffset(1, cacheControl).To(Equal("no-store"), query)
 		expected, err := json.Marshal(map[string]string{"error": "bad request", "message": message})
 		ExpectWithOffset(1, err).NotTo(HaveOccurred())
 		ExpectWithOffset(1, body).To(MatchJSON(expected), query)
@@ -234,8 +237,9 @@ var _ = Describe("Activity read path", func() {
 			Expect(occurrence.Attributes).To(HaveKeyWithValue("valid_until", validUntil.Format(time.RFC3339Nano)))
 			Expect(occurrence.Attributes).To(And(HaveKey("updated_at"), HaveKey("revoked_at")))
 
-			status, body := read(alice, "")
+			status, cacheControl, body := read(alice, "")
 			Expect(status).To(Equal(http.StatusOK), body)
+			Expect(cacheControl).To(Equal("no-store"))
 			var raw struct {
 				Data []map[string]any `json:"data"`
 			}
@@ -266,7 +270,7 @@ var _ = Describe("Activity read path", func() {
 
 		// Scenario US1.4 from specs/20261202-084134-activity-read-path/spec.md (User Story 1)
 		It("returns 401 without event data when no user is authenticated", func() {
-			status, body := read("", "")
+			status, _, body := read("", "")
 			Expect(status).To(Equal(http.StatusUnauthorized))
 			Expect(body).To(MatchJSON(`{"error":"missing or empty principal"}`))
 
@@ -604,8 +608,9 @@ var _ = Describe("Activity read path", func() {
 		// Scenario US4.1 from specs/20261202-084134-activity-read-path/spec.md (User Story 4)
 		It("returns 404 without event data when the ledger is disabled", func() {
 			Expect(helpers.CommittedDomainEvents(db)).To(HaveLen(1))
-			status, body := read(alice, "")
+			status, cacheControl, body := read(alice, "")
 			Expect(status).To(Equal(http.StatusNotFound))
+			Expect(cacheControl).To(Equal("no-store"), "the answer must not outlive a change of the ledger setting")
 			Expect(body).To(MatchJSON(unavailableMessage))
 			Expect(body).NotTo(ContainSubstring(seeded.ID.String()))
 		})

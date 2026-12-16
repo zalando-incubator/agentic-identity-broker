@@ -1,11 +1,6 @@
 package activity
 
-import "unicode/utf8"
-
-const (
-	maxReferences       = 64
-	maxDisplayNameBytes = 255
-)
+import "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 
 // projection builds the attributes of an entry from the stored document of one event. It returns
 // new values and copies only what the event's owner may see.
@@ -14,12 +9,6 @@ type projection func(stored map[string]any) map[string]any
 // supportedEvents holds the events that this package can show to their owner.
 var supportedEvents = map[string]projection{
 	"consent.grant.revoked": projectGrantRevoked,
-}
-
-var referenceTypes = map[string]struct{}{
-	"agent":          {},
-	"permission_set": {},
-	"service":        {},
 }
 
 func projectGrantRevoked(stored map[string]any) map[string]any {
@@ -32,7 +21,7 @@ func projectGrantRevoked(stored map[string]any) map[string]any {
 	if permissionSets, ok := projectPermissionSets(stored["granted_permission_sets"]); ok {
 		attributes["granted_permission_sets"] = permissionSets
 	}
-	if references := projectReferences(stored["references"]); len(references) != 0 {
+	if references := domainevent.StoredReferences(stored["references"]); len(references) != 0 {
 		attributes["references"] = references
 	}
 	return attributes
@@ -58,46 +47,6 @@ func projectPermissionSets(stored any) ([]map[string]string, bool) {
 		permissionSets = append(permissionSets, map[string]string{"permission_set_id": permissionSetID})
 	}
 	return permissionSets, true
-}
-
-func projectReferences(stored any) []map[string]string {
-	elements, ok := stored.([]any)
-	if !ok {
-		return nil
-	}
-	var references []map[string]string
-	for _, element := range elements {
-		if len(references) == maxReferences {
-			break
-		}
-		if reference, ok := projectReference(element); ok {
-			references = append(references, reference)
-		}
-	}
-	return references
-}
-
-func projectReference(stored any) (map[string]string, bool) {
-	object, ok := stored.(map[string]any)
-	if !ok || len(object) != 3 {
-		return nil, false
-	}
-	kind, ok := object["type"].(string)
-	if !ok {
-		return nil, false
-	}
-	if _, supported := referenceTypes[kind]; !supported {
-		return nil, false
-	}
-	referenceID, ok := canonicalUUID(object["id"])
-	if !ok {
-		return nil, false
-	}
-	displayName, ok := object["display_name"].(string)
-	if !ok || len(displayName) > maxDisplayNameBytes || !utf8.ValidString(displayName) {
-		return nil, false
-	}
-	return map[string]string{"type": kind, "id": referenceID, "display_name": displayName}, true
 }
 
 // canonicalUUID accepts only the form that the broker writes: 8-4-4-4-12 with lowercase

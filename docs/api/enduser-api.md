@@ -46,7 +46,7 @@ Host: broker.example.com
 | `id` | Stable identifier of the entry. |
 | `event` | The kind of entry. Later versions add kinds. Show a generic entry for a kind that you do not know, or skip it. |
 | `occurred_at` | The instant of the event in UTC. |
-| `attributes` | Details that depend on `event`. A member is absent when the broker did not record it. |
+| `attributes` | Details that depend on `event`. A member is absent when the broker did not record it or could not validate it. |
 
 For `consent.grant.revoked`, `attributes` can contain these members:
 
@@ -73,7 +73,7 @@ The entries are ordered from the newest to the oldest.
 - `next_cursor` is present when older entries exist. Send its value as `cursor` to read the next page. When `next_cursor` is absent, you have the last page.
 - A page that you read with a cursor can be empty. Then no older entries remain. Keep the entries that you show.
 - A cursor is opaque. Do not read it or build it. You can change `limit` between pages.
-- An entry that is stored while you read does not move the entries of later pages. Each entry appears one time.
+- An entry that is stored while you read does not move the entries of later pages. The pages of one pass do not repeat or skip an older entry. An entry that is newer than your first page is not in that pass. Read again without `cursor` to get it.
 
 ```http
 GET /api/me/activity?limit=2&cursor=AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yNng HTTP/1.1
