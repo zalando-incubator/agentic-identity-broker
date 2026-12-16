@@ -527,8 +527,8 @@ second of two headings with that number), 3.1.z and 3.1.z.1, and the glossary te
 Metadata and Token Destination. The root `AGENTS.md` gets the ADR index row and the glossary rows.
 
 Vocabulary (Principle V, architecture review of pull request #737): the feature uses
-"discovery-backed", the term `ARCHITECTURE.md` already uses, and not "discovery-backed"; the
-member `managed_by` keeps its name. The glossary entry of Service Credential states that its
+"discovery-backed", the term `ARCHITECTURE.md` already uses, and no second term for that state;
+the member `managed_by` keeps its name. The glossary entry of Service Credential states that its
 secret material is the existing ClientCredential. Credential Metadata states that, unlike the
 service-account Credential Summary, it holds no fingerprint. Credential Write states that it is
 an Admin API write and unrelated to the authorization-code credential write of Callback
