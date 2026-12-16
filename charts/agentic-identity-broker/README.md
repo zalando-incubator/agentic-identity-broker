@@ -117,14 +117,13 @@ helm install broker ./charts/agentic-identity-broker \
 
 The ServiceAccount will be automatically annotated with `iam.amazonaws.com/role`, enabling the broker pods to assume the IAM role and access KMS/DynamoDB without credentials.
 
-## Token-exchange OPA design
+## Token-exchange OPA authorization
 
-The approved broker chart design follows
+Select the token-exchange caller-policy engine independently of impersonation, following
 [20261211-131810-opa-token-exchange-authorization](../../adrs/20261211-131810-opa-token-exchange-authorization.md).
-**This is the design contract, not implemented chart support yet**: current rendering remains CEL-only.
-Do not set the following OPA values until the chart rendering/schema implementation is available.
+Values use camelCase; the chart maps them to the broker's snake_case configuration keys.
 
-| Designed value under `broker.tokenExchange.authorization` | Type / default | Constraint |
+| Value under `broker.tokenExchange.authorization` | Type / effective default | Constraint |
 | --- | --- | --- |
 | `type` | string / `cel` | `cel` or `opa`; only the selected engine block renders |
 | `opa.policy.configFile` | string / unset | Absolute managed bootstrap path; exactly one policy source |
@@ -134,10 +133,41 @@ Do not set the following OPA values until the chart rendering/schema implementat
 | `opa.decision` | string / `result` | One Rego identifier; exact decision rule required |
 | `opa.evaluationTimeout` | duration / `100ms` | Omitted/zero selects default; positive range `10ms..5s` inclusive |
 
-Map these to broker snake_case keys under `token_exchange.authorization.opa`; render `cel`
-only for `type: cel` and `opa` only for `type: opa`. Inactive configuration must be empty,
-including clearing the chart's existing CEL defaults when selecting OPA. The schema must reject
-unknown OPA/policy keys and legacy `policyUrl`/`policyPath`. Durations never disable deadlines.
+Only the selected engine block renders. CEL's `expression: "true"` and
+`evaluationTimeout: "100ms"` defaults apply only when CEL is selected: switching to OPA needs
+no clearing of inherited CEL fields. Explicit nonempty inactive settings are rejected.
+OPA defaults apply in the broker at use; omitted settings remain absent in the ConfigMap,
+and explicit `0s` is preserved and selects the effective default, never an unbounded deadline.
+The schema rejects unknown OPA/policy keys, legacy `policyUrl`/`policyPath` (including empty
+values), conflicting sources, relative paths and mixed engine settings. The broker validates
+duration ranges and the admitted policy's exact decision rule at startup.
+
+Managed OPA example (create and mount the referenced bootstrap first):
+
+```yaml
+broker:
+  tokenExchange:
+    authorization:
+      type: opa
+      opa:
+        policy:
+          configFile: /etc/broker/opa/bootstrap.yaml
+  extraVolumes:
+    - name: token-exchange-opa
+      configMap:
+        name: token-exchange-opa-bootstrap
+  extraVolumeMounts:
+    - name: token-exchange-opa
+      mountPath: /etc/broker/opa
+      readOnly: true
+```
+
+For local mode replace `policy.configFile` with `policy.path: /etc/broker/opa/bundle`
+and mount that bundle directory. Local bundles are read once; changes require a restart.
+Managed startup waits for admission, bounded by the effective startup timeout; readiness
+remains false until admission. The bootstrap permits only `services`, `bundles`, `keys`,
+`labels` and `plugins.aib_bearer_token_file`; OPA-native file references and decision logs
+are rejected. Mount any rotating bundle token as a Secret using the same volume mechanism.
 
 Use existing `broker.extraVolumes` and `broker.extraVolumeMounts` for the bootstrap, rotating bundle
 token and local bundle; no new chart-managed credentials or mount mechanism is needed. The
@@ -145,8 +175,7 @@ token and local bundle; no new chart-managed credentials or mount mechanism is n
 [bootstrap/local bundle](../../examples/config/opa/token-exchange/) show synthetic inputs.
 Impersonation keeps its existing values, defaults and engine ownership. The standalone ExtProc
 runtime is not deployed by this chart; its `authorization.*` and `grant_context.*` settings must
-never enter the broker ConfigMap. These design annotations do not change defaults, schema acceptance
-or rendered broker configuration.
+never enter the broker ConfigMap.
 
 ## Configuration
 
