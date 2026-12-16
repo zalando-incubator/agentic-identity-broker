@@ -147,6 +147,9 @@ func TestAgentSelfGrantHandlerStrictBody(t *testing.T) {
 		"empty": "", "null": "null", "array": "[]", "string": `"object"`, "number": "1", "boolean": "true",
 		"truncated": `{"valid_until":`, "trailing object": `{} {}`, "trailing scalar": `{} true`,
 		"unknown member":        `{"credential":"do-not-echo-credential"}`,
+		"case variant":          `{"Granted_permission_sets":[]}`,
+		"repeated member":       `{"valid_until":null,"valid_until":null}`,
+		"repeated nested":       `{"granted_permission_sets":[{"permission_set_id":"work","permission_set_id":"work"}]}`,
 		"unknown nested member": `{"granted_permission_sets":[{"permission_set_id":"work","extra":true}]}`,
 		"wrong sets type":       `{"granted_permission_sets":{}}`, "null sets": `{"granted_permission_sets":null}`,
 		"null entry": `{"granted_permission_sets":[null]}`, "scalar entry": `{"granted_permission_sets":[4]}`,
@@ -485,6 +488,28 @@ func TestAgentSelfGrantHandlerVersionMismatchDiagnostic(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(lines[0]), &record))
 	delete(record, "time")
 	assert.Equal(t, map[string]any{"level": "WARN", "msg": "agent grant write rejected", "agent_id": f.agent.String(), "reason": "version_mismatch"}, record)
+}
+
+func TestAgentSelfGrantHandlerUUIDResolutionOutage(t *testing.T) {
+	f := newSelfGrantHTTPFixture()
+	f.sets.err = errors.New("private dependency detail")
+	w := f.put(fmt.Sprintf(`{"granted_permission_sets":[{"permission_set_id":%q}]}`, f.set), nil)
+	assertErrorBody(t, w, http.StatusInternalServerError, "internal server error", "")
+	assert.Zero(t, f.service.calls)
+	assert.NotContains(t, f.logs.String(), "private dependency detail")
+}
+
+func TestAgentSelfGrantHandlerExpiryRepresentationIsStable(t *testing.T) {
+	f := newSelfGrantHTTPFixture()
+	expiry := time.Date(2099, 1, 11, 10, 1, 0, 123, time.FixedZone("offset", 3600))
+	f.service.view.Grant.ValidUntil = &expiry
+	first := f.request(http.MethodGet, f.agent.String(), "", nil, true)
+	expiry = expiry.UTC()
+	second := f.request(http.MethodGet, f.agent.String(), "", nil, true)
+	require.Equal(t, http.StatusOK, first.Code)
+	require.Equal(t, http.StatusOK, second.Code)
+	assert.Equal(t, first.Header().Get("ETag"), second.Header().Get("ETag"))
+	assert.Equal(t, first.Body.String(), second.Body.String(), "saved instants have one representation regardless of database timezone")
 }
 
 func TestAgentSelfGrantHandlerCreatedLocationAndExpiry(t *testing.T) {

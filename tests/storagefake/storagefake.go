@@ -24,6 +24,7 @@ type Repositories struct {
 	Services                       ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts                ports.ServiceAccountRepository
+	ServiceAccountCeilings         ports.ServiceAccountCeilingReader
 	AgentGrants                    ports.AgentGrantRepository
 	AgentGrantAgents               ports.AgentGrantAgentReader
 	ServiceAccountLinks            ports.ServiceAccountLinkRepository
@@ -128,6 +129,9 @@ func (s *Storage) Users() ports.UserRepository                          { return
 func (s *Storage) Agents() ports.AgentRepository                        { return s.Repos.Agents }
 func (s *Storage) AgentGrantAgents() ports.AgentGrantAgentReader        { return s.Repos.AgentGrantAgents }
 func (s *Storage) AgentGrants() ports.AgentGrantRepository              { return s.Repos.AgentGrants }
+func (s *Storage) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
+	return s.Repos.ServiceAccountCeilings
+}
 func (s *Storage) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 	return s.Repos.ServiceAccountLinks
 }
