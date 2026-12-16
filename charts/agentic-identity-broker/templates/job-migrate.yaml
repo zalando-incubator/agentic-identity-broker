@@ -20,8 +20,7 @@ spec:
     metadata:
       name: {{ include "agentic-identity-broker.fullname" . }}-migrate
       labels:
-        {{- include "agentic-identity-broker.podLabels" . | nindent 8 }}
-        app.kubernetes.io/component: migration
+        {{- include "agentic-identity-broker.migration.podLabels" . | nindent 8 }}
     spec:
       restartPolicy: Never
       {{- with .Values.imagePullSecrets }}
