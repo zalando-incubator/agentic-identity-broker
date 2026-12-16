@@ -173,7 +173,8 @@ responsible for the thresholds of each automatic approval rule (SR-010).
 ### Canonical acceptance mapping
 
 Each row is one future Ginkgo `It` with its scenario identifier. The paths are design targets.
-The tests do not exist at this time. All cases use the ExtProc suite with the broker double.
+The tests do not exist at this time. The scenario cases use the ExtProc suite with the broker
+double. One journey case, after the table, uses the real broker.
 
 Some scenarios state that nothing changes or that no model request occurs. Such a result is also
 true before the feature exists. Thus, each row has a minimum of one result that is false without
@@ -206,7 +207,17 @@ model request (Principle XIII).
 | US4.3 | The `guidance` mode with an `allow` result after the assessment: the decision record of the second evaluation has `assessment_mode: guidance` and the action `allow`. The call waits. |
 
 The cases are in `tests/e2e/extproc/tool_assessment_test.go`. This file contains only the 20
-scenario cases. The signal test is in `tests/e2e/extproc/assessment_signals_test.go`. It is not
+scenario cases.
+
+Journey 1 also has a full-stack case in the backend suite, `tests/e2e/tool_assessment_journey_test.go`
+(T131). It starts the real broker on PostgreSQL and the production ExtProc composition against it,
+as `tests/e2e/incremental_authorization_gateway_test.go` does, with a decision endpoint double. It
+follows Journey 1 from the listing to the stored pending approval, the approval detail through the
+End-User API, and Alice's denial; a retried call is then denied without a model request. A second
+case approves the request once and asserts that the retried call is forwarded and the approval is
+consumed. The scenario cases above stop at the broker double, because each of them asserts the
+create request byte for byte; the journey case proves that the real broker stores and enforces the
+result. The signal test is in `tests/e2e/extproc/assessment_signals_test.go`. It is not
 an acceptance scenario. The cases use the existing bootstrap with the broker double
 (`bootstrap/broker.go`) and a new decision endpoint double in the same directory. The test sends
 response-phase messages with a `tools/list` result to supply definitions. The messages use the

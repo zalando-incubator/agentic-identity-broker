@@ -57,23 +57,34 @@ direction of issue #206. A gateway webhook moves the policy contract out of this
 `target_server_name`. It keeps the stream state of these requests from the request phase to the
 response phase. It copies each response chunk into a bounded buffer and returns the chunk to the
 gateway without a change. At the end of the stream, it parses the result and stores each tool
-definition in memory. The key is the definition scope of the listing, the target server name,
+definition in memory. The key is the definition partition of the listing, the target server name,
 and the tool name as the client sees it.
 
-The definition scope is a canonical local key of the authorization that produced the listing.
+The definition partition is a canonical local key of the authorization that produced the listing.
 It has one of two forms:
 
-- With the grant context of `048-authzen-delegation-pip` enabled, the scope is the principal, the agent UUID, the resource URI, the grant ID, the grant update time, the sorted granted capability IDs, and the sorted effective resource scopes of the permit on the stream. A changed capability, a reissued grant, or a new update time thus gives a new scope, also if the permission sets and the service IDs do not change.
-- Without the grant context, the token exchange result names only the permission sets and their service IDs (`internal/domain/tokenexchange/service.go`). A capability change for the same service does not change these values. The scope is thus the principal, the agent UUID, the resource URI, and a local identifier that ExtProc gives each successful exchange result. A result from the token cache keeps its identifier. Each new exchange gets a new identifier and thus a new scope.
+- With the grant context of `048-authzen-delegation-pip` enabled, the partition is the principal, the agent UUID, the resource URI, the grant ID, the grant update time, the sorted granted capability IDs, and the sorted effective resource scopes of the permit on the stream. A changed capability, a reissued grant, or a new update time thus gives a new partition, also if the permission sets and the service IDs do not change.
+- Without the grant context, the token exchange result names only the permission sets and their service IDs (`internal/domain/tokenexchange/service.go`). A capability change for the same service does not change these values. The partition is thus the principal, the agent UUID, the resource URI, and a local identifier that ExtProc gives each successful exchange result. A result from the token cache keeps its identifier. Each new exchange gets a new identifier and thus a new partition.
 
-ExtProc keeps the scope in memory only, as the SHA-256 digest of its canonical JSON form. A
-listing has a definition scope only after a successful token exchange on its stream, and with
+ExtProc keeps the partition in memory only, as the SHA-256 digest of its canonical JSON form. A
+listing has a definition partition only after a successful token exchange on its stream, and with
 the grant context enabled, only with a valid permit. ExtProc does not store a listing without
 one. A call
-uses the definition scope of its own token exchange. If ExtProc cannot build that scope, or no
-definition of the tool has that scope, the status is `definition_missing`. A definition is never
-used for a call with a different scope. The scope is not in the assessment context, the model
+uses the definition partition of its own token exchange. If ExtProc cannot build that partition, or no
+definition of the tool has that partition, the status is `definition_missing`. A definition is never
+used for a call with a different partition. The partition is not in the assessment context, the model
 request, the policy input, or a signal.
+
+The partition is not the `ExchangeResultBinding` of `048-authzen-delegation-pip` §10, and the
+word "partition" keeps it apart from OAuth scopes and Capability Service Scopes. The binding
+answers a different question: whether a stored provider result can serve a new permit. Thus it
+exists only with the grant context, and it has no resource URI, grant ID, or capability IDs. A
+partition answers which listing describes the tools for one authorization. It must separate two
+listings in each case where the binding is equal (a reissued grant with the same update time, a
+capability change, a second resource) and also without the grant context. The partition takes
+the permit fields that the binding uses (principal, agent UUID, effective scopes, grant update
+time) with the same normalization: sorted and de-duplicated. It adds the resource URI, the grant
+ID, and the sorted, de-duplicated granted capability IDs.
 
 The parser accepts `text/event-stream` and `application/json`. In an event stream, it uses the
 `data` line of the JSON-RPC response that has the identifier of the request. It ignores unknown
@@ -82,7 +93,7 @@ replaces the stored definitions of that target server, removing any previously s
 the listing omits. A paginated listing (request cursor or `nextCursor` present) adds or replaces
 only the tools on that page.
 
-ExtProc removes all stored definitions of a target server in the definition scope of the
+ExtProc removes all stored definitions of a target server in the definition partition of the
 listing if a listing response is not usable. A
 response is not usable with an error status, a content encoding, an oversized body, or a body
 that ExtProc cannot parse. Calls to the tools of that server then have the status
@@ -120,8 +131,8 @@ two targets on one route apart, and the names in `tools/list` and in `tools/call
 
 **Risks**:
 
-- A server can return a different listing for each user or each authorization (the MCP specification permits this). Thus, a definition applies only to calls with the same definition scope. Without the scope, the schema or description from the listing of one user could go into the context of a different user, and the policy would get answers about the wrong operation. Inside one scope, the latest listing applies (and a complete listing without cursors replaces stored definitions for that server in that scope), and the system does not report a change (D-18).
-- Each definition scope learns its definitions from its own listing. A call of a user, an agent, or a grant that has no listing yet has the status `definition_missing` and waits for a person. A change of the grant version (with the grant context) or a new exchange result (without it) also starts a new scope. Each scope keeps its own copy of a definition, and all copies count toward the store limit.
+- A server can return a different listing for each user or each authorization (the MCP specification permits this). Thus, a definition applies only to calls with the same definition partition. Without the partition, the schema or description from the listing of one user could go into the context of a different user, and the policy would get answers about the wrong operation. Inside one partition, the latest listing applies (and a complete listing without cursors replaces stored definitions for that server in that partition), and the system does not report a change (D-18).
+- Each definition partition learns its definitions from its own listing. A call of a user, an agent, or a grant that has no listing yet has the status `definition_missing` and waits for a person. A change of the grant version (with the grant context) or a new exchange result (without it) also starts a new partition. Each partition keeps its own copy of a definition, and all copies count toward the store limit.
 - If an operator adds a second target to a route, the tool names of the first target get a prefix. Each tool of that route then has no definition until a new listing, and a policy rule for the old tool name does not apply. The calls wait for a person.
 - On a route with two or more MCP targets, the target server name is the `mcp_server` value of the route. It is not the name of one server. The `server` section of the context thus names the route. The verification case "two targets on one route" used `mcp_server: 'workspace-mcp'` for two servers.
 - After a start, an instance knows no definitions.
@@ -448,7 +459,24 @@ principal. For a pair without an entry, the state is fresh if that time or the g
 is within `tool_approvals.max_staleness`. The gate read that confirmed a miss thus makes the
 missing pair fresh for that period, also while the long-poll sync lags. A held permanent denial denies the call, also in stale state.
 A matching approval applies as in `036-extproc-approval-cache-and-gate` only in fresh state. Only
-a miss, or stale state without a held permanent denial, creates a pending approval. Thus, the assessment adds a maximum of the
+a miss, or stale state without a held permanent denial, creates a pending approval.
+
+Three reads of the approval state take part in one assessed call. They answer the same question
+at different times and with different knowledge, thus each has its own rule:
+
+| Read | When | Source and deadline | Freshness | On failure |
+|---|---|---|---|---|
+| Gate read (`036-extproc-approval-cache-and-gate`) | Before the assessment, for each call that the cache does not match | Broker, `tool_approvals.request_timeout` | Authoritative after the read | Deny the call: no assessment and no approval, because no miss is confirmed |
+| Read for stale state | Before an automatic forward, only if the state of the pair is older than `tool_approvals.max_staleness` | Broker, the rest of the assessment budget and at most `tool_approvals.request_timeout` | Fresh after the read | No automatic forward: the call goes to the approval path, because the gate read already confirmed a miss |
+| Match before creation | On the approval path after an assessment, after the permit check | Held cache, no broker read | A held permanent denial applies in each state; an approval only in fresh state | None: the match does no I/O. A `once` approval is consumed as in `036-extproc-approval-cache-and-gate` |
+
+The gate read cannot replace the read for stale state: its result is older than the model
+request, and its timeout would exceed the assessment budget of SC-005. A failure of the read for
+stale state does not deny, because a denial would turn a missing confirmation of "no denial"
+into a denial that no person decided. The match before creation does no I/O, thus the latency
+bound holds, and the gate read stays the only authority for creation. To prevent drift, the three
+reads use one matching rule: the precedence of a permanent denial in `Cache` (T098) and the find
+step of `Gate` (T001). T129 composes these functions and adds no matching rule of its own. Thus, the assessment adds a maximum of the
 model deadline and one evaluation deadline to the path of today, also with a stale cache. The
 bound holds for a call that proceeds and for a call that goes to the approval path: the read for
 stale state gets only the rest of the budget, and the approval path adds no broker read. The

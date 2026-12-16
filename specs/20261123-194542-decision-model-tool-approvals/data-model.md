@@ -54,7 +54,7 @@ The source is a `tools/list` result as the client sees it through the gateway (D
 
 | Field | Type | Rules |
 |---|---|---|
-| `scope` | local key | Part of the key. The SHA-256 digest of the canonical JSON of the principal, the agent UUID, and the resource URI of the token exchange on the stream of the listing, with the grant ID, the grant update time, the sorted granted capability IDs, and the sorted effective scopes of the permit if the grant context is enabled, or else with the local identifier of the exchange result (D-02). Required: a listing without a successful exchange is not stored. A call uses only a definition with the scope of its own exchange. The scope is not in the context, the policy input, or a signal. |
+| `partition` | local key | Part of the key. The SHA-256 digest of the canonical JSON of the principal, the agent UUID, and the resource URI of the token exchange on the stream of the listing, with the grant ID, the grant update time, the sorted granted capability IDs, and the sorted effective scopes of the permit if the grant context is enabled, or else with the local identifier of the exchange result (D-02). Required: a listing without a successful exchange is not stored. A call uses only a definition with the partition of its own exchange. The partition is not in the context, the policy input, or a signal. |
 | `target_server_name` | string | From the gateway metadata. Part of the key. |
 | `name` | string | Required. Maximum 255 characters. Part of the key. The name as the client sees it. On a route with two or more MCP targets, the gateway adds the target name as a prefix, for example `drive_drive.share_file` (D-02). |
 | `description` | string | Optional. If the listing has none, the `tool` section of the context has no description. |
@@ -66,11 +66,11 @@ canonical JSON. This limit is fixed, and `max_context_bytes` does not change it 
 store is full, it removes the definition with the oldest listing time. A larger definition
 replaces the stored entry with a marker. The status of a call to that tool is then
 `context_too_large`. A valid complete listing (no request cursor and no `nextCursor` in the
-response) replaces the stored definitions of that target server in its scope, removing any
-previously stored tool in that scope that the listing omits. A paginated listing (request cursor
-or `nextCursor` present) adds or replaces only the tools on that page in its scope. A listing
-that ExtProc cannot read removes all definitions of its target server in its scope (D-02). Each
-scope keeps its own copy of a definition, and each copy counts toward the limit.
+response) replaces the stored definitions of that target server in its partition, removing any
+previously stored tool in that partition that the listing omits. A paginated listing (request cursor
+or `nextCursor` present) adds or replaces only the tools on that page in its partition. A listing
+that ExtProc cannot read removes all definitions of its target server in its partition (D-02). Each
+partition keeps its own copy of a definition, and each copy counts toward the limit.
 
 ### Assessment Context
 

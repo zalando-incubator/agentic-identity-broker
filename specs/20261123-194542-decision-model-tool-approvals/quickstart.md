@@ -46,7 +46,7 @@ A pending approval stops the next model request for the same call (D-07). A rest
 removes the learned definitions (D-02). Thus, the cases obey these rules:
 
 - Each case starts with an empty approval snapshot at the broker double and with the request counters of the decision endpoint double, the broker double, and the tool double at zero. A case does not depend on the state of an earlier case.
-- Each case starts ExtProc, or restarts it after a mode change, and then sends the `tools/list` exchange for `google-drive-mcp` before the first tool call. The listing and the calls use the same token, thus the same definition scope.
+- Each case starts ExtProc, or restarts it after a mode change, and then sends the `tools/list` exchange for `google-drive-mcp` before the first tool call. The listing and the calls use the same token, thus the same definition partition.
 - Pending state is kept only inside the duplicate pair of step 4.
 
 ### Steps

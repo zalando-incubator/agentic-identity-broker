@@ -39,7 +39,7 @@ and `max_listing_bytes`, plus the same framing overhead, and never below 4 MiB. 
 application limits stay independent: a request body still has the limit
 `authorization.max_body_size`, and a listing still has the limit `max_listing_bytes`. A listing
 that is larger than `max_listing_bytes` but inside the receive limit removes the definitions of
-its server in its scope, and the client gets its bytes without a change. A message larger than
+its server in its partition, and the client gets its bytes without a change. A message larger than
 the receive limit fails in gRPC, as each message does today.
 
 The schema has no key for an individual target server or tool (FR-016). The keys use the existing
