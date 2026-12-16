@@ -2564,6 +2564,7 @@ Started in `internal/adapters/policy/opa/revision.go`.
 |---|---|
 | `error.type` | [`internal/adapters/policy/opa.evaluationErrorType`](#internaladapterspolicyopaevaluationerrortype) |
 | `token_exchange.authorization.action` | [`internal/adapters/policy/opa.evaluationAction`](#internaladapterspolicyopaevaluationaction) |
+| `token_exchange.policy.input_type` | `approval`, `token_exchange` |
 
 ### tokenexchange.verify_agent_access
 
@@ -2855,6 +2856,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `token_exchange.oauth_error_code` | OAuth error code of the response that rejected the operation, such as `invalid_grant`. A missing code, or one that is not on the allowlist, is `unknown`. `extproc.client_assertion.refresh` also sets it on success, as `unknown`. |
 | `token_exchange.operation` | ExtProc operation that failed. `extproc.client_assertion.refresh` also sets it on success, as `assertion_refresh`. The `extproc.grant_context.*` spans always set `grant_resolution`, and `tokenexchange.access_evaluation` always sets `access_evaluation`. |
 | `token_exchange.outcome` | Result class of the exchange, the access evaluation or the grant context resolution, such as `success`, `authorization_denied` or `reauth_required`. |
+| `token_exchange.policy.input_type` | Broker-selected policy input family. Token exchange and AuthZEN evaluation use `token_exchange`; approval create and sync use `approval`. |
 | `token_exchange.recovery_action` | Recommended way to repair the failure. It is a diagnostic hint, and no component acts on it. |
 | `token_exchange.recovery_target` | What the recovery action applies to, such as the consent or the provider session. |
 | `token_exchange.service.id` | UUID of the registered service. Unlike the metric attribute `service_id`, it is never the canonical ID. |

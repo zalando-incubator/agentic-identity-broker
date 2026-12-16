@@ -3,6 +3,7 @@ package opa
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -181,7 +182,7 @@ func TestEvaluationSpan(t *testing.T) {
 	module := func(body string) map[string]string {
 		return map[string]string{"/p.rego": "package company.impersonation\n\nimport rego.v1\n\n" + body + "\n"}
 	}
-	input := ports.PolicyInput{"context": map[string]any{
+	input := ports.PolicyInput{"type": "token_exchange", "context": map[string]any{
 		"subject_token": map[string]any{"sub": telemetryMarker},
 		"agent":         map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}},
 	}}
@@ -227,6 +228,11 @@ func TestEvaluationSpan(t *testing.T) {
 					assert.NotContains(t, attrs, "impersonation.rule")
 				}
 				assert.Equal(t, tc.action, attrs[consumer.ActionAttribute])
+				if consumer.EvaluateSpan == tokenExchangeEvaluateSpan {
+					assert.Equal(t, "token_exchange", attrs["token_exchange.policy.input_type"])
+				} else {
+					assert.NotContains(t, attrs, "token_exchange.policy.input_type")
+				}
 				if tc.errorType != "" {
 					assert.Equal(t, tc.errorType, attrs["error.type"])
 					assert.Equal(t, codes.Error, span.Status().Code)
@@ -243,6 +249,48 @@ func TestEvaluationSpan(t *testing.T) {
 				assert.Empty(t, span.Events())
 			})
 		}
+	}
+}
+
+func TestEvaluationSpanInputTypeAllowlist(t *testing.T) {
+	for _, consumer := range []Consumer{ImpersonationConsumer, TokenExchangeConsumer} {
+		t.Run(consumer.LogSubject, func(t *testing.T) {
+			c := captureTelemetry(t)
+			dir := t.TempDir()
+			writeTree(t, dir, map[string]string{"p.rego": allowPolicy})
+			src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: dir}},
+				[]ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), consumer, c.logger())
+			require.NoError(t, err)
+			defer src.Stop(context.Background())
+			rev := src.Current()
+			require.NotNil(t, rev)
+			for _, tc := range []struct {
+				name  string
+				input ports.PolicyInput
+				want  string
+			}{
+				{"exchange", ports.PolicyInput{"type": "token_exchange"}, "token_exchange"},
+				{"approval", ports.PolicyInput{"type": "approval"}, "approval"},
+				{"absent", nil, ""},
+				{"unknown", ports.PolicyInput{"type": telemetryMarker}, ""},
+				{"non-string", ports.PolicyInput{"type": []any{telemetryMarker}}, ""},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					before := len(c.spans.Ended())
+					_, err := rev.Evaluate(t.Context(), "governed", tc.input)
+					require.NoError(t, err)
+					spans := c.spans.Ended()[before:]
+					require.Len(t, spans, 1)
+					attrs := attributeMap(attribute.NewSet(spans[0].Attributes()...))
+					if consumer.EvaluateSpan == tokenExchangeEvaluateSpan && tc.want != "" {
+						assert.Equal(t, tc.want, attrs["token_exchange.policy.input_type"])
+					} else {
+						assert.NotContains(t, attrs, "token_exchange.policy.input_type")
+					}
+					assert.NotContains(t, fmt.Sprint(attrs), telemetryMarker)
+				})
+			}
+		})
 	}
 }
 

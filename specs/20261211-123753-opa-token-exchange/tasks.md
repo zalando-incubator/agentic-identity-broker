@@ -134,7 +134,7 @@ Not applicable: `spec.md:124-126,577-585` excludes UI and newly minted JWT chang
 ### Implementation for User Story 3
 
 - [X] T043 [US3] Complete fault/deadline/cancellation handling in `internal/domain/tokenexchange/caller_policy.go`, `evaluation.go` and `internal/adapters/policy/opa/revision.go` only where T041–T042 expose gaps (`contracts/policy-input-decision.md:80-131`; FR-009–FR-010). Preserve canonical `data-model.md:37` `PolicyDecision.action`, apply context deadlines to the pinned revision, discard extras, distinguish invalid from evaluation failure, and retain the existing `caller_canceled` telemetry override.
-- [ ] T044 [US3] Run `just check`, `just test` and Scenarios 3.1–3.4 using `ginkgo -v --label-filter="!performance && !docker" --focus="OPA token-exchange authorization.*Story 3" ./tests/e2e/`; verify exact 500/503 wire behavior in `tests/e2e/opa_token_exchange_authorization_test.go` and all existing parser/impersonation tests remain green (`spec.md:74-87`; SC-003).
+- [X] T044 [US3] Run `just check`, `just test` and Scenarios 3.1–3.4 using `ginkgo -v --label-filter="!performance && !docker" --focus="OPA token-exchange authorization.*Story 3" ./tests/e2e/`; verify exact 500/503 wire behavior in `tests/e2e/opa_token_exchange_authorization_test.go` and all existing parser/impersonation tests remain green (`spec.md:74-87`; SC-003).
 
 ## Phase 6: User Story 4 — Operate independent policy engines safely (Priority: P2)
 

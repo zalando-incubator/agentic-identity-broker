@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	telemetryScope            = "tokenexchange"
-	evaluateSpan              = "tokenexchange.impersonation.opa_evaluate"
-	tokenExchangeEvaluateSpan = "tokenexchange.token_exchange.opa_evaluate"
-	attrTokenExchangeAction   = "token_exchange.authorization.action"
+	telemetryScope             = "tokenexchange"
+	evaluateSpan               = "tokenexchange.impersonation.opa_evaluate"
+	tokenExchangeEvaluateSpan  = "tokenexchange.token_exchange.opa_evaluate"
+	attrTokenExchangeAction    = "token_exchange.authorization.action"
+	attrTokenExchangeInputType = "token_exchange.policy.input_type"
 
 	attrRule        = "impersonation.rule"
 	attrAction      = "impersonation.authorization.action"
@@ -43,6 +44,16 @@ const (
 	actionError evaluationAction = "error"
 	// actionCanceled is set when the caller canceled the request during evaluation.
 	actionCanceled evaluationAction = "canceled"
+)
+
+// evaluationInputType identifies the bounded input family of a token-exchange policy evaluation.
+type evaluationInputType string
+
+const (
+	// inputTypeTokenExchange is set for token exchange and AuthZEN evaluation decisions.
+	inputTypeTokenExchange evaluationInputType = "token_exchange"
+	// inputTypeApproval is set for approval create and sync caller authorization.
+	inputTypeApproval evaluationInputType = "approval"
 )
 
 // evaluationErrorType is the error.type attribute of a failed OPA evaluation.
