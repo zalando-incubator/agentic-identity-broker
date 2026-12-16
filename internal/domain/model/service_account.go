@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -87,8 +88,17 @@ func (a *ServiceAccount) Narrowing() Narrowing {
 }
 
 // CeilingContains reports required scopes absent from the account ceiling.
-func (a *ServiceAccount) CeilingContains(_ []string) ([]string, error) {
-	return nil, nil
+func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {
+	if a.Kind != ServiceAccountKindJWTBearer {
+		return nil, fmt.Errorf("ceiling containment: %w", ErrServiceAccountKindUnsupported)
+	}
+	var missing []string
+	for _, scope := range required {
+		if !slices.Contains(a.Scopes, scope) && !slices.Contains(missing, scope) {
+			missing = append(missing, scope)
+		}
+	}
+	return missing, nil
 }
 
 // ValidateServiceAccountKind accepts the kinds this release offers.

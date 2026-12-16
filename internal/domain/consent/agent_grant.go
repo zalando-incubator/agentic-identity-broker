@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 
@@ -197,6 +199,10 @@ func (s *AgentGrantService) validateSelection(ctx context.Context, agent *storag
 			return nil, agentGrantValidationError(string(AgentGrantUnknownReference), fmt.Sprintf("capability %s does not exist", capabilityID))
 		}
 	}
+	ceilings, err := s.linkedCeilings(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
 	if expiry != nil && !expiry.After(s.now()) {
 		return nil, agentGrantValidationError(string(AgentGrantInvalidExpiry), "valid_until must be in the future")
 	}
@@ -226,11 +232,94 @@ func (s *AgentGrantService) validateSelection(ctx context.Context, agent *storag
 		reason := AgentGrantEmptyPermissionSet
 		var invalid *capability.SelectionError
 		if errors.As(err, &invalid) && invalid.CapabilityID != (id.CapabilityID{}) {
-			reason = AgentGrantIneligibleCapability
+			return nil, agentGrantValidationError(string(AgentGrantIneligibleCapability), fmt.Sprintf("capability %s is not effective for the agent in permission set %s", invalid.CapabilityID, invalid.PermissionSetID))
 		}
 		return nil, agentGrantValidationError(string(reason), err.Error())
 	}
+	selected := make(map[id.PermissionSetID][]id.CapabilityID, len(selection))
+	for _, entry := range selection {
+		selected[entry.PermissionSetID] = entry.GrantedCapabilityIDs
+	}
+	var granted []capability.EffectiveCapability
+	for _, entry := range agent.PermissionSets {
+		ids, present := selected[entry.PermissionSetID]
+		if !present {
+			continue
+		}
+		for _, candidate := range capability.EffectiveForAgent(agent, byID[entry.PermissionSetID], entry, defs) {
+			if slices.Contains(ids, candidate.CapabilityID) {
+				granted = append(granted, candidate)
+			}
+		}
+	}
+	view := capability.ServiceView(granted, defs)
+	slices.SortFunc(view, func(a, b capability.ServiceRequirement) int {
+		return strings.Compare(a.ServiceID.String(), b.ServiceID.String())
+	})
+	for _, service := range view {
+		if _, linked := agent.ServiceAccountLinks[service.ServiceID]; !linked && service.RequirementType.IsMandatory() {
+			return nil, agentGrantValidationError(string(AgentGrantMissingAccountLink), fmt.Sprintf("mandatory capability requires an account link for service %s", service.ServiceID))
+		}
+	}
+	for _, service := range view {
+		account, linked := ceilings[service.ServiceID]
+		if !linked {
+			continue
+		}
+		missing, containmentErr := account.CeilingContains(service.Scopes)
+		if containmentErr != nil {
+			return nil, agentGrantValidationError(string(AgentGrantUnsupportedAccountKind), fmt.Sprintf("linked service account for service %s has an unsupported kind", service.ServiceID))
+		}
+		if len(missing) > 0 {
+			return nil, agentGrantValidationError(string(AgentGrantCeilingExceeded), fmt.Sprintf("granted scopes exceed account ceiling for service %s", service.ServiceID))
+		}
+	}
 	return selection, nil
+}
+
+func (s *AgentGrantService) linkedCeilings(ctx context.Context, agent *storage.Agent) (map[id.ServiceID]model.ServiceAccount, error) {
+	links := agent.ServiceAccountLinks
+	rows, err := s.ceilings.GetCeilings(ctx, links)
+	if err != nil {
+		return nil, err
+	}
+	ceilings := make(map[id.ServiceID]model.ServiceAccount, len(rows))
+	invalid := make(map[id.ServiceID]bool)
+	for _, row := range rows {
+		accountID, linked := links[row.ServiceID]
+		_, duplicate := ceilings[row.ServiceID]
+		if !linked || accountID != row.ID || duplicate {
+			invalid[row.ServiceID] = true
+		}
+		ceilings[row.ServiceID] = row
+	}
+	for serviceID := range links {
+		if _, present := ceilings[serviceID]; !present {
+			invalid[serviceID] = true
+		}
+	}
+	var invalidIDs []id.ServiceID
+	for serviceID := range invalid {
+		invalidIDs = append(invalidIDs, serviceID)
+	}
+	sortServiceIDs := func(ids []id.ServiceID) {
+		slices.SortFunc(ids, func(a, b id.ServiceID) int { return strings.Compare(a.String(), b.String()) })
+	}
+	sortServiceIDs(invalidIDs)
+	if len(invalidIDs) > 0 {
+		return nil, agentGrantValidationError(string(AgentGrantUnknownReference), fmt.Sprintf("linked service account for service %s does not match the current link", invalidIDs[0]))
+	}
+	serviceIDs := make([]id.ServiceID, 0, len(ceilings))
+	for serviceID := range ceilings {
+		serviceIDs = append(serviceIDs, serviceID)
+	}
+	sortServiceIDs(serviceIDs)
+	for _, serviceID := range serviceIDs {
+		if err := model.ValidateServiceAccountKind(ceilings[serviceID].Kind); err != nil {
+			return nil, agentGrantValidationError(string(AgentGrantUnsupportedAccountKind), fmt.Sprintf("linked service account for service %s has an unsupported kind", serviceID))
+		}
+	}
+	return ceilings, nil
 }
 
 func agentGrantValidationError(reason, message string) error {
