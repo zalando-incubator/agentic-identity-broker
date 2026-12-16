@@ -78,7 +78,7 @@ func TestWritesRejectInvalidServiceAccountLinks(t *testing.T) {
 				require.Error(t, err, "invalid links must fail closed before persistence")
 				switch failure {
 				case "missing account", "wrong service", "wrong account", "nil account":
-					requireValidationError(t, err, serviceID.String())
+					requireValidationError(t, err, "service account "+accountID.String()+" is not an account of service "+serviceID.String())
 				case "read failure":
 					assert.ErrorIs(t, err, cause)
 				}

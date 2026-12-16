@@ -370,8 +370,8 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 		"consent.grant.created":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets",
 		"consent.grant.updated":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets previous_observed_valid_until previous_observed_updated_at previous_observed_granted_permission_sets",
 		"consent.grant.revoked":                "principal agent_id grant_id valid_until updated_at granted_permission_sets revoked_at references references_truncated",
-		"agents.agent.created":                 "agent_id permission_sets service_requirements",
-		"agents.agent.updated":                 "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
+		"agents.agent.created":                 "agent_id permission_sets service_requirements service_account_links",
+		"agents.agent.updated":                 "agent_id permission_sets service_requirements service_account_links previous_observed_service_account_links previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
 		"agents.agent.deleted":                 "agent_id",
 		"permissionset.permission_set.created": "operator_principal permission_set_id capabilities",
 		"permissionset.permission_set.updated": "operator_principal permission_set_id capabilities previous_observed_capabilities previous_observed_updated_at",
@@ -907,6 +907,8 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(record["service_requirements"]).To(Equal(grantDiagnosticJSONValue(afterAgent.ServiceRequirements)))
 		Expect(record["previous_observed_permission_sets"]).To(Equal(grantDiagnosticJSONValue(beforeAgent.PermissionSets)))
 		Expect(record["previous_observed_service_requirements"]).To(Equal(grantDiagnosticJSONValue(beforeAgent.ServiceRequirements)))
+		Expect(record).To(HaveKeyWithValue("service_account_links", BeEmpty()))
+		Expect(record).To(HaveKeyWithValue("previous_observed_service_account_links", BeEmpty()))
 		Expect(record["previous_observed_updated_at"]).To(Equal(beforeAgent.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 		fixture.AssertLifecycleExchange(fixture.S2, grant, "grant_service_requirement_excluded")
 
@@ -920,6 +922,8 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(record["permission_sets"]).To(Equal(grantDiagnosticJSONValue(restored.PermissionSets)))
 		Expect(record["previous_observed_permission_sets"]).To(Equal(grantDiagnosticJSONValue(afterAgent.PermissionSets)))
 		Expect(record["previous_observed_service_requirements"]).To(Equal(grantDiagnosticJSONValue(afterAgent.ServiceRequirements)))
+		Expect(record).To(HaveKeyWithValue("service_account_links", BeEmpty()))
+		Expect(record).To(HaveKeyWithValue("previous_observed_service_account_links", BeEmpty()))
 		Expect(record["previous_observed_updated_at"]).To(Equal(afterAgent.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 		fixture.AssertLifecycleExchange(fixture.S2, grant, "")
 

@@ -327,7 +327,7 @@ func (s *Service) validateServiceAccountLinks(ctx context.Context, agent *storag
 		}
 		if err != nil || account == nil || account.ID != accountID || account.ServiceID != serviceID {
 			return storage.NewStorageError(operation, storage.ErrorKindValidation, ports.ErrServiceAccountLinkInvalid,
-				fmt.Sprintf("service_account_links[%s]: account does not exist or belongs to another service", serviceID))
+				fmt.Sprintf("service account %s is not an account of service %s", accountID, serviceID))
 		}
 	}
 	return nil

@@ -556,9 +556,10 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(postgres.RecoverExternalIDMigration(ctx)).NotTo(Succeed())
 			db, err = sql.Open("pgx", postgres.ConnectionURL)
 			Expect(err).To(Succeed())
-			// Current repositories need the icon and metadata columns and the capability tables while
-			// the legacy broker is running.
+			// Supply current-runtime prerequisites without advancing the historical migration version.
 			Expect(postgres.ApplyMigrationFile(ctx, "049_service_icon_svg.up.sql")).To(Succeed())
+			Expect(postgres.ApplyMigrationFile(ctx, "050_create_service_accounts.up.sql")).To(Succeed())
+			Expect(postgres.ApplyMigrationFile(ctx, "061_agent_service_account_links.up.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.up.sql")).To(Succeed())
 			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql", "057_user_grant_capabilities.up.sql", "058_capability_metadata.up.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
@@ -570,7 +571,19 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 				a := fixtures.AgentWithExternalID(id.ExternalID(id.NewAgentID().String()), fixtures.PlaceholderPermissionSetID)
 				a.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: storage.RequirementTypeOptional}}
 				a.ClientURIs = []string{"https://agent.example/" + id.NewAgentID().String() + ".json"}
-				Expect(legacyStore.Agents().Create(ctx, a)).To(Succeed())
+				permissionSets, err := json.Marshal(a.PermissionSets)
+				Expect(err).To(Succeed())
+				requirements, err := json.Marshal(a.ServiceRequirements)
+				Expect(err).To(Succeed())
+				_, err = db.ExecContext(ctx, `INSERT INTO agents
+					(id, client_id, external_id, display_name, description, permission_sets, service_requirements, created_at, updated_at)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+					a.ID, a.ClientID, a.ExternalID, a.DisplayName, a.Description, permissionSets, requirements, a.CreatedAt, a.UpdatedAt)
+				Expect(err).To(Succeed())
+				for _, uri := range a.ClientURIs {
+					_, err = db.ExecContext(ctx, `INSERT INTO agent_client_uris (agent_id, client_uri) VALUES ($1, $2)`, a.ID, uri)
+					Expect(err).To(Succeed())
+				}
 				g := fixtures.ActiveGrant(fixtures.DefaultPrincipal().String(), a.ID, fixtures.PlaceholderServiceID, []string{"read"})
 				selection, err := json.Marshal(g.GrantedPermissionSets)
 				Expect(err).To(Succeed())
@@ -673,6 +686,8 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			}
 			before := snapshot()
 			Expect(postgres.RecoverExternalIDMigration(ctx)).To(Succeed())
+			Expect(postgres.ApplyMigrationFile(ctx, "061_agent_service_account_links.down.sql")).To(Succeed())
+			Expect(postgres.ApplyMigrationFile(ctx, "050_create_service_accounts.down.sql")).To(Succeed())
 			for _, file := range []string{"058_capability_metadata.down.sql", "057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
 			}
@@ -692,6 +707,8 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		It("should preserve agents and relationships across rollback and reapply", func() {
 			setID(legacy[2], nil)
 			before := snapshot()
+			Expect(postgres.ApplyMigrationFile(ctx, "061_agent_service_account_links.down.sql")).To(Succeed())
+			Expect(postgres.ApplyMigrationFile(ctx, "050_create_service_accounts.down.sql")).To(Succeed())
 			for _, file := range []string{"058_capability_metadata.down.sql", "057_user_grant_capabilities.down.sql", "056_permission_set_capabilities.down.sql", "055_capability_catalogue.down.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
 			}
