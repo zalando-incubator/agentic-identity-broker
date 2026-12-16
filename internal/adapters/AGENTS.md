@@ -111,7 +111,7 @@ Each instance has independent accepted media types, timeout, and response-size l
 |---|---|
 | `internal/adapters/jwks/` | Upstream refresh through `httprc`. `internal/adapters/jwks/published_adapter.go` serves the broker JWKS to in-process consumers |
 | `internal/adapters/jwtauth/` | Configurable end-user JWT authenticator |
-| `internal/adapters/policy/opa/` | Implements `ports.ImpersonationPolicySource`: the one shared impersonation OPA engine. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md`. Imports no other adapter and nothing from `internal/extproc` |
+| `internal/adapters/policy/opa/` | Implements `ports.PolicySource` for independent impersonation and token-exchange OPA engine instances. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md` and `adrs/20261211-131810-opa-token-exchange-authorization.md`. Imports no other adapter and nothing from `internal/extproc` |
 | `internal/adapters/outboundhttp/` | CIMD HTTP fetcher. Read `adrs/015-cimd-fetcher-architecture.md` for SSRF and redirect controls |
 | `internal/adapters/telemetry/` | OpenTelemetry providers and context-aware logging |
 | `internal/adapters/storage/factory.go` | Constructs the PostgreSQL adapter and returns the repository composite |
