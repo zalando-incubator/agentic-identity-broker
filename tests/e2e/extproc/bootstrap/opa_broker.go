@@ -112,6 +112,7 @@ func NewOPABroker(ctx context.Context, logger *slog.Logger) (_ *OPABroker, err e
 func (b *OPABroker) Start(ctx context.Context, logger *slog.Logger, presentGrant, exchangeAllow bool) error {
 	now := time.Now().UTC()
 	service := brokerfixtures.OPATokenExchangeService(b.Upstream.URL())
+	service.NormalizeProtectedResources()
 	if err := b.Storage.Services().Create(ctx, service); err != nil {
 		return err
 	}

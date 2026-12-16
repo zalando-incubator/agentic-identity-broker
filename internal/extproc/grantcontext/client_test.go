@@ -309,6 +309,59 @@ func TestClient_TypedContextValidation(t *testing.T) {
 	})
 }
 
+func TestClient_PolicyDenialExactVariant(t *testing.T) {
+	for _, tt := range []struct {
+		name, context string
+		policy        bool
+	}{
+		{"exact", `{"reason_admin":{"code":"client_policy_denied"}}`, true},
+		{"null reason user", `{"reason_admin":{"code":"client_policy_denied"},"reason_user":null}`, false},
+		{"consent mixed in", `{"reason_admin":{"code":"client_policy_denied"},"reason_user":{"consent_url":"https://broker.example/consent"}}`, false},
+		{"unknown", `{"reason_admin":{"code":"unknown"}}`, false},
+		{"missing code", `{"reason_admin":{}}`, false},
+		{"wrong code type", `{"reason_admin":{"code":1}}`, false},
+		{"permit mixed in", `{"reason_admin":{"code":"client_policy_denied"},"subject":{"id":"credential-marker"}}`, false},
+		{"unknown context member", `{"reason_admin":{"code":"client_policy_denied"},"extra":"label-marker"}`, false},
+		{"unknown admin member", `{"reason_admin":{"code":"client_policy_denied","extra":"label-marker"}}`, false},
+		{"duplicate code", `{"reason_admin":{"code":"grant_missing","code":"client_policy_denied"}}`, false},
+		{"duplicate admin", `{"reason_admin":{"code":"grant_missing"},"reason_admin":{"code":"client_policy_denied"}}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			broker := &brokerStub{status: 200, body: `{"decision":false,"context":` + tt.context + `}`}
+			result, err := newTestClient(t, broker.server(t), time.Minute).Evaluate(context.Background(), testSubject, testResource)
+			require.Error(t, err)
+			assert.Empty(t, result)
+			if tt.policy {
+				var denied *PolicyDeniedError
+				require.ErrorAs(t, err, &denied)
+				assert.Equal(t, "privileged client authorization failed", err.Error())
+				assert.Equal(t, "&grantcontext.PolicyDeniedError{}", fmt.Sprintf("%#v", denied))
+			} else {
+				var invalid *Error
+				require.ErrorAs(t, err, &invalid)
+				assert.Equal(t, CategoryInvalidResponse, invalid.Category)
+			}
+		})
+	}
+}
+
+func TestClient_PolicyDenialRejectsMalformedEnvelope(t *testing.T) {
+	for _, body := range []string{
+		`{"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}},"extra":"credential-marker"}`,
+		`{"decision":true,"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}`,
+		`{"decision":false,"Context":{"reason_admin":{"code":"client_policy_denied"}}}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			broker := &brokerStub{status: http.StatusOK, body: body}
+			result, err := newTestClient(t, broker.server(t), time.Minute).Evaluate(context.Background(), testSubject, testResource)
+			var invalid *Error
+			require.ErrorAs(t, err, &invalid)
+			assert.Equal(t, CategoryInvalidResponse, invalid.Category)
+			assert.Empty(t, result)
+		})
+	}
+}
+
 func TestClient_DenialAndFailures(t *testing.T) {
 	t.Parallel()
 	consent := "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"
