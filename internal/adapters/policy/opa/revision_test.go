@@ -13,7 +13,7 @@ import (
 
 func localRevision(t *testing.T, modules map[string]string, data map[string]any, decisions ...ports.PolicyDecisionRef) ports.PolicyRevision {
 	t.Helper()
-	s := &source{decisions: decisions, admit: admitAll, telemetry: newTelemetry(discardLogger()), instance: "test", admitted: make(chan struct{})}
+	s := &source{decisions: decisions, admit: admitAll, telemetry: newConsumerTelemetry(ImpersonationConsumer, discardLogger()), instance: "test", admitted: make(chan struct{})}
 	require.True(t, s.consider(context.Background(), candidateInput{
 		modules: modules, data: data, label: "local=", configured: []string{"local"}, activated: []string{"local"},
 	}), "rejected: %+v", s.lastRejection)

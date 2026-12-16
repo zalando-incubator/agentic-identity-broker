@@ -2,6 +2,7 @@ package opa
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,77 @@ import (
 )
 
 var governedDecision = decision("governed", "company.impersonation", "result")
+
+func TestConsumerDescriptors(t *testing.T) {
+	assert.Equal(t, Consumer{
+		ConfigField:     "oauth2_authorization_server.impersonation.opa",
+		EvaluateSpan:    "tokenexchange.impersonation.opa_evaluate",
+		ActionAttribute: "impersonation.authorization.action", NameAttribute: "impersonation.rule",
+		MetricPrefix: "tokenexchange.impersonation_opa", LogSubject: "impersonation policy",
+		EventPrefix: "oauth2_server.impersonation_policy",
+	}, ImpersonationConsumer)
+	assert.Equal(t, Consumer{
+		ConfigField:     "token_exchange.authorization.opa",
+		EvaluateSpan:    "tokenexchange.token_exchange.opa_evaluate",
+		ActionAttribute: "token_exchange.authorization.action",
+		MetricPrefix:    "tokenexchange.token_exchange_opa", LogSubject: "token exchange policy",
+		EventPrefix: "token_exchange.policy",
+	}, TokenExchangeConsumer)
+}
+
+func TestConsumerSourcesHaveIndependentLifecycles(t *testing.T) {
+	server := newBundleServer(t)
+	server.publish(t, "policy", "r1", map[string]string{"/p.rego": allowPolicy}, governance(true))
+	cfg := ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{ConfigFile: server.bootstrap(t, "", "policy")}}
+	start := func(consumer Consumer) ports.PolicySource {
+		t.Helper()
+		src, err := NewPolicySource(cfg, []ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), consumer, discardLogger())
+		require.NoError(t, err)
+		t.Cleanup(func() { src.Stop(context.Background()) })
+		require.NoError(t, awaitReady(t, src, 10*time.Second))
+		return src
+	}
+	impersonation, exchange := start(ImpersonationConsumer), start(TokenExchangeConsumer)
+	first, held := impersonation.Current(), exchange.Current()
+	assert.NotEqual(t, first.AdmissionID(), held.AdmissionID())
+	impersonation.Stop(context.Background())
+	impersonation.Stop(context.Background())
+	server.publish(t, "policy", "r2", map[string]string{"/p.rego": allowPolicy}, governance(false))
+	require.Eventually(t, func() bool { return exchange.Current().Label() == "policy=r2" }, 10*time.Second, 50*time.Millisecond)
+	assert.Same(t, first, impersonation.Current())
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, held))
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, exchange.Current()))
+}
+
+func TestConsumerConfigurationErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		consumer Consumer
+		prefix   string
+	}{
+		{"impersonation", ImpersonationConsumer, ""},
+		{"token exchange", TokenExchangeConsumer, "token_exchange.authorization.opa."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTree(t, dir, map[string]string{"invalid.yaml": "decision_logs: {}\n", "token.yaml": "services:\n  bundles:\n    url: https://example.com\n    credentials: {plugin: aib_bearer_token_file}\nbundles:\n  policy: {service: bundles, resource: policy.tar.gz}\nplugins:\n  aib_bearer_token_file:\n    path: relative\n"})
+			for _, input := range []struct {
+				location ports.OPAPolicyLocation
+				err      string
+			}{
+				{ports.OPAPolicyLocation{}, "policy: invalid_document"},
+				{ports.OPAPolicyLocation{Path: "relative"}, "policy.path: path_not_absolute"},
+				{ports.OPAPolicyLocation{ConfigFile: "relative"}, "policy.config_file: path_not_absolute"},
+				{ports.OPAPolicyLocation{ConfigFile: filepath.Join(dir, "invalid.yaml")}, "policy.config_file: unsupported_key key decision_logs"},
+				{ports.OPAPolicyLocation{ConfigFile: filepath.Join(dir, "token.yaml")}, "plugins.aib_bearer_token_file.path: path_not_absolute"},
+			} {
+				src, err := NewPolicySource(ports.OPAEngineConfig{Policy: input.location}, []ports.PolicyDecisionRef{governedDecision}, admitAll, tc.consumer, discardLogger())
+				assert.Nil(t, src)
+				require.EqualError(t, err, tc.prefix+input.err)
+			}
+		})
+	}
+}
 
 func startManaged(t *testing.T, bootstrap string, admit ports.PolicyAdmission, decisions ...ports.PolicyDecisionRef) ports.PolicySource {
 	t.Helper()

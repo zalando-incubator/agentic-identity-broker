@@ -205,6 +205,7 @@ Error status: whether the span can end with status `Error`.
 | [`tokenexchange.impersonation`](#tokenexchangeimpersonation) | Internal | `tokenexchange` | Yes | RFC 8693 impersonation request in the broker. |
 | [`tokenexchange.impersonation.opa_evaluate`](#tokenexchangeimpersonationopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request. |
 | [`tokenexchange.resolve_agent_grant`](#tokenexchangeresolve_agent_grant) | Internal | `tokenexchange` | Yes | Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential. |
+| [`tokenexchange.token_exchange.opa_evaluate`](#tokenexchangetoken_exchangeopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates the third-party caller policy on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed. |
 | [`tokenexchange.verify_agent_access`](#tokenexchangeverify_agent_access) | Internal | `tokenexchange` | Yes | Checks that the principal has an active grant for the agent. |
 
 ## Metrics
@@ -232,6 +233,10 @@ Error status: whether the span can end with status `Error`.
 | [`tokenexchange.impersonation_opa.bundle_downloads`](#tokenexchangeimpersonation_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Impersonation policy bundle download attempts by bundle and outcome |
 | [`tokenexchange.impersonation_opa.revision_age`](#tokenexchangeimpersonation_oparevision_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since the active impersonation policy revision was admitted |
 | [`tokenexchange.impersonation_opa.revisions`](#tokenexchangeimpersonation_oparevisions) | Int64Counter | `{revision}` | `tokenexchange` | Candidate impersonation policy revisions by outcome and reason |
+| [`tokenexchange.token_exchange_opa.bundle_download_age`](#tokenexchangetoken_exchange_opabundle_download_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since each token exchange policy bundle was last downloaded successfully |
+| [`tokenexchange.token_exchange_opa.bundle_downloads`](#tokenexchangetoken_exchange_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Token exchange policy bundle download attempts by bundle and outcome |
+| [`tokenexchange.token_exchange_opa.revision_age`](#tokenexchangetoken_exchange_oparevision_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since the active token exchange policy revision was admitted |
+| [`tokenexchange.token_exchange_opa.revisions`](#tokenexchangetoken_exchange_oparevisions) | Int64Counter | `{revision}` | `tokenexchange` | Candidate token exchange policy revisions by outcome and reason |
 
 ## Span attributes
 
@@ -2549,6 +2554,17 @@ Started in `internal/domain/tokenexchange/agent_subject_grant.go`.
 |---|---|
 | `error.type` | [`internal/domain/tokenexchange.FailureDetail`](#internaldomaintokenexchangefailuredetail) |
 
+### tokenexchange.token_exchange.opa_evaluate
+
+Evaluates the third-party caller policy on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
+
+Started in `internal/adapters/policy/opa/revision.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | [`internal/adapters/policy/opa.evaluationErrorType`](#internaladapterspolicyopaevaluationerrortype) |
+| `token_exchange.authorization.action` | [`internal/adapters/policy/opa.evaluationAction`](#internaladapterspolicyopaevaluationaction) |
+
 ### tokenexchange.verify_agent_access
 
 Checks that the principal has an active grant for the agent.
@@ -2744,6 +2760,38 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `outcome` | `admitted`, `rejected` |
 | `reason` | `none`, [`internal/adapters/policy/opa.revisionReason`](#internaladapterspolicyoparevisionreason) |
 
+### tokenexchange.token_exchange_opa.bundle_download_age
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `bundle` | any `string` |
+
+### tokenexchange.token_exchange_opa.bundle_downloads
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `bundle` | any `string` |
+| `outcome` | [`internal/adapters/policy/opa.downloadOutcome`](#internaladapterspolicyopadownloadoutcome) |
+
+### tokenexchange.token_exchange_opa.revision_age
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+No attributes.
+
+### tokenexchange.token_exchange_opa.revisions
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `outcome` | `admitted`, `rejected` |
+| `reason` | `none`, [`internal/adapters/policy/opa.revisionReason`](#internaladapterspolicyoparevisionreason) |
+
 ## Attributes
 
 | Attribute | Description |
@@ -2794,6 +2842,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `service_id` | Canonical ID of the service when one is set, otherwise its UUID. |
 | `storage.outcome` | Result of a storage call that failed in a way the caller handles: `not_found`, `conflict`, `validation` or `canceled`. Absent on success. The span status stays unset. |
 | `token_exchange.agent.id` | ID of the agent that the exchange or the access evaluation is for. Set on third-party exchanges and on access evaluations, after the broker resolves a registered agent. |
+| `token_exchange.authorization.action` | Bounded outcome of the third-party caller policy evaluation (allow, deny, invalid, error or caller-canceled). Invalid decisions and evaluation failures fail closed; cancellation is not a span error. |
 | `token_exchange.broker_status_code` | HTTP status code of the broker's response. Set when the broker answered with a status other than 200. |
 | `token_exchange.dependency` | Dependency that the operation used: ExtProc itself (`local`), the broker, or the OAuth provider. |
 | `token_exchange.exchange_kind` | Kind of exchange: a third-party service token or user impersonation. ExtProc always sets `unknown`. |
@@ -2834,7 +2883,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `allow` | Set when the decision allowed the request. |
 | `canceled` | Set when the caller canceled the request during evaluation. |
-| `deny` | Set when the decision explicitly denied the request; later rules still run. |
+| `deny` | Set when the decision explicitly denied the request; for impersonation, later rules still run. |
 | `error` | Set when evaluation failed or timed out; the request failed with server_error. |
 | `invalid` | Set when the decision was undefined, malformed, or an unsupported action; the request failed with server_error. |
 
