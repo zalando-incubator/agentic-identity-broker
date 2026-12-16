@@ -74,8 +74,8 @@ func Validate(cfg *ports.Config) error {
 	if err := validateTokenExchangeConfig(&cfg.TokenExchange, &cfg.Security); err != nil {
 		return err
 	}
-	if err := tokenexchange.ValidateAuthorizationType(cfg.TokenExchange.Authorization); err != nil {
-		return formatValidationError("token_exchange.authorization.type", cfg.TokenExchange.Authorization.Type, "'cel'", err)
+	if err := tokenexchange.ValidateAuthorization(cfg.TokenExchange.Authorization); err != nil {
+		return err
 	}
 	clientAssertion := &cfg.TokenExchange.ClientAssertion
 	issuerURI := clientAssertion.IssuerURI
@@ -93,7 +93,7 @@ func Validate(cfg *ports.Config) error {
 	// Configured token exchange publishes the AuthZEN endpoints, whose identifier and
 	// evaluation URL are derived from the end-user public URL (ADR 048 §1).
 	tokenExchange := &cfg.TokenExchange
-	if issuerURI != "" && tokenExchange.ClaimExtraction.PrincipalExpression != "" && tokenExchange.Authorization.CEL.Expression != "" {
+	if issuerURI != "" && tokenExchange.ClaimExtraction.PrincipalExpression != "" && (tokenExchange.Authorization.CEL.Expression != "" || tokenExchange.Authorization.Type == "opa") {
 		if err := validateAuthZENPublicBase(cfg.Server.EndUser.PublicURL); err != nil {
 			return err
 		}

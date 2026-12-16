@@ -2119,9 +2119,9 @@ func TestEnduserReadyWithoutImpersonation(t *testing.T) {
 	assert.True(t, app.EnduserReady())
 }
 
-func TestBuilderRejectsOrdinaryExchangeOPA(t *testing.T) {
+func TestBuilderRejectsExchangeOPAWithoutPolicySource(t *testing.T) {
 	cfg := trustAnchorTestConfig(newTrustDir(t))
 	cfg.TokenExchange.Authorization = ports.AuthorizationConfig{Type: "opa"}
 	_, _, err := buildTrustAnchorApp(t, cfg)
-	require.EqualError(t, err, "token_exchange.authorization.type: OPA is supported only on impersonation rules")
+	require.EqualError(t, err, "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path")
 }

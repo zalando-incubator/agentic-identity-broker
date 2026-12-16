@@ -478,7 +478,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		}
 	}()
 
-	if err := tokenexchange.ValidateAuthorizationType(b.config.TokenExchange.Authorization); err != nil {
+	if err := tokenexchange.ValidateAuthorization(b.config.TokenExchange.Authorization); err != nil {
 		return nil, err
 	}
 
