@@ -210,7 +210,7 @@ func (j *OPATokenExchangeHarness) Exchange(ctx context.Context, form url.Values)
 }
 
 func (j *OPATokenExchangeHarness) Evaluate(ctx context.Context) *helpers.AuthZENResponse {
-	return j.Request(ctx, http.MethodPost, "/access/v1/evaluation", "application/json", bytes.NewReader(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPATokenExchangeResource, nil)), map[string]string{"Authorization": "Bearer " + j.assertion})
+	return j.Request(ctx, http.MethodPost, "/access/v1/evaluation", "application/json", bytes.NewReader(helpers.AuthZENEvaluationBody(j.subject, fixtures.OPATokenExchangeResource, nil)), map[string]string{"Authorization": "Bearer " + j.assertion, "X-Request-ID": "opa-evaluation"})
 }
 
 func (j *OPATokenExchangeHarness) CreateApproval(ctx context.Context, invocation string) *helpers.AuthZENResponse {

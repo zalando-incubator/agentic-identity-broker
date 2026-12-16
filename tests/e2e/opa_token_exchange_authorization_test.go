@@ -1218,6 +1218,10 @@ func (j *OPATokenExchangeHarness) expectedPolicyContext() map[string]any {
 		Expect(err).NotTo(HaveOccurred())
 		var result map[string]any
 		Expect(json.Unmarshal(raw, &result)).To(Succeed())
+		// The policy projection represents a singleton JWT audience as a string.
+		if audience, ok := result["aud"].([]any); ok && len(audience) == 1 {
+			result["aud"] = audience[0]
+		}
 		return result
 	}
 	expected := fixtures.OPATokenExchangePolicyContext(claims(j.assertion), claims(j.subject), j.service, j.agent, j.grant, j.set)
