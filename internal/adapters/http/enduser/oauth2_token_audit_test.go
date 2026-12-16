@@ -251,25 +251,58 @@ func TestAgentSubjectRejectionDescription(t *testing.T) {
 }
 
 func TestLogImpersonationSubjectCategory(t *testing.T) {
-	for _, outcome := range []string{"success", "access_denied", "server_error"} {
-		t.Run(outcome, func(t *testing.T) {
-			var buf bytes.Buffer
-			handler := &OAuth2TokenHandler{Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
-			handler.logImpersonationDecision(context.Background(), impersonation.AuditRecord{
-				Outcome: outcome, SubjectCategory: impersonation.SubjectCategoryAgent,
-				SubjectIdentity: "represented-agent", ActorIdentity: "actor", PrivilegedClientIdentity: "client",
+	for _, tc := range []struct {
+		name              string
+		engine            string
+		policyLabel       string
+		policyAdmissionID string
+	}{
+		{name: "before authorization"},
+		{name: "cel", engine: "cel"},
+		{name: "opa", engine: "opa", policyLabel: "revision-1", policyAdmissionID: "admission-1"},
+	} {
+		for _, outcome := range []string{"success", "access_denied", "server_error"} {
+			t.Run(tc.name+"/"+outcome, func(t *testing.T) {
+				var buf bytes.Buffer
+				handler := &OAuth2TokenHandler{Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
+				handler.logImpersonationDecision(context.Background(), impersonation.AuditRecord{
+					Outcome: outcome, SubjectCategory: impersonation.SubjectCategoryAgent,
+					SubjectIdentity: "represented-agent", ActorIdentity: "actor", PrivilegedClientIdentity: "client",
+					AuthorizationEngine: tc.engine, PolicyLabel: tc.policyLabel, PolicyAdmissionID: tc.policyAdmissionID,
+				})
+				var event map[string]any
+				require.NoError(t, json.Unmarshal(buf.Bytes(), &event))
+				require.Equal(t, "impersonation.decision.recorded", event["event"])
+				require.Equal(t, outcome, event["outcome"])
+				require.Equal(t, "agent", event["subject_category"])
+				require.Equal(t, "represented-agent", event["subject_identity"])
+				require.Equal(t, "actor", event["actor_identity"])
+				require.Equal(t, "client", event["privileged_client_identity"])
+				if tc.engine == "" {
+					require.NotContains(t, event, "authorization_engine")
+				} else {
+					require.Equal(t, tc.engine, event["authorization_engine"])
+				}
+				if tc.policyAdmissionID == "" {
+					require.NotContains(t, event, "policy_label")
+					require.NotContains(t, event, "policy_admission_id")
+				} else {
+					require.Equal(t, tc.policyLabel, event["policy_label"])
+					require.Equal(t, tc.policyAdmissionID, event["policy_admission_id"])
+				}
+				allowed := map[string]bool{"time": true, "level": true, "msg": true, "event": true, "outcome": true, "target_agent_id": true, "rule": true, "issuer_roles": true, "privileged_client_identity": true, "actor_identity": true, "subject_identity": true, "subject_category": true, "oauth_error_code": true, "request_id": true}
+				if tc.engine != "" {
+					allowed["authorization_engine"] = true
+				}
+				if tc.policyAdmissionID != "" {
+					allowed["policy_label"] = true
+					allowed["policy_admission_id"] = true
+				}
+				for key := range event {
+					require.True(t, allowed[key], "unexpected attribute %s", key)
+				}
 			})
-			var event map[string]any
-			require.NoError(t, json.Unmarshal(buf.Bytes(), &event))
-			require.Equal(t, "agent", event["subject_category"])
-			require.Equal(t, "represented-agent", event["subject_identity"])
-			require.Equal(t, "actor", event["actor_identity"])
-			require.Equal(t, "client", event["privileged_client_identity"])
-			allowed := map[string]bool{"time": true, "level": true, "msg": true, "event": true, "outcome": true, "target_agent_id": true, "rule": true, "issuer_roles": true, "privileged_client_identity": true, "actor_identity": true, "subject_identity": true, "subject_category": true, "oauth_error_code": true, "request_id": true}
-			for key := range event {
-				require.True(t, allowed[key], "unexpected attribute %s", key)
-			}
-		})
+		}
 	}
 }
 
