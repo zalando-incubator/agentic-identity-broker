@@ -105,6 +105,10 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name:  "extension under paths",
+			edits: []edit{{adminFile, "paths:\n", "paths:\n  x-owner: platform\n  x-routes:\n    get:\n      responses: {}\n"}},
+		},
+		{
 			name:  "method differs",
 			edits: []edit{{routingFile, `authenticated.Get("/me", h.Agents)`, `authenticated.Post("/me", h.Agents)`}},
 			want: []string{

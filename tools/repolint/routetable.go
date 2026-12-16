@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -79,6 +80,7 @@ It follows:
   - Group, and With chains, which keep the prefix
   - a router that is assigned to a variable
   - a call that passes a router to a function of the same package
+  - a function literal that is called where it is written
 
 A registration in an if statement is a route: the table is the set of routes that the function
 can register. A Route call without registrations adds no route.
@@ -89,8 +91,12 @@ comparison.
 
 It records as unextracted, without a route: Handle and HandleFunc, which register every method;
 Mount; a pattern or a method that is not a constant; and a router that is passed to a function
-outside the package. A caller that needs the full table must fail when a function has
-unextracted registrations. Test files are not read.`,
+outside the package. It also records as unextracted each place where it cannot tell which router
+a registration uses: a function literal that uses a router and is not an argument of Route or
+Group, a router variable whose value depends on the path through the function, a router variable
+that receives a router with no known prefix, and a recursive call that changes the prefix. A
+caller that needs the full table must fail when a function has unextracted registrations. Test
+files are not read.`,
 	Run:        runRouteTable,
 	ResultType: reflect.TypeFor[*Routes](),
 }
@@ -121,10 +127,8 @@ func runRouteTable(pass *analysis.Pass) (any, error) {
 			continue
 		}
 		setup := &RouteSetup{Name: setupName(function), Pos: decl.Name.Pos()}
-		walker := &routeWalker{pass: pass, decls: decls, setup: setup, routers: map[types.Object]string{}, active: map[*ast.FuncDecl]bool{decl: true}}
-		for _, router := range routers {
-			walker.routers[router] = ""
-		}
+		walker := &routeWalker{pass: pass, decls: decls, setup: setup, routers: map[types.Object]binding{}, active: map[*ast.FuncDecl]map[int]string{decl: routers}}
+		walker.bindParams(decl.Type, routers)
 		walker.walk(decl.Body)
 		table.Setups = append(table.Setups, setup)
 	}
@@ -146,14 +150,20 @@ func setupName(fn *types.Func) string {
 	return fn.Name()
 }
 
-// routerParams returns the named parameters of a chi router type.
-func routerParams(pass *analysis.Pass, fn *ast.FuncType) []types.Object {
-	var routers []types.Object
+// routerParams returns the empty path prefix for the index of each named parameter of a chi
+// router type.
+func routerParams(pass *analysis.Pass, fn *ast.FuncType) map[int]string {
+	routers := map[int]string{}
+	index := 0
 	for _, field := range fn.Params.List {
 		for _, name := range field.Names {
 			if obj := pass.TypesInfo.Defs[name]; obj != nil && isChiRouter(obj.Type()) {
-				routers = append(routers, obj)
+				routers[index] = ""
 			}
+			index++
+		}
+		if len(field.Names) == 0 {
+			index++
 		}
 	}
 	return routers
@@ -171,46 +181,179 @@ func isChiRouter(t types.Type) bool {
 	return obj.Pkg() != nil && obj.Pkg().Path() == chiPackage && (obj.Name() == "Router" || obj.Name() == "Mux")
 }
 
+// binding is the path prefix of the router that a variable holds.
+type binding struct {
+	prefix string
+	// region is the region of the statement that set the prefix.
+	region int
+}
+
 type routeWalker struct {
 	pass  *analysis.Pass
 	decls map[*types.Func]*ast.FuncDecl
 	setup *RouteSetup
-	// routers maps each variable that holds a router to the path prefix of that router.
-	routers map[types.Object]string
-	// active holds the functions on the current call path, to stop at a recursive call.
-	active map[*ast.FuncDecl]bool
+	// routers holds each router variable that the function on top of the call path can use.
+	routers map[types.Object]binding
+	// active maps each function on the current call path to the prefixes of the routers that it
+	// received, by parameter index.
+	active map[*ast.FuncDecl]map[int]string
+	// region identifies the statements that run under the same conditions. The body of an if
+	// statement, a loop, and a case clause each have a region of their own.
+	region  int
+	parents []int
 }
 
-func (w *routeWalker) walk(body *ast.BlockStmt) {
-	ast.Inspect(body, func(n ast.Node) bool {
+// walk follows node in execution order.
+func (w *routeWalker) walk(node ast.Node) {
+	if node == nil {
+		return
+	}
+	ast.Inspect(node, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.FuncLit:
+			if w.usesRouter(n.Body) {
+				w.unextracted(n, "the function literal uses the router, and it is not an argument of Route or Group; register the routes outside the function literal")
+			}
 		case *ast.AssignStmt:
-			if len(n.Lhs) == len(n.Rhs) {
-				for i, rhs := range n.Rhs {
-					w.bind(n.Lhs[i], rhs)
-				}
-			}
+			w.assign(n)
 		case *ast.ValueSpec:
-			if len(n.Names) == len(n.Values) {
-				for i, value := range n.Values {
-					w.bind(n.Names[i], value)
-				}
-			}
+			w.declare(n)
 		case *ast.CallExpr:
 			w.call(n)
+		case *ast.IfStmt:
+			w.walk(n.Init)
+			w.walk(n.Cond)
+			w.branch(n.Body)
+			w.branch(n.Else)
+		case *ast.ForStmt:
+			w.walk(n.Init)
+			w.walk(n.Cond)
+			w.branch(n.Body, n.Post)
+		case *ast.RangeStmt:
+			w.walk(n.X)
+			w.branch(n.Body)
+		case *ast.CaseClause:
+			for _, expr := range n.List {
+				w.walk(expr)
+			}
+			w.branch(statements(n.Body)...)
+		case *ast.CommClause:
+			w.branch(append([]ast.Node{n.Comm}, statements(n.Body)...)...)
+		default:
+			return true
 		}
-		return true
+		return false
 	})
 }
 
-func (w *routeWalker) bind(lhs, rhs ast.Expr) {
-	prefix, ok := w.router(rhs)
-	if !ok {
+func statements(list []ast.Stmt) []ast.Node {
+	nodes := make([]ast.Node, len(list))
+	for i, stmt := range list {
+		nodes[i] = stmt
+	}
+	return nodes
+}
+
+// branch follows nodes that run only on some paths through the function.
+func (w *routeWalker) branch(nodes ...ast.Node) {
+	outer := w.region
+	w.parents = append(w.parents, outer)
+	w.region = len(w.parents)
+	for _, node := range nodes {
+		w.walk(node)
+	}
+	w.region = outer
+}
+
+// replaces reports whether a statement in the current region replaces the value that a statement
+// in that region assigned, on every path through the function.
+func (w *routeWalker) replaces(region int) bool {
+	for region != w.region {
+		if region == 0 {
+			return false
+		}
+		region = w.parents[region-1]
+	}
+	return true
+}
+
+func (w *routeWalker) usesRouter(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(n ast.Node) bool {
+		if ident, ok := n.(*ast.Ident); ok {
+			if _, ok := w.routers[w.pass.TypesInfo.Uses[ident]]; ok {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func (w *routeWalker) assign(stmt *ast.AssignStmt) {
+	for _, lhs := range stmt.Lhs {
+		w.walk(lhs)
+	}
+	w.bind(stmt.Lhs, stmt.Rhs, stmt.Tok == token.DEFINE)
+}
+
+func (w *routeWalker) declare(spec *ast.ValueSpec) {
+	names := make([]ast.Expr, len(spec.Names))
+	for i, name := range spec.Names {
+		names[i] = name
+		if len(spec.Values) == 0 {
+			delete(w.routers, w.pass.TypesInfo.Defs[name])
+		}
+	}
+	w.bind(names, spec.Values, true)
+}
+
+// bind follows the values, and then gives each variable the prefix of its value. A variable loses
+// its prefix when the value is not a router with a known prefix.
+func (w *routeWalker) bind(variables, values []ast.Expr, define bool) {
+	if len(values) == 0 {
 		return
 	}
-	if ident, ok := ast.Unparen(lhs).(*ast.Ident); ok {
-		if obj := w.pass.TypesInfo.ObjectOf(ident); obj != nil {
-			w.routers[obj] = prefix
+	reported := len(w.setup.Unextracted)
+	for _, value := range values {
+		w.walk(value)
+	}
+	explained := len(w.setup.Unextracted) > reported
+	type result struct {
+		value  ast.Expr
+		prefix string
+		known  bool
+	}
+	results := make([]result, len(variables))
+	for i := range variables {
+		results[i].value = values[0]
+		if len(variables) == len(values) {
+			results[i].value = values[i]
+			results[i].prefix, results[i].known = w.router(values[i])
+		}
+	}
+	for i, variable := range variables {
+		ident, ok := ast.Unparen(variable).(*ast.Ident)
+		if !ok {
+			continue
+		}
+		obj := w.pass.TypesInfo.ObjectOf(ident)
+		if obj == nil {
+			continue
+		}
+		result := results[i]
+		previous, bound := w.routers[obj]
+		declared := define && w.pass.TypesInfo.Defs[ident] != nil
+		if bound && !declared && !(result.known && result.prefix == previous.prefix) && !w.replaces(previous.region) {
+			w.unextracted(variable, fmt.Sprintf("the router variable %s has a different value on another path through the function; use one variable for each router", ident.Name))
+		}
+		if result.known {
+			w.routers[obj] = binding{prefix: result.prefix, region: w.region}
+			continue
+		}
+		delete(w.routers, obj)
+		if !explained && isChiRouter(obj.Type()) && w.usesRouter(result.value) {
+			w.unextracted(result.value, fmt.Sprintf("the router that %s receives has no known path prefix; assign the result of With, Group, or Route with a constant pattern", ident.Name))
 		}
 	}
 }
@@ -219,8 +362,8 @@ func (w *routeWalker) bind(lhs, rhs ast.Expr) {
 func (w *routeWalker) router(expr ast.Expr) (string, bool) {
 	switch expr := ast.Unparen(expr).(type) {
 	case *ast.Ident:
-		prefix, ok := w.routers[w.pass.TypesInfo.Uses[expr]]
-		return prefix, ok
+		router, ok := w.routers[w.pass.TypesInfo.Uses[expr]]
+		return router.prefix, ok
 	case *ast.CallExpr:
 		sel, ok := ast.Unparen(expr.Fun).(*ast.SelectorExpr)
 		if !ok {
@@ -245,25 +388,65 @@ func (w *routeWalker) router(expr ast.Expr) (string, bool) {
 }
 
 func (w *routeWalker) call(call *ast.CallExpr) {
-	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		if prefix, ok := w.router(sel.X); ok {
-			w.routerCall(call, sel.Sel.Name, prefix)
-			return
-		}
-	}
 	routers := map[int]string{}
 	for index, arg := range call.Args {
 		if prefix, ok := w.router(arg); ok {
 			routers[index] = prefix
 		}
 	}
+	switch fun := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		w.walk(fun.X)
+		if prefix, ok := w.router(fun.X); ok {
+			w.routerCall(call, fun.Sel.Name, prefix)
+			return
+		}
+	case *ast.FuncLit:
+		w.walkArgs(call, -1)
+		w.bindParams(fun.Type, routers)
+		w.walk(fun.Body)
+		return
+	default:
+		w.walk(call.Fun)
+	}
+	w.walkArgs(call, -1)
 	if len(routers) > 0 {
 		w.delegate(call, call.Fun, routers)
 	}
 }
 
+// walkArgs follows the arguments of call, except the argument at the index skip.
+func (w *routeWalker) walkArgs(call *ast.CallExpr, skip int) {
+	for index, arg := range call.Args {
+		if index != skip {
+			w.walk(arg)
+		}
+	}
+}
+
 // routerCall handles a call of the chi router method name on a router with that prefix.
 func (w *routeWalker) routerCall(call *ast.CallExpr, name, prefix string) {
+	switch name {
+	case "Route":
+		if len(call.Args) < 2 {
+			break
+		}
+		pattern, ok := w.constant(call.Args[0])
+		if !ok {
+			w.unextracted(call, "the pattern is not a constant string")
+			break
+		}
+		w.walkArgs(call, 1)
+		w.subrouter(call, call.Args[1], joinPattern(prefix, pattern))
+		return
+	case "Group":
+		if len(call.Args) > 0 {
+			w.walkArgs(call, 0)
+			w.subrouter(call, call.Args[0], prefix)
+			return
+		}
+	}
+	w.walkArgs(call, -1)
 	switch name {
 	case "Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "Connect", "Trace":
 		if len(call.Args) > 0 {
@@ -283,20 +466,6 @@ func (w *routeWalker) routerCall(call *ast.CallExpr, name, prefix string) {
 		w.unextracted(call, name+" registers every method; register each method with Method or a method function")
 	case "Mount":
 		w.unextracted(call, "Mount attaches a handler with its own routes; register the routes with Route")
-	case "Route":
-		if len(call.Args) < 2 {
-			return
-		}
-		pattern, ok := w.constant(call.Args[0])
-		if !ok {
-			w.unextracted(call, "the pattern is not a constant string")
-			return
-		}
-		w.subrouter(call, call.Args[1], joinPattern(prefix, pattern))
-	case "Group":
-		if len(call.Args) > 0 {
-			w.subrouter(call, call.Args[0], prefix)
-		}
 	}
 }
 
@@ -313,16 +482,32 @@ func (w *routeWalker) route(call *ast.CallExpr, method, prefix string, patternAr
 	w.setup.Routes = append(w.setup.Routes, Route{Method: method, Path: path, Pos: call.Pos()})
 }
 
-// subrouter gives the prefix to the router parameter of fn, the function argument of a Route or
-// Group call. The walk of the enclosing body then reaches the body of a function literal.
+// subrouter follows fn, the function argument of a Route or Group call, with a router that has
+// that prefix.
 func (w *routeWalker) subrouter(call *ast.CallExpr, fn ast.Expr, prefix string) {
+	routers := map[int]string{0: prefix}
 	if literal, ok := ast.Unparen(fn).(*ast.FuncLit); ok {
-		for _, router := range routerParams(w.pass, literal.Type) {
-			w.routers[router] = prefix
-		}
+		w.bindParams(literal.Type, routers)
+		w.walk(literal.Body)
 		return
 	}
-	w.delegate(call, fn, map[int]string{0: prefix})
+	w.walk(fn)
+	w.delegate(call, fn, routers)
+}
+
+// bindParams gives the prefixes in routers to the parameters of fn with those indexes.
+func (w *routeWalker) bindParams(fn *ast.FuncType, routers map[int]string) {
+	index := 0
+	for _, field := range fn.Params.List {
+		for i := range max(len(field.Names), 1) {
+			if prefix, ok := routers[index]; ok && i < len(field.Names) {
+				if obj := w.pass.TypesInfo.Defs[field.Names[i]]; obj != nil {
+					w.routers[obj] = binding{prefix: prefix, region: w.region}
+				}
+			}
+			index++
+		}
+	}
 }
 
 // delegate follows fun, a function that receives routers. The keys of routers are the indexes of
@@ -338,23 +523,19 @@ func (w *routeWalker) delegate(at *ast.CallExpr, fun ast.Expr, routers map[int]s
 		w.unextracted(at, fmt.Sprintf("the router is passed to %s, which is not a function of this package; register the routes in this package", name))
 		return
 	}
-	index := 0
-	for _, field := range decl.Type.Params.List {
-		for i := range max(len(field.Names), 1) {
-			if prefix, ok := routers[index]; ok && i < len(field.Names) {
-				if obj := w.pass.TypesInfo.Defs[field.Names[i]]; obj != nil {
-					w.routers[obj] = prefix
-				}
-			}
-			index++
+	if received, ok := w.active[decl]; ok {
+		if !maps.Equal(received, routers) {
+			w.unextracted(at, fmt.Sprintf("the recursive call of %s gives the router a different path prefix; register the routes without recursion", callee.Name()))
 		}
-	}
-	if w.active[decl] {
 		return
 	}
-	w.active[decl] = true
+	caller := w.routers
+	w.routers = map[types.Object]binding{}
+	w.bindParams(decl.Type, routers)
+	w.active[decl] = routers
 	w.walk(decl.Body)
 	delete(w.active, decl)
+	w.routers = caller
 }
 
 // function returns the function or method that fun names.
@@ -380,8 +561,8 @@ func (w *routeWalker) constant(expr ast.Expr) (string, bool) {
 	return constant.StringVal(value), true
 }
 
-func (w *routeWalker) unextracted(call *ast.CallExpr, reason string) {
-	w.setup.Unextracted = append(w.setup.Unextracted, Unextracted{Pos: call.Pos(), Reason: reason})
+func (w *routeWalker) unextracted(at ast.Node, reason string) {
+	w.setup.Unextracted = append(w.setup.Unextracted, Unextracted{Pos: at.Pos(), Reason: reason})
 }
 
 func joinPattern(prefix, pattern string) string {

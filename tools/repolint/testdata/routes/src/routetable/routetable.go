@@ -141,6 +141,103 @@ func Unextracted(r chi.Router, pattern, method string, registerRoutes func(chi.R
 	r.Get("/extracted", handle) // want `^Unextracted: GET /extracted$`
 }
 
+func Reassigned(r chi.Router) {
+	r = r.Route("/api", func(child chi.Router) {
+		child.Get("/inside", handle) // want `^Reassigned: GET /api/inside$`
+	})
+	r.Get("/after", handle) // want `^Reassigned: GET /api/after$`
+
+	first, second := r.Route("/first", func(chi.Router) {}), r.Route("/second", func(chi.Router) {})
+	first, second = second, first
+	first.Get("/x", handle)  // want `^Reassigned: GET /api/second/x$`
+	second.Get("/x", handle) // want `^Reassigned: GET /api/first/x$`
+
+	detached := r.With(middleware)
+	detached = chi.NewRouter()
+	detached.Get("/detached", handle)
+
+	built, err := build(r) // want `^Reassigned: unextracted: the router that built receives has no known path prefix; assign the result of With, Group, or Route with a constant pattern$`
+	_ = err
+	built.Get("/built", handle)
+
+	var asserted chi.Router = http.Handler(r).(chi.Router) // want `^Reassigned: unextracted: the router is passed to http.Handler, which is not a function of this package`
+	asserted.Get("/asserted", handle)
+}
+
+func build(r chi.Router) (chi.Router, error) {
+	r.Get("/build", handle) // want `^Reassigned: GET /api/build$` `^build: GET /build$`
+	return chi.NewRouter(), nil
+}
+
+func FunctionLiterals(r chi.Router) {
+	later := func() { // want `^FunctionLiterals: unextracted: the function literal uses the router, and it is not an argument of Route or Group; register the routes outside the function literal$`
+		r.Get("/never", handle)
+	}
+	_ = later
+	r.Get("/handler", func(http.ResponseWriter, *http.Request) {}) // want `^FunctionLiterals: GET /handler$`
+	r.Use(func(next http.Handler) http.Handler { return next })
+
+	func() {
+		r.Get("/called", handle) // want `^FunctionLiterals: GET /called$`
+	}()
+	func(_ int, sub chi.Router) {
+		sub.Get("/argument", handle) // want `^FunctionLiterals: GET /sub/argument$`
+	}(0, r.Route("/sub", func(chi.Router) {}))
+	defer func() {
+		r.Get("/deferred", handle) // want `^FunctionLiterals: GET /deferred$`
+	}()
+}
+
+func Conditional(r chi.Router, enabled bool, kind int) {
+	same := r
+	if enabled {
+		same = same.With(middleware)
+	}
+	same.Get("/same", handle) // want `^Conditional: GET /same$`
+
+	moved := r
+	if enabled {
+		moved = r.Route("/sub", func(chi.Router) {}) // want `^Conditional: unextracted: the router variable moved has a different value on another path through the function; use one variable for each router$`
+	}
+	moved.Get("/moved", handle) // want `^Conditional: GET /sub/moved$`
+
+	var either chi.Router
+	if enabled {
+		either = r.Route("/then", func(chi.Router) {})
+	} else {
+		either = r.Route("/else", func(chi.Router) {}) // want `^Conditional: unextracted: the router variable either has a different value on another path through the function`
+	}
+	either.Get("/either", handle) // want `^Conditional: GET /else/either$`
+	either = r
+	either.Get("/replaced", handle) // want `^Conditional: GET /replaced$`
+
+	removed := r
+	switch kind {
+	case 1:
+		removed = chi.NewRouter() // want `^Conditional: unextracted: the router variable removed has a different value on another path through the function`
+	}
+	removed.Get("/removed", handle)
+
+	nested := r
+	for range kind {
+		nested.Get("/loop", handle)                      // want `^Conditional: GET /loop$`
+		nested = nested.Route("/n", func(chi.Router) {}) // want `^Conditional: unextracted: the router variable nested has a different value on another path through the function`
+	}
+
+	if enabled {
+		local := r.Route("/local", func(chi.Router) {})
+		local = local.Route("/deeper", func(chi.Router) {})
+		local.Get("/x", handle) // want `^Conditional: GET /local/deeper/x$`
+	}
+}
+
+func Recursive(r chi.Router, depth int) {
+	if depth > 0 {
+		Recursive(r.Route("/nested", func(chi.Router) {}), depth-1) // want `^Recursive: unextracted: the recursive call of Recursive gives the router a different path prefix; register the routes without recursion$`
+	}
+	r.Get("/x", handle) // want `^Recursive: GET /x$`
+}
+
 func notASetup(mux *http.ServeMux) {
 	router := chi.NewRouter()
 	router.Get("/local", handle)

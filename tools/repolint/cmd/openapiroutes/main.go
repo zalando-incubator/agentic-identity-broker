@@ -197,6 +197,9 @@ func readOperations(file string) ([]operation, error) {
 	paths := document.Paths.Content
 	for i := 0; i+1 < len(paths); i += 2 {
 		path, item := paths[i], paths[i+1]
+		if strings.HasPrefix(path.Value, "x-") {
+			continue
+		}
 		if item.Kind != yaml.MappingNode {
 			return nil, fmt.Errorf("%s:%d: the path item of %s is not a mapping", file, path.Line, path.Value)
 		}
