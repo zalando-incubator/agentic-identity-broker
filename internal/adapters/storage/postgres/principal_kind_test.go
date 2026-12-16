@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -245,6 +246,44 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 			assert.False(t, stored.UpdatedAt.Before(session.UpdatedAt))
 			session.UpdatedAt = stored.UpdatedAt
 			assert.Equal(t, session, stored)
+			before := readSessionKindRow(t, f.adapter, f.human.ID)
+			failure := errors.New("provider refresh failed")
+			for _, updated := range []bool{false, true} {
+				result, err := f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
+					assert.Equal(t, before, current)
+					current.EncryptedAccessToken = []byte("must-rollback")
+					if updated {
+						return true, failure
+					}
+					return false, nil
+				})
+				if updated {
+					require.ErrorIs(t, err, failure)
+					assert.Nil(t, result)
+				} else {
+					require.NoError(t, err)
+				}
+				assert.Equal(t, before, readSessionKindRow(t, f.adapter, f.human.ID))
+			}
+			for name, mutate := range map[string]func(*storage.UserSession){
+				"kind":      func(s *storage.UserSession) { s.PrincipalKind = id.PrincipalKindAgent },
+				"agent ID":  func(s *storage.UserSession) { s.ID = f.agent.ID },
+				"principal": func(s *storage.UserSession) { s.Principal = id.NewPrincipal("another-human") },
+				"service":   func(s *storage.UserSession) { s.ServiceID = id.NewServiceID() },
+			} {
+				for _, updated := range []bool{false, true} {
+					result, err := f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
+						mutate(current)
+						return updated, nil
+					})
+					var storageErr *storage.StorageError
+					require.ErrorAs(t, err, &storageErr, name)
+					assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind, name)
+					assert.Nil(t, result)
+					assert.Equal(t, before, readSessionKindRow(t, f.adapter, f.human.ID))
+					assert.Equal(t, f.agent, readSessionKindRow(t, f.adapter, f.agent.ID))
+				}
+			}
 			f.removeHuman(t)
 			session, err = f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(context.Context, *storage.UserSession) (bool, error) {
 				t.Error("agent-only row must never reach human refresh callback")
@@ -332,7 +371,29 @@ func TestSessionPrincipalKindAllKindReferences(t *testing.T) {
 		if want == 2 {
 			f.removeHuman(t)
 		} else if want == 1 {
-			err = NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.human.ServiceID)
+			providers := NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter)
+			provider, err := providers.Get(ctx, f.human.ServiceID)
+			require.NoError(t, err)
+			resourceURL := "https://protected.example.test"
+			issuerChange := *provider
+			issuerChange.Discovery.ResourceURL = &resourceURL
+			issuerChange.Discovery.EnableDiscovery = true
+			now := time.Now().UTC()
+			issuerChange.DiscoveryStatus.LastAttemptAt, issuerChange.DiscoveryStatus.LastSuccessAt = &now, &now
+			issuerChange.IssuerURI = "https://changed-issuer.example.test"
+			require.ErrorIs(t, providers.Update(ctx, &issuerChange, nil), storage.ErrIssuerChangeHasSessions,
+				"agent-only sessions protect issuer changes")
+			resourceChange := *provider
+			resourceChange.Discovery.ResourceURL = &resourceURL
+			resourceChange.Discovery.EnableDiscovery = true
+			resourceChange.DiscoveryStatus.LastAttemptAt, resourceChange.DiscoveryStatus.LastSuccessAt = &now, &now
+			resourceChange.AuthorizationParams = map[string]string{"resource": resourceURL}
+			require.ErrorIs(t, providers.Update(ctx, &resourceChange, nil), storage.ErrResourceChangeHasSessions,
+				"agent-only sessions protect resource/audience changes")
+			stored, err := providers.Get(ctx, f.human.ServiceID)
+			require.NoError(t, err)
+			assert.Equal(t, provider, stored)
+			err = providers.Delete(ctx, f.human.ServiceID)
 			var storageErr *storage.StorageError
 			require.ErrorAs(t, err, &storageErr)
 			assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only session protects service")
@@ -340,6 +401,7 @@ func TestSessionPrincipalKindAllKindReferences(t *testing.T) {
 			require.NoError(t, err)
 		}
 	}
+	require.NoError(t, NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.human.ServiceID), "last session removal releases service protection")
 }
 
 func TestGrantPrincipalKindMethodInventory(t *testing.T) {
@@ -521,16 +583,42 @@ func TestGrantPrincipalKindAllKindReferences(t *testing.T) {
 		if want == 2 {
 			f.removeHuman(t)
 		} else if want == 1 {
-			_, err = NewPermissionSetRepository(f.adapter).Delete(ctx, entry.PermissionSetID)
-			var storageErr *storage.StorageError
-			require.ErrorAs(t, err, &storageErr)
-			assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only grant protects permission set")
-			err = NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.serviceID)
-			require.ErrorAs(t, err, &storageErr)
-			assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only grant protects provider deletion")
-			var referenced bool
-			require.NoError(t, f.adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, f.serviceID).Scan(&referenced))
-			assert.True(t, referenced, "agent-only grant protects provider identity")
+			future := time.Now().Add(time.Hour)
+			for _, expiry := range []*time.Time{nil, &future} {
+				_, err := f.adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE id = $2`, expiry, f.agent.ID)
+				require.NoError(t, err)
+				count, err := sets.CountGrantsReferencingPermissionSet(ctx, entry.PermissionSetID)
+				require.NoError(t, err)
+				assert.Equal(t, 1, count)
+				count, err = capabilities.CountActiveGrantsReferencingCapability(ctx, entry.GrantedCapabilityIDs[0])
+				require.NoError(t, err)
+				assert.Equal(t, 1, count)
+				capabilityRepo := NewCapabilityRepository(f.adapter)
+				definitions, err := capabilityRepo.GetByIDs(ctx, entry.GrantedCapabilityIDs)
+				require.NoError(t, err)
+				require.Len(t, definitions, 1)
+				group, err := capabilityRepo.Get(ctx, definitions[0].GroupID)
+				require.NoError(t, err)
+				update := group.Copy()
+				update.Capabilities = nil
+				requireStorageKind(t, storage.ErrorKindConflict, capabilityRepo.Update(ctx, update))
+				deleted, err := capabilityRepo.Delete(ctx, group.ID)
+				requireStorageKind(t, storage.ErrorKindConflict, err)
+				assert.False(t, deleted, "agent-only active grant protects capability deletion")
+				stored, err := capabilityRepo.Get(ctx, group.ID)
+				require.NoError(t, err)
+				assert.Equal(t, group, stored, "refused mutations are atomic")
+				_, err = NewPermissionSetRepository(f.adapter).Delete(ctx, entry.PermissionSetID)
+				var storageErr *storage.StorageError
+				require.ErrorAs(t, err, &storageErr)
+				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only grant protects permission set")
+				err = NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.serviceID)
+				require.ErrorAs(t, err, &storageErr)
+				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only grant protects provider deletion")
+				var referenced bool
+				require.NoError(t, f.adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, f.serviceID).Scan(&referenced))
+				assert.True(t, referenced, "agent-only grant protects provider identity")
+			}
 			_, err = f.adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE id = $2`, time.Now().Add(-time.Hour), f.agent.ID)
 			require.NoError(t, err)
 		}
@@ -538,4 +626,20 @@ func TestGrantPrincipalKindAllKindReferences(t *testing.T) {
 	var referenced bool
 	require.NoError(t, f.adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, f.serviceID).Scan(&referenced))
 	assert.False(t, referenced, "expired agent grant does not protect provider identity")
+	deleted, err := NewPermissionSetRepository(f.adapter).Delete(ctx, entry.PermissionSetID)
+	require.NoError(t, err)
+	assert.True(t, deleted, "expired agent grant does not prevent permission-set deletion")
+	capabilityRepo := NewCapabilityRepository(f.adapter)
+	definitions, err := capabilityRepo.GetByIDs(ctx, entry.GrantedCapabilityIDs)
+	require.NoError(t, err)
+	require.Len(t, definitions, 1)
+	group, err := capabilityRepo.Get(ctx, definitions[0].GroupID)
+	require.NoError(t, err)
+	update := group.Copy()
+	update.Capabilities = nil
+	require.NoError(t, capabilityRepo.Update(ctx, update), "expired agent grant does not prevent capability removal")
+	deleted, err = capabilityRepo.Delete(ctx, group.ID)
+	require.NoError(t, err)
+	assert.True(t, deleted)
+	require.NoError(t, NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.serviceID))
 }

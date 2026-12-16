@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,6 +73,35 @@ func (f *capabilityCoverageFixture) resolve(t *testing.T) (map[id.ServiceID][]st
 	resolver := &GrantResolver{permissionSetService: psService, capabilities: f.capabilities, consentBaseURL: grantResolverConsentBase}
 	scopes, _, defs, detail, err := resolver.resolveGrantCoverage(context.Background(), f.grant, f.agent, f.serviceID)
 	return scopes, defs, detail, err
+}
+
+func TestGrantResolverSameTextHumanUsesHumanGrant(t *testing.T) {
+	svc, req, grants, sessions := observationFixture(t)
+	principal := id.NewPrincipal(grants.grant.AgentID.String())
+	grants.grant.Principal = principal
+	sessions.session.Principal = principal
+	key, keyset := generateTestRSAKeySet(t)
+	validator, err := NewJWTValidator(&MockJWKSProvider{keySet: keyset}, "https://issuer.example.com", "broker", 0)
+	require.NoError(t, err)
+	svc.jwtValidator = validator
+	evaluator, err := NewCELEvaluator(CELEvaluatorConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp", AuthorizationExpression: "true"})
+	require.NoError(t, err)
+	svc.celEvaluator = evaluator
+	claims := map[string]interface{}{"iss": "https://issuer.example.com", "aud": "broker", "sub": principal.String(),
+		"azp": grants.grant.AgentID.String(), "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()}
+	subject := signServiceTestJWT(t, key, claims)
+	claims["sub"] = "gateway"
+	client := signServiceTestJWT(t, key, claims)
+	resolved, err := svc.GrantResolver().Resolve(t.Context(), GrantResolutionRequest{
+		SubjectToken: subject, ClientAssertion: client, Resource: req.Resource, GrantType: req.GrantType,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, resolved)
+	assert.Equal(t, principal, resolved.Principal)
+	assert.Equal(t, id.PrincipalKindHuman, resolved.Grant.PrincipalKind)
+	assert.Equal(t, grants.grant.ID, resolved.Grant.ID)
+	assert.Equal(t, 1, grants.findByPrincipalAndAgentCalls)
+	assert.Zero(t, sessions.findByPrincipalAndServiceCalls, "grant resolution never borrows a credential")
 }
 
 func TestResolveGrantCoverage_UnionsGrantedCapabilitiesPerService(t *testing.T) {

@@ -663,6 +663,44 @@ func TestAgentGrantCASRetryRevalidatesLinksScopesAndCeilings(t *testing.T) {
 	}
 }
 
+type agentGrantHumanRevokerSpy struct {
+	*lifecycleRefreshRepo
+	calls int
+}
+
+func (r *agentGrantHumanRevokerSpy) RevokeByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (int, error) {
+	r.calls++
+	return r.lifecycleRefreshRepo.RevokeByPrincipalAndAgent(ctx, principal, agentID)
+}
+
+func TestAgentGrantDeleteHasNoHumanSideEffects(t *testing.T) {
+	f := newAgentGrantFixture(t)
+	agentGrant := f.seed()
+	human := agentGrant.Copy()
+	human.ID, human.PrincipalKind = id.NewGrantID(), id.PrincipalKindHuman
+	grants := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{human.ID: human}}
+	refresh := &agentGrantHumanRevokerSpy{lifecycleRefreshRepo: &lifecycleRefreshRepo{}}
+	row := &storage.RefreshTokenSession{Signature: "same-text-human", Principal: human.Principal, AgentID: human.AgentID}
+	require.NoError(t, refresh.Create(f.ctx, row))
+	humanService := NewService(nil, nil, grants, grants, nil, nil, refresh, nil, slog.New(slog.NewJSONHandler(&f.logs, nil)))
+
+	require.NoError(t, f.service.Delete(f.ctx, human.AgentID.String(), nil))
+	assert.Nil(t, f.repo.row)
+	assert.Zero(t, refresh.calls)
+	stored, err := refresh.FindBySignature(f.ctx, row.Signature)
+	require.NoError(t, err)
+	assert.Equal(t, row, stored)
+	assert.Equal(t, human, grants.grants[human.ID])
+	assert.NotContains(t, f.logs.String(), `"event":"consent.grant.revoked"`)
+	assert.Contains(t, f.logs.String(), `"event":"consent.agent_grant.revoked"`)
+
+	require.NoError(t, humanService.RevokeConsent(f.ctx, human.Principal, human.AgentID))
+	assert.Equal(t, 1, refresh.calls, "the human revoker is live, not a no-op double")
+	stored, err = refresh.FindBySignature(f.ctx, row.Signature)
+	require.NoError(t, err)
+	assert.NotNil(t, stored.UsedAt)
+}
+
 func TestAgentGrantLifecycle(t *testing.T) {
 	f := newAgentGrantFixture(t)
 	_, err := f.service.Get(f.ctx, f.agents.row.ID.String())
