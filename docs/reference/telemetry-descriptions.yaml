@@ -206,6 +206,7 @@ attributes:
   impersonation.target_agent_id: ID of the agent that the impersonation request names as its audience.
   impersonation.rule: Name of the impersonation rule whose OPA decision the span evaluates, from the configured rule names.
   impersonation.authorization.action: Outcome of the OPA decision.
+  token_exchange.policy.input_type: Broker-selected policy input family. Token exchange and AuthZEN evaluation use `token_exchange`; approval create and sync use `approval`.
   token_exchange.authorization.action: Bounded outcome of the third-party caller policy evaluation (allow, deny, invalid, error or caller-canceled). Invalid decisions and evaluation failures fail closed; cancellation is not a span error.
   oauth2.refresh.outcome: "Result of the background refresh: `refreshed` when it stored new tokens, `not_due` when no refresh was needed or the session no longer exists, `failed` otherwise."
   oauth2.refresh.triggered_by: Always `background`, because a token exchange started the refresh.

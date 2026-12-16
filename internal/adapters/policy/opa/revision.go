@@ -77,6 +77,12 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Policy
 	if r.telemetry.consumer.EvaluateSpan == tokenExchangeEvaluateSpan {
 		ctx, span := otel.Tracer(telemetryScope).Start(ctx, tokenExchangeEvaluateSpan, trace.WithSpanKind(trace.SpanKindInternal))
 		defer span.End()
+		switch input["type"] {
+		case string(inputTypeTokenExchange):
+			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeTokenExchange)))
+		case string(inputTypeApproval):
+			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeApproval)))
+		}
 		return evaluateQuery(ctx, q, input, func(action evaluationAction, errorType evaluationErrorType) {
 			span.SetAttributes(attribute.String(attrTokenExchangeAction, string(action)))
 			recordEvaluationError(span, errorType, "token exchange policy evaluation failed")
