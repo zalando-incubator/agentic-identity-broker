@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
 
@@ -21,6 +22,7 @@ const (
 // AccessEvaluationRequest is a decoded AuthZEN Access Evaluation request. The bearer client
 // assertion is passed separately and never travels in the body.
 type AccessEvaluationRequest struct {
+	HTTP         policyenvelope.RequestAttributes
 	SubjectType  string
 	SubjectID    string
 	ActionName   string

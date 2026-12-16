@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,116 @@ func decodeApprovalAuthError(t *testing.T, body *httptest.ResponseRecorder) map[
 	var resp map[string]string
 	require.NoError(t, json.NewDecoder(body.Body).Decode(&resp))
 	return resp
+}
+
+type approvalAuthorizeFunc func(context.Context, tokenexchange.ApprovalAuthorizationRequest) (tokenexchange.ApprovalIdentity, error)
+
+func (f approvalAuthorizeFunc) Authorize(ctx context.Context, req tokenexchange.ApprovalAuthorizationRequest) (tokenexchange.ApprovalIdentity, error) {
+	return f(ctx, req)
+}
+
+var _ tokenexchange.ApprovalAuthorizer = approvalAuthorizeFunc(nil)
+
+func TestApprovalMiddleware_AuthorizeOnlyBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		operation, method, path, subject, assertion string
+		middleware                                  func(*ApprovalRequestAuthenticator) func(http.Handler) http.Handler
+	}{
+		{"approval_create", "POST", "/api/approvals?tag=one&tag=two", "subject-marker", "assertion-marker", RequireApprovalSubjectTokenAndClientAssertion},
+		{"approval_sync", "GET", "/api/approvals?principal=alice", "", "assertion-marker", RequireApprovalClientAssertion},
+		{"approval_consume", "POST", "/api/approvals/approval-id/consume", "subject-marker", "", RequireApprovalSubjectToken},
+	} {
+		t.Run(tc.operation, func(t *testing.T) {
+			for _, outcome := range []struct {
+				name          string
+				status        int
+				code, message string
+			}{
+				{"allow", 204, "", ""},
+				{"authentication denied", 401, "unauthorized", "invalid subject token"},
+				{"caller denied", 401, "unauthorized", "client assertion not authorized"},
+				{"agent subject", 403, "forbidden", "agent-subject tokens cannot authenticate approval requests"},
+				{"unavailable", 503, "service_unavailable", "client assertion authorization is unavailable"},
+			} {
+				t.Run(outcome.name, func(t *testing.T) {
+					calls, nextCalls := 0, 0
+					agentID := id.NewAgentID()
+					expected := tokenexchange.ApprovalIdentity{Principal: "alice", AgentID: agentID, GatewayClientID: "gateway"}
+					if tc.operation == "approval_sync" {
+						expected.Principal = ""
+						expected.AgentID = id.AgentID{}
+					}
+					if tc.operation == "approval_consume" {
+						expected.GatewayClientID = ""
+						expected.AgentID = id.AgentID{}
+					}
+					authorizer := approvalAuthorizeFunc(func(_ context.Context, input tokenexchange.ApprovalAuthorizationRequest) (tokenexchange.ApprovalIdentity, error) {
+						calls++
+						assert.Equal(t, tc.operation, input.Operation)
+						assert.Equal(t, tc.subject, input.SubjectToken)
+						assert.Equal(t, tc.assertion, input.ClientAssertion)
+						assert.Equal(t, tc.method, input.HTTP.Method)
+						assert.Equal(t, strings.Split(tc.path, "?")[0], input.HTTP.Path)
+						assert.Equal(t, "HTTP/1.1", input.HTTP.Protocol)
+						assert.Equal(t, "application/json", input.HTTP.ContentType)
+						assert.Equal(t, []string{"kept"}, input.HTTP.Headers["X-Policy-Hint"])
+						assert.Empty(t, input.HTTP.Form, "approval JSON must not be forwarded as policy form facts")
+						if tc.operation == "approval_sync" {
+							assert.Equal(t, id.Principal("alice"), input.PrincipalFilter)
+							assert.Equal(t, "principal=alice", input.HTTP.RawQuery)
+						}
+						if outcome.status != 204 {
+							return tokenexchange.ApprovalIdentity{}, &tokenexchange.ApprovalAuthorizationError{Status: outcome.status, Code: outcome.code, Message: outcome.message}
+						}
+						return expected, nil
+					})
+					auth := NewApprovalRequestAuthenticatorWithAuthorizer(authorizer)
+					handler := tc.middleware(auth)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						nextCalls++
+						identity, ok := ApprovalAuthFromContext(r.Context())
+						assert.True(t, ok)
+						assert.Equal(t, expected.Principal, identity.Principal)
+						assert.Equal(t, expected.AgentID, identity.AgentID)
+						assert.Equal(t, expected.GatewayClientID, identity.GatewayClientID)
+						if tc.subject != "" {
+							p, ok := principal.FromContext(r.Context())
+							assert.True(t, ok)
+							assert.Equal(t, id.Principal("alice"), p)
+						}
+						w.WriteHeader(http.StatusNoContent)
+					}))
+					req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"subject_token":"json-marker","operation":"forged"}`))
+					req.Header.Set("Content-Type", "application/json")
+					req.Header.Set("X-Policy-Hint", "kept")
+					if tc.subject != "" {
+						req.Header.Set("Authorization", "Bearer "+tc.subject)
+					} else {
+						req.Header.Set("Authorization", "Bearer "+tc.assertion)
+					}
+					if tc.operation == "approval_create" {
+						req.Header.Set(ApprovalClientAssertionHeaderName, tc.assertion)
+					}
+					if tc.operation == "approval_consume" {
+						req.Header.Set(ApprovalClientAssertionHeaderName, "must-not-authenticate-this")
+					}
+					rec := httptest.NewRecorder()
+					handler.ServeHTTP(rec, req)
+					assert.Equal(t, 1, calls, "all machine operations delegate exactly once through Authorize only")
+					assert.Equal(t, outcome.status, rec.Code)
+					if outcome.status == 204 {
+						assert.Equal(t, 1, nextCalls)
+					} else {
+						assert.Zero(t, nextCalls)
+						assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+						assert.JSONEq(t, `{"error":"`+outcome.code+`","message":"`+outcome.message+`"}`, rec.Body.String())
+					}
+					for _, marker := range []string{"subject-marker", "assertion-marker", "json-marker", "must-not-authenticate-this"} {
+						assert.NotContains(t, rec.Body.String(), marker)
+					}
+				})
+			}
+		})
+	}
 }
 
 func TestRequireApprovalSubjectTokenAndClientAssertion(t *testing.T) {
