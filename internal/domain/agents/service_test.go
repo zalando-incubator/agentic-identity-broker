@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,147 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type linkAccountRepository struct {
+	ports.ServiceAccountRepository
+	get func(context.Context, id.ServiceID, id.ServiceAccountID) (*model.ServiceAccount, error)
+}
+
+var _ ports.ServiceAccountRepository = (*linkAccountRepository)(nil)
+
+func (r *linkAccountRepository) Get(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+	return r.get(ctx, serviceID, accountID)
+}
+
+func TestWritesRejectInvalidServiceAccountLinks(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		for _, failure := range []string{"missing repository", "missing account", "wrong service", "nil account", "read failure"} {
+			t.Run(operation+"/"+failure, func(t *testing.T) {
+				repo := newMockAgentRepo()
+				existing := desiredAgent()
+				existing.ID = id.NewAgentID()
+				repo.agents[existing.ID] = existing.Copy()
+				before := existing.Copy()
+				candidate := existing.Copy()
+				serviceID, accountID := id.NewServiceID(), id.NewServiceAccountID()
+				candidate.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}
+				var logs bytes.Buffer
+				svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+				cause := errors.New("account repository unavailable")
+				reads := 0
+				if failure != "missing repository" {
+					svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, gotService id.ServiceID, gotAccount id.ServiceAccountID) (*model.ServiceAccount, error) {
+						reads++
+						assert.Equal(t, serviceID, gotService)
+						assert.Equal(t, accountID, gotAccount)
+						switch failure {
+						case "missing account":
+							return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "account not found")
+						case "wrong service":
+							return &model.ServiceAccount{ID: accountID, ServiceID: id.NewServiceID()}, nil
+						case "nil account":
+							return nil, nil
+						default:
+							return nil, cause
+						}
+					}}
+				}
+				_, err := writeAgent(t, svc, repo, existing, candidate, operation)
+				assert.Equal(t, before, repo.agents[existing.ID])
+				assert.Len(t, repo.agents, 1)
+				assert.Empty(t, logs.String())
+				if failure != "missing repository" {
+					assert.Equal(t, 1, reads)
+				}
+				require.Error(t, err, "invalid links must fail closed before persistence")
+				switch failure {
+				case "missing account", "wrong service":
+					requireValidationError(t, err, serviceID.String())
+				case "read failure":
+					assert.ErrorIs(t, err, cause)
+				}
+			})
+		}
+	}
+}
+
+func TestWritesServiceAccountLinksDoNotValidateSavedGrantsOrCeilings(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		t.Run(operation, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			repo.agents[existing.ID] = existing.Copy()
+			candidate := existing.Copy()
+			serviceID, accountID := id.NewServiceID(), id.NewServiceAccountID()
+			candidate.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}
+			locked, reads := false, 0
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+			svc.WithWriteLock(beforeLock{commit: func() { locked = true }})
+			svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, gotService id.ServiceID, gotAccount id.ServiceAccountID) (*model.ServiceAccount, error) {
+				assert.True(t, locked, "account ownership must be read under the agent write lock")
+				assert.Equal(t, serviceID, gotService)
+				assert.Equal(t, accountID, gotAccount)
+				reads++
+				// Link writes check ownership only, not kind or grant ceiling eligibility.
+				return &model.ServiceAccount{ID: accountID, ServiceID: serviceID, Kind: "future-kind"}, nil
+			}}
+			_, err := writeAgent(t, svc, repo, existing, candidate, operation)
+			require.NoError(t, err)
+			assert.Equal(t, 1, reads)
+			linked := 0
+			for _, stored := range repo.agents {
+				if maps.Equal(candidate.ServiceAccountLinks, stored.ServiceAccountLinks) {
+					linked++
+				}
+			}
+			assert.Equal(t, 1, linked)
+		})
+	}
+}
+
+func TestUpdateServiceAccountLinksReplacesDesiredState(t *testing.T) {
+	serviceA, serviceB := id.NewServiceID(), id.NewServiceID()
+	accountA, accountB := id.NewServiceAccountID(), id.NewServiceAccountID()
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{"replace", map[id.ServiceID]id.ServiceAccountID{serviceB: accountB}},
+		{"nil clears", nil},
+		{"empty clears", map[id.ServiceID]id.ServiceAccountID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceA: accountA}
+			repo.agents[existing.ID] = existing.Copy()
+			desired := existing.Copy()
+			desired.ServiceAccountLinks = tc.links
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+			svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+				assert.Equal(t, serviceB, serviceID)
+				assert.Equal(t, accountB, accountID)
+				return &model.ServiceAccount{ID: accountID, ServiceID: serviceID}, nil
+			}}
+			require.NoError(t, svc.Update(context.Background(), existing.ID, desired, UpdateInput{}))
+			assert.True(t, maps.Equal(tc.links, repo.agents[existing.ID].ServiceAccountLinks))
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &fields))
+			assert.Equal(t, "agents.agent.updated", fields["event"])
+			assert.Contains(t, fields, "service_account_links")
+			if len(tc.links) == 0 {
+				assert.Empty(t, fields["service_account_links"])
+			} else {
+				assert.Equal(t, map[string]any{serviceB.String(): accountB.String()}, fields["service_account_links"])
+			}
+			assert.Equal(t, map[string]any{serviceA.String(): accountA.String()}, fields["previous_observed_service_account_links"])
+		})
+	}
+}
 
 // --- hand-rolled mocks (domain convention) ---
 

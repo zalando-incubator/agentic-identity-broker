@@ -25,6 +25,7 @@ var ErrInvalidExternalID = errors.New("invalid external_id")
 // owning the policies that were previously scattered across the handler and builder.
 type Service struct {
 	repo              ports.AgentRepository
+	serviceAccounts   ports.ServiceAccountRepository
 	providerService   ServiceRequirementValidator
 	permissionSets    PermissionSetResolver
 	capabilities      capability.Resolver

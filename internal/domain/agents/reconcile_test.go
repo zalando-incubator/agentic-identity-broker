@@ -3,8 +3,10 @@ package agents
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -21,6 +23,99 @@ import (
 
 func desiredAgent() *storage.Agent {
 	return &storage.Agent{DisplayName: "Research", Description: "Definition", PermissionSets: testPermissionSets()}
+}
+
+func TestReconcileServiceAccountLinksLifecycle(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockAgentRepo()
+	repo.listByExternalIDFn = func(_ context.Context, externalID id.ExternalID) ([]*storage.Agent, error) {
+		for _, agent := range repo.agents {
+			if agent.ExternalID != nil && *agent.ExternalID == externalID {
+				return []*storage.Agent{agent.Copy()}, nil
+			}
+		}
+		return nil, nil
+	}
+	var logs bytes.Buffer
+	svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+	svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+		return &model.ServiceAccount{ID: accountID, ServiceID: serviceID}, nil
+	}}
+	serviceA, serviceB := id.NewServiceID(), id.NewServiceID()
+	accountA, accountB := id.NewServiceAccountID(), id.NewServiceAccountID()
+	desired := desiredAgent()
+	desired.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceA: accountA}
+	created, outcome, err := svc.ReconcileByExternalID(ctx, "registry", desired, ReconcileInput{})
+	require.NoError(t, err)
+	require.Equal(t, ReconcileCreated, outcome)
+	assert.Equal(t, desired.ServiceAccountLinks, created.ServiceAccountLinks)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &fields))
+	assert.Equal(t, "agents.agent.created", fields["event"])
+	assert.Equal(t, map[string]any{serviceA.String(): accountA.String()}, fields["service_account_links"])
+	assert.NotContains(t, fields, "previous_observed_service_account_links")
+	logs.Reset()
+
+	stored := created.Copy()
+	stored.CreatedAt = time.Date(2026, 12, 1, 1, 2, 3, 123456789, time.UTC)
+	stored.UpdatedAt = stored.CreatedAt.Add(time.Hour)
+	repo.agents[stored.ID] = stored.Copy()
+	writes := 0
+	repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+		writes++
+		repo.agents[agent.ID] = agent.Copy()
+		return nil
+	}
+	t.Run("rebuilt map replay keeps timestamps and emits no audit", func(t *testing.T) {
+		replay := desired.Copy()
+		replay.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceA: accountA}
+		got, result, err := svc.ReconcileByExternalID(ctx, "registry", replay, ReconcileInput{})
+		require.NoError(t, err)
+		assert.Equal(t, ReconcileUnchanged, result)
+		assert.Equal(t, stored, got)
+		assert.Zero(t, writes)
+		assert.Empty(t, logs.String())
+	})
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{"replace", map[id.ServiceID]id.ServiceAccountID{serviceB: accountB}},
+		{"nil clears", nil},
+		{"empty clears", map[id.ServiceID]id.ServiceAccountID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo.agents[stored.ID] = stored.Copy()
+			logs.Reset()
+			before := writes
+			candidate := desired.Copy()
+			candidate.ServiceAccountLinks = tc.links
+			got, result, err := svc.ReconcileByExternalID(ctx, "registry", candidate, ReconcileInput{})
+			require.NoError(t, err)
+			assert.Equal(t, ReconcileUpdated, result)
+			assert.True(t, maps.Equal(tc.links, got.ServiceAccountLinks))
+			assert.True(t, maps.Equal(tc.links, repo.agents[stored.ID].ServiceAccountLinks))
+			assert.Equal(t, stored.CreatedAt, got.CreatedAt)
+			assert.Equal(t, before+1, writes)
+			var audit map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &audit))
+			assert.Equal(t, "agents.agent.updated", audit["event"])
+			assert.Contains(t, audit, "service_account_links")
+			assert.Equal(t, map[string]any{serviceA.String(): accountA.String()}, audit["previous_observed_service_account_links"])
+			logs.Reset()
+			// nil and an empty desired map are the same definition after clearing.
+			replay := candidate.Copy()
+			if len(tc.links) == 0 {
+				replay.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{}
+			}
+			again, replayOutcome, err := svc.ReconcileByExternalID(ctx, "registry", replay, ReconcileInput{})
+			require.NoError(t, err)
+			assert.Equal(t, ReconcileUnchanged, replayOutcome)
+			assert.Equal(t, got, again)
+			assert.Equal(t, before+1, writes)
+			assert.Empty(t, logs.String())
+		})
+	}
 }
 
 func TestReconcileLifecycle(t *testing.T) {
