@@ -20,7 +20,9 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
@@ -124,7 +126,12 @@ var _ = Describe("OPA token-exchange authorization", func() {
 					Expect(j.storage.UserGrants().Update(ctx, j.grant)).To(Succeed())
 				}},
 				{"permission set no longer declared", "User authorization is insufficient. Please re-consent.", "grant_authorization", "grant_permission_set_undeclared", 403, true, func() {
-					j.agent.PermissionSets = nil
+					replacement := fixtures.OPATokenExchangePermissionSet()
+					replacement.ID = id.NewPermissionSetID()
+					replacement.CanonicalID = nil
+					replacement.Name = "Replacement platform reader"
+					Expect(j.storage.PermissionSets().Create(ctx, replacement)).To(Succeed())
+					j.agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: replacement.ID, RequirementType: storage.RequirementTypeOptional}}
 					Expect(j.storage.Agents().Update(ctx, j.agent)).To(Succeed())
 				}, func() {
 					j.agent.PermissionSets = originalAgentSets
