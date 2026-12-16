@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,6 +110,53 @@ func TestCheck(t *testing.T) {
 			edits: []edit{{adminFile, "paths:\n", "paths:\n  x-owner: platform\n  x-routes:\n    get:\n      responses: {}\n"}},
 		},
 		{
+			name: "yaml alias path item",
+			edits: []edit{{
+				enduserFile,
+				"paths:\n  /health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+				"paths:\n  x-health: &health_item\n    get:\n      responses:\n        \"200\":\n          description: OK\n  /health: *health_item\n",
+			}},
+		},
+		{
+			name: "yaml merge under paths and path item",
+			edits: []edit{{
+				enduserFile,
+				"paths:\n  /health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+				"x-merged-paths: &merged_paths\n  /api/unrouted:\n    get:\n      responses:\n        \"200\":\n          description: OK\n" +
+					"x-merged-ops: &merged_ops\n  post:\n    responses:\n      \"204\":\n        description: No Content\n" +
+					"paths:\n  <<: *merged_paths\n  /health:\n    <<: *merged_ops\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+			}},
+			want: []string{
+				enduserFile + ":7: the operation GET /api/unrouted has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+				enduserFile + ":12: the operation POST /health has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+			},
+		},
+		{
+			name: "local path item ref resolved",
+			edits: []edit{{
+				enduserFile,
+				"paths:\n  /health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n",
+				"x-path-items:\n  health:\n    get:\n      responses:\n        \"200\":\n          description: OK\n" +
+					"  unrouted:\n    post:\n      responses:\n        \"204\":\n          description: No Content\n" +
+					"paths:\n  /health:\n    $ref: \"#/x-path-items/health\"\n  /api/ref-missing:\n    $ref: \"#/x-path-items/unrouted\"\n",
+			}},
+			want: []string{
+				enduserFile + ":20: the operation POST /api/ref-missing has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+			},
+		},
+		{
+			name: "literal colon segment does not match template parameter",
+			edits: []edit{
+				{routingFile, `authenticated.Get("/me", h.Agents)`, `authenticated.Get("/me", h.Agents)
+			authenticated.Get("/:health", h.Agents)`},
+				{enduserFile, "  /api/me:\n", "  /api/{health}:\n    get:\n      responses:\n        \"200\":\n          description: OK\n  /api/me:\n"},
+			},
+			want: []string{
+				routingFile + ":41:4: the route GET /api/:health is not an operation of api/enduser/openapi.yaml; define the operation in the document before the route" + sourceSuffix,
+				enduserFile + ":17: the operation GET /api/{health} has no route in SetupEnduserRoutes of internal/adapters/http/routing; register the route or remove the operation" + sourceSuffix,
+			},
+		},
+		{
 			name:  "method differs",
 			edits: []edit{{routingFile, `authenticated.Get("/me", h.Agents)`, `authenticated.Post("/me", h.Agents)`}},
 			want: []string{
@@ -169,9 +217,24 @@ func TestCheckErrors(t *testing.T) {
 			want:  "undefined: middleware",
 		},
 		{
-			name:  "path item reference",
+			name:  "unresolved local path item reference",
 			edits: []edit{{adminFile, "  /api/agents:\n", "  /api/referenced:\n    $ref: \"#/components/pathItems/Referenced\"\n  /api/agents:\n"}},
-			want:  "openapi.yaml:12: the path item of /api/referenced is a reference, which openapiroutes does not read",
+			want:  "openapi.yaml:12: the path item of /api/referenced references \"#/components/pathItems/Referenced\", which does not resolve",
+		},
+		{
+			name:  "external path item reference",
+			edits: []edit{{adminFile, "  /api/agents:\n", "  /api/referenced:\n    $ref: \"other.yaml#/paths/referenced\"\n  /api/agents:\n"}},
+			want:  "openapi.yaml:12: the path item of /api/referenced references \"other.yaml#/paths/referenced\", which openapiroutes cannot resolve",
+		},
+		{
+			name:  "cyclic path item reference",
+			edits: []edit{{adminFile, "paths:\n", "x-items:\n  a:\n    $ref: \"#/x-items/b\"\n  b:\n    $ref: \"#/x-items/a\"\npaths:\n  /api/cycle:\n    $ref: \"#/x-items/a\"\n"}},
+			want:  "has a cyclic reference \"#/x-items/a\"",
+		},
+		{
+			name:  "invalid yaml merge target",
+			edits: []edit{{adminFile, "paths:\n", "paths:\n  <<: invalid\n"}},
+			want:  "YAML merge value is not a mapping",
 		},
 		{
 			name:  "document without paths",
@@ -189,9 +252,30 @@ func TestCheckErrors(t *testing.T) {
 	}
 }
 
+func TestDuplicateExceptions(t *testing.T) {
+	withDuplicate := append(slices.Clone(exceptions), exception{
+		document:   enduserFile,
+		method:     "GET",
+		path:       "/ready",
+		difference: operationWithoutRoute,
+		reason:     "duplicate probe exception",
+	})
+	got, err := check(brokerFixture(t), contracts, withDuplicate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		enduserFile + ": duplicate exception for GET /ready (duplicate probe exception); remove the duplicate from the exception list" + sourceSuffix,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("check() returned\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // The acceptance of issue #660 limits the exceptions to the probe routes and the SPA routes.
 func TestExceptionsAreProbeAndSPARoutes(t *testing.T) {
 	permitted := map[string]bool{"GET /health": true, "GET /ready": true, "GET /*": true, "HEAD /*": true}
+	seen := map[string]bool{}
 	for _, exception := range exceptions {
 		if !permitted[exception.method+" "+exception.path] {
 			t.Errorf("exception for %s %s in %s: only the probe routes and the SPA routes can be exceptions", exception.method, exception.path, exception.document)
@@ -199,5 +283,10 @@ func TestExceptionsAreProbeAndSPARoutes(t *testing.T) {
 		if !slices.ContainsFunc(contracts, func(c contract) bool { return c.document == exception.document }) {
 			t.Errorf("exception for %s %s names %s, which is not a document of a contract", exception.method, exception.path, exception.document)
 		}
+		uniqueKey := fmt.Sprintf("%s %d %s %s", exception.document, exception.difference, exception.method, exception.path)
+		if seen[uniqueKey] {
+			t.Errorf("duplicate exception for %s %s in %s", exception.method, exception.path, exception.document)
+		}
+		seen[uniqueKey] = true
 	}
 }
