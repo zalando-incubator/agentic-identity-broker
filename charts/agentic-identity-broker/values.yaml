@@ -688,23 +688,18 @@ broker:
       # When multiAgentClient.enabled = true: read the agent ID claim directly:
       #   "subject_token.x_agent_id"  (use your configured agentIdClaimName)
       agentIdExpression: "resolveAgentIdByClientId(subject_token.azp)"
-    # Token-exchange OPA chart design (see README for the deployment contract):
-    # broker.tokenExchange.authorization.opa owns policy.configFile OR policy.path,
-    # startupTimeout (30s; 0s default or 1s..5m), package (aib.broker.token_exchange),
-    # decision (result), evaluationTimeout (100ms; 0s default or 10ms..5s).
-    # Render only the selected cel/opa block. Mount bootstrap, rotating token and local bundle
-    # with existing broker.extraVolumes/extraVolumeMounts; no new Secret ownership is introduced.
-    # The design requires rejection of unknown OPA keys and legacy policyUrl/policyPath.
-    # Impersonation keys/ownership stay unchanged; standalone ExtProc settings do not belong here.
     authorization:
-      # -- Authorization type: "cel" (recommended)
+      # -- Selected engine: "cel" or "opa". Only its block renders.
       type: "cel"
-      cel:
-        # -- CEL boolean expression evaluated per token exchange request.
-        # Default: "true" (allow all valid clients with valid JWTs).
-        expression: "true"
-        # -- CEL evaluation timeout (e.g. "100ms", "5s")
-        evaluationTimeout: "100ms"
+      # -- CEL expression/evaluationTimeout default to "true"/"100ms" only when CEL is selected.
+      cel: {}
+      # -- OPA policy.configFile (managed bootstrap) OR policy.path (local bundle), absolute paths.
+      # Mount bootstrap, bundle and rotating token through extraVolumes/extraVolumeMounts.
+      # Optional startupTimeout: 0s (default 30s) or 1s..5m; evaluationTimeout: 0s (default
+      # 100ms) or 10ms..5s. Defaults apply in the broker, never to an inactive block.
+      # Optional package: aib.broker.token_exchange; decision: result.
+      # Unknown keys and legacy policyUrl/policyPath are rejected; impersonation is unchanged.
+      opa: {}
 
   # Proactive third-party token refresh
   tokenRefresh:
