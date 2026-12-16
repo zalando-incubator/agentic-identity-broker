@@ -67,6 +67,7 @@ type Adapter struct {
 	agentGrantAgents             ports.AgentGrantAgentReader
 	serviceAccountLinks          ports.ServiceAccountLinkRepository
 	serviceAccounts              ports.ServiceAccountRepository
+	serviceAccountCeilings       ports.ServiceAccountCeilingReader
 	domainEvents                 ports.DomainEventAppender
 	domainEventRetention         ports.DomainEventRetention
 	domainEventReferences        ports.DomainEventReferenceReader
@@ -116,6 +117,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 	providerRepo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(pgAdapter)
 	capabilities := postgres.NewCapabilityRepository(pgAdapter)
 	agents := postgres.NewAgentRepository(pgAdapter)
+	serviceAccounts := postgres.NewServiceAccountRepository(pgAdapter)
 
 	return &Adapter{
 		lifecycle:                    pgAdapter,
@@ -152,7 +154,8 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		agentGrants:                  postgres.NewAgentGrantRepository(pgAdapter),
 		agentGrantAgents:             agents,
 		serviceAccountLinks:          postgres.NewServiceAccountLinkRepository(pgAdapter),
-		serviceAccounts:              postgres.NewServiceAccountRepository(pgAdapter),
+		serviceAccounts:              serviceAccounts,
+		serviceAccountCeilings:       serviceAccounts,
 		domainEvents:                 pgAdapter,
 		domainEventRetention:         pgAdapter,
 		domainEventReferences:        pgAdapter,
@@ -222,7 +225,7 @@ func (a *Adapter) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscover
 	return a.discoveryStatusWriter
 }
 
-// AgentGrants returns the agent-kind grant repository scaffold.
+// AgentGrants returns the agent-kind grant repository.
 func (a *Adapter) AgentGrants() ports.AgentGrantRepository {
 	return a.agentGrants
 }
@@ -240,6 +243,11 @@ func (a *Adapter) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 // ServiceAccounts returns the service-account repository.
 func (a *Adapter) ServiceAccounts() ports.ServiceAccountRepository {
 	return a.serviceAccounts
+}
+
+// ServiceAccountCeilings returns the credential-free batch ceiling reader.
+func (a *Adapter) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
+	return a.serviceAccountCeilings
 }
 
 // UserGrants returns the UserGrantRepository interface implementation.
