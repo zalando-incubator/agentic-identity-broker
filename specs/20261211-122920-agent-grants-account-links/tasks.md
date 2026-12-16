@@ -234,6 +234,10 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 **Frontend** (Principle XI — if applicable): No frontend implementation was designed. T082 validates regression behavior; do not add UI components, CSS, screenshots or Wireloom work to this backend feature.
 
+## Validation Repair
+
+- [X] T085 Repair `tests/e2e/capability_model_upgrade_test.go` to seed migration-053 rows through explicit historical SQL rather than current repositories, close historical writers before applying all production migrations, and start the current Builder only at schema 061. Preserve all three capability-upgrade acceptance assertions and encrypted session fixtures. Remove the obsolete container requirement and `docker` label so this embedded-PostgreSQL journey runs in the normal backend suite; validate with the focused journey and `just check` (FR-016; DB-004; Principles VIII, IX, XIII; `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` decision 8; `adrs/20261210-160625-embedded-postgres-test-servers.md`).
+
 ## Dependencies & Execution Order
 
 ### Design reading routes for implementation handoffs
