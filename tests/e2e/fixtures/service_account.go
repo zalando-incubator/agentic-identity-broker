@@ -37,7 +37,7 @@ func CompanyPlatformService() *model.ThirdpartyOAuth2ProviderEntity {
 
 // NamedPlatformService returns a service with a fresh ID and the given canonical ID.
 func NamedPlatformService(canonicalID string) *model.ThirdpartyOAuth2ProviderEntity {
-	service := ServiceWithID(id.NewServiceID().String())
+	service := ServiceWithID(id.NewServiceID())
 	service.DisplayName = "Company Platform " + canonicalID
 	service.CanonicalID = &canonicalID
 	service.ProtectedResources = []string{"https://" + canonicalID + ".example.com/api"}
