@@ -44,6 +44,9 @@ on:
 
 concurrency:
   # A dispatched security run queues with scheduled runs, so the later run sees the earlier run's fix PR.
+  # Other events keep the compiler's default group.
+  group: "gh-aw-${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && 'scheduled' || contains(github.actor, '[bot]') && github.run_id || github.event.issue.number || github.event.pull_request.number || github.run_id }}"
+  queue: max
   job-discriminator: ${{ (github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && 'scheduled' || github.run_id }}
 
 timeout-minutes: 60
@@ -277,7 +280,7 @@ jobs:
               new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #${number}\\b`, "i").test(item.body ?? ""));
             const exempt = Math.min(1, pullRequests.filter(closesSecurityIssue).length);
             const requested = pullRequests.length - exempt;
-            if (open + requested > 8) {
+            if (requested > 0 && open + requested > 8) {
               throw new Error(`Repo Assist PR capacity exceeded: ${open} open + ${requested} requested; maximum 8. Maintain existing PRs instead.`);
             }
             console.log(`Repo Assist PR capacity: ${open} open, ${requested} requested, ${exempt} security fix exempt; outputs allowed.`);
