@@ -1154,7 +1154,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
-			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
+			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), b.storage.ServiceAccountLinks(), time.Now, b.logger),
 			app.ProviderService, b.logger),
 		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
 		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),

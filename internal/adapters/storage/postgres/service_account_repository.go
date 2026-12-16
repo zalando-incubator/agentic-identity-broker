@@ -121,6 +121,10 @@ func classifyServiceAccountError(operation string, err error) error {
 			}
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, err, "service account already exists")
 		case "23503":
+			if operation == "ServiceAccountRepository.Delete" && pgErr.ConstraintName == "fk_agent_service_account_links_account" {
+				return storage.NewStorageError(operation, storage.ErrorKindConflict,
+					fmt.Errorf("%w: %w", ports.ErrServiceAccountLinked, err), ports.ErrServiceAccountLinked.Error())
+			}
 			return storage.NewStorageError(operation, storage.ErrorKindNotFound, fmt.Errorf("%w: %w", ports.ErrNotFound, err), "service not found")
 		case "23514":
 			return storage.NewStorageError(operation, storage.ErrorKindValidation, err, "service account violates a table constraint")

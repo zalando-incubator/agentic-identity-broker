@@ -122,6 +122,7 @@ spans:
   storage.list.agent: Lists all agents with their client URIs.
   storage.list.capability_group: Lists all capability groups by name, with their capabilities and their service scopes.
   storage.list.permission_set: Lists all permission sets, or those that include a capability that needs one service.
+  storage.is_linked.service_account_link: Checks whether any agent links a service account, independently of saved grants.
   storage.list.service_account: Lists the service accounts of a service in canonical ID byte order.
   storage.list.thirdparty_provider: Lists all third-party services.
   storage.list.user_grants_by_principal: Retrieves the active grants of a principal across all agents.

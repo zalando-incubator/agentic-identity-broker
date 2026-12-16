@@ -143,6 +143,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_references.domain_event`](#storageget_referencesdomain_event) | Client | `storage` | Yes | Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out. |
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
 | [`storage.increment_version.approval_sync`](#storageincrement_versionapproval_sync) | Client | `storage` | Yes | Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent. |
+| [`storage.is_linked.service_account_link`](#storageis_linkedservice_account_link) | Client | `storage` | Yes | Checks whether any agent links a service account, independently of saved grants. |
 | [`storage.list.agent`](#storagelistagent) | Client | `storage` | Yes | Lists all agents with their client URIs. |
 | [`storage.list.capability_group`](#storagelistcapability_group) | Client | `storage` | Yes | Lists all capability groups by name, with their capabilities and their service scopes. |
 | [`storage.list.permission_set`](#storagelistpermission_set) | Client | `storage` | Yes | Lists all permission sets, or those that include a capability that needs one service. |
@@ -1691,6 +1692,19 @@ Started in `internal/adapters/storage/postgres/approval_sync_state_repository.go
 | Attribute | Values |
 |---|---|
 | `db.operation` | `IncrementApprovalSyncVersion` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.is_linked.service_account_link
+
+Checks whether any agent links a service account, independently of saved grants.
+
+Started in `internal/adapters/storage/postgres/service_account_link_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `IsLinked` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

@@ -201,13 +201,13 @@ func (l fakeServiceLookup) Get(_ context.Context, serviceID id.ServiceID) (*mode
 	return &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}, nil
 }
 
-type stubBindings struct {
-	bound bool
-	err   error
+type stubLinks struct {
+	linked bool
+	err    error
 }
 
-func (b stubBindings) IsBound(context.Context, id.ServiceAccountID) (bool, error) {
-	return b.bound, b.err
+func (b stubLinks) IsLinked(context.Context, id.ServiceAccountID) (bool, error) {
+	return b.linked, b.err
 }
 
 // principalPolicyLogHandler stands in for the principal policy of LOGGING.md section 5.
@@ -261,7 +261,7 @@ type saHarness struct {
 	other      id.ServiceID
 	now        time.Time
 	logs       *bytes.Buffer
-	bindings   *stubBindings
+	links      *stubLinks
 }
 
 func newSAHarness(t *testing.T) *saHarness {
@@ -270,11 +270,11 @@ func newSAHarness(t *testing.T) *saHarness {
 		repo: newFakeServiceAccountRepo(), encryption: &recordingEncryption{},
 		serviceID: id.NewServiceID(), other: id.NewServiceID(),
 		now:  time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC),
-		logs: &bytes.Buffer{}, bindings: &stubBindings{},
+		logs: &bytes.Buffer{}, links: &stubLinks{},
 	}
 	logger := slog.New(principalPolicyLogHandler{slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})})
 	h.service = NewServiceAccountService(h.repo, h.encryption, fakeServiceLookup{h.serviceID: true, h.other: true},
-		h.bindings, func() time.Time { return h.now }, logger)
+		h.links, func() time.Time { return h.now }, logger)
 	return h
 }
 
@@ -361,7 +361,7 @@ func requireValidation(t *testing.T, err error, message string) {
 
 func TestNewServiceAccountService_RequiresLogger(t *testing.T) {
 	assert.Panics(t, func() {
-		NewServiceAccountService(newFakeServiceAccountRepo(), &recordingEncryption{}, fakeServiceLookup{}, NoServiceAccountBindings{}, time.Now, nil)
+		NewServiceAccountService(newFakeServiceAccountRepo(), &recordingEncryption{}, fakeServiceLookup{}, NoServiceAccountLinks{}, time.Now, nil)
 	})
 }
 
@@ -900,7 +900,7 @@ func TestServiceAccountService_Delete(t *testing.T) {
 		h.assertLogsFreeOf(t, jwt)
 	})
 
-	t.Run("not found, stale version and bound account change nothing", func(t *testing.T) {
+	t.Run("not found, stale version and linked account change nothing", func(t *testing.T) {
 		h := newSAHarness(t)
 		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
 		h.resetLogs()
@@ -909,15 +909,15 @@ func TestServiceAccountService_Delete(t *testing.T) {
 		assert.True(t, ports.IsNotFoundErr(h.service.Delete(ctx, saOperator, h.other, created.Account.ID, nil)))
 		require.ErrorIs(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, new(int64(2))), ports.ErrServiceAccountVersionMismatch)
 
-		h.bindings.bound = true
+		h.links.linked = true
 		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
-		require.ErrorIs(t, err, ErrServiceAccountBound)
+		require.ErrorIs(t, err, ErrServiceAccountLinked)
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 		assert.Equal(t, "service account is linked by an agent", storageErr.Message)
 
-		h.bindings.bound, h.bindings.err = false, errors.New("grant store down")
+		h.links.linked, h.links.err = false, errors.New("link store down")
 		require.Error(t, h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil))
 
 		assert.Len(t, h.repo.accounts, 1)
@@ -927,7 +927,7 @@ func TestServiceAccountService_Delete(t *testing.T) {
 
 type serviceAccountTestLinks map[id.AgentID]id.ServiceAccountID
 
-func (links serviceAccountTestLinks) IsBound(_ context.Context, accountID id.ServiceAccountID) (bool, error) {
+func (links serviceAccountTestLinks) IsLinked(_ context.Context, accountID id.ServiceAccountID) (bool, error) {
 	for _, linkedID := range links {
 		if linkedID == accountID {
 			return true, nil
@@ -943,13 +943,13 @@ func TestServiceAccountService_DeleteLinkProtection(t *testing.T) {
 	created := h.create(t, "linked-account", jwt)
 	first, second := id.NewAgentID(), id.NewAgentID()
 	links := serviceAccountTestLinks{first: created.Account.ID, second: created.Account.ID}
-	h.service.bindings = links
+	h.service.links = links
 	h.resetLogs()
 	writes := h.repo.writes
 
 	for _, remaining := range []int{2, 1} {
 		err := h.service.Delete(ctx, saOperator, h.serviceID, created.Account.ID, nil)
-		require.ErrorIs(t, err, ErrServiceAccountBound)
+		require.ErrorIs(t, err, ErrServiceAccountLinked)
 		var storageErr *storage.StorageError
 		require.ErrorAs(t, err, &storageErr)
 		assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
@@ -994,12 +994,20 @@ func TestServiceAccountService_DeleteLinkFKRace(t *testing.T) {
 			assert.Equal(t, writes, h.repo.writes)
 			assert.Equal(t, created.Account, h.repo.accounts[created.Account.ID])
 			assert.Empty(t, h.eventRecords(t, "service.service_account.deleted"))
-			require.ErrorIs(t, err, ErrServiceAccountBound)
+			require.ErrorIs(t, err, ErrServiceAccountLinked)
 			records := h.eventRecords(t, "service.service_account.write_failed")
 			require.Len(t, records, 1)
 			assert.Equal(t, "WARN", records[0]["level"])
 			assert.Equal(t, "conflict", records[0]["error_kind"])
 			assert.Equal(t, "delete", records[0]["operation"])
+			keys := make([]string, 0, len(records[0]))
+			for key := range records[0] {
+				keys = append(keys, key)
+			}
+			assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "operator_principal", "service_id", "service_account_id", "operation", "error_kind"}, keys)
+			assert.Equal(t, "policy(ops-admin@example.com)", records[0]["operator_principal"])
+			assert.Equal(t, h.serviceID.String(), records[0]["service_id"])
+			assert.Equal(t, created.Account.ID.String(), records[0]["service_account_id"])
 			h.assertLogsFreeOf(t, jwt)
 		})
 	}

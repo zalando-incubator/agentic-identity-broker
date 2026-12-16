@@ -86,7 +86,7 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 	require.NoError(t, err)
 	providers, owner, other := serviceAccountEncryptionProviders(t)
 	accounts := &serviceAccountEncryptionRepo{}
-	service := thirdparty.NewServiceAccountService(accounts, encryption, providers, thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
+	service := thirdparty.NewServiceAccountService(accounts, encryption, providers, thirdparty.NoServiceAccountLinks{}, time.Now, slog.New(slog.DiscardHandler))
 	jwt := signedServiceAccountJWT(t)
 
 	view, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(jwt))
@@ -111,7 +111,7 @@ func TestServiceAccountCreateWithFailingEncryptionStoresNothing(t *testing.T) {
 	ctx := context.Background()
 	providers, owner, _ := serviceAccountEncryptionProviders(t)
 	accounts := &serviceAccountEncryptionRepo{}
-	service := thirdparty.NewServiceAccountService(accounts, failingEncryption{}, providers, thirdparty.NoServiceAccountBindings{}, time.Now, slog.New(slog.DiscardHandler))
+	service := thirdparty.NewServiceAccountService(accounts, failingEncryption{}, providers, thirdparty.NoServiceAccountLinks{}, time.Now, slog.New(slog.DiscardHandler))
 
 	_, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(signedServiceAccountJWT(t)))
 

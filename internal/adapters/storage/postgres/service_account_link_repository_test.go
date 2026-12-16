@@ -15,6 +15,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
 )
 
 func newLinkTestAccount(t *testing.T, adapter *Adapter) *model.ServiceAccount {
@@ -87,9 +88,13 @@ func TestServiceAccountLinkRepository_IsLinked(t *testing.T) {
 		{"missing account", id.NewServiceAccountID(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			recorder := recordStorageSpans(t)
 			linked, err := repo.IsLinked(ctx, tc.id)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, linked)
+			span := requireOneStorageSpan(t, recorder, "storage.is_linked.service_account_link")
+			assertStorageSpanResult(t, span, codes.Unset, "", "")
+			assert.Equal(t, map[string]string{"db.system": "postgresql", "db.operation": "IsLinked"}, spanAttributes(span))
 		})
 	}
 	t.Run("clearing one of two agents keeps the account linked", func(t *testing.T) {
