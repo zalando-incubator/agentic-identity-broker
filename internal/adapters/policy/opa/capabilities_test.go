@@ -3,6 +3,7 @@ package opa
 import (
 	"testing"
 
+	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -61,6 +62,24 @@ func TestImportAliasNamedLikeARemovedBuiltinIsAllowed(t *testing.T) {
 	})
 	require.Nil(t, rej, "the call resolves to data.helpers.send, not the removed built-in")
 	require.NotNil(t, compiled)
+}
+
+func TestRestrictedCapabilitiesMatchCurrentOPANondeterminism(t *testing.T) {
+	caps, removed := restrictedCapabilities()
+	kept := map[string]bool{}
+	for _, builtin := range caps.Builtins {
+		kept[builtin.Name] = true
+	}
+	exceptions := map[string]bool{"time.now_ns": true, "io.jwt.decode_verify": true}
+	assert.Equal(t, exceptions, clockBuiltins, "adding exceptions changes the security contract")
+	for _, builtin := range ast.CapabilitiesForThisVersion().Builtins {
+		prohibited := builtin.Nondeterministic && !exceptions[builtin.Name]
+		assert.Equal(t, prohibited, removed[builtin.Name], builtin.Name)
+		assert.Equal(t, !prohibited, kept[builtin.Name], builtin.Name)
+	}
+	for name := range exceptions {
+		assert.True(t, kept[name], name)
+	}
 }
 
 func TestRestrictedCapabilitiesKeepClockBuiltins(t *testing.T) {

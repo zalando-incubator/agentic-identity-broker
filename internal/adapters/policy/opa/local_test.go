@@ -55,6 +55,13 @@ func TestLocalBundleIsAdmittedOnce(t *testing.T) {
 	writeTree(t, dir, map[string]string{"governance/data.json": `{"allowed": false}`})
 	time.Sleep(100 * time.Millisecond)
 	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
+	restarted, err := loadLocalSource(t, dir, discardLogger())
+	require.NoError(t, err)
+	require.NoError(t, awaitReady(t, restarted, time.Second))
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, restarted.Current()), "a restart reads the changed data")
+	assert.Equal(t, src.Current().Label(), restarted.Current().Label(), "reusing a manifest label does not reuse an admission")
+	assert.NotEqual(t, src.Current().AdmissionID(), restarted.Current().AdmissionID())
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()), "the previous engine remains independent")
 
 	without := t.TempDir()
 	writeTree(t, without, map[string]string{"p.rego": allowPolicy, "data.json": `{"governance": {"allowed": true}}`})
