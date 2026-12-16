@@ -45,7 +45,7 @@ The broker cannot tell which providers invalidate the previous token.
 - **Earlier errors:** a refresh that fails for another reason, such as rejected client credentials, now fails exchanges up to `token_refresh.lookahead_duration` before the token expires, instead of at expiry.
 - **Latency:**
   - One exchange per session and token lifetime waits for a provider call.
-  - The wait is bounded, so it stays below a caller's timeout as long as `exchange_wait` is set below that timeout. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`).
+  - The wait is bounded, so it stays below a caller's timeout as long as `exchange_wait` is set below that timeout. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`). The exception is a token that expires during the wait: that exchange waits for the refresh, as one that finds an expired token does.
   - When a provider is slower than the wait, that exchange behaves as before, except that the caller doesn't cache the token.
   - While a provider fails transiently inside the window, every exchange for the session returns the current token with `expires_in` `0`, so callers don't cache it. Each exchange starts or joins a refresh and can wait up to `exchange_wait`, and the provider gets one refresh after another instead of a few per window.
 - **Shorter outage fallback:** ExtProc serves a cached token while it can't reach the broker for up to `expires_in` plus 5 seconds. That now ends a lookahead earlier, and a token returned inside the window has no fallback. In those last 5 seconds, an exchange through another replica can refresh the session and invalidate the token, so the fallback reduces stale-token use but doesn't rule it out.
