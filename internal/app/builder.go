@@ -10,7 +10,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/telemetryhttp"
 	"github.com/lestrrat-go/jwx/v4/jwk"
@@ -148,27 +151,61 @@ type App struct {
 	jwksPublisherHealth ports.JWKSPublisherHealthPort
 	keyFileHealth       []ports.JWKSHealthPort
 
-	impersonationPolicy *impersonation.Service
+	policyEngines []policyEngineLifecycle
 
 	// Shutdown must be called on graceful shutdown to release background resources
 	// (e.g. permission-set eviction and OAuth2 expired-record cleanup).
 	Shutdown func(context.Context) error
 }
 
-// AwaitStartup completes the startup steps that run once the servers serve: it waits up to
-// startup_timeout for the impersonation policy engine's first admitted revision. An error means
-// startup failed and the broker must stop.
-func (a *App) AwaitStartup(ctx context.Context) error {
-	if a == nil || a.impersonationPolicy == nil {
-		return nil
-	}
-	return a.impersonationPolicy.AwaitPolicyEngine(ctx)
+type policyEngineLifecycle struct {
+	await func(context.Context) error
+	ready func() bool
+	close func(context.Context) error
 }
 
-// EnduserReady reports whether the end-user server may receive traffic: the impersonation policy
-// engine, when configured, has admitted its first revision.
+func (a *App) addPolicyEngine(engine policyEngineLifecycle) {
+	var once sync.Once
+	var closeErr error
+	closeEngine := engine.close
+	engine.close = func(ctx context.Context) error {
+		once.Do(func() { closeErr = closeEngine(ctx) })
+		return closeErr
+	}
+	a.policyEngines = append(a.policyEngines, engine)
+	a.chainShutdown(engine.close)
+}
+
+// AwaitStartup awaits every configured engine concurrently. Each engine owns its startup deadline;
+// any failure cancels the other waits and closes all engines before startup fails.
+func (a *App) AwaitStartup(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	group, waitCtx := errgroup.WithContext(ctx)
+	for _, engine := range a.policyEngines {
+		group.Go(func() error { return engine.await(waitCtx) })
+	}
+	if err := group.Wait(); err != nil {
+		var closeErr error
+		for _, engine := range a.policyEngines {
+			closeErr = errors.Join(closeErr, engine.close(context.WithoutCancel(ctx)))
+		}
+		return errors.Join(err, closeErr)
+	}
+	return nil
+}
+
+// EnduserReady requires an admitted revision from every configured policy engine.
 func (a *App) EnduserReady() bool {
-	return a == nil || a.impersonationPolicy == nil || a.impersonationPolicy.PolicyEngineReady()
+	if a != nil {
+		for _, engine := range a.policyEngines {
+			if !engine.ready() {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // EnduserHealthComponents returns optional component-level health for the public /health endpoint.
@@ -1390,8 +1427,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if serviceScopes != nil {
 			svc.WithServiceScopes(serviceScopes, serviceScopeEvaluator)
 		}
-		app.chainShutdown(svc.Close)
-		app.impersonationPolicy = svc
+		app.addPolicyEngine(policyEngineLifecycle{
+			await: svc.AwaitPolicyEngine,
+			ready: svc.PolicyEngineReady,
+			close: svc.Close,
+		})
 		impersonationService = svc
 		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}

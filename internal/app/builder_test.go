@@ -2119,6 +2119,146 @@ func TestEnduserReadyWithoutImpersonation(t *testing.T) {
 	assert.True(t, app.EnduserReady())
 }
 
+type lifecyclePolicySource struct {
+	await    func(context.Context) error
+	revision atomic.Pointer[lifecyclePolicyRevision]
+	stopped  atomic.Int32
+}
+
+func (s *lifecyclePolicySource) AwaitReady(ctx context.Context) error { return s.await(ctx) }
+func (s *lifecyclePolicySource) Current() ports.PolicyRevision {
+	if revision := s.revision.Load(); revision != nil {
+		return revision
+	}
+	return nil
+}
+func (s *lifecyclePolicySource) Stop(context.Context) { s.stopped.Add(1) }
+
+type lifecyclePolicyRevision struct{}
+
+func (*lifecyclePolicyRevision) Label() string       { return "test" }
+func (*lifecyclePolicyRevision) AdmissionID() string { return "test-instance" }
+func (*lifecyclePolicyRevision) Evaluate(context.Context, string, ports.PolicyInput) (ports.PolicyAction, error) {
+	return ports.PolicyAllow, nil
+}
+
+func registerLifecycleSource(app *App, source ports.PolicySource, timeout time.Duration) {
+	app.addPolicyEngine(policyEngineLifecycle{
+		await: func(ctx context.Context) error {
+			waitCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			return source.AwaitReady(waitCtx)
+		},
+		ready: func() bool { return source.Current() != nil },
+		close: func(ctx context.Context) error { source.Stop(ctx); return nil },
+	})
+}
+
+func TestPolicyEnginesAwaitConcurrentlyWithIndependentDeadlines(t *testing.T) {
+	started := make(chan time.Duration, 2)
+	release := make(chan struct{})
+	app := &App{}
+	sources := []*lifecyclePolicySource{{}, {}}
+	for i, timeout := range []time.Duration{2 * time.Second, 4 * time.Second} {
+		source := sources[i]
+		source.await = func(ctx context.Context) error {
+			deadline, _ := ctx.Deadline()
+			started <- time.Until(deadline)
+			select {
+			case <-release:
+				source.revision.Store(&lifecyclePolicyRevision{})
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		registerLifecycleSource(app, source, timeout)
+	}
+	t.Cleanup(func() { assert.NoError(t, app.Shutdown(context.Background())) })
+	done := make(chan error, 1)
+	go func() { done <- app.AwaitStartup(context.Background()) }()
+	deadlines := make([]time.Duration, 0, 2)
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for range sources {
+		select {
+		case remaining := <-started:
+			deadlines = append(deadlines, remaining)
+		case <-timer.C:
+			close(release)
+			require.NoError(t, <-done)
+			t.Fatal("both engines must start awaiting before either is ready")
+		}
+	}
+	assert.False(t, app.EnduserReady())
+	sources[0].revision.Store(&lifecyclePolicyRevision{})
+	assert.False(t, app.EnduserReady(), "one ready engine is insufficient")
+	assert.InDelta(t, 6, (deadlines[0] + deadlines[1]).Seconds(), 0.3, "each engine keeps its own timeout")
+	close(release)
+	require.NoError(t, <-done)
+	assert.True(t, app.EnduserReady())
+}
+
+func TestPolicyEngineTimeoutClosesBoth(t *testing.T) {
+	for _, failing := range []int{0, 1} {
+		t.Run(fmt.Sprintf("engine_%d", failing), func(t *testing.T) {
+			app := &App{}
+			entered := make(chan struct{}, 2)
+			sources := []*lifecyclePolicySource{{}, {}}
+			canceled := make(chan struct{})
+			for i, source := range sources {
+				timeout := 5 * time.Second
+				if i == failing {
+					timeout = 100 * time.Millisecond
+				}
+				isFailing := i == failing
+				source.await = func(ctx context.Context) error {
+					entered <- struct{}{}
+					<-ctx.Done()
+					if !isFailing {
+						close(canceled)
+					}
+					return ctx.Err()
+				}
+				registerLifecycleSource(app, source, timeout)
+			}
+			err := app.AwaitStartup(context.Background())
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.Len(t, entered, 2, "the long engine cannot consume a serial startup budget")
+			select {
+			case <-canceled:
+			default:
+				t.Error("startup failure must cancel the other await")
+			}
+			for _, source := range sources {
+				assert.Equal(t, int32(1), source.stopped.Load())
+			}
+			assert.False(t, app.EnduserReady())
+			require.NoError(t, app.Shutdown(context.Background()))
+		})
+	}
+}
+
+func TestPolicyEnginesCloseOnBuildFailureAndShutdown(t *testing.T) {
+	for _, buildFailure := range []bool{false, true} {
+		t.Run(fmt.Sprintf("build_failure_%t", buildFailure), func(t *testing.T) {
+			app := &App{}
+			sources := []*lifecyclePolicySource{{}, {}}
+			for _, source := range sources {
+				registerLifecycleSource(app, source, time.Second)
+			}
+			if buildFailure {
+				require.ErrorIs(t, abortBuild(app, assert.AnError), assert.AnError)
+			} else {
+				require.NoError(t, app.Shutdown(context.Background()))
+			}
+			for _, source := range sources {
+				assert.Equal(t, int32(1), source.stopped.Load())
+			}
+		})
+	}
+}
+
 func TestBuilderRejectsExchangeOPAWithoutPolicySource(t *testing.T) {
 	cfg := trustAnchorTestConfig(newTrustDir(t))
 	cfg.TokenExchange.Authorization = ports.AuthorizationConfig{Type: "opa"}
