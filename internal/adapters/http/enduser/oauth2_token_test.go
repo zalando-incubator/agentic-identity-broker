@@ -2371,7 +2371,7 @@ func newTokenExchangeServiceForContextPropagationTest(t *testing.T, keySet jwk.S
 		celEvaluator,
 		providerService,
 		&oauth2session.OAuth2SessionService{},
-		&consent.Service{},
+		consent.NewService(agentRepo, providerService, &mockGrantRepository{}, nil, nil, nil, slog.New(slog.DiscardHandler)),
 		permissionSetService,
 		agentRepo,
 		&ports.TokenExchangeConfig{
@@ -2387,6 +2387,121 @@ func newTokenExchangeServiceForContextPropagationTest(t *testing.T, keySet jwk.S
 	)
 	require.NoError(t, err)
 	return service
+}
+
+type tokenHTTPPolicySource struct {
+	input  ports.PolicyInput
+	calls  int
+	action ports.PolicyAction
+	err    error
+}
+
+func (s *tokenHTTPPolicySource) AwaitReady(context.Context) error { return nil }
+func (s *tokenHTTPPolicySource) Current() ports.PolicyRevision    { return s }
+func (s *tokenHTTPPolicySource) Stop(context.Context)             {}
+func (s *tokenHTTPPolicySource) Label() string                    { return "http-test" }
+func (s *tokenHTTPPolicySource) AdmissionID() string              { return "http-test-admission" }
+func (s *tokenHTTPPolicySource) Evaluate(_ context.Context, _ string, input ports.PolicyInput) (ports.PolicyAction, error) {
+	s.calls++
+	s.input = input
+	return s.action, s.err
+}
+
+type tokenHTTPResourceRepo struct {
+	*oauth2TokenProviderRepo
+	service *model.ThirdpartyOAuth2ProviderEntity
+}
+
+func (r *tokenHTTPResourceRepo) FindByProtectedResource(context.Context, string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	if r.service == nil {
+		return nil, ports.ErrNotFound
+	}
+	return r.service, nil
+}
+
+func TestOAuth2TokenHandler_OPAHTTPFactsAndOutcomes(t *testing.T) {
+	privateKey, keySet := generateOAuth2TokenExchangeKeySet(t)
+	agentID := id.NewAgentID()
+	for _, tc := range []struct {
+		name         string
+		action       ports.PolicyAction
+		err          error
+		status       int
+		code         string
+		missingGrant bool
+	}{
+		{"deny hides agent failure", ports.PolicyDeny, nil, http.StatusForbidden, "access_denied", false},
+		{"invalid decision hides agent failure", "", ports.ErrPolicyDecisionInvalid, http.StatusInternalServerError, "server_error", false},
+		{"evaluation fault hides agent failure", "", ports.ErrPolicyEvaluationFailed, http.StatusInternalServerError, "server_error", false},
+		{"allow releases agent failure", ports.PolicyAllow, nil, http.StatusInternalServerError, "server_error", false},
+		{"deny hides consent link", ports.PolicyDeny, nil, http.StatusForbidden, "access_denied", true},
+		{"invalid decision hides consent link", "", ports.ErrPolicyDecisionInvalid, http.StatusInternalServerError, "server_error", true},
+		{"evaluation fault hides consent link", "", ports.ErrPolicyEvaluationFailed, http.StatusInternalServerError, "server_error", true},
+		{"allow releases consent link", ports.PolicyAllow, nil, http.StatusForbidden, "access_denied", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := &tokenHTTPPolicySource{action: tc.action, err: tc.err}
+			policy, err := tokenexchange.NewOPACallerPolicy(ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: t.TempDir()}}, func(ports.OPAEngineConfig, []ports.PolicyDecisionRef, ports.PolicyAdmission) (ports.PolicySource, error) {
+				return source, nil
+			}, "https://broker.example.com")
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, policy.Close(context.Background())) })
+			repo := &tokenHTTPResourceRepo{oauth2TokenProviderRepo: &oauth2TokenProviderRepo{}, service: &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID()}}
+			agentRepo := &stubAgentRepo{err: ports.ErrNotFound}
+			if tc.missingGrant {
+				agentRepo = &stubAgentRepo{agent: &storage.Agent{ID: agentID}}
+			}
+			service := newTokenExchangeServiceForContextPropagationTest(t, keySet, repo, agentRepo).WithCallerPolicy(policy, nil)
+			handler := &OAuth2TokenHandler{TokenExchange: service, Logger: slog.New(slog.DiscardHandler)}
+			claims := map[string]any{"iss": "https://auth.example.com", "aud": "agentic-identity-broker", "sub": "alice", "azp": agentID.String(), "exp": time.Now().Add(time.Hour), "iat": time.Now()}
+			form := url.Values{
+				"grant_type": {tokenexchange.TokenExchangeGrantType}, "subject_token": {signOAuth2TokenExchangeJWT(t, privateKey, claims)},
+				"subject_token_type": {tokenexchange.AccessTokenType}, "client_assertion": {signOAuth2TokenExchangeJWT(t, privateKey, claims)},
+				"client_assertion_type": {tokenexchange.JWTBearerType}, "resource": {"https://api.example.com/data"},
+				"operation": {"forged-body"}, "custom": {"", "second"}, "client_secret": {"excluded-secret"},
+			}
+			request := httptest.NewRequest(http.MethodPost, "/oauth2/token?operation=forged-query&tag=one&tag=two", strings.NewReader(form.Encode()))
+			request.Proto = "HTTP/2.0"
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+			request.Header.Set("Operation", "forged-header")
+			request.Header["X-Custom"] = []string{"first", "second"}
+			request.Header.Set("Authorization", "Bearer excluded-header")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			assert.Equal(t, tc.status, recorder.Code)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+			assert.Equal(t, tc.code, body["error"])
+			if tc.missingGrant && tc.action == ports.PolicyAllow {
+				assert.Contains(t, body, "error_uri")
+			} else {
+				assert.NotContains(t, body, "error_uri")
+			}
+			assert.NotContains(t, body, "access_token")
+			assert.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+			require.Equal(t, 1, source.calls)
+			assert.Equal(t, "exchange", source.input["operation"])
+			assert.Equal(t, []any{"oauth2", "token"}, source.input["parsed_path"])
+			assert.Equal(t, map[string]any{"operation": []any{"forged-query"}, "tag": []any{"one", "two"}}, source.input["parsed_query"])
+			parsedBody := source.input["parsed_body"].(map[string]any)
+			assert.Equal(t, []any{"", "second"}, parsedBody["custom"])
+			assert.Equal(t, []any{"forged-body"}, parsedBody["operation"])
+			for _, field := range []string{"subject_token", "client_assertion", "client_secret"} {
+				assert.NotContains(t, parsedBody, field)
+			}
+			httpInput := source.input["attributes"].(map[string]any)["request"].(map[string]any)["http"].(map[string]any)
+			assert.Equal(t, "POST", httpInput["method"])
+			assert.Equal(t, "/oauth2/token", httpInput["path"])
+			assert.Equal(t, "HTTP/2.0", httpInput["protocol"])
+			headers := httpInput["headers"].(map[string]any)
+			assert.Equal(t, "first, second", headers["x-custom"])
+			assert.Equal(t, "application/x-www-form-urlencoded; charset=UTF-8", headers["content-type"])
+			assert.NotContains(t, headers, "authorization")
+			if tc.action == ports.PolicyDeny {
+				assert.Equal(t, "privileged client authorization failed", body["error_description"])
+			}
+		})
+	}
 }
 
 func TestOAuth2TokenHandler_TokenExchangeErrorLogCarriesFinalSecurityContext(t *testing.T) {

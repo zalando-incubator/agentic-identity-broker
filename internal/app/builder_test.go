@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
@@ -2110,6 +2111,118 @@ func TestBuilderStartsAndStopsTheImpersonationPolicyEngine(t *testing.T) {
 	require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.opa.startup_timeout")
 	require.ErrorContains(t, err, "decision_absent for rules[0] (governed)")
 	assert.Len(t, logs.records(t, "impersonation policy not ready"), 1)
+}
+
+type builderExchangeResourceRepo struct {
+	ports.ThirdpartyOAuth2ProviderRepository
+	service *model.ThirdpartyOAuth2ProviderEntity
+}
+
+func (r *builderExchangeResourceRepo) FindByProtectedResource(context.Context, string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	return r.service, nil
+}
+
+func TestBuilderSelectedExchangeOPAStartupAndWiring(t *testing.T) {
+	key := newTrustAnchorKey(t, "gateway")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/jwks" {
+			_, _ = io.WriteString(w, key.set)
+			return
+		}
+		base := "http://" + r.Host
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": base, "jwks_uri": base + "/jwks", "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token"})
+	}))
+	t.Cleanup(upstream.Close)
+	for _, tc := range []struct {
+		name, policy string
+		ready        bool
+		status       int
+		detail       tokenexchange.FailureDetail
+	}{
+		{"deny", `result := {"action": "deny"}`, true, http.StatusForbidden, tokenexchange.DetailClientPolicyDenied},
+		{"allow retains missing agent", `result := {"action": "allow"}`, true, http.StatusInternalServerError, tokenexchange.DetailAgentMissing},
+		{"invalid decision", `result := {"action": "other"}`, true, http.StatusInternalServerError, tokenexchange.DetailOPADecisionInvalid},
+		{"missing decision", `other := true`, false, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := trustAnchorTestConfig(newTrustDir(t))
+			bundle := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(bundle, "exchange.rego"), []byte("package aib.broker.token_exchange\nimport rego.v1\n"+tc.policy+"\n"), 0o600))
+			cfg.OAuth2AuthServer.Mode = "proxy"
+			cfg.OAuth2AuthServer.Local = ports.LocalModeConfig{}
+			cfg.OAuth2AuthServer.Proxy = ports.ProxyModeConfig{UpstreamIssuerURI: upstream.URL, UpstreamAuthorizeEndpoint: upstream.URL + "/authorize", UpstreamTokenEndpoint: upstream.URL + "/token"}
+			cfg.TokenExchange = ports.TokenExchangeConfig{
+				ClientAssertion: ports.ClientAssertionTrustConfig{IssuerURI: upstream.URL, JWKS: key.set},
+				ClaimExtraction: ports.ClaimExtractionConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp"},
+				Authorization:   ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: bundle}, StartupTimeout: time.Second}},
+			}
+			store := storagefake.New()
+			resource := "https://api.example.com/data"
+			store.Repos.Services = &builderExchangeResourceRepo{ThirdpartyOAuth2ProviderRepository: store.Services(), service: &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), ProtectedResources: []string{resource}}}
+			store.Repos.Agents = &builderTestAgentRepo{}
+			logs := &logBuffer{}
+			app, err := NewBuilder().WithConfig(cfg).WithStorage(store).WithLogger(slog.New(slog.NewJSONHandler(logs, nil))).Build()
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, app.Shutdown(context.Background())) })
+			require.NotNil(t, app.TokenExchangeService, "OPA is a configured exchange policy without a CEL expression")
+			require.Len(t, app.policyEngines, 1, "the selected exchange engine participates in startup")
+			err = app.AwaitStartup(context.Background())
+			if !tc.ready {
+				require.ErrorContains(t, err, "token exchange policy readiness")
+				assert.False(t, app.EnduserReady())
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, app.EnduserReady())
+			assert.Len(t, logs.records(t, "token exchange policy revision admitted"), 1)
+			assert.Empty(t, logs.records(t, "impersonation policy revision admitted"))
+			claims, err := jwt.NewBuilder().Issuer(upstream.URL).Audience([]string{tokenexchange.DefaultBrokerAudience}).Subject("alice").Claim("azp", id.NewAgentID().String()).Expiration(time.Now().Add(time.Hour)).IssuedAt(time.Now()).Build()
+			require.NoError(t, err)
+			signed, err := jwt.Sign(claims, jwt.WithKey(jwa.ES256(), key.private))
+			require.NoError(t, err)
+			req := tokenexchange.NewTokenExchangeRequest(tokenexchange.TokenExchangeGrantType, string(signed), tokenexchange.AccessTokenType, string(signed), tokenexchange.JWTBearerType, resource, "")
+			_, err = app.TokenExchangeService.Exchange(context.Background(), req)
+			var exchangeErr *tokenexchange.TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+			assert.Empty(t, exchangeErr.ErrorURI())
+			form := url.Values{"grant_type": {req.GrantType}, "subject_token": {req.SubjectToken}, "subject_token_type": {req.SubjectTokenType}, "client_assertion": {req.ClientAssertion}, "client_assertion_type": {req.ClientAssertionType}, "resource": {resource}}
+			httpReq := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(form.Encode()))
+			httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			recorder := httptest.NewRecorder()
+			app.EnduserHandlers.OAuth2Token.ServeHTTP(recorder, httpReq)
+			assert.Equal(t, tc.status, recorder.Code)
+			assert.NotContains(t, recorder.Body.String(), "error_uri")
+			approvalReq := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
+			approvalReq.Header.Set("Authorization", "Bearer "+string(signed))
+			recorder = httptest.NewRecorder()
+			httpmiddleware.RequireApprovalClientAssertion(app.ApprovalRequestAuthenticator)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(recorder, approvalReq)
+			assert.Equal(t, http.StatusServiceUnavailable, recorder.Code, "approval selected-policy wiring is deferred, never fall back to permissive CEL")
+		})
+	}
+}
+
+func TestBuilderOwnsIndependentOPAPolicyEngines(t *testing.T) {
+	key := newTrustAnchorKey(t, "gateway")
+	cfg := opaBuilderConfig(t, "package aib.broker.impersonation\nimport rego.v1\nresult := {\"action\": \"allow\"}\n")
+	bundle := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bundle, "exchange.rego"), []byte("package aib.broker.token_exchange\nimport rego.v1\nresult := {\"action\": \"deny\"}\n"), 0o600))
+	cfg.TokenExchange = ports.TokenExchangeConfig{
+		ClientAssertion: ports.ClientAssertionTrustConfig{IssuerURI: "https://idp.example.com", JWKS: key.set},
+		ClaimExtraction: ports.ClaimExtractionConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp"},
+		Authorization:   ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: bundle}}},
+	}
+	app, logs, err := buildTrustAnchorApp(t, cfg)
+	require.NoError(t, err)
+	require.NotNil(t, app.TokenExchangeService)
+	require.Len(t, app.policyEngines, 2)
+	require.NoError(t, app.AwaitStartup(context.Background()))
+	assert.True(t, app.EnduserReady())
+	assert.Len(t, logs.records(t, "token exchange policy revision admitted"), 1)
+	assert.Len(t, logs.records(t, "impersonation policy revision admitted"), 1)
+	require.NoError(t, app.Shutdown(context.Background()))
+	assert.NoError(t, app.Shutdown(context.Background()), "both engine closures are idempotent")
 }
 
 func TestEnduserReadyWithoutImpersonation(t *testing.T) {
