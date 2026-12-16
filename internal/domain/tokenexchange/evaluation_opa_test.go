@@ -241,6 +241,27 @@ func TestAccessEvaluationOPA_RealPolicyReceivesEvaluationOperation(t *testing.T)
 	assert.Equal(t, 1, source.currents)
 }
 
+func TestAccessEvaluationOPA_PolicyCancellationIsUnavailable(t *testing.T) {
+	f := newEvaluationFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	policy := &evaluationCallerPolicy{
+		onAuthorize: cancel,
+		err: NewServerErrorWithCause("caller policy evaluation failed", context.Canceled).
+			WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailOPAEvaluationFailed)),
+	}
+	svc := newOPAEvaluationService(t, f, policy)
+
+	decision := svc.Evaluate(ctx, f.request(t), f.token(t, nil))
+
+	assert.Equal(t, DecisionRequestFailure, decision.Kind)
+	assert.Equal(t, 503, decision.Status)
+	assert.Equal(t, DetailCallerCanceled, decision.Diagnostic.Detail())
+	assert.Nil(t, decision.Context)
+	assert.Empty(t, decision.ConsentURL)
+	require.Len(t, policy.inputs, 1)
+}
+
 func TestAccessEvaluationOPA_CELCallerDenialRemainsRequestFailure(t *testing.T) {
 	f := newEvaluationFixture(t)
 	f.celExpr = "false"
