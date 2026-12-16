@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
@@ -260,6 +261,102 @@ func TestAccessEvaluationOPA_PolicyCancellationIsUnavailable(t *testing.T) {
 	assert.Nil(t, decision.Context)
 	assert.Empty(t, decision.ConsentURL)
 	require.Len(t, policy.inputs, 1)
+}
+
+func TestOPAExchangeAndEvaluationFaultPrecedence(t *testing.T) {
+	for _, state := range []string{"resolved", "agent missing", "grant missing", "grant repository", "canonical identifiers"} {
+		for _, fault := range []string{"invalid", "malformed action", "timeout", "canceled allow", "canceled invalid"} {
+			for _, operation := range []string{"exchange", "evaluation"} {
+				t.Run(state+"/"+fault+"/"+operation, func(t *testing.T) {
+					sessions := &MockSessionRepository{}
+					encryption := &evaluationEncryptionProbe{}
+					f := newExchangeFixture(t, exchangeFixtureConfig{sessionRepo: sessions, refreshRepo: sessions, encryption: encryption})
+					canonical := &stubCanonicalIDs{ids: map[id.ServiceID]string{f.serviceID: "provider"}}
+					switch state {
+					case "agent missing":
+						f.svc.agentRepository = &singleAgentRepo{}
+					case "grant missing":
+						f.grantRepo.grant = nil
+					case "grant repository":
+						f.grantRepo.err = errors.New("held repository failure")
+					case "canonical identifiers":
+						canonical.err = errors.New("held canonical failure")
+					}
+					service, err := f.svc.providerService.FindByProtectedResource(t.Context(), f.req.Resource)
+					require.NoError(t, err)
+					provider := &callerResourceProbe{ThirdpartyOAuth2ProviderRepository: &MockServiceRepository{service: service}}
+					f.svc.providerService = newTestProviderService(provider)
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					revision := &faultRevision{callerRevision: callerRevision{label: "pinned", admission: "one"}}
+					revision.evaluate = func(evalCtx context.Context, _ string, _ ports.PolicyInput) (ports.PolicyAction, error) {
+						switch fault {
+						case "timeout":
+							deadlineCtx, stop := context.WithTimeout(evalCtx, time.Millisecond)
+							defer stop()
+							<-deadlineCtx.Done()
+							return "", deadlineCtx.Err()
+						case "canceled allow":
+							cancel()
+							return ports.PolicyAllow, nil
+						case "canceled invalid":
+							cancel()
+							return "", ports.ErrPolicyDecisionInvalid
+						case "malformed action":
+							return "approval_required", nil
+						default:
+							return "", ports.ErrPolicyDecisionInvalid
+						}
+					}
+					source := &callerSource{revision: revision}
+					f.svc.WithCallerPolicy(&opaCallerPolicy{source: source}, canonical)
+					wantDetail := DetailOPADecisionInvalid
+					switch fault {
+					case "timeout":
+						wantDetail = DetailOPAEvaluationFailed
+					case "canceled allow", "canceled invalid":
+						wantDetail = DetailCallerCanceled
+					}
+					if operation == "exchange" {
+						response, err := f.svc.Exchange(ctx, f.req)
+						assert.Nil(t, response, "policy faults never issue a token")
+						var exchangeErr *TokenExchangeError
+						require.ErrorAs(t, err, &exchangeErr)
+						assert.Equal(t, "server_error", exchangeErr.Code())
+						assert.Equal(t, 500, exchangeErr.HTTPStatus())
+						assert.Equal(t, StageClientAuthorization, exchangeErr.Diagnostic().Stage())
+						assert.Equal(t, wantDetail, exchangeErr.Diagnostic().Detail())
+						assert.Empty(t, exchangeErr.ErrorURI())
+						assert.Empty(t, exchangeErr.Scope())
+						assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: "pinned", PolicyAdmissionID: "one"}, exchangeErr.PolicyDecision())
+					} else {
+						evaluation, err := NewAccessEvaluationService(f.svc.GrantResolver(), canonical)
+						require.NoError(t, err)
+						decision := evaluation.Evaluate(ctx, AccessEvaluationRequest{
+							SubjectType: AuthZENSubjectTypeJWT, SubjectID: f.req.SubjectToken,
+							ActionName: AuthZENActionTokenExchange, ResourceType: AuthZENResourceTypeProtected, ResourceID: f.req.Resource,
+						}, f.req.ClientAssertion)
+						assert.Equal(t, DecisionRequestFailure, decision.Kind)
+						assert.Equal(t, 503, decision.Status)
+						assert.Equal(t, StageClientAuthorization, decision.Diagnostic.Stage())
+						assert.Equal(t, wantDetail, decision.Diagnostic.Detail())
+						assert.Nil(t, decision.Context, "policy faults never issue a permit")
+						assert.Zero(t, decision.MaxAge)
+						assert.Empty(t, decision.ConsentURL)
+					}
+					assert.Equal(t, 1, revision.calls)
+					assert.Equal(t, 1, source.currents, "no retry or CEL fallback")
+					require.Len(t, revision.inputs, 1)
+					assert.Equal(t, operation, revision.inputs[0]["operation"])
+					inputContext := revision.inputs[0]["context"].(map[string]any)
+					assert.Equal(t, state == "resolved", inputContext["grant"] != nil)
+					assert.Zero(t, provider.credentialReads)
+					assert.Zero(t, sessions.findByPrincipalAndServiceCalls, "no session lookup, refresh or provider access before allow")
+					assert.Zero(t, encryption.decrypts)
+				})
+			}
+		}
+	}
 }
 
 func TestAccessEvaluationOPA_CELCallerDenialRemainsRequestFailure(t *testing.T) {

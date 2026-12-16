@@ -5,8 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,10 +19,17 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/policy/opa"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 const (
@@ -44,7 +54,7 @@ func (p *staticJWKSProvider) GetKey(_ context.Context, kid string) (jwk.Key, err
 	return key, nil
 }
 
-func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpression string, agentSubjectExpression ...string) (*ApprovalRequestAuthenticator, *rsa.PrivateKey) {
+func newApprovalJWTValidatorForTest(t *testing.T) (*tokenexchange.JWTValidator, *rsa.PrivateKey) {
 	t.Helper()
 
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -72,6 +82,12 @@ func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpressio
 	)
 	require.NoError(t, err)
 
+	return jwtValidator, privateKey
+}
+
+func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpression string, agentSubjectExpression ...string) (*ApprovalRequestAuthenticator, *rsa.PrivateKey) {
+	t.Helper()
+	jwtValidator, privateKey := newApprovalJWTValidatorForTest(t)
 	var detector string
 	if len(agentSubjectExpression) != 0 {
 		detector = agentSubjectExpression[0]
@@ -231,6 +247,146 @@ func TestApprovalMiddleware_AuthorizeOnlyBoundary(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+type approvalFaultSource struct {
+	ports.PolicySource
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (s *approvalFaultSource) Current() ports.PolicyRevision {
+	revision := s.PolicySource.Current()
+	if revision == nil {
+		return nil
+	}
+	return &approvalFaultRevision{PolicyRevision: revision, source: s}
+}
+
+type approvalFaultRevision struct {
+	ports.PolicyRevision
+	source *approvalFaultSource
+}
+
+func (r *approvalFaultRevision) Evaluate(ctx context.Context, name string, input ports.PolicyInput) (ports.PolicyAction, error) {
+	r.source.calls++
+	if r.source.cancel != nil {
+		timer := time.AfterFunc(5*time.Millisecond, r.source.cancel)
+		defer timer.Stop()
+	}
+	return r.PolicyRevision.Evaluate(ctx, name, input)
+}
+
+func TestApprovalMiddleware_OPAFaults(t *testing.T) {
+	const marker = "synthetic-private-decision-value"
+	validator, key := newApprovalJWTValidatorForTest(t)
+	extractor, err := tokenexchange.NewCELEvaluator(tokenexchange.CELEvaluatorConfig{
+		PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp",
+		AuthorizationExpression: "true", EvaluationTimeout: time.Second,
+	})
+	require.NoError(t, err)
+	subjectClaims := validApprovalJWTClaims("human")
+	subjectClaims["azp"] = id.NewAgentID().String()
+	subject := signApprovalJWT(t, key, subjectClaims)
+	assertion := signApprovalJWT(t, key, validApprovalJWTClaims("gateway"))
+	for _, tc := range []struct {
+		name, rule string
+		canceled   bool
+	}{
+		{"undefined", `result := {"action":"allow"} if input.never`, false},
+		{"malformed", `result := {"action":7,"reasons":["` + marker + `"]}`, false},
+		{"strict builtin", `result := {"action":"allow"} if to_number(input.context.client_assertion.sub) > 0`, false},
+		{"timeout", `result := {"action":"allow"} if { some i in numbers.range(1, 50000); some j in numbers.range(1, 50000); i + j < 0 }`, false},
+		{"canceled", `result := {"action":"allow"} if { some i in numbers.range(1, 50000); some j in numbers.range(1, 50000); i + j < 0 }`, true},
+	} {
+		for _, operation := range []string{"approval_create", "approval_sync"} {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				recorder := tracetest.NewSpanRecorder()
+				previous := otel.GetTracerProvider()
+				provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+				otel.SetTracerProvider(provider)
+				t.Cleanup(func() {
+					otel.SetTracerProvider(previous)
+					require.NoError(t, provider.Shutdown(context.Background()))
+				})
+				dir := t.TempDir()
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "p.rego"), []byte("package aib.broker.token_exchange\nimport rego.v1\n"+tc.rule), 0600))
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				cfg := ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: dir}, EvaluationTimeout: 10 * time.Millisecond}
+				if tc.canceled {
+					cfg.EvaluationTimeout = time.Second
+				}
+				var source *approvalFaultSource
+				policy, err := tokenexchange.NewOPACallerPolicy(cfg, func(engine ports.OPAEngineConfig, refs []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
+					src, sourceErr := opa.NewPolicySource(engine, refs, admit, opa.TokenExchangeConsumer, slog.New(slog.DiscardHandler))
+					if sourceErr != nil {
+						return nil, sourceErr
+					}
+					source = &approvalFaultSource{PolicySource: src}
+					if tc.canceled {
+						source.cancel = cancel
+					}
+					return source, nil
+				}, "https://broker.example.com")
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, policy.Close(context.Background())) })
+				require.NoError(t, policy.AwaitReady(ctx))
+				auth := NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(validator, extractor, policy))
+				nextCalls := 0
+				next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ })
+				handler := RequireApprovalSubjectTokenAndClientAssertion(auth)(next)
+				req := httptest.NewRequest(http.MethodPost, "/api/approvals", nil)
+				req.Header.Set("Authorization", "Bearer "+subject)
+				req.Header.Set(ApprovalClientAssertionHeaderName, assertion)
+				if operation == "approval_sync" {
+					handler = RequireApprovalClientAssertion(auth)(next)
+					req = httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
+					req.Header.Set("Authorization", "Bearer "+assertion)
+				}
+				ctx, parent := otel.Tracer("tokenexchange").Start(ctx, "tokenexchange.test")
+				rec := httptest.NewRecorder()
+
+				handler.ServeHTTP(rec, req.WithContext(ctx))
+				parent.End()
+
+				assert.Zero(t, nextCalls, "no approval access or CEL fallback on policy faults")
+				assert.Equal(t, 1, source.calls)
+				if !tc.canceled {
+					assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+					assert.JSONEq(t, `{"error":"service_unavailable","message":"client assertion authorization is unavailable"}`, rec.Body.String())
+				} else {
+					require.ErrorIs(t, ctx.Err(), context.Canceled)
+				}
+				var decisionSpan sdktrace.ReadOnlySpan
+				for _, span := range recorder.Ended() {
+					if span.Name() == "tokenexchange.token_exchange.opa_evaluate" {
+						require.Nil(t, decisionSpan, "one pinned policy evaluation")
+						decisionSpan = span
+					}
+					for _, attr := range span.Attributes() {
+						assert.NotContains(t, attr.Value.AsString(), marker)
+						assert.NotContains(t, attr.Value.AsString(), subject)
+						assert.NotContains(t, attr.Value.AsString(), assertion)
+					}
+				}
+				require.NotNil(t, decisionSpan)
+				assert.Equal(t, parent.SpanContext().TraceID(), decisionSpan.SpanContext().TraceID())
+				assert.Equal(t, parent.SpanContext().SpanID(), decisionSpan.Parent().SpanID())
+				if tc.canceled {
+					attrs := attribute.NewSet(decisionSpan.Attributes()...)
+					action, ok := attrs.Value("token_exchange.authorization.action")
+					require.True(t, ok)
+					assert.Equal(t, "canceled", action.AsString())
+					assert.Equal(t, codes.Unset, decisionSpan.Status().Code)
+					assert.False(t, attrs.HasValue("error.type"))
+				}
+				assert.NotContains(t, rec.Body.String(), marker)
+				assert.NotContains(t, rec.Body.String(), subject)
+				assert.NotContains(t, rec.Body.String(), assertion)
+			})
+		}
 	}
 }
 
