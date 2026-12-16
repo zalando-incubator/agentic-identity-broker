@@ -179,7 +179,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 					cast.Agent.ServiceRequirements = nil
 				}
 				Expect(GetTestStorage().Agents().Update(ctx, cast.Agent)).To(Succeed())
-				Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, cast.GitHub.ID.String(), []string{"repo"}))).To(Succeed())
+				Expect(GetTestStorage().UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, cast.GitHub.ID, []string{"repo"}))).To(Succeed())
 				sessionToken = authorizeToConsent("openid " + githubScope())
 				// Save's redirect chain continues past the mock upstream to the unreachable client callback,
 				// so a navigation started before it settles can be aborted.
@@ -201,7 +201,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 
 	Context("when Alice has a usable GitHub session", func() {
 		BeforeEach(func() {
-			session := fixtures.SessionForServiceWithScopes(principal, cast.GitHub.ID.String(), []string{"repo", "user:email"})
+			session := fixtures.SessionForServiceWithScopes(principal, cast.GitHub.ID, []string{"repo", "user:email"})
 			session.AccessTokenExpiresAt = ptr.To(time.Date(2099, time.October, 27, 10, 0, 0, 0, time.UTC))
 			Expect(GetTestStorage().UserSessions().Create(ctx, session)).To(Succeed())
 			GetMockUpstream().WithAccessToken("synthetic-github-refreshed").WithExpiresIn(7200).WithTokenScope("repo read:org")
@@ -252,7 +252,7 @@ var _ = Describe("Incremental Service Authorization UI", func() {
 			Expect(sessionsPage.ServiceSessionStatus(ctx)).To(ContainSubstring("No active session"))
 
 			By("retaining termination for a rejected session, with keyboard confirmation and restored focus")
-			rejected := fixtures.SessionForServiceWithScopes(principal, cast.GitHub.ID.String(), []string{"repo", "user:email"})
+			rejected := fixtures.SessionForServiceWithScopes(principal, cast.GitHub.ID, []string{"repo", "user:email"})
 			rejected.RefreshRejectedAt = ptr.To(time.Now())
 			Expect(GetTestStorage().UserSessions().Create(ctx, rejected)).To(Succeed())
 			Expect(sessionsPage.NavigateToServiceSession(ctx, "github", "GitHub Production")).To(Succeed())

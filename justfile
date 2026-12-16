@@ -213,8 +213,8 @@ deps:
     @echo "Verifying Go modules..."
     go mod verify
 
-# Run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
-lint:
+# Validate the OpenAPI documents, run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
+lint: openapi-validate
     #!/usr/bin/env bash
     set -euo pipefail
     echo "Running linter..."
@@ -282,6 +282,10 @@ setup-hooks:
 test-integration:
     @echo "Running self-contained integration suites..."
     go test -v ./tests/integration/...
+
+# Validate both OpenAPI documents, including resolved references and examples
+openapi-validate:
+    go test -count=1 -run '^TestOpenAPIDocumentsAreValid$' -v ./tests/integration/
 
 # Run the integration tests that need only embedded PostgreSQL, without Docker
 test-integration-postgres: postgres-prefetch

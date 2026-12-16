@@ -124,7 +124,8 @@ Its complete scope is in `adrs/031-unverified-subject-unsigned-jwt.md` and Const
 
 For storage changes, read `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`, and `internal/ports/storage.go`.
 Use `docs/STORAGE_EXTENSION_GUIDE.md` to find existing patterns.
-List SQL result columns explicitly. Do not use `SELECT *` or `RETURNING *` in storage adapters.
+List SQL result columns explicitly. Do not use `SELECT *`, `table.*`, or `RETURNING *` in storage adapters.
+Lint enforces this rule. The `sqlprojection` analyzer (`tools/repolint/sqlprojection.go`) rejects a wildcard projection in a constant SQL statement, also one built from concatenated constants, in production and test code.
 Additive schema changes must not break record scans.
 Put schema changes in `migrations/` with go-migrate names.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.

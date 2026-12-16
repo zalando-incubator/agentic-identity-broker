@@ -357,7 +357,7 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		It("leaves the confidential connect flow unchanged", func() {
 			confidentialUpstream := helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse()
 			DeferCleanup(confidentialUpstream.Close)
-			service := fixtures.ServiceWithID(id.NewServiceID().String())
+			service := fixtures.ServiceWithID(id.NewServiceID())
 			service.ClientID = id.ClientID("confidential-client")
 			service.Secret = fixtures.EncryptedSecret(service.ID.String(), "confidential-secret")
 			service.Endpoints.TokenEndpoint = confidentialUpstream.URL() + "/oauth/token"
@@ -486,13 +486,13 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		It("leaves the confidential refresh request unchanged", func() {
 			confidentialUpstream := helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse()
 			DeferCleanup(confidentialUpstream.Close)
-			service := fixtures.ServiceWithID(id.NewServiceID().String())
+			service := fixtures.ServiceWithID(id.NewServiceID())
 			service.ClientID = id.ClientID("confidential-client")
 			service.Secret = fixtures.EncryptedSecret(service.ID.String(), "confidential-secret")
 			service.Endpoints.TokenEndpoint = confidentialUpstream.URL() + "/oauth/token"
 			service.Endpoints.AuthorizeEndpoint = confidentialUpstream.URL() + "/oauth/authorize"
 			Expect(testStorage.Services().Create(context.Background(), service)).To(Succeed())
-			session := fixtures.SessionForService(principal, service.ID.String())
+			session := fixtures.SessionForService(principal, service.ID)
 			expired := time.Now().Add(-time.Minute)
 			session.AccessTokenExpiresAt = &expired
 			Expect(testStorage.UserSessions().Create(context.Background(), session)).To(Succeed())

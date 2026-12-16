@@ -92,8 +92,8 @@ func TestAgentFixtures(t *testing.T) {
 // TestGrantFixtures verifies all grant fixtures generate valid grants.
 func TestGrantFixtures(t *testing.T) {
 	principalEmail := "test@example.com"
-	agentID := id.NewAgentID().String()
-	serviceID := id.NewServiceID().String()
+	agentID := id.NewAgentID()
+	serviceID := id.NewServiceID()
 
 	t.Run("ActiveGrant", func(t *testing.T) {
 		g := ActiveGrant(principalEmail, agentID, serviceID, []string{"read", "write"})
@@ -106,8 +106,8 @@ func TestGrantFixtures(t *testing.T) {
 		if g.Principal.String() != principalEmail {
 			t.Errorf("got Principal %q, want %q", g.Principal, principalEmail)
 		}
-		if g.AgentID.String() != agentID {
-			t.Errorf("got AgentID %q, want %q", g.AgentID, agentID)
+		if g.AgentID != agentID {
+			t.Errorf("got AgentID %s, want %s", g.AgentID, agentID)
 		}
 		if err := g.Validate(); err != nil {
 			t.Errorf("validation failed: %v", err)
@@ -125,8 +125,8 @@ func TestGrantFixtures(t *testing.T) {
 		if g.Principal.String() != principalEmail {
 			t.Errorf("got Principal %q, want %q", g.Principal, principalEmail)
 		}
-		if g.AgentID.String() != agentID {
-			t.Errorf("got AgentID %q, want %q", g.AgentID, agentID)
+		if g.AgentID != agentID {
+			t.Errorf("got AgentID %s, want %s", g.AgentID, agentID)
 		}
 	})
 
@@ -258,8 +258,8 @@ func TestFixtureDeterminism(t *testing.T) {
 	}
 
 	// Grants should get fresh UUIDs each time
-	grantAgentID := id.NewAgentID().String()
-	grantServiceID := id.NewServiceID().String()
+	grantAgentID := id.NewAgentID()
+	grantServiceID := id.NewServiceID()
 	g1 := ActiveGrant("user@example.com", grantAgentID, grantServiceID, []string{"read"})
 	g2 := ActiveGrant("user@example.com", grantAgentID, grantServiceID, []string{"read"})
 	if g1.ID == g2.ID {
