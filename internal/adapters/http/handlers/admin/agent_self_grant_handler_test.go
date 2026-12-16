@@ -113,8 +113,7 @@ func newSelfGrantHTTPFixture() *selfGrantHTTPFixture {
 	}}
 	f.sets = &selfGrantSetReferences{ids: map[string]id.PermissionSetID{"work": f.set}}
 	f.caps = &selfGrantCapabilityReferences{ids: map[string]id.CapabilityID{"read": f.capability}}
-	h := NewAgentSelfGrantHandler(f.service).WithReferences(f.sets, f.caps).
-		WithLogger(slog.New(slog.NewJSONHandler(&f.logs, nil)))
+	h := NewAgentSelfGrantHandler(f.service, slog.New(slog.NewJSONHandler(&f.logs, nil))).WithReferences(f.sets, f.caps)
 	f.router = chi.NewRouter()
 	f.router.Route("/api/agents/{agent-id}/self-grant", func(r chi.Router) {
 		r.Get("/", h.Get)
@@ -346,6 +345,7 @@ func TestAgentSelfGrantHandlerServiceErrorEnvelopes(t *testing.T) {
 			{"unknown agent", consent.ErrAgentNotFound, 404, "not found", "agent not found"},
 			{"no grant", consent.ErrGrantNotFound, 404, "not found", "agent has no self-grant"},
 			{"dependency", errors.New("dependency credential=do-not-disclose credential_summary=private-summary"), 500, "internal server error", ""},
+			{"storage timeout", storage.NewStorageError("read", storage.ErrorKindTimeout, errors.New("credential=do-not-disclose"), "private dependency detail"), 500, "internal server error", ""},
 		} {
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				f := newSelfGrantHTTPFixture()
@@ -372,7 +372,11 @@ func TestAgentSelfGrantHandlerServiceErrorEnvelopes(t *testing.T) {
 				}
 				assert.ElementsMatch(t, []string{"time", "level", "msg", "error_kind"}, keys)
 				assert.Equal(t, "ERROR", record["level"])
-				assert.Equal(t, string(storage.ErrorKindUnknown), record["error_kind"])
+				kind := storage.ErrorKindUnknown
+				if tc.name == "storage timeout" {
+					kind = storage.ErrorKindTimeout
+				}
+				assert.Equal(t, string(kind), record["error_kind"])
 			})
 		}
 	}
@@ -492,6 +496,13 @@ func TestAgentSelfGrantHandlerReferenceResolutionFailures(t *testing.T) {
 				assert.Zero(t, f.service.calls)
 				object := decodeObject(t, w)
 				assert.NotEmpty(t, object["error"])
+				if missing {
+					reference := "work"
+					if target == "capability" {
+						reference = "read"
+					}
+					assert.Equal(t, "unknown or invalid grant reference "+reference, object["message"])
+				}
 				assert.NotContains(t, w.Body.String(), "do-not-disclose")
 			})
 		}
@@ -539,7 +550,7 @@ func TestAgentSelfGrantHandlerUnresolvedReferenceDiagnostic(t *testing.T) {
 	f := newSelfGrantHTTPFixture()
 	f.sets.err = ports.ErrNotFound
 	w := f.request(http.MethodPut, "unresolved-agent", `{"granted_permission_sets":[{"permission_set_id":"unknown-set"}]}`, nil, true)
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assertErrorBody(t, w, http.StatusBadRequest, "validation failed", "unknown or invalid grant reference unknown-set")
 	assert.Zero(t, f.service.calls)
 	var record map[string]any
 	require.NoError(t, json.Unmarshal(f.logs.Bytes(), &record))

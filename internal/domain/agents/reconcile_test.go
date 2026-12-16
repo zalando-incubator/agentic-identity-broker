@@ -156,7 +156,7 @@ func TestReconcileIncidentChangesPreserveSavedGrant(t *testing.T) {
 				Principal: id.NewPrincipal(existing.ID.String()), AgentID: existing.ID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.capA}}}}
 			grants := &incidentGrantRepository{row: saved.Copy()}
-			reader := consent.NewAgentGrantService(grants, repo)
+			reader := consent.NewAgentGrantService(grants, repo, slog.New(slog.DiscardHandler))
 			before, err := reader.Get(t.Context(), existing.ID.String())
 			require.NoError(t, err)
 			svc := f.service(repo)

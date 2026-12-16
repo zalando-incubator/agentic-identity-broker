@@ -93,7 +93,7 @@ func TestBuilderAgentGrantDeleteDoesNotEnterHumanLedger(t *testing.T) {
 	principal := id.NewPrincipal(agentID.String())
 	repo := &ledgerIsolationAgentGrant{row: &domainstorage.UserGrant{ID: id.NewGrantID(), Version: 1,
 		PrincipalKind: id.PrincipalKindAgent, Principal: principal, AgentID: agentID}}
-	service := consent.NewAgentGrantService(repo, ledgerIsolationAgentReader{agent: &domainstorage.Agent{ID: agentID}}).WithLogger(application.Logger)
+	service := consent.NewAgentGrantService(repo, ledgerIsolationAgentReader{agent: &domainstorage.Agent{ID: agentID}}, application.Logger)
 	require.NoError(t, service.Delete(t.Context(), agentID.String(), nil))
 	assert.Nil(t, repo.row)
 	assert.Contains(t, output.String(), `"event":"consent.agent_grant.revoked"`)

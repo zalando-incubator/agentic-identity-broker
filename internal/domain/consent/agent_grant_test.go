@@ -234,9 +234,9 @@ func newAgentGrantFixture(t *testing.T) *agentGrantFixture {
 	}
 	f.ceilings, f.lock = &agentGrantCeilingFake{}, &agentGrantLockFake{}
 	f.ctx = security.WithSecurityContext(t.Context(), security.SecurityContext{Actor: id.NewPrincipal("admin-operator")})
-	f.service = NewAgentGrantService(f.repo, f.agents).
+	f.service = NewAgentGrantService(f.repo, f.agents, slog.New(agentGrantAuditHandler{Handler: slog.NewJSONHandler(&f.logs, nil), fixture: f})).
 		WithDefinitions(f.sets, f.capabilities, f.ceilings, f.lock).
-		WithClock(func() time.Time { return f.now }).WithLogger(slog.New(agentGrantAuditHandler{Handler: slog.NewJSONHandler(&f.logs, nil), fixture: f}))
+		WithClock(func() time.Time { return f.now })
 	return f
 }
 
@@ -270,6 +270,43 @@ func assertAgentGrantValidation(t *testing.T, err error, reason AgentGrantReject
 	assert.Equal(t, reason, invalid.Reason)
 	assert.Contains(t, invalid.Message, serviceID.String())
 	require.NotErrorIs(t, err, ports.ErrAgentGrantVersionMismatch)
+}
+
+func TestAgentGrantEmptySelectionMessage(t *testing.T) {
+	f := newAgentGrantFixture(t)
+	f.request[0].GrantedCapabilityIDs = nil
+	_, _, err := f.replace(nil, nil)
+	var invalid *AgentGrantValidationError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, AgentGrantEmptyPermissionSet, invalid.Reason)
+	assert.Equal(t, fmt.Sprintf("select at least one capability for permission set %s", f.request[0].PermissionSetID), invalid.Message)
+	assert.Zero(t, f.repo.saves)
+}
+
+func TestAgentGrantNanosecondExpiryReplay(t *testing.T) {
+	f := newAgentGrantFixture(t)
+	expiry := f.now.Add(time.Hour).Add(123456789 * time.Nanosecond)
+	original := expiry
+	created, isNew, err := f.replace(&expiry, nil)
+	require.NoError(t, err)
+	require.True(t, isNew)
+	require.NotNil(t, created.Grant.ValidUntil)
+	assert.Equal(t, expiry.Truncate(time.Microsecond), *created.Grant.ValidUntil)
+	assert.Equal(t, original, expiry, "normalization must not mutate the caller's timestamp")
+	// PostgreSQL persists timestamps at microsecond precision.
+	storedExpiry := expiry.Truncate(time.Microsecond)
+	f.repo.row.ValidUntil = &storedExpiry
+	saved := f.repo.row.Copy()
+	f.logs.Reset()
+	for _, expected := range []*storage.GrantRevision{nil, &created.Revision} {
+		replayed, isNew, err := f.replace(&expiry, expected)
+		require.NoError(t, err)
+		assert.False(t, isNew)
+		assert.Equal(t, saved, replayed.Grant)
+		assert.Equal(t, saved, f.repo.row)
+		assert.Equal(t, 1, f.repo.saves)
+		assert.Empty(t, f.logs.String())
+	}
 }
 
 func TestAgentGrantRejectionsCarryResolvedAgentID(t *testing.T) {

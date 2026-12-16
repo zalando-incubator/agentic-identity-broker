@@ -56,7 +56,7 @@ func newGrantConcurrencyFixture(t *testing.T) *grantConcurrencyFixture {
 }
 
 func (f *grantConcurrencyFixture) service(grants ports.AgentGrantRepository, ceilings ports.ServiceAccountCeilingReader) *consent.AgentGrantService {
-	return consent.NewAgentGrantService(grants, NewAgentRepository(f.adapter)).WithDefinitions(NewPermissionSetRepository(f.adapter), NewCapabilityRepository(f.adapter), ceilings, NewCapabilityModelLock(f.adapter)).WithLogger(slog.New(slog.DiscardHandler))
+	return consent.NewAgentGrantService(grants, NewAgentRepository(f.adapter), slog.New(slog.DiscardHandler)).WithDefinitions(NewPermissionSetRepository(f.adapter), NewCapabilityRepository(f.adapter), ceilings, NewCapabilityModelLock(f.adapter))
 }
 
 type gatedGrantCeilings struct {

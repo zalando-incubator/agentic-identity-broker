@@ -35,8 +35,8 @@ func TestAgentGrantProductionWiring(t *testing.T) {
 		}
 		return true
 	})
-	assert.Equal(t, "consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents()).WithDefinitions(b.storage.PermissionSets(), b.storage.Capabilities(), b.storage.ServiceAccountCeilings(), b.storage.CapabilityModelWriteLock()).WithClock(time.Now).WithLogger(b.logger)", service)
-	assert.Equal(t, "admin.NewAgentSelfGrantHandler(agentGrantService).WithReferences(app.PermissionSetService, app.CapabilityService).WithLogger(b.logger)", handler)
+	assert.Equal(t, "consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents(), b.logger).WithDefinitions(b.storage.PermissionSets(), b.storage.Capabilities(), b.storage.ServiceAccountCeilings(), b.storage.CapabilityModelWriteLock()).WithClock(time.Now)", service)
+	assert.Equal(t, "admin.NewAgentSelfGrantHandler(agentGrantService, b.logger).WithReferences(app.PermissionSetService, app.CapabilityService)", handler)
 }
 
 func TestAgentGrantStorageReaderBoundary(t *testing.T) {

@@ -160,6 +160,11 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		Expect(body.Error).To(Equal("validation failed"))
 		Expect(body.Message).To(ContainSubstring(reference))
 	}
+	expectValidationMessage := func(response helpers.CapturedResponse, message string) {
+		var body helpers.ServiceAccountError
+		Expect(json.Unmarshal(response.Body, &body)).To(Succeed())
+		Expect(body).To(Equal(helpers.ServiceAccountError{Error: "validation failed", Message: message}))
+	}
 
 	BeforeEach(func() {
 		postgres, db, store, admin, enduser, cast = nil, nil, nil, nil, nil, nil
@@ -226,13 +231,20 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		// Scenario 1.2 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
 		It("accepts a read body back unchanged with the same selections and ETag", func() {
 			requested := optionalRequest()
-			expiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+			expiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second).Add(123456789 * time.Nanosecond)
 			requested.ValidUntil = &expiry
 			created := put(requested, "", http.StatusCreated)
-			Expect(decode(created).ValidUntil).To(HaveValue(BeTemporally("==", expiry)))
+			Expect(decode(created).ValidUntil).To(HaveValue(BeTemporally("==", expiry.Truncate(time.Microsecond))))
 			expectAudit("consent.agent_grant.created")
 			saved := read()
 			savedRow := snapshot()
+			logs.Reset()
+			By("replaying the original nanosecond expiry without a write or audit")
+			for _, tag := range []string{"", saved.Header.Get("ETag")} {
+				expectSame(saved, put(requested, tag, http.StatusOK))
+				Expect(snapshot()).To(Equal(savedRow))
+				Expect(audits()).To(BeEmpty())
+			}
 			replay := func() {
 				logs.Reset()
 				for _, prefer := range []string{"", "reference-id=canonical"} {
@@ -452,7 +464,18 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 				{"permission_set_id": cast.OperatorID.String(), "granted_capability_ids": []string{}},
 			} {
 				invalid := map[string]any{"granted_permission_sets": []map[string]any{selection}}
-				expectValidation(put(invalid, "", http.StatusBadRequest), cast.OperatorID.String())
+				expectValidationMessage(put(invalid, "", http.StatusBadRequest), "select at least one capability for permission set "+cast.OperatorID.String())
+				adminCall(http.MethodGet, path, nil, nil, http.StatusNotFound)
+			}
+			Expect(audits()).To(BeEmpty())
+			By("naming unresolved permission-set and capability references")
+			for _, invalid := range []selfGrantEntry{entry("no-such-set", cast.ReadID.String()), entry(cast.OperatorID.String(), "no-such-capability")} {
+				reference := "no-such-set"
+				if invalid.PermissionSetID == cast.OperatorID.String() {
+					reference = "no-such-capability"
+				}
+				response := put(selfGrantBody{GrantedPermissionSets: []selfGrantEntry{invalid}}, "", http.StatusBadRequest)
+				expectValidationMessage(response, "unknown or invalid grant reference "+reference)
 				adminCall(http.MethodGet, path, nil, nil, http.StatusNotFound)
 			}
 			Expect(audits()).To(BeEmpty())
@@ -462,7 +485,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 			row := snapshot()
 			logs.Reset()
 			emptySelection := selfGrantBody{GrantedPermissionSets: []selfGrantEntry{entry(cast.OperatorID.String(), []string{}...)}}
-			expectValidation(put(emptySelection, saved.Header.Get("ETag"), http.StatusBadRequest), cast.OperatorID.String())
+			expectValidationMessage(put(emptySelection, saved.Header.Get("ETag"), http.StatusBadRequest), "select at least one capability for permission set "+cast.OperatorID.String())
 			expectSame(saved, read())
 			Expect(snapshot()).To(Equal(row))
 			Expect(audits()).To(BeEmpty())

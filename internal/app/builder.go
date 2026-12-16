@@ -1148,11 +1148,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	}
 
 	// Admin handlers
-	agentGrantService := consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents()).
+	agentGrantService := consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents(), b.logger).
 		WithDefinitions(b.storage.PermissionSets(), b.storage.Capabilities(), b.storage.ServiceAccountCeilings(), b.storage.CapabilityModelWriteLock()).
-		WithClock(time.Now).WithLogger(b.logger)
+		WithClock(time.Now)
 	app.AdminHandlers = &AdminHandlers{
-		AgentSelfGrant:     admin.NewAgentSelfGrantHandler(agentGrantService).WithReferences(app.PermissionSetService, app.CapabilityService).WithLogger(b.logger),
+		AgentSelfGrant:     admin.NewAgentSelfGrantHandler(agentGrantService, b.logger).WithReferences(app.PermissionSetService, app.CapabilityService),
 		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),

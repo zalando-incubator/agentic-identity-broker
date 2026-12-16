@@ -44,19 +44,13 @@ type AgentSelfGrantHandler struct {
 	logger       *slog.Logger
 }
 
-func NewAgentSelfGrantHandler(service agentGrantLifecycle) *AgentSelfGrantHandler {
-	return &AgentSelfGrantHandler{service: service}
+func NewAgentSelfGrantHandler(service agentGrantLifecycle, logger *slog.Logger) *AgentSelfGrantHandler {
+	return &AgentSelfGrantHandler{service: service, logger: logger}
 }
 
 // WithReferences supplies domain reference resolution for request identifiers.
 func (h *AgentSelfGrantHandler) WithReferences(sets agentGrantPermissionSetReferences, capabilities agentGrantCapabilityReferences) *AgentSelfGrantHandler {
 	h.sets, h.capabilities = sets, capabilities
-	return h
-}
-
-// WithLogger supplies the operational diagnostic logger.
-func (h *AgentSelfGrantHandler) WithLogger(logger *slog.Logger) *AgentSelfGrantHandler {
-	h.logger = logger
 	return h
 }
 
@@ -223,7 +217,7 @@ func agentGrantReferenceError(err error, reference string) error {
 	var storageErr *storage.StorageError
 	malformedUUID := parseErr != nil && !errors.As(err, &storageErr) && len(reference) == 36 && reference[8] == '-' && reference[13] == '-' && reference[18] == '-' && reference[23] == '-'
 	if unknownReference(err) || ports.IsNotFoundErr(err) || malformedUUID {
-		return &consent.AgentGrantValidationError{Reason: consent.AgentGrantUnknownReference, Message: "unknown or invalid grant reference"}
+		return &consent.AgentGrantValidationError{Reason: consent.AgentGrantUnknownReference, Message: "unknown or invalid grant reference " + reference}
 	}
 	return err
 }
@@ -262,7 +256,12 @@ func (h *AgentSelfGrantHandler) domainError(w http.ResponseWriter, r *http.Reque
 	case errors.Is(err, consent.ErrGrantNotFound):
 		h.writeError(w, http.StatusNotFound, "not found", "agent has no self-grant")
 	default:
-		h.logger.ErrorContext(r.Context(), "agent grant request failed", "error_kind", storage.ErrorKindUnknown)
+		kind := storage.ErrorKindUnknown
+		var storageErr *storage.StorageError
+		if errors.As(err, &storageErr) {
+			kind = storageErr.Kind
+		}
+		h.logger.ErrorContext(r.Context(), "agent grant request failed", "error_kind", kind)
 		h.writeError(w, http.StatusInternalServerError, "internal server error", "")
 	}
 }

@@ -37,8 +37,8 @@ type AgentGrantService struct {
 	logger       *slog.Logger
 }
 
-func NewAgentGrantService(grants ports.AgentGrantRepository, agents ports.AgentGrantAgentReader) *AgentGrantService {
-	return &AgentGrantService{grants: grants, agents: agents, now: time.Now}
+func NewAgentGrantService(grants ports.AgentGrantRepository, agents ports.AgentGrantAgentReader, logger *slog.Logger) *AgentGrantService {
+	return &AgentGrantService{grants: grants, agents: agents, now: time.Now, logger: logger}
 }
 
 // WithDefinitions supplies the current-definition readers and shared write lock.
@@ -50,12 +50,6 @@ func (s *AgentGrantService) WithDefinitions(sets servicescope.PermissionSetLooku
 // WithClock supplies the time source for expiry validation.
 func (s *AgentGrantService) WithClock(now func() time.Time) *AgentGrantService {
 	s.now = now
-	return s
-}
-
-// WithLogger supplies the operational audit logger.
-func (s *AgentGrantService) WithLogger(logger *slog.Logger) *AgentGrantService {
-	s.logger = logger
 	return s
 }
 
@@ -80,6 +74,10 @@ func (s *AgentGrantService) Replace(ctx context.Context, reference string, reque
 	agent, err := s.resolveAgent(ctx, reference)
 	if err != nil {
 		return nil, false, err
+	}
+	if expiry != nil {
+		normalized := expiry.Truncate(time.Microsecond)
+		expiry = &normalized
 	}
 	for range 3 {
 		var saved, previous *storage.UserGrant
@@ -232,12 +230,14 @@ func (s *AgentGrantService) validateSelection(ctx context.Context, agent *storag
 	}
 	selection, err := capability.AgentGrantSelection(agent, byID, defs, requested)
 	if err != nil {
-		reason := AgentGrantEmptyPermissionSet
 		var invalid *capability.SelectionError
-		if errors.As(err, &invalid) && invalid.CapabilityID != (id.CapabilityID{}) {
-			return nil, agentGrantValidationError(string(AgentGrantIneligibleCapability), fmt.Sprintf("capability %s is not effective for the agent in permission set %s", invalid.CapabilityID, invalid.PermissionSetID))
+		if errors.As(err, &invalid) {
+			if invalid.CapabilityID != (id.CapabilityID{}) {
+				return nil, agentGrantValidationError(string(AgentGrantIneligibleCapability), fmt.Sprintf("capability %s is not effective for the agent in permission set %s", invalid.CapabilityID, invalid.PermissionSetID))
+			}
+			return nil, agentGrantValidationError(string(AgentGrantEmptyPermissionSet), fmt.Sprintf("select at least one capability for permission set %s", invalid.PermissionSetID))
 		}
-		return nil, agentGrantValidationError(string(reason), err.Error())
+		return nil, err
 	}
 	selected := make(map[id.PermissionSetID][]id.CapabilityID, len(selection))
 	for _, entry := range selection {
