@@ -268,7 +268,7 @@ fallback. There is no public image resource, SVG document route, or fetch proxy.
   "data": {
     "agent": {
       "agentId": "550e8400-e29b-41d4-a716-446655440000",
-      "displayName": "Research Assistant",
+      "display_name": "Research Assistant",
       "description": "Helps with academic research",
       "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>"
     }
