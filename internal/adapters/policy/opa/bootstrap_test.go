@@ -133,6 +133,9 @@ func TestReadBootstrapRejectsEveryOtherMember(t *testing.T) {
 		content, reason, key string
 	}{
 		"decision logs":                  {minimalBootstrap + "decision_logs: {console: true}\n", reasonUnsupportedKey, "decision_logs"},
+		"disabled decision logs":         {minimalBootstrap + "decision_logs: {console: false}\n", reasonUnsupportedKey, "decision_logs"},
+		"empty decision logs":            {minimalBootstrap + "decision_logs: {}\n", reasonUnsupportedKey, "decision_logs"},
+		"null decision logs":             {minimalBootstrap + "decision_logs: null\n", reasonUnsupportedKey, "decision_logs"},
 		"status":                         {minimalBootstrap + "status: {console: true}\n", reasonUnsupportedKey, "status"},
 		"discovery":                      {minimalBootstrap + "discovery: {resource: x}\n", reasonUnsupportedKey, "discovery"},
 		"server":                         {minimalBootstrap + "server: {encoding: {}}\n", reasonUnsupportedKey, "server"},

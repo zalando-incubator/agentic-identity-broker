@@ -64,6 +64,32 @@ func TestTokenPluginRejectsALinkOutsideItsDirectory(t *testing.T) {
 	assert.Empty(t, req.Header.Get("Authorization"))
 }
 
+func TestTokenPluginFailsClosedAfterInvalidRotationAndRecovers(t *testing.T) {
+	for _, consumer := range []Consumer{ImpersonationConsumer, TokenExchangeConsumer} {
+		t.Run(consumer.LogSubject, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "token")
+			plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newConsumerTelemetry(consumer, discardLogger())}
+			for _, tc := range []struct{ name, token string }{
+				{"empty", " \n"}, {"oversize", strings.Repeat("a", maxTokenBytes+1)},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					writeToken(t, path, "VALID-FIRST")
+					req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/policy", nil)
+					require.NoError(t, plugin.Prepare(req))
+					assert.Equal(t, "Bearer VALID-FIRST", req.Header.Get("Authorization"))
+					writeToken(t, path, tc.token)
+					invalid := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/policy", nil)
+					require.ErrorIs(t, plugin.Prepare(invalid), errTokenUnavailable)
+					assert.Empty(t, invalid.Header.Get("Authorization"), "an invalid rotation must not reuse the previous token")
+					writeToken(t, path, "VALID-RECOVERED")
+					require.NoError(t, plugin.Prepare(invalid))
+					assert.Equal(t, "Bearer VALID-RECOVERED", invalid.Header.Get("Authorization"))
+				})
+			}
+		})
+	}
+}
+
 func TestManagedSourceResolvesTheTokenPluginThroughTheSDK(t *testing.T) {
 	server := newBundleServer(t)
 	server.set(func(s *bundleServer) { s.token = "T1" })

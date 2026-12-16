@@ -2,11 +2,14 @@ package ports
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
@@ -36,7 +39,7 @@ func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 				for _, value := range []any{input, pointer} {
 					rendered := fmt.Sprintf(format, value)
 					assert.NotContains(t, rendered, marker, format)
-					assert.Contains(t, rendered, "[REDACTED]", format)
+					assert.Equal(t, "[REDACTED]", rendered, format)
 				}
 			}
 
@@ -45,12 +48,27 @@ func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 				func(b *bytes.Buffer) slog.Handler { return slog.NewTextHandler(b, nil) },
 			} {
 				var buf bytes.Buffer
-				slog.New(handler(&buf)).Info("evaluate", slog.Any("input", input), slog.Any("direct", input))
+				slog.New(handler(&buf)).InfoContext(context.Background(), "evaluate", slog.Any("input", input), slog.Any("pointer", pointer))
 				assert.NotContains(t, buf.String(), marker)
 				assert.Contains(t, buf.String(), "[REDACTED]")
 			}
 		})
 	}
+
+	t.Run("nil pointer", func(t *testing.T) {
+		var input *PolicyInput
+		for _, format := range []string{"%s", "%v", "%+v", "%#v"} {
+			assert.Equal(t, "[REDACTED]", fmt.Sprintf(format, input), format)
+		}
+		var buf bytes.Buffer
+		slog.New(slog.NewJSONHandler(&buf, nil)).InfoContext(context.Background(), "evaluate", slog.Any("input", input))
+		var record map[string]any
+		require.NoError(t, json.Unmarshal(buf.Bytes(), &record))
+		assert.Equal(t, "[REDACTED]", record["input"])
+		buf.Reset()
+		slog.New(slog.NewTextHandler(&buf, nil)).InfoContext(context.Background(), "evaluate", slog.Any("input", input))
+		assert.Contains(t, buf.String(), "input=[REDACTED]")
+	})
 
 	assert.Equal(t, marker, populated["context"].(map[string]any)["subject_token"].(map[string]any)["sub"],
 		"evaluation still receives the full typed document")

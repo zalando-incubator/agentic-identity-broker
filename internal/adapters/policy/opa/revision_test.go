@@ -195,6 +195,33 @@ func TestRevisionExpiredDeadlineNeverAllows(t *testing.T) {
 	}
 }
 
+func TestRevisionOwnsNestedDataAndModuleSnapshot(t *testing.T) {
+	modules := map[string]string{"/p.rego": `package company.impersonation
+import rego.v1
+default result := {"action": "deny"}
+result := {"action": "allow"} if {
+    data.governance.agents[0].enabled
+    data.governance.roles == ["reader", "writer"]
+}
+`}
+	agent := map[string]any{"enabled": true}
+	roles := []any{"reader", "writer"}
+	data := map[string]any{"governance": map[string]any{"agents": []any{agent}, "roles": roles}}
+	rev := localRevision(t, modules, data, governedDecision)
+	label, admission := rev.Label(), rev.AdmissionID()
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, rev))
+
+	agent["enabled"] = false
+	roles[0] = "revoked"
+	modules["/p.rego"] = "package company.impersonation\nimport rego.v1\nresult := {\"action\": \"deny\"}\n"
+	delete(data, "governance")
+	for range 3 {
+		assert.Equal(t, ports.PolicyAllow, evaluate(t, rev), "neither caller-owned nested data nor source maps can mutate an admission")
+		assert.Equal(t, label, rev.Label())
+		assert.Equal(t, admission, rev.AdmissionID())
+	}
+}
+
 func TestRevisionUnknownRuleFailsClosed(t *testing.T) {
 	rev := localRevision(t, map[string]string{"/p.rego": allowPolicy}, governance(true), decision("rule", "company.impersonation", "result"))
 	_, err := rev.Evaluate(context.Background(), "other", nil)

@@ -61,6 +61,37 @@ func (c *capturedTelemetry) metrics(t *testing.T) map[string]metricdata.Aggregat
 	for _, scope := range rm.ScopeMetrics {
 		assert.Equal(t, "tokenexchange", scope.Scope.Name)
 		for _, m := range scope.Metrics {
+			wantKeys := []string{}
+			switch {
+			case strings.HasSuffix(m.Name, ".revisions"):
+				wantKeys = []string{"outcome", "reason"}
+			case strings.HasSuffix(m.Name, ".bundle_downloads"):
+				wantKeys = []string{"bundle", "outcome"}
+			case strings.HasSuffix(m.Name, ".bundle_download_age"):
+				wantKeys = []string{"bundle"}
+			default:
+				assert.True(t, strings.HasSuffix(m.Name, ".revision_age"), "unexpected instrument %s", m.Name)
+			}
+			checkAttributes := func(attrs attribute.Set) {
+				keys := make([]string, 0, attrs.Len())
+				for _, kv := range attrs.ToSlice() {
+					keys = append(keys, string(kv.Key))
+					assert.NotContains(t, kv.Value.AsString(), telemetryMarker)
+				}
+				assert.ElementsMatch(t, wantKeys, keys, "%s cannot export principal, labels, IDs, rule or input type", m.Name)
+			}
+			switch data := m.Data.(type) {
+			case metricdata.Sum[int64]:
+				for _, point := range data.DataPoints {
+					checkAttributes(point.Attributes)
+				}
+			case metricdata.Gauge[float64]:
+				for _, point := range data.DataPoints {
+					checkAttributes(point.Attributes)
+				}
+			default:
+				t.Errorf("unexpected aggregation type %T for %s", m.Data, m.Name)
+			}
 			out[m.Name] = m.Data
 		}
 	}
@@ -183,15 +214,20 @@ func TestEvaluationSpan(t *testing.T) {
 		return map[string]string{"/p.rego": "package company.impersonation\n\nimport rego.v1\n\n" + body + "\n"}
 	}
 	input := ports.PolicyInput{"type": "token_exchange", "context": map[string]any{
-		"subject_token": map[string]any{"sub": telemetryMarker},
-		"agent":         map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}},
+		"subject_token":    map[string]any{"sub": telemetryMarker, "private": map[string]any{"claim": telemetryMarker}},
+		"client_assertion": map[string]any{"sub": telemetryMarker + "-caller"},
+		"agent":            map[string]any{"labels": map[string]any{telemetryMarker: telemetryMarker}},
+		"service":          map[string]any{"labels": map[string]any{telemetryMarker + "-service": telemetryMarker}},
+		"credential":       telemetryMarker + "-credential",
 	}}
 	cases := map[string]struct {
 		body      string
 		ctx       func() context.Context
 		action    string
 		errorType string
+		timeout   time.Duration
 	}{
+		"timeout":     {body: `result := {"action": "allow", "private": "` + telemetryMarker + `"}`, action: "error", errorType: "opa_evaluation_failed", timeout: time.Nanosecond},
 		"allow":       {body: `result := {"action": "allow", "reasons": ["` + telemetryMarker + `"]}`, action: "allow"},
 		"deny":        {body: `result := {"action": "deny"}`, action: "deny"},
 		"invalid":     {body: `result := {"action": "approval_required"}`, action: "invalid", errorType: "opa_decision_invalid"},
@@ -204,8 +240,10 @@ func TestEvaluationSpan(t *testing.T) {
 			t.Run(consumer.LogSubject+"/"+name, func(t *testing.T) {
 				dir := t.TempDir()
 				writeTree(t, dir, module(tc.body))
+				ref := decision("governed-inventory", "company.impersonation", "result")
+				ref.EvaluationTimeout = tc.timeout
 				src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: dir}},
-					[]ports.PolicyDecisionRef{decision("governed-inventory", "company.impersonation", "result")}, requireDecisions("governed-inventory"), consumer, c.logger())
+					[]ports.PolicyDecisionRef{ref}, requireDecisions("governed-inventory"), consumer, c.logger())
 				require.NoError(t, err)
 				defer src.Stop(context.Background())
 				rev := src.Current()
@@ -215,7 +253,12 @@ func TestEvaluationSpan(t *testing.T) {
 					ctx = tc.ctx()
 				}
 				before := len(c.spans.Ended())
-				_, _ = rev.Evaluate(ctx, "governed-inventory", input)
+				_, evalErr := rev.Evaluate(ctx, "governed-inventory", input)
+				if evalErr != nil {
+					assert.NotContains(t, evalErr.Error(), telemetryMarker)
+				}
+				assert.NotContains(t, c.logs.String(), telemetryMarker)
+				assert.NotContains(t, fmt.Sprintf("%+v", c.metrics(t)), telemetryMarker)
 				spans := c.spans.Ended()[before:]
 				require.Len(t, spans, 1)
 				span := spans[0]
@@ -249,6 +292,48 @@ func TestEvaluationSpan(t *testing.T) {
 				assert.Empty(t, span.Events())
 			})
 		}
+	}
+}
+
+func TestStartupAndRejectedSourcesNeverExportPolicyOrBootstrapValues(t *testing.T) {
+	for _, consumer := range []Consumer{ImpersonationConsumer, TokenExchangeConsumer} {
+		for _, tc := range []struct{ name, module string }{
+			{"missing decision", "package other\nimport rego.v1\nvalue := \"" + telemetryMarker + "\"\n"},
+			{"compile failure", "package company.impersonation\nimport rego.v1\nresult := undefined_function(\"" + telemetryMarker + "\")\n"},
+			{"prohibited builtin", "package company.impersonation\nimport rego.v1\nresult := http.send({\"method\": \"GET\", \"url\": \"https://example.com/" + telemetryMarker + "\"})\n"},
+		} {
+			t.Run(consumer.LogSubject+"/"+tc.name, func(t *testing.T) {
+				c := captureTelemetry(t)
+				dir := t.TempDir()
+				writeTree(t, dir, map[string]string{"p.rego": tc.module, "data.json": `{"private":"` + telemetryMarker + `"}`})
+				src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: dir}},
+					[]ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), consumer, c.logger())
+				require.NoError(t, err)
+				defer src.Stop(context.Background())
+				err = awaitReady(t, src, time.Second)
+				require.Error(t, err)
+				assert.Nil(t, src.Current())
+				assert.NotContains(t, err.Error(), telemetryMarker)
+				assert.Contains(t, c.logs.String(), consumer.EventPrefix+".revision_rejected")
+				assert.Contains(t, c.logs.String(), consumer.EventPrefix+".startup_failed")
+				assert.NotContains(t, c.logs.String(), telemetryMarker)
+				assert.NotContains(t, fmt.Sprintf("%+v", c.metrics(t)), telemetryMarker)
+				assert.Empty(t, c.spans.Ended(), "compilation/startup must not export native OPA errors as spans")
+			})
+		}
+		t.Run(consumer.LogSubject+"/bootstrap", func(t *testing.T) {
+			c := captureTelemetry(t)
+			path := writeBootstrapFile(t, t.TempDir(), minimalBootstrap+"decision_logs: {console: true, marker: "+telemetryMarker+"}\n")
+			src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{ConfigFile: path}},
+				[]ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), consumer, c.logger())
+			require.Error(t, err)
+			assert.Nil(t, src)
+			assert.NotContains(t, err.Error(), telemetryMarker)
+			assert.Contains(t, c.logs.String(), consumer.EventPrefix+".startup_failed")
+			assert.NotContains(t, c.logs.String(), telemetryMarker)
+			assert.NotContains(t, fmt.Sprintf("%+v", c.metrics(t)), telemetryMarker)
+			assert.Empty(t, c.spans.Ended())
+		})
 	}
 }
 

@@ -2,6 +2,7 @@ package opa
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -257,6 +258,82 @@ func TestManagedSourceRevisionSwapsUnderConcurrentEvaluation(t *testing.T) {
 		time.Sleep(1100 * time.Millisecond)
 	}
 	wg.Wait()
+}
+
+func TestConcurrentCandidatesKeepPolicyAndDataTogether(t *testing.T) {
+	for _, consumer := range []Consumer{ImpersonationConsumer, TokenExchangeConsumer} {
+		t.Run(consumer.LogSubject, func(t *testing.T) {
+			s := &source{decisions: []ports.PolicyDecisionRef{governedDecision}, admit: requireDecisions("governed"),
+				telemetry: newConsumerTelemetry(consumer, discardLogger()), instance: "concurrent", admitted: make(chan struct{})}
+			candidate := func(generation int) candidateInput {
+				return candidateInput{
+					modules: map[string]string{"/p.rego": fmt.Sprintf(`package company.impersonation
+import rego.v1
+default result := {"action": "deny"}
+result := {"action": "allow"} if data.snapshot.generation == %d
+`, generation)},
+					data:  map[string]any{"snapshot": map[string]any{"generation": generation}},
+					label: "policy=", configured: []string{"policy"}, activated: []string{"policy"},
+				}
+			}
+			require.True(t, s.consider(t.Context(), candidate(0)))
+			held := s.Current()
+			var wg sync.WaitGroup
+			for worker := range 4 {
+				wg.Go(func() {
+					for iteration := range 8 {
+						assert.True(t, s.consider(t.Context(), candidate(1+worker*8+iteration)))
+						rev := s.Current()
+						for range 2 {
+							action, err := rev.Evaluate(t.Context(), "governed", nil)
+							if err != nil {
+								t.Errorf("evaluate concurrent revision: %v", err)
+								return
+							}
+							assert.Equal(t, ports.PolicyAllow, action, "policy and data must come from the same candidate")
+						}
+						assert.Equal(t, "policy=", rev.Label())
+					}
+				})
+			}
+			wg.Wait()
+			assert.NotEqual(t, held.AdmissionID(), s.Current().AdmissionID(), "an empty manifest revision is not identity")
+			assert.Equal(t, ports.PolicyAllow, evaluate(t, held))
+		})
+	}
+}
+
+func TestCandidateAdmissionRequiresExactRulesAndCompleteBundles(t *testing.T) {
+	for _, consumer := range []Consumer{ImpersonationConsumer, TokenExchangeConsumer} {
+		t.Run(consumer.LogSubject, func(t *testing.T) {
+			s := &source{decisions: []ports.PolicyDecisionRef{governedDecision}, admit: requireDecisions("governed"),
+				telemetry: newConsumerTelemetry(consumer, discardLogger()), instance: "exact", admitted: make(chan struct{})}
+			valid := candidateInput{modules: map[string]string{"/p.rego": allowPolicy}, data: governance(true),
+				label: "policy=r1", configured: []string{"policy", "lookup"}, activated: []string{"policy", "lookup"}}
+			require.True(t, s.consider(t.Context(), valid))
+			held := s.Current()
+			for _, tc := range []struct {
+				name, module string
+				data         map[string]any
+				activated    []string
+				reason       revisionReason
+			}{
+				{"data only", "package unrelated\nimport rego.v1\nvalue := true\n", map[string]any{"company": map[string]any{"impersonation": map[string]any{"result": map[string]any{"action": "allow"}}}}, valid.activated, reasonDecisionAbsent},
+				{"nested only", "package company.impersonation.result\nimport rego.v1\naction := \"allow\"\n", nil, valid.activated, reasonDecisionAbsent},
+				{"incomplete bundles", allowPolicy, governance(false), []string{"policy"}, reasonBundlesIncomplete},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					candidate := valid
+					candidate.modules, candidate.data, candidate.activated = map[string]string{"/p.rego": tc.module}, tc.data, tc.activated
+					assert.False(t, s.consider(t.Context(), candidate))
+					require.NotNil(t, s.lastRejection)
+					assert.Equal(t, tc.reason, s.lastRejection.reason)
+					assert.Same(t, held, s.Current())
+					assert.Equal(t, ports.PolicyAllow, evaluate(t, held))
+				})
+			}
+		})
+	}
 }
 
 func TestManagedSourceStopIsIdempotent(t *testing.T) {
