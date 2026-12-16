@@ -154,11 +154,12 @@ func TestOPACallerPolicyReadinessFailures(t *testing.T) {
 		name  string
 		await func(context.Context) error
 		cause error
+		want  string
 	}{
 		{name: "no revision"},
 		{name: "startup failure", await: func(context.Context) error {
 			return &ports.PolicyNotReadyError{Reason: "missing_decision", Name: "token_exchange"}
-		}},
+		}, want: "token_exchange.authorization.opa.startup_timeout: no admissible policy revision within 30s"},
 		{name: "caller cancelled", await: func(context.Context) error { return context.Canceled }, cause: context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,6 +170,13 @@ func TestOPACallerPolicyReadinessFailures(t *testing.T) {
 			require.NoError(t, err)
 			err = p.AwaitReady(t.Context())
 			require.Error(t, err)
+			if tc.want != "" {
+				assert.Contains(t, err.Error(), tc.want)
+				var notReady *ports.PolicyNotReadyError
+				require.ErrorAs(t, err, &notReady)
+				assert.Equal(t, "missing_decision", notReady.Reason)
+				assert.Equal(t, "token_exchange", notReady.Name)
+			}
 			if tc.cause != nil {
 				require.ErrorIs(t, err, tc.cause)
 			}
