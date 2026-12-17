@@ -242,12 +242,14 @@ func (l *Loader) setDefaults() {
 
 	// Token refresh configuration defaults
 	l.v.SetDefault(configutil.Key("token_refresh", "lookahead_duration"), "5m")
+	l.v.SetDefault(configutil.Key("token_refresh", "exchange_wait"), "3s")
 	l.v.SetDefault(configutil.Key("token_refresh", "background_workers"), 10)
 	l.v.SetDefault(configutil.Key("token_refresh", "sweep", "default_page_size"), 100)
 	l.v.SetDefault(configutil.Key("token_refresh", "sweep", "keep_alive_interval"), "24h")
 	l.v.SetDefault(configutil.Key("token_refresh", "health_metrics", "enabled"), true)
 	l.v.SetDefault(configutil.Key("token_refresh", "health_metrics", "query_timeout"), "5s")
 	_ = l.v.BindEnv(configutil.Key("token_refresh", "lookahead_duration"), "IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION")
+	_ = l.v.BindEnv(configutil.Key("token_refresh", "exchange_wait"), "IDENTITY_BROKER_TOKEN_REFRESH_EXCHANGE_WAIT")
 	_ = l.v.BindEnv(configutil.Key("token_refresh", "background_workers"), "IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS")
 	_ = l.v.BindEnv(configutil.Key("token_refresh", "sweep", "default_page_size"), "IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE")
 	_ = l.v.BindEnv(configutil.Key("token_refresh", "sweep", "keep_alive_interval"), "IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL")
@@ -357,7 +359,7 @@ func (l *Loader) setDefaults() {
 			"third_party_oauth2.state_token_ttl", "third_party_oauth2.pkce_verifier_length",
 			credentialFilesConfigKey,
 			"security.skip_thirdparty_https_validation",
-			"token_refresh.lookahead_duration", "token_refresh.background_workers", "token_refresh.sweep.default_page_size",
+			"token_refresh.lookahead_duration", "token_refresh.exchange_wait", "token_refresh.background_workers", "token_refresh.sweep.default_page_size",
 			"token_refresh.sweep.keep_alive_interval",
 			"token_refresh.health_metrics.enabled", "token_refresh.health_metrics.query_timeout",
 			"telemetry.enabled", "telemetry.service_name",
@@ -969,6 +971,11 @@ func (l *Loader) bindFlags() error {
 		lookahead, _ := l.cmd.Flags().GetDuration("token_refresh.lookahead_duration")
 		l.v.Set(configutil.Key("token_refresh", "lookahead_duration"), lookahead)
 		cliKeys = append(cliKeys, "token_refresh.lookahead_duration")
+	}
+	if l.cmd.Flags().Changed("token_refresh.exchange_wait") {
+		wait, _ := l.cmd.Flags().GetDuration("token_refresh.exchange_wait")
+		l.v.Set(configutil.Key("token_refresh", "exchange_wait"), wait)
+		cliKeys = append(cliKeys, "token_refresh.exchange_wait")
 	}
 	if l.cmd.Flags().Changed("token_refresh.background_workers") {
 		workers, _ := l.cmd.Flags().GetInt("token_refresh.background_workers")

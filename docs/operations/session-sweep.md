@@ -2,7 +2,7 @@
 
 ## How refresh works
 
-If the access token is still valid, the broker returns it without waiting for a provider response, unless the provider has already rejected the session's refresh token. A recorded rejection refuses the exchange with `invalid_grant` even before the access token expires. If the access token is close to expiry, the broker attempts a background refresh without delaying the exchange.
+If the access token is still valid, the broker returns it without waiting for a provider response, unless the provider has already rejected the session's refresh token. A recorded rejection refuses the exchange with `invalid_grant` even before the access token expires. If the access token expires within `token_refresh.lookahead_duration`, the exchange refreshes it and waits up to `token_refresh.exchange_wait` for the new token. When the wait runs out, it returns the current token and the refresh finishes in the background.
 
 If the access token has expired, the exchange waits for an on-demand refresh before responding. If the refresh succeeds, the broker updates the existing session and returns the new token. An absent refresh token, or one the provider has already rejected, requires the user to reconnect. A provider response with 4xx `invalid_grant` (other than `429`) also requires reconnection, and the broker records it as a rejection. Other provider errors, including `429` and `5xx`, return `server_error` without requiring user reconnection. The broker does not return the expired access token as a fallback.
 

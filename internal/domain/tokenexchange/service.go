@@ -313,12 +313,8 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	}
 
 	// Step 12: Build and return RFC 8693 response with permission set IDs (Phase 6 - US4)
-	// Calculate expires_in from session's current access token expiration
-	var expiresIn *int64
-	if sessionObj.AccessTokenExpiresAt != nil {
-		remaining := max(int64(0), int64(time.Until(*sessionObj.AccessTokenExpiresAt).Seconds()))
-		expiresIn = &remaining
-	}
+	// expires_in ends where the refresh lookahead starts for a refreshable session (spec 029 FR-016).
+	expiresIn := s.oauth2SessionService.ExchangeExpiresIn(sessionObj, time.Now())
 
 	response := NewTokenExchangeResponseFull(
 		accessToken,

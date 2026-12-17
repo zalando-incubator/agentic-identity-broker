@@ -59,8 +59,9 @@ type TokenExchangeResponse struct {
 	// May also indicate other token types depending on the target service.
 	IssuedTokenType string `json:"issued_token_type"`
 
-	// ExpiresIn is the remaining lifetime in whole seconds. Nil means unknown;
-	// zero means the known remaining lifetime is less than one second.
+	// ExpiresIn is how long, in whole seconds, the caller may use and cache the token. Nil means
+	// unknown. For a session that can refresh it ends where the refresh lookahead starts, so it is
+	// zero for a token already inside the lookahead (spec 029 FR-016).
 	ExpiresIn *int64 `json:"expires_in,omitempty"`
 
 	// RefreshToken is an optional refresh token for obtaining new access tokens.

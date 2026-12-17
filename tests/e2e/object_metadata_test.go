@@ -745,7 +745,7 @@ func (b *metadataBroker) runtimeJourney() map[string]any {
 		ExpiresIn float64 `json:"expires_in"`
 	}
 	Expect(json.Unmarshal([]byte(b.endUserBodies[len(b.endUserBodies)-1]), &exchanged)).To(Succeed())
-	Expect(exchanged.ExpiresIn).To(BeNumerically("~", time.Hour.Seconds(), 60), "the session's remaining lifetime, which each run measures separately")
+	Expect(exchanged.ExpiresIn).To(BeNumerically("~", (time.Hour-5*time.Minute).Seconds(), 60), "the session's remaining lifetime minus the refresh lookahead (spec 029 FR-016), which each run measures separately")
 	auth, err := helpers.NewApprovalRequestAuthFixture(b.upstream, b.agent.ID)
 	Expect(err).NotTo(HaveOccurred())
 	approval := helpers.CreateApprovalRequest{ToolName: "create_issue", Arguments: map[string]any{"repo": "acme/agents"}, Metadata: helpers.CreateApprovalMetadata{Description: "Create an issue"}}

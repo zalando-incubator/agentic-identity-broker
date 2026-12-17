@@ -18,6 +18,10 @@
 - Q: When exchanged token response lacks an expiry, what TTL should the cache use? → A: Use extproc.cache.default_ttl.
 - Q: How should concurrent requests refresh an expired cached token? → A: Use single-flight refresh.
 
+### Session 2026-12-09
+
+- Q: What does ExtProc do when the broker refreshes a token near expiry? → A: ExtProc doesn't change. The broker waits for the refresh and returns the new token, or returns the current token with `expires_in` `0`, which ExtProc forwards without caching (FR-011). The broker also reports `expires_in` minus its refresh lookahead, so every cache entry ends before the broker can refresh the token ([spec 029](../029-proactive-token-refresh/spec.md) FR-016, [#681](https://github.com/zalando-incubator/agentic-identity-broker/issues/681)).
+
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,7 +80,7 @@ An operator wants repeated requests with the same Bearer token and resource to a
 
 1. **Given** a valid exchanged token stored in cache, **When** a new request arrives with the same subject token and resource, **Then** ExtProc uses the cached token without calling token exchange
 2. **Given** a cached exchanged token is expired, **When** a new request arrives, **Then** ExtProc performs a fresh token exchange and updates the cache
-3. **Given** a production broker returns a still-valid token with less than one second remaining and starts background refresh, **When** ExtProc processes the request, **Then** it forwards the current token without waiting for refresh and does not extend its known lifetime through the default cache TTL. After renewal and the original token's expiry, the same subject-token/resource pair obtains and forwards the renewed token.
+3. **Given** the broker returns a still-valid token with `expires_in` `0` because its refresh did not finish within its exchange wait, **When** ExtProc processes the request, **Then** it forwards the current token without caching it and does not extend its known lifetime through the default cache TTL. Once the broker has stored the renewed token, the next request for the same subject-token/resource pair exchanges again and forwards the renewed token.
 
 ---
 
@@ -103,6 +107,27 @@ An operator configures the ExtProc service with gRPC settings and OAuth2 authori
 - Feature 043 defines the exchange-error response matrix, including generic 500 responses and 503 exceptions.
 - When the exchanged token response lacks an expiration time, use the default cache TTL.
 
+
+## Concrete Example Journeys
+
+### Journey 1 — Two cache entries for one session end before the broker refreshes it (User Story 2, Scenarios 1–3)
+
+**Cast**: Two ExtProc replicas, `extproc-a` and `extproc-b`, each with its own cache. Both exchange tokens for the same user and resource `https://tickets.example.test/mcp` at a broker whose refresh lookahead is 5 minutes ([spec 029](../029-proactive-token-refresh/spec.md) Journey 2 shows the broker's side). The resource's provider issues one-hour access tokens and invalidates the previous access token when it issues a new one. Both replicas use the default cache settings:
+
+```yaml
+cache:
+  default_ttl: "5m"
+  max_ttl: "1h"
+```
+
+| Time (UTC) | Replica | Broker response | Cached until | Why |
+|---|---|---|---|---|
+| 10:10:00 | `extproc-a` | `tk_1`, `expires_in` 2700 | 10:50:30 | 50 minutes left minus the broker's 5-minute lookahead, cached for 90% of that (FR-011). |
+| 10:40:00 | `extproc-b` | `tk_1`, `expires_in` 900 | 10:53:30 | 20 minutes left minus the lookahead. |
+| 10:56:00 | `extproc-a` | `tk_2`, `expires_in` 3299 | 11:45:29 | The broker refreshed `tk_1` before it answered. The provider invalidated `tk_1`, which no cache held any more. |
+| 10:56:00, if the provider is slower than the broker's wait | `extproc-a` | `tk_1`, `expires_in` 0 | not cached | ExtProc forwards `tk_1` with this request only (Scenario 3). The next request exchanges again and receives `tk_2` once the broker has stored it. |
+
+Between 10:10:00 and 10:50:30, requests through `extproc-a` use its cache without an exchange (Scenario 1). Its next request comes at 10:56:00, after the entry has expired, so ExtProc exchanges again (Scenario 2).
 
 ## Requirements *(mandatory)*
 

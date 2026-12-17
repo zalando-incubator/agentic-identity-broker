@@ -837,6 +837,9 @@ func validateTokenRefreshConfig(cfg *ports.TokenRefreshConfig) error {
 	if cfg.LookaheadDuration <= 0 {
 		return formatValidationError("token_refresh.lookahead_duration", cfg.LookaheadDuration.String(), "greater than 0", nil)
 	}
+	if cfg.ExchangeWait < 0 {
+		return formatValidationError("token_refresh.exchange_wait", cfg.ExchangeWait.String(), "0 or greater", nil)
+	}
 	if cfg.BackgroundWorkers < 1 || cfg.BackgroundWorkers > 20 {
 		return formatValidationError("token_refresh.background_workers", strconv.Itoa(cfg.BackgroundWorkers), "between 1 and 20; each in-flight refresh holds a database connection; at most 20 of the 25 pooled connections may be used by background refresh", nil)
 	}
