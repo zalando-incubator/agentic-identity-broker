@@ -236,6 +236,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. `20261210-160625-embedded-postgres-test-servers` supersedes the PostgreSQL container for Go tests. |
 | 20261211-142229 | `adrs/20261211-142229-capability-object-metadata.md` | Labels and annotations on Capability Groups and Capabilities: full replacement on group writes, `capabilities[<index>]:`-prefixed fixed messages, shared 512 KiB body limit, migration `058`, Admin API 4.1.0, no runtime effect; partly supersedes `20261127-190555-capability-model` |
 | 20261210-160625 | `adrs/20261210-160625-embedded-postgres-test-servers.md` | Go tests start embedded PostgreSQL 17 through `tests/postgrestest` from a prefetched cache, without Docker; a start failure fails the test; `TEST_POSTGRES_RUN_AS` for `root` callers. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
+| 20261217-082004 | `adrs/20261217-082004-cimd-document-client-name.md` | Hosted CIMD documents publish the deployment-wide `third_party_oauth2.client_name` as `client_name` when it is set; End-User API 2.4.0; partly supersedes `044-client-registration-independent-of-authentication` D-C |
 
 ## Domain Glossary
 

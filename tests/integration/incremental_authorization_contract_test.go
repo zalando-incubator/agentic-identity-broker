@@ -62,7 +62,7 @@ func incrementalAuthorizationSchema(t *testing.T, compiler *jsonschema.Compiler,
 
 func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
-	assert.Equal(t, "2.3.0", document["info"].(map[string]any)["version"])
+	assert.Equal(t, "2.4.0", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")

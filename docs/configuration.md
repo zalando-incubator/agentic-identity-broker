@@ -319,7 +319,7 @@ Flags:
   -c, --config string       config file path (overrides IDENTITY_BROKER_CONFIG_PATH)
       --log-level string    log level: debug, info, warn, error
       --log-format string   log format: text, json
-      --third_party_oauth2.client_name string   broker/platform name for DCR only
+      --third_party_oauth2.client_name string   broker/platform name for DCR and hosted CIMD documents
   -h, --help               help for agentic-identity-broker
 ```
 
@@ -462,13 +462,15 @@ approved migration flow.
 
 #### Protected-Resource Discovery Configuration
 
-`third_party_oauth2.client_name` identifies the broker or its platform for dynamic client registration (DCR). It does not identify a third-party service.
+`third_party_oauth2.client_name` identifies the broker or its platform for dynamic client registration (DCR) and in hosted CIMD documents. It does not identify a third-party service.
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `third_party_oauth2.client_name` | string | Unset | Non-blank name for DCR | For DCR only | `IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CLIENT_NAME` | `--third_party_oauth2.client_name` | Broker-wide `client_name` sent in DCR requests, never the service `display_name`. |
+| `third_party_oauth2.client_name` | string | Unset | Non-blank name | For DCR; recommended for hosted CIMD | `IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CLIENT_NAME` | `--third_party_oauth2.client_name` | Broker-wide `client_name` sent in DCR requests and published in hosted CIMD documents, never the service `display_name`. |
 
 If DCR is selected, an absent or whitespace-only name stops the attempt before registration. Startup, manual services, and hosted CIMD do not require this name. A service's `display_name` cannot replace it.
+
+Hosted CIMD documents carry the name as `client_name` when it is non-blank and omit it otherwise. The MCP authorization specification requires `client_name` in a client metadata document, and authorization servers that enforce it reject a document without one. Set the name if you use CIMD services. The broker allows providers to cache the document for five minutes, but each provider applies its own caching rules, so a changed name can take longer to reach it.
 
 The YAML key, environment variable, and CLI flag supply the same client name. The CLI flag overrides the environment variable, which overrides YAML. The example uses YAML.
 

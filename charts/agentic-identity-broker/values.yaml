@@ -426,7 +426,7 @@ broker:
 
   # OAuth2 configuration
   thirdPartyOauth2:
-    # -- Optional broker/platform name sent during DCR. A blank name blocks DCR registration only.
+    # -- Optional broker/platform name sent during DCR and published in hosted CIMD documents. A blank name blocks DCR registration only.
     clientName: ""
     # -- Raw 32-byte JWE signing key for state tokens (required, load from secret)
     # The chart base64-encodes this value before storing it as the broker-facing Secret string.
