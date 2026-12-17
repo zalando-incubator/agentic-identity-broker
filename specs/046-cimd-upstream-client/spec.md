@@ -735,6 +735,7 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 ### Increment 3 (issue #753)
 
 - [Feature 050 — Protected-resource discovery](../050-oauth2-protected-resource-discovery/spec.md): FR-009 defines the deployment-wide `third_party_oauth2.client_name` that both documents publish.
+- [20261217-082004-cimd-document-client-name](../../adrs/20261217-082004-cimd-document-client-name.md): Partly supersedes `044-client-registration-independent-of-authentication` D-C to add `client_name` to its member list.
 
 
 ## Out of Scope
