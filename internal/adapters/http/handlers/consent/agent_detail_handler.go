@@ -55,7 +55,7 @@ var (
 var errInternalSession = errors.New("internal session validation error")
 
 // AgentDetailHandler handles HTTP requests for retrieving detailed agent information.
-// Implements User Story 2: Review Agent-Specific Grants (GET /api/consent/agent/:agentId).
+// Implements User Story 2: Review Agent-Specific Grants (GET /api/consent/agents/{agent-id}).
 // Phase 6 extension: Includes service requirements with user connection status.
 type AgentDetailHandler struct {
 	consentService        ConsentService

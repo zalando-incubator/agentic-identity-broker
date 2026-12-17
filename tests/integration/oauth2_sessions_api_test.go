@@ -1760,9 +1760,17 @@ func setupTestRouter(handler *oauth2_sessions.Handler) *chi.Mux {
 		},
 	}
 	router.Use(middleware.OptionalPrincipalMiddleware(config, nil, slog.Default()))
-	// Mount routes under /api to match production setup
+	// The routes match internal/adapters/http/routing. The optional principal middleware lets a
+	// request without a principal reach the handler.
 	router.Route("/api", func(r chi.Router) {
-		handler.RegisterRoutes(r)
+		r.Get("/third-party/sessions", handler.ListSessions)
+		r.Get("/third-party/sessions/{service}", handler.GetServiceSessionDetail)
+		r.Get("/third-party/{serviceId}/oauth2/authorize", handler.InitiateFlow)
+		r.With(http.NewCrossOriginProtection().Handler).Post("/third-party/{serviceId}/oauth2/authorize", handler.InitiateFlow)
+		r.Get("/third-party/{serviceId}/oauth2/callback", handler.HandleCallback)
+		r.Get("/third-party/{serviceId}/session", handler.GetSessionDetails)
+		r.Delete("/third-party/{serviceId}/session", handler.TerminateSession)
+		r.Post("/third-party/{serviceId}/session/refresh", handler.RefreshSession)
 	})
 	return router
 }
