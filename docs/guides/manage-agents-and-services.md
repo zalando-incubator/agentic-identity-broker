@@ -440,13 +440,13 @@ third_party_oauth2:
 The broker sends this value as DCR `client_name`, not the service's `display_name`.
 An absent or blank `third_party_oauth2.client_name` stops DCR before registration
 with HTTP 400 and `message: client_name_unconfigured`. It does not prevent broker
-startup, manual services, or hosted CIMD.
+startup, manual services, or hosted CIMD. The broker keeps any DCR client secret
+encrypted and omits it from every Admin API response.
 
 Hosted CIMD documents also carry this value as `client_name`. Authorization servers
 that follow the MCP authorization specification require it and reject a CIMD
 document without one, so set it before you create CIMD services. With no name set,
-the documents omit `client_name`. The broker keeps any DCR client secret
-encrypted and omits it from every Admin API response.
+the documents omit `client_name`.
 
 If a provider requires a different token audience, set
 `authorization_params.resource` explicitly:

@@ -470,7 +470,7 @@ approved migration flow.
 
 If DCR is selected, an absent or whitespace-only name stops the attempt before registration. Startup, manual services, and hosted CIMD do not require this name. A service's `display_name` cannot replace it.
 
-Hosted CIMD documents carry the name as `client_name` when it is non-blank and omit it otherwise. The MCP authorization specification requires `client_name` in a client metadata document, and authorization servers that enforce it reject a document without one. Set the name if you use CIMD services. Providers cache the document for up to five minutes, so they see a changed name within that time.
+Hosted CIMD documents carry the name as `client_name` when it is non-blank and omit it otherwise. The MCP authorization specification requires `client_name` in a client metadata document, and authorization servers that enforce it reject a document without one. Set the name if you use CIMD services. The broker allows providers to cache the document for five minutes, but each provider applies its own caching rules, so a changed name can take longer to reach it.
 
 The YAML key, environment variable, and CLI flag supply the same client name. The CLI flag overrides the environment variable, which overrides YAML. The example uses YAML.
 
