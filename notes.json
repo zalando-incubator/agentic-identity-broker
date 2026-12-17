@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 707
+    "investigation_after": 712
   },
   "issues": [
     {
@@ -390,12 +390,6 @@
       "note": "Read current project and maintainer analyzer-doc convention proposal. #676 already supplies plugin and errortext; no duplicate implementation or reply to policy discussion. Continue remaining subissues."
     },
     {
-      "number": 660,
-      "state": "commented",
-      "updated_at": "2026-12-12",
-      "note": "Posted receiver RegisterRoutes, regex-parameter normalization and Method/With/conditional fixtures. Empty health/ready reservations are not operations; actual server routes must be included. No analyzer or route-count agreement claimed."
-    },
-    {
       "number": 661,
       "state": "commented",
       "updated_at": "2026-12-13",
@@ -471,13 +465,31 @@
       "number": 707,
       "state": "commented",
       "updated_at": "2026-12-17",
-      "note": "Submitted test-only fix and #493 mapping comment. Missing canonical service now reaches not-found conversion, not zero-ID/coverage; invalid scope reaches provider validation. Independent none-declared scenario. Draft publication pending."
+      "note": "Published draft #759 confirmed at 355224fb. No duplicate fix or validation-state claim; review remains pending."
     },
     {
       "number": 711,
       "state": "deferred",
       "updated_at": "2026-12-17",
       "note": "Read configuration paragraph and new contributor offer on Dec16. Ambiguous CEL/OPA field reference remains; leave requested documentation work to contributor, no duplicate patch or assignment claim."
+    },
+    {
+      "number": 702,
+      "state": "deferred",
+      "updated_at": "2026-12-17",
+      "note": "Static review confirms Encrypt/Decrypt context, integrity and generic mappings interpolate SDK Error(). Candidate: normalize typed SDK messages once, preserve wrapped cause and classification. No crypto behavior/log changes or reproduction. Deferred at eight live drafts."
+    },
+    {
+      "number": 712,
+      "state": "commented",
+      "updated_at": "2026-12-17",
+      "note": "Posted two-string correction scope and stronger path-plus-colon regression assertions, including indexed impersonation client-assertion path. Preserve role restriction/normalization; no new error category needed. Deferred implementation at eight live drafts."
+    },
+    {
+      "number": 760,
+      "state": "commented",
+      "updated_at": "2026-12-17",
+      "note": "G304 at openapiroutes os.ReadFile. Prepared os.Root read and ordinary read/missing-file tests without suppression. Runner security scan/check/build/repolint race pass; verify exits137 at govulncheck. Security-exception draft queued for publication."
     }
   ],
   "fixes": [
@@ -531,11 +543,19 @@
     },
     {
       "issue": 707,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-707-service-requirement-fixtures",
+      "pr": 759,
+      "branch": "repo-assist/fix-issue-707-service-requirement-fixtures-361eea1dca22cf6a",
       "status": "open",
       "updated_at": "2026-12-17",
-      "note": "Committed af123ba6; one draft declaration prepared. Repaired three fixtures and added independent no-permission-set scenario. 32 focused race E2E specs, check and build pass; verify stops at OSV TLS. Confirm publication next run."
+      "note": "Published draft #759 confirmed at live head 355224fb. No duplicate submission; current checks were not queried."
+    },
+    {
+      "issue": 760,
+      "pr": null,
+      "branch": "repo-assist/fix-security-scan-openapi-root",
+      "status": "open",
+      "updated_at": "2026-12-17",
+      "note": "Committed 1145805c; security-exception draft declaration prepared. Runner-provided full scan passes, check/build/all repolint race pass. verify exits137 at govulncheck; later suites not run. Confirm publication next run."
     }
   ],
   "checks": [
@@ -543,18 +563,6 @@
       "area": "performance",
       "checked_at": "2026-12-16",
       "result": "Inspected ExtProc approval cache snapshotRecords: nested ID reconciliation already belongs to open draft #420. No duplicate optimization or unsupported speedup claim. Task8 fell back to testing; #708 supplies distinct valuable coverage.",
-      "follow_up": null
-    },
-    {
-      "area": "code",
-      "checked_at": "2026-12-16",
-      "result": "#664 scoped source review: future wording documents expiry invariants in ClientAssertion and GrantConsent. Commented with exact negative controls and task-ID/requirement distinction; no full precision measurement or analyzer implementation claimed.",
-      "follow_up": "Review all findings before enabling a comment heuristic."
-    },
-    {
-      "area": "dependencies",
-      "checked_at": "2026-12-16",
-      "result": "Main includes merged semver #752 and Vite #755 fixes; latest Security run 49891221316 succeeds on dd8e4247. Existing grouped Dependabot PRs and security-workflow draft #756 remain; no duplicate investment PR.",
       "follow_up": null
     },
     {
@@ -570,45 +578,57 @@
       "follow_up": null
     },
     {
-      "area": "tests",
+      "area": "dependencies",
       "checked_at": "2026-12-17",
-      "result": "#707: three stronger assertions fail against old fixtures; corrected group passes all 32 focused specs uncached with race detection. Includes independent no-permission-set negative control.",
-      "follow_up": null
-    },
-    {
-      "area": "tooling",
-      "checked_at": "2026-12-17",
-      "result": "just fmt and just check pass; OpenAPI validation passes, zero lint issues and 116 deliberate violations rejected. Only intended test file changed.",
-      "follow_up": null
-    },
-    {
-      "area": "build",
-      "checked_at": "2026-12-17",
-      "result": "just build and git diff --check pass. Committed af123ba6, test-only; no internal/cmd changes or telemetry regeneration needed.",
+      "result": "Latest failed main scan 50076370844 contains one gosec G304 in openapiroutes, not a dependency advisory. No overlapping PR. Runner-provided complete scan now passes including govulncheck and OSV, with existing exceptions unchanged.",
       "follow_up": null
     },
     {
       "area": "ci",
       "checked_at": "2026-12-17",
-      "result": "just verify passes static checks and gosec/govulncheck scans, then OSV querybatch fails TLS certificate validation (exit127). Later full-gate stages not reached; no bypass or suppression.",
+      "result": "just verify reruns static checks/gosec successfully, then exits137 during root govulncheck. Earlier standalone runner scan fully passes. Later full-gate stages not reached; no full verification or cause of termination claimed.",
       "follow_up": null
     },
     {
-      "area": "release",
+      "area": "tooling",
       "checked_at": "2026-12-17",
-      "result": "Latest v0.2.35 includes #748/#752. Checkout adds the Vite security patch #755; no separate release-preparation PR proposed for this test-only change.",
+      "result": "#760: os.OpenRoot bounds document reads to selected repository; relative contract paths passed to Root.ReadFile. No suppression, dependency, API or crypto change. just fmt/check and live main OpenAPI-route comparison pass; 117 intentional violations rejected.",
       "follow_up": null
     },
     {
-      "area": "hygiene",
+      "area": "build",
       "checked_at": "2026-12-17",
-      "result": "Live overlapping lists cover 145 open issues; reviewed 69 existing action comment threads and reread monthly body/comments. No new completed boxes. Replaced escaped #710 reference with published #758.",
+      "result": "just build and git diff --check pass. Commit1145805c changes only two openapiroutes files; clean tree. No internal/cmd edits, so telemetry regeneration not required.",
+      "follow_up": null
+    },
+    {
+      "area": "code",
+      "checked_at": "2026-12-17",
+      "result": "Task5 reviewed #702 Encrypt/Decrypt mappings: six use raw SDK Error() text; preserve cause/classification when normalizing typed messages. #712 has two independent builder strings and weak substring assertions. Candidates retained; no non-security draft at capacity.",
+      "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-17",
+      "result": "All tools/repolint packages pass uncached with race detection. Added relative-root document and missing-document assertions; existing route/YAML fixture suite passes. Original scan supplies G304 red evidence; no traversal or exploit reproduction performed.",
       "follow_up": null
     },
     {
       "area": "repo_assist_prs",
       "checked_at": "2026-12-17",
-      "result": "Seven live Repo Assist drafts before one new submission. Verified #758 at bf116040; both check/status channels show code/test pipelines pass, classification missing and approvals pending. No duplicate fix or branch update.",
+      "result": "Eight live drafts, including newly confirmed #759 at355224fb. Restrained new work to one #760 security-exception draft. No other PR or existing-PR validation-state claim; respect #432 integration hold.",
+      "follow_up": "Confirm security-fix publication and latest main scan next run."
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-17",
+      "result": "Latest release v0.2.38 published today. Tooling-only security-scan fix does not justify a separate release-preparation PR.",
+      "follow_up": null
+    },
+    {
+      "area": "hygiene",
+      "checked_at": "2026-12-17",
+      "result": "Read current monthly body/comments and 70 live action threads. Removed closed #660 and acknowledged #472/#458 action prompts. Corrected escaped #707 placeholder to published #759. No new checked boxes. Remaining stale activity-read assumptions need refresh after #675.",
       "follow_up": null
     }
   ],
@@ -649,8 +669,13 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #707",
-      "note": "Confirm #707 draft publication; #758 verified. Revisit scanned #691/#693 with prior #332 decision/current capability guards, and unaddressed #700-706 error classification candidates. Respect active maintainer stacks."
+      "item": "Resume investigation after #712 and refresh merged activity state",
+      "note": "Confirm #760 security-fix publication. #759 is published. Revisit #691/#693 and #700-706 candidates at capacity; #702/#712 scoped. Main #675 adds activity reads, so refresh #525/#526 assumptions before new UI work."
+    },
+    {
+      "task": 3,
+      "item": "Fix #712 diagnostic separators when capacity permits",
+      "note": "Two builder strings; assert config path and colon in unit/E2E, cover indexed impersonation client_assertion path. Preserve normalized issuer/role semantics. #702 SDK normalization is a separate concern."
     }
   ]
 }
