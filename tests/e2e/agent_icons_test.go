@@ -198,7 +198,7 @@ var _ = Describe("Agent icons", func() {
 		peerDefinition["display_name"] = fixtures.AnotherAgent().DisplayName
 		peerDefinition["icon_svg"] = peerSVG
 		peer = writeAgent(http.MethodPost, "/api/agents", peerDefinition, http.StatusCreated)
-		grant := fixtures.ActiveGrant(principal, agentID, fixtures.PlaceholderServiceID.String(), []string{"read"})
+		grant := fixtures.ActiveGrant(principal, id.MustParseAgentID(agentID), fixtures.PlaceholderServiceID, []string{"read"})
 		Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 		pending = seedApproval("read_document", false)
 		permanent = seedApproval("list_documents", true)

@@ -89,7 +89,7 @@ func agentIconDefinition(agent *storage.Agent) map[string]any {
 
 func (j *agentIconBrowserJourney) attach(agentID, name string, definition map[string]any) {
 	GinkgoHelper()
-	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), agentID, fixtures.PlaceholderServiceID.String(), []string{"read"})
+	grant := fixtures.IndefiniteGrant(fixtures.DefaultPrincipal().String(), id.MustParseAgentID(agentID), fixtures.PlaceholderServiceID, []string{"read"})
 	grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)}
 	Expect(GetTestStorage().UserGrants().Create(j.ctx, grant)).To(Succeed())
 	approval := newPendingApproval(id.Principal(fixtures.DefaultPrincipal().String()), id.MustParseAgentID(agentID), "read_file_"+fmt.Sprint(len(j.agents)), time.Now().Add(time.Hour))
@@ -315,7 +315,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(j.admin.CloseListener)
 		Expect(fixtures.SeedPlaceholderGrantData(j.ctx, GetTestStorage())).To(Succeed())
-		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), fixtures.PlaceholderServiceID.String(), []string{"read"}))).To(Succeed())
+		Expect(GetTestStorage().UserSessions().Create(j.ctx, fixtures.SessionForServiceWithScopes(fixtures.DefaultPrincipal().String(), fixtures.PlaceholderServiceID, []string{"read"}))).To(Succeed())
 		for _, agent := range []*storage.Agent{fixtures.ValidAgent(), fixtures.AnotherAgent()} {
 			agent.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{"read"}}}
 			definition := agentIconDefinition(agent)
