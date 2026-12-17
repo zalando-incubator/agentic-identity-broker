@@ -215,6 +215,7 @@ type Config struct {
 	RefreshLookahead         time.Duration // Access-token lookahead for background and sweep refresh.
 	BackgroundRefreshWorkers int           // Maximum in-flight background refreshes per replica.
 	SweepDefaultPageSize     int           // Default keyset page size for an admin sweep.
+	SweepKeepAliveInterval   time.Duration // Keep-alive interval for sessions whose access token lived shorter than the lookahead.
 	CredentialFiles          map[string]ports.CredentialFileBinding
 }
 
@@ -228,6 +229,7 @@ func DefaultConfig() Config {
 		RefreshLookahead:         5 * time.Minute,
 		BackgroundRefreshWorkers: 10,
 		SweepDefaultPageSize:     100,
+		SweepKeepAliveInterval:   24 * time.Hour,
 	}
 }
 
@@ -253,6 +255,9 @@ func NewConfigFromPorts(portsCfg ports.ThirdPartyOAuth2Config, refreshCfg ports.
 	}
 	if refreshCfg.Sweep.DefaultPageSize > 0 {
 		cfg.SweepDefaultPageSize = refreshCfg.Sweep.DefaultPageSize
+	}
+	if refreshCfg.Sweep.KeepAliveInterval > 0 {
+		cfg.SweepKeepAliveInterval = refreshCfg.Sweep.KeepAliveInterval
 	}
 
 	return cfg
@@ -296,6 +301,9 @@ func NewOAuth2SessionService(
 	}
 	if config.SweepDefaultPageSize == 0 {
 		config.SweepDefaultPageSize = 100
+	}
+	if config.SweepKeepAliveInterval == 0 {
+		config.SweepKeepAliveInterval = 24 * time.Hour
 	}
 	config.CredentialFiles = maps.Clone(config.CredentialFiles)
 
@@ -1729,7 +1737,7 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 	resultCh := s.refreshGroup.DoChan(key, func() (any, error) {
 		refreshCtx, cancel := s.refreshOperationContext(context.WithoutCancel(ctx))
 		defer cancel()
-		current, refreshed, provider, err := s.refreshDueSession(refreshCtx, principal, serviceID, time.Now, RefreshTriggerOnDemand)
+		current, refreshed, provider, err := s.refreshDueSession(refreshCtx, principal, serviceID, dueBy(time.Now), RefreshTriggerOnDemand)
 		flight := refreshFlightResult{session: current, refreshed: refreshed, trigger: RefreshTriggerOnDemand, client: clientInfoFromProvider(provider)}
 		if err != nil {
 			if !errors.Is(err, ErrSessionNotFound) {
@@ -1777,13 +1785,24 @@ func clientInfoFromProvider(provider *model.ThirdpartyOAuth2ProviderEntity) refr
 	return refreshClientInfo{known: true, public: provider.IsPublicClient()}
 }
 
-func (s *OAuth2SessionService) refreshDueSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
-	return s.refreshLockedSession(ctx, principal, serviceID, dueBy, trigger)
+// refreshDue decides, on the latest row under the session lock, whether it still needs a refresh.
+// It also returns the expiry threshold it judged against, which classifies an unrefreshable row.
+type refreshDue func(current *storage.UserSession) (threshold time.Time, due bool)
+
+// dueBy is due when the access token expires at or before threshold(), read under the lock.
+func dueBy(threshold func() time.Time) refreshDue {
+	return func(current *storage.UserSession) (time.Time, bool) {
+		by := threshold()
+		return by, current.AccessTokenExpiresBy(by)
+	}
 }
 
-// A nil dueBy forces renewal. Otherwise dueBy runs after the session lock is acquired,
-// and the latest row must expire at or before its result.
-func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, dueBy func() time.Time, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
+func (s *OAuth2SessionService) refreshDueSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, due refreshDue, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
+	return s.refreshLockedSession(ctx, principal, serviceID, due, trigger)
+}
+
+// A nil due forces renewal. Otherwise due runs on the latest row after the session lock is acquired.
+func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, due refreshDue, trigger RefreshTrigger) (*storage.UserSession, bool, *model.ThirdpartyOAuth2ProviderEntity, error) {
 	provider, providerErr := s.getRefreshProvider(ctx, serviceID)
 	refreshed := false
 	var rejected error
@@ -1798,12 +1817,12 @@ func (s *OAuth2SessionService) refreshLockedSession(ctx context.Context, princip
 			return false, refreshUnavailableError(ctx, current, nil)
 		}
 		var threshold *time.Time
-		if dueBy != nil {
-			due := dueBy()
-			if !current.AccessTokenExpiresBy(due) {
+		if due != nil {
+			by, ok := due(current)
+			if !ok {
 				return false, nil
 			}
-			threshold = &due
+			threshold = &by
 		}
 		if !current.CanRefresh() {
 			return false, refreshUnavailableError(ctx, current, threshold)
@@ -1859,10 +1878,11 @@ func refreshUnavailableError(ctx context.Context, current *storage.UserSession, 
 	return sessionOperationError(ctx, OperationRefresh, detail, errors.Join(ErrReauthenticationRequired, ErrRefreshNotAvailable))
 }
 
-func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Context, principal id.Principal, serviceID id.ServiceID, threshold time.Time) (bool, error) {
+func (s *OAuth2SessionService) checkUnrefreshableSweepCandidate(ctx context.Context, principal id.Principal, serviceID id.ServiceID, selection storage.SessionSweepSelection) (bool, error) {
 	needsRefresh := false
+	threshold := selection.Threshold
 	current, err := s.refreshRepo.WithLockedSession(ctx, principal, serviceID, func(ctx context.Context, current *storage.UserSession) (bool, error) {
-		if current == nil || current.RefreshRejected() || !current.AccessTokenExpiresBy(threshold) {
+		if current == nil || current.RefreshRejected() || !selection.Includes(current) {
 			return false, nil
 		}
 		if !current.CanRefresh() {

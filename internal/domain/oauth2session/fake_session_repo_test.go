@@ -249,14 +249,14 @@ func (r *testSessionRepository) ListActiveServiceIDsByPrincipal(_ context.Contex
 	return ids, nil
 }
 
-func (r *testSessionRepository) ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error) {
+func (r *testSessionRepository) ListExpiringSessions(ctx context.Context, selection storage.SessionSweepSelection, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, storage.NewStorageError("ListExpiringSessions", storage.ErrorKindTimeout, err, "operation canceled")
 	}
 	r.mu.RLock()
 	var due []*storage.UserSession
 	for _, session := range r.sessions {
-		if session.RefreshRejected() || session.AccessTokenExpiresAt == nil || session.AccessTokenExpiresAt.After(threshold) {
+		if session.RefreshRejected() || !selection.Includes(session) {
 			continue
 		}
 		if !cursor.ID.IsZero() && compareTestSessionExpiry(session, cursor.AccessTokenExpiresAt, cursor.ID) <= 0 {

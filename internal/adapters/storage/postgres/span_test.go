@@ -832,7 +832,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			return err
 		}},
 		{"storage.list_expiring.user_session", func(ctx context.Context) error {
-			_, err := sessions.ListExpiringSessions(ctx, now, storage.SessionExpiryCursor{}, 10)
+			_, err := sessions.ListExpiringSessions(ctx, expiryOnly(now), storage.SessionExpiryCursor{}, 10)
 			return err
 		}},
 		{"storage.delete.user_session", func(ctx context.Context) error {
@@ -946,4 +946,10 @@ func TestUserSessionSpans_RejectedInput(t *testing.T) {
 			assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, test.span), codes.Unset, "", "validation")
 		})
 	}
+}
+
+// expiryOnly selects sessions by access-token expiry alone. Every session counts as long-lived
+// because the lookahead is zero, and as kept alive because Now lies after every last write.
+func expiryOnly(threshold time.Time) storage.SessionSweepSelection {
+	return storage.SessionSweepSelection{Now: time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC), Threshold: threshold}
 }

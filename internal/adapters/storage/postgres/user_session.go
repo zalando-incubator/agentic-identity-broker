@@ -16,20 +16,27 @@ const userSessionColumns = `id, principal, service_id, callback_id, upstream_cli
 encrypted_access_token, encrypted_refresh_token, token_type, access_token_expires_at,
 refresh_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at`
 
-const listExpiringSessionsFirstPageQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
-WHERE access_token_expires_at IS NOT NULL
+// listExpiringSessionsPredicate mirrors storage.SessionSweepSelection.Includes. $1 is the threshold,
+// $2 the lookahead rounded up and $4 the keep-alive interval, both in microseconds, and $3 is the
+// sweep's now.
+// A token that lived shorter than the lookahead is due only once its last write is at least the
+// session's keep-alive interval old: $4 less $4 * (last byte of the session ID) / 512.
+const listExpiringSessionsPredicate = `access_token_expires_at IS NOT NULL
   AND access_token_expires_at <= $1
   AND refresh_token_expires_at IS NULL
+  AND (access_token_expires_at - updated_at >= $2::bigint * interval '1 microsecond'
+    OR updated_at <= $3::timestamptz - ($4::bigint - $4::bigint * get_byte(uuid_send(id), 15) / 512) * interval '1 microsecond')`
+
+const listExpiringSessionsFirstPageQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
+WHERE ` + listExpiringSessionsPredicate + `
 ORDER BY access_token_expires_at, id
-LIMIT $2`
+LIMIT $5`
 
 const listExpiringSessionsAfterCursorQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
-WHERE access_token_expires_at IS NOT NULL
-  AND access_token_expires_at <= $1
-  AND refresh_token_expires_at IS NULL
-  AND (access_token_expires_at, id) > ($2, $3)
+WHERE ` + listExpiringSessionsPredicate + `
+  AND (access_token_expires_at, id) > ($5, $6)
 ORDER BY access_token_expires_at, id
-LIMIT $4`
+LIMIT $7`
 
 // countSessionsByExpiryQuery mirrors storage.UserSession.AccessTokenExpiresBy ($1 is the
 // inclusive threshold, $2 is now) and CanRefresh without reading token material.
@@ -515,8 +522,15 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 	return sessions, nil
 }
 
+// listExpiringSessionsArgs binds $1 through $4 of listExpiringSessionsPredicate. Stored times have
+// microsecond precision, so rounding the lookahead up compares a lifetime with it as Includes does.
+func listExpiringSessionsArgs(selection storage.SessionSweepSelection) []any {
+	lookahead := (selection.Lookahead + time.Microsecond - time.Nanosecond).Microseconds()
+	return []any{selection.Threshold, lookahead, selection.Now, selection.KeepAlive.Microseconds()}
+}
+
 // ListExpiringSessions lists sessions due for the admin sweep.
-func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) (_ []*storage.UserSession, err error) {
+func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context, selection storage.SessionSweepSelection, cursor storage.SessionExpiryCursor, limit int) (_ []*storage.UserSession, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.list_expiring.user_session", "ListExpiringSessions")
 	defer func() { endSpan(sessionSpanResult(err)) }()
 
@@ -531,10 +545,11 @@ func (r *PostgresUserSessionRepository) ListExpiringSessions(ctx context.Context
 	defer cancel()
 
 	var records []userSessionRecord
+	args := listExpiringSessionsArgs(selection)
 	if cursor.ID.IsZero() {
-		err = r.adapter.db.SelectContext(queryCtx, &records, listExpiringSessionsFirstPageQuery, threshold, limit)
+		err = r.adapter.db.SelectContext(queryCtx, &records, listExpiringSessionsFirstPageQuery, append(args, limit)...)
 	} else {
-		err = r.adapter.db.SelectContext(queryCtx, &records, listExpiringSessionsAfterCursorQuery, threshold, cursor.AccessTokenExpiresAt, cursor.ID, limit)
+		err = r.adapter.db.SelectContext(queryCtx, &records, listExpiringSessionsAfterCursorQuery, append(args, cursor.AccessTokenExpiresAt, cursor.ID, limit)...)
 	}
 	if err != nil {
 		return nil, r.wrapError(err, "ListExpiringSessions")

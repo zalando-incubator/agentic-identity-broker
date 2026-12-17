@@ -66,6 +66,24 @@ type SessionExpiryCursor struct {
 
 A zero ID and zero expiry start the scan. An expiry without an ID is a validation error. A cursor with an ID continues strictly after its `(access_token_expires_at, id)` tuple, including a zero expiry. The order compares expiry first and UUID bytes second. Rows without an expiry never enter the scan. A stored zero expiry is due.
 
+### New value object: `SessionSweepSelection` (amendment 2026-12-07)
+
+**Location**: `internal/domain/storage/user_session.go` | **Port**: `UserSessionExpiryRepository.ListExpiringSessions`
+
+```go
+type SessionSweepSelection struct {
+    Now       time.Time
+    Threshold time.Time     // Now + lookahead
+    Lookahead time.Duration
+    KeepAlive time.Duration // token_refresh.sweep.keep_alive_interval
+}
+
+func (s SessionSweepSelection) Includes(session *UserSession) bool
+func (s SessionSweepSelection) KeepAliveFor(sessionID id.SessionID) time.Duration
+```
+
+`Includes` is true when the access token expires at or before `Threshold` and either `AccessTokenExpiresAt - UpdatedAt >= Lookahead` or `UpdatedAt <= Now - KeepAliveFor(ID)`. `KeepAliveFor` returns `K - K*b/512` in whole microseconds, where `K` is `KeepAlive` and `b` is the last byte of the session ID, so the interval lies between half and all of `KeepAlive`. The sweep fixes one selection at its start (FR-015).
+
 ## New enumeration: `RefreshTrigger`
 
 **Location**: `internal/domain/oauth2session/refresh_trigger.go`
@@ -230,7 +248,8 @@ type TokenRefreshConfig struct {
 }
 
 type TokenRefreshSweepConfig struct {
-    DefaultPageSize int `mapstructure:"default_page_size"`
+    DefaultPageSize   int           `mapstructure:"default_page_size"`
+    KeepAliveInterval time.Duration `mapstructure:"keep_alive_interval"` // amendment 2026-12-07, flows to SweepKeepAliveInterval
 }
 ```
 

@@ -65,16 +65,18 @@ Backends that translate OTLP names (for example to Prometheus naming) change the
 # Sessions per service, expiry class, and refreshability
 max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
-# Expired sessions the sweep could refresh but has not. Alert when this stays above
-# zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
+# Expired sessions that a refresh could renew. Inactive sessions with access tokens
+# shorter than the sweep lookahead stay here between keep-alive refreshes, so chart
+# this series and alert on completed sweeps instead.
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"})
 
 # Users who must reconnect, rising over a day
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
   - max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
 
-# No completed real sweep in three hours (hourly schedule)
-sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
+# No completed real sweep in three hours (hourly schedule). `or vector(0)` also fires
+# when no completed run was ever recorded.
+(sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) or vector(0)) == 0
 
 # Health gauge missing for fifteen minutes although it reported sessions before
 absent_over_time(oauth2session_sessions[15m])

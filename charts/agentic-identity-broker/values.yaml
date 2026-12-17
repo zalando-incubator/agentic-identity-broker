@@ -710,6 +710,10 @@ broker:
     sweep:
       # -- Default page size for the external POST /api/sessions/sweep (1-1000).
       defaultPageSize: 100
+      # -- Keep-alive interval (Go duration) for sessions whose access token lived shorter than the sweep
+      # lookahead. Each such session comes due half to the full interval after its last refresh, and the
+      # next sweep run refreshes it.
+      keepAliveInterval: "24h"
     healthMetrics:
       # -- Publish the oauth2session.sessions{service_id,expiry,refreshable} gauge when telemetry metrics are enabled.
       # Each replica runs one grouped count query per metric export cycle.
@@ -858,7 +862,8 @@ sessionSweep:
   # -- Request timeout in seconds, passed to curl --max-time
   timeoutSeconds: 1800
   # -- ISO 8601 lookahead sent as lookahead_duration (days, hours, minutes, seconds only).
-  # Keep it shorter than the shortest provider access-token lifetime, or every run refreshes every session.
+  # Sessions whose access tokens live shorter than it are refreshed once per
+  # broker.tokenRefresh.sweep.keepAliveInterval, not on every run.
   lookaheadDuration: PT2H
   # -- Send dry_run=true: classify candidates without refreshing
   dryRun: false

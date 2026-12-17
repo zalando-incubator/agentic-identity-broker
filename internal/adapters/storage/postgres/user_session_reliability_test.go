@@ -116,11 +116,11 @@ func TestUserSessionReadsAfterSchemaExpansion(t *testing.T) {
 		})
 	}
 	t.Run("ListExpiringSessions", func(t *testing.T) {
-		first, err := repo.ListExpiringSessions(ctx, expires, storage.SessionExpiryCursor{}, 1)
+		first, err := repo.ListExpiringSessions(ctx, expiryOnly(expires), storage.SessionExpiryCursor{}, 1)
 		require.NoError(t, err)
 		require.Len(t, first, 1)
 		cursor := storage.SessionExpiryCursor{AccessTokenExpiresAt: *first[0].AccessTokenExpiresAt, ID: first[0].ID}
-		second, err := repo.ListExpiringSessions(ctx, expires, cursor, 1)
+		second, err := repo.ListExpiringSessions(ctx, expiryOnly(expires), cursor, 1)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, expirySessionIDs(sessions), expirySessionIDs(append(first, second...)))
 	})

@@ -81,8 +81,9 @@ func NewSessionSweepService(expiry ports.UserSessionExpiryRepository, sessions *
 	}
 }
 
-// Sweep evaluates due sessions in expiry/ID order. A fixed threshold and the
-// locked refresh re-check ensure that concurrent refreshes are counted as skipped.
+// Sweep evaluates the sessions that one fixed storage.SessionSweepSelection includes, in
+// expiry/ID order. The locked refresh re-checks that selection, so concurrent refreshes are
+// counted as skipped.
 func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (SweepResult, error) {
 	result := SweepResult{DryRun: req.DryRun}
 	if req.Lookahead == 0 {
@@ -100,8 +101,13 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 		return result, fmt.Errorf("%w: page_size must be between 1 and 1000", ErrInvalidSweepRequest)
 	}
 
-	threshold := time.Now().Add(req.Lookahead)
-	sweepDue := func() time.Time { return threshold }
+	now := time.Now()
+	selection := storage.SessionSweepSelection{
+		Now: now, Threshold: now.Add(req.Lookahead), Lookahead: req.Lookahead, KeepAlive: s.sessions.config.SweepKeepAliveInterval,
+	}
+	sweepDue := func(current *storage.UserSession) (time.Time, bool) {
+		return selection.Threshold, selection.Includes(current)
+	}
 	var cursor storage.SessionExpiryCursor
 	seen := make(map[id.SessionID]struct{})
 	// One canonical ID lookup per service and run.
@@ -118,7 +124,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		page, err := s.expiry.ListExpiringSessions(ctx, threshold, cursor, req.PageSize)
+		page, err := s.expiry.ListExpiringSessions(ctx, selection, cursor, req.PageSize)
 		if err != nil {
 			if ctx.Err() != nil {
 				return result, ctx.Err()
@@ -144,7 +150,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 			seen[candidate.ID] = struct{}{}
 			if req.DryRun {
 				switch {
-				case candidate.RefreshRejected() || !candidate.AccessTokenExpiresBy(threshold):
+				case candidate.RefreshRejected() || !selection.Includes(candidate):
 					result.Skipped++
 				case !candidate.CanRefresh():
 					result.Failed++
@@ -158,7 +164,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 				var refreshErr error
 				if !candidate.CanRefresh() {
 					var needsRefresh bool
-					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, candidate.Principal, candidate.ServiceID, threshold)
+					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, candidate.Principal, candidate.ServiceID, selection)
 					if refreshErr == nil && needsRefresh {
 						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 					}

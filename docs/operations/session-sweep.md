@@ -6,7 +6,9 @@ If the access token is still valid, the broker returns it without waiting for a 
 
 If the access token has expired, the exchange waits for an on-demand refresh before responding. If the refresh succeeds, the broker updates the existing session and returns the new token. An absent refresh token, or one the provider has already rejected, requires the user to reconnect. A provider response with 4xx `invalid_grant` (other than `429`) also requires reconnection, and the broker records it as a rejection. Other provider errors, including `429` and `5xx`, return `server_error` without requiring user reconnection. The broker does not return the expired access token as a fallback.
 
-A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
+A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included.
+
+A session whose access token lived shorter than the lookahead, from when the session was last connected or refreshed to its expiry, would be due again on every run, whether or not a refresh keeps it valid until the next one. The sweep refreshes such a session only when that was at least its share of `token_refresh.sweep.keep_alive_interval` (default `24h`) ago. Each session's share lies between half and the full interval and is fixed by its ID, so sessions refreshed in one run come due in different runs. This keeps the refresh token in use; exchanges refresh the access token when they need it. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
 
 ## Before you run a sweep
 
@@ -45,6 +47,8 @@ curl --cert "$OPERATOR_CERT_FILE" --key "$OPERATOR_KEY_FILE" \
 
 CAUTION: Sending `{}` starts a real sweep with the configured lookahead and page size. Omitted `dry_run` defaults to `false`. `lookahead_duration` accepts a positive ISO 8601 duration, such as `PT10M` or `P1D`. It does not accept `10m`, weeks, months, or years. `page_size` accepts `1` through `1000`. The broker rejects invalid or unknown request fields with `400`.
 
+The lookahead also decides which sessions count as short-lived (see [Schedule sweeps](#schedule-sweeps)). A manual sweep with a wider lookahead than the schedule's, such as `P1D`, skips every session whose access token lived shorter than that until its keep-alive interval has passed, so it can refresh fewer sessions than a scheduled run.
+
 A completed sweep returns a count-only response:
 
 ```json
@@ -65,9 +69,9 @@ If you get `403`, check the proxy URL, Host header, and browser origin. If you g
 Choose the schedule and lookahead together:
 
 - The lookahead must cover the schedule interval plus a margin for one missed or late run. Otherwise, inactive sessions can expire between runs and wait for an on-demand refresh.
-- The lookahead should be shorter than the shortest access-token lifetime that your providers issue. A token refreshed by one run expires within the next run's window when the lookahead is longer, so every run refreshes every session of that provider. This adds provider calls and locked-session load but does not break sessions.
+- Access tokens that live shorter than the lookahead are refreshed once per keep-alive interval instead of on every run. Set `token_refresh.sweep.keep_alive_interval`, plus one schedule interval and a margin for missed or late runs, below the shortest time after which your providers expire an unused refresh token.
 
-For example, an hourly schedule with a two-hour lookahead (`PT2H`) suits providers that issue access tokens valid for more than two hours. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
+For example, an hourly schedule with a two-hour lookahead (`PT2H`) keeps access tokens valid for more than two hours fresh between runs. Sessions with tokens shorter than two hours, such as one-hour tokens, are refreshed by the exchanges that use them and otherwise about every 12 to 24 hours. Allow for provider latency and the number of sessions due when you set timeouts, and keep the Job deadline above the request timeout.
 
 ### Use the chart-managed schedule
 
@@ -170,7 +174,7 @@ Earlier releases export these instruments under Prometheus-style names: `oauth2_
 
 `service_id` is the service's canonical ID when one is set, otherwise its UUID. Canonical IDs are unique and never look like UUIDs, so each value names one service. Earlier releases reported the UUID for every service. Setting or changing a canonical ID starts new series for that service, so a query whose window spans the change sees both values. The counters look the canonical ID up when they record, and the gauge once per export; both use the UUID if that read fails. Logs keep the UUID in `service_id`.
 
-`expiry` is `valid` when the access token expires after now plus `token_refresh.lookahead_duration`, `expiring` when it expires within that window, `expired` when it has already expired, and `unknown` when no expiry is recorded. `refreshable` is `true` when a refresh token is present and not expired. The series to watch is `expiry="expired",refreshable="true"`: these sessions the sweep could renew but has not, and inactive users accumulate there when no sweep runs. `expiry="expired",refreshable="false"` counts users who must reconnect. The sweep never reaches `unknown` sessions.
+`expiry` is `valid` when the access token expires after now plus `token_refresh.lookahead_duration`, `expiring` when it expires within that window, `expired` when it has already expired, and `unknown` when no expiry is recorded. `refreshable` is `true` when a refresh token is present and not expired. `expiry="expired",refreshable="true"` counts sessions that a refresh could renew. It includes inactive sessions whose access tokens live shorter than the sweep lookahead: the sweep refreshes these once per keep-alive interval, so they spend most of it in this class, and the series does not drop to zero after a run. Chart it, and alert on completed sweeps to find a sweep that does not run. `expiry="expired",refreshable="false"` counts users who must reconnect. The sweep never reaches `unknown` sessions.
 
 Each replica runs one grouped count query for the gauge per metric export cycle, bounded by `token_refresh.health_metrics.query_timeout` alone; `storage.timeouts.read` does not apply to it. If the query fails or times out, that cycle exports no `oauth2session.sessions` points and the broker logs `session health query failed` at WARN with `error_kind`. Set `token_refresh.health_metrics.enabled: false` to stop the query.
 
@@ -184,16 +188,18 @@ Example queries, in PromQL. They use the names that the Prometheus OTLP receiver
 # Sessions per service, expiry class, and refreshability
 max by (service_id, expiry, refreshable) (oauth2session_sessions)
 
-# Expired sessions the sweep could refresh but has not. Alert when this stays above
-# zero for longer than two schedule periods: the sweep is not running or not keeping up.
-max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"}) > 0
+# Expired sessions that a refresh could renew. Inactive sessions with access tokens
+# shorter than the sweep lookahead stay here between keep-alive refreshes, so chart
+# this series and alert on completed sweeps instead.
+max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="true"})
 
 # Users who must reconnect, rising over a day
 max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"})
   - max by (service_id) (oauth2session_sessions{expiry="expired",refreshable="false"} offset 1d) > 0
 
-# No completed real sweep in three hours (hourly schedule)
-sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) == 0
+# No completed real sweep in three hours (hourly schedule). `or vector(0)` also fires
+# when no completed run was ever recorded.
+(sum(increase(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])) or vector(0)) == 0
 
 # Health gauge missing for fifteen minutes although it reported sessions before
 absent_over_time(oauth2session_sessions[15m])
@@ -208,7 +214,7 @@ sum by (service_id, failure_detail) (
 )
 ```
 
-A replica creates each counter series, and the histogram's count series, on its first event for those attributes. The first exported value already includes that event. Backends that ignore the OTLP start time use it as the baseline, so `increase()` and `rate()` miss it. A service that starts failing can then show no failures until a sweep runs on the same replica again. In such a backend, subtract the value from an hour ago and count a series that did not exist then from zero:
+A replica creates each counter series, and the histogram's count series, on its first event for those attributes. The first exported value already includes that event. Backends that ignore the OTLP start time use it as the baseline, so `increase()` and `rate()` miss it. A service that starts failing can then show no failures until a sweep runs on the same replica again. After a rollout, the completed-sweep alert can fire although sweeps complete, when each run lands on a replica that has not completed one before. In such a backend, subtract the value from the start of the window and count a series that did not exist then from zero:
 
 ```promql
 # Sweep failures per service and reason over the last hour, including new series
@@ -216,6 +222,13 @@ sum by (service_id, failure_detail) (
   max_over_time(oauth2session_sweep_failed_total[1h])
     - (oauth2session_sweep_failed_total offset 1h or max_over_time(oauth2session_sweep_failed_total[1h]) * 0)
 )
+
+# No completed real sweep in three hours, including new series
+(sum(
+  max_over_time(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h])
+    - (oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"} offset 3h
+       or max_over_time(oauth2session_sweep_duration_seconds_count{outcome="completed",dry_run="false"}[3h]) * 0)
+) or vector(0)) == 0
 ```
 
 If your cluster runs kube-state-metrics, the CronJob status gives a second signal that does not depend on the broker:
