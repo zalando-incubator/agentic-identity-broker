@@ -48,6 +48,7 @@ type Repositories struct {
 	DomainEvents                   ports.DomainEventAppender
 	DomainEventRetention           ports.DomainEventRetention
 	DomainEventReferences          ports.DomainEventReferenceReader
+	DomainEventOwners              ports.DomainEventOwnerReader
 }
 
 // Storage implements app.Storage without transactions or network I/O.
@@ -99,6 +100,7 @@ func New() *Storage {
 		DomainEvents:                   events,
 		DomainEventRetention:           events,
 		DomainEventReferences:          events,
+		DomainEventOwners:              events,
 	}}
 }
 
@@ -165,6 +167,9 @@ func (s *Storage) DomainEventRetention() ports.DomainEventRetention {
 }
 func (s *Storage) DomainEventReferences() ports.DomainEventReferenceReader {
 	return s.Repos.DomainEventReferences
+}
+func (s *Storage) DomainEventOwners() ports.DomainEventOwnerReader {
+	return s.Repos.DomainEventOwners
 }
 
 type agentRepository struct {
@@ -445,6 +450,10 @@ func (r *domainEventRepository) DeleteRecordedBefore(_ context.Context, cutoff t
 }
 
 func (*domainEventRepository) GetReferences(context.Context, ports.DomainEventReferenceLookup) ([]domainevent.Reference, error) {
+	return nil, nil
+}
+
+func (*domainEventRepository) ListByPrincipal(context.Context, ports.DomainEventOwnerQuery) ([]ports.DomainEventOwnerRecord, error) {
 	return nil, nil
 }
 

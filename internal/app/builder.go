@@ -26,6 +26,7 @@ import (
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/activity"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/admin"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/consent"
@@ -39,11 +40,13 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	postgresstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
+	domainactivity "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/activity"
 	agentsservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/cimdclient"
 	consentservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent/retention"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
@@ -99,6 +102,7 @@ type Storage interface {
 	DomainEvents() ports.DomainEventAppender
 	DomainEventRetention() ports.DomainEventRetention
 	DomainEventReferences() ports.DomainEventReferenceReader
+	DomainEventOwners() ports.DomainEventOwnerReader
 }
 
 var _ Storage = (*storage.Adapter)(nil)
@@ -1506,8 +1510,14 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		Service: app.OAuth2Service,
 	}
 
+	activityHandler, err := b.newActivityHandler(telemetry.PrincipalPolicy())
+	if err != nil {
+		return nil, err
+	}
+
 	app.EnduserHandlers = &EnduserHandlers{
 		UserInfo:       consent.NewUserInfoHandler(b.logger),
+		Activity:       activityHandler,
 		Agents:         consent.NewAgentsHandler(app.ConsentService, b.logger),
 		AgentDetail:    agentDetailHandler,
 		Grants:         consent.NewGrantsHandler(app.ConsentService, b.logger, app.SessionTokenService),
@@ -1710,6 +1720,22 @@ func impersonationSourceKeyOf(issuer ports.TrustedTokenIssuerConfig) impersonati
 
 func impersonationIssuerPath(rule, issuer int) string {
 	return fmt.Sprintf("oauth2_authorization_server.impersonation.rules[%d].trusted_issuers[%d]", rule, issuer)
+}
+
+// newActivityHandler builds the activity read path over the principal policy that renders the
+// stored principals.
+func (b *Builder) newActivityHandler(policy ports.PrincipalPolicy) (*activity.ListHandler, error) {
+	service, err := domainactivity.NewService(
+		b.storage.DomainEventOwners(), policy, domainevent.Definitions(), b.config.DomainEvents.Enabled)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create activity service: %w", err)
+	}
+	if b.config.DomainEvents.Enabled && !policy.OwnerMatchable() {
+		b.logger.WarnContext(context.Background(), "activity is unavailable",
+			"event", "activity.read.disabled",
+			"reason", "principal_policy")
+	}
+	return activity.NewListHandler(service, b.logger), nil
 }
 
 // newImpersonationJWKSFactory returns the prebuilt provider of a local key source, and otherwise

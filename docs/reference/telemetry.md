@@ -155,6 +155,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list_active_services_by_principal.user_session`](#storagelist_active_services_by_principaluser_session) | Client | `storage` | Yes | Lists the services of the sessions of a principal that do not require reauthentication. |
 | [`storage.list_agents_by_principal_and_service.user_grant`](#storagelist_agents_by_principal_and_serviceuser_grant) | Client | `storage` | Yes | Lists the agents whose grants from a principal include a service, including expired grants. |
 | [`storage.list_by_permission_set.agent`](#storagelist_by_permission_setagent) | Client | `storage` | Yes | Lists the agents that declare a permission set, for the check before a permission set update. |
+| [`storage.list_by_principal.domain_event`](#storagelist_by_principaldomain_event) | Client | `storage` | Yes | Reads one page of the ledger rows of one principal for the listed event identifiers, newest first, through the connection pool. It serves the activity API. |
 | [`storage.list_by_principal.user_session`](#storagelist_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal, including those that require reauthentication. |
 | [`storage.list_by_principal_and_agent.user_grant`](#storagelist_by_principal_and_agentuser_grant) | Client | `storage` | Yes | Lists the grants of a principal and agent pair, including expired ones. |
 | [`storage.list_expiring.user_session`](#storagelist_expiringuser_session) | Client | `storage` | Yes | Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected. |
@@ -1847,6 +1848,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ListAgentsByPermissionSet` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.list_by_principal.domain_event
+
+Reads one page of the ledger rows of one principal for the listed event identifiers, newest first, through the connection pool. It serves the activity API.
+
+Started in `internal/adapters/storage/postgres/domain_event.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ListByPrincipal` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
