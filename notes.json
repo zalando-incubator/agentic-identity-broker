@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 681
+    "investigation_after": 707
   },
   "issues": [
     {
@@ -466,6 +466,18 @@
       "state": "deferred",
       "updated_at": "2026-12-16",
       "note": "Submitted bug label for missing required CIMD client_name; active draft #754 owns fix. No duplicate implementation or provider request."
+    },
+    {
+      "number": 707,
+      "state": "commented",
+      "updated_at": "2026-12-17",
+      "note": "Submitted test-only fix and #493 mapping comment. Missing canonical service now reaches not-found conversion, not zero-ID/coverage; invalid scope reaches provider validation. Independent none-declared scenario. Draft publication pending."
+    },
+    {
+      "number": 711,
+      "state": "deferred",
+      "updated_at": "2026-12-17",
+      "note": "Read configuration paragraph and new contributor offer on Dec16. Ambiguous CEL/OPA field reference remains; leave requested documentation work to contributor, no duplicate patch or assignment claim."
     }
   ],
   "fixes": [
@@ -511,26 +523,22 @@
     },
     {
       "issue": 710,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-710-opa-audit-fields",
+      "pr": 758,
+      "branch": "repo-assist/fix-issue-710-opa-audit-fields-36e55744d771140a",
       "status": "open",
-      "updated_at": "2026-12-16",
-      "note": "Committed b88e9e05; draft declaration prepared. Nine early/CEL/OPA outcome cases assert values and case-specific allow-list. Race package, check, build and telemetry pass; verify stops at OSV TLS. Confirm publication next run."
+      "updated_at": "2026-12-17",
+      "note": "Verified published #758 at bf116040 from live inventory. Both check and status channels show code/test pipelines pass; classification missing and approvals pending. No duplicate fix or branch update."
+    },
+    {
+      "issue": 707,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-707-service-requirement-fixtures",
+      "status": "open",
+      "updated_at": "2026-12-17",
+      "note": "Committed af123ba6; one draft declaration prepared. Repaired three fixtures and added independent no-permission-set scenario. 32 focused race E2E specs, check and build pass; verify stops at OSV TLS. Confirm publication next run."
     }
   ],
   "checks": [
-    {
-      "area": "qa",
-      "checked_at": "2026-11-19",
-      "result": "#496: explicit grant_context.policy_decision_point avoids changing internal token endpoint. Proposed shared frontend origin, exact Vite host allowlist, callbacks and matching subject. No config edits, DNS changes, Docker or browser run; maintenance-only candidate.",
-      "follow_up": null
-    },
-    {
-      "area": "docs",
-      "checked_at": "2026-12-05",
-      "result": "#647: removed only unsupported indeterminate-state claim from Checkbox header. Source and stories have no built-in mixed-state API; no broader feature or behavior change. Focused Prettier/ESLint and whitespace checks pass.",
-      "follow_up": null
-    },
     {
       "area": "performance",
       "checked_at": "2026-12-16",
@@ -544,52 +552,64 @@
       "follow_up": "Review all findings before enabling a comment heuristic."
     },
     {
-      "area": "release",
-      "checked_at": "2026-12-16",
-      "result": "Latest v0.2.34 includes #733 plus #742/#743 workflow changes. Current checkout 9d54360b is released #733; no release-preparation PR warranted.",
-      "follow_up": null
-    },
-    {
       "area": "dependencies",
       "checked_at": "2026-12-16",
       "result": "Main includes merged semver #752 and Vite #755 fixes; latest Security run 49891221316 succeeds on dd8e4247. Existing grouped Dependabot PRs and security-workflow draft #756 remain; no duplicate investment PR.",
       "follow_up": null
     },
     {
-      "area": "ci",
-      "checked_at": "2026-12-16",
-      "result": "Local just verify passes static checks and gosec/govulncheck module scans, then OSV querybatch fails certificate validation (exit127). No suppression/TLS bypass; later full-gate tests not reached. Live main Security workflow succeeds separately.",
+      "area": "qa",
+      "checked_at": "2026-12-17",
+      "result": "#707: strengthened three HTTP errors, then repaired permission-set fixtures. Missing canonical service avoids zero-ID and coverage checks. Full Agent Permission Requirements group passes with race detection on embedded PostgreSQL.",
       "follow_up": null
     },
     {
-      "area": "tooling",
-      "checked_at": "2026-12-16",
-      "result": "just fmt and just check pass: zero lint issues and 116 deliberate violations rejected. No formatter/linter changes.",
-      "follow_up": null
-    },
-    {
-      "area": "build",
-      "checked_at": "2026-12-16",
-      "result": "just build and telemetry-doc pass; generated telemetry unchanged. git diff --check passes. Only oauth2_token_audit_test.go committed as b88e9e05.",
+      "area": "docs",
+      "checked_at": "2026-12-17",
+      "result": "#493 example pages are absent on main. Submitted mapping comment to bind none-declared to its own scenario. #711 has a new contributor offer; left their documentation work untouched.",
       "follow_up": null
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-16",
-      "result": "#710 expanded audit test fails on old allow-list, then full end-user package passes uncached with race detection. Nine early/CEL/OPA outcome cases enforce revision values and absent CEL policy fields. Production logging unchanged.",
+      "checked_at": "2026-12-17",
+      "result": "#707: three stronger assertions fail against old fixtures; corrected group passes all 32 focused specs uncached with race detection. Includes independent no-permission-set negative control.",
+      "follow_up": null
+    },
+    {
+      "area": "tooling",
+      "checked_at": "2026-12-17",
+      "result": "just fmt and just check pass; OpenAPI validation passes, zero lint issues and 116 deliberate violations rejected. Only intended test file changed.",
+      "follow_up": null
+    },
+    {
+      "area": "build",
+      "checked_at": "2026-12-17",
+      "result": "just build and git diff --check pass. Committed af123ba6, test-only; no internal/cmd changes or telemetry regeneration needed.",
+      "follow_up": null
+    },
+    {
+      "area": "ci",
+      "checked_at": "2026-12-17",
+      "result": "just verify passes static checks and gosec/govulncheck scans, then OSV querybatch fails TLS certificate validation (exit127). Later full-gate stages not reached; no bypass or suppression.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-17",
+      "result": "Latest v0.2.35 includes #748/#752. Checkout adds the Vite security patch #755; no separate release-preparation PR proposed for this test-only change.",
       "follow_up": null
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-16",
-      "result": "Live overlapping inventories cover all 145 open issues. #448 closed unmerged; remove stale fix/review action. #708 published as #750; repair escaped monthly temporary reference. No new checked boxes or human monthly comments.",
+      "checked_at": "2026-12-17",
+      "result": "Live overlapping lists cover 145 open issues; reviewed 69 existing action comment threads and reread monthly body/comments. No new completed boxes. Replaced escaped #710 reference with published #758.",
       "follow_up": null
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-16",
-      "result": "Six live Repo Assist drafts; #750 verified against head 7f549b1e with both check/status channels. Code/test pipelines pass; classification and approval still required. #448 closed; no repeat integration attempt.",
-      "follow_up": "Respect #432 publication hold; verify #710 publication next run."
+      "checked_at": "2026-12-17",
+      "result": "Seven live Repo Assist drafts before one new submission. Verified #758 at bf116040; both check/status channels show code/test pipelines pass, classification missing and approvals pending. No duplicate fix or branch update.",
+      "follow_up": null
     }
   ],
   "completed_actions": [
@@ -629,13 +649,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest-first investigation after #681",
-      "note": "Skip unchanged interactions and active maintainer stacks; #698 owns #681. #750 publication verified. Confirm #710 draft before repeating its fix."
-    },
-    {
-      "task": 3,
-      "item": "Correct #707 service-requirement fixtures",
-      "note": "Inspected unknown-service and invalid-scopes E2E payloads: both omit permission_sets and assert only a nonempty error. Supply valid permission entries, assert fault-specific messages and coordinate #493 example/spec mapping."
+      "item": "Resume oldest-first investigation after #707",
+      "note": "Confirm #707 draft publication; #758 verified. Revisit scanned #691/#693 with prior #332 decision/current capability guards, and unaddressed #700-706 error classification candidates. Respect active maintainer stacks."
     }
   ]
 }
