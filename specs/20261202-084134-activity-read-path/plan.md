@@ -362,7 +362,7 @@ precondition (ledger enabled, ledger disabled) → one `It` for each scenario.
 | US2.2 | `It("rejects a request that names another user")` | Real revocations of two users | `386` |
 | US2.3 | `It("returns neither an event without a principal nor one with a different-case principal")` | Seeded occurrences | `398` |
 | US2.4 | `It("hides an event that is not a supported activity event")` | Seeded occurrence with another identifier | `415` |
-| US2.5 | `It("returns only the valid reference of a supported type")` | Seeded occurrence with three references | `438` |
+| US2.5 | `It("returns only the defined members of valid references of a supported type")` | Seeded occurrence with three references | `438` |
 | US3.1 | `It("returns each entry one time when the cursor is followed to the end")` | Seeded occurrences at set instants | `459` |
 | US3.2 | `It("pages events of the same instant in descending ID order")` | Seeded occurrences with one instant | `501` |
 | US3.3 | `It("fills the page with eligible events only")` | Seeded eligible and hidden occurrences | `527` |

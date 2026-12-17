@@ -140,9 +140,10 @@ activity as each user.
    activity, **Then** that event is not returned.
 5. **US2.5 — Only supported references leave the broker**: **Given** a stored revocation of Alice
    whose references hold one valid agent entry, one entry of a type that the activity API does
-   not support, and one entry with a member besides `type`, `id`, and `display_name`, **When**
-   Alice reads her activity, **Then** the entry has the valid reference only, and the other two
-   stored references appear nowhere in the response.
+   not support, and one valid service entry with a member besides `type`, `id`, and
+   `display_name`, **When** Alice reads her activity, **Then** the entry has the agent and service
+   references with `type`, `id`, and `display_name` only, and the unsupported reference and the
+   extra member appear nowhere in the response.
 
 ---
 
@@ -696,8 +697,10 @@ Assistant*, the name at the time of the revocation, not *Research Assistant* and
 - **FR-022**: An entry MUST return the stored Event References of its occurrence as `references`,
   under these rules (ADR `20261202-115313-domain-event-references`, Decision 9):
   - A reference is returned only when its `type` is one that the activity API supports for the
-    event, its `id` is a UUID in canonical lowercase form, its `display_name` is text of at most
-    255 bytes, and it has no other member. A reference that fails a condition MUST be omitted. The
+    event, its `id` is a UUID in canonical lowercase form, and its `display_name` is text of at
+    most 255 bytes. Other stored members are not returned and do not omit the reference, so a
+    member that a later writer adds keeps the recorded name. A reference that fails a condition
+    MUST be omitted. The
     other references and the entry MUST still be returned.
   - A returned reference has exactly `type`, `id`, and `display_name`.
   - An entry has at most 64 references. When no reference remains, the entry has no `references`

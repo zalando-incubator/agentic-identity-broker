@@ -96,8 +96,10 @@ func (r References) AppendAttrs(attrs []slog.Attr) []slog.Attr {
 }
 
 // StoredReferences reads the references of a stored document. It keeps, in stored order, each
-// element in the form that NewReferences writes, drops any other element, and returns at most
-// as many elements as NewReferences keeps.
+// element whose type, id and display_name have the form that NewReferences writes, drops any
+// other element, and returns at most as many elements as NewReferences keeps. It copies only
+// those three members, so a member that a later writer adds is not returned and does not drop
+// the reference.
 func StoredReferences(stored any) []map[string]string {
 	elements, ok := stored.([]any)
 	if !ok {
@@ -117,7 +119,7 @@ func StoredReferences(stored any) []map[string]string {
 
 func storedReference(stored any) (map[string]string, bool) {
 	object, ok := stored.(map[string]any)
-	if !ok || len(object) != 3 {
+	if !ok {
 		return nil, false
 	}
 	kind, ok := object["type"].(string)

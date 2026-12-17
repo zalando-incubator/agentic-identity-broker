@@ -108,7 +108,6 @@ func TestStoredReferencesDropWhatNewReferencesCannotWrite(t *testing.T) {
 		"urn id":            map[string]any{"type": "agent", "id": "urn:uuid:" + agentID, "display_name": "A"},
 		"long display_name": map[string]any{"type": "agent", "id": agentID, "display_name": strings.Repeat("a", maxDisplayNameBytes+1)},
 		"invalid UTF-8":     map[string]any{"type": "agent", "id": agentID, "display_name": "\xff"},
-		"extra member":      map[string]any{"type": "agent", "id": agentID, "display_name": "A", "icon": nil},
 		"not an object":     "agent",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -117,4 +116,13 @@ func TestStoredReferencesDropWhatNewReferencesCannotWrite(t *testing.T) {
 		})
 	}
 	assert.Nil(t, StoredReferences(map[string]any{"type": "agent"}), "a document that is not a list has no reference")
+}
+
+func TestStoredReferencesCopyOnlyTheWrittenMembers(t *testing.T) {
+	agentID := id.NewAgentID().String()
+	stored := []any{map[string]any{
+		"type": "agent", "id": agentID, "display_name": "A", "canonical_id": "travel-assistant", "icon": nil,
+	}}
+	assert.Equal(t, []map[string]string{{"type": "agent", "id": agentID, "display_name": "A"}}, StoredReferences(stored),
+		"a member that a later writer adds is not returned and does not drop the reference")
 }

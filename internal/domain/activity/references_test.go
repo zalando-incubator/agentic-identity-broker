@@ -50,12 +50,24 @@ func TestReferencesKeepSupportedTypesInStoredOrder(t *testing.T) {
 	}, list, "the reader does not sort or deduplicate")
 }
 
+func TestReferencesDropAMemberThatTheEntryDoesNotDefine(t *testing.T) {
+	for name, stored := range map[string]map[string]any{
+		"extra member":      {"type": "agent", "id": testAgentID, "display_name": "A", "logo_url": "https://example.com/a.svg"},
+		"extra null member": {"type": "agent", "id": testAgentID, "display_name": "A", "icon": nil},
+		"canonical_id":      {"type": "agent", "id": testAgentID, "display_name": "A", "canonical_id": "travel-assistant"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			list, present := projectedReferences(t, []any{stored})
+			require.True(t, present, "the reference is kept")
+			assert.Equal(t, []map[string]string{{"type": "agent", "id": testAgentID, "display_name": "A"}}, list)
+		})
+	}
+}
+
 func TestReferencesOmitAnInvalidElement(t *testing.T) {
 	kept := storedReference("agent", testAgentID, "Travel Assistant")
 	wantKept := []map[string]string{{"type": "agent", "id": testAgentID, "display_name": "Travel Assistant"}}
 	cases := map[string]any{
-		"extra member":               map[string]any{"type": "agent", "id": testAgentID, "display_name": "A", "logo_url": "https://example.com/a.svg"},
-		"extra null member":          map[string]any{"type": "agent", "id": testAgentID, "display_name": "A", "icon": nil},
 		"without type":               map[string]any{"id": testAgentID, "display_name": "A"},
 		"without id":                 map[string]any{"type": "agent", "display_name": "A"},
 		"without display_name":       map[string]any{"type": "agent", "id": testAgentID},

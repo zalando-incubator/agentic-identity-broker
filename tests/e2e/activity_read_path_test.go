@@ -424,7 +424,7 @@ var _ = Describe("Activity read path", func() {
 		})
 	})
 
-	Context("when a stored revocation of Alice holds a valid, an unsupported, and a malformed reference", func() {
+	Context("when a stored revocation of Alice holds a valid, an unsupported, and an extended reference", func() {
 		var valid map[string]any
 
 		BeforeEach(func() {
@@ -433,18 +433,21 @@ var _ = Describe("Activity read path", func() {
 			attributes["references"] = []any{
 				valid,
 				map[string]any{"type": "capability", "id": "aa0e8400-e29b-41d4-a716-446655440003", "display_name": "Hidden Capability"},
-				map[string]any{"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "Hidden Service", "icon": "hidden-icon"},
+				map[string]any{"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "Extended Service", "icon": "hidden-icon"},
 			}
 			helpers.AppendDomainEvent(store.DomainEvents(), grantRevoked, &alice, base, attributes)
 		})
 
 		// Scenario US2.5 from specs/20261202-084134-activity-read-path/spec.md (User Story 2)
-		It("returns only the valid reference of a supported type", func() {
+		It("returns only the defined members of valid references of a supported type", func() {
 			activity, body := page(alice, "")
 			Expect(activity.Data).To(HaveLen(1))
-			Expect(activity.Data[0].Attributes).To(HaveKeyWithValue("references", []any{valid}))
-			for _, hidden := range []string{"Hidden Capability", "aa0e8400-e29b-41d4-a716-446655440003", "Hidden Service",
-				"880e8400-e29b-41d4-a716-446655440002", "hidden-icon", "capability"} {
+			Expect(activity.Data[0].Attributes).To(HaveKeyWithValue("references", []any{
+				valid,
+				map[string]any{"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "Extended Service"},
+			}))
+			for _, hidden := range []string{"Hidden Capability", "aa0e8400-e29b-41d4-a716-446655440003", "hidden-icon",
+				"icon", "capability"} {
 				Expect(body).NotTo(ContainSubstring(hidden))
 			}
 		})
