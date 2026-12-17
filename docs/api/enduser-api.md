@@ -293,7 +293,7 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 
 ## Capability Selection
 
-API version 2.4.0 lets users choose individual capabilities of a permission set. Every change is additive, so a 2.3.0 client keeps working. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
+API version 2.5.0 lets users choose individual capabilities of a permission set. Every change is additive, so a 2.4.0 client keeps working. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
 
 ### Agent detail
 
@@ -304,7 +304,7 @@ API version 2.4.0 lets users choose individual capabilities of a permission set.
 - `permission_sets[].read_only_preset[]`: the capability IDs of the set's Read-only preset, in the set's order: the listed capabilities that are read-only or mandatory. Read-only mode applies it.
 - `permission_sets[].required_service_ids[]`: the services that a capability selection for the set must keep a capability for: those the agent's mandatory service requirements name and a listed capability needs. A selection without one returns `400 invalid capability selection`.
 - `requested_service_coverage[].covering_permission_sets[].covering_capabilities[]`: the offered capabilities of that set that need the requested service, each with `capability_id` and the `supplied_required_scopes` it contributes.
-- `services` for an agent without service requirements: the services its permission sets' capabilities need, so the consent screen can offer their logins. Such a service is `mandatory` when a mandatory set needs it, and `optional` otherwise, matching `service_requirements`; `requiredScopes` are the scopes those capabilities need. Before 2.4.0 the list was empty for these agents.
+- `services` for an agent without service requirements: the services its permission sets' capabilities need, so the consent screen can offer their logins. Such a service is `mandatory` when a mandatory set needs it, and `optional` otherwise, matching `service_requirements`; `requiredScopes` are the scopes those capabilities need. Before 2.5.0 the list was empty for these agents.
 
 `permission_set.service_scopes` is unchanged. It is a projection of the same capabilities, kept for the per-service screen.
 

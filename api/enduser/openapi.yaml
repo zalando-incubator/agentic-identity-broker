@@ -115,12 +115,10 @@ info:
     operation returns `404` when the deployment does not offer activity. The change is additive.
     Existing operations and schemas are unchanged.
 
-    ## Capability Selection (End-User API 2.3.0)
-
-    ## Capability Selection (End-User API 2.4.0)
+    ## Capability Selection (End-User API 2.5.0)
 
     Users can choose individual capabilities per permission set. The change is additive, and a
-    2.3.0 client keeps working unchanged.
+    2.4.0 client keeps working unchanged.
 
     - `GET /api/consent/agents/{agent-id}` returns the agent's `consent_granularity` and, per
       permission set, the `capabilities` the agent may request. Requested-service coverage
@@ -145,7 +143,7 @@ info:
     - The token-exchange response, the AuthZEN permit and policy input are unchanged. The
       permit lists the resolved capabilities of an intent entry, never the intent.
 
-  version: 2.4.0
+  version: 2.5.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -697,7 +695,7 @@ paths:
         - Optional exact SVG source in `ServiceRequirementForUser.iconSvg`, not a logo URL
         - The OAuth2 permissions the agent can receive for the service, with human-readable descriptions. For a `require_all_scopes` requirement, this is the sorted, deduplicated union from this agent's assigned Permission Sets that cover that service.
 
-        **Capability Offers (2.4.0)**:
+        **Capability Offers (2.5.0)**:
 
         - `consent_granularity` selects the consent screen: `services` for the per-service screen,
           `capabilities` for Read-only mode, presets and capability checkboxes. It does not change
@@ -893,9 +891,9 @@ paths:
         - Agent ID
         - Valid until date (null = indefinite)
         - Delegated OAuth2 tokens (services and scopes)
-        - `capability_selections` (2.4.0): per granted set, its stored intent, if any, and the
+        - `capability_selections` (2.5.0): per granted set, its stored intent, if any, and the
           capabilities it resolves to now
-        - `reconsent_required` (2.4.0): whether the grant needs a new approval before it
+        - `reconsent_required` (2.5.0): whether the grant needs a new approval before it
           authorizes anything
         - Creation timestamp
         - Last update timestamp
@@ -1005,7 +1003,7 @@ paths:
         - Requests without `session_token` are treated as direct consent-management operations (not authorization resumption)
         - Returns HTTP 201 with grant data only (no `redirect_url` field)
 
-        **Request Forms (2.4.0)**:
+        **Request Forms (2.5.0)**:
 
         - Each value of `granted_permission_sets` is either an array of included service IDs or a
           `CapabilitySelection` object. All values of one request use the same form; a mixed
@@ -4562,7 +4560,7 @@ components:
               description: |
                 Array of service requirements for this agent with user connection status.
                 Includes mandatory and optional third-party services the agent needs,
-                sorted mandatory-first. An agent without service requirements lists, since 2.4.0,
+                sorted mandatory-first. An agent without service requirements lists, since 2.5.0,
                 the services its permission sets' capabilities need: `mandatory` when a mandatory
                 set needs the service, otherwise `optional`, with the scopes those capabilities
                 need as `requiredScopes`. `service_requirements` carries the same services and
@@ -4978,7 +4976,7 @@ components:
             True when the grant no longer authorizes anything until the user approves again: it
             names a permission set or capability the agent no longer declares, a capability that
             no longer exists or that its set no longer includes, or it lacks a capability that is
-            now mandatory for the agent (2.4.0).
+            now mandatory for the agent (2.5.0).
         created_at:
           type: string
           format: date-time
