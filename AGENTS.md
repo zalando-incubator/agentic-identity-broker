@@ -315,6 +315,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just test-integration-infra` | Integration suites that also need the AWS emulator (Docker required) |
 | `just test-integration-all` | All integration layers |
 | `just openapi-validate` | Validate both OpenAPI 3.0.3 documents, including resolved references and examples |
+| `just openapi-routes` | Compare the routes in `internal/adapters/http/routing/` with the operations of both OpenAPI documents (method and path) |
 | `just postgres-prefetch` | Download embedded PostgreSQL for the tests; the PostgreSQL-backed recipes run it first |
 | `just cdk-test` | CDK unit tests |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |
