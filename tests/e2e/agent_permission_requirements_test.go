@@ -203,9 +203,8 @@ var _ = Describe("Agent Permission Requirements", func() {
 			Expect(resp.StatusCode).To(Equal(http.StatusCreated))
 		})
 
-		// Scenario 2: spec.md User Story 1, Scenario 2
-		// Spec: Each service requirement must include required fields
-		It("should require service_id, requirement_type, and required_scopes in each requirement", func() {
+		// Scenario 2 from specs/011-agent-permission-requirements/spec.md (User Story 1).
+		It("should reject a service requirement without requirement_type", func() {
 			// Given: A service requirement definition
 			// When: The request is missing required fields
 			agentPayload := map[string]interface{}{
@@ -214,9 +213,12 @@ var _ = Describe("Agent Permission Requirements", func() {
 				"description":  "Test agent",
 				"service_requirements": []map[string]interface{}{
 					{
-						"service_id": githubService.ID,
-						// Missing requirement_type and required_scopes
+						"service_id":      githubService.ID,
+						"required_scopes": []string{"repo"},
 					},
+				},
+				"permission_sets": []map[string]interface{}{
+					{"permission_set_id": githubPSID.String(), "requirement_type": "mandatory"},
 				},
 			}
 			body, _ := json.Marshal(agentPayload)
@@ -227,8 +229,37 @@ var _ = Describe("Agent Permission Requirements", func() {
 				_ = resp.Body.Close()
 			}()
 
-			// Then: System returns HTTP 400 indicating missing required fields
 			Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
+			errResp, err := readJSONResponse(resp)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(errResp).To(HaveKeyWithValue("error", "invalid service requirements"))
+			Expect(errResp).To(HaveKeyWithValue("message", "service_requirements[0]: invalid requirement_type \"\" (must be 'mandatory' or 'optional')"))
+		})
+
+		// Empty permission_sets edge case and FR-006 from specs/019-permission-sets/spec.md.
+		// Example: permission-sets.agent.none-declared.
+		It("should reject an agent without a declared permission set", func() {
+			payload := map[string]interface{}{
+				"client_id":    "test-agent-no-permission-set",
+				"display_name": "Agent without permission sets",
+				"description":  "Test agent",
+				"service_requirements": []map[string]interface{}{
+					{
+						"service_id":       githubService.ID,
+						"requirement_type": "mandatory",
+						"required_scopes":  []string{"repo"},
+					},
+				},
+			}
+			body, err := json.Marshal(payload)
+			Expect(err).NotTo(HaveOccurred())
+			resp, err := adminServer.AuthenticatedPOST("/api/agents", adminPrincipal, "application/json", bytes.NewReader(body))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
+			errResp, err := readJSONResponse(resp)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(errResp).To(HaveKeyWithValue("error", "validation failed"))
+			Expect(errResp).To(HaveKeyWithValue("message", "at least one permission set entry is required"))
 		})
 
 		// Scenario 3: spec.md User Story 1, Scenario 3
@@ -349,7 +380,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 			Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		})
 
-		// Scenario 6: spec.md User Story 1, Scenario 6
+		// Scenario 6 from specs/011-agent-permission-requirements/spec.md (User Story 1).
 		// Spec: Non-existent service_id should be rejected with error
 		Context("with invalid service reference", func() {
 			It("should return HTTP 400 for non-existent service_id reference", func() {
@@ -361,10 +392,13 @@ var _ = Describe("Agent Permission Requirements", func() {
 					"description":  "Test agent",
 					"service_requirements": []map[string]interface{}{
 						{
-							"service_id":       "00000000-0000-0000-0000-000000000000", // Non-existent
+							"service_id":       "missing-service",
 							"requirement_type": "mandatory",
-							"required_scopes":  []string{"some:scope"},
+							"required_scopes":  []string{"repo"},
 						},
+					},
+					"permission_sets": []map[string]interface{}{
+						{"permission_set_id": githubPSID.String(), "requirement_type": "mandatory"},
 					},
 				}
 				body, _ := json.Marshal(agentPayload)
@@ -372,19 +406,18 @@ var _ = Describe("Agent Permission Requirements", func() {
 				resp, err := adminServer.AuthenticatedPOST("/api/agents", adminPrincipal, "application/json", bytes.NewReader(body))
 				Expect(err).ToNot(HaveOccurred())
 
-				// Then: System returns HTTP 400 with error indicating invalid service reference
 				Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
 				errResp, err := readJSONResponse(resp)
-				Expect(err).ToNot(HaveOccurred(), "Response should be valid JSON")
-				Expect(errResp).To(HaveKey("error"))
-
-				// Verify error structure (not loose substring match)
-				errMsg := errResp["error"].(string)
-				Expect(errMsg).ToNot(BeEmpty())
+				Expect(err).NotTo(HaveOccurred())
+				Expect(errResp).To(HaveKeyWithValue("error", "invalid service requirements"))
+				Expect(errResp).To(HaveKeyWithValue("message", And(
+					HavePrefix("service_requirements[0]: invalid service_id:"),
+					ContainSubstring("not found"),
+				)))
 			})
 		})
 
-		// Scenario 7: spec.md User Story 1, Scenario 7
+		// Scenario 7 from specs/011-agent-permission-requirements/spec.md (User Story 1).
 		// Spec: Scopes not defined in service should be rejected
 		Context("with invalid scopes", func() {
 			It("should return HTTP 400 for scopes not defined in the referenced service", func() {
@@ -398,8 +431,11 @@ var _ = Describe("Agent Permission Requirements", func() {
 						{
 							"service_id":       githubService.ID,
 							"requirement_type": "mandatory",
-							"required_scopes":  []string{"invalid:scope", "fake:permission"}, // Invalid
+							"required_scopes":  []string{"invalid:scope"},
 						},
+					},
+					"permission_sets": []map[string]interface{}{
+						{"permission_set_id": githubPSID.String(), "requirement_type": "mandatory"},
 					},
 				}
 				body, _ := json.Marshal(agentPayload)
@@ -407,15 +443,11 @@ var _ = Describe("Agent Permission Requirements", func() {
 				resp, err := adminServer.AuthenticatedPOST("/api/agents", adminPrincipal, "application/json", bytes.NewReader(body))
 				Expect(err).ToNot(HaveOccurred())
 
-				// Then: System returns HTTP 400 with error listing invalid scope names
 				Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
 				errResp, err := readJSONResponse(resp)
-				Expect(err).ToNot(HaveOccurred(), "Response should be valid JSON")
-				Expect(errResp).To(HaveKey("error"))
-
-				// Verify error structure (not loose substring match)
-				errMsg := errResp["error"].(string)
-				Expect(errMsg).ToNot(BeEmpty())
+				Expect(err).NotTo(HaveOccurred())
+				Expect(errResp).To(HaveKeyWithValue("error", "validation failed"))
+				Expect(errResp).To(HaveKeyWithValue("message", "scope invalid:scope not found in service GitHub (index 0)"))
 			})
 		})
 	})
