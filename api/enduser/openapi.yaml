@@ -1470,61 +1470,6 @@ paths:
                 message: failed to refresh token with the third-party provider
         "500":
           $ref: "#/components/responses/InternalError"
-  /api/third-party/{serviceId}/session/affected-agents:
-    get:
-      operationId: getAffectedAgents
-      summary: Get agents affected by session termination
-      description: |
-        Returns a list of agents that would lose access if the user terminates their session with this third-party service. 
-        Used to populate the termination warning dialog.
-      tags:
-        - Third-Party Sessions
-      security:
-        - preAuth: []
-      parameters:
-        - name: serviceId
-          in: path
-          required: true
-          description: UUID of the third-party OAuth2 service
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: List of affected agents
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                properties:
-                  data:
-                    type: object
-                    required:
-                      - affected_agents
-                    properties:
-                      affected_agents:
-                        type: array
-                        items:
-                          $ref: "#/components/schemas/AffectedAgent"
-              example:
-                data:
-                  affected_agents:
-                    - agent_id: 770e8400-e29b-41d4-a716-446655440000
-                      display_name: Code Assistant
-                    - agent_id: 770e8400-e29b-41d4-a716-446655440001
-                      display_name: PR Reviewer
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          description: Session not found for this service
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          $ref: "#/components/responses/InternalError"
   /oauth2/authorize:
     get:
       summary: OAuth2 Authorization Endpoint (RFC 6749)
