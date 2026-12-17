@@ -36,6 +36,9 @@ coding-standards/LOGGING.md that need type information:
   principal-sink   an id.Principal never reaches metric attributes, span names, span events,
                    span status descriptions, or fmt.Errorf
   credential       credential types are never log or span attribute values
+  principal-log    a value under a reserved principal log key is an id.Principal, and a principal
+                   is never a string in a log/slog call
+  event-key        a domainevent.Definition is logged only under the constant key event
 
 Test files are not checked. A span helper that forwards its name or options parameter to
 Tracer.Start in the same package is checked at each of its call sites instead.`
@@ -126,6 +129,8 @@ func (c *checker) run() {
 	c.report = true
 	for _, f := range files {
 		c.walkFile(f)
+		c.checkPrincipalLogs(f)
+		c.checkEventKeys(f)
 	}
 }
 

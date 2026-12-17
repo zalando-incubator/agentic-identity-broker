@@ -1,0 +1,402 @@
+package telemetrylint
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+const eventKey = "event"
+
+// checkPrincipalLogs reports, in one file, a value under a reserved principal key that is not the
+// principal type, and a principal that a log/slog call receives as a string (LOGGING.md section
+// 5.1, rules 2 and 5). It checks the key-value arguments of each log/slog call, the pairs in a
+// []any literal and in an append to a []any, which a call spreads later with args..., and
+// slog.Attr literals. The methods of the principal type, which implement its slog.LogValuer form,
+// are not checked.
+func (c *checker) checkPrincipalLogs(file *ast.File) {
+	for _, re := range c.cfg.logExempt {
+		if re.MatchString(c.pass.Pkg.Path()) {
+			return
+		}
+	}
+	// A value with a diagnostic. The expressions in it do not get a second one.
+	var reported []ast.Expr
+	pairs := func(exprs []ast.Expr) {
+		for i := 0; i+1 < len(exprs); i++ {
+			key, ok := c.constString(exprs[i])
+			if !ok || !c.cfg.logKeys[key] {
+				continue
+			}
+			value := exprs[i+1]
+			if isExactNamed(c.info.TypeOf(value), c.cfg.principal) {
+				continue
+			}
+			c.reportf(value, "principal-log: key %q is reserved for principals; log the id.Principal value, not %s (LOGGING.md section 5.1)",
+				key, types.ExprString(value))
+			reported = append(reported, value)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			if fn, ok := c.info.Defs[n.Name].(*types.Func); ok && c.isPrincipalMethod(fn, "") {
+				return false
+			}
+		case *ast.CompositeLit:
+			typ := c.info.TypeOf(n)
+			switch {
+			case typ == nil:
+			case isNamed(typ, pkgSlog, "Attr"):
+				if value, found := c.untypedPrincipalAttr(n); found && value != nil {
+					reported = append(reported, value)
+				}
+			case isAnySlice(typ):
+				pairs(n.Elts)
+			}
+		case *ast.CallExpr:
+			switch {
+			case c.isAppendToAnySlice(n):
+				pairs(n.Args[1:])
+			case c.callsSlog(n):
+				if !n.Ellipsis.IsValid() {
+					pairs(n.Args)
+				}
+				for _, arg := range n.Args {
+					within := func(value ast.Expr) bool { return value.Pos() <= arg.Pos() && arg.End() <= value.End() }
+					if !slices.ContainsFunc(reported, within) && c.rendersPrincipal(arg) {
+						c.reportf(arg, "principal-log: a principal is logged as a string; log the id.Principal value under a reserved key (LOGGING.md section 5.1)")
+					}
+				}
+			}
+		}
+		return true
+	})
+}
+
+// untypedPrincipalAttr reports a slog.Attr literal whose reserved key holds a value other than
+// slog.AnyValue of the principal type. It returns the value expression of a reported literal.
+func (c *checker) untypedPrincipalAttr(lit *ast.CompositeLit) (ast.Expr, bool) {
+	keyExpr, value := attrFields(lit)
+	key, ok := c.constString(keyExpr)
+	if !ok || !c.cfg.logKeys[key] {
+		return nil, false
+	}
+	if value == nil {
+		c.reportf(lit, "principal-log: key %q is reserved for principals; set the slog.Attr value to slog.AnyValue of the id.Principal (LOGGING.md section 5.1)", key)
+		return nil, true
+	}
+	if call, ok := ast.Unparen(value).(*ast.CallExpr); ok && len(call.Args) == 1 {
+		if fn, _ := typeutil.Callee(c.info, call).(*types.Func); fn != nil && isFunc(fn, pkgSlog, "AnyValue") &&
+			isExactNamed(c.info.TypeOf(call.Args[0]), c.cfg.principal) {
+			return nil, false
+		}
+	}
+	c.reportf(lit, "principal-log: key %q is reserved for principals; set the slog.Attr value to slog.AnyValue of the id.Principal, not %s (LOGGING.md section 5.1)",
+		key, types.ExprString(value))
+	return value, true
+}
+
+// rendersPrincipal reports whether expr is a string that derives from a principal.
+func (c *checker) rendersPrincipal(expr ast.Expr) bool {
+	typ := c.info.TypeOf(expr)
+	if typ == nil || isNamed(typ, c.cfg.principal.path, c.cfg.principal.name) {
+		return false
+	}
+	basic, ok := typ.Underlying().(*types.Basic)
+	return ok && basic.Info()&types.IsString != 0 && c.derives(expr, c.cfg.principal)
+}
+
+// checkEventKeys reports, in one file, a domain event definition that log/slog receives under a
+// key other than the constant event (LOGGING.md section 8). It checks the same places as
+// checkPrincipalLogs. It also follows a slog.Value variable to its initializer, and a key in a
+// []any to the append that supplies its value.
+func (c *checker) checkEventKeys(file *ast.File) {
+	initializers, appendArgs := c.eventBindings(file)
+	report := func(node ast.Node) {
+		c.reportf(node, "event-key: a %s value is logged under a key that is not the constant %q; log it only as the value of %q (LOGGING.md section 8)",
+			c.cfg.event.short(), eventKey, eventKey)
+	}
+	checkPairs := func(exprs []ast.Expr, after token.Pos) {
+		for len(exprs) > 0 {
+			key := exprs[0]
+			if len(exprs) > 1 && c.isStringKey(key) {
+				if exprs[1].Pos() > after && c.isEvent(exprs[1]) && !c.isEventKey(key) {
+					report(exprs[1])
+				}
+				exprs = exprs[2:]
+				continue
+			}
+			if key.Pos() > after && c.isEvent(key) {
+				report(key)
+			}
+			exprs = exprs[1:]
+		}
+	}
+	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.CallExpr:
+			switch {
+			case c.isAppendToAnySlice(n):
+				if args, known := appendArgs[n]; known {
+					checkPairs(args, n.Args[0].End())
+					break
+				}
+				// An append can start with the value of a key in the destination slice.
+				for i, arg := range n.Args[1:] {
+					if c.isEvent(arg) && (i == 0 || !c.isEventKey(n.Args[i])) {
+						report(arg)
+					}
+				}
+			case c.callsSlog(n) && !n.Ellipsis.IsValid():
+				if c.callsAnyValue(n) {
+					break
+				}
+				args := n.Args
+				if sig, ok := c.info.TypeOf(n.Fun).(*types.Signature); ok && sig.Variadic() {
+					fixed := sig.Params().Len() - 1
+					if len(args) < fixed {
+						break // One tuple expression supplies multiple parameters.
+					}
+					args = args[fixed:]
+				}
+				checkPairs(args, token.NoPos)
+			}
+		case *ast.CompositeLit:
+			typ := c.info.TypeOf(n)
+			switch {
+			case typ == nil:
+			case isAnySlice(typ):
+				checkPairs(n.Elts, token.NoPos)
+			case isNamed(typ, pkgSlog, "Attr"):
+				key, value := attrFields(n)
+				if name, ok := value.(*ast.Ident); ok {
+					obj := c.info.ObjectOf(name)
+					value = initializers[obj].valueAt(obj, name.Pos(), stack)
+				}
+				call, ok := value.(*ast.CallExpr)
+				if ok && len(call.Args) == 1 && c.callsSlog(call) && c.isEvent(call.Args[0]) && !c.isEventKey(key) {
+					report(n)
+				}
+			}
+		}
+		return true
+	})
+}
+
+// eventBinding is the first value assigned to a variable, and the end of the first reassignment.
+type eventBinding struct {
+	value        ast.Expr
+	reassignedAt token.Pos
+}
+
+// valueAt returns the known value of the variable obj at pos, or nil when it is not known.
+func (b eventBinding) valueAt(obj types.Object, pos token.Pos, stack []ast.Node) ast.Expr {
+	if b.value == nil || b.value.End() > pos {
+		return nil
+	}
+	if !b.reassignedAt.IsValid() {
+		return b.value
+	}
+	if pos >= b.reassignedAt {
+		return nil
+	}
+	for _, node := range slices.Backward(stack) {
+		switch node.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			// Source order does not establish when a closure reads a captured variable.
+			if obj.Pos() >= node.Pos() {
+				return b.value
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// eventBindings returns the binding of each variable of file, and for each append to a []any that
+// directly follows the declaration of its destination, the arguments of the slice up to that
+// append.
+func (c *checker) eventBindings(file *ast.File) (map[types.Object]eventBinding, map[*ast.CallExpr][]ast.Expr) {
+	initializers := make(map[types.Object]eventBinding)
+	appendArgs := make(map[*ast.CallExpr][]ast.Expr)
+	bind := func(name ast.Expr, value ast.Expr, end token.Pos) {
+		ident, ok := name.(*ast.Ident)
+		if !ok {
+			return
+		}
+		obj := c.info.ObjectOf(ident)
+		binding, assigned := initializers[obj]
+		if !assigned {
+			initializers[obj] = eventBinding{value: value}
+		} else if !binding.reassignedAt.IsValid() {
+			// A reassignment ends the known binding after its RHS has been evaluated.
+			binding.reassignedAt = end
+			initializers[obj] = binding
+		}
+	}
+	for node := range ast.Preorder(file) {
+		switch n := node.(type) {
+		case *ast.AssignStmt:
+			for i, name := range n.Lhs {
+				var value ast.Expr
+				if len(n.Lhs) == len(n.Rhs) {
+					value = n.Rhs[i]
+				}
+				bind(name, value, n.End())
+			}
+		case *ast.ValueSpec:
+			if len(n.Names) == len(n.Values) {
+				for i, value := range n.Values {
+					bind(n.Names[i], value, n.End())
+				}
+			}
+		case *ast.BlockStmt:
+			c.collectAppendArgs(n, appendArgs)
+		}
+	}
+	return initializers, appendArgs
+}
+
+// collectAppendArgs tracks consecutive assignments to a fresh []any in block, not aliases or
+// control flow.
+func (c *checker) collectAppendArgs(block *ast.BlockStmt, appendArgs map[*ast.CallExpr][]ast.Expr) {
+	var name types.Object
+	var args []ast.Expr
+	for _, stmt := range block.List {
+		lhs, rhs := sliceBinding(stmt)
+		if lhs == nil || !isAnySlice(c.info.TypeOf(lhs)) {
+			name = nil
+			continue
+		}
+		obj := c.info.ObjectOf(lhs)
+		switch rhs := ast.Unparen(rhs).(type) {
+		case nil:
+			name, args = obj, nil
+			continue
+		case *ast.CompositeLit:
+			if isAnySlice(c.info.TypeOf(rhs)) {
+				name, args = obj, rhs.Elts
+				continue
+			}
+		case *ast.CallExpr:
+			if name != nil && obj == name && c.isAppendToAnySlice(rhs) && !rhs.Ellipsis.IsValid() {
+				if dst, ok := rhs.Args[0].(*ast.Ident); ok && c.info.ObjectOf(dst) == name {
+					args = append(args, rhs.Args[1:]...)
+					appendArgs[rhs] = args
+					continue
+				}
+			}
+		}
+		name = nil
+	}
+}
+
+// sliceBinding returns the variable and the value of a statement that assigns or declares one
+// variable. The value is nil for a declaration without one.
+func sliceBinding(stmt ast.Stmt) (*ast.Ident, ast.Expr) {
+	switch stmt := stmt.(type) {
+	case *ast.AssignStmt:
+		if len(stmt.Lhs) == 1 && len(stmt.Rhs) == 1 {
+			name, _ := stmt.Lhs[0].(*ast.Ident)
+			return name, stmt.Rhs[0]
+		}
+	case *ast.DeclStmt:
+		decl, ok := stmt.Decl.(*ast.GenDecl)
+		if !ok || decl.Tok != token.VAR || len(decl.Specs) != 1 {
+			break
+		}
+		spec, ok := decl.Specs[0].(*ast.ValueSpec)
+		if !ok || len(spec.Names) != 1 {
+			break
+		}
+		if len(spec.Values) == 1 {
+			return spec.Names[0], spec.Values[0]
+		}
+		return spec.Names[0], nil
+	}
+	return nil, nil
+}
+
+func (c *checker) isEvent(expr ast.Expr) bool {
+	return isExactNamed(c.info.TypeOf(expr), c.cfg.event)
+}
+
+func (c *checker) isEventKey(expr ast.Expr) bool {
+	key, ok := c.constString(expr)
+	return ok && key == eventKey
+}
+
+func (c *checker) isStringKey(expr ast.Expr) bool {
+	typ := c.info.TypeOf(expr)
+	return typ != nil && (types.Identical(typ, types.Typ[types.String]) || types.Identical(typ, types.Typ[types.UntypedString]))
+}
+
+// callsSlog reports whether call calls a function or a method of log/slog.
+func (c *checker) callsSlog(call *ast.CallExpr) bool {
+	fn, _ := typeutil.Callee(c.info, call).(*types.Func)
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == pkgSlog
+}
+
+func (c *checker) callsAnyValue(call *ast.CallExpr) bool {
+	fn, _ := typeutil.Callee(c.info, call).(*types.Func)
+	return fn != nil && isFunc(fn, pkgSlog, "AnyValue")
+}
+
+func (c *checker) isAppendToAnySlice(call *ast.CallExpr) bool {
+	builtin, ok := typeutil.Callee(c.info, call).(*types.Builtin)
+	return ok && builtin.Name() == "append" && len(call.Args) > 0 && isAnySlice(c.info.TypeOf(call.Args[0]))
+}
+
+// attrFields returns the key and the value expressions of a slog.Attr literal, keyed or
+// positional. An expression is nil when the literal does not set the field.
+func attrFields(lit *ast.CompositeLit) (key, value ast.Expr) {
+	for i, element := range lit.Elts {
+		if pair, ok := element.(*ast.KeyValueExpr); ok {
+			if field, ok := pair.Key.(*ast.Ident); ok {
+				switch field.Name {
+				case "Key":
+					key = pair.Value
+				case "Value":
+					value = pair.Value
+				}
+			}
+			continue
+		}
+		switch i {
+		case 0:
+			key = element
+		case 1:
+			value = element
+		}
+	}
+	return key, value
+}
+
+func isAnySlice(typ types.Type) bool {
+	if typ == nil {
+		return false
+	}
+	slice, ok := typ.Underlying().(*types.Slice)
+	if !ok {
+		return false
+	}
+	elem, ok := slice.Elem().Underlying().(*types.Interface)
+	return ok && elem.Empty()
+}
+
+// isExactNamed reports whether typ is the type q, or an alias of it. A pointer to q is not q.
+func isExactNamed(typ types.Type, q qualifiedType) bool {
+	if typ == nil {
+		return false
+	}
+	named, ok := types.Unalias(typ).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Pkg() != nil && obj.Pkg().Path() == q.path && obj.Name() == q.name
+}
