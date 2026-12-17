@@ -784,6 +784,10 @@ The agent sends the `tools/call` request of Journey 1, step 5, with these argume
 }
 ```
 
+As in Journey 1, step 5, the first evaluation has no assessment, and the policy returns
+`approval_required` for each share. Alice has no approval or denial that applies to the call.
+Thus, the system assesses the call.
+
 **Step 3 — 11:02:10: the model answers**
 
 The request is the same as in Journey 1, step 6, apart from the two argument values. The
@@ -881,8 +885,9 @@ show that the call proceeded (FR-060).
 
 **Step 1 — 11:30:00: the agent sends the reader share of Journey 2 for a different file**
 
-The configuration of Journey 2 applies. The system sends the model request as in Journey 1,
-step 6.
+The configuration of Journey 2 applies. As in Journey 1, step 5, the first evaluation returns
+`approval_required`, and no decision of Alice applies. The system sends the model request as in
+Journey 1, step 6.
 
 **Step 2 — 11:30:00.500: no response before `request_timeout`**
 
