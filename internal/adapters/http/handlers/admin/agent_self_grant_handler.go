@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -196,13 +197,13 @@ func (h *AgentSelfGrantHandler) resolveEntries(ctx context.Context, requested []
 	for _, request := range requested {
 		setID, err := h.sets.ResolveID(ctx, *request.SetID)
 		if err != nil {
-			return nil, agentGrantReferenceError(err, *request.SetID)
+			return nil, agentGrantReferenceError(err, *request.SetID, "permission set")
 		}
 		entry := storage.GrantedPermissionSetEntry{PermissionSetID: setID}
 		for _, reference := range request.Capabilities {
 			capabilityID, err := h.capabilities.ResolveCapabilityID(ctx, *reference)
 			if err != nil {
-				return nil, agentGrantReferenceError(err, *reference)
+				return nil, agentGrantReferenceError(err, *reference, "capability")
 			}
 			entry.GrantedCapabilityIDs = append(entry.GrantedCapabilityIDs, capabilityID)
 		}
@@ -211,13 +212,13 @@ func (h *AgentSelfGrantHandler) resolveEntries(ctx context.Context, requested []
 	return entries, nil
 }
 
-func agentGrantReferenceError(err error, reference string) error {
+func agentGrantReferenceError(err error, reference, kind string) error {
 	// UUID-shaped input rejected by a reference parser is a syntax error, not an outage.
-	_, parseErr := id.ParseGrantID(reference)
+	_, parseErr := uuid.Parse(reference)
 	var storageErr *storage.StorageError
 	malformedUUID := parseErr != nil && !errors.As(err, &storageErr) && len(reference) == 36 && reference[8] == '-' && reference[13] == '-' && reference[18] == '-' && reference[23] == '-'
 	if unknownReference(err) || ports.IsNotFoundErr(err) || malformedUUID {
-		return &consent.AgentGrantValidationError{Reason: consent.AgentGrantUnknownReference, Message: "unknown or invalid grant reference " + reference}
+		return &consent.AgentGrantValidationError{Reason: consent.AgentGrantUnknownReference, Message: "unknown or invalid " + kind + " reference " + reference}
 	}
 	return err
 }

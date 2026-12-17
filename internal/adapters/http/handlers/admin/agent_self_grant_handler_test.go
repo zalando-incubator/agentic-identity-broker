@@ -235,16 +235,16 @@ func TestAgentSelfGrantHandlerResolvesReferencesWithoutDeduplicating(t *testing.
 }
 
 func TestAgentSelfGrantHandlerMalformedReferences(t *testing.T) {
-	for _, body := range []string{
-		`{"granted_permission_sets":[{"permission_set_id":"550e8400-e29b-41d4-a716-Z46655440000"}]}`,
-		`{"granted_permission_sets":[{"permission_set_id":"work","granted_capability_ids":["660e8400-e29b-41d4-a716-Z46655440000"]}]}`,
+	for body, message := range map[string]string{
+		`{"granted_permission_sets":[{"permission_set_id":"550e8400-e29b-41d4-a716-Z46655440000"}]}`:                                   "unknown or invalid permission set reference 550e8400-e29b-41d4-a716-Z46655440000",
+		`{"granted_permission_sets":[{"permission_set_id":"work","granted_capability_ids":["660e8400-e29b-41d4-a716-Z46655440000"]}]}`: "unknown or invalid capability reference 660e8400-e29b-41d4-a716-Z46655440000",
 	} {
 		t.Run(body, func(t *testing.T) {
 			f := newSelfGrantHTTPFixture()
 			w := f.put(body, nil)
 			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			assert.Zero(t, f.service.calls)
-			assert.NotEmpty(t, decodeObject(t, w)["message"])
+			assert.Equal(t, message, decodeObject(t, w)["message"])
 		})
 	}
 }
@@ -501,7 +501,7 @@ func TestAgentSelfGrantHandlerReferenceResolutionFailures(t *testing.T) {
 					if target == "capability" {
 						reference = "read"
 					}
-					assert.Equal(t, "unknown or invalid grant reference "+reference, object["message"])
+					assert.Equal(t, "unknown or invalid "+target+" reference "+reference, object["message"])
 				}
 				assert.NotContains(t, w.Body.String(), "do-not-disclose")
 			})
@@ -550,7 +550,7 @@ func TestAgentSelfGrantHandlerUnresolvedReferenceDiagnostic(t *testing.T) {
 	f := newSelfGrantHTTPFixture()
 	f.sets.err = ports.ErrNotFound
 	w := f.request(http.MethodPut, "unresolved-agent", `{"granted_permission_sets":[{"permission_set_id":"unknown-set"}]}`, nil, true)
-	assertErrorBody(t, w, http.StatusBadRequest, "validation failed", "unknown or invalid grant reference unknown-set")
+	assertErrorBody(t, w, http.StatusBadRequest, "validation failed", "unknown or invalid permission set reference unknown-set")
 	assert.Zero(t, f.service.calls)
 	var record map[string]any
 	require.NoError(t, json.Unmarshal(f.logs.Bytes(), &record))

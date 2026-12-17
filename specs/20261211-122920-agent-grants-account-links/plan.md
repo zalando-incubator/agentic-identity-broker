@@ -17,6 +17,16 @@ Administrators grant an agent capabilities for its own use, and choose explicitl
 - **Upgrade boundary (Proposed, D3)**: Drain/stop every old broker and broker job before 059–061; start only schema-compatible kind-aware binaries afterward. This accepts downtime rather than mixed-version coexistence. Old-binary rollback requires a stopped-broker guarded schema rollback to 058; kind-aware compatible binary rollback can retain schema 061.
 - **Out of scope**: No runtime path uses agent grants or links until #473. Proposed D5/ADR1 fixes future precedence: saved membership bounds current eligibility/links/ceilings; any mismatch denies requested access until repair, never silently trims or auto-fills. Admin API moves to `4.2.0` (additive), and migrations `059`–`061` are atomic.
 
+### Selected architecture-review remediation
+
+The [selected proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882) narrows this remediation to F1, F2 and F4:
+
+- Align `contracts/observability.md` with the handler: only lifecycle-resolved targets supply `agent_id`; malformed bodies and `If-Match` headers produce `400` without rejection diagnostics (F1).
+- Pass the concrete selection-reference kind into `agentGrantReferenceError`, returning permission-set or capability wording. Keep exact handler and lifecycle E2E assertions for both kinds (F2).
+- Classify UUID syntax with the existing type-neutral `uuid.Parse` library, preserving malformed-reference versus dependency-outage behavior. `GrantID` remains appropriate only for the grant revision in `If-Match` (F4).
+
+No expiry normalization, ETag-parser consolidation, constructor rewiring, schema or runtime authorization change is included.
+
 ## Technical Context
 
 - **Language/Version**: Go (version from `go.mod`).

@@ -58,6 +58,12 @@
 - Design clarification (D4, F1): ADR1 explicitly supersedes `048-authzen-delegation-pip` §10 for #473's agent-kind revision binding only. Reason: its timestamp-based binding conflicts with the pair mandated here; existing human bindings and all other identity/scope checks remain unchanged.
 - Terminology clarification (F5): Label these post-commit signals Audit Records, not Domain Events, and require Principal/UserGrant/Grant Context glossary revisions plus Grant Revision in both architecture and shared agent guidance. Reason: persisted revision authority does not change current human wire projections.
 
+### Architecture review remediation 2026-12-17
+
+- Contract clarification (FR-018/SR-004, F1): Rejection diagnostics include `agent_id` only after the lifecycle service resolves the target agent; earlier selection-reference failures include only the closed rejection reason. Malformed bodies and malformed `If-Match` headers return `400` without a rejection record. Reason: [selected remediation proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882).
+- Requirement clarification (API-004/SC-002, F2): Unknown or invalid selection references return `unknown or invalid permission set reference <ref>` or `unknown or invalid capability reference <ref>`, naming the actual entity kind rather than a grant. Reason: [selected remediation proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882).
+- Design clarification (F4): Selection-reference syntax classification uses a type-neutral UUID parser, not `GrantID`; grant ETag parsing continues to use `GrantID`. Reason: [selected remediation proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882), consistent with `013-strongly-typed-entity-ids`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Each numbered acceptance scenario is a separate future E2E scenario with a 1:1 mapping in `tests/e2e/`. These journeys finish at administrator-visible grant, agent, or isolation outcomes; successful machine token exchange belongs to #473.

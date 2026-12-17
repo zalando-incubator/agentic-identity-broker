@@ -470,12 +470,12 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 			Expect(audits()).To(BeEmpty())
 			By("naming unresolved permission-set and capability references")
 			for _, invalid := range []selfGrantEntry{entry("no-such-set", cast.ReadID.String()), entry(cast.OperatorID.String(), "no-such-capability")} {
-				reference := "no-such-set"
+				reference, kind := "no-such-set", "permission set"
 				if invalid.PermissionSetID == cast.OperatorID.String() {
-					reference = "no-such-capability"
+					reference, kind = "no-such-capability", "capability"
 				}
 				response := put(selfGrantBody{GrantedPermissionSets: []selfGrantEntry{invalid}}, "", http.StatusBadRequest)
-				expectValidationMessage(response, "unknown or invalid grant reference "+reference)
+				expectValidationMessage(response, "unknown or invalid "+kind+" reference "+reference)
 				adminCall(http.MethodGet, path, nil, nil, http.StatusNotFound)
 			}
 			Expect(audits()).To(BeEmpty())

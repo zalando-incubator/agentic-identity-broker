@@ -238,6 +238,12 @@ Existing tests pass unchanged and each refactoring is committed separately befor
 
 - [X] T085 Repair `tests/e2e/capability_model_upgrade_test.go` to seed migration-053 rows through explicit historical SQL rather than current repositories, close historical writers before applying all production migrations, and start the current Builder only at schema 061. Preserve all three capability-upgrade acceptance assertions and encrypted session fixtures. Remove the obsolete container requirement and `docker` label so this embedded-PostgreSQL journey runs in the normal backend suite; validate with the focused journey and `just check` (FR-016; DB-004; Principles VIII, IX, XIII; `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` decision 8; `adrs/20261210-160625-embedded-postgres-test-servers.md`).
 
+## Selected Architecture Review Remediation
+
+- [X] T086 [F1] Align `contracts/observability.md` § 1 with lifecycle-resolved `agent_id` attribution and the absence of rejection records for malformed request bodies and `If-Match` headers, per the [selected proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882) (FR-018; SR-004).
+- [X] T087 [F2] Name permission-set and capability reference kinds in `agentGrantReferenceError` and update exact handler and lifecycle E2E assertions for unknown and malformed selection references, per the [selected proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882) (API-004; SC-002).
+- [X] T088 [F4] Replace the selection-reference helper's `GrantID` parsing with type-neutral UUID syntax parsing, retaining malformed-reference and dependency-outage coverage, per the [selected proposal](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7789645882) and `013-strongly-typed-entity-ids`.
+
 ## Dependencies & Execution Order
 
 ### Design reading routes for implementation handoffs
