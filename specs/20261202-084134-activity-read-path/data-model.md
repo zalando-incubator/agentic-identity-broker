@@ -99,7 +99,8 @@ serves both stored forms.
 
 An element of `references` is returned when all of these hold:
 
-- It is an object with exactly the members `type`, `id`, and `display_name`.
+- It is an object with the members `type`, `id`, and `display_name`. Other members are not copied
+  and do not omit the element.
 - `type` is `agent`, `permission_set`, or `service`.
 - `id` is a string in the canonical UUID form.
 - `display_name` is a string of valid UTF-8 with at most 255 bytes.
