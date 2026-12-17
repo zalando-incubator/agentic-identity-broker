@@ -31,11 +31,12 @@ var principalPolicy = identityPrincipalPolicy
 
 // principalPolicyOwnerMatchable declares that principalPolicy is deterministic and one-to-one, so
 // that a stored principal identifies exactly one user. The activity API serves a user their ledger
-// rows only while this is true. A change of principalPolicy sets it to false in the same change:
-// a row holds no mark of the policy that rendered it, so a value from one policy can equal the
-// value of another person under the other policy. The change that sets it to true again must
-// first decide how rows of the earlier policy are matched and how an older build is kept from
-// reading rows of the new policy after a rollback. ADR
+// rows only while this is true. A row holds no mark of the policy that rendered it, so a value
+// from one policy can equal the value of another person under another policy. A change of
+// principalPolicy therefore ships in two releases: the first only sets this to false and runs on
+// every replica, and the second changes principalPolicy. No rollback to a build before the first
+// release is permitted while rows of the new policy exist. The change that sets this to true again
+// must first decide how rows of the earlier policy are matched. ADR
 // 20261216-071624-activity-owner-matching-and-pagination records this rule.
 const principalPolicyOwnerMatchable = true
 

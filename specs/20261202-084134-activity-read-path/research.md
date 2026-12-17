@@ -56,15 +56,26 @@ lower-cases principals returns the input for `alice@example.com` and would still
 of `Alice@example.com`. The property is a property of the policy, not of one value. It is therefore
 declared, and a guard test pins the declaration to the identity policy (SR-006).
 
-**Rule for a later policy change**: A change of the principal policy sets the declaration to not
-owner-matchable in the same change. Activity is then unavailable for every user (R9). A row holds
-no mark of the policy that rendered its principal, so rows from before and after the change cannot
-be matched safely: a value from one policy can equal the value of another person under the other
-policy. The change that introduces the new policy must decide both (a) how old rows are matched
-before it declares the new policy owner-matchable, and (b) how rows written under the new policy
-are kept from being read by an older build on rollback (for example with a policy mark on each row
-or by keeping activity unavailable until those rows are gone). An unavailable history is better
-than a wrong one. `ARCHITECTURE.md` section 4.3 and a comment at the constant state this rule.
+**Rule for a later policy change**: A change of the principal policy ships in two releases.
+Release 1 sets the declaration to not owner-matchable and changes nothing else. Activity is then
+unavailable for every user (R9). Release 1 runs on every replica before release 2 changes the
+policy. A row holds no mark of the policy that rendered its principal, so rows from before and
+after the change cannot be matched safely: a value from one policy can equal the value of another
+person under the other policy. Replicas share the ledger, so a release that turns off only its own
+read leaves an older replica reading rows of the new policy. No rollback to a build before release
+1 is permitted while such rows exist. The change that declares the new policy owner-matchable must
+first decide how old rows are matched. An unavailable history is better than a wrong one.
+`ARCHITECTURE.md` section 4.3 and a comment at the constant state this rule.
+
+**Rule for a principal-source change**: Owner matching also assumes that a principal value
+identifies the same person while rows with that value exist. A change of the configured principal
+source (the pre-authentication header, or the JWT issuer and `principal_expression`) can break this
+without a policy change. Before such a change, the operator confirms that each value still
+identifies the same person, or deletes the stored data of each value that the new source can give
+to another person. Grants and sessions depend on the same rule.
+
+History: the maintainer added the two-release rule and the principal-source rule on 2026-12-17,
+after two architecture findings in the CodeRabbit reviews of the pull request.
 
 The declaration is a statement that a test can only spot-check. A policy that breaks the property
 for inputs outside the guard's table is not detected, so a reviewer of a policy change must read

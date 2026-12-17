@@ -571,6 +571,7 @@ Pre-authentication mode allows the Identity Broker to trust authenticated princi
 - Maximum principal length: 200 characters (longer principals are rejected with 400 Bad Request)
 - Empty/missing headers result in 401 Unauthorized on protected routes
 - Optional authentication routes allow missing principals
+- The broker stores grants, sessions, and activity under the principal value. A principal value must identify the same person while data is stored under it. Before you change the principal source (the header, the JWT issuer, or `claim_extraction.principal_expression`), make sure that each value still identifies the same person. If the new source can give a value to a different person, delete the data stored under that value first.
 
 **JWT pre-authentication (both servers):** Configure `server.enduser.authentication.jwt` and
 `server.admin.authentication.jwt` independently. For Helm, set the corresponding

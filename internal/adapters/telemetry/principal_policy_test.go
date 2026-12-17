@@ -52,7 +52,7 @@ func TestPrincipalPolicyDeclarationHoldsForThePolicy(t *testing.T) {
 	require.True(t, PrincipalPolicy().OwnerMatchable(), "the identity policy is declared owner-matchable")
 	require.Equal(t, principalPolicyOwnerMatchable, PrincipalPolicy().OwnerMatchable())
 	assert.Empty(t, ownerMatchableViolations(principalPolicyOwnerMatchable, principalPolicy),
-		"a principal policy that changes a value must set principalPolicyOwnerMatchable to false in the same change")
+		"a principal policy that changes a value needs principalPolicyOwnerMatchable false, set in an earlier release")
 }
 
 func TestPrincipalPolicyGuardRejectsAPolicyThatIsNotTheIdentity(t *testing.T) {
