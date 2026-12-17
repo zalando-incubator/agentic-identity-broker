@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 712
+    "investigation_after": 740
   },
   "issues": [
     {
@@ -452,8 +452,8 @@
     {
       "number": 746,
       "state": "awaiting_approval",
-      "updated_at": "2026-12-16",
-      "note": "Submitted needs investigation label. Report leaves strict RFC parsing versus a bounded unquoted-URI exception undecided. No parser relaxation or provider request; maintainer compatibility decision needed."
+      "updated_at": "2026-12-17",
+      "note": "Requested needs investigation label does not exist; submitted existing question label for maintainer strict-parsing/compatibility decision. No parser relaxation, external request or repeated issue comment."
     },
     {
       "number": 753,
@@ -489,7 +489,31 @@
       "number": 760,
       "state": "commented",
       "updated_at": "2026-12-17",
-      "note": "G304 at openapiroutes os.ReadFile. Prepared os.Root read and ordinary read/missing-file tests without suppression. Runner security scan/check/build/repolint race pass; verify exits137 at govulncheck. Security-exception draft queued for publication."
+      "note": "Confirmed published draft #762 at d4e6e23a on actual suffixed branch. Both checks/statuses show passing code/test pipelines; missing classification and approvals remain. Earlier escaped link corrected in monthly proposal; no duplicate fix or fresh scan."
+    },
+    {
+      "number": 713,
+      "state": "deferred",
+      "updated_at": "2026-12-17",
+      "note": "Read full machine-policy contract and comments. Depends on #458/#473; live #726 owns OPA foundation. No duplicate implementation or comment before those prerequisites."
+    },
+    {
+      "number": 732,
+      "state": "awaiting_approval",
+      "updated_at": "2026-12-17",
+      "note": "Read forced/sweep cache-invalidation report; issue explicitly requests refresh-button/sweep policy decision and ADR/spec amendments. No provider or stale-token reproduction; no partial cache fix."
+    },
+    {
+      "number": 739,
+      "state": "commented",
+      "updated_at": "2026-12-17",
+      "note": "Posted handler/domain early-rejection path, carry echo presence to stored-method comparison and CIMD/DCR negative tests. Full GET replay also rejects other fields and needs ETag; distinguish narrow echo from full round-trip contract. Baseline race tests pass; no patch."
+    },
+    {
+      "number": 740,
+      "state": "commented",
+      "updated_at": "2026-12-17",
+      "note": "Posted operator propagation through generic/CIMD/discovery success/rejection audits; actor not substitute. 401 needs contract and pre-side-effect gate. Preserve string events/postcommit success; policy-rendering/credential negatives needed. Baseline race audits pass; maintenance-only candidate."
     }
   ],
   "fixes": [
@@ -547,15 +571,15 @@
       "branch": "repo-assist/fix-issue-707-service-requirement-fixtures-361eea1dca22cf6a",
       "status": "open",
       "updated_at": "2026-12-17",
-      "note": "Published draft #759 confirmed at live head 355224fb. No duplicate submission; current checks were not queried."
+      "note": "Verified live draft #759 at355224fb; both check/status channels show code/test pipelines pass. Missing classification and approvals remain. No duplicate fix or push."
     },
     {
       "issue": 760,
-      "pr": null,
-      "branch": "repo-assist/fix-security-scan-openapi-root",
+      "pr": 762,
+      "branch": "repo-assist/fix-security-scan-openapi-root-55f995ef84e957d0",
       "status": "open",
       "updated_at": "2026-12-17",
-      "note": "Committed 1145805c; security-exception draft declaration prepared. Runner-provided full scan passes, check/build/all repolint race pass. verify exits137 at govulncheck; later suites not run. Confirm publication next run."
+      "note": "Published draft confirmed at d4e6e23a. Both checks/statuses show passing code/test pipelines; classification outside allowlist and approvals pending. Main scan finding already covered; no duplicate PR or branch update."
     }
   ],
   "checks": [
@@ -602,33 +626,33 @@
       "follow_up": null
     },
     {
-      "area": "code",
+      "area": "repo_assist_prs",
       "checked_at": "2026-12-17",
-      "result": "Task5 reviewed #702 Encrypt/Decrypt mappings: six use raw SDK Error() text; preserve cause/classification when normalizing typed messages. #712 has two independent builder strings and weak substring assertions. Candidates retained; no non-security draft at capacity.",
-      "follow_up": null
+      "result": "Reviewed all nine live Repo Assist drafts, both checks/statuses, comments/reviews/threads. No code/test failures; classification/approval gates remain. #432/#456 conflicted with existing integration/publication holds. #762 confirmed published; no duplicate security PR or push.",
+      "follow_up": "Maintainer classification labels and approved integration path remain necessary."
     },
     {
       "area": "tests",
       "checked_at": "2026-12-17",
-      "result": "All tools/repolint packages pass uncached with race detection. Added relative-root document and missing-document assertions; existing route/YAML fixture suite passes. Original scan supplies G304 red evidence; no traversal or exploit reproduction performed.",
+      "result": "Maintained just test overrides pass uncached with race detection for discovery handler/domain, public-client audit, audit-classification and service-account tests on current main. Existing coverage only; no new regression, full gate, external provider or browser run.",
       "follow_up": null
     },
     {
-      "area": "repo_assist_prs",
+      "area": "code",
       "checked_at": "2026-12-17",
-      "result": "Eight live drafts, including newly confirmed #759 at355224fb. Restrained new work to one #760 security-exception draft. No other PR or existing-PR validation-state claim; respect #432 integration hold.",
-      "follow_up": "Confirm security-fix publication and latest main scan next run."
-    },
-    {
-      "area": "release",
-      "checked_at": "2026-12-17",
-      "result": "Latest release v0.2.38 published today. Tooling-only security-scan fix does not justify a separate release-preparation PR.",
-      "follow_up": null
+      "result": "Investigated #739/#740: early handler/domain client-method rejection; full GET echo has further forbidden fields. Generic, CIMD and discovery audits all lack operator. Submitted narrow domain/contract/test guidance; implementation deferred in maintenance-only mode.",
+      "follow_up": "Define echo scope and missing-operator 401 contract before patches."
     },
     {
       "area": "hygiene",
       "checked_at": "2026-12-17",
-      "result": "Read current monthly body/comments and 70 live action threads. Removed closed #660 and acknowledged #472/#458 action prompts. Corrected escaped #707 placeholder to published #759. No new checked boxes. Remaining stale activity-read assumptions need refresh after #675.",
+      "result": "Combined oldest/newest issue inventories cover all open issues; only #746 unlabelled. Submitted question (#746), bug (#739/#740/PR750), security (PR762). needs investigation label absent. Rechecked 71 monthly action threads: no new human acknowledgement; no target closed.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2026-12-17",
+      "result": "Latest release v0.2.38 published today. Triage-only run and pending tooling fix do not justify another release-preparation PR.",
       "follow_up": null
     }
   ],
@@ -669,8 +693,8 @@
     },
     {
       "task": 2,
-      "item": "Resume investigation after #712 and refresh merged activity state",
-      "note": "Confirm #760 security-fix publication. #759 is published. Revisit #691/#693 and #700-706 candidates at capacity; #702/#712 scoped. Main #675 adds activity reads, so refresh #525/#526 assumptions before new UI work."
+      "item": "Resume investigation after #740 and refresh merged activity state",
+      "note": "#762 published and code/test checks pass. Inspect #761 unmerged architecture follow-ups without duplicating #725. Refresh #525/#526 against merged #675 before new activity work. Retain #739/#740 contract-dependent candidates."
     },
     {
       "task": 3,
