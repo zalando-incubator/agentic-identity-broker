@@ -224,6 +224,7 @@ Error status: whether the span can end with status `Error`.
 | [`oauth2session.sweep.duration`](#oauth2sessionsweepduration) | Float64Histogram | `s` | `oauth2session` | Duration of admin session sweep requests by outcome |
 | [`oauth2session.sweep.failed`](#oauth2sessionsweepfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates that could not be refreshed |
 | [`oauth2session.sweep.refreshed`](#oauth2sessionsweeprefreshed) | Int64Counter | `{refresh}` | `oauth2session` | Sessions refreshed and committed by an admin sweep |
+| [`oauth2session.sweep.service_account_sessions_removed`](#oauth2sessionsweepservice_account_sessions_removed) | Int64Counter | `{session}` | `oauth2session` | Service-account sessions removed by an admin sweep |
 | [`oauth2session.sweep.skipped`](#oauth2sessionsweepskipped) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates skipped because they were already refreshed or deleted |
 | [`tokenexchange.impersonation_opa.bundle_download_age`](#tokenexchangeimpersonation_opabundle_download_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since each impersonation policy bundle was last downloaded successfully |
 | [`tokenexchange.impersonation_opa.bundle_downloads`](#tokenexchangeimpersonation_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Impersonation policy bundle download attempts by bundle and outcome |
@@ -2666,6 +2667,14 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | Attribute | Values |
 |---|---|
 | `service_id` | any `string` |
+| `triggered_by` | `sweep` |
+
+### oauth2session.sweep.service_account_sessions_removed
+
+Created in `internal/domain/oauth2session/sweep.go`.
+
+| Attribute | Values |
+|---|---|
 | `triggered_by` | `sweep` |
 
 ### oauth2session.sweep.skipped

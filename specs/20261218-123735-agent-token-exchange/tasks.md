@@ -266,14 +266,14 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T094 [P] [US4] Write sweep tests in `internal/domain/oauth2session/sweep_test.go`: removal for a missing grant, an expired grant and a changed link; a stale grant keeps the session; a dry run counts only; a conditional delete lost to a concurrent replacement is not counted; the human pass and its counters unchanged (FR-028)
-- [ ] T095 [P] [US4] Write a handler test in `internal/adapters/http/handlers/admin/session_sweep_handler_test.go` for `service_account_sessions_removed`, and a metric test for the attribute set of `oauth2session.sweep.service_account_sessions_removed` in `internal/domain/oauth2session/sweep_test.go` (API-007; contracts/observability.md § 5)
+- [X] T094 [P] [US4] Write sweep tests in `internal/domain/oauth2session/sweep_test.go`: removal for a missing grant, an expired grant and a changed link; a stale grant keeps the session; a dry run counts only; a conditional delete lost to a concurrent replacement is not counted; the human pass and its counters unchanged (FR-028)
+- [X] T095 [P] [US4] Write a handler test in `internal/adapters/http/handlers/admin/session_sweep_handler_test.go` for `service_account_sessions_removed`, and a metric test for the attribute set of `oauth2session.sweep.service_account_sessions_removed` in `internal/domain/oauth2session/sweep_test.go` (API-007; contracts/observability.md § 5)
 
 ### Implementation for User Story 4
 
-- [ ] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, the counter and the record `session.service_account.removed`, and render the count as `service_account_sessions_removed` in `internal/adapters/http/handlers/admin/session_sweep_handler.go` (FR-028, API-007; R11)
-- [ ] T097 [US4] Wire the sweep's new dependencies in `internal/app/builder.go` (Principle XII)
-- [ ] T098 [US4] Run Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
+- [X] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, the counter and the record `session.service_account.removed`, and render the count as `service_account_sessions_removed` in `internal/adapters/http/handlers/admin/session_sweep_handler.go` (FR-028, API-007; R11)
+- [X] T097 [US4] Wire the sweep's new dependencies in `internal/app/builder.go` (Principle XII)
+- [X] T098 [US4] Run Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
 
 **Checkpoint**: All five user stories work
 

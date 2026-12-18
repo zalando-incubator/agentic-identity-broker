@@ -1173,7 +1173,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
-		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
+		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger).
+			WithServiceAccountSessions(b.storage.ServiceAccountSessionSweep(), b.storage.AgentGrants(),
+				b.storage.AgentServiceAccountLinks(), time.Now), b.logger)
 
 	agentDetailHandler := consent.NewAgentDetailHandler(app.ConsentService, b.logger, app.SessionTokenService)
 
