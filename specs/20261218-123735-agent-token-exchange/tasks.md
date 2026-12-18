@@ -147,7 +147,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [X] T051 Implement both repositories in `internal/adapters/storage/postgres/service_account_session_repository.go` with sqlx, explicit columns, its own column list and row scanner, so that `user_session.go` and `userSessionColumns` stay unchanged, the advisory lock over kind, agent and service, and storage spans named as the neighbouring repository spans (R10; contracts/migration-062.md, Queries; contracts/observability.md § 5; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
 - [X] T052 Repair the agent-kind seed in `internal/adapters/storage/postgres/principal_kind_test.go` (a service account of the session's service, the three new columns, no refresh token), then extend the reflection inventory and the same-text matrix in `internal/adapters/storage/postgres/principal_kind_test.go` to every method of the two new ports, and confirm that every human session method still ignores agent rows that carry the new columns (DB-003, FR-005, SR-007; R16)
 - [X] T053 [P] Add the failure details, the two recovery targets and the category-dependent classification of contracts/observability.md § 3 to `internal/domain/tokenexchange/diagnostic.go`, with table tests in `internal/domain/tokenexchange/diagnostic_test.go` (FR-014, FR-015; R19)
-- [ ] T054 Run `just test-integration-postgres` and confirm that the migration tests of T018 and the repository tests pass (DB-004)
+- [X] T054 Run `just test-integration-postgres` and confirm that the migration tests of T018 and the repository tests pass (DB-004)
 
 **Checkpoint**: Session record, repositories, staleness rule and diagnostics are ready
 
