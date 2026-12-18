@@ -127,6 +127,7 @@ func TestSeedAgentKindSession(t *testing.T) {
 	session.ServiceAccountID = &account
 	session.ServiceAccountVersion = &version
 	session.RequestedScopes = []string{"read"}
+	session.EncryptedRefreshToken = nil
 	db := &sessionSQL{}
 	require.NoError(t, fixtures.SeedAgentKindSession(context.Background(), db, owner, session))
 	require.Contains(t, db.query, "principal_kind")

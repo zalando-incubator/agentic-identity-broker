@@ -84,9 +84,7 @@ func New() *Storage {
 		ServiceAccountSessions: struct {
 			ports.ServiceAccountSessionRepository
 		}{},
-		ServiceAccountSessionSweep: struct {
-			ports.ServiceAccountSessionSweepRepository
-		}{},
+		ServiceAccountSessionSweep: noServiceAccountSessions{},
 		UserGrants:               struct{ ports.UserGrantRepository }{},
 		UserSessions:             sessions,
 		UserGrantQueries:         struct{ ports.UserGrantQueryRepository }{},
@@ -778,4 +776,16 @@ func (r *sessionRepository) ListActiveByPrincipal(ctx context.Context, principal
 
 func (r *sessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (int, error) {
 	panic("unexpected CountByService")
+}
+
+// noServiceAccountSessions is an empty Service Account Session store, so a sweep through the
+// default fake has nothing to remove.
+type noServiceAccountSessions struct{}
+
+func (noServiceAccountSessions) ListServiceAccountSessions(context.Context, id.SessionID, int) ([]*domstorage.UserSession, error) {
+	return nil, nil
+}
+
+func (noServiceAccountSessions) DeleteUnchanged(context.Context, id.SessionID, time.Time) (bool, error) {
+	return false, nil
 }
