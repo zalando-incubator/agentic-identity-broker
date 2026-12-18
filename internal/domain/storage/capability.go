@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/canonical"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -172,8 +173,8 @@ func validateNameAndDescription(name, description string) error {
 	if name == "" {
 		return errors.New("name is required")
 	}
-	if len(name) > 255 {
-		return fmt.Errorf("name exceeds 255 characters (got %d)", len(name))
+	if count := utf8.RuneCountInString(name); count > 255 {
+		return fmt.Errorf("name exceeds 255 characters (got %d)", count)
 	}
 	if description == "" {
 		return errors.New("description is required")
