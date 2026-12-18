@@ -3,8 +3,20 @@ package oauth2session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/singleflight"
+
+	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -52,7 +64,9 @@ type ServiceAccountTokenResult struct {
 }
 
 // ServiceAccountSessionService obtains and caches the tokens of linked service accounts in
-// agent-kind sessions (Service Account Sessions). It never reads or writes human state.
+// agent-kind sessions (Service Account Sessions). It never reads or writes human state. A session
+// is a cache: the agent-subject decision runs before every call, and this service re-checks the
+// ceiling and the status on the full account before it considers a session.
 type ServiceAccountSessionService struct {
 	sessions  ports.ServiceAccountSessionRepository
 	accounts  ServiceAccountReader
@@ -60,6 +74,7 @@ type ServiceAccountSessionService struct {
 	sources   map[model.ServiceAccountKind]TokenSource
 	now       func() time.Time
 	logger    *slog.Logger
+	flights   singleflight.Group
 }
 
 // NewServiceAccountSessionService creates the service.
@@ -93,7 +108,193 @@ func NewServiceAccountSessionService(
 	}, nil
 }
 
-// ServiceAccountToken returns a token of the linked account for the agent-subject exchange.
-func (s *ServiceAccountSessionService) ServiceAccountToken(context.Context, ServiceAccountTokenRequest) (*ServiceAccountTokenResult, error) {
-	return nil, errors.New("service-account session service is not implemented")
+// ServiceAccountToken returns a token of the linked account for an authorized agent-subject
+// exchange. It reads the full account once, repeats the ceiling check on it and refuses an
+// account that is not ready before any session is read. It then reuses the session or obtains a
+// token from the source of the account's kind and replaces the session in place. Concurrent
+// requests share one source call only when they checked the same account, version and scopes.
+func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, req ServiceAccountTokenRequest) (_ *ServiceAccountTokenResult, err error) {
+	ctx, span := otel.Tracer("oauth2session").Start(ctx, "oauth2session.service_account_token", trace.WithSpanKind(trace.SpanKindInternal))
+	defer func() {
+		if err != nil && !isServiceAccountDenial(err) && (ctx.Err() == nil || !errors.Is(err, ctx.Err())) {
+			span.SetStatus(codes.Error, "service-account token failed")
+		}
+		span.End()
+	}()
+
+	account, err := s.accounts.Get(ctx, req.ServiceID, req.AccountID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return nil, ErrServiceAccountGone
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrServiceAccountUnavailable, err)
+	}
+	missing, err := account.CeilingContains(req.EffectiveScopes)
+	if err != nil {
+		return nil, ErrServiceAccountKindUnsupported
+	}
+	if len(missing) > 0 {
+		return nil, ErrServiceAccountCeilingExceeded
+	}
+	if status, _ := account.StatusAt(s.now()); status != model.ServiceAccountStatusReady {
+		return nil, ErrServiceAccountNotReady
+	}
+	source, ok := s.sources[account.Kind]
+	if !ok || source == nil {
+		return nil, ErrServiceAccountKindUnsupported
+	}
+
+	scopes := sortedUnique(req.EffectiveScopes)
+	value, err, _ := s.flights.Do(serviceAccountFlightKey(req, account), func() (any, error) {
+		return s.obtain(context.WithoutCancel(ctx), req, account, source, scopes)
+	})
+	if err != nil {
+		return nil, err
+	}
+	shared := value.(*ServiceAccountTokenResult)
+	result := *shared
+	result.Token.Scopes = slices.Clone(shared.Token.Scopes)
+	result.ExcessScopes = slices.Clone(shared.ExcessScopes)
+	return &result, nil
+}
+
+func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAccountTokenRequest, account *model.ServiceAccount,
+	source TokenSource, scopes []string) (*ServiceAccountTokenResult, error) {
+	current, err := s.sessions.FindByAgentAndService(ctx, req.AgentID, req.ServiceID)
+	if err != nil && !errors.Is(err, ports.ErrNotFound) {
+		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailRepositoryUnavailable), err)
+	}
+	if err == nil && current.Reusable(account.ID, account.Version, scopes, s.now()) {
+		return s.fromSession(ctx, current, account, scopes)
+	}
+
+	var obtained *ServiceAccountToken
+	replaced := false
+	stored, err := s.sessions.WithLockedServiceAccountSession(ctx, req.AgentID, req.ServiceID,
+		func(ctx context.Context, locked *storage.UserSession) (*storage.UserSession, error) {
+			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, s.now()) {
+				return nil, nil
+			}
+			token, err := source.Token(ctx, account, scopes)
+			if err != nil {
+				return nil, err
+			}
+			session, err := s.newSession(ctx, req, account, scopes, token)
+			if err != nil {
+				return nil, err
+			}
+			obtained, replaced = token, locked != nil
+			return session, nil
+		})
+	if err != nil {
+		var operationErr *OperationError
+		if errors.As(err, &operationErr) || isServiceAccountDenial(err) || errors.Is(err, ErrServiceAccountDecryption) {
+			return nil, err
+		}
+		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailPersistenceFailed), err)
+	}
+	if obtained == nil {
+		return s.fromSession(ctx, stored, account, scopes)
+	}
+	s.logger.InfoContext(ctx, "service-account session obtained",
+		slog.String("event", "session.service_account.obtained"),
+		slog.String("agent_id", req.AgentID.String()),
+		slog.String("service_id", req.ServiceID.String()),
+		slog.String("service_account_id", account.ID.String()),
+		slog.String("session_id", stored.ID.String()),
+		slog.String("service_account_kind", string(account.Kind)),
+		slog.Bool("replaced", replaced),
+		slog.String("triggered_by", "on_demand"),
+	)
+	return &ServiceAccountTokenResult{
+		Token:        *obtained,
+		SessionID:    stored.ID,
+		AccountKind:  account.Kind,
+		ExcessScopes: excessScopes(obtained.Scopes, scopes),
+	}, nil
+}
+
+// newSession encrypts the token under the service's context and builds the agent-kind session.
+func (s *ServiceAccountSessionService) newSession(ctx context.Context, req ServiceAccountTokenRequest, account *model.ServiceAccount,
+	scopes []string, token *ServiceAccountToken) (*storage.UserSession, error) {
+	plaintext, err := token.AccessToken.GetPlaintext()
+	if err != nil || plaintext == "" {
+		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailEncryptionFailed), errors.New("token source returned no token"))
+	}
+	ciphertext, err := s.encryptor.Encrypt(ctx, []byte(plaintext), domainencryption.NewServiceBranchKeySubject(req.ServiceID).EncryptionContext())
+	if err != nil {
+		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailEncryptionFailed), err)
+	}
+	now := s.now().UTC()
+	accountID, version := account.ID, account.Version
+	return &storage.UserSession{
+		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindAgent,
+		Principal:             id.NewPrincipal(req.AgentID.String()),
+		ServiceID:             req.ServiceID,
+		EncryptedAccessToken:  ciphertext,
+		TokenType:             token.TokenType,
+		AccessTokenExpiresAt:  token.ExpiresAt,
+		Scope:                 sortedUnique(token.Scopes),
+		EncryptionContext:     storage.EncryptionContext{ServiceID: req.ServiceID},
+		InitiatedAt:           now,
+		CreatedAt:             now,
+		UpdatedAt:             now,
+		ServiceAccountID:      &accountID,
+		ServiceAccountVersion: &version,
+		RequestedScopes:       slices.Clone(scopes),
+	}, nil
+}
+
+// fromSession decrypts a reusable session's token.
+func (s *ServiceAccountSessionService) fromSession(ctx context.Context, session *storage.UserSession, account *model.ServiceAccount, scopes []string) (*ServiceAccountTokenResult, error) {
+	plaintext, err := s.encryptor.Decrypt(ctx, session.EncryptedAccessToken, domainencryption.NewServiceBranchKeySubject(session.ServiceID).EncryptionContext())
+	if err != nil {
+		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailDecryptionFailed), err)
+	}
+	return &ServiceAccountTokenResult{
+		Token: ServiceAccountToken{
+			AccessToken: model.NewPlaintextSecret(string(plaintext)),
+			TokenType:   session.TokenType,
+			ExpiresAt:   session.AccessTokenExpiresAt,
+			Scopes:      slices.Clone(session.Scope),
+		},
+		SessionID:    session.ID,
+		AccountKind:  account.Kind,
+		ExcessScopes: excessScopes(session.Scope, scopes),
+	}, nil
+}
+
+// serviceAccountFlightKey starts with the principal kind, so agent flights never share a key with
+// human ones, and holds the account, its version and the effective scopes that the request
+// checked, so a request never receives a token its own checks did not cover.
+func serviceAccountFlightKey(req ServiceAccountTokenRequest, account *model.ServiceAccount) string {
+	return strings.Join([]string{string(id.PrincipalKindAgent), req.AgentID.String(), req.ServiceID.String(), account.ID.String(),
+		strconv.FormatInt(account.Version, 10), strings.Join(sortedUnique(req.EffectiveScopes), " ")}, "|")
+}
+
+func isServiceAccountDenial(err error) bool {
+	return errors.Is(err, ErrServiceAccountGone) || errors.Is(err, ErrServiceAccountCeilingExceeded) ||
+		errors.Is(err, ErrServiceAccountKindUnsupported) || errors.Is(err, ErrServiceAccountNotReady)
+}
+
+func sortedUnique(scopes []string) []string {
+	sorted := slices.Clone(scopes)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	if sorted == nil {
+		return []string{}
+	}
+	return sorted
+}
+
+// excessScopes returns the scopes carried beyond the effective scopes, sorted.
+func excessScopes(carried, effective []string) []string {
+	var excess []string
+	for _, scope := range sortedUnique(carried) {
+		if !slices.Contains(effective, scope) {
+			excess = append(excess, scope)
+		}
+	}
+	return excess
 }
