@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 740
+    "investigation_after": null
   },
   "issues": [
     {
@@ -229,15 +229,15 @@
     },
     {
       "number": 525,
-      "state": "commented",
-      "updated_at": "2026-12-04",
-      "note": "Prior cursor precision/eligibility-before-limit findings remain in issue. Ledger now lives on main as domain_events; no longer blocked on open #467. Reader and owner API still absent. Coordinate #526 identity compatibility."
+      "state": "resolution_recommended",
+      "updated_at": "2026-12-18",
+      "note": "Merged #675 implements owner reader. Fresh ten owner-reader PostgreSQL integration tests and 18 HTTP scenarios pass with race detection. Submitted closure recommendation; memory-adapter requirement superseded by postgres-only ADR."
     },
     {
       "number": 526,
-      "state": "awaiting_clarification",
-      "updated_at": "2026-12-04",
-      "note": "Historical principal-policy compatibility remains unresolved; activity OpenAPI still absent. Main now contains domain_events ledger. Need read-port/projection contract before UI; prior identity-matching question remains in issue."
+      "state": "resolution_recommended",
+      "updated_at": "2026-12-18",
+      "note": "Merged #675 implements API. Accepted owner-matching/pagination ADR settles prior question. Fresh domain/handler/adapter race tests, ten PostgreSQL owner-reader tests and all 18 HTTP scenarios pass. Submitted closure recommendation; UI remains separate."
     },
     {
       "number": 530,
@@ -488,8 +488,8 @@
     {
       "number": 760,
       "state": "commented",
-      "updated_at": "2026-12-17",
-      "note": "Confirmed published draft #762 at d4e6e23a on actual suffixed branch. Both checks/statuses show passing code/test pipelines; missing classification and approvals remain. Earlier escaped link corrected in monthly proposal; no duplicate fix or fresh scan."
+      "updated_at": "2026-12-18",
+      "note": "Failed main run50076370844 has one gosec G304 in openapiroutes. Existing #762 still open at d4e6e23a; issue links it. Both validation channels show no code/test failure. No duplicate fix/comment or fresh scan; classification/approval pending."
     },
     {
       "number": 713,
@@ -514,6 +514,12 @@
       "state": "commented",
       "updated_at": "2026-12-17",
       "note": "Posted operator propagation through generic/CIMD/discovery success/rejection audits; actor not substitute. 401 needs contract and pre-side-effect gate. Preserve string events/postcommit success; policy-rendering/credential negatives needed. Baseline race audits pass; maintenance-only candidate."
+    },
+    {
+      "number": 761,
+      "state": "deferred",
+      "updated_at": "2026-12-18",
+      "note": "Read issue/comments and fetched #725 cc8a8b5 diff: reference resolution precedes Replace, required references remain setters; main human expiry compares exact Equal. Contract/naming items remain on active #725 follow-up; no duplicate implementation or repeated review comment."
     }
   ],
   "fixes": [
@@ -578,8 +584,8 @@
       "pr": 762,
       "branch": "repo-assist/fix-security-scan-openapi-root-55f995ef84e957d0",
       "status": "open",
-      "updated_at": "2026-12-17",
-      "note": "Published draft confirmed at d4e6e23a. Both checks/statuses show passing code/test pipelines; classification outside allowlist and approvals pending. Main scan finding already covered; no duplicate PR or branch update."
+      "updated_at": "2026-12-18",
+      "note": "Existing draft #762 confirmed d4e6e23a. Both checks/statuses have no code/test failure; classification and approvals pending. Scan issue already links PR. No new scan or duplicate fix/push."
     }
   ],
   "checks": [
@@ -627,32 +633,32 @@
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-17",
-      "result": "Reviewed all nine live Repo Assist drafts, both checks/statuses, comments/reviews/threads. No code/test failures; classification/approval gates remain. #432/#456 conflicted with existing integration/publication holds. #762 confirmed published; no duplicate security PR or push.",
-      "follow_up": "Maintainer classification labels and approved integration path remain necessary."
+      "checked_at": "2026-12-18",
+      "result": "Reviewed nine live drafts: both check/status channels, comments/reviews/threads. No code/test failure reported; classification and approvals remain. #432/#456 dirty with known integration holds. #762 already covers main G304; no redundant output.",
+      "follow_up": "Maintainer classification and approvals, plus approved integration path, remain necessary."
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-17",
-      "result": "Maintained just test overrides pass uncached with race detection for discovery handler/domain, public-client audit, audit-classification and service-account tests on current main. Existing coverage only; no new regression, full gate, external provider or browser run.",
+      "checked_at": "2026-12-18",
+      "result": "Main7c265e5e: uncached race-enabled activity domain/handler and PostgreSQL adapter package tests pass. All ten owner-reader integration tests pass on embedded PostgreSQL with migrations; all 18 activity HTTP acceptance scenarios pass. No code change/full gate/browser run.",
       "follow_up": null
     },
     {
       "area": "code",
-      "checked_at": "2026-12-17",
-      "result": "Investigated #739/#740: early handler/domain client-method rejection; full GET echo has further forbidden fields. Generic, CIMD and discovery audits all lack operator. Submitted narrow domain/contract/test guidance; implementation deferred in maintenance-only mode.",
-      "follow_up": "Define echo scope and missing-operator 401 contract before patches."
+      "checked_at": "2026-12-18",
+      "result": "Verified merged #675 read port, SQL owner/event-before-limit keysets, safe activity projection and accepted owner-policy ADR. Submitted #525/#526 closure recommendations. #761 belongs to active #725; inspected reference/setter diff without duplicate implementation.",
+      "follow_up": "Follow pending activity closures; timeline UI and extra event onboarding remain separate."
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-17",
-      "result": "Combined oldest/newest issue inventories cover all open issues; only #746 unlabelled. Submitted question (#746), bug (#739/#740/PR750), security (PR762). needs investigation label absent. Rechecked 71 monthly action threads: no new human acknowledgement; no target closed.",
+      "checked_at": "2026-12-18",
+      "result": "Oldest/newest inventories cover open issues: none unlabelled. Submitted documentation label to sole unlabelled PR745 after README diff review, without endorsement. Rechecked 73 monthly action threads: no newer human acknowledgement and all targets open; summary refreshed.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-17",
-      "result": "Latest release v0.2.38 published today. Triage-only run and pending tooling fix do not justify another release-preparation PR.",
+      "checked_at": "2026-12-18",
+      "result": "Latest release v0.2.38 published December17. Maintenance-only investigation with no product change does not justify another release PR.",
       "follow_up": null
     }
   ],
@@ -693,8 +699,8 @@
     },
     {
       "task": 2,
-      "item": "Resume investigation after #740 and refresh merged activity state",
-      "note": "#762 published and code/test checks pass. Inspect #761 unmerged architecture follow-ups without duplicating #725. Refresh #525/#526 against merged #675 before new activity work. Retain #739/#740 contract-dependent candidates."
+      "item": "Resume oldest actionable backlog after completing #761",
+      "note": "#525/#526 implemented by merged #675; closure recommendations submitted with fresh PostgreSQL/HTTP evidence. Do not retain obsolete policy blocker. #761 contracts/naming follow active #725; no duplicate implementation. Retain #739/#740 candidates and integration holds."
     },
     {
       "task": 3,
