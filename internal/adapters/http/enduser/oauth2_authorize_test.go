@@ -301,6 +301,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_ActiveGrantRedirectsToUpstream(t *test
 	grantRepo := newMockGrantRepo()
 	grant := &storage.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
@@ -365,6 +366,7 @@ func TestOAuth2AuthorizeHandler_ServeHTTP_PreservesOAuth2Parameters(t *testing.T
 	grantRepo := newMockGrantRepo()
 	grant := &storage.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
@@ -754,7 +756,7 @@ func (m *mockGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Con
 type connectedSessionRepository struct{ noopSessionRepository }
 
 func (c *connectedSessionRepository) FindByPrincipalAndService(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
-	return &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
+	return &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
 }
 
 type noopSessionRepository struct{ ports.UserSessionRepository }

@@ -42,7 +42,7 @@ func TestExchangeIdentityFailurePreservesClassificationAndCause(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			future := time.Now().Add(time.Hour)
 			fixture := newExchangeFixture(t, exchangeFixtureConfig{coverage: grantCoversRequested, sessionRepo: &MockSessionRepository{session: &storage.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", EncryptedAccessToken: []byte("access"), AccessTokenExpiresAt: &future,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", EncryptedAccessToken: []byte("access"), AccessTokenExpiresAt: &future,
 			}}, encryption: &MockEncryption{}})
 			fixture.svc.agentRepository = failingClassificationAgentRepo{AgentRepository: fixture.svc.agentRepository, cause: tc.cause}
 			response, err := fixture.svc.Exchange(context.Background(), fixture.req)
@@ -98,7 +98,7 @@ func TestExchangeRepositoryCancellationUsesMatchingCallerCause(t *testing.T) {
 }
 
 type cancelingClassificationGrantRepo struct {
-	ports.UserGrantRepository
+	ports.UserGrantQueryRepository
 	cancel context.CancelFunc
 }
 
@@ -111,7 +111,7 @@ func TestExchangeCallerCancellationDuringGrantLookupPreservesStage(t *testing.T)
 	fixture := newExchangeFixture(t, exchangeFixtureConfig{coverage: grantCoversRequested, sessionRepo: &MockSessionRepository{}, encryption: &MockEncryption{}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	fixture.svc.consentService = consent.NewService(fixture.svc.agentRepository, fixture.svc.providerService, cancelingClassificationGrantRepo{cancel: cancel}, nil, nil, nil, slog.Default())
+	fixture.svc.consentService = consent.NewService(fixture.svc.agentRepository, fixture.svc.providerService, nil, cancelingClassificationGrantRepo{cancel: cancel}, nil, nil, nil, nil, slog.Default())
 	_, err := fixture.svc.Exchange(ctx, fixture.req)
 	var failure *TokenExchangeError
 	require.ErrorAs(t, err, &failure)

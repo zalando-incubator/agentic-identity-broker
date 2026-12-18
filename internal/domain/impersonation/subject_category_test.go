@@ -65,6 +65,7 @@ func TestImpersonateAgentSubject(t *testing.T) {
 		name                                                string
 		categories                                          []string
 		mapped, mappedTarget, badEmail, human, policyDenied bool
+		activeHumanGrant                                    bool
 		wantToken                                           bool
 		wantDelegation                                      int
 	}{
@@ -74,6 +75,8 @@ func TestImpersonateAgentSubject(t *testing.T) {
 		{name: "dual agent", categories: []string{"human", "agent"}, wantToken: true},
 		{name: "omission rejects collision"},
 		{name: "human-only rejects collision", categories: []string{"human"}},
+		{name: "human-only rejects collision despite active same-text human grant", categories: []string{"human"}, activeHumanGrant: true},
+		{name: "omission rejects collision despite active same-text human grant", activeHumanGrant: true},
 		{name: "policy denial remains denial", categories: []string{"agent"}, policyDenied: true},
 		{name: "human stays delegated", categories: []string{"human", "agent"}, human: true, wantDelegation: 1},
 		{name: "extracted target does not classify raw human as agent", categories: []string{"human", "agent"}, human: true, mappedTarget: true, wantDelegation: 1},
@@ -104,6 +107,9 @@ func TestImpersonateAgentSubject(t *testing.T) {
 			}
 			issuer := &stubIssuer{}
 			verifier := &recordingConsentChecker{status: ports.ConsentGrantMissing}
+			if tc.activeHumanGrant {
+				verifier.status = ""
+			}
 			svc, err := NewService(cfg, func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 				return configurableJWKSProvider{set: keyset}, nil
 			}, stubAgentRepository{}, issuer, 0, nil, verifier, "https://broker.example.com", nil, "")

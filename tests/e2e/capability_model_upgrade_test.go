@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
@@ -44,21 +46,6 @@ const journey2LegacySet = `
 		('` + journey2SetID + `', '` + journey2SlackID + `', '["chat:write"]', 'optional');
 `
 
-// journey2LegacyAgent is the pre-capability Ops Copilot agent seeded directly at migration 053
-// so seeding stays independent of columns added by later migrations (such as 059 icon_svg).
-const journey2LegacyAgent = `
-	INSERT INTO agents
-		(id, client_id, display_name, description, service_requirements, permission_sets,
-		 redirect_uris, allowed_scopes, created_at, updated_at)
-	VALUES
-		('` + journey2AgentID + `', 'test-client-valid', 'Ops Copilot',
-		 'Triages incidents across repositories and team chat',
-		 '[{"service_id":"` + journey2GitHubID + `","requirement_type":"mandatory","required_scopes":["` + journey2GitHubScope + `"]},{"service_id":"` + journey2SlackID + `","requirement_type":"optional","required_scopes":["` + journey2SlackScope + `"]}]',
-		 '[{"permission_set_id":"` + journey2SetID + `","requirement_type":"mandatory"}]',
-		 ARRAY['https://client.example.com/cb'], ARRAY[]::text[],
-		 '2026-11-27 08:00:00', '2026-11-27 08:00:00');
-`
-
 // journey2LegacyGrants are two pre-capability grants: Alice consented with GitHub only, Bob with GitHub
 // and Slack.
 const journey2LegacyGrants = `
@@ -82,8 +69,7 @@ func journey2Service(serviceID id.ServiceID, canonicalID, name, resource, provid
 	return service
 }
 
-// upgradeBroker is the production broker started on a database migrated from 053 to 059, the
-// capability conversion in 055–057 plus the metadata and agent-icon columns the broker reads.
+// upgradeBroker starts only after the historical schema has all production migrations applied.
 type upgradeBroker struct {
 	*capabilityEnv
 	clientAssertion string
@@ -133,12 +119,11 @@ func (b *upgradeBroker) capabilityIDs() map[string]string {
 	return ids
 }
 
-var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
+var _ = Describe("Capability Model Upgrade", func() {
 	var broker *upgradeBroker
 
 	BeforeEach(func() {
 		ctx := context.Background()
-		Expect(bootstrap.CanAccessContainerRuntime()).To(Succeed(), "the upgrade journey requires Docker or Podman")
 		postgres, err := bootstrap.NewPostgresFixtureAtVersion(ctx, 53)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { Expect(postgres.Close(context.Background())).To(Succeed()) })
@@ -151,33 +136,68 @@ var _ = Describe("Capability Model Upgrade", Label("docker"), func() {
 			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 10 * time.Second}}
 
 		By("seeding Journey 2 before the upgrade, at migration 053")
-		legacy, err := storageadapter.NewAdapter(&config.Storage, logger)
-		Expect(err).NotTo(HaveOccurred())
-		github := journey2Service(id.MustParseServiceID(journey2GitHubID), "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
-		slack := journey2Service(id.MustParseServiceID(journey2SlackID), "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
-		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
-			Expect(legacy.Services().Create(ctx, service)).To(Succeed())
-		}
 		db, err := sql.Open("pgx", postgres.ConnectionURL)
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		github := journey2Service(id.MustParseServiceID(journey2GitHubID), "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
+		slack := journey2Service(id.MustParseServiceID(journey2SlackID), "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
+		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
+			scopes, err := json.Marshal([]map[string]string{{"scope_value": service.Scopes[0].ScopeValue, "description": service.Scopes[0].Description}})
+			Expect(err).NotTo(HaveOccurred())
+			secret, err := service.Secret.GetCiphertext()
+			Expect(err).NotTo(HaveOccurred())
+			_, err = db.ExecContext(ctx, `INSERT INTO thirdparty_oauth2_services
+  (id, canonical_id, display_name, client_id, client_secret_encrypted, issuer_uri, enable_discovery,
+   token_endpoint, authorize_endpoint, scopes, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+				service.ID, service.CanonicalID, service.DisplayName, service.ClientID, secret, service.IssuerURI,
+				service.Discovery.EnableDiscovery, service.Endpoints.TokenEndpoint, service.Endpoints.AuthorizeEndpoint,
+				scopes, service.CreatedAt, service.UpdatedAt)
+			Expect(err).NotTo(HaveOccurred())
+			_, err = db.ExecContext(ctx, `INSERT INTO service_protected_resources (resource_uri, service_id) VALUES ($1,$2)`,
+				service.ProtectedResources[0], service.ID)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		agent := fixtures.ValidAgent()
+		agent.ID = id.MustParseAgentID(journey2AgentID)
+		agent.DisplayName, agent.Description = "Ops Copilot", "Triages incidents across repositories and team chat"
+		agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID(journey2SetID), RequirementType: storage.RequirementTypeMandatory}}
+		agent.ServiceRequirements = []storage.ServiceRequirement{
+			{ServiceID: github.ID, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{journey2GitHubScope}},
+			{ServiceID: slack.ID, RequirementType: storage.RequirementTypeOptional, RequiredScopes: []string{journey2SlackScope}},
+		}
 		_, err = db.ExecContext(ctx, journey2LegacySet)
 		Expect(err).NotTo(HaveOccurred())
-		_, err = db.ExecContext(ctx, journey2LegacyAgent)
+		permissionSets, err := json.Marshal(agent.PermissionSets)
+		Expect(err).NotTo(HaveOccurred())
+		serviceRequirements, err := json.Marshal(agent.ServiceRequirements)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, `INSERT INTO agents
+  (id, client_id, display_name, description, permission_sets, service_requirements, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, agent.ID, agent.ClientID, agent.DisplayName, agent.Description,
+			permissionSets, serviceRequirements, agent.CreatedAt, agent.UpdatedAt)
 		Expect(err).NotTo(HaveOccurred())
 		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, id.MustParseServiceID(journey2GitHubID), []string{journey2GitHubScope}))).To(Succeed())
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, id.MustParseServiceID(journey2SlackID), []string{journey2SlackScope}))).To(Succeed())
+			for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
+				session := fixtures.SessionForServiceWithScopes(principal, service.ID, []string{service.Scopes[0].ScopeValue})
+				_, err = db.ExecContext(ctx, `INSERT INTO user_sessions
+  (id, principal, service_id, encrypted_access_token, encrypted_refresh_token, token_type,
+   access_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, session.ID, session.Principal, session.ServiceID,
+					session.EncryptedAccessToken, session.EncryptedRefreshToken, session.TokenType, session.AccessTokenExpiresAt,
+					pq.Array(session.Scope), session.EncryptionContext, session.InitiatedAt, session.CreatedAt, session.UpdatedAt)
+				Expect(err).NotTo(HaveOccurred())
+			}
 		}
-		Expect(legacy.Close(ctx)).To(Succeed())
 		_, err = db.ExecContext(ctx, journey2LegacyGrants, id.NewGrantID().String(), id.NewGrantID().String())
 		Expect(err).NotTo(HaveOccurred())
 
-		By("applying the production migrations up to 059")
-		Expect(postgres.MigrateTo(59)).To(Succeed())
+		By("closing historical writers before applying all production migrations")
+		Expect(db.Close()).To(Succeed())
+		Expect(postgres.MigrateTo(0)).To(Succeed())
 		version, dirty, err := postgres.MigrationVersion()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(version).To(Equal(uint(59)))
+		Expect(version).To(Equal(uint(62)))
 		Expect(dirty).To(BeFalse())
 
 		By("starting the dual servers on the migrated store")

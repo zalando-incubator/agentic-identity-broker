@@ -530,7 +530,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Delete the grant that was created in BeforeEach so this principal has no grant
 			ctx := context.Background()
 			// Get the active grant first to delete it
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			// Delete each active grant for this principal+agent combination
 			for _, g := range activeGrants {
@@ -568,7 +568,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Replace the active grant with a revoked one (ValidUntil set to past)
 			ctx := context.Background()
 			// First delete the active grant created in BeforeEach
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			for _, g := range activeGrants {
 				err := testStorage.UserGrants().Delete(ctx, g.ID)
@@ -609,7 +609,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: The user's only grant for the agent covers a different service, and the
 			// stored GitHub session would need a refresh if it were ever read.
 			ctx := context.Background()
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			for _, g := range activeGrants {
 				Expect(testStorage.UserGrants().Delete(ctx, g.ID)).To(Succeed())
@@ -648,7 +648,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: User with expired grant
 			ctx := context.Background()
 			// First delete the active grant created in BeforeEach
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			for _, g := range activeGrants {
 				err := testStorage.UserGrants().Delete(ctx, g.ID)

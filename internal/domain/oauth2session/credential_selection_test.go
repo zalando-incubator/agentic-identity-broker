@@ -156,7 +156,7 @@ type credentialSessionHarness struct {
 	service   *oauth2session.OAuth2SessionService
 	providers *thirdparty.ThirdpartyOAuth2ProviderService
 	records   *testProviderRepository
-	sessions  ports.UserSessionRepository
+	sessions  *testSessionRepository
 	reader    *credentialReaderSpy
 	endpoint  *credentialTokenEndpoint
 }
@@ -253,7 +253,7 @@ func (h *credentialSessionHarness) seedSession(t *testing.T, principal id.Princi
 	require.NoError(t, err)
 	now := time.Now()
 	expired := now.Add(-time.Minute)
-	session := &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, UpstreamClientID: established, EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer", AccessTokenExpiresAt: &expired, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, CreatedAt: now, InitiatedAt: now, UpdatedAt: now}
+	session := &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, UpstreamClientID: established, EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer", AccessTokenExpiresAt: &expired, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, CreatedAt: now, InitiatedAt: now, UpdatedAt: now}
 	require.NoError(t, h.sessions.Create(ctx, session))
 	return session
 }

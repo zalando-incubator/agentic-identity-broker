@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -91,6 +92,9 @@ func (s *Service) reconcileExistingLocked(ctx context.Context, desired *storage.
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := s.loadServiceAccountLinks(ctx, existing); err != nil {
+		return nil, 0, err
+	}
 	candidate := desired.Copy()
 	candidate.ExternalID = &selector
 	candidate, err = s.updateCandidate(ctx, existing, candidate, UpdateInput{
@@ -122,7 +126,7 @@ func sameDefinition(a, b *storage.Agent) bool {
 		a.DisplayName != b.DisplayName || a.Description != b.Description || !samePointer(a.GovernanceURL, b.GovernanceURL) ||
 		!samePointer(a.UserDocumentationURL, b.UserDocumentationURL) || !samePointer(a.AgentInterfaceURL, b.AgentInterfaceURL) ||
 		!slices.EqualFunc(a.PermissionSets, b.PermissionSets, equalPermissionSetEntry) || !slices.Equal(a.RedirectURIs, b.RedirectURIs) || !slices.Equal(a.AllowedScopes, b.AllowedScopes) ||
-		!a.ObjectMetadata.Equal(b.ObjectMetadata) || !samePointer(a.IconSVG, b.IconSVG) {
+		!maps.Equal(a.ServiceAccountLinks, b.ServiceAccountLinks) || !a.ObjectMetadata.Equal(b.ObjectMetadata) || !samePointer(a.IconSVG, b.IconSVG) {
 		return false
 	}
 	if !slices.EqualFunc(a.ServiceRequirements, b.ServiceRequirements, func(x, y storage.ServiceRequirement) bool {

@@ -58,6 +58,9 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 			r.Get("/{agent-id}", h.Agents.GetAgent)       // GET /api/agents/:agent-id
 			r.Put("/{agent-id}", h.Agents.UpdateAgent)    // PUT /api/agents/:agent-id
 			r.Delete("/{agent-id}", h.Agents.DeleteAgent) // DELETE /api/agents/:agent-id
+			r.Get("/{agent-id}/self-grant", h.AgentSelfGrant.Get)
+			r.Put("/{agent-id}/self-grant", h.AgentSelfGrant.Replace)
+			r.Delete("/{agent-id}/self-grant", h.AgentSelfGrant.Delete)
 		})
 
 		// Services management routes

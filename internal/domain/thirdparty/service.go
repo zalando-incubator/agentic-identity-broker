@@ -46,7 +46,7 @@ type ThirdpartyOAuth2ProviderService struct {
 	cimdPublicURL        string
 	dcrClientName        string
 	permissionSetRepo    ports.PermissionSetRepository // may be nil
-	userSessions         ports.UserSessionRepository
+	userSessions         ports.ServiceSessionReferenceCounter
 	serviceAccounts      ServiceAccountCounter
 	skipHTTPSValidation  bool
 	logger               *slog.Logger
@@ -111,7 +111,7 @@ func (s *ThirdpartyOAuth2ProviderService) WithDCRClientName(name string) *Thirdp
 }
 
 // WithUserSessions supplies the session count required before an issuer or audience change.
-func (s *ThirdpartyOAuth2ProviderService) WithUserSessions(repo ports.UserSessionRepository) *ThirdpartyOAuth2ProviderService {
+func (s *ThirdpartyOAuth2ProviderService) WithUserSessions(repo ports.ServiceSessionReferenceCounter) *ThirdpartyOAuth2ProviderService {
 	s.userSessions = repo
 	return s
 }

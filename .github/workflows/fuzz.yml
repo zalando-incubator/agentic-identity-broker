@@ -42,6 +42,8 @@ jobs:
             target: FuzzParseRequest
           - package: ./internal/domain/urivalidation
             target: FuzzNormalizeResourceURI
+          - package: ./internal/domain/activity
+            target: FuzzParseCursor
 
     steps:
       - name: Checkout

@@ -45,7 +45,7 @@ func TestAgentIconDelegationCurrentBatchProjection(t *testing.T) {
 		grantID := id.NewGrantID()
 		grants.grants[grantID] = &storage.UserGrant{ID: grantID, Principal: owner, AgentID: grantedAgent, UpdatedAt: modified}
 	}
-	svc := &Service{agentRepo: repo, grantRepo: grants}
+	svc := &Service{agentRepo: repo, grantRepo: grants, grantQueries: grants}
 
 	for _, tc := range []struct {
 		name   string

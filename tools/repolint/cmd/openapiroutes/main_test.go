@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,6 +63,38 @@ func brokerFixture(t *testing.T, edits ...edit) string {
 
 type edit struct {
 	file, old, new string
+}
+
+func TestReadOperations(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "api", "admin"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, adminFile), []byte("paths:\n  /api/agents:\n    get: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	documents, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer documents.Close()
+
+	t.Run("document relative to repository root", func(t *testing.T) {
+		got, err := readOperations(documents, adminFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []operation{{method: "GET", path: "/api/agents", line: 3}}
+		if !slices.Equal(got, want) {
+			t.Fatalf("readOperations() = %v, want %v", got, want)
+		}
+	})
+	t.Run("missing document", func(t *testing.T) {
+		_, err := readOperations(documents, enduserFile)
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("readOperations() error = %v, want os.ErrNotExist", err)
+		}
+	})
 }
 
 func TestCheck(t *testing.T) {

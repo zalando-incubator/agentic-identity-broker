@@ -60,7 +60,7 @@ func TestUserSessionLockSpans(t *testing.T) {
 	insertTestService(t, adapter, serviceID)
 	principal := id.Principal("lock-spans@example.com")
 	expired := time.Now().UTC().Add(-time.Hour)
-	require.NoError(t, repo.Create(context.Background(), &storage.UserSession{
+	require.NoError(t, repo.Create(context.Background(), &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: []byte("access"), EncryptedRefreshToken: []byte("refresh"),
 		TokenType: "Bearer", AccessTokenExpiresAt: &expired, Scope: []string{"repo"},
