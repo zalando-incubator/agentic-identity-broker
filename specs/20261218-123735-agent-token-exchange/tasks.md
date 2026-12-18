@@ -76,14 +76,14 @@
 
 ### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
-- [ ] T018 Write the migration tests of contracts/migration-062.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` (DB-004)
-- [ ] T019 Create `migrations/062_service_account_sessions.up.sql` and `migrations/062_service_account_sessions.down.sql` exactly as contracts/migration-062.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken`, and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-001, DB-002; Principle IX)
+- [X] T018 Write the migration tests of contracts/migration-062.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` (DB-004)
+- [X] T019 Create `migrations/062_service_account_sessions.up.sql` and `migrations/062_service_account_sessions.down.sql` exactly as contracts/migration-062.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken`, and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-001, DB-002; Principle IX)
 
 **Checkpoint**: Migration and its tests exist. Existing tests that seed an agent-kind session fail from here until the seed repairs in Phase 2.7 and Phase 2.5; T054 is the first full PostgreSQL run.
 
 ### Approval gate
 
-- [ ] T020 Obtain the maintainer's decision on A1, A2, A3, D1, D2, D3 and ADR1 of plan.md § Approval Items, record the reference in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently (Principles IV, X)
+- [X] T020 Obtain the maintainer's decision on A1, A2, A3, D1, D2, D3 and ADR1 of plan.md § Approval Items, record the reference in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently (Principles IV, X)
 
 ### Phase 2e: Frontend/Design System Review
 

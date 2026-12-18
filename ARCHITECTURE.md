@@ -1415,13 +1415,13 @@ Capability aggregate invariants:
 
 ### 4.1.1. Kind-qualified ownership and transitions
 
-Atomic migrations `059_principal_kind`, `060_user_grant_version` and
-`061_agent_service_account_links` extend the shared store:
+Atomic migrations `059_principal_kind`, `060_user_grant_version`,
+`061_agent_service_account_links` and `062_service_account_sessions` extend the shared store:
 
 | State | Identity and integrity |
 |---|---|
 | `user_grants` | Required `principal_kind` (`human`/`agent`, no default); unique `(principal_kind, principal, agent_id)`; agent kind checks `principal = agent_id::text`; `version >= 1` starts at 1 and committed row changes increment it for both kinds |
-| `user_sessions` | Required kind with no default; unique `(principal_kind, principal, service_id)`; generated `principal_agent_id` for agent kind requires canonical UUID principal text and references `agents(id) ON DELETE CASCADE`; human rows have no agent-owner reference |
+| `user_sessions` | Required kind with no default; unique `(principal_kind, principal, service_id)`; generated `principal_agent_id` for agent kind requires canonical UUID principal text and references `agents(id) ON DELETE CASCADE`; human rows have no agent-owner reference. Since `062`: `service_account_id`, `service_account_version` (≥ 1) and `requested_scopes` are required on agent rows and forbidden on human rows (`chk_user_sessions_service_account_source`); an agent row carries no refresh token; composite `(service_account_id, service_id)` FK to `service_accounts(id, service_id)` with `ON DELETE CASCADE`; partial index on `service_account_id` |
 | `agent_service_account_links` | Primary key `(agent_id, service_id)`; Agent-owned, cascading on Agent deletion; composite `(service_account_id, service_id)` FK to `service_accounts(id, service_id)` with `ON DELETE RESTRICT` |
 
 Existing grant/session rows migrate as human without changing content or ciphertext. Kind is
@@ -1429,9 +1429,14 @@ never inferred from UUID-shaped text. Human CRUD, ID lookups, queries, locked ca
 refresh/sweep/health paths explicitly filter human kind in storage and reject wrong-kind entity
 writes. Agent Grant CRUD uses its separate fixed-kind port. Foreground/background coalescing
 and locked owner lookups include kind; encryption AAD stays exactly `service_id`.
-Agent-kind session rows exist only as test fixtures here. #473 must inherit the generated
-canonical-UUID owner/FK/cascade shape or supersede it with an ADR and migration; restricting
-production writers to human now does not defer that ownership commitment.
+Agent-kind session rows are Service Account Sessions, written only through
+`ServiceAccountSessionRepository` and removed through `ServiceAccountSessionSweepRepository`;
+they keep the generated canonical-UUID owner/FK/cascade shape. Migration `062` deletes any
+agent-kind session that predates it, because such a row has no source account. Its down
+direction deletes service-account sessions and never changes a row's kind; nothing is lost,
+because the next exchange obtains the token again. The new columns are nullable, so a
+kind-aware broker of the previous release keeps working on schema `062` and the upgrade can
+roll ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 [Focused storage ports](internal/ports/storage.go) avoid an all-purpose grant/session interface:
 
@@ -1443,6 +1448,8 @@ production writers to human now does not defer that ownership commitment.
 | `ServiceAccountLinkRepository` | 1: IsLinked; independent of grant existence/expiry |
 | `UserGrantRepository` / `UserGrantQueryRepository` | 6 lifecycle/ID / 5 principal-query methods; human-only |
 | `UserSessionRepository` / `UserSessionQueryRepository` | 6 lifecycle/point-read / 4 listing methods; human-only |
+| `ServiceAccountSessionRepository` | 2: FindByAgentAndService, WithLockedServiceAccountSession (advisory lock over kind, agent and service); agent-kind only |
+| `ServiceAccountSessionSweepRepository` | 2: ListServiceAccountSessions (no token columns), DeleteUnchanged (conditional on `updated_at`); agent-kind only |
 | `UserSessionRefreshRepository`, `UserSessionExpiryRepository`, `UserSessionHealthRepository` | Separate one-method human-only ports |
 | `ServiceSessionReferenceCounter`, `PermissionSetGrantReferenceCounter`, `CapabilityGrantReferenceCounter` | Independently injected one-method **all-kind** protection counts; sessions include expired rows, grant counters retain their active-grant semantics |
 
