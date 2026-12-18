@@ -19,15 +19,17 @@ the navigation and a timeline at `/activity` that lists the user's activity, new
 event appears as a generic entry, because wording for single event types does not exist yet
 (issue #528).
 
-The page is off by default. An operator switches it on with a feature flag. The flag changes only
-what the web UI shows. The activity API behaves the same with the flag on or off.
+The page is off by default. Each user switches it on for their own browser, at any time, with a
+query parameter: `feature.activity=on`. The browser keeps the choice until the user switches it
+off with `feature.activity=off`. The flag lives only in the browser. It changes only what the web
+UI shows. The broker, its configuration, and its API do not change.
 
 ## Scope
 
 In scope:
 
-- A feature flag that an operator sets, off by default, and a way for the web UI to learn its
-  value.
+- A feature flag in the browser, off by default, that each user switches with the query
+  parameter `feature.activity`.
 - The Activity link in the navigation and the `/activity` page.
 - A generic timeline entry for every entry that the activity API returns.
 - The loading, empty, error, next-page, end-of-history, and not-available states of the page.
@@ -45,9 +47,10 @@ Out of scope, each tracked separately:
 | Recording more event types | #530 to #536, #540 |
 | Navigation at narrow widths, translation resources, and a locale setting for the whole web UI | #131 |
 
-Also out of scope: any change to `GET /api/me/activity`, to the ledger, or to what the ledger
-records; automatic refresh of an open timeline; an operator view of activity; and a flag that
-differs between users.
+Also out of scope: any change to the broker, its configuration, the Helm chart, or an API; a flag
+that an operator sets for a deployment; a flag that follows a user's account to another browser
+or device; a page or control in the web UI that lists or switches flags; automatic refresh of an
+open timeline; and an operator view of activity.
 
 ## Clarifications
 
@@ -55,20 +58,37 @@ differs between users.
 
 - Q: Issue #527 has no feature flag, and the activity read path specification says that the `404`
   of `GET /api/me/activity` is the only signal for the Activity link. What does "behind feature
-  flag" mean for the page? → A: A UI-only flag. A new broker setting, off by default, shows or
-  hides the Activity link and the `/activity` page. The activity API stays as released. The broker
-  tells the web UI the flag value through one additive member of the end-user API. This narrows
-  Clarification 2 of `specs/20261202-084134-activity-read-path/spec.md` for the web UI only: the
-  `404` still tells an API client whether activity is offered, and the web UI reads the flag.
+  flag" mean for the page? → A: A UI-only flag that does not change the activity API. The first
+  answer also chose an operator setting that the broker reports through the end-user API. The
+  next answer supersedes that part.
+- Q: Should the per-user query-parameter flag replace the operator setting (`ui.activity.enabled`
+  plus the `features.activity` member of `GET /api/me`), or be added on top of it? → A: Replace
+  it. The flag lives only in the browser. The feature adds no broker setting, no Helm change, and
+  no API change.
+- Q: After a user switches the Activity page on with the query parameter, how long should it stay
+  on for that user? → A: Until the user switches it off. The browser keeps the choice across
+  reloads, tabs, and later visits. The choice belongs to that browser, not to the account on
+  other devices.
+- Q: What should the query parameter look like that switches the Activity page on and off? → A:
+  `feature.activity=on` and `feature.activity=off`. One parameter for each feature, with the
+  prefix `feature.` and an explicit value.
+- Q: When a user has switched the flag on but the deployment does not offer activity (the activity
+  API answers `404`), what should the web UI show? → A: The Activity link depends on the flag
+  alone. The page then shows "Activity is not available." The web UI sends no activity request
+  before the user opens the page. While the flag exists, this replaces Clarification 2 of
+  `specs/20261202-084134-activity-read-path/spec.md` (the `404` decides whether the link is
+  shown) for the web UI. The `404` still tells an API client whether activity is offered.
 
 ## User Scenarios & Testing *(mandatory)*
 
-Each numbered acceptance scenario requires one corresponding E2E scenario under `tests/e2e/`
-(Constitution XIII). Browser scenarios are in `tests/e2e/frontend/` and capture a screenshot of
-each meaningful state. US2.2 and US2.3 need no browser.
+Each numbered acceptance scenario requires one corresponding E2E scenario in
+`tests/e2e/frontend/` (Constitution XIII). Each scenario captures a screenshot of each meaningful
+state.
 
-In every scenario, "the flag is on" means `ui.activity.enabled: true` with
-`domain_events.enabled: true`. The browser time zone is UTC and the browser locale is `en-US`.
+In every scenario, "the flag is on" means that the user has opened the web UI with
+`feature.activity=on` in this browser before, and has not switched it off. Unless a scenario says
+otherwise, the broker runs with `domain_events.enabled: true`. The browser time zone is UTC and
+the browser locale is `en-US`.
 
 ### User Story 1 - A user sees their activity on a page (Priority: P1)
 
@@ -80,8 +100,8 @@ were at that time.
 **Why this priority**: This is the smallest slice that makes the ledger visible to its owner.
 Every later activity feature (#528, #529, #537, #538) changes this page.
 
-**Independent Test**: Start the broker with the flag on, revoke a grant as a user, and open the
-web UI as that user. Follow the Activity link and read the entry.
+**Independent Test**: Start the broker with the ledger enabled and revoke a grant as a user. Open
+the web UI as that user with `feature.activity=on`, follow the Activity link, and read the entry.
 
 **Acceptance Scenarios**:
 
@@ -113,36 +133,52 @@ web UI as that user. Follow the Activity link and read the entry.
 
 ---
 
-### User Story 2 - The page stays hidden until an operator turns it on (Priority: P1)
+### User Story 2 - The page stays hidden until a user switches it on (Priority: P1)
 
-An operator installs a broker version that contains the Activity page and has the ledger enabled.
-Nothing changes for users: there is no Activity link, and the address `/activity` shows the usual
-"Page Not Found" page. When the operator is ready, the operator sets the flag. The operator can
-unset it again at any time. The flag never changes what the activity API returns, and it deletes
-nothing.
+A broker version that contains the Activity page is installed. Nothing changes for users: there
+is no Activity link, and the address `/activity` shows the usual "Page Not Found" page. Alice
+wants to try the page. She opens the web UI one time with `feature.activity=on` in the address.
+The Activity link appears at once and stays in her browser on later visits. Bob, who did not do
+this, sees no change. Alice can switch the page off again with `feature.activity=off`. Nobody
+restarts or reconfigures the broker.
 
 **Why this priority**: The page ships before event-specific wording, details, and day grouping
-exist. The flag lets the page merge and be evaluated without showing an unfinished view to every
-user of a deployment that records events. It has the same priority as User Story 1 because the
-user description requires the two together.
+exist. The flag lets the page merge and lets single users evaluate it, without showing an
+unfinished view to every user. It has the same priority as User Story 1 because the user
+description requires the two together.
 
-**Independent Test**: Start the broker with the ledger enabled and no flag, with a stored
-revocation. Open the web UI and read the activity API directly.
+**Independent Test**: Open the web UI in a new browser profile without the parameter, then with
+`feature.activity=on`, then with `feature.activity=off`, and observe the navigation and
+`/activity` each time.
 
 **Acceptance Scenarios**:
 
-1. **US2.1 — Off by default**: **Given** `domain_events.enabled: true`, no `ui` setting, and a
-   stored revocation for Alice, **When** Alice opens the web UI and then enters the address of
+1. **US2.1 — Off by default**: **Given** Alice has a stored revocation and has never used the
+   parameter in this browser, **When** she opens the web UI and then enters the address of
    `/activity`, **Then** the navigation has no Activity link, `/activity` shows the "Page Not
    Found" page, and the browser sends no request to `GET /api/me/activity`.
-2. **US2.2 — The activity API works with the flag off**: **Given** the same state, **When** a
-   client reads `GET /api/me` and `GET /api/me/activity` as Alice, **Then** `GET /api/me` returns
-   `200` with `features.activity` equal to `false`, and `GET /api/me/activity` returns `200` with
-   Alice's revocation.
-3. **US2.3 — The flag changes only what the web UI is told**: **Given** the flag is on and a
-   stored revocation for Alice, **When** a client reads `GET /api/me` and `GET /api/me/activity`
-   as Alice, **Then** `GET /api/me` returns `200` with `features.activity` equal to `true`, and
-   the activity response has the same members and values as with the flag off.
+2. **US2.2 — Switch on with the parameter**: **Given** the same state, **When** Alice opens
+   `/delegations?feature.activity=on&ref=mail`, **Then** the delegations page shows the Activity
+   link without a further page load, the address is `/delegations?ref=mail`, and the Back button
+   of the browser does not return to an address with the parameter. **When** she selects
+   **Activity**, **Then** the timeline shows her revocation.
+3. **US2.3 — The choice stays**: **Given** Alice has switched the flag on, **When** she closes
+   the tab, opens a new tab in the same browser, and opens the web UI without the parameter,
+   **Then** the navigation has the Activity link, and `/activity` shows the timeline.
+4. **US2.4 — Switch off with the parameter**: **Given** the flag is on, **When** Alice opens
+   `/activity?feature.activity=off`, **Then** the page shows "Page Not Found", the navigation has
+   no Activity link, the address is `/activity`, and the browser sends no request to
+   `GET /api/me/activity`. **When** she reloads the page, **Then** it shows the same.
+5. **US2.5 — One user's choice does not change another user's browser**: **Given** Alice has
+   switched the flag on in her browser, **When** Bob opens the web UI in his browser, **Then**
+   Bob's navigation has no Activity link, and `/activity` shows "Page Not Found" for him.
+6. **US2.6 — Other values change nothing**: **Given** Alice has never used the parameter in this
+   browser, **When** she opens `/delegations?feature.activity=yes`, then
+   `/delegations?feature.activity=ON`, then
+   `/delegations?feature.activity=on&feature.activity=off`, and then
+   `/delegations?feature.other=on`, **Then** after each address the navigation has no Activity
+   link. **Given** the flag is on, **When** she opens the same four addresses, **Then** after each
+   address the navigation has the Activity link.
 
 ---
 
@@ -183,13 +219,14 @@ control until it is no longer offered.
 ### User Story 4 - A failure does not lose what the user already sees (Priority: P2)
 
 Sometimes a request fails. Alice sees a clear message and a way to try again. Entries that the
-page already shows stay where they are.
+page already shows stay where they are. When the deployment does not record activity, the page
+says so.
 
 **Why this priority**: The page is read-only, so a failure loses no data. A failure that empties
 the page or shows a message on the wrong page still makes the timeline unreliable to use.
 
 **Independent Test**: Make single activity requests fail in the browser test and use the retry
-control.
+control. Start a broker with the ledger off and open `/activity` with the flag on.
 
 **Acceptance Scenarios**:
 
@@ -202,10 +239,11 @@ control.
    older activity", **Then** the 25 entries stay, and below them the page shows "Older activity
    could not be loaded." and the control "Try again". **When** she activates "Try again" and the
    request succeeds, **Then** the page shows all 30 entries, each exactly one time.
-3. **US4.3 — The activity API does not offer activity**: **Given** the flag is on and the
-   activity request returns `404`, **When** Alice opens `/activity`, **Then** the page shows
-   "Activity is not available." and no entry, no "Try again" control, and no "Page Not Found"
-   heading.
+3. **US4.3 — The deployment does not offer activity**: **Given** the broker runs with
+   `domain_events.enabled: false` and the flag is on, **When** Alice opens the web UI and selects
+   **Activity**, **Then** the navigation has the Activity link, and the page shows "Activity is
+   not available." with no entry, no "Try again" control, and no "Page Not Found" heading. The
+   browser has sent exactly one request to `GET /api/me/activity`, after she selected the link.
 4. **US4.4 — A response arrives after the user left the page**: **Given** the flag is on and the
    first activity response is delayed and then fails, **When** Alice opens `/activity` and selects
    **Agent Delegations** before the response arrives, **Then** the delegations page shows no
@@ -241,29 +279,39 @@ reduced-motion preference set.
 
 ### Edge Cases
 
-- The flag is on and the ledger is off: the broker does not start. The startup error names both
-  settings (CFG-003).
-- The flag is on, but the broker does not offer activity for a reason that no setting controls
-  (the principal policy is not owner-matchable): `features.activity` is `false`, and the web UI
-  behaves as with the flag off.
-- Replicas differ during a rollout: one answers `GET /api/me` with `features.activity` `true`,
-  another answers `GET /api/me/activity` with `404`. The page shows "Activity is not available."
+- The flag is on and the deployment does not offer activity (the ledger is off, which is the
+  broker default): the Activity link is shown, and the page shows "Activity is not available."
   (US4.3).
-- `GET /api/me` fails, or its response has no `features` member (an older broker): the web UI
-  treats the flag as off.
-- An operator changes the flag while a browser has the web UI open: the browser uses the new
-  value after its next full page load.
+- The browser cannot keep the choice (storage is blocked or full): the flag stays off, and the
+  web UI shows no error.
+- The stored choice has a value other than "on" (for example, after a manual edit): the flag is
+  off.
+- The user clears the browser data, or uses a private window or another browser profile: the
+  flag is off there.
+- Several people use one browser profile: the flag applies to all of them. It holds no personal
+  data, and each person still sees only their own activity.
+- Somebody sends Alice a link with `feature.activity=on` or `feature.activity=off`: her browser
+  applies it. The flag gives access to nothing that she could not read before (SR-001).
+- Two tabs are open, and the user switches the flag in one tab: the other tab uses the new value
+  after its next full page load.
+- The parameter is in an address that also has other parameters, for example the
+  `session_token` of a consent page: the web UI removes only `feature.activity`. The other
+  parameters, the path, and the fragment stay as they are.
+- The parameter is in the address of a broker endpoint that is not a page of the web UI: nothing
+  reads it. Only pages of the web UI apply the parameter.
+- The parameter has the value of the current choice (for example `on` while the flag is on): the
+  choice stays, and the web UI removes the parameter.
 - The activity request returns `401`: the page shows the first-request error state and no entry.
   Sign-in handling is the same as on every other page.
 - A request for older activity returns `400` (for example, the broker no longer accepts the
-  cursor): the page handles it as any failed request for older activity. A reload of the page
-  starts again from the newest entries.
+  cursor) or `404` (the ledger was switched off in the meantime): the page handles it as any
+  failed request for older activity. A reload of the page starts again from the newest entries.
 - New activity happens while the page is open: the page does not add it. It appears after a
   reload or the next visit.
 - Retention deletes entries while the page is open: entries that the page already shows stay
   until the next reload. Older requests continue from the cursor.
 - The activity API returns an event identifier that this web UI version does not know: the page
-  shows a generic entry for it, with a title from the identifier (FR-010).
+  shows a generic entry for it, with a title from the identifier (FR-014).
 - A reference has a type that the web UI does not know: the entry ignores that reference.
 - An entry has several references of one type: the entry shows the plural label and the names in
   alphabetical order, separated by commas.
@@ -282,28 +330,26 @@ reduced-motion preference set.
 
 ## Concrete Example Journeys *(mandatory)*
 
-**Shared cast**: Alice (`alice@example.com`, asserted by the SSO proxy as `X-Remote-User`). Agent
-*Data Analysis Assistant* (`550e8400-e29b-41d4-a716-446655440000`) and agent *Document Processor*
+**Shared cast**: Alice (`alice@example.com`) and Bob (`bob@example.com`), each asserted by the SSO
+proxy as `X-Remote-User`, each with their own browser. Agent *Data Analysis Assistant*
+(`550e8400-e29b-41d4-a716-446655440000`) and agent *Document Processor*
 (`660e8400-e29b-41d4-a716-446655440001`). Permission set *GitHub Read Access*
 (`770e8400-e29b-41d4-a716-446655440001`). Service *GitHub Production*
-(`880e8400-e29b-41d4-a716-446655440002`). All times are 2026-12-02 UTC. Alice's browser uses the
+(`880e8400-e29b-41d4-a716-446655440002`). All times are 2026-12-02 UTC. Both browsers use the
 time zone UTC and the locale `en-US`. All IDs and cursors are synthetic. A cursor is opaque.
 
-The `features` member of `GET /api/me` and the setting `ui.activity.enabled` are proposed here.
-Their names become final in `api/enduser/openapi.yaml` and `internal/ports/config.go` during
-planning (API-002, CFG-001). The exchanges with `GET /api/me/activity` follow the released
-contract (End-User API 2.4.0) and do not change it.
+The exchanges with `GET /api/me/activity` follow the released contract (End-User API 2.4.0). This
+feature does not change it. The flag causes no HTTP exchange: the web UI reads the parameter from
+the address and keeps the choice in the browser.
 
-### Journey 1 — Alice finds her revocation on the Activity page (US1.1, US1.6, US2.3)
+### Journey 1 — Alice switches the page on and finds her revocation (US2.2, US1.1)
 
 **Step 1 — Broker configuration (excerpt)**
 
 ```yaml
 domain_events:
-  enabled: true     # the broker records events and serves GET /api/me/activity
-ui:
-  activity:
-    enabled: true   # default false; true shows the Activity link and the /activity page
+  enabled: true     # existing setting: the broker records events and serves GET /api/me/activity
+# The Activity page has no broker setting. Each user switches it on in the browser.
 ```
 
 **Step 2 — 10:15:00: Alice revokes her grant for Data Analysis Assistant**
@@ -316,26 +362,16 @@ X-Remote-User: alice@example.com
 HTTP/1.1 204 No Content
 ```
 
-**Step 3 — 10:20:00: Alice opens the web UI, which learns the flag value**
+**Step 3 — 10:20:00: Alice opens the web UI with the parameter**
 
-```http
-GET /api/me HTTP/1.1
-Host: broker.example.com
-X-Remote-User: alice@example.com
+Alice enters this address:
 
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{
-  "data": {
-    "principal": "alice@example.com",
-    "displayName": "alice@example.com"
-  },
-  "features": {
-    "activity": true
-  }
-}
+```text
+https://broker.example.com/delegations?feature.activity=on
 ```
+
+The web UI switches the flag on, keeps the choice in the browser, and changes the address to
+`https://broker.example.com/delegations`. It sends no request for this.
 
 State A — the delegations page with the Activity link:
 
@@ -358,7 +394,7 @@ window "Consent Management":
     text "Agent Delegations" bold size=large
     text "No agents have access to your account." muted
 
-annotation "New link, shown only when features.activity is true" target="nav-activity" position=bottom
+annotation "New link, shown only while the flag is on in this browser" target="nav-activity" position=bottom
 ```
 
 </details>
@@ -400,7 +436,7 @@ Cache-Control: no-store
 ```
 
 The generic entry uses `event`, `occurred_at`, and `references` only. It does not read
-`agent_id`, `grant_id`, or `granted_permission_sets` (FR-009).
+`agent_id`, `grant_id`, or `granted_permission_sets` (FR-013).
 
 State B — the timeline with one entry:
 
@@ -437,42 +473,19 @@ annotation "Title from the event identifier; names from the references" target="
 
 **Observable result**: Alice sees one entry, "Consent grant revoked", dated "Dec 2, 2026,
 10:15 AM", with the agent, permission set, and service names from the time of the revocation. The
-grant itself no longer exists.
+grant itself no longer exists. On her next visit, without the parameter, the Activity link is
+still there (US2.3).
 
-### Journey 2 — The page stays hidden while the flag is off (US2.1, US2.2)
+### Journey 2 — The page is hidden for Bob, and for Alice after she switches it off (US2.1, US2.4, US2.5)
 
-**Step 1 — Broker configuration (excerpt)**
+The broker configuration is the same as in Journey 1. Alice's browser has the flag on (Journey 1).
+Bob has never used the parameter. Bob also revoked a grant, at 10:18:00.
 
-```yaml
-domain_events:
-  enabled: true     # the broker records events and serves GET /api/me/activity
-# no "ui" setting: ui.activity.enabled has its default, false
+**Step 1 — 10:25:00: Bob opens the web UI and enters the address of the page**
+
+```text
+https://broker.example.com/activity
 ```
-
-The ledger holds Alice's revocation from Journey 1, Step 2.
-
-**Step 2 — 10:20:00: Alice opens the web UI**
-
-```http
-GET /api/me HTTP/1.1
-Host: broker.example.com
-X-Remote-User: alice@example.com
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{
-  "data": {
-    "principal": "alice@example.com",
-    "displayName": "alice@example.com"
-  },
-  "features": {
-    "activity": false
-  }
-}
-```
-
-Action: Alice enters the address `https://broker.example.com/activity`.
 
 State A — no Activity link, and the usual page for an unknown address:
 
@@ -489,26 +502,26 @@ window "Consent Management":
       button "Agent Delegations"
       button "Tool Authorizations"
       button "Third-Party Sessions"
-      text "alice@example.com" muted
+      text "bob@example.com" muted
   panel:
     text "404" bold size=large
     text "Page Not Found" bold
     text "The page you're looking for doesn't exist or has been moved." muted
     button "Go to Home" primary
 
-annotation "No Activity link" target="nav" position=bottom
+annotation "No Activity link while the flag is off in this browser" target="nav" position=bottom
 ```
 
 </details>
 
-The browser sends no request to `GET /api/me/activity`.
+Bob's browser sends no request to `GET /api/me/activity`. Alice's choice has no effect on it.
 
-**Step 3 — 10:21:00: an API client reads Alice's activity; the flag does not matter**
+**Step 2 — 10:26:00: an API client reads Bob's activity; the flag is not involved**
 
 ```http
 GET /api/me/activity HTTP/1.1
 Host: broker.example.com
-X-Remote-User: alice@example.com
+X-Remote-User: bob@example.com
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -517,25 +530,38 @@ Cache-Control: no-store
 {
   "data": [
     {
-      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "id": "01a23642-d8ba-7f01-a2b3-c4d5e6f7a8b9",
       "event": "consent.grant.revoked",
-      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "occurred_at": "2026-12-02T10:18:00.25Z",
       "attributes": { ... }
     }
   ]
 }
 ```
 
-`attributes` is the same as in Journey 1, Step 4.
+The flag hides a page. It does not protect data: the activity API answers Bob as it did before
+this feature (SR-001).
 
-**Observable result**: Alice sees no trace of the Activity page. The activity API returns her
-revocation as before.
+**Step 3 — 10:30:00: Alice switches the page off**
+
+Alice enters this address:
+
+```text
+https://broker.example.com/activity?feature.activity=off
+```
+
+The web UI switches the flag off, keeps the choice in the browser, and changes the address to
+`https://broker.example.com/activity`. Alice's browser now shows State A with her own name, and
+it sends no request to `GET /api/me/activity`.
+
+**Observable result**: Bob never sees the Activity page. Alice does not see it again until she
+opens the web UI with `feature.activity=on`.
 
 ### Journey 3 — Alice loads older activity, and one request fails (US3.1, US3.4, US4.2)
 
 **Cast addition**: Alice has 30 revocations, one each minute from 09:31:00 to 10:00:00. Entry 1
-is the newest (10:00:00) and entry 30 is the oldest (09:31:00). The configuration is the same as
-in Journey 1.
+is the newest (10:00:00) and entry 30 is the oldest (09:31:00). The broker configuration is the
+same as in Journey 1, and Alice's browser has the flag on.
 
 **Step 1 — 10:20:05: Alice opens `/activity`; the page requests the newest 25 entries**
 
@@ -757,7 +783,7 @@ annotation "No control and no further request" target="limit" position=bottom
 
 ### Journey 4 — Nothing to show: no activity, and a failed first request (US1.2, US4.1)
 
-The configuration is the same as in Journey 1.
+The broker configuration is the same as in Journey 1, and Alice's browser has the flag on.
 
 **Step 1 — Alice has no activity and opens `/activity`**
 
@@ -849,122 +875,195 @@ the empty state.
 **Observable result**: Alice can tell "nothing happened" (State A) from "the page could not load"
 (State B). She never sees an empty timeline without an explanation.
 
+### Journey 5 — The flag is on, but the deployment does not offer activity (US4.3)
+
+**Step 1 — Broker configuration (excerpt)**
+
+```yaml
+domain_events:
+  enabled: false    # the broker default: no events are recorded, and GET /api/me/activity returns 404
+```
+
+Alice's browser has the flag on. The navigation shows the Activity link, because the link depends
+on the flag alone. The web UI has sent no activity request yet.
+
+**Step 2 — Alice selects Activity**
+
+```http
+GET /api/me/activity?limit=25 HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+
+HTTP/1.1 404 Not Found
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error": "not found", "message": "activity is not available"}
+```
+
+State A — the not-available state:
+
+![State A: activity is not available](wireframes/journey-5-a-not-available.svg)
+
+<details><summary>Wireloom source</summary>
+
+```wireloom
+window "Consent Management":
+  header:
+    row:
+      text "Agentic Identity Broker" bold
+      spacer
+      button "Agent Delegations"
+      button "Tool Authorizations"
+      button "Third-Party Sessions"
+      button "Activity" primary
+      text "alice@example.com" muted
+  panel:
+    text "Activity" bold size=large
+    text "What happened on your account, newest first." muted
+    panel id="state":
+      text "Activity is not available." bold
+      text "This installation does not offer activity." muted
+
+annotation "No retry control; not the Page Not Found page" target="state" position=right
+```
+
+</details>
+
+**Observable result**: Alice can tell that the flag worked and that this installation has no
+activity to show. She does not see an error that asks her to try again.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 **Feature flag**
 
-- **FR-001**: The broker MUST have a setting that switches the Activity page of the web UI on. Its
-  default MUST be off.
-- **FR-002**: The broker MUST tell the web UI, for an authenticated request, whether the web UI
-  offers the Activity page. The value MUST be true only when the setting is on and the broker
-  offers activity under the rule of `GET /api/me/activity` (the ledger is enabled and the
-  principal policy is owner-matchable).
-- **FR-003**: The setting MUST NOT change any response of `GET /api/me/activity`, what the ledger
-  records, or what retention deletes.
-- **FR-004**: When the value of FR-002 is false, absent, or cannot be read, the web UI MUST show
-  no Activity link, MUST show the existing "Page Not Found" page at `/activity`, and MUST NOT send
-  a request to `GET /api/me/activity`.
-- **FR-005**: Until the web UI knows the value of FR-002, it MUST show no Activity link and MUST
-  NOT show the timeline or the "Page Not Found" page at `/activity`. It shows the loading state
-  of the web UI instead.
+- **FR-001**: The web UI MUST have a flag for the Activity page. The flag belongs to one browser.
+  Its default MUST be off.
+- **FR-002**: Each page of the web UI MUST read the query parameter `feature.activity` when it
+  loads. The value `on` MUST switch the flag on, and the value `off` MUST switch it off.
+- **FR-003**: A switch MUST take effect on the same page load, before the page shows its
+  navigation. The user MUST NOT need a reload, a sign-in, or an action of an operator.
+- **FR-004**: After the web UI applied the parameter, it MUST remove `feature.activity` from the
+  address without a page load and without a new entry in the browser history. The path, the other
+  query parameters, and the fragment MUST stay as they are.
+- **FR-005**: The browser MUST keep the choice across reloads, tabs, and later visits, until the
+  user switches it or clears the browser data. The web UI MUST store only the state of the flag
+  for this purpose.
+- **FR-006**: The web UI MUST ignore `feature.activity` with any other value (the values are
+  case-sensitive), a `feature.activity` parameter that occurs more than one time, and a
+  `feature.` parameter with a name that it does not know. In each case the choice MUST stay as it
+  is, and the web UI MUST store nothing.
+- **FR-007**: While the flag is off, the web UI MUST show no Activity link, MUST show the
+  existing "Page Not Found" page at `/activity`, and MUST NOT send a request to
+  `GET /api/me/activity`.
+- **FR-008**: The flag MUST work without a request to the broker. The web UI MUST NOT add the
+  flag to a request, and the feature MUST NOT change the broker, its configuration, the Helm
+  chart, or an API.
+- **FR-009**: When the browser cannot keep or read the choice, the flag MUST be off, and the web
+  UI MUST show no error.
 
 **Navigation and page**
 
-- **FR-006**: When the value of FR-002 is true, the navigation MUST have the link "Activity"
-  after "Third-Party Sessions". The link MUST lead to `/activity` and MUST be marked as the
-  current page there, as the other links are.
-- **FR-007**: The page at `/activity` MUST work when the user enters its address directly or
-  reloads it.
-- **FR-008**: The page MUST read activity only from `GET /api/me/activity`. It MUST NOT call
+- **FR-010**: While the flag is on, the navigation MUST have the link "Activity" after
+  "Third-Party Sessions". The link MUST lead to `/activity` and MUST be marked as the current
+  page there, as the other links are. The link depends on the flag alone. The web UI MUST NOT
+  send an activity request to decide whether it shows the link.
+- **FR-011**: While the flag is on, the page at `/activity` MUST work when the user enters its
+  address directly or reloads it.
+- **FR-012**: The page MUST read activity only from `GET /api/me/activity`. It MUST NOT call
   another operation to complete an entry, and it MUST NOT send a parameter that selects a user.
 
 **Generic timeline entry**
 
-- **FR-009**: The page MUST show one generic entry for each entry of a response, in response
+- **FR-013**: The page MUST show one generic entry for each entry of a response, in response
   order (newest first). The generic entry MUST use only `id`, `event`, `occurred_at`, and
   `attributes.references`. It MUST NOT show another attribute, an identifier of an object, or the
   raw content of a response.
-- **FR-010**: The entry title MUST come from the event identifier by one rule for all events:
+- **FR-014**: The entry title MUST come from the event identifier by one rule for all events:
   replace each `.` and `_` with a space and write the first letter in upper case
   (`consent.grant.revoked` becomes "Consent grant revoked"). An event identifier that the web UI
   does not know MUST get the same generic entry. The page MUST NOT fail or drop it.
-- **FR-011**: The entry MUST show the event time as date and time to the minute, in the locale
+- **FR-015**: The entry MUST show the event time as date and time to the minute, in the locale
   and time zone of the browser. The exact instant MUST be available to assistive technology and
   programs in a machine-readable form.
-- **FR-012**: The entry MUST show the display names of its references, grouped by type in the
+- **FR-016**: The entry MUST show the display names of its references, grouped by type in the
   order agent, permission set, service, each group with a label in singular or plural ("Agent",
   "Permission set", "Service"). Names in a group MUST be in alphabetical order. A group without a
   reference MUST NOT be shown. A reference of an unknown type MUST be ignored.
-- **FR-013**: The page MUST show a display name as plain text only.
-- **FR-014**: A generic entry MUST NOT be a link and MUST NOT have a control. Links and details
+- **FR-017**: The page MUST show a display name as plain text only.
+- **FR-018**: A generic entry MUST NOT be a link and MUST NOT have a control. Links and details
   are issue #528.
 
 **States**
 
-- **FR-015**: While the first request is pending, the page MUST show a loading state with the
+- **FR-019**: While the first request is pending, the page MUST show a loading state with the
   accessible status "Loading activity".
-- **FR-016**: When the first response has no entry, the page MUST show "No activity yet" and one
+- **FR-020**: When the first response has no entry, the page MUST show "No activity yet" and one
   sentence that says what appears on the page.
-- **FR-017**: When the first request fails, the page MUST show "Activity could not be loaded."
+- **FR-021**: When the first request fails, the page MUST show "Activity could not be loaded."
   and the control "Try again", which sends the first request again. The page MUST NOT show an
   error detail from the response.
-- **FR-018**: When the activity request returns `404`, the page MUST show "Activity is not
-  available." without a retry control.
-- **FR-019**: When the last response has a continuation cursor and the page has fewer entries
-  than the limit of FR-024, the page MUST show the control "Load older activity" below the
+- **FR-022**: When the first request returns `404`, the page MUST show "Activity is not
+  available." without a retry control. It MUST NOT show the "Page Not Found" page.
+- **FR-023**: When the last response has a continuation cursor and the page has fewer entries
+  than the limit of FR-028, the page MUST show the control "Load older activity" below the
   entries. Otherwise the page MUST NOT show it.
-- **FR-020**: While a request for older activity is pending, the entries MUST stay, and the
+- **FR-024**: While a request for older activity is pending, the entries MUST stay, and the
   control MUST be disabled and MUST show "Loading older activity".
-- **FR-021**: When a request for older activity fails, the entries MUST stay in place, and the
+- **FR-025**: When a request for older activity fails, the entries MUST stay in place, and the
   page MUST show "Older activity could not be loaded." and the control "Try again" where the load
   control was. "Try again" MUST send the same request again.
-- **FR-022**: When the last response has no continuation cursor and the page shows at least one
+- **FR-026**: When the last response has no continuation cursor and the page shows at least one
   entry, the page MUST show "No older activity" below the entries.
 
 **Bounds**
 
-- **FR-023**: Each request MUST ask for at most 25 entries. One user action (opening the page,
+- **FR-027**: Each request MUST ask for at most 25 entries. One user action (opening the page,
   "Load older activity", or "Try again") MUST send at most one request. The page MUST NOT send a
   request without a user action, and at most one activity request MUST be pending at a time.
-- **FR-024**: The page MUST keep at most 200 entries. When it reaches 200 and older entries
+- **FR-028**: The page MUST keep at most 200 entries. When it reaches 200 and older entries
   exist, it MUST show "Showing your 200 most recent events. Older activity is not shown." and
   MUST NOT offer or send a further request.
-- **FR-025**: The page MUST add older entries below the existing ones without drawing the
+- **FR-029**: The page MUST add older entries below the existing ones without drawing the
   existing entries again: the existing entries keep their position, and the scroll position does
   not jump.
-- **FR-026**: The page MUST ignore a response that arrives after the user left `/activity` or
+- **FR-030**: The page MUST ignore a response that arrives after the user left `/activity` or
   after a newer request replaced it. Such a response MUST NOT add an entry or show a message.
-- **FR-027**: Each visit of `/activity` MUST start from the newest entries. The web UI MUST NOT
+- **FR-031**: Each visit of `/activity` MUST start from the newest entries. The web UI MUST NOT
   keep activity entries or cursors after the user leaves the page.
 
 **Documentation and developer preview**
 
-- **FR-028**: A Storybook story MUST show the timeline, without a network request, in each of
+- **FR-032**: A Storybook story MUST show the timeline, without a network request, in each of
   these states: loading; no activity; entries (with references, without references, with several
   references of one type, and with an unknown event identifier); loading older activity; failed
   request for older activity; failed first request; limit reached; end of history; and not
   available. Each state MUST pass the accessibility check of Storybook.
-- **FR-029**: The end-user documentation MUST describe the Activity page and state that an
-  operator must switch it on. The configuration reference MUST describe the setting (CFG-004).
+- **FR-033**: The end-user documentation MUST describe the Activity page as a preview, MUST give
+  the two addresses that switch it on and off, and MUST state that the choice belongs to one
+  browser and that the page needs a deployment that records activity.
+- **FR-034**: `ARCHITECTURE.md` MUST record the flag mechanism of the web UI (the `feature.`
+  parameter, the stored choice, and the rule that such a flag is never an access control), and
+  the glossary terms below. Planning decides whether the mechanism and its library need an ADR.
 
 ### Domain Model *(if applicable - document before API or database design)*
 
-The feature adds no stored entity, aggregate, or domain event. It reads Activity Entries (an
-existing term) and adds presentation terms and one setting.
+The feature adds no stored entity, aggregate, or domain event in the broker. It reads Activity
+Entries (an existing term) and adds presentation terms and one flag in the browser.
 
 **Timeline states**:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Hidden: flag value false or unknown
-    [*] --> Loading: flag value true and page opened
+    [*] --> Hidden: flag off
+    [*] --> Loading: flag on and page opened
     Hidden --> [*]
     Loading --> Empty: first response has no entry
     Loading --> Entries: first response has entries
     Loading --> Failed: first request fails
-    Loading --> NotAvailable: response is 404
+    Loading --> NotAvailable: first response is 404
     Failed --> Loading: Try again
     Entries --> LoadingOlder: Load older activity
     LoadingOlder --> Entries: response adds entries
@@ -978,107 +1077,64 @@ stateDiagram-v2
 
 ```mermaid
 sequenceDiagram
-    actor Operator
     actor Alice
     participant WebUI as Web UI
+    participant Store as Browser storage
     participant Broker
 
-    Operator->>Broker: sets ui.activity.enabled true and restarts
-    Alice->>WebUI: opens any page
-    WebUI->>Broker: GET /api/me
-    Broker-->>WebUI: 200 with features.activity true
-    WebUI-->>Alice: navigation with the Activity link
+    Alice->>WebUI: opens /delegations?feature.activity=on
+    WebUI->>Store: keeps "activity is on"
+    WebUI-->>Alice: address /delegations and navigation with the Activity link
     Alice->>WebUI: selects Activity
     WebUI->>Broker: GET /api/me/activity?limit=25
     Broker-->>WebUI: 200 with entries and an optional next_cursor
     WebUI-->>Alice: timeline
+    Alice->>WebUI: later visit without the parameter
+    WebUI->>Store: reads the choice
+    WebUI-->>Alice: navigation with the Activity link
 ```
 
 **Terms** (to be added to the `ARCHITECTURE.md` glossary):
 
-- **Activity Page Flag**: The operator setting that switches the Activity page of the web UI on.
-  It is a presentation switch. It is not an access control, and it does not change the activity
-  API or the ledger.
+- **Preview Flag**: A switch of the web UI for a feature that is not complete. It belongs to one
+  browser, is off by default, and is switched with the query parameter `feature.<name>=on` or
+  `feature.<name>=off`. It is a presentation switch. It is not an access control, and the broker
+  does not know it.
+- **Activity Page Flag**: The Preview Flag with the name `activity`. It shows the Activity link
+  and the Activity Timeline.
 - **Activity Timeline**: The page at `/activity` that lists the signed-in user's Activity
   Entries, newest first.
 - **Generic Timeline Entry**: The presentation of an Activity Entry that needs no knowledge of
   its event: a title from the event identifier, the event time, and the names from its Event
   References. It is the fallback for every event that has no wording of its own.
 
-### Configuration Requirements *(if applicable - document before implementation)*
-
-**Configuration Parameters**:
-
-- **`ui.activity.enabled`**: Boolean. Switches the Activity link and the `/activity` page of the
-  web UI on. Default `false`. Environment variable `IDENTITY_BROKER_UI_ACTIVITY_ENABLED`, CLI flag
-  `--ui.activity.enabled`. Example: `true`.
-
-**Requirements**:
-
-- **CFG-001**: The setting MUST be part of the broker configuration in `internal/ports/config.go`
-  and MUST support the configuration file, the environment variable, and the CLI flag, with the
-  existing precedence.
-- **CFG-002**: A change of the setting MUST take effect at the next broker start. No runtime
-  change is required.
-- **CFG-003**: The broker MUST refuse to start when `ui.activity.enabled` is `true` and
-  `domain_events.enabled` is `false`. The error MUST name both settings.
-- **CFG-004**: `docs/configuration.md`, the example configuration, and the Helm chart
-  (`values.yaml`, the configuration template, and the chart README if it lists parameters) MUST
-  have the setting with its default.
-- **CFG-005**: The setting is a feature flag for the period in which the Activity page is
-  incomplete. Its documentation MUST say that a later release can change the default or remove
-  the setting.
-
-**Example YAML Configuration**:
-
-```yaml
-domain_events:
-  enabled: true     # required for the Activity page; the broker refuses to start without it
-ui:
-  activity:
-    enabled: true   # default false; shows the Activity link and the /activity page
-```
-
-**Configuration Location**: Added to `examples/config/domain-events.yaml`, which
-`examples/config/README.md` already references.
-
 ### API Requirements *(if applicable - design before database)*
 
-- **API-001**: `GET /api/me` MUST gain an object member `features` beside `data`, with the
-  boolean member `activity`. The member MUST be present in every `200` response of a broker with
-  this feature. Its value follows FR-002.
-- **API-002**: The change MUST be defined in `api/enduser/openapi.yaml` before implementation, as
-  an additive change (End-User API 2.5.0), with examples for `true` and `false`. The description
-  MUST state that the member tells the web UI what to show, that it grants no access, and that a
-  client treats an absent member as `false`.
-- **API-003**: `GET /api/me/activity` and its schemas MUST NOT change. Its `404` remains the
-  signal for an API client. The description of `features.activity` MUST state how the two differ.
-- **API-004**: `features` MUST be able to gain members later. A client MUST ignore members that
-  it does not know.
-- **API-005**: The feature MUST NOT add an operation and MUST NOT change the Admin API.
-- **API-006**: The stakeholder MUST confirm the names `features` and `activity` before
-  implementation starts (Constitution X).
-- **API-007**: `ARCHITECTURE.md` MUST record the flag, the `features` member, and the rule that a
-  feature flag of the web UI is reported through this member. Planning decides whether this rule
-  needs an ADR.
+- **API-001**: The feature MUST NOT change `api/enduser/openapi.yaml` or `api/admin/openapi.yaml`.
+- **API-002**: The page MUST use `GET /api/me/activity` as the released contract (End-User API
+  2.4.0) defines it, with its compatibility rules: ignore members that it does not know, show a
+  generic entry for an event identifier that it does not know, ignore a reference of a type that
+  it does not know, and treat `next_cursor` as opaque.
 
 ### Security Requirements *(mandatory for security-critical features)*
 
-- **SR-001**: The flag is not a security control. Access to activity MUST stay protected by the
-  rules of `GET /api/me/activity` alone, with the flag on or off. No requirement of this feature
-  relies on the flag to keep data from a user.
-- **SR-002**: The page MUST fail closed on the flag: an absent or unreadable value means off
-  (FR-004).
-- **SR-003**: The page MUST show operator-defined and stored text (display names, event
+- **SR-001**: The flag is not a security control. Every signed-in user can switch it, and a link
+  from another person can switch it. Access to activity MUST stay protected by the rules of
+  `GET /api/me/activity` alone. No requirement of this feature relies on the flag to keep data
+  from a user.
+- **SR-002**: The flag MUST fail closed: an absent, unreadable, or unknown stored value means off
+  (FR-009).
+- **SR-003**: The web UI MUST accept only the names and values of FR-002 from the address. It
+  MUST NOT store, show, or run any other text from a `feature.` parameter.
+- **SR-004**: The page MUST show operator-defined and stored text (display names, event
   identifiers) as plain text. It MUST NOT interpret such text as markup, a link, or a style.
-- **SR-004**: The web UI MUST NOT write activity entries, cursors, or display names to persistent
+- **SR-005**: The web UI MUST NOT write activity entries, cursors, or display names to persistent
   browser storage, to its response cache, to the address of the page, or to the browser console.
-- **SR-005**: The page MUST NOT send activity data to another origin and MUST NOT load a resource
-  from another origin.
-- **SR-006**: The page MUST show a generic message for a failed request. It MUST NOT show the
+  The stored choice of the flag MUST hold no identity of a user.
+- **SR-006**: The page MUST NOT send activity data or the flag to another origin and MUST NOT
+  load a resource from another origin. The flag MUST need no external flag service.
+- **SR-007**: The page MUST show a generic message for a failed request. It MUST NOT show the
   body of an error response.
-- **SR-007**: `features.activity` MUST be the same for every authenticated user of a deployment.
-  It MUST NOT reveal whether a user has activity.
 
 ### Frontend/Design System Requirements *(if applicable - document before implementation)*
 
@@ -1103,7 +1159,7 @@ ui:
 
 **Requirements**:
 
-- **FE-001**: The Storybook story of FR-028 MUST be next to the timeline component. Storybook
+- **FE-001**: The Storybook story of FR-032 MUST be next to the timeline component. Storybook
   MUST find and build it. The feature extends the story discovery for this purpose and does not
   move the timeline into the design system.
 - **FE-002**: The components MUST use semantic design tokens only, in the single light theme.
@@ -1125,6 +1181,12 @@ ui:
   components).
 - **FE-010**: User-facing text of this feature is English, as in the rest of the web UI. Dates
   and times use the browser locale.
+- **FE-011**: The web UI MUST evaluate the flag through an established, vendor-neutral
+  open-source library for feature flags, not through a mechanism of its own. The library MUST
+  work in the browser without a flag service. Planning selects the library and records the
+  choice; the candidate is the OpenFeature React SDK with its provider for browser local storage.
+- **FE-012**: Components MUST ask for the flag by its name in one way, so that a later Preview
+  Flag needs no new mechanism, and so that removing the flag is one change.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -1132,40 +1194,53 @@ ui:
   This feature reads its ID, event identifier, event time, and Event References.
 - **Event Reference** (existing): the type, ID, and recorded display name of a related agent,
   permission set, or service.
-- **Activity Page Flag** (new): one boolean for a deployment. It has no relation to a user or to
-  stored data.
+- **Activity Page Flag** (new): one on/off choice in one browser. It has no relation to an
+  account, to a deployment, or to stored data of the broker.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: With the flag on, a signed-in user reaches their newest activity entry from any
-  page of the web UI with one selection, and sees the first entries within 2 seconds on a normal
-  connection.
-- **SC-002**: With the default configuration, 0 elements of the web UI lead to the Activity page,
-  and the web UI sends 0 activity requests.
-- **SC-003**: Switching the flag changes 0 responses of the activity API and 0 stored records.
-- **SC-004**: 100% of the entries that the activity API returns appear as a readable entry with a
+- **SC-001**: A signed-in user switches the Activity page on or off with one visit of one
+  address, in less than 5 seconds, without an operator, a restart, or a change of the deployment.
+- **SC-002**: With the flag on, the user reaches their newest activity entry from any page of the
+  web UI with one selection, and sees the first entries within 2 seconds on a normal connection.
+- **SC-003**: In a browser that never used the parameter, 0 elements of the web UI lead to the
+  Activity page, and the web UI sends 0 activity requests.
+- **SC-004**: One user's choice changes the web UI of 0 other browsers, 0 responses of the
+  broker, and 0 stored records.
+- **SC-005**: 100% of the entries that the activity API returns appear as a readable entry with a
   title and a time. No entry is blank, and no entry shows only an identifier.
-- **SC-005**: For a history of any length, the page shows at most 200 entries and sends at most
+- **SC-006**: For a history of any length, the page shows at most 200 entries and sends at most
   one activity request for each user action.
-- **SC-006**: After a failed request for older activity, 100% of the entries already shown stay
+- **SC-007**: After a failed request for older activity, 100% of the entries already shown stay
   on the page, and one action continues from the same position.
-- **SC-007**: A user can do every task of the page with the keyboard only, and at a viewport
+- **SC-008**: A user can do every task of the page with the keyboard only, and at a viewport
   width of 320 CSS pixels without horizontal scrolling. The automated accessibility check reports
   0 violations for every state of the story.
 
 ## Assumptions
 
-- **Flag location and name**: The setting is `ui.activity.enabled`, and the web UI reads its
-  effect from a new `features.activity` member of `GET /api/me`. `GET /api/me` is the request
-  that the web UI already sends on every page. Planning can change the names; the behavior in
-  FR-001 to FR-005 is fixed.
-- **Flag and ledger**: The flag needs the ledger. The broker refuses to start with the flag on
-  and the ledger off, as it does for other settings that depend on each other. The alternative,
-  a flag that silently has no effect, was rejected because an operator would not see the mistake.
-- **Flag lifetime**: The flag is temporary. A later feature (expected with issue #528) decides
-  whether the default changes or the setting is removed.
+- **Per browser, not per account**: "Per user" means the user's browser. The choice does not
+  follow the account to another browser or device, and several people who share one browser
+  profile share the choice. A flag that follows the account needs storage in the broker and is
+  out of scope.
+- **Anyone can switch**: Every signed-in user who knows the parameter can switch the page on.
+  This is accepted, because the page shows only what `GET /api/me/activity` already returns to
+  that user.
+- **Link without a check**: While the flag exists, the Activity link depends on the flag alone,
+  also where the deployment does not offer activity. When the flag is removed, the rule of the
+  activity read path specification (the `404` decides whether the link is shown) must be decided
+  again.
+- **Flag lifetime**: The flag is temporary. A later feature (expected with issue #528) removes it
+  and shows the page to every user, or keeps it. The stored choice then has no effect.
+- **Library**: The flag uses an established open-source library (FE-011). The OpenFeature React
+  SDK is the candidate because it is a vendor-neutral standard, and its local-storage provider
+  needs no service. That provider has no reader for query parameters, so the web UI passes the
+  value of `feature.activity` to it. Planning confirms the choice, the license, and the size.
+- **Parameter handling**: The web UI removes the parameter from the address after it applied it,
+  so that a reload or a copied address does not switch the flag again. Values are exactly `on`
+  and `off`.
 - **Page size and limit**: 25 entries per request and at most 200 entries on the page. With one
   recorded event type and 90 days of default retention, 200 entries cover the full history of
   nearly every user. A user with more cannot reach older entries on this page until filters
@@ -1185,8 +1260,10 @@ ui:
 - **Narrow navigation**: The existing navigation is hidden below a width threshold and has no
   replacement there. This feature adds the Activity link to the existing navigation and does not
   add navigation for narrow widths (issue #131). The page itself works at 320 CSS pixels.
-- **E2E means**: Browser tests make single activity requests slow or failing by intercepting
-  them in the browser, as existing browser tests do. They store many entries directly in the
-  ledger with the existing test helper.
+- **E2E means**: Each browser test starts with a new browser profile, so the flag is off. A test
+  switches it on by a visit with the parameter. Tests make single activity requests slow or
+  failing by intercepting them in the browser, as existing browser tests do. They store many
+  entries directly in the ledger with the existing test helper. US4.3 uses a broker with the
+  ledger off and needs no interception.
 - **Dependencies**: `GET /api/me/activity` (issue #526, End-User API 2.4.0) and the domain event
   ledger are merged. This feature needs no other open issue.
