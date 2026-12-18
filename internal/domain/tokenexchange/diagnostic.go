@@ -124,11 +124,13 @@ const (
 	// claim that the token lacks, or an impersonation expression returned a value that is not a string or an empty
 	// identity.
 	DetailCELEvaluationFailed FailureDetail = "cel_evaluation_failed"
-	// DetailOPAEvaluationFailed means an impersonation rule's OPA policy failed, raised a built-in error, or timed
-	// out while it ran. The request fails without trying later rules.
+	// DetailOPAEvaluationFailed means an OPA policy failed, raised a built-in error, or timed out
+	// during third-party caller authorization or impersonation. The request fails closed;
+	// impersonation does not try later rules.
 	DetailOPAEvaluationFailed FailureDetail = "opa_evaluation_failed"
-	// DetailOPADecisionInvalid means an impersonation rule's OPA decision was undefined for the request or was not
-	// exactly one allow or deny object. Give the policy a default decision. Later rules are not tried.
+	// DetailOPADecisionInvalid means an OPA decision was undefined for the request or was not
+	// exactly one allow or deny object during third-party caller authorization or impersonation.
+	// Give the policy a default decision. Impersonation does not try later rules.
 	DetailOPADecisionInvalid FailureDetail = "opa_decision_invalid"
 	// DetailAgentMissing means no registered agent matches the agent ID that the token claims resolve to, or that the
 	// impersonation `audience` names, in which case the caller may have named the wrong agent.

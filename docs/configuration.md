@@ -183,7 +183,7 @@ Set `tool_approvals.enabled: true` only with `authorization.enabled: true`. Set 
 
 ## ExtProc grant context configuration
 
-The standalone ExtProc service can supply a fresh broker delegation permit to OPA before every policy decision ([ADR 048](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/048-authzen-delegation-pip.md)). These keys belong to ExtProc's `EXTPROC_` namespace (ADR 011). The broker has no new keys: its AuthZEN endpoints exist whenever token exchange is configured. The broker Helm chart does not deploy ExtProc and is unchanged.
+The standalone ExtProc service can supply a fresh broker delegation permit to OPA before every policy decision ([ADR 048](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/048-authzen-delegation-pip.md)). These keys belong to ExtProc's `EXTPROC_` namespace (ADR 011). Enabling grant context itself adds no broker keys: the AuthZEN endpoints exist whenever token exchange is configured. The broker's caller policy is selected separately under [token-exchange caller authorization](#token-exchange-caller-authorization). The broker Helm chart does not deploy ExtProc.
 
 | Key | Environment variable | Flag | Default |
 |---|---|---|---|
@@ -201,7 +201,7 @@ Precedence is flags, then environment variables, then YAML, then defaults. ExtPr
 
 An empty `policy_decision_point` defaults to the scheme, host and port of `oauth2.token_endpoint`; for `https://broker.example.com:8443/oauth2/token` the identifier is `https://broker.example.com:8443`. The value must equal the broker's `server.enduser.public_url` without a trailing slash. When the broker's public URL has a path prefix, for example `https://example.com/broker`, set the identifier explicitly. ExtProc then discovers `https://example.com/.well-known/authzen-configuration/broker` (the AuthZEN well-known string goes between the host and the path), so the reverse proxy must route that URL to the broker's `/.well-known/authzen-configuration`.
 
-At startup ExtProc fetches the metadata without credentials, requires the advertised `policy_decision_point` to equal the expected identifier exactly, and validates the advertised `access_evaluation_endpoint`. ExtProc never guesses an endpoint or silently disables the feature. A failed discovery (transport error, non-200, invalid or incomplete metadata) is retried with a backoff that starts at 1 s and doubles to a 10 s cap, logging Warn `event=extproc.grant_context.discovery_failed` each time; the gRPC port stays closed until discovery succeeds. A `policy_decision_point` mismatch or an invalid advertised endpoint stops startup. Give the ExtProc container a `tcpSocket` readiness probe on its gRPC port, so a rollout during a broker outage keeps the existing ready pods instead of replacing them with pods that cannot serve. A permit is reused for at most `min(max-age, max_staleness)` from the moment the evaluation request was sent; the broker caps `max-age` at 60 seconds and at the grant expiry. A delegation denial returns 403 with the consent URL, and a broker failure or an expired permit returns 503; a cached exchanged token is never a fallback. On a body-bearing request, a denial for a service that the concurrent exchange names also carries the `insufficient_scope` challenge with the service `scope` and the route's optional `resource_metadata` ([incremental service authorization](#incremental-service-authorization)).
+At startup ExtProc fetches the metadata without credentials, requires the advertised `policy_decision_point` to equal the expected identifier exactly, and validates the advertised `access_evaluation_endpoint`. ExtProc never guesses an endpoint or silently disables the feature. A failed discovery (transport error, non-200, invalid or incomplete metadata) is retried with a backoff that starts at 1 s and doubles to a 10 s cap, logging Warn `event=extproc.grant_context.discovery_failed` each time; the gRPC port stays closed until discovery succeeds. A `policy_decision_point` mismatch or an invalid advertised endpoint stops startup. Give the ExtProc container a `tcpSocket` readiness probe on its gRPC port, so a rollout during a broker outage keeps the existing ready pods instead of replacing them with pods that cannot serve. A permit is reused for at most `min(max-age, max_staleness)` from the moment the evaluation request was sent; the broker caps `max-age` at 60 seconds and at the grant expiry. A consent denial returns 403 with the consent URL. A caller-policy denial instead returns terminal 403 with no consent link or `WWW-Authenticate`; it must not borrow a concurrent exchange's recovery URL. A broker failure or an expired permit returns 503; a cached exchanged token is never a fallback. Use an ExtProc version that recognizes the End-User API 2.5.0 caller-policy-denial variant when selecting broker OPA authorization; see [consumer compatibility](api/authzen-evaluation.md#terminal-caller-policy-denial). On a body-bearing request, a denial for a service that the concurrent exchange names also carries the `insufficient_scope` challenge with the service `scope` and the route's optional `resource_metadata` ([incremental service authorization](#incremental-service-authorization)).
 
 See [`examples/config/extproc-grant-context.yaml`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/extproc-grant-context.yaml).
 
@@ -1354,6 +1354,113 @@ oauth2_authorization_server:
 
 See `examples/config/oauth2-authorization-server.yaml` for a complete configuration example with both modes commented.
 
+### Token Exchange Caller Authorization
+
+`token_exchange.authorization.type` selects the caller policy for third-party exchange,
+AuthZEN evaluation and approval create/sync: `cel` (default, also when empty) or `opa`.
+OPA has its own engine, independent of impersonation and standalone ExtProc. Selecting OPA
+never falls back to CEL authorization. JWT validation and the CEL identity controls
+`agent_subject_expression`, `principal_expression` and `agent_id_expression` still apply.
+Their per-evaluation timeout is `token_exchange.claim_extraction.evaluation_timeout`
+(`IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT`,
+`--token_exchange.claim_extraction.evaluation_timeout`):
+zero or absent uses `cel.evaluation_timeout`, which is always zero with OPA, and then `100ms`.
+Nonzero values must be `10ms`–`5s`. Set it under OPA when an identity expression needs more than
+`100ms`, for example a `resolveAgentIdByClientId` storage lookup.
+
+All keys below are relative to `token_exchange.authorization`:
+
+| Key | Type | Default | Accepted values |
+| --- | --- | --- | --- |
+| `type` | string | `cel` | `cel` or `opa`; other values fail startup. |
+| `cel.expression` | string | `true` | Existing boolean CEL authorization expression; empty/absent with OPA. |
+| `cel.evaluation_timeout` | duration | `100ms` for CEL | Existing CEL range `10ms`–`5s`; zero/absent with OPA. |
+| `opa.policy.config_file` | string | unset | Absolute managed-bootstrap path; exactly one policy source with OPA. |
+| `opa.policy.path` | string | unset | Absolute local bundle-directory path; exactly one policy source with OPA. |
+| `opa.startup_timeout` | duration | `30s` | `0s` (use default), or `1s`–`5m` inclusive. Validated in both modes; deadline applies only to managed startup. |
+| `opa.package` | string | `aib.broker.token_exchange` | Dot-separated Rego identifiers, without a `data.` prefix. |
+| `opa.decision` | string | `result` | One Rego identifier; `data.<package>.<decision>` must exist as an exact rule in every admitted revision, not just data or a nested rule. |
+| `opa.evaluation_timeout` | duration | `100ms` | `0s` (use default), or `10ms`–`5s` inclusive. |
+
+OPA defaults apply at use, not to an inactive block. Omitted or explicit zero durations select
+the bounded defaults: zero never disables a deadline. Negative and out-of-range durations,
+relative paths, and invalid package/decision names fail startup naming the key.
+
+#### Sources and precedence
+
+| YAML key (relative) | Environment variable | CLI flag |
+| --- | --- | --- |
+| `type` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_TYPE` | `--token_exchange.authorization.type` |
+| `opa.policy.config_file` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_POLICY_CONFIG_FILE` | `--token_exchange.authorization.opa.policy.config_file` |
+| `opa.policy.path` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_POLICY_PATH` | `--token_exchange.authorization.opa.policy.path` |
+| `opa.startup_timeout` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_STARTUP_TIMEOUT` | `--token_exchange.authorization.opa.startup_timeout` |
+| `opa.package` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_PACKAGE` | `--token_exchange.authorization.opa.package` |
+| `opa.decision` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_DECISION` | `--token_exchange.authorization.opa.decision` |
+| `opa.evaluation_timeout` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_EVALUATION_TIMEOUT` | `--token_exchange.authorization.opa.evaluation_timeout` |
+
+For each key, explicit flag > environment variable > configuration file > use-time default.
+Unset flags/environment variables neither overwrite a configured value nor create an inactive
+OPA block. An explicit `0s` wins over a lower-priority positive duration, then selects the
+default. The same validation applies to all sources, including programmatic configuration.
+
+Precedence does not remove other keys. With `type: opa`, remove any nonempty `cel.expression`
+and nonzero `cel.evaluation_timeout`; with CEL (or empty type), leave every known OPA value
+empty/zero or omit the OPA block. Empty inactive blocks are accepted. Changing only `type`
+does not clear an old engine block or the other policy source.
+
+**Startup rejection:** Removed placeholders `opa.policy_url` and `opa.policy_path` are rejected
+when present, even when empty or CEL is selected. Use `opa.policy.config_file` or
+`opa.policy.path` instead. Unknown keys under `opa` or `opa.policy` also fail startup;
+they are not ignored. Neither source, both sources, or mixed nonempty engine blocks fail startup.
+
+#### Managed and local policy sources
+
+This managed-source overlay omits CEL entirely. Merge it with the existing secure broker
+configuration; it does not supply storage, encryption or credential trust anchors:
+
+```yaml
+token_exchange:
+  authorization:
+    type: opa
+    opa:
+      policy:
+        config_file: /etc/aib/opa/token-exchange-bootstrap.yaml
+      startup_timeout: 30s
+      package: aib.broker.token_exchange
+      decision: result
+      evaluation_timeout: 100ms
+```
+
+For local mode replace the entire `policy` mapping with:
+
+```yaml
+policy:
+  path: /etc/aib/opa/token-exchange-bundle
+```
+
+Managed mode uses the same [restricted bootstrap subset](#opa-impersonation-policies): only
+`services`, `bundles`, `keys`, `labels`, and `plugins.aib_bearer_token_file`. The bootstrap is
+YAML/JSON, at most 1 MiB, read once at startup. OPA-native file references and decision logs
+are rejected. Files are contained in their own directories, not `security.trust_material_dir`.
+The rotating bearer-token plugin re-reads its file per bundle request (at most 64 KiB).
+Bootstrap edits require restart; admitted bundle policy/data updates follow configured polling.
+Local mode admits its directory once before serving (`*.rego`, `data.json`, `data.yaml`,
+`data.yml`, optional root `.manifest`; at most 1,000 files and 16 MiB); invalid contents fail
+startup and edits require restart. The same file-containment restrictions apply in both engines.
+
+`/ready` waits for every configured engine's first complete admitted revision; `/health` can
+serve during managed initialization. Exceeding either engine's effective managed startup
+deadline stops the broker. The engines share no configuration values; even referencing the
+same bootstrap creates separate engines. No impersonation keys, defaults or rules change.
+
+The Helm equivalents live under `broker.tokenExchange.authorization`: `type` and
+`opa.{policy.configFile,policy.path,startupTimeout,package,decision,evaluationTimeout}`.
+The chart renders only the selected CEL/OPA block and leaves OPA defaults to the broker;
+it rejects unknown keys and legacy `policyUrl`/`policyPath`. Use existing `extraVolumes` and
+`extraVolumeMounts` for the bootstrap, token file or bundle. The chart does not deploy ExtProc.
+See the [configuration overlay and bundle examples](../examples/config/token-exchange-opa.yaml)
+and [OPA caller-policy reference](reference/token-exchange.md#opa-third-party-caller-policy).
+
 ### Token Exchange Client Assertion Configuration
 
 #### token_exchange.client_assertion
@@ -1914,12 +2021,6 @@ OPA impersonation policies can read the target Agent's labels at `input.context.
 See the [OPA policy reference](reference/token-exchange.md#opa-impersonation-policies) for the
 input, decision, built-ins, update behavior, and operational guidance, and
 `examples/config/impersonation-opa.yaml` for a complete example.
-
-**Upgrade note:** `token_exchange.authorization.type` now accepts only `cel` (or no value).
-`opa`, in any letter case, fails startup with
-`token_exchange.authorization.type: OPA is supported only on impersonation rules`; any other value
-fails with `token_exchange.authorization.type: must be "cel"`. Such values were previously ignored,
-and OPA was never implemented for ordinary exchange. Remove the value or set it to `cel`.
 
 **Example** (`local` mode; the same issuer signs the credentials of two signed rules):
 

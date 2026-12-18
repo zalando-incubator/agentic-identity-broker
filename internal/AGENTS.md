@@ -91,13 +91,14 @@ domain/
   oauth2server/    Broker OAuth2 authorization-server logic
   oauth2session/   OAuth2 session lifecycle and token vault
   permissionset/   Permission-set lifecycle and resolution
+  policyenvelope/  Shared credential-free HTTP envelope and Agent policy projection
   principal/       Principal context extraction
   security/        Request security context and audit identity
   server/          Server lifecycle configuration
   servicescope/    Virtual Service Scopes, requested services and shared grant coverage
   storage/         Domain data models and endpoint discovery
   thirdparty/      Third-party OAuth2 provider management
-  tokenexchange/   RFC 8693 token exchange, shared GrantResolver, AuthZEN AccessEvaluationService, CEL
+  tokenexchange/   RFC 8693 exchange, shared GrantResolver, AuthZEN evaluation, CEL/OPA caller policy, approval authorization
   trustanchor/     Trust-anchor key-source resolution and local key-set validation
   urivalidation/   Redirect and resource URI validation
 
@@ -106,7 +107,7 @@ ports/             Port contracts; read the `.go` files before editing
   cimd.go           CIMD fetch and client-resolution contracts
   cimd_client.go    Outbound CIMD key, metadata, and assertion contracts
   config.go         ConfigPort and Config
-  impersonation_policy.go  ImpersonationPolicySource and revisions
+  policy.go         Consumer-neutral PolicySource and immutable revisions
   encryption.go     EncryptionPort and branch-key contracts
   jwks.go           JWKSPort and JWKSHealthPort
   jwks_publisher.go JWKSPublisherPort and publisher health contracts
@@ -134,7 +135,7 @@ adapters/
     upstream/      Upstream OAuth2 proxy integration
   jwks/            JWKS fetcher, published-JWKS, static (inline), and file key-set adapters
   jwtauth/         JWT authenticator
-  policy/opa/      Shared impersonation OPA engine and broker-admitted policy revisions
+  policy/opa/      Independent impersonation and token-exchange engines, broker-admitted policy revisions
   storage/
     factory.go     PostgreSQL storage adapter factory
     postgres/      PostgreSQL storage with sqlx and pgx v5
@@ -237,7 +238,7 @@ Keep adapter records in adapter packages.
 | OAuth2 | `OAuth2Service`, `OAuth2ModeConfig` | `ports/oauth2*.go` |
 | OAuth2 Server | Signing-key and credential contracts | `ports/oauth2server.go` |
 | CEL | `CELCompilerPort` | `ports/cel.go` |
-| Impersonation Policy | `ImpersonationPolicySource` | `ports/impersonation_policy.go` |
+| Broker Policy | `PolicySource`, `PolicyRevision` | `ports/policy.go` |
 | Outbound CIMD | Key lifecycle, readiness, metadata, and assertion interfaces | `ports/cimd_client.go` |
 | Upstream Token Proxy | `OAuth2TokenProxy` | `ports/oauth2_token_proxy.go` |
 | Principal Policy | `PrincipalPolicy` | `ports/principal_policy.go` |

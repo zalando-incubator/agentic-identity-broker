@@ -93,7 +93,7 @@ func TestApprovalHandlersRejectAgentBeforeHumanState(t *testing.T) {
 					AgentSubjectExpression: detector.expression, AuthorizationExpression: "true",
 				})
 				require.NoError(t, err)
-				auth := middleware.NewApprovalRequestAuthenticator(validator, evaluator)
+				auth := middleware.NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(validator, evaluator, tokenexchange.NewCELCallerPolicy(evaluator)))
 				var endpoint http.Handler = NewCreateHandler(&approval.Service{})
 				wrap := middleware.RequireApprovalSubjectTokenAndClientAssertion
 				if consume {

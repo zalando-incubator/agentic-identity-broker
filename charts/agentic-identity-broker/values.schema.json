@@ -1354,17 +1354,26 @@
                 "agentIdExpression": {
                   "type": "string",
                   "description": "CEL expression to extract the agent identifier from subject_token"
+                },
+                "evaluationTimeout": {
+                  "type": "string",
+                  "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "description": "Per-evaluation timeout for claim extraction and agent-subject detection. Empty or zero uses the CEL authorization timeout, or 100ms with OPA; positive range 10ms..5s, validated by the broker."
                 }
               }
             },
             "authorization": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Authorization configuration",
+              "description": "Select one token-exchange caller-policy engine; defaults apply only at use.",
               "properties": {
                 "type": {
                   "type": "string",
-                  "description": "Authorization type (cel)"
+                  "enum": [
+                    "",
+                    "cel",
+                    "opa"
+                  ]
                 },
                 "cel": {
                   "type": "object",
@@ -1380,8 +1389,150 @@
                       "description": "CEL evaluation timeout (e.g. 100ms, 5s)"
                     }
                   }
+                },
+                "opa": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "configFile": {
+                          "type": "string",
+                          "pattern": "^(/.*)?$"
+                        },
+                        "path": {
+                          "type": "string",
+                          "pattern": "^(/.*)?$"
+                        }
+                      }
+                    },
+                    "startupTimeout": {
+                      "type": "string",
+                      "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "description": "Zero selects 30s at use; positive range 1s..5m, validated by the broker."
+                    },
+                    "package": {
+                      "type": "string",
+                      "pattern": "^($|[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*)$",
+                      "not": {
+                        "pattern": "^data\\."
+                      }
+                    },
+                    "decision": {
+                      "type": "string",
+                      "pattern": "^($|[a-zA-Z_][a-zA-Z0-9_]*)$"
+                    },
+                    "evaluationTimeout": {
+                      "type": "string",
+                      "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "description": "Zero selects 100ms at use; positive range 10ms..5s, validated by the broker."
+                    }
+                  }
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "opa"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "opa"
+                    ],
+                    "properties": {
+                      "cel": {
+                        "properties": {
+                          "expression": {
+                            "const": ""
+                          },
+                          "evaluationTimeout": {
+                            "type": "string",
+                            "pattern": "^(|0([.]0+)?(ns|us|µs|μs|ms|s|m|h)?)+$"
+                          }
+                        }
+                      },
+                      "opa": {
+                        "required": [
+                          "policy"
+                        ],
+                        "properties": {
+                          "policy": {
+                            "oneOf": [
+                              {
+                                "required": [
+                                  "configFile"
+                                ],
+                                "properties": {
+                                  "configFile": {
+                                    "minLength": 1
+                                  },
+                                  "path": {
+                                    "const": ""
+                                  }
+                                }
+                              },
+                              {
+                                "required": [
+                                  "path"
+                                ],
+                                "properties": {
+                                  "path": {
+                                    "minLength": 1
+                                  },
+                                  "configFile": {
+                                    "const": ""
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "opa": {
+                        "properties": {
+                          "policy": {
+                            "properties": {
+                              "configFile": {
+                                "const": ""
+                              },
+                              "path": {
+                                "const": ""
+                              }
+                            }
+                          },
+                          "startupTimeout": {
+                            "type": "string",
+                            "pattern": "^(|0([.]0+)?(ns|us|µs|μs|ms|s|m|h)?)+$"
+                          },
+                          "evaluationTimeout": {
+                            "type": "string",
+                            "pattern": "^(|0([.]0+)?(ns|us|µs|μs|ms|s|m|h)?)+$"
+                          },
+                          "package": {
+                            "const": ""
+                          },
+                          "decision": {
+                            "const": ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           }
         },

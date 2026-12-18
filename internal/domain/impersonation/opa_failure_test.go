@@ -22,7 +22,7 @@ func TestOPAFailuresAreTerminalWithoutFallthrough(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newOPAHarness(t)
-			h.source.set(decidingRevision("bundle=r1", func(string) (ports.ImpersonationPolicyAction, error) { return "", tc.err }))
+			h.source.set(decidingRevision("bundle=r1", func(string) (ports.PolicyAction, error) { return "", tc.err }))
 			svc := h.mustService(opaRule("governed"), celRule("permissive", "true"))
 			outcome, err := svc.Impersonate(context.Background(), h.request(h.signed("alice@example.com", nil)), h.target)
 			exchangeErr := exchangeError(t, err)
@@ -40,7 +40,7 @@ func TestOPAFailuresAreTerminalWithoutFallthrough(t *testing.T) {
 func TestOPACallerCancellationIsTerminal(t *testing.T) {
 	h := newOPAHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	h.source.set(decidingRevision("bundle=r1", func(string) (ports.ImpersonationPolicyAction, error) {
+	h.source.set(decidingRevision("bundle=r1", func(string) (ports.PolicyAction, error) {
 		cancel()
 		return "", fmt.Errorf("canceled: %w: %w", ports.ErrPolicyEvaluationFailed, context.Canceled)
 	}))
@@ -55,7 +55,7 @@ func TestOPACallerCancellationIsTerminal(t *testing.T) {
 func TestOPAFailureCarriesNoPolicyOrClaimText(t *testing.T) {
 	const marker = "SYNTHETIC-POLICY-TEXT"
 	h := newOPAHarness(t)
-	h.source.set(decidingRevision("bundle=r1", func(string) (ports.ImpersonationPolicyAction, error) {
+	h.source.set(decidingRevision("bundle=r1", func(string) (ports.PolicyAction, error) {
 		return "", fmt.Errorf("%s: %w", marker, ports.ErrPolicyDecisionInvalid)
 	}))
 	svc := h.mustService(opaRule("governed"))
@@ -66,8 +66,8 @@ func TestOPAFailureCarriesNoPolicyOrClaimText(t *testing.T) {
 
 func TestOPAMalformedQueryIsInvalidRequestWithoutFallthrough(t *testing.T) {
 	h := newOPAHarness(t)
-	rev := decidingRevision("bundle=r1", func(string) (ports.ImpersonationPolicyAction, error) {
-		return ports.ImpersonationPolicyAllow, nil
+	rev := decidingRevision("bundle=r1", func(string) (ports.PolicyAction, error) {
+		return ports.PolicyAllow, nil
 	})
 	h.source.set(rev)
 	svc := h.mustService(opaRule("governed"), celRule("permissive", "true"))

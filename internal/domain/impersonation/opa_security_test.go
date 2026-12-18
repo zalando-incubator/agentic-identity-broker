@@ -30,7 +30,7 @@ func TestOPAUnsignedHumanMintsTheExtractedEmail(t *testing.T) {
 	assert.Equal(t, "human", rev.lastInput("chat")["context"].(map[string]any)["subject_category"])
 
 	denied := newOPAHarness(t)
-	denied.source.set(decidingRevision("r", func(string) (ports.ImpersonationPolicyAction, error) { return ports.ImpersonationPolicyDeny, nil }))
+	denied.source.set(decidingRevision("r", func(string) (ports.PolicyAction, error) { return ports.PolicyDeny, nil }))
 	svc = denied.mustService(unverified(opaRule("chat")))
 	_, err = svc.Impersonate(context.Background(), denied.request(unsignedSubjectJWT(t, map[string]any{"sub": "alice@example.com", "email": "alice@example.com"})), denied.target)
 	assert.Equal(t, "access_denied", exchangeError(t, err).Code())

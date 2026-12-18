@@ -2,6 +2,7 @@ package opa
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,6 +55,16 @@ func (e *configError) Error() string {
 		msg += " file " + e.file
 	}
 	return msg
+}
+
+func (c Consumer) configurationError(err error) error {
+	var cfgErr *configError
+	if c.tokenExchange() && errors.As(err, &cfgErr) {
+		copied := *cfgErr
+		copied.field = c.ConfigField + "." + copied.field
+		return &copied
+	}
+	return err
 }
 
 // bootstrapConfig is a validated bootstrap: the original bytes for the OPA SDK, the configured

@@ -4,6 +4,7 @@ package ports
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -827,20 +828,58 @@ type ImpersonationConfig struct {
 	Rules []ImpersonationRuleConfig `mapstructure:"rules"`
 	// OPA is the one OPA engine shared by every rule whose authorization type is "opa". It is
 	// required when a rule selects OPA and must be empty otherwise.
-	OPA ImpersonationOPAEngineConfig `mapstructure:"opa"`
+	OPA OPAEngineConfig `mapstructure:"opa"`
 }
 
-// ImpersonationOPAEngineConfig is oauth2_authorization_server.impersonation.opa. It is required
-// when a rule selects OPA and optional otherwise. Defaults are applied at use, not by the loader.
-type ImpersonationOPAEngineConfig struct {
-	Policy ImpersonationOPAPolicyLocation `mapstructure:"policy"`
+// OPAEngineConfig configures one OPA engine. Defaults are applied at use, not by the loader.
+type OPAEngineConfig struct {
+	Policy OPAPolicyLocation `mapstructure:"policy"`
 	// StartupTimeout bounds the wait for the first admitted revision, during which /ready reports
 	// starting; after it the broker exits (default 30s, 1s-5m).
 	StartupTimeout time.Duration `mapstructure:"startup_timeout"`
 }
 
-// ImpersonationOPAPolicyLocation selects managed or local mode. Exactly one member is set.
-type ImpersonationOPAPolicyLocation struct {
+// OPAEngineFieldError describes a relative, consumer-neutral engine configuration field.
+type OPAEngineFieldError struct {
+	Field    string
+	Value    string
+	Expected string
+}
+
+func (e *OPAEngineFieldError) Error() string {
+	if e.Field == "" {
+		return "must be " + e.Expected
+	}
+	return e.Field + ": must be " + e.Expected
+}
+
+// ValidateOPAEngine checks raw engine values, including whether the consumer requires an engine.
+// Defaults apply at use. Error fields are relative to the engine block.
+func ValidateOPAEngine(engine OPAEngineConfig, required bool) error {
+	if engine == (OPAEngineConfig{}) {
+		if required {
+			return &OPAEngineFieldError{Expected: `present when required`}
+		}
+		return nil
+	}
+	configFile, path := engine.Policy.ConfigFile, engine.Policy.Path
+	if (configFile == "") == (path == "") {
+		return &OPAEngineFieldError{Field: "policy", Expected: "exactly one of policy.config_file and policy.path"}
+	}
+	if configFile != "" && !filepath.IsAbs(configFile) {
+		return &OPAEngineFieldError{Field: "policy.config_file", Expected: "an absolute path"}
+	}
+	if path != "" && !filepath.IsAbs(path) {
+		return &OPAEngineFieldError{Field: "policy.path", Expected: "an absolute path"}
+	}
+	if t := engine.StartupTimeout; t != 0 && (t < time.Second || t > 5*time.Minute) {
+		return &OPAEngineFieldError{Field: "startup_timeout", Value: t.String(), Expected: "a duration between 1s and 5m"}
+	}
+	return nil
+}
+
+// OPAPolicyLocation selects managed or local mode. Exactly one member is set.
+type OPAPolicyLocation struct {
 	// ConfigFile is the absolute path of the restricted OPA bootstrap file (managed bundles).
 	ConfigFile string `mapstructure:"config_file"`
 	// Path is the absolute path of a local bundle directory read once at startup.
@@ -987,26 +1026,26 @@ type ClaimExtractionConfig struct {
 	// This value is REQUIRED and MUST be a valid CEL expression.
 	// It is validated at startup (FR-017) and will cause startup failure if invalid.
 	AgentIDExpression string `mapstructure:"agent_id_expression" validate:"required"`
+
+	// EvaluationTimeout bounds each claim-extraction and agent-subject evaluation, including
+	// resolveAgentIdByClientId lookups. Zero uses authorization.cel.evaluation_timeout, or 100ms
+	// when that is zero (always with OPA). Nonzero values must be 10ms-5s.
+	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout"`
 }
 
 // AuthorizationConfig defines broker-side authorization policies for RFC 8693 token exchange.
 // It does not control ExtProc request/tool authorization in internal/extproc, which is a
 // separate service boundary with its own configuration schema.
 type AuthorizationConfig struct {
-	// Type specifies the broker-side authorization method. Only "cel" is supported; any other
-	// value, including "opa", fails startup. OPA authorization is available only on impersonation
-	// rules (oauth2_authorization_server.impersonation.rules[].authorization).
-	// Default: "cel"
-	Type string `mapstructure:"type" validate:"required,oneof=cel"`
+	// Type selects CEL (the default) or the independent OPA caller-policy engine.
+	Type string `mapstructure:"type" validate:"omitempty,oneof=cel opa"`
 
 	// CEL contains CEL-based authorization configuration.
 	// This is used when Type is "cel".
 	CEL CELAuthorizationConfig `mapstructure:"cel"`
 
-	// OPA is not read: third-party token-exchange authorization is CEL-only. It is distinct from
-	// the ExtProc OPA authorizer used by cmd/extproc-token-exchange and from the impersonation OPA
-	// engine.
-	OPA OPAAuthorizationConfig `mapstructure:"opa"`
+	// OPA is independent of the impersonation and ExtProc engines.
+	OPA TokenExchangeOPAConfig `mapstructure:"opa"`
 }
 
 // CELAuthorizationConfig defines CEL-based authorization for token exchange.
@@ -1036,16 +1075,38 @@ type CELAuthorizationConfig struct {
 	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout" validate:"min=10ms,max=5s"`
 }
 
-// OPAAuthorizationConfig is reserved for future broker-side OPA support.
-// It does not refer to ExtProc's standalone OPA request authorizer.
-type OPAAuthorizationConfig struct {
-	// PolicyURL is the broker-side OPA server endpoint (e.g., "http://opa:8181").
-	// Not implemented in the current broker token-exchange flow.
-	PolicyURL string `mapstructure:"policy_url"`
+// TokenExchangeOPAConfig selects an independent caller-policy engine. Defaults apply at use.
+type TokenExchangeOPAConfig struct {
+	Policy            OPAPolicyLocation `mapstructure:"policy"`
+	StartupTimeout    time.Duration     `mapstructure:"startup_timeout"`
+	Package           string            `mapstructure:"package"`
+	Decision          string            `mapstructure:"decision"`
+	EvaluationTimeout time.Duration     `mapstructure:"evaluation_timeout"`
+}
 
-	// PolicyPath is the broker-side OPA policy path for token exchange evaluation.
-	// Not implemented in the current broker token-exchange flow.
-	PolicyPath string `mapstructure:"policy_path"`
+func (c TokenExchangeOPAConfig) EffectiveStartupTimeout() time.Duration {
+	if c.StartupTimeout == 0 {
+		return 30 * time.Second
+	}
+	return c.StartupTimeout
+}
+func (c TokenExchangeOPAConfig) EffectiveEvaluationTimeout() time.Duration {
+	if c.EvaluationTimeout == 0 {
+		return 100 * time.Millisecond
+	}
+	return c.EvaluationTimeout
+}
+func (c TokenExchangeOPAConfig) EffectivePackage() string {
+	if c.Package == "" {
+		return "aib.broker.token_exchange"
+	}
+	return c.Package
+}
+func (c TokenExchangeOPAConfig) EffectiveDecision() string {
+	if c.Decision == "" {
+		return "result"
+	}
+	return c.Decision
 }
 
 // SecurityConfig contains security-related configuration.
