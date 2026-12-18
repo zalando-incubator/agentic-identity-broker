@@ -237,6 +237,7 @@ func TestAccessEvaluation_PermitProjectsCredentialFreeContext(t *testing.T) {
 	raw, err := json.Marshal(decision.Context)
 	require.NoError(t, err)
 	expected := `{
+		"subject_category": "human",
 		"subject": {"id": "alice@example.com"},
 		"agent": {"id": "` + f.agent.ID.String() + `", "canonical_id": "data-assistant"},
 		"resource": {"service_id": "` + f.service.ID.String() + `", "canonical_id": "repo-api",

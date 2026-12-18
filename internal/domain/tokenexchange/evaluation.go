@@ -35,12 +35,13 @@ type AccessEvaluationRequest struct {
 // GrantContext is the credential-free projection of an authorized resolved (FR-007,
 // FR-008). Optional members are omitted when unset, never null or synthesized.
 type GrantContext struct {
-	SubjectCategory id.SubjectCategory   `json:"subject_category,omitempty"`
-	Subject         GrantSubject         `json:"subject"`
-	Agent           GrantEntityRef       `json:"agent"`
-	Resource        GrantResource        `json:"resource"`
-	Grant           GrantDetails         `json:"grant"`
-	PermissionSets  []GrantPermissionSet `json:"permission_sets"`
+	SubjectCategory id.SubjectCategory `json:"subject_category"`
+	// Subject is set for a human subject only; an agent permit names the agent as Agent.
+	Subject        *GrantSubject        `json:"subject,omitempty"`
+	Agent          GrantEntityRef       `json:"agent"`
+	Resource       GrantResource        `json:"resource"`
+	Grant          GrantDetails         `json:"grant"`
+	PermissionSets []GrantPermissionSet `json:"permission_sets"`
 	// GrantedCapabilities holds one reference per granted capability across all granted sets,
 	// de-duplicated and sorted by canonical ID, without set attribution (FR-014).
 	GrantedCapabilities []GrantEntityRef `json:"granted_capabilities"`
@@ -144,6 +145,28 @@ var consentDenialDetails = map[FailureDetail]bool{
 	DetailGrantScopeIntersectionEmpty:     true,
 }
 
+// agentSubjectDenialDetails are the details an agent-subject denial can carry. They are reported
+// as decisions without a consent URL.
+var agentSubjectDenialDetails = map[FailureDetail]bool{
+	DetailGrantMissing:                    true,
+	DetailGrantExpired:                    true,
+	DetailGrantStale:                      true,
+	DetailGrantEmpty:                      true,
+	DetailGrantServiceOmitted:             true,
+	DetailGrantServiceDefinitionMissing:   true,
+	DetailGrantServiceRequirementExcluded: true,
+	DetailGrantScopeIntersectionEmpty:     true,
+	DetailAccountLinkMissing:              true,
+	DetailAccountCeilingExceeded:          true,
+	DetailAccountKindUnsupported:          true,
+}
+
+// IsAgentSubjectDenialDetail reports whether detail is one that an evaluation of an agent
+// subject reports as a decision without a consent URL.
+func IsAgentSubjectDenialDetail(detail FailureDetail) bool {
+	return agentSubjectDenialDetails[detail]
+}
+
 // IsConsentDenialDetail reports whether detail is one of the nine grant-authorization
 // details that an evaluation reports as a decision instead of an error.
 func IsConsentDenialDetail(detail FailureDetail) bool {
@@ -175,6 +198,10 @@ func (s *AccessEvaluationService) Evaluate(ctx context.Context, req AccessEvalua
 	}
 
 	grantRef := authorizationRef(resolved.Principal, resolved.Agent.ID, resolved.Grant)
+	if resolved.SubjectCategory == id.SubjectCategoryAgent {
+		grantRef = agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
+	}
+	grantRef.SubjectCategory = resolved.SubjectCategory
 	serviceRef := ServiceRef{ID: resolved.Service.ID}
 	if _, expired := s.maxAge(resolved.Grant); expired {
 		return s.grantExpired(resolved, serviceRef, grantRef)
@@ -219,6 +246,10 @@ func (s *AccessEvaluationService) maxAge(grant *storage.UserGrant) (int, bool) {
 }
 
 func (s *AccessEvaluationService) grantExpired(resolved *ResolvedGrant, serviceRef ServiceRef, grantRef AuthorizationRef) GrantDecision {
+	if resolved.SubjectCategory == id.SubjectCategoryAgent {
+		return s.classify(agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired).
+			WithObservation(NewDiagnosticFor(id.SubjectCategoryAgent, StageGrantAuthorization, DetailGrantExpired), serviceRef, grantRef))
+	}
 	return s.classify(NewAccessDeniedError("user grant has expired").
 		WithErrorURI(s.resolver.ConsentURL(resolved.Agent.ID)).
 		WithObservation(NewDiagnostic(StageGrantAuthorization, DetailGrantExpired), serviceRef, grantRef))
@@ -268,6 +299,18 @@ func (s *AccessEvaluationService) classify(err error) GrantDecision {
 		return requestFailure(err)
 	}
 	diagnostic := tokenErr.Diagnostic()
+	if tokenErr.Authorization().SubjectCategory == id.SubjectCategoryAgent {
+		if tokenErr.Code() == "access_denied" && diagnostic.Stage() == StageGrantAuthorization && IsAgentSubjectDenialDetail(diagnostic.Detail()) {
+			return GrantDecision{
+				Kind:          DecisionDeny,
+				Detail:        diagnostic.Detail(),
+				Diagnostic:    diagnostic,
+				Service:       tokenErr.Service(),
+				Authorization: tokenErr.Authorization(),
+			}
+		}
+		return requestFailure(tokenErr)
+	}
 	if tokenErr.Code() == "access_denied" && diagnostic.Stage() == StageGrantAuthorization && IsConsentDenialDetail(diagnostic.Detail()) {
 		return GrantDecision{
 			Kind:          DecisionDeny,
@@ -292,9 +335,6 @@ func evaluationStatus(err *TokenExchangeError) int {
 		switch err.Diagnostic().Detail() {
 		case DetailClientPolicyDenied:
 			return 403
-		case DetailSubjectCategoryUnsupported:
-			// A verified agent-subject token is an unsupported subject, rejected by design.
-			return 400
 		default:
 		}
 	}
@@ -326,8 +366,8 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 	}
 
 	result := &GrantContext{
-		Subject: GrantSubject{ID: string(d.Principal)},
-		Agent:   GrantEntityRef{ID: d.Agent.ID.String(), CanonicalID: deref(d.Agent.CanonicalID)},
+		SubjectCategory: d.SubjectCategory,
+		Agent:           GrantEntityRef{ID: d.Agent.ID.String(), CanonicalID: deref(d.Agent.CanonicalID)},
 		Resource: GrantResource{
 			ServiceID:   d.Service.ID.String(),
 			CanonicalID: deref(d.Service.CanonicalID),
@@ -340,6 +380,12 @@ func (s *AccessEvaluationService) project(ctx context.Context, d *ResolvedGrant)
 		},
 		PermissionSets:      make([]GrantPermissionSet, 0, len(d.Grant.GrantedPermissionSets)),
 		GrantedCapabilities: grantedCapabilityRefs(d.Grant.GrantedPermissionSets, d.Capabilities),
+	}
+	if d.SubjectCategory == id.SubjectCategoryAgent {
+		version := d.Grant.Version
+		result.Grant.Version = &version
+	} else {
+		result.Subject = &GrantSubject{ID: string(d.Principal)}
 	}
 	if d.Grant.ValidUntil != nil {
 		result.Grant.ValidUntil = d.Grant.ValidUntil.UTC().Format(time.RFC3339Nano)

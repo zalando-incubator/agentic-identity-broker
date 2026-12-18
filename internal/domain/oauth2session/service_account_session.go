@@ -151,7 +151,10 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	shared := value.(*ServiceAccountTokenResult)
+	shared, ok := value.(*ServiceAccountTokenResult)
+	if !ok {
+		return nil, errors.New("service-account token flight returned no result")
+	}
 	result := *shared
 	result.Token.Scopes = slices.Clone(shared.Token.Scopes)
 	result.ExcessScopes = slices.Clone(shared.ExcessScopes)

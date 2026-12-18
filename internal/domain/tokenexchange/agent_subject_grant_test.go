@@ -2,6 +2,7 @@ package tokenexchange
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"testing"
@@ -257,4 +258,103 @@ func TestAgentSubjectResolve_HumanSubjectUsesNoAgentDependency(t *testing.T) {
 	assert.Nil(t, resolved.Agent.ServiceAccountLinks, "a human exchange loads no links")
 	capture, _ := holder.Finalized()
 	assert.Equal(t, id.Principal("alice@example.com"), capture.Actor)
+}
+
+func (f *agentSubjectFixture) evaluationService(t *testing.T) *AccessEvaluationService {
+	t.Helper()
+	svc, err := NewAccessEvaluationService(f.resolver(t), f.canonical)
+	require.NoError(t, err)
+	svc.now = func() time.Time { return f.now }
+	return svc
+}
+
+func (f *agentSubjectFixture) evaluate(t *testing.T, subject string) GrantDecision {
+	t.Helper()
+	req := f.request(t)
+	req.SubjectID = subject
+	return f.evaluationService(t).Evaluate(context.Background(), req, f.token(t, map[string]interface{}{"sub": "gateway-prod"}))
+}
+
+func TestAgentSubjectEvaluation_PermitHasNoSubjectAndCarriesTheGrantVersion(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	decision := f.evaluate(t, f.selfToken(t, nil))
+	require.Equal(t, DecisionPermit, decision.Kind)
+	assert.Equal(t, 60, decision.MaxAge)
+	raw, err := json.Marshal(decision.Context)
+	require.NoError(t, err)
+	var permit map[string]any
+	require.NoError(t, json.Unmarshal(raw, &permit))
+	assert.Equal(t, "agent", permit["subject_category"])
+	assert.NotContains(t, permit, "subject", "an agent permit names no subject")
+	assert.Equal(t, map[string]any{"id": f.agent.ID.String(), "canonical_id": "data-assistant"}, permit["agent"])
+	grant := permit["grant"].(map[string]any)
+	assert.Equal(t, f.agentGrant.ID.String(), grant["id"])
+	assert.InDelta(t, 2, grant["version"], 0)
+	assert.Equal(t, f.agentGrant.ValidUntil.UTC().Format(time.RFC3339Nano), grant["valid_until"])
+	resource := permit["resource"].(map[string]any)
+	assert.Equal(t, []any{"read:repo"}, resource["scopes"])
+	assert.NotContains(t, string(raw), f.accountID.String(), "the permit names no service account")
+	assert.Equal(t, id.SubjectCategoryAgent, decision.Authorization.SubjectCategory)
+	assert.True(t, decision.Authorization.Principal.IsZero())
+	assert.Equal(t, int64(2), decision.Authorization.GrantVersion)
+	assert.Equal(t, f.accountID, decision.Authorization.ServiceAccountID)
+}
+
+func TestAgentSubjectEvaluation_FreshnessIsBoundedByTheGrantExpiry(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	validUntil := f.now.Add(15 * time.Second)
+	f.agentGrant.ValidUntil = &validUntil
+	decision := f.evaluate(t, f.selfToken(t, nil))
+	require.Equal(t, DecisionPermit, decision.Kind)
+	assert.Equal(t, 15, decision.MaxAge)
+}
+
+func TestAgentSubjectEvaluation_HumanPermitChangesOnlyByCategory(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	decision := f.evaluate(t, f.token(t, nil))
+	require.Equal(t, DecisionPermit, decision.Kind)
+	raw, err := json.Marshal(decision.Context)
+	require.NoError(t, err)
+	var permit map[string]any
+	require.NoError(t, json.Unmarshal(raw, &permit))
+	assert.Equal(t, "human", permit["subject_category"])
+	assert.Equal(t, map[string]any{"id": "alice@example.com"}, permit["subject"])
+	assert.NotContains(t, permit["grant"], "version", "a human permit keeps its grant shape")
+}
+
+func TestAgentSubjectEvaluation_DenialIsADecisionWithoutConsentURL(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.grants.grant = nil
+	decision := f.evaluate(t, f.selfToken(t, nil))
+	require.Equal(t, DecisionDeny, decision.Kind)
+	assert.Equal(t, DetailGrantMissing, decision.Detail)
+	assert.Empty(t, decision.ConsentURL, "nobody can consent for an agent")
+	assert.Equal(t, id.SubjectCategoryAgent, decision.Authorization.SubjectCategory)
+	assert.Equal(t, TargetAgentDelegation, decision.Diagnostic.RecoveryTarget())
+
+	human := newAgentSubjectFixture(t)
+	human.grantRepo.grant = nil
+	humanDecision := human.evaluate(t, human.token(t, nil))
+	require.Equal(t, DecisionDeny, humanDecision.Kind)
+	assert.Equal(t, "https://broker.example.com/agents/"+human.agent.ID.String(), humanDecision.ConsentURL, "a human denial keeps its consent URL")
+	assert.Equal(t, id.SubjectCategoryHuman, humanDecision.Authorization.SubjectCategory)
+}
+
+func TestAgentSubjectEvaluation_ExpiredGrantIsAnAgentDenial(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	expired := f.now
+	f.agentGrant.ValidUntil = &expired
+	decision := f.evaluate(t, f.selfToken(t, nil))
+	require.Equal(t, DecisionDeny, decision.Kind)
+	assert.Equal(t, DetailGrantExpired, decision.Detail)
+	assert.Empty(t, decision.ConsentURL)
+}
+
+func TestAgentSubjectEvaluation_DependencyFailureStaysAnError(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.links.err = errors.New("connection refused")
+	decision := f.evaluate(t, f.selfToken(t, nil))
+	require.Equal(t, DecisionRequestFailure, decision.Kind)
+	assert.Equal(t, 500, decision.Status, "an agent subject is never answered with 400")
+	assert.Equal(t, DetailAccountRepositoryUnavailable, decision.Diagnostic.Detail())
 }

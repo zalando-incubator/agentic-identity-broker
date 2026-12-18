@@ -2422,11 +2422,14 @@ Started in `internal/adapters/http/enduser/authzen_evaluation.go`.
 | `token_exchange.failure_stage` | [`internal/domain/tokenexchange.FailureStage`](#internaldomaintokenexchangefailurestage) |
 | `token_exchange.grant.id` | any `string` |
 | `token_exchange.grant.updated_at` | any `string` |
+| `token_exchange.grant.version` | any `int64` |
 | `token_exchange.operation` | `access_evaluation` |
 | `token_exchange.outcome` | [`internal/domain/tokenexchange.Outcome`](#internaldomaintokenexchangeoutcome) |
 | `token_exchange.recovery_action` | [`internal/domain/tokenexchange.RecoveryAction`](#internaldomaintokenexchangerecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/domain/tokenexchange.RecoveryTarget`](#internaldomaintokenexchangerecoverytarget) |
 | `token_exchange.service.id` | any `string` |
+| `token_exchange.service_account.id` | any `string` |
+| `token_exchange.subject_category` | [`internal/domain/id.SubjectCategory`](#internaldomainidsubjectcategory) |
 
 ### tokenexchange.exchange
 
@@ -2444,16 +2447,19 @@ Started in `internal/adapters/http/enduser/oauth2_token.go`.
 | `token_exchange.grant.id` | any `string` |
 | `token_exchange.grant.updated_at` | any `string` |
 | `token_exchange.grant.valid_until` | any `string` |
+| `token_exchange.grant.version` | any `int64` |
 | `token_exchange.outcome` | [`internal/domain/tokenexchange.Outcome`](#internaldomaintokenexchangeoutcome) |
 | `token_exchange.recovery_action` | [`internal/domain/tokenexchange.RecoveryAction`](#internaldomaintokenexchangerecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/domain/tokenexchange.RecoveryTarget`](#internaldomaintokenexchangerecoverytarget) |
 | `token_exchange.service.id` | any `string` |
+| `token_exchange.service_account.id` | any `string` |
 | `token_exchange.session.dependency` | [`internal/domain/oauth2session.Dependency`](#internaldomainoauth2sessiondependency) |
 | `token_exchange.session.detail` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
 | `token_exchange.session.kind` | [`internal/domain/oauth2session.ErrorKind`](#internaldomainoauth2sessionerrorkind) |
 | `token_exchange.session.oauth_code` | any `string` |
 | `token_exchange.session.operation` | [`internal/domain/oauth2session.Operation`](#internaldomainoauth2sessionoperation) |
 | `token_exchange.session.status_code` | any `int` |
+| `token_exchange.subject_category` | [`internal/domain/id.SubjectCategory`](#internaldomainidsubjectcategory) |
 
 ### tokenexchange.get_valid_access_token
 
@@ -2479,16 +2485,19 @@ The `tokenexchange.exchange` span, renamed while it runs. It has the same attrib
 | `token_exchange.grant.id` | any `string` |
 | `token_exchange.grant.updated_at` | any `string` |
 | `token_exchange.grant.valid_until` | any `string` |
+| `token_exchange.grant.version` | any `int64` |
 | `token_exchange.outcome` | [`internal/domain/tokenexchange.Outcome`](#internaldomaintokenexchangeoutcome) |
 | `token_exchange.recovery_action` | [`internal/domain/tokenexchange.RecoveryAction`](#internaldomaintokenexchangerecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/domain/tokenexchange.RecoveryTarget`](#internaldomaintokenexchangerecoverytarget) |
 | `token_exchange.service.id` | any `string` |
+| `token_exchange.service_account.id` | any `string` |
 | `token_exchange.session.dependency` | [`internal/domain/oauth2session.Dependency`](#internaldomainoauth2sessiondependency) |
 | `token_exchange.session.detail` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
 | `token_exchange.session.kind` | [`internal/domain/oauth2session.ErrorKind`](#internaldomainoauth2sessionerrorkind) |
 | `token_exchange.session.oauth_code` | any `string` |
 | `token_exchange.session.operation` | [`internal/domain/oauth2session.Operation`](#internaldomainoauth2sessionoperation) |
 | `token_exchange.session.status_code` | any `int` |
+| `token_exchange.subject_category` | [`internal/domain/id.SubjectCategory`](#internaldomainidsubjectcategory) |
 
 ### tokenexchange.impersonation.opa_evaluate
 
@@ -2757,18 +2766,21 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `token_exchange.grant.id` | ID of the user grant for the agent. Set on third-party exchanges and on access evaluations when the broker found the grant, also when it is expired. |
 | `token_exchange.grant.updated_at` | Time of the last change to the grant, in UTC as RFC 3339. Set on third-party exchanges and on access evaluations. |
 | `token_exchange.grant.valid_until` | Expiry time of the grant, in UTC as RFC 3339. Set on third-party exchanges, and absent when the grant does not expire. |
+| `token_exchange.grant.version` | Version of the agent's own grant, which with the grant ID names its revision. Set on third-party exchanges and access evaluations of an agent subject, once the grant is read. |
 | `token_exchange.oauth_error_code` | OAuth error code of the response that rejected the operation, such as `invalid_grant`. A missing code, or one that is not on the allowlist, is `unknown`. `extproc.client_assertion.refresh` also sets it on success, as `unknown`. |
 | `token_exchange.operation` | ExtProc operation that failed. `extproc.client_assertion.refresh` also sets it on success, as `assertion_refresh`. The `extproc.grant_context.*` spans always set `grant_resolution`, and `tokenexchange.access_evaluation` always sets `access_evaluation`. |
 | `token_exchange.outcome` | Result class of the exchange, the access evaluation or the grant context resolution, such as `success`, `authorization_denied` or `reauth_required`. |
 | `token_exchange.recovery_action` | Recommended way to repair the failure. It is a diagnostic hint, and no component acts on it. |
 | `token_exchange.recovery_target` | What the recovery action applies to, such as the consent or the provider session. |
 | `token_exchange.service.id` | UUID of the registered service. Unlike the metric attribute `service_id`, it is never the canonical ID. |
+| `token_exchange.service_account.id` | UUID of the service account the agent links for the requested service. Set on third-party exchanges and access evaluations of an agent subject, once the link is resolved. |
 | `token_exchange.session.dependency` | Dependency of the failed session operation, such as the provider or the session repository. |
 | `token_exchange.session.detail` | Detail code of the failed session operation. |
 | `token_exchange.session.kind` | Class of the session failure, such as a provider or an infrastructure failure. |
 | `token_exchange.session.oauth_code` | OAuth error code that the provider returned. A code that is not on the allowlist is `unknown`, and the key is absent when the provider returned no code. |
 | `token_exchange.session.operation` | Session operation that failed. |
 | `token_exchange.session.status_code` | HTTP status code that the provider returned. Absent when the failure has none. |
+| `token_exchange.subject_category` | Whether the subject token is a user's (`human`) or an agent's own (`agent`), as the agent-subject expression decided. Set on third-party exchanges and access evaluations once the subject is classified. |
 | `triggered_by` | Source of the refresh: `background` when a token exchange found the access token close to expiry, `sweep` when the admin session sweep refreshed the session. |
 
 ## Attribute values
@@ -2832,6 +2844,13 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `encryption_failed` | The encryption operation failed. This could be due to key unavailability, invalid plaintext, or internal crypto errors. |
 | `integrity_violation` | The ciphertext integrity check failed. This suggests tampering, corruption, or using wrong decryption context. |
 | `kek_unavailable` | The Key Encryption Key (KEK) cannot be used: its configuration or AWS KMS failed at startup, the adapter is not initialized, or an operation was canceled or ran past the DynamoDB timeout or the caller's deadline. |
+
+### internal/domain/id.SubjectCategory
+
+| Value | Meaning |
+|---|---|
+| `agent` | The subject token is an agent's own token, so the agent acts as itself. |
+| `human` | The subject token speaks for a user. |
 
 ### internal/domain/oauth2session.Dependency
 
