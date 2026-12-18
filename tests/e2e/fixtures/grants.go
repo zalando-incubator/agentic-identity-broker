@@ -538,9 +538,10 @@ func (c *IncrementalCast) AddJiraRequirement() {
 func ExplicitCapabilityGrant(principal id.Principal, agentID id.AgentID, setID id.PermissionSetID, capabilityIDs ...id.CapabilityID) *storagedomain.UserGrant {
 	now := time.Now().UTC()
 	return &storagedomain.UserGrant{
-		ID:        id.NewGrantID(),
-		Principal: principal,
-		AgentID:   agentID,
+		ID:            id.NewGrantID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     principal,
+		AgentID:       agentID,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			{PermissionSetID: setID, GrantedCapabilityIDs: append([]id.CapabilityID(nil), capabilityIDs...)},
 		},
