@@ -505,6 +505,29 @@ func TestAgentSubjectExchange_ResponseCarriesTheAccountTokenWithoutPrincipalOrSc
 	assert.Nil(t, response.ExpiresIn, "a stored JWT without exp states no lifetime")
 }
 
+func TestAgentSubjectExchange_RefusesATokenThatExpiredBeforeTheResponse(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	resolved := agentResolvedGrant(f, t)
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+		Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer", ExpiresAt: &now},
+	}}
+	svc := &TokenExchangeService{serviceAccountTokens: provider, agentSubject: agentSubjectReaders{now: func() time.Time { return now }}}
+	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+	require.Nil(t, response)
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "access_denied", exchangeErr.Code())
+	assert.Equal(t, DetailAccountNotReady, exchangeErr.Diagnostic().Detail())
+
+	live := now.Add(500 * time.Millisecond)
+	provider.result.Token.ExpiresAt = &live
+	response, err = svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+	require.NoError(t, err, "a live sub-second token is handed out")
+	require.NotNil(t, response.ExpiresIn)
+	assert.Zero(t, *response.ExpiresIn)
+}
+
 func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {
 	f := newAgentSubjectFixture(t)
 	resolved := agentResolvedGrant(f, t)

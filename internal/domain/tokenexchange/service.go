@@ -404,7 +404,12 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	}
 	var expiresIn *int64
 	if result.Token.ExpiresAt != nil {
-		remaining := max(int64(0), int64(time.Until(*result.Token.ExpiresAt).Seconds()))
+		// A stored JWT that expired after the session service checked it is never handed out.
+		lifetime := result.Token.ExpiresAt.Sub(s.agentSubjectNow())
+		if lifetime <= 0 {
+			return nil, serviceAccountTokenError(oauth2session.ErrServiceAccountNotReady)
+		}
+		remaining := int64(lifetime.Seconds())
 		expiresIn = &remaining
 	}
 	response := NewTokenExchangeResponseFull(accessToken, result.Token.TokenType, AccessTokenType, "", "", expiresIn)
@@ -415,6 +420,14 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	response.Service = serviceRef
 	response.Authorization = authRef
 	return response, nil
+}
+
+// agentSubjectNow is the clock of the agent-subject branch.
+func (s *TokenExchangeService) agentSubjectNow() time.Time {
+	if s.agentSubject.now != nil {
+		return s.agentSubject.now()
+	}
+	return time.Now()
 }
 
 // serviceAccountTokenError maps the exchange-time conditions of a service-account token to an
