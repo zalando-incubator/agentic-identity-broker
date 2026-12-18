@@ -79,7 +79,7 @@
 - [ ] T018 Create `migrations/062_service_account_sessions.up.sql` and `migrations/062_service_account_sessions.down.sql` exactly as contracts/migration-062.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken` (DB-001, DB-002; Principle IX)
 - [ ] T019 Write the migration tests of contracts/migration-062.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-004)
 
-**Checkpoint**: Migration and its tests exist
+**Checkpoint**: Migration and its tests exist. Existing tests that seed an agent-kind session fail from here until the seed repairs in Phase 2.7 and Phase 2.5; T054 is the first full PostgreSQL run.
 
 ### Approval gate
 
@@ -93,23 +93,22 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 - [ ] T021 Create the fixture `tests/e2e/fixtures/agent_subject_exchange.go` with the spec's shared cast, seeded through the Admin API on top of `tests/e2e/fixtures/agent_self_grant.go`, and a signer for synthetic stored JWTs with chosen `sub`, `scope` and `exp` (plan.md, Test data)
 - [ ] T022 [P] Add request helpers for the journeys' exchange and delegation-check calls and for obtaining self tokens by `client_credentials` and by agent-subject impersonation in `tests/e2e/helpers/agent_subject_exchange.go` (Scenarios 1.1, 1.2)
-- [ ] T023 Set the three new columns in `SeedAgentKindSession` in `tests/e2e/fixtures/sessions.go` (DB-002)
-- [ ] T024 [P] Write the six `It` blocks for Scenarios 1.1–1.6 in `tests/e2e/agent_subject_exchange_test.go` with the descriptions of plan.md's mapping table and a `// Scenario X.Y from specs/20261218-123735-agent-token-exchange/spec.md` comment each (Principle XIII)
-- [ ] T025 [P] Write the eight `It` blocks for Scenarios 2.1–2.8 in `tests/e2e/agent_subject_exchange_denial_test.go` (Principle XIII)
-- [ ] T026 [P] Write the four `It` blocks for Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go`, using a stored JWT with a near `exp` and `Eventually` on the account status for 4.3 (Principle XIII)
-- [ ] T027 [P] Write the four `It` blocks for Scenarios 5.1–5.4 in `tests/e2e/agent_subject_exchange_isolation_test.go`, with a configured `agent_subject_expression` for 5.2 and 5.3 and a same-text human for 5.4 (Principle XIII)
-- [ ] T028 [P] Write the seven `It` blocks for Scenarios 3.1–3.7 in `tests/e2e/extproc/agent_subject_gateway_test.go` with a policy bundle that reads `input.context.subject_category`, reusing the bootstrap and fixtures of `tests/e2e/extproc/` (Principle XIII)
-- [ ] T029 Verify that the 29 `It` blocks map 1:1 to the scenarios, use `Describe` → `Context` → `It`, take their data from fixtures, and contain no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
-- [ ] T030 Review the four journeys of spec.md against the scenarios they name, the configuration excerpt, the HTTP exchanges and decoded JWTs, and the OpenAPI documents written in T014 and T015; correct the spec where an example disagrees with the contract (Principle XIV)
+- [ ] T023 [P] Write the six `It` blocks for Scenarios 1.1–1.6 in `tests/e2e/agent_subject_exchange_test.go` with the descriptions of plan.md's mapping table and a `// Scenario X.Y from specs/20261218-123735-agent-token-exchange/spec.md` comment each (Principle XIII)
+- [ ] T024 [P] Write the eight `It` blocks for Scenarios 2.1–2.8 in `tests/e2e/agent_subject_exchange_denial_test.go` (Principle XIII)
+- [ ] T025 [P] Write the four `It` blocks for Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go`, using a stored JWT with a near `exp` and `Eventually` on the account status for 4.3 (Principle XIII)
+- [ ] T026 [P] Write the four `It` blocks for Scenarios 5.1–5.4 in `tests/e2e/agent_subject_exchange_isolation_test.go`, with a configured `agent_subject_expression` for 5.2 and 5.3 and a same-text human for 5.4 (Principle XIII)
+- [ ] T027 [P] Write the seven `It` blocks for Scenarios 3.1–3.7 in `tests/e2e/extproc/agent_subject_gateway_test.go` with a policy bundle that reads `input.context.subject_category`, reusing the bootstrap and fixtures of `tests/e2e/extproc/` (Principle XIII)
+- [ ] T028 Verify that the 29 `It` blocks map 1:1 to the scenarios, use `Describe` → `Context` → `It`, take their data from fixtures, and contain no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
+- [ ] T029 Review the four journeys of spec.md against the scenarios they name, the configuration excerpt, the HTTP exchanges and decoded JWTs, and the OpenAPI documents written in T014 and T015; correct the spec where an example disagrees with the contract (Principle XIV)
 
 **Checkpoint**: E2E specs written before implementation. The broker specs fail on real expectations once Phase 2.7 lets them compile; the Docker-backed gateway specs may run first in CI.
 
 ### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
 
-- [ ] T031 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and check contracts/observability.md against them: events, keys, spans, span attributes and the instrument `oauth2session.sweep.service_account_sessions_removed` with name, kind, unit, scope, attribute set and when it changes (Principle XV; FR-029)
-- [ ] T032 [P] Amend `coding-standards/LOGGING.md` § 8 with the rule of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D3; Principle XV)
-- [ ] T033 [P] Add the failure details and the recovery targets `agent_delegation` and `service_account` of contracts/observability.md § 3 to `docs/reference/token-exchange.md`, and the new span descriptions to `docs/reference/telemetry-descriptions.yaml` (FR-014, FR-015)
-- [ ] T034 List in the PR description each credential-handling path (stored-JWT decryption, session encryption) and each record of an agent-subject request that needs a safety test, as contracts/observability.md § 7 requires (SR-003, SR-008)
+- [ ] T030 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and check contracts/observability.md against them: events, keys, spans, span attributes and the instrument `oauth2session.sweep.service_account_sessions_removed` with name, kind, unit, scope, attribute set and when it changes (Principle XV; FR-029)
+- [ ] T031 [P] Amend `coding-standards/LOGGING.md` § 8 with the rule of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D3; Principle XV)
+- [ ] T032 [P] Add the failure details and the recovery targets `agent_delegation` and `service_account` of contracts/observability.md § 3 to `docs/reference/token-exchange.md`, and the new span descriptions to `docs/reference/telemetry-descriptions.yaml` (FR-014, FR-015)
+- [ ] T033 List in the PR description each credential-handling path (stored-JWT decryption, session encryption) and each record of an agent-subject request that needs a safety test, as contracts/observability.md § 7 requires (SR-003, SR-008)
 
 **Checkpoint**: Observability design checked against the standards
 
@@ -119,7 +118,8 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 **Purpose**: Compiling structure without rules, in its own commit(s), so that the E2E specs compile and fail on their assertions. No new typed ID, handler or route.
 
-- [ ] T035 Add `ServiceAccountID`, `ServiceAccountVersion` and `RequestedScopes` to `storage.UserSession` in `internal/domain/storage/user_session.go` (data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes`)
+- [ ] T034 Add `ServiceAccountID`, `ServiceAccountVersion` and `RequestedScopes` to `storage.UserSession` in `internal/domain/storage/user_session.go` (data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes`)
+- [ ] T035 Make `SeedAgentKindSession` in `tests/e2e/fixtures/sessions.go` write `service_account_id`, `service_account_version` and `requested_scopes` from the session and `NULL` for the refresh token, and repair its callers: `tests/e2e/principal_kind_isolation_test.go` creates the service account before it seeds the session and seeds no refresh token; `tests/e2e/fixtures/agent_self_grant_test.go` asserts the new columns (DB-002; contracts/migration-062.md, Up)
 - [ ] T036 Define `ServiceAccountSessionRepository` and `ServiceAccountSessionSweepRepository` with `//repolint:drivenport` in `internal/ports/storage.go` as data-model.md, Ports, states (DB-003; Principle IX)
 - [ ] T037 [P] Add both repositories to the PostgreSQL adapter in `internal/adapters/storage/postgres/service_account_session_repository.go` with methods that return an unimplemented `StorageError`, and expose accessors in `internal/adapters/storage/postgres/adapter.go` and `internal/adapters/storage/factory.go` (Principle IX)
 - [ ] T038 [P] Define `TokenSource`, `ServiceAccountToken` and the empty `StoredJWTSource` in `internal/domain/oauth2session/token_source.go` and `internal/domain/oauth2session/stored_jwt_source.go` (FR-017; R8)
@@ -139,13 +139,13 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 **⚠️ CRITICAL**: No user story starts before this phase is complete.
 
 - [ ] T045 [P] Write table tests for `UserSession.Validate` and `UserSession.Reusable` in `internal/domain/storage/user_session_test.go`: presence of the three fields per kind, no refresh token on an agent row, each reuse condition (data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes`, `Service Account Session.EncryptedRefreshToken`, `Service Account Session.AccessTokenExpiresAt`; FR-016, FR-026)
-- [ ] T046 Implement the validation rule and `Reusable` in `internal/domain/storage/user_session.go` until T045 passes (FR-016, FR-026)
+- [ ] T046 Implement the validation rule and `Reusable` in `internal/domain/storage/user_session.go` until T045 passes (FR-016, FR-026; data-model.md `Service Account Session.PrincipalKind`, `Service Account Session.EncryptedRefreshToken`, `Service Account Session.AccessTokenExpiresAt`)
 - [ ] T047 [P] Write table tests for `capability.AgentGrantStale` in `internal/domain/capability/rules_test.go`: the four conditions, a missing set or capability definition, an omitted agent capability list, a matching grant (FR-007; R4)
 - [ ] T048 Implement `AgentGrantStale` in `internal/domain/capability/rules.go`, reusing `EffectiveForAgent` (FR-007)
 - [ ] T049 [P] Write integration tests for `ServiceAccountSessionRepository` in `internal/adapters/storage/postgres/service_account_session_repository_test.go`: find, locked replace with insert and with update keeping the ID, two concurrent replacements run one after the other, constraint violations as `StorageError` (FR-026, FR-027, DB-004; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
 - [ ] T050 [P] Write integration tests for `ServiceAccountSessionSweepRepository` in `internal/adapters/storage/postgres/service_account_session_sweep_repository_test.go`: order and paging, no token column selected, conditional delete won and lost (FR-028, DB-004)
-- [ ] T051 Implement both repositories in `internal/adapters/storage/postgres/service_account_session_repository.go` with sqlx, explicit columns, the advisory lock over kind, agent and service, and storage spans named as the neighbouring repository spans (R10; contracts/migration-062.md, Queries; contracts/observability.md § 5)
-- [ ] T052 Extend the reflection inventory and the same-text matrix in `internal/adapters/storage/postgres/principal_kind_test.go` to every method of the two new ports, and confirm that every human session method still ignores agent rows that carry the new columns (DB-003, FR-005, SR-007; R16)
+- [ ] T051 Implement both repositories in `internal/adapters/storage/postgres/service_account_session_repository.go` with sqlx, explicit columns, the advisory lock over kind, agent and service, and storage spans named as the neighbouring repository spans (R10; contracts/migration-062.md, Queries; contracts/observability.md § 5; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
+- [ ] T052 Repair the agent-kind seed in `internal/adapters/storage/postgres/principal_kind_test.go` (a service account of the session's service, the three new columns, no refresh token), then extend the reflection inventory and the same-text matrix in `internal/adapters/storage/postgres/principal_kind_test.go` to every method of the two new ports, and confirm that every human session method still ignores agent rows that carry the new columns (DB-003, FR-005, SR-007; R16)
 - [ ] T053 [P] Add the failure details, the two recovery targets and the category-dependent classification of contracts/observability.md § 3 to `internal/domain/tokenexchange/diagnostic.go`, with table tests in `internal/domain/tokenexchange/diagnostic_test.go` (FR-014, FR-015; R19)
 - [ ] T054 Run `just test-integration-postgres` and confirm that the migration tests of T019 and the repository tests pass (DB-004)
 
@@ -164,7 +164,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T055 [P] [US1] Write resolver tests with local port doubles in `internal/domain/tokenexchange/agent_subject_grant_test.go`: the permitted path through Rules 5–9, the owner is the loaded agent when `sub` differs from the agent ID, the principal text is never a lookup key, a read failure at each step is a server error, a human subject calls none of the new dependencies (FR-003 to FR-010, SR-001, SC-009)
 - [ ] T056 [P] [US1] Write permit tests in `internal/domain/tokenexchange/evaluation_test.go`: agent permit with `subject.id` equal to the agent UUID, `subject_category: agent`, `grant.version`, freshness bounded by the grant's expiry; human permit changed only by `subject_category: human` (FR-013)
 - [ ] T057 [P] [US1] Write `StoredJWTSource` tests in `internal/domain/oauth2session/stored_jwt_source_test.go` with `testutil.NewTestEncryptionAdapter`: byte-for-byte JWT, expiry from the account, ceiling as scopes carried, wrong context fails, unsupported format or use fails, not renewable (FR-018, SR-003, SR-009)
-- [ ] T058 [P] [US1] Write `ServiceAccountSessionService` tests in `internal/domain/oauth2session/service_account_session_test.go`: first token stored as a session, reuse when reusable, excess scopes computed, concurrent requests obtain one token, the flight key starts with the kind (FR-016, FR-020, FR-026, FR-027; data-model.md `Service Account Session.Scope`, `Service Account Session.TokenType`, `Service Account Session.EncryptionContext`, `Service Account Session.PrincipalKind`)
+- [ ] T058 [P] [US1] Write `ServiceAccountSessionService` tests in `internal/domain/oauth2session/service_account_session_test.go`: first token stored as a session, reuse when reusable, another account, another account version, other requested scopes and an expired token each replace the session in place and keep its ID, excess scopes computed, concurrent requests obtain one token, the flight key starts with the kind (FR-016, FR-020, FR-026, FR-027, SR-005; data-model.md `Service Account Session.Scope`, `Service Account Session.TokenType`, `Service Account Session.EncryptionContext`, `Service Account Session.PrincipalKind`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.AccessTokenExpiresAt`)
 - [ ] T059 [P] [US1] Write exchange tests in `internal/domain/tokenexchange/service_test.go`: agent-subject response members, no `scope`, `expires_in` present and omitted, fail closed without a token provider; human response changed only by `subject_category: human` (FR-019; R13)
 - [ ] T060 [P] [US1] Write handler tests in `internal/adapters/http/enduser/oauth2_token_test.go` and `internal/adapters/http/enduser/authzen_evaluation_test.go`: rendered members, and the exact audit key sets of contracts/observability.md § 1 with no `principal`, an anonymous `actor` and no stored JWT (FR-029, SR-003, SR-008)
 
@@ -174,7 +174,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T062 [US1] Implement Rules 5–9 in `internal/domain/tokenexchange/agent_subject_grant.go` under the span `tokenexchange.resolve_agent_grant`: grant read and expiry, `AgentGrantStale`, coverage through the existing `resolveGrantCoverage`, link load, credential-free ceiling read and `CeilingContains` (FR-006 to FR-010, SR-004; R3, R5)
 - [ ] T063 [US1] Project the agent permit in `internal/domain/tokenexchange/evaluation.go` (subject, category, grant version, freshness) and add `subject_category: human` to the human permit (FR-013; API-002)
 - [ ] T064 [P] [US1] Implement `StoredJWTSource` in `internal/domain/oauth2session/stored_jwt_source.go` and export the credential-document decoding it needs from `internal/domain/model/service_account_credential.go` (FR-018, SR-003, SR-009)
-- [ ] T065 [US1] Implement `ServiceAccountSessionService` in `internal/domain/oauth2session/service_account_session.go` for the permitted path: full account read, reuse, source call under `singleflight` and `WithLockedServiceAccountSession`, encryption under the service context, the span `oauth2session.service_account_token` and the record `session.service_account.obtained` (FR-016, FR-026, FR-027; R7, R9, R10)
+- [ ] T065 [US1] Implement `ServiceAccountSessionService` in `internal/domain/oauth2session/service_account_session.go` for the permitted path: full account read, reuse or replacement in place, source call under `singleflight` and `WithLockedServiceAccountSession`, encryption under the service context, the span `oauth2session.service_account_token` and the record `session.service_account.obtained` (FR-016, FR-026, FR-027; R7, R9, R10; data-model.md `Service Account Session.Scope`, `Service Account Session.EncryptedAccessToken`, `Service Account Session.TokenType`, `Service Account Session.EncryptionContext`)
 - [ ] T066 [US1] Route an agent-subject decision to the token provider and build the response in `internal/domain/tokenexchange/service.go` and `response.go`; add `subject_category: human` to the human response (FR-019; API-004)
 - [ ] T067 [US1] Render `subject_category` and `grant.version` and add the audit keys and span attributes of contracts/observability.md §§ 1 and 5, including `excess_scopes`, in `internal/adapters/http/enduser/oauth2_token.go` and `internal/adapters/http/enduser/authzen_evaluation.go` (FR-020, FR-029)
 - [ ] T068 [US1] Run Scenarios 1.1–1.6 in `tests/e2e/agent_subject_exchange_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
@@ -193,14 +193,14 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 - [ ] T069 [P] [US2] Write one resolver test per denial of Rules 5–9 in `internal/domain/tokenexchange/agent_subject_grant_test.go`: the detail, no `error_uri`, no `scope`, the dependencies after the failing rule not called, every stale case reported as `grant_stale`, a scope-less service passing the ceiling but still needing a link (FR-006 to FR-011)
 - [ ] T070 [P] [US2] Write classification tests in `internal/domain/tokenexchange/evaluation_test.go`: an agent-subject denial is a decision with an empty consent URL, a human denial keeps its URL, no status `400` for an agent subject, a dependency failure stays an error (FR-014)
-- [ ] T071 [P] [US2] Write exchange-time tests in `internal/domain/oauth2session/service_account_session_test.go`: account gone, ceiling repeated on the full account, unknown kind; each without a source call and without a session read (FR-010, SR-002, SR-005; R12)
+- [ ] T071 [P] [US2] Write exchange-time tests in `internal/domain/oauth2session/service_account_session_test.go`: account gone, ceiling repeated on the full account, unknown kind, account not ready; each without a source call and without a session read; a session's expired token is never returned for an account that is not ready (FR-010, FR-015, SR-002, SR-005; R12)
 - [ ] T072 [P] [US2] Write handler tests in `internal/adapters/http/enduser/oauth2_token_test.go` and `internal/adapters/http/enduser/authzen_evaluation_test.go`: each constant description of contracts/enduser-api.md § 2.2, `subject_category: agent` on the error body, no `error_uri` and `scope`, `reason_user` omitted, denial audit record with its reason and no `principal` (FR-011, FR-014, FR-029)
 
 ### Implementation for User Story 2
 
 - [ ] T073 [US2] Build every denial of Rules 5–9 without `WithErrorURI` and with its detail in `internal/domain/tokenexchange/agent_subject_grant.go`, and keep the resolver's scope hint limited to errors that have an `error_uri` (FR-011; R6)
 - [ ] T074 [US2] Add the closed set of agent-subject denial details and the category-aware `classify` in `internal/domain/tokenexchange/evaluation.go`; remove the `400` mapping for `subject_category_unsupported` from the evaluation path (FR-014; API-001)
-- [ ] T075 [US2] Map the exchange-time conditions of T071 to their details in `internal/domain/oauth2session/service_account_session.go` and translate them to `access_denied` in `internal/domain/tokenexchange/service.go` (FR-010, FR-015; R12)
+- [ ] T075 [US2] Map the exchange-time conditions of T071, including the not-ready refusal before any session is considered, to their details in `internal/domain/oauth2session/service_account_session.go` and translate them to `access_denied` in `internal/domain/tokenexchange/service.go` (FR-010, FR-015; R12)
 - [ ] T076 [US2] Render the descriptions and the error-body member in `internal/adapters/http/enduser/oauth2_token.go`, and omit `reason_user` and add `subject_category` in `internal/adapters/http/enduser/authzen_evaluation.go` (API-003, API-004; A2)
 - [ ] T077 [US2] Run Scenarios 2.1–2.8 in `tests/e2e/agent_subject_exchange_denial_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
 
@@ -260,20 +260,20 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 **Goal**: A rotated credential, a changed link and an expired stored JWT show in the next exchange, and the sweep removes sessions whose grant or link is gone.
 
+The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. This phase adds the sweep and runs Scenarios 4.1–4.4 as their end-to-end evidence.
+
 **Independent Test**: Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` pass.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T094 [P] [US4] Write replacement tests in `internal/domain/oauth2session/service_account_session_test.go`: another account, another account version, other requested scopes and an expired token each replace the session in place; an account that is not ready is refused and its session's expired token is never returned (FR-015, FR-016, SR-005; data-model.md `Service Account Session.ServiceAccountVersion`, `Service Account Session.AccessTokenExpiresAt`)
-- [ ] T095 [P] [US4] Write sweep tests in `internal/domain/oauth2session/sweep_test.go`: removal for a missing grant, an expired grant and a changed link; a stale grant keeps the session; a dry run counts only; a conditional delete lost to a concurrent replacement is not counted; a renewable fake source is renewed through the full decision; the human pass and its counters unchanged (FR-028)
-- [ ] T096 [P] [US4] Write a handler test in `internal/adapters/http/handlers/admin/session_sweep_handler_test.go` for `service_account_sessions_removed`, and a metric test for the attribute set of `oauth2session.sweep.service_account_sessions_removed` in `internal/domain/oauth2session/sweep_test.go` (API-007; contracts/observability.md § 5)
+- [ ] T094 [P] [US4] Write sweep tests in `internal/domain/oauth2session/sweep_test.go`: removal for a missing grant, an expired grant and a changed link; a stale grant keeps the session; a dry run counts only; a conditional delete lost to a concurrent replacement is not counted; a renewable fake source is renewed through the full decision; the human pass and its counters unchanged (FR-028)
+- [ ] T095 [P] [US4] Write a handler test in `internal/adapters/http/handlers/admin/session_sweep_handler_test.go` for `service_account_sessions_removed`, and a metric test for the attribute set of `oauth2session.sweep.service_account_sessions_removed` in `internal/domain/oauth2session/sweep_test.go` (API-007; contracts/observability.md § 5)
 
 ### Implementation for User Story 4
 
-- [ ] T097 [US4] Implement the not-ready refusal and the replacement conditions in `internal/domain/oauth2session/service_account_session.go` (FR-015, FR-016)
-- [ ] T098 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, renewal through `ServiceAccountSessionService` for a renewable source, the counter and the record `session.service_account.removed` (FR-028; R11)
-- [ ] T099 [US4] Wire the sweep's new dependencies in `internal/app/builder.go` (Principle XII)
-- [ ] T100 [US4] Run Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
+- [ ] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, renewal through `ServiceAccountSessionService` for a renewable source, the counter and the record `session.service_account.removed` (FR-028; R11)
+- [ ] T097 [US4] Wire the sweep's new dependencies in `internal/app/builder.go` (Principle XII)
+- [ ] T098 [US4] Run Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
 
 **Checkpoint**: All five user stories work
 
@@ -281,12 +281,12 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ## Phase 8: Documentation
 
-- [ ] T101 [P] Explain to MCP authors in `docs/guides/token-exchange-gateway.md` and `docs/concepts/token-exchange.md` what token arrives, that validation does not change, when the MCP can tell agents apart, that the broker adds no permission sets or workload attribution, and when a rotation reaches the MCP (FR-030)
-- [ ] T102 [P] Describe `subject_category`, the agent-subject denials with their reasons, the difference between the delegation check and the exchange for an account that is not ready, and that agents never obtain human approval, in `docs/guides/token-exchange-gateway.md`, `docs/guides/agentgateway-token-exchange.md`, `docs/concepts/delegation-and-consent.md` and `docs/reference/extproc-token-cache.md` (FR-031)
-- [ ] T103 [P] Replace the statements that issue #473 must add request-time enforcement in `docs/guides/manage-agents-and-services.md` with a description of that enforcement and of `service_account_sessions_removed` (FR-031)
-- [ ] T104 [P] Add the new terms to `docs/concepts/glossary.md` (Principle V)
-- [ ] T105 Replace the "#473 must" obligations in `ARCHITECTURE.md` with the implemented behaviour (Principle II)
-- [ ] T106 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (root `AGENTS.md`, Development Workflow)
+- [ ] T099 [P] Explain to MCP authors in `docs/guides/token-exchange-gateway.md` and `docs/concepts/token-exchange.md` what token arrives, that validation does not change, when the MCP can tell agents apart, that the broker adds no permission sets or workload attribution, and when a rotation reaches the MCP (FR-030)
+- [ ] T100 [P] Describe `subject_category`, the agent-subject denials with their reasons, the difference between the delegation check and the exchange for an account that is not ready, and that agents never obtain human approval, in `docs/guides/token-exchange-gateway.md`, `docs/guides/agentgateway-token-exchange.md`, `docs/concepts/delegation-and-consent.md` and `docs/reference/extproc-token-cache.md` (FR-031)
+- [ ] T101 [P] Replace the statements that issue #473 must add request-time enforcement in `docs/guides/manage-agents-and-services.md` with a description of that enforcement and of `service_account_sessions_removed` (FR-031)
+- [ ] T102 [P] Add the new terms to `docs/concepts/glossary.md` (Principle V)
+- [ ] T103 Replace the "#473 must" obligations in `ARCHITECTURE.md` with the implemented behaviour (Principle II)
+- [ ] T104 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (root `AGENTS.md`, Development Workflow)
 
 ---
 
@@ -294,65 +294,65 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Design Phase Verification [MANDATORY]
 
-- [ ] T107 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
-- [ ] T108 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the four new and nine revised terms (Principle V)
-- [ ] T109 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
-- [ ] T110 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
-- [ ] T111 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)
-- [ ] T112 Verify that the PR description references the maintainer's confirmation of A1–A3 (Principle X)
-- [ ] T113 Verify that migration `062` is the only schema change and is documented (Principle IX)
-- [ ] T114 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded JWT claims (Principle XIV)
-- [ ] T115 Verify that all 29 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
-- [ ] T116 Verify that every new log event, span, span attribute and the new instrument is in contracts/observability.md (Principle XV)
+- [ ] T105 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
+- [ ] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the four new and nine revised terms (Principle V)
+- [ ] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
+- [ ] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
+- [ ] T109 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)
+- [ ] T110 Verify that the PR description references the maintainer's confirmation of A1–A3 (Principle X)
+- [ ] T111 Verify that migration `062` is the only schema change and is documented (Principle IX)
+- [ ] T112 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded JWT claims (Principle XIV)
+- [ ] T113 Verify that all 29 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
+- [ ] T114 Verify that every new log event, span, span attribute and the new instrument is in contracts/observability.md (Principle XV)
 
 ### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope**:
-- [ ] T117 Verify that no unrelated remediation was added and that approved issue URLs appear only under Future Work (Feature Scope & Deferred Findings)
+- [ ] T115 Verify that no unrelated remediation was added and that approved issue URLs appear only under Future Work (Feature Scope & Deferred Findings)
 
 **API & Documentation** (Principles IV, X):
-- [ ] T118 [P] Verify that the handlers match the OpenAPI documents exactly, including the examples; run `just openapi-validate` and `just openapi-routes`
-- [ ] T119 [P] Verify that the rendered API reference under `docs/reference/api.md` and `docs/api/` matches the documents
+- [ ] T116 [P] Verify that the handlers match the OpenAPI documents exactly, including the examples; run `just openapi-validate` and `just openapi-routes`
+- [ ] T117 [P] Verify that the rendered API reference under `docs/reference/api.md` and `docs/api/` matches the documents
 
 **Architecture & Documentation** (Principle II):
-- [ ] T120 Verify that `ARCHITECTURE.md` describes the branch, the inventory, the storage change and the sweep
-- [ ] T121 [P] Verify that the ADR in `adrs/` has status Accepted and agrees with the implementation; revise it in this PR where they differ
+- [ ] T118 Verify that `ARCHITECTURE.md` describes the branch, the inventory, the storage change and the sweep
+- [ ] T119 [P] Verify that the ADR in `adrs/` has status Accepted and agrees with the implementation; revise it in this PR where they differ
 
 **Configuration** (Principle VII):
-- [ ] T122 [P] Verify that the broker and ExtProc read no new setting outside their configuration systems
-- [ ] T123 Verify that the Helm chart is unchanged and that this is correct
+- [ ] T120 [P] Verify that the broker and ExtProc read no new setting outside their configuration systems
+- [ ] T121 Verify that the Helm chart is unchanged and that this is correct
 
 **Database & Persistence** (Principle IX):
-- [ ] T124 [P] Verify the migration's number, naming, atomicity and explicit columns
-- [ ] T125 [P] Verify that apply, rollback and re-apply are tested on PostgreSQL
-- [ ] T126 [P] Verify that both new repositories are tested on PostgreSQL with the production migrations, and that the isolation inventory covers every new method
-- [ ] T127 Verify that domain services use the focused ports and that domain and HTTP unit tests use focused port doubles
-- [ ] T128 Verify that the adapter follows `docs/STORAGE_EXTENSION_GUIDE.md`
+- [ ] T122 [P] Verify the migration's number, naming, atomicity and explicit columns
+- [ ] T123 [P] Verify that apply, rollback and re-apply are tested on PostgreSQL
+- [ ] T124 [P] Verify that both new repositories are tested on PostgreSQL with the production migrations, and that the isolation inventory covers every new method
+- [ ] T125 Verify that domain services use the focused ports and that domain and HTTP unit tests use focused port doubles
+- [ ] T126 Verify that the adapter follows `docs/STORAGE_EXTENSION_GUIDE.md`
 
 **Security** (Principles I, III):
-- [ ] T129 Verify that every step of the agent-subject branch fails closed and that no setting weakens a check (SR-001, SR-002)
-- [ ] T130 [P] Verify that no cryptography was added outside `ports.EncryptionPort` (SR-009)
-- [ ] T131 [P] Verify that every permit, exchange and denial for an agent subject is logged as contracts/observability.md states (SR-008)
+- [ ] T127 Verify that every step of the agent-subject branch fails closed and that no setting weakens a check (SR-001, SR-002)
+- [ ] T128 [P] Verify that no cryptography was added outside `ports.EncryptionPort` (SR-009)
+- [ ] T129 [P] Verify that every permit, exchange and denial for an agent subject is logged as contracts/observability.md states (SR-008)
 
 **Coding Standards** (Principle XV):
-- [ ] T132 Verify the new and changed log calls, spans and the instrument against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`
-- [ ] T133 Verify that the required tests exist: stored JWT absent from logs and spans, exact key sets, no `principal` and no agent UUID under `actor` for agent subjects, the metric's attribute set
-- [ ] T134 Verify that no lint or standard check was disabled and that the only deviation is covered by the LOGGING.md § 8 amendment
+- [ ] T130 Verify the new and changed log calls, spans and the instrument against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`
+- [ ] T131 Verify that the required tests exist: stored JWT absent from logs and spans, exact key sets, no `principal` and no agent UUID under `actor` for agent subjects, the metric's attribute set
+- [ ] T132 Verify that no lint or standard check was disabled and that the only deviation is covered by the LOGGING.md § 8 amendment
 
 **Architecture Patterns** (Principle VI):
-- [ ] T135 Verify that handlers contain no decision logic and reach storage only through domain services
+- [ ] T133 Verify that handlers contain no decision logic and reach storage only through domain services
 
 **Testing** (Principle VIII):
-- [ ] T136 Verify that tests were written before the code they drive and changed minimally afterwards
-- [ ] T137 Verify that unit and integration tests cover every decision rule, reuse condition and repository method
-- [ ] T138 Verify that no Bash script validates code correctness
+- [ ] T134 Verify that tests were written before the code they drive and changed minimally afterwards
+- [ ] T135 Verify that unit and integration tests cover every decision rule, reuse condition and repository method
+- [ ] T136 Verify that no Bash script validates code correctness
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T139 Verify that each `It` maps to exactly one scenario and names it in a comment
-- [ ] T140 Verify that the E2E specs changed only in fixtures during implementation
-- [ ] T141 Verify the structure `Describe` → `Context` → `It` and the patterns of `tests/e2e/README.md`
-- [ ] T142 Run `just test-e2e-backend` and `just test-e2e-extproc`; all specs pass
-- [ ] T143 Run `just verify` as the full gate of `CONTRIBUTING.md`
+- [ ] T137 Verify that each `It` maps to exactly one scenario and names it in a comment
+- [ ] T138 Verify that the E2E specs changed only in fixtures during implementation
+- [ ] T139 Verify the structure `Describe` → `Context` → `It` and the patterns of `tests/e2e/README.md`
+- [ ] T140 Run `just test-e2e-backend` and `just test-e2e-extproc`; all specs pass
+- [ ] T141 Run `just verify` as the full gate of `CONTRIBUTING.md`
 
 ---
 
@@ -360,7 +360,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Phase Dependencies
 
-- **Phase 0** → **Phase 1** → **Phase 2** (2a, 2b, 2c, 2d, 2g in parallel; 2f after 2c; T020 after 2c, 2d and T032) → **Phase 2.7** → **Phase 2.5** → story phases → **Phase 8** → **Phase N**.
+- **Phase 0** → **Phase 1** → **Phase 2** (2a, 2b, 2c, 2d, 2g in parallel; 2f after 2c; T020 after 2c, 2d and T031) → **Phase 2.7** → **Phase 2.5** → story phases → **Phase 8** → **Phase N**.
 - T020 blocks Phase 2.7 and everything after it.
 
 ### User Story Dependencies
@@ -378,7 +378,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Parallel Opportunities
 
-- Phase 2: T007, T011, T012, T015, T017, T032, T033 with each other; T024–T028 with each other after T021–T023.
+- Phase 2: T007, T011, T012, T015, T017, T031, T032 with each other; T023–T027 with each other after T021–T022.
 - Phase 2.7: T037, T038, T039, T041.
 - Phase 2.5: T045, T047, T049, T050, T053.
 - Each story's test tasks marked [P].
