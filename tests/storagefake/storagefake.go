@@ -85,11 +85,11 @@ func New() *Storage {
 			ports.ServiceAccountSessionRepository
 		}{},
 		ServiceAccountSessionSweep: noServiceAccountSessions{},
-		UserGrants:               struct{ ports.UserGrantRepository }{},
-		UserSessions:             sessions,
-		UserGrantQueries:         struct{ ports.UserGrantQueryRepository }{},
-		UserSessionQueries:       sessions,
-		ServiceSessionReferences: sessions,
+		UserGrants:                 struct{ ports.UserGrantRepository }{},
+		UserSessions:               sessions,
+		UserGrantQueries:           struct{ ports.UserGrantQueryRepository }{},
+		UserSessionQueries:         sessions,
+		ServiceSessionReferences:   sessions,
 		PermissionSetGrantReferences: struct {
 			ports.PermissionSetGrantReferenceCounter
 		}{},
