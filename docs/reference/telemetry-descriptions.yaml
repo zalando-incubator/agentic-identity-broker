@@ -131,6 +131,7 @@ spans:
   storage.list_active_services_by_principal.user_session: Lists the services of the sessions of a principal that do not require reauthentication.
   storage.list_agents_by_principal_and_service.user_grant: Lists the agents whose grants from a principal include a service, including expired grants.
   storage.list_by_permission_set.agent: Lists the agents that declare a permission set, for the check before a permission set update.
+  storage.list_by_principal.domain_event: Reads one page of the ledger rows of one principal for the listed event identifiers, newest first, through the connection pool. It serves the activity API.
   storage.list_by_principal.user_session: Lists the sessions of a principal, including those that require reauthentication.
   storage.list_by_principal_and_agent.user_grant: Lists the grants of a principal and agent pair, including expired ones.
   storage.list_expiring.user_session: Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected.

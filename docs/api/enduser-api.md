@@ -4,7 +4,7 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
-## Third-party caller policy (End-User API 2.4.0)
+## Third-party caller policy (End-User API 2.5.0)
 
 Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
 policy with `token_exchange.authorization.type`: CEL by default, or a dedicated OPA engine.
@@ -70,7 +70,102 @@ and [coordinated ExtProc compatibility](../reference/token-exchange.md#coordinat
 A permit may remain reusable until its original expiry (at most 60 seconds) after a denying
 policy/label change; neither update automatically revokes issued tokens. Existing
 permit/consent-denial schemas and request shapes are preserved in
-[the canonical OpenAPI 2.4.0](../../api/enduser/openapi.yaml).
+[the canonical OpenAPI 2.5.0](../../api/enduser/openapi.yaml).
+
+## Activity
+
+API version 2.4.0 adds `GET /api/me/activity`. A signed-in user reads the record of what happened to their own access. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
+
+This version returns one kind of entry: `consent.grant.revoked`. It shows that the user's grant for an agent was revoked. The entry stays after the grant is gone.
+
+```http
+GET /api/me/activity?limit=2 HTTP/1.1
+Host: broker.example.com
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "attributes": {
+        "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+        "grant_id": "990e8400-e29b-41d4-a716-446655440020",
+        "granted_permission_sets": [
+          {"permission_set_id": "770e8400-e29b-41d4-a716-446655440001"}
+        ],
+        "references": [
+          {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+          {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+          {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub Production"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+### What an entry contains
+
+| Member | Meaning |
+| --- | --- |
+| `id` | Stable identifier of the entry. |
+| `event` | The kind of entry. Later versions add kinds. Show a generic entry for a kind that you do not know, or skip it. |
+| `occurred_at` | The instant of the event in UTC. |
+| `attributes` | Details that depend on `event`. A member is absent when the broker did not record it or could not validate it. |
+
+For `consent.grant.revoked`, `attributes` can contain these members:
+
+| Member | Meaning |
+| --- | --- |
+| `agent_id` | The agent that lost access. |
+| `grant_id` | The revoked grant. The grant no longer exists. |
+| `granted_permission_sets` | The permission sets that the grant held when it was revoked. Each element has a `permission_set_id`. |
+| `references` | The names of the agent, the permission sets, and the services at the time of the event. |
+
+A reference has a `type` (`agent`, `permission_set`, or `service`), an `id`, and a `display_name`. Select a reference by `type` and `id`. The position in the list has no meaning. An ID in the entry can have no reference. A `display_name` is plain text. Do not render it as markup.
+
+An entry describes the past. A later rename or deletion of an agent, a permission set, or a service does not change it. To show the current state of an object, read that object from its own operation.
+
+### Whose activity
+
+The broker takes the user from the authenticated request only. The operation has no parameter that selects a user. A user gets only their own entries.
+
+### Pages
+
+The entries are ordered from the newest to the oldest.
+
+- `limit` sets the maximum number of entries of a page. It is an integer from 1 to 100. The default is 50. Write it in decimal digits without a sign or leading zeros.
+- `next_cursor` is present when older entries exist. Send its value as `cursor` to read the next page. When `next_cursor` is absent, you have the last page.
+- A page that you read with a cursor can be empty. Then no older entries remain. Keep the entries that you show.
+- A cursor is opaque. Do not read it or build it. You can change `limit` between pages.
+- An entry that is stored while you read does not move the entries of later pages. The pages of one pass do not repeat or skip an older entry. An entry that is newer than your first page is not in that pass. Read again without `cursor` to get it.
+
+```http
+GET /api/me/activity?limit=2&cursor=AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yNng HTTP/1.1
+Host: broker.example.com
+```
+
+### Errors
+
+| Status | `message` | Cause |
+| --- | --- | --- |
+| `400` | `limit must be between 1 and 100` | `limit` is not an integer from 1 to 100 in the form above, is empty, or is repeated. |
+| `400` | `cursor is not valid` | `cursor` is not a cursor of this operation, is empty, or is repeated. |
+| `400` | `query parameter is not supported` | The request has a query parameter other than `limit` and `cursor`, or the query string cannot be decoded. |
+| `401` | | The request has no authenticated user. |
+| `404` | `activity is not available` | This deployment does not offer activity. |
+
+An empty `data` list has two meanings:
+
+- On the first page (a request without `cursor`), the user has no visible activity.
+- On a page that you read with a cursor, no older entries remain. Keep the entries that you show.
+
+A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
+
+The responses of this operation have `Cache-Control: no-store`. Do not store them in a shared cache.
 
 ## Authorization Redirect URIs
 

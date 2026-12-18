@@ -164,7 +164,7 @@ A grant that holds a capability its permission set no longer includes is denied 
 denied with `grant_permission_set_undeclared`. Both carry the consent URL, so the user can consent
 again.
 
-### OPA caller-policy denial (End-User API 2.4.0)
+### OPA caller-policy denial (End-User API 2.5.0)
 
 OPA denial is a third decision variant, separate from consent denial. It carries no grant details,
 consent URL, permit context or `reason_user`, even when delegation resolution failed:
@@ -216,7 +216,7 @@ Errors are never decisions. Every error is `Cache-Control: no-store` and uses th
 
 ### Terminal caller-policy denial
 
-**Coordinated compatibility:** use an ExtProc version that understands the End-User API 2.4.0
+**Coordinated compatibility:** use an ExtProc version that understands the End-User API 2.5.0
 no-consent `client_policy_denied` variant when enabling broker OPA authorization with grant context.
 Older consumers may reject it as `invalid_response`/503 rather than return the intended terminal
 403. This is not a consent problem; opening a consent screen cannot override caller policy.

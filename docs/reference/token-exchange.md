@@ -352,7 +352,7 @@ automatically revoke issued tokens, including provider credentials already deliv
 
 ### Coordinated ExtProc compatibility
 
-Use an ExtProc version that recognizes the End-User API 2.4.0 caller-policy-denial variant when
+Use an ExtProc version that recognizes the End-User API 2.5.0 caller-policy-denial variant when
 enabling this broker OPA policy with grant context. Older consumers may treat its no-consent
 denial as an invalid response/503 rather than the intended terminal 403; it is not consent recovery.
 On both header-only and body-bearing paths, updated ExtProc recognizes exactly

@@ -30,7 +30,7 @@ exact-rule admission, retained revisions, no policy-time networking).
   normalized `context.service.resource_uri` is always present and authoritative for the target
   ([contracts/policy-input-decision.md](contracts/policy-input-decision.md)).
 - **Outcomes.** Exchange: deny `403 access_denied` without `error_uri`, faults `500 server_error`.
-  AuthZEN: deny `200 decision:false` with `client_policy_denied`, faults `503`; End-User API `2.4.0`
+  AuthZEN: deny `200 decision:false` with `client_policy_denied`, faults `503`; End-User API `2.5.0`
   ([contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml)).
 - **ExtProc consumer (Proposed D-EXTPROC/API-EXTPROC).** Recognize the exact no-consent policy
   denial as an uncached terminal 403 on both paths, before resolution/exchange errors, with no
@@ -84,7 +84,7 @@ code, approval, completed tasks or validation results. `tasks.md` tracks impleme
 - [x] **Config Examples**: `examples/config/token-exchange-opa.yaml`, `examples/config/opa/token-exchange/` (bootstrap, Rego, data) and an entry in `examples/config/README.md`.
 - [x] **Helm Deployment Contract**: The broker chart deploys token exchange: `values.yaml`, `values.schema.json`, `templates/configmap.yaml` (render `cel` only for `type: cel`, `opa` only for `type: opa`) and the chart README.
 - [x] **API Design First**: [contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml) before implementation.
-- [x] **API Documentation**: `api/enduser/openapi.yaml` (`2.4.0`) and `docs/api/` rendering.
+- [x] **API Documentation**: `api/enduser/openapi.yaml` (`2.5.0`) and `docs/api/` rendering.
 - [x] **API Changes**: Registered as API-CFG, API-LEGACY, API-INPUT, API-EVAL-DENY, API-EVAL-FAULT, API-TOKEN-DOC, API-DIAG, API-EXTPROC; implementation waits for sign-off.
 - [x] **Database Design**: N/A. No schema change.
 - [x] **E2E Acceptance Tests**: Every spec scenario (24) has one `It()` in `tests/e2e/opa_token_exchange_authorization_test.go` (23 broker scenarios) or `tests/e2e/extproc/opa_token_exchange_denial_test.go` (Scenario 2.6), written before implementation.
@@ -99,7 +99,7 @@ code, approval, completed tasks or validation results. `tasks.md` tracks impleme
 - [x] **Architecture Docs**: `ARCHITECTURE.md` (glossary, token-exchange flow, policy consumers).
 - [x] **ADRs**: Draft `20261211-131810-opa-token-exchange-authorization` (Accepted on merge, Approval Item ADR-TXOPA).
 - [x] **Library-First Security**: OPA SDK and existing JWT/CEL libraries; no custom crypto.
-- [x] **Zalando Guidelines**: New response variant is additive and opt-in; `2.4.0` minor version.
+- [x] **Zalando Guidelines**: New response variant is additive and opt-in; `2.5.0` minor version.
 - [x] **End-User Docs**: `docs/configuration.md`, `docs/reference/token-exchange.md`, `docs/api/`.
 - [x] **Migration Testing**: N/A.
 - [x] **Hexagonal Architecture**: Domain `CallerPolicy` depends on `ports.PolicySource`; the OPA adapter implements it; handlers pass transport facts only; wiring in the builder (Principle XII). The `portbypass` and `routingwiring` analyzers merged on `main` (#728) enforce this: approval middleware and the token/evaluation handlers call only domain services, never a `//repolint:drivenport` repository, and routing constructs nothing.
@@ -305,7 +305,7 @@ the PR. No approval is recorded by this plan. Details point at the authoritative
 | API-CFG | API | Proposed: `token_exchange.authorization.type: opa` and the `opa.*` keys with omitted/explicit-zero use-time defaults and positive inclusive ranges; file, environment, CLI and Helm with explicit flag > environment > file > use-time default precedence | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:9-53; specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:106-125 |
 | API-LEGACY | Decision | Proposed: the ignored placeholders `opa.policy_url`/`opa.policy_path` and every unknown `opa` key now fail startup naming the key (backward-incompatible for configs that set them) | specs/20261211-123753-opa-token-exchange/contracts/token-exchange-opa-config.yaml:55-67 |
 | API-INPUT | API | Proposed: closed policy input `type: token_exchange`, broker-set top-level `operation: exchange\|evaluation` (absent on approval/impersonation), with claim maps, resolved `service`/`agent` with labels, always-present normalized service.resource_uri as target authority, and matching all-or-nothing Grant Context members | specs/20261211-123753-opa-token-exchange/contracts/policy-input-decision.md:10-78 |
-| API-EVAL-DENY | API | Proposed: AuthZEN OPA deny is HTTP 200 `AccessEvaluationPolicyDenial` (`client_policy_denied`, no `reason_user`, `no-store`); End-User API 2.4.0 | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:9-45 |
+| API-EVAL-DENY | API | Proposed: AuthZEN OPA deny is HTTP 200 `AccessEvaluationPolicyDenial` (`client_policy_denied`, no `reason_user`, `no-store`); End-User API 2.5.0 | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:9-45 |
 | API-EVAL-FAULT | API | Proposed: AuthZEN OPA invalid decision or evaluation failure is HTTP 503 with the existing `ErrorResponse` body, `no-store`, echoed `X-Request-ID` | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:47-65 |
 | API-TOKEN-DOC | API | Proposed: `/oauth2/token` under OPA returns `invalid_target` before policy, a deny as `403 access_denied` without `error_uri` hiding grant state, faults as `500 server_error`; no wire-format change | specs/20261211-123753-opa-token-exchange/contracts/openapi-enduser-delta.yaml:67-76 |
 | API-DIAG | API | Proposed: token-exchange span, metrics, log events and audit attributes; impersonation names unchanged; `opa_*` diagnostics also for third-party exchange; ExtProc reuses bounded denial signals for the new outcome | specs/20261211-123753-opa-token-exchange/contracts/observability.md:12-103 |
