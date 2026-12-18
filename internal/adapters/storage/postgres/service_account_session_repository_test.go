@@ -141,6 +141,31 @@ func TestServiceAccountSessionRepository_LockedReplaceInsertsAndUpdatesInPlace(t
 	assert.Equal(t, []byte("token-v2"), kept.EncryptedAccessToken)
 }
 
+func TestServiceAccountSessionRepository_LockedReplaceKeepsStoredIdentityWhenCallbackMutatesCurrent(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	ctx := context.Background()
+	first := storeServiceAccountSession(t, f.repo, f.newSession("token-v1", []string{"read"}))
+	reloadedFirst, err := f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
+	require.NoError(t, err)
+
+	stored, err := f.repo.WithLockedServiceAccountSession(ctx, f.agent.ID, f.account.ServiceID,
+		func(_ context.Context, current *storage.UserSession) (*storage.UserSession, error) {
+			*current = *f.newSession("token-v2", []string{"read"})
+			current.InitiatedAt = current.InitiatedAt.Add(time.Hour)
+			return current, nil
+		})
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, stored.ID, "the locked row's ID wins over a callback that overwrites current in place")
+
+	found, err := f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, found.ID)
+	assert.Equal(t, []byte("token-v2"), found.EncryptedAccessToken)
+	assert.WithinDuration(t, reloadedFirst.InitiatedAt, found.InitiatedAt, 0, "a replacement keeps the stored initiation time")
+	assert.WithinDuration(t, found.InitiatedAt, stored.InitiatedAt, 0, "the returned session matches the stored row")
+	assert.WithinDuration(t, found.CreatedAt, stored.CreatedAt, 0)
+}
+
 func TestServiceAccountSessionRepository_ScopeLessSessionRoundTrips(t *testing.T) {
 	f := newServiceAccountSessionFixture(t)
 	storeServiceAccountSession(t, f.repo, f.newSession("scope-less", []string{}))

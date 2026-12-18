@@ -174,6 +174,10 @@ func (r *ServiceAccountSessionRepository) WithLockedServiceAccountSession(ctx co
 	lockSpanEnded = true
 	endLockSpan(nil)
 
+	var stored storage.UserSession
+	if current != nil {
+		stored = *current
+	}
 	replacement, err := replace(ctx, current)
 	if err != nil {
 		return nil, err
@@ -186,8 +190,9 @@ func (r *ServiceAccountSessionRepository) WithLockedServiceAccountSession(ctx co
 			return nil, err
 		}
 		if current != nil {
-			replacement.ID = current.ID
-			replacement.CreatedAt = current.CreatedAt
+			replacement.ID = stored.ID
+			replacement.CreatedAt = stored.CreatedAt
+			replacement.InitiatedAt = stored.InitiatedAt
 		}
 		if err := r.writeReplacement(commitCtx, tx, replacement, current != nil); err != nil {
 			return nil, classifyServiceAccountSessionError(operation, err)
