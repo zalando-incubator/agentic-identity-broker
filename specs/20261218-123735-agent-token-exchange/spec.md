@@ -216,6 +216,71 @@ grant_context:
                            # false: subject_category and granted_permission_sets come from the exchange response
 ```
 
+Morgan deploys one gateway policy bundle for humans and agents on the issues MCP. Only the `subject_category` condition is new; the rest uses the existing input and decision contract.
+
+```rego
+package aib.extproc.authz
+
+import rego.v1
+
+tool_capabilities := {
+	"issues.list": "platform-read",
+	"issues.triage_queue": "platform-read",
+	"issues.close": "platform-write",
+	"issues.delete": "platform-write",
+}
+
+# The high-volume triage queue is reserved for agents. On a header-only request with grant
+# context disabled, subject_category is absent, so an unknown subject never matches.
+agent_only_tools := {"issues.triage_queue"}
+
+granted(capability) if {
+	some entry in input.context.granted_capabilities
+	entry.canonical_id == capability
+}
+
+tool := input.mcp.tool_name if input.type == "mcp_tool_call"
+
+allow if {
+	input.type == "mcp_method"
+	input.mcp.method in {"initialize", "notifications/initialized", "ping", "tools/list"}
+}
+
+allow if {
+	input.type == "mcp_headers_only"
+	input.attributes.request.http.method == "GET"
+}
+
+allow if {
+	not tool in agent_only_tools
+	tool != "issues.delete"
+	granted(tool_capabilities[tool])
+}
+
+allow if {
+	tool in agent_only_tools
+	input.context.subject_category == "agent"
+	granted(tool_capabilities[tool])
+}
+
+# Written without a category condition: the gateway's approval gate refuses agent subjects.
+needs_approval if {
+	tool == "issues.delete"
+	granted("platform-write")
+}
+
+result := {"action": "allow"} if {
+	allow
+} else := {
+	"action": "approval_required",
+	"approval_context": {"description": "Deleting an issue needs a human's approval", "risk_level": "high"},
+} if {
+	needs_approval
+} else := {"action": "deny", "reasons": ["the grant does not allow this tool for this subject"]}
+```
+
+Human `alex@example.com` holds a user grant for `planner-bot` with Platform operator and both capabilities, and a session at `platform` whose provider token is `eyJ…alex-session`.
+
 ### Journey 1 — triage-bot calls the issues MCP as itself (User Stories 1 and 3; Scenarios 1.1, 1.3, 3.1)
 
 **Step 1 — 10:00:00: triage-bot obtains a self token with its own broker secret.** This is today's `client_credentials` grant, unchanged.
@@ -332,7 +397,7 @@ Cache-Control: no-store
 }
 ```
 
-The policy allows `issues.list` for `platform-read` and refuses `issues.close`, which needs `platform-write`. The MCP receives `Authorization: Bearer eyJ…triage-v1`, validates it against its own issuer as it does for every caller, and sees `sub: triage-bot`.
+The shared bundle allows `issues.list` and the agent-only `issues.triage_queue` for `platform-read`, and refuses `issues.close`, which needs `platform-write`, with `{"action": "deny", "reasons": ["the grant does not allow this tool for this subject"]}`. The MCP receives `Authorization: Bearer eyJ…triage-v1`, validates it against its own issuer as it does for every caller, and sees `sub: triage-bot`.
 
 **Step 4 — 10:00:20: planner-bot makes the same call.** The same two exchanges return `eyJ…planner-v1`, `granted_capabilities` with `platform-read` and `platform-write`, and `resource.scopes` `["read", "write"]`. `issues.close` is allowed for planner-bot.
 
@@ -443,6 +508,67 @@ The expired JWT is not returned although a service-account session still holds i
 **Step 5 — 12:40:00: Morgan replaces the credential.** The next exchange returns the new JWT.
 
 **Observable result**: each administrative change shows in the very next exchange at the broker. No exchange returned a token from an earlier credential, another account or an expired JWT.
+
+### Journey 5 — one policy bundle for a human and an agent (User Story 3; Scenarios 3.2, 3.4, 3.7)
+
+The gateway runs the shared bundle from the setup.
+
+**Step 1 — 13:00:00: Alex uses planner-bot, with grant context enabled.** Alex's token for planner-bot takes today's human path. The policy input's `context` holds, among the existing members:
+
+```json
+{
+  "subject_category": "human",
+  "principal": "alex@example.com",
+  "agent": { "id": "550e8400-e29b-41d4-a716-446655440001", "canonical_id": "planner-bot" },
+  "granted_capabilities": [
+    { "id": "660e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-read" },
+    { "id": "660e8400-e29b-41d4-a716-446655440002", "canonical_id": "platform-write" }
+  ]
+}
+```
+
+Only `subject_category` is *(new)*. `issues.close` is allowed and the MCP receives `eyJ…alex-session`; no service account is read. `issues.triage_queue` is refused, because it is reserved for agents. `issues.delete` yields `approval_required`, and the gateway creates an approval for Alex as today.
+
+**Step 2 — 13:05:00: planner-bot calls `issues.delete` with its self token.** The policy input holds `subject_category: agent`, no `principal` and both capabilities, so the bundle yields `approval_required`. The approval gate finds no principal and refuses:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+
+{
+  "error": "access_denied",
+  "error_description": "approval identity unavailable"
+}
+```
+
+No approval is created, and nothing is forwarded.
+
+**Step 3 — 13:10:00: on a second gateway with `grant_context.enabled: false`, planner-bot calls `issues.triage_queue`.** The request has a body, so the gateway exchanges first, and the policy input's `context` holds, among the existing members:
+
+```json
+{
+  "subject_category": "agent",
+  "granted_permission_sets_available": true,
+  "granted_permission_sets": {
+    "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440010"],
+    "770e8400-e29b-41d4-a716-446655440002": ["880e8400-e29b-41d4-a716-446655440010"]
+  }
+}
+```
+
+This mode has no `granted_capabilities` and no `agent`, so this gateway runs a bundle that decides on permission sets, as today. Its agent-only rule changes only in what it reads:
+
+```rego
+allow if {
+	tool in agent_only_tools
+	input.context.subject_category == "agent"
+	"880e8400-e29b-41d4-a716-446655440010" in input.context.granted_permission_sets["770e8400-e29b-41d4-a716-446655440001"]
+}
+```
+
+The call is allowed, and the MCP receives `eyJ…planner-v1`. planner-bot's session stream is a header-only `GET` that reaches the policy before any exchange, so its input holds no `subject_category`; the stream rule does not read it and allows the stream.
+
+**Observable result**: the same `subject_category` condition tells humans and agents apart in both gateway modes, and one bundle serves both categories. An agent never receives a human approval, whatever the policy says, and a policy never sees a category the gateway did not receive.
 
 ## Requirements *(mandatory)*
 
