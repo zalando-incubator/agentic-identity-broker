@@ -137,3 +137,23 @@ type (
 	TestProviderRepository = consentProviderRepository
 	TestSessionRepository  = consentSessionRepository
 )
+
+func (r *consentGrantRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *consentGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
+	panic("unexpected CountAgentsByPrincipalAndServiceID")
+}
+
+func (r *consentGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+	panic("unexpected ListByPrincipalAndServiceID")
+}
+
+func (r *consentSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *consentSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}

@@ -56,7 +56,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 			psID, serviceID := id.NewPermissionSetID(), id.NewServiceID()
 			testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional})
 			grant := &storage.UserGrant{
-				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
+				ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(psID, serviceID)},
 			}
@@ -101,7 +101,7 @@ func TestConsentRevocationDomainEvent(t *testing.T) {
 					return lookupCtx.Err()
 				},
 			}
-			service := newTestService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(capture)).
+			service := newTestService(nil, nil, grantRepo, grants, nil, nil, refreshRepo, nil, slog.New(capture)).
 				WithEventReferenceReader(refReader)
 			if tc.capabilityErr != nil {
 				service.WithCapabilities(failingResolver{err: tc.capabilityErr})
@@ -173,7 +173,7 @@ func (r failingResolver) GetByIDs(context.Context, []id.CapabilityID) ([]storage
 }
 
 func TestConsentRevocationSkipsReferencesWithoutInfoSink(t *testing.T) {
-	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID()}
+	grant := &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID()}
 	grants := &grantAuditRepository{mockGrantRepo: &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{grant.ID: grant}}}
 	cleanupErr := errors.New("refresh cleanup unavailable")
 	refreshRepo := &mockConsentRefreshRepo{err: cleanupErr}
@@ -186,7 +186,7 @@ func TestConsentRevocationSkipsReferencesWithoutInfoSink(t *testing.T) {
 			return nil
 		},
 	}
-	service := NewService(nil, nil, grants, nil, refreshRepo, nil, slog.New(logger)).
+	service := NewService(nil, nil, grants, grants, nil, nil, refreshRepo, nil, slog.New(logger)).
 		WithEventReferenceReader(refReader)
 	require.ErrorIs(t, service.RevokeConsentForPrincipal(t.Context(), grant.Principal, grant.AgentID), cleanupErr)
 	assert.NotContains(t, grants.grants, grant.ID)

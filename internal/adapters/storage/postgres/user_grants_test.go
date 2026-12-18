@@ -86,6 +86,7 @@ func ensureTestService(t *testing.T, adapter *Adapter, serviceID id.ServiceID) {
 func newUserGrant(principal id.Principal, agentID id.AgentID, entries ...storage.GrantedPermissionSetEntry) *storage.UserGrant {
 	now := time.Now().UTC()
 	return &storage.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             principal,
 		AgentID:               agentID,
 		GrantedPermissionSets: append([]storage.GrantedPermissionSetEntry(nil), entries...),
@@ -261,8 +262,8 @@ func TestUserGrantRepository(t *testing.T) {
 			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredPSID.String(), id.NewCapabilityID())
 
 			_, err := adapter.db.ExecContext(ctx,
-				`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
-				 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+				`INSERT INTO user_grants (id, principal_kind, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
+				 VALUES ($1, 'human', $2, $3, $4, $5::jsonb, $6, $7)`,
 				expiredGrantID.String(), string(principal), agent.ID.String(),
 				pastTime, grantedPS, pastTime, pastTime,
 			)
@@ -422,8 +423,9 @@ func TestUserGrantRepository(t *testing.T) {
 			assert.Equal(t, 0, count)
 
 			grant := &storage.UserGrant{
-				Principal: id.Principal("ps-count-user@example.com"),
-				AgentID:   agent.ID,
+				PrincipalKind: id.PrincipalKindHuman,
+				Principal:     id.Principal("ps-count-user@example.com"),
+				AgentID:       agent.ID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
 					PermissionSetID:      psID,
 					GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()},
@@ -458,8 +460,8 @@ func TestUserGrantRepository(t *testing.T) {
 			grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredPSID.String(), id.NewCapabilityID())
 
 			_, execErr := adapter.db.ExecContext(ctx,
-				`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
-				 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+				`INSERT INTO user_grants (id, principal_kind, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
+				 VALUES ($1, 'human', $2, $3, $4, $5::jsonb, $6, $7)`,
 				expiredGrantID.String(), "expired-ps-user@example.com", agent.ID.String(),
 				pastTime, grantedPS, pastTime, pastTime,
 			)
@@ -479,8 +481,8 @@ func TestUserGrantRepository(t *testing.T) {
 			now := time.Now().UTC()
 
 			_, execErr := adapter.db.ExecContext(ctx,
-				`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
-				 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+				`INSERT INTO user_grants (id, principal_kind, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
+				 VALUES ($1, 'human', $2, $3, $4, $5::jsonb, $6, $7)`,
 				futureGrantID.String(), "future-ps-user@example.com", agent.ID.String(),
 				futureTime, grantedPS, now, now,
 			)
@@ -538,8 +540,8 @@ func TestUserGrantRepository(t *testing.T) {
 		pastTime := time.Now().Add(-time.Hour).UTC()
 		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredEntry.PermissionSetID, expiredEntry.GrantedCapabilityIDs[0])
 		_, err := adapter.db.ExecContext(ctx,
-			`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+			`INSERT INTO user_grants (id, principal_kind, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
+			 VALUES ($1, 'human', $2, $3, $4, $5::jsonb, $6, $7)`,
 			id.NewGrantID().String(), string(principalA), expiredAgent.ID.String(), pastTime, grantedPS, pastTime, pastTime,
 		)
 		require.NoError(t, err)
@@ -569,8 +571,8 @@ func TestUserGrantRepository(t *testing.T) {
 		pastTime := time.Now().Add(-time.Hour).UTC()
 		grantedPS := fmt.Sprintf(`[{"permission_set_id":"%s","granted_capability_ids":["%s"]}]`, expiredEntry.PermissionSetID, expiredEntry.GrantedCapabilityIDs[0])
 		_, err := adapter.db.ExecContext(ctx,
-			`INSERT INTO user_grants (id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+			`INSERT INTO user_grants (id, principal_kind, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at)
+			 VALUES ($1, 'human', $2, $3, $4, $5::jsonb, $6, $7)`,
 			id.NewGrantID().String(), string(principalA), expiredAgent.ID.String(), pastTime, grantedPS, pastTime, pastTime,
 		)
 		require.NoError(t, err)

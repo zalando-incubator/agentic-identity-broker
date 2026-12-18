@@ -18,6 +18,8 @@ type AdminHandlers struct {
 	// Agents handler for admin API - manages agent CRUD operations
 	Agents *admin.AgentsHandler
 
+	AgentSelfGrant *admin.AgentSelfGrantHandler
+
 	// Services handler for admin API - manages OAuth2 service CRUD operations
 	Services *admin.ServicesHandler
 

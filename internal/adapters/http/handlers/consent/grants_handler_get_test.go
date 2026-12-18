@@ -41,6 +41,7 @@ func TestGetGrant_Success(t *testing.T) {
 
 			return []*storage.UserGrant{{
 				ID:                    grantID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal(principalValue),
 				AgentID:               agentID,
 				ValidUntil:            &validUntil,

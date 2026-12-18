@@ -50,7 +50,8 @@ func transitionCredentialSourcePostgres(t *testing.T, h *credentialSourcePostgre
 func credentialSourcePostgresSession(principal id.Principal, serviceID id.ServiceID, identity *id.ClientID) *storage.UserSession {
 	now := time.Now().UTC()
 	return &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, UpstreamClientID: identity,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewSessionID(), Principal: principal, ServiceID: serviceID, UpstreamClientID: identity,
 		EncryptedAccessToken: []byte("opaque-access-ciphertext"), EncryptedRefreshToken: []byte("opaque-refresh-ciphertext"),
 		TokenType: "Bearer", Scope: []string{"read"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 		InitiatedAt: now, CreatedAt: now, UpdatedAt: now,

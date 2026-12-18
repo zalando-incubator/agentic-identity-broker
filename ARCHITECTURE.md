@@ -288,7 +288,7 @@ internal/adapters/storage/postgres/
 
 - **[api/admin/openapi.yaml](api/admin/openapi.yaml)** - Admin server (Port 14000)
   - Canonical OpenAPI documentation for all administrative APIs
-  - Endpoints: Health check, agent management (CRUD), service management (CRUD), service accounts of a service (CRUD and status), and operator-triggered session sweep
+  - Admin API 4.2.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service-account CRUD/status, and operator-triggered session sweep
   - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT); admin access controlled upstream
   - Security emphasis: Client secrets always redacted in responses (SR-003); service-account credentials never returned, only a credential summary
   - Referential integrity: 409 Conflict responses when deleting services with active grants or with service accounts
@@ -321,7 +321,8 @@ Admin Server (Port 14000):
   │   ├── GET / (list)
   │   ├── GET /{id}
   │   ├── PUT /{id}
-  │   └── DELETE /{id}
+  │   ├── DELETE /{id}
+  │   └── PUT/GET/DELETE /{id}/self-grant (admin-only Agent Grant)
   ├── /api/services/*
   │   ├── POST / (create)
   │   ├── GET / (list)
@@ -366,6 +367,98 @@ Migration `047` uses atomic, bounded NOWAIT locking on the low-cardinality admin
 blocks on duplicate/empty values without changing rows, and preserves UUIDs/grants through rollback.
 See [ADR 047](adrs/047-unique-agent-external-id-reconcile.md) and the
 [upgrade runbook](docs/operations/agent-external-id-uniqueness.md).
+
+**Agent Grants and Account Links (issue #472)**:
+`consent.AgentGrantService` owns one Agent Grant per target Agent in the existing consent
+context. The admin handler parses input, resolves selection references and maps errors;
+the service resolves the target through read-only `AgentGrantAgentReader`, owns unknown-agent,
+duplicate-selection and future-expiry checks, and re-reads the resolved UUID under the lock.
+The principal is fixed to the target UUID with agent kind, never the authenticated operator.
+`agents.Service` owns account-link validation and atomic definition/link replacement on create,
+update and External ID reconciliation. Omitted/null links clear the map; links survive grant
+revocation. The account UUID must belong to its service. Account deletion uses
+`ServiceAccountLinkChecker.IsLinked`, backed by `ServiceAccountLinkRepository` and the composite
+`RESTRICT` FK, returning `409`/`ErrServiceAccountLinked` while linked, even without a grant.
+This changes only account-delete link wording, not credential-source, cryptographic or
+permit/result bindings.
+
+Grant selections reuse `capability.AgentGrantSelection` and `EffectiveForAgent`. Mandatory
+sets/capabilities are filled, optional membership must be explicit, and every selected set must
+be nonempty. Saved capability IDs are an upper bound, not a dynamic all-capabilities selection.
+Every replacement validates current inputs before detecting an order-independent membership/
+expiry no-op, preserving saved arrays, response bytes, timestamps and revision. Responses use
+saved UUIDs and expiry only, regardless of canonical preferences or referenced-name changes.
+The optional `If-Match` is an incarnation-safe strong ETag over `(GrantID, Version)`. Save is
+insert-only on observed absence or compares both revision components; unconditional races
+re-read/revalidate up to three attempts, then return `412`, never silently upsert a new incarnation.
+
+Every capability-model writer's locked checks use the **storage-backed `capability.Resolver`**:
+agent create/update/reconciliation, permission-set writes, capability-group update/delete
+validation and human/self-grant writes. Builder supplies `storage.Capabilities()`, not the
+TTL-cached capability service, and current agents/sets are read from storage under
+`CapabilityModelWriteLock`. Missing definitions fail closed before deriving views. Shared
+declared-set/mandatory-set checks live in `capability/rules.go`; Agent Grant mandatory filling
+precedes them, while omitted human mandatory selections retain their existing error.
+Ordinary read/runtime consumers retain TTL caches. Human consent retains pre-lock session/
+provider checks and bounded rechecking if fresh locked definitions differ; provider calls never
+hold this lock.
+
+`capability.ServiceView` over selected effective entries supplies mandatory-capability service
+links and the uncapped union of scopes for advisory ceiling feedback. A mandatory Agent
+ServiceRequirement alone adds no required link; optional granted capabilities may use unlinked
+services. One `ServiceAccountCeilingReader.GetCeilings` SELECT reads all linked account IDs,
+service IDs, kinds and ceilings in a common database snapshot, without credentials. Unsupported
+kinds fail even for empty/unused scope sets. Current `jwt_bearer` containment is literal.
+Ceiling updates take no capability lock and can tighten after this snapshot; this is neither
+serializable grant/account commit coordination nor permanent authorization (and does not fix
+#688's lock-session-loss gap). Otherwise-valid declaration, link, ceiling and scope changes are
+not blocked merely because a saved grant becomes stale. No provider traffic or decryption
+occurs in Agent Grant/link management.
+
+The `AgentGrantService` dependency allow-list is closed: `AgentGrantRepository`, read-only
+`AgentGrantAgentReader.Get/GetByCanonicalID`, the storage-backed permission-set lookup used by
+`consent.Service.WithWriteLock`, storage-backed `capability.Resolver` (`CapabilityRepository.GetByIDs`),
+`ServiceAccountCeilingReader`, `CapabilityModelWriteLock`, clock and logger only. It applies to
+constructors/options, fields and service-owned helpers, including interface method sets.
+Mutable `AgentRepository`, storage factories, human revokers, retained consent/approval/OAuth2
+services, ledger publishers and unrestricted callbacks/interfaces are forbidden. Reviews check the
+allow-list; the executable
+[same-text isolation inventory](internal/adapters/storage/postgres/principal_kind_test.go)
+enforces the principal-kind separation.
+
+The principal-state boundary remains:
+
+- Grants, third-party sessions, locked refresh and foreground/background refresh coalescing are
+  kind-qualified. Only human third-party session writers exist here.
+- Local refresh-token sessions and issuance/rotation/revocation ports, authorization codes and
+  sealed authorization continuations remain kind-less human-only state; Agent Grant CRUD
+  invokes none of them.
+- Approval CRUD/query/sync, pair rate limits, broadcasts, ExtProc approval cache/snapshot keys,
+  permit/result caches and exchange-result identity remain human-only. Detected agent subjects
+  stay rejected at exchange and subject-token approval authentication.
+- Principal-filtered ledger visibility and request principal/profile context remain human-only.
+  Agent Grant audits are post-commit operational records, not owner-visible typed ledger events;
+  the actor stays the operator, and no owner `principal` attribute is added.
+- Capability, permission-set, service and key resolver caches use object IDs/URIs, not owner
+  principals. Before #473 enables any inventoried facility for agents, it must extend this
+  allow-list and inventory with kind-qualified storage, lookups, mutations, revocation, caches
+  and wire identity where applicable, or test a continuing prohibition.
+
+**Approved future obligation, not implemented runtime (D5, #473)**: Authorize only the
+intersection of saved explicit membership, current `EffectiveForAgent` eligibility, current
+links and current account ceilings, with expiry and current mandatory conditions satisfied.
+Any mismatch, missing link, unsupported kind or ceiling failure must deny requested access
+until repair: never silently trim stale selections, auto-fill newly mandatory capabilities or
+add access from current declarations. Runtime scope authority remains `servicescope.Cover`,
+including agent caps, never the uncapped write-time projection. No machine exchange, session
+writer, AuthZEN/OPA member or approval identity is enabled here. Human User Delegation,
+Resolved Grant and Grant Context remain human-kind and unchanged. Self-Agent Issuance under
+`045-agent-subject-impersonation` remains independent and consumes no Agent Grant.
+
+These boundaries follow [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md).
+A1, D1–D5 and ADR1 were approved by mjungsbluth on 2026-12-11 in
+[comment 7635141751](https://github.com/zalando-incubator/agentic-identity-broker/pull/725#issuecomment-7635141751).
+The frozen proposal wording in the feature spec/plan does not defer the approved D5 obligation.
 
 **Admin session sweep**: The builder wires `SessionSweepHandler` through `SessionSweepService` and the focused `UserSessionExpiryRepository`. `POST /api/sessions/sweep` runs synchronously on port 14000. The broker has no scheduler or distributed sweep lock. An external schedule calls this route, either the optional chart-managed CronJob (`sessionSweep.*`) or another operator job. The recommended path goes through the authenticated admin proxy, which supplies the operator principal. The chart CronJob only transports the request with operator-supplied headers, header files, or TLS client files; it adds no identity model. The request must carry the configured admin Host and `application/json` content type.
 
@@ -613,7 +706,7 @@ Exactly one backend must be configured: `encryption.aws_kms` or `encryption.memo
 - **OAuth2SessionService**: Transparently encrypts tokens on CreateSession, decrypts on retrieval
 - **UserSessionRepository**: Stores EncryptedAccessToken and EncryptedRefreshToken as BYTEA columns
 - **Listing reads**: Consent delegations and session/consent requirements batch-load existing agents and providers by ID; missing records are omitted. Batch provider reads decrypt static confidential secrets and leave public and CIMD confidential providers unchanged. Consent connection status uses a narrow active-service-ID query instead of loading encrypted tokens per requirement. User-visible session summaries include expired sessions and derive refresh-token presence in PostgreSQL without selecting token ciphertext. PostgreSQL session repository reads and writes use configured read/write timeouts; refresh's row-lock transaction retains separate bounded acquisition and query phases.
-- **Refresh concurrency**: Automatic refresh coalesces calls per `(principal, service_id)` with in-process `singleflight`. The session service loads provider metadata before `UserSessionRefreshRepository.WithLockedSession`. Under that operation, background, on-demand, and sweep refreshes re-read the current session and check whether it is still due. On-demand and background refreshes read the clock after they get the lock. The sweep keeps its fixed start threshold. PostgreSQL holds a row lock through the provider exchange and commits encrypted, rotated tokens before it releases the lock. The operation updates an existing row only, so deletion cannot recreate a session. Across replicas, a second refresh waits for the lock and skips its provider call if the first refresh renewed the token. Database acquisition, reads, and writes have separate configured timeouts.
+- **Refresh concurrency**: Automatic refresh coalesces calls per `(principal_kind, principal, service_id)` (currently explicit human kind) with in-process `singleflight`. The session service loads provider metadata before `UserSessionRefreshRepository.WithLockedSession`. Under that operation, background, on-demand, and sweep refreshes re-read the current session and check whether it is still due. On-demand and background refreshes read the clock after they get the lock. The sweep keeps its fixed start threshold. PostgreSQL holds a row lock through the provider exchange and commits encrypted, rotated tokens before it releases the lock. The operation updates an existing row only, so deletion cannot recreate a session. Across replicas, a second refresh waits for the lock and skips its provider call if the first refresh renewed the token. Database acquisition, reads, and writes have separate configured timeouts.
 - **Proactive refresh**: If token exchange serves a valid access token within `token_refresh.lookahead_duration`, it submits refresh work without waiting. A token with no expiry is never due. Each replica deduplicates in-flight submissions before acquiring a nonblocking pool slot. A full pool drops new work while the exchange still returns the valid token. Expired tokens retain the synchronous on-demand path.
 - **Refresh-token retention and rotation**: For a successful `grant_type=refresh_token` response, the broker follows [RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749#section-6). If `refresh_token` is absent, it stores the new access token and retains the existing refresh token. If a new refresh token is present, it replaces the stored token and clears any recorded rejection. Omission does not imply revocation or extend the refresh token's lifetime.
 - **Authorization-code reconnects**: This broker policy applies only to a new `grant_type=authorization_code` exchange, not a refresh-token grant. Reconnects replace both credentials under the refresh lock. If the response omits `refresh_token`, the broker accepts the new access token and clears the stored refresh token and any recorded rejection. This prevents combining credentials from different upstream accounts. The connection requires login again after the new access token expires. A subsequent reconnect with a new refresh token restores automatic refresh.
@@ -630,7 +723,7 @@ Exactly one backend must be configured: `encryption.aws_kms` or `encryption.memo
 - **Upstream provider HTTP**: The builder shares one transport cloned from Go's defaults across session refresh, authorization-code exchange, proxied token grants, and JWKS fetches. It allows 100 idle connections per host. The configured upstream timeout and optional OTel transport apply to these calls. After background workers stop, app shutdown closes the shared transport's idle connections.
 - **Upstream response limits and retries**: The OAuth2 library already limits code-exchange responses to 1 MiB. The broker also rejects JWKS, refresh, and buffered proxy responses over 1 MiB. Unverified proxied responses stream unchanged. Authorization-code exchange and refresh retry transient failures, but not permanent OAuth errors.
 - **ThirdpartyOAuth2ProviderService** (`internal/domain/thirdparty/`): Exclusively owns encryption and decryption of stored confidential provider `client_secret` values via the `Secret` value object. Filesystem, public, and CIMD services use an absent secret. No other layer touches `EncryptionPort` for provider secrets.
-- **ServiceAccountService** (`internal/domain/thirdparty/service_account_service.go`): Owns the Service Account workflow of a third-party service ([20261125-154231-service-accounts-stored-jwt](adrs/20261125-154231-service-accounts-stored-jwt.md)). It checks a `signed_jwt` credential for form only with `jwx` (no verification), encrypts the format-discriminated credential document under the owning service's `service_id` context, derives status on read from the stated expiry, detects no-op updates, enforces the optional version precondition and the binding check on delete, and writes one `service.service_account.*` audit record per committed write. It never decrypts in this release. `admin.ServiceAccountsHandler` parses input and maps results. The PostgreSQL adapter implements `ports.ServiceAccountRepository`. `ThirdpartyOAuth2ProviderService.Delete` refuses a service that holds service accounts.
+- **ServiceAccountService** (`internal/domain/thirdparty/service_account_service.go`): Owns the Service Account workflow of a third-party service ([20261125-154231-service-accounts-stored-jwt](adrs/20261125-154231-service-accounts-stored-jwt.md)). It checks a `signed_jwt` credential for form only with `jwx` (no verification), encrypts the format-discriminated credential document under the owning service's `service_id` context, derives status on read from the stated expiry, detects no-op updates, enforces the optional version precondition and `ServiceAccountLinkChecker.IsLinked` on delete (`409`/`ErrServiceAccountLinked` while any Agent links the account, backed by PostgreSQL `RESTRICT`), and writes one `service.service_account.*` audit record per committed write. It never decrypts in this release. `admin.ServiceAccountsHandler` parses input and maps results. The PostgreSQL adapter implements `ports.ServiceAccountRepository`. `ThirdpartyOAuth2ProviderService.Delete` refuses a service that holds service accounts.
 - Protected-resource resolution leaves stored confidential secrets encrypted and filesystem/public/CIMD secrets absent. Token exchange uses only the provider ID and display name. Refresh retrieves the service through `ThirdpartyOAuth2ProviderService.Get()` and selects operation credentials in the session domain. Successful stored-secret decryption is logged at Info with structured fields.
 - No manual encryption steps required in calling code - encryption is transparent
 
@@ -1301,7 +1394,7 @@ Type: PostgreSQL, accessed through sqlx repositories
 
 Purpose: Persists agents, services, encrypted service-account credentials, capability groups, permission sets, user grants, encrypted third-party sessions, hashed agent credentials, encrypted signing keys, authorization codes, and tool approvals. The runtime account has data permissions; the separate migration job has schema permissions.
 
-Key tables: `agents`, `thirdparty_oauth2_services`, `service_accounts` (migration `050`; `ON DELETE RESTRICT` to its service), `capability_groups`, `capabilities`, `capability_service_scopes`, `permission_sets`, `permission_set_capabilities`, `user_grants`, `user_sessions`, `client_credentials`, `signing_keys`, `authorization_codes`, `tool_approvals`, `approval_sync_state`.
+Key tables: `agents`, `thirdparty_oauth2_services`, `service_accounts` (migration `050`; `ON DELETE RESTRICT` to its service), `capability_groups`, `capabilities`, `capability_service_scopes`, `permission_sets`, `permission_set_capabilities`, `agent_service_account_links` (migration `061`), `user_grants`, `user_sessions`, `client_credentials`, `signing_keys`, `authorization_codes`, `tool_approvals`, `approval_sync_state`.
 
 Capability model (migrations `055`–`057`, [20261127-190555-capability-model](adrs/20261127-190555-capability-model.md)):
 
@@ -1322,6 +1415,71 @@ Capability aggregate invariants:
 | Delete a service | Blocked while any capability service scope references it (`RESTRICT`) |
 
 `agents`, `thirdparty_oauth2_services`, `permission_sets`, `service_accounts`, `capability_groups`, and `capabilities` each carry `labels` and `annotations` columns: `JSONB NOT NULL DEFAULT '{}'`, constrained to JSON objects (migrations `051`, `052` and `058`, ADRs `20261127-130441-object-labels-annotations` and `20261211-142229-capability-object-metadata`). They hold Object Metadata and are read in the same row scans as the rest of each entity. No index covers them.
+
+### 4.1.1. Kind-qualified ownership and transitions
+
+Atomic migrations `059_principal_kind`, `060_user_grant_version` and
+`061_agent_service_account_links` extend the shared store:
+
+| State | Identity and integrity |
+|---|---|
+| `user_grants` | Required `principal_kind` (`human`/`agent`, no default); unique `(principal_kind, principal, agent_id)`; agent kind checks `principal = agent_id::text`; `version >= 1` starts at 1 and committed row changes increment it for both kinds |
+| `user_sessions` | Required kind with no default; unique `(principal_kind, principal, service_id)`; generated `principal_agent_id` for agent kind requires canonical UUID principal text and references `agents(id) ON DELETE CASCADE`; human rows have no agent-owner reference |
+| `agent_service_account_links` | Primary key `(agent_id, service_id)`; Agent-owned, cascading on Agent deletion; composite `(service_account_id, service_id)` FK to `service_accounts(id, service_id)` with `ON DELETE RESTRICT` |
+
+Existing grant/session rows migrate as human without changing content or ciphertext. Kind is
+never inferred from UUID-shaped text. Human CRUD, ID lookups, queries, locked callbacks,
+refresh/sweep/health paths explicitly filter human kind in storage and reject wrong-kind entity
+writes. Agent Grant CRUD uses its separate fixed-kind port. Foreground/background coalescing
+and locked owner lookups include kind; encryption AAD stays exactly `service_id`.
+Agent-kind session rows exist only as test fixtures here. #473 must inherit the generated
+canonical-UUID owner/FK/cascade shape or supersede it with an ADR and migration; restricting
+production writers to human now does not defer that ownership commitment.
+
+[Focused storage ports](internal/ports/storage.go) avoid an all-purpose grant/session interface:
+
+| Port | Methods / scope |
+|---|---|
+| `AgentGrantRepository` | 3: Get, revision-checked Save and Delete; agent-kind only |
+| `AgentGrantAgentReader` | 2: Get/GetByCanonicalID; read-only Agent definitions |
+| `ServiceAccountCeilingReader` | 1: common-snapshot GetCeilings; no credential columns |
+| `ServiceAccountLinkRepository` | 1: IsLinked; independent of grant existence/expiry |
+| `UserGrantRepository` / `UserGrantQueryRepository` | 6 lifecycle/ID / 5 principal-query methods; human-only |
+| `UserSessionRepository` / `UserSessionQueryRepository` | 6 lifecycle/point-read / 4 listing methods; human-only |
+| `UserSessionRefreshRepository`, `UserSessionExpiryRepository`, `UserSessionHealthRepository` | Separate one-method human-only ports |
+| `ServiceSessionReferenceCounter`, `PermissionSetGrantReferenceCounter`, `CapabilityGrantReferenceCounter` | Independently injected one-method **all-kind** protection counts; sessions include expired rows, grant counters retain their active-grant semantics |
+
+Each new/narrowed interface has at most seven methods, without recombining wide interfaces by
+embedding. Existing provider/permission-set protection SQL also counts all kinds. The reflection
+inventory requires an executed same-text human/agent isolation matrix case for every human
+port method, including query ports and callbacks; the protection counters are tested separately.
+
+`(GrantID, Version)` is the authoritative stored Grant Revision; `updated_at` is timestamp
+metadata, not a second authority. #473 must bind agent permits and exchange-result reuse to
+both components, including the incarnation. The partial supersession of
+`048-authzen-delegation-pip` §10 by
+[20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md)
+is limited to that **future agent-kind revision binding**. Current human Grant Context/wire
+`updated_at` projections and every other principal/agent/scope identity check remain unchanged.
+
+**Drained transition (approved D3; research R18)**: Drain requests and stop **all** old
+kind-unaware brokers and broker jobs sharing the database before applying `059`–`061`.
+Keep brokers stopped during migration; start only kind-aware, schema-compatible binaries
+afterward. This is a planned availability interruption, not a rolling upgrade. Mixed-version
+coexistence, including old read-only brokers, is unsupported. Failed old inserts do not isolate
+old readers/deleters, and SQL does not enforce the operational drain.
+
+Binary rollback retaining schema `061` requires a compatible kind-aware binary. Returning to
+a kind-unaware release requires all brokers/jobs stopped, an agent-kind grant/session absence
+preflight **before any down migration**, then `061`/`060`/guarded `059` down to verified `058`
+before old binaries restart. `059` down holds `ACCESS EXCLUSIVE` locks on both ownership
+tables from its agent-row guard through DDL/transaction end; it refuses either kind of
+agent-owned row rather than merging identities. Do not bypass failed preflights/guards; retain
+a compatible release or explicitly clean up agent-owned rows. Keep brokers stopped after any
+partial down failure. `061` down loses saved account choices; links must be re-established
+after re-upgrade. Transition validation procedures belong in the
+[feature quickstart](specs/20261211-122920-agent-grants-account-links/quickstart.md#4-validate-the-upgrade-and-rollback-boundary),
+not an additional operational runbook in `docs/`.
 
 ### 4.2. DynamoDB branch-key store
 
@@ -1424,6 +1582,16 @@ full, a capability's rejection message starts with `capabilities[<index>]: `, an
 capability-group body keeps the 512 KiB limit of the other metadata writes. Capability metadata
 has no runtime effect and never appears in permission-set entries or the End-User API. Migration `058` adds the columns
 ([20261211-142229-capability-object-metadata](adrs/20261211-142229-capability-object-metadata.md)).
+
+**Admin API 4.2.0 (issue #472)** is additive: admin-only
+`PUT/GET/DELETE /api/agents/{agent-id}/self-grant`, with `201` creation, `200` read/replacement,
+`204` deletion, strong incarnation-safe ETags and optional `If-Match` (`400` malformed,
+`412` stale). Responses render saved UUID selections only; canonical input references still
+resolve. Agent reads/create/update/reconciliation gain the UUID-to-UUID `service_account_links`
+map; omission/null clears links on replacement. Service-account deletion's `409` names Agent
+links rather than grant bindings. End-user API and current human runtime/wire contracts remain
+unchanged. See [the admin usage guide](docs/guides/manage-agents-and-services.md#grant-an-agent-capabilities-for-its-own-use)
+and [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md).
 
 ## 6. Deployment & Infrastructure
 
@@ -1533,7 +1701,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [045-agent-subject-impersonation.md](adrs/045-agent-subject-impersonation.md) | Accepted, partly superseded | Self-agent issuance without human delegation. Partly supersedes ADR 032. Decision 2a's binding requirement does not apply to OPA rules under [20261121-061324-opa-impersonation-authorization.md](adrs/20261121-061324-opa-impersonation-authorization.md) |
 | [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) | Accepted | Observed rejection replaces predicted refresh expiry. Partly supersedes ADR 038 |
 | [047-unique-agent-external-id-reconcile.md](adrs/047-unique-agent-external-id-reconcile.md) | Accepted | Unique Agent external IDs, domain reconciliation, atomic migration `047`, and Admin API `3.0.0` |
-| [048-authzen-delegation-pip.md](adrs/048-authzen-delegation-pip.md) | Accepted, partly superseded | §1 Compose issuer split by [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md); §§ 4–5 required permit member and sixth OPA input member `granted_capabilities` by [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md). AuthZEN discovery and Access Evaluation sharing exchange resolution, bounded permit freshness, the opt-in ExtProc grant-context resolver, and permit-bound token reuse |
+| [048-authzen-delegation-pip.md](adrs/048-authzen-delegation-pip.md) | Accepted, partly superseded | §1 Compose issuer split by [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md); §§ 4–5 required permit member and sixth OPA input member `granted_capabilities` by [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md); §10 future #473 agent-kind revision binding only by [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md), preserving current human and other identity/scope checks. AuthZEN discovery and Access Evaluation sharing exchange resolution, bounded permit freshness, the opt-in ExtProc grant-context resolver, and permit-bound token reuse |
 | [048-wildcard-web-redirect-uris.md](adrs/048-wildcard-web-redirect-uris.md) | Accepted | Bounded HTTPS host wildcards for opaque Agent callbacks; CIMD and private-use callbacks remain exact-match |
 | [20261106-141214-service-session-recovery-return.md](adrs/20261106-141214-service-session-recovery-return.md) | Accepted | Service-page recovery return (`/sessions/<identifier>`). Partly supersedes [044-service-specific-session-recovery-url.md](adrs/044-service-specific-session-recovery-url.md); rejected sessions follow [046-observed-refresh-token-rejection.md](adrs/046-observed-refresh-token-rejection.md) |
 | [20261106-141214-virtual-service-scopes.md](adrs/20261106-141214-virtual-service-scopes.md) | Accepted | Virtual Service Scopes, shared usability and coverage in [internal/domain/servicescope/](internal/domain/servicescope/), and access-token-only refresh narrowing |
@@ -1541,11 +1709,11 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261122-103452-virtual-service-scopes-revision-2.md](adrs/20261122-103452-virtual-service-scopes-revision-2.md) | Accepted | Revises [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md): optional `aib.tokenexchange.resource_metadata_url` challenge field, grant-context body-path denial challenge, local impersonation virtual-scope checks |
 | [20261119-211813-service-icons-image-mode.md](adrs/20261119-211813-service-icons-image-mode.md) | Accepted | Exact service-owned SVG metadata, authenticated JSON, named upload checks, and browser image-mode isolation |
 | [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md) | Accepted | Compose loopback OAuth2 issuer with a separate container-reachable AuthZEN PDP; partly supersedes `048-authzen-delegation-pip` §1 |
-| [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted | Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
+| [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted, partly superseded | Decision 8's final account-delete sentence replaced by Agent links under [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md); unrelated bindings unchanged. Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
 | [20261202-083036-service-put-keeps-stored-client-secret.md](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) | Accepted | Admin API `3.2.0` keeps an eligible stored client secret on PUT when the client ID, issuer, and resolved token endpoint stay the same. Partly supersedes `036-public-client-token-endpoint-auth` and `041-oauth2-client-secret-file-overrides` |
 | [20261204-153127-agent-label-token-claims.md](adrs/20261204-153127-agent-label-token-claims.md) | Accepted | Agent labels in local token-claims CEL, including impersonation targets; current-request snapshot, unchanged Admin write controls and value-free audits; partially supersedes `20261127-130441-object-labels-annotations` |
-| [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted, partly superseded | "Capability groups carry none" (Decision § 9) superseded by [20261211-142229-capability-object-metadata.md](adrs/20261211-142229-capability-object-metadata.md). Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.3.0`, gateway-only enforcement controls |
+| [20261127-190555-capability-model.md](adrs/20261127-190555-capability-model.md) | Accepted, partly superseded | Decision 5's cached-reader rule for every writer's locked checks superseded by [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md); runtime caches unchanged. "Capability groups carry none" (Decision § 9) superseded by [20261211-142229-capability-object-metadata.md](adrs/20261211-142229-capability-object-metadata.md). Capability groups and capabilities composing permission sets, agent-entry tightening, explicit granted capability IDs, fail-closed exchange, required permit and OPA member `granted_capabilities` (partly supersedes `048-authzen-delegation-pip` §§ 4–5), migration `055`, Admin API `4.0.0`, End-User API `2.3.0`, gateway-only enforcement controls |
 | [20261118-125900-domain-events-as-typed-log-records.md](adrs/20261118-125900-domain-events-as-typed-log-records.md) | Accepted | Typed audit log records; policy-rendered post-commit ledger projection; append and retention only |
 | [20261202-115313-domain-event-references.md](adrs/20261202-115313-domain-event-references.md) | Accepted | Canonical `references` list with display-name snapshots of related objects in typed audit records. Extends `20261118-125900-domain-events-as-typed-log-records` |
 | [20261208-173703-agent-label-opa-impersonation.md](adrs/20261208-173703-agent-label-opa-impersonation.md) | Accepted | Current target Agent labels in OPA impersonation input; annotations and authorization CEL unchanged. Partly supersedes `20261204-153127-agent-label-token-claims`, `20261127-130441-object-labels-annotations`, and `20261121-061324-opa-impersonation-authorization` |
@@ -1553,6 +1721,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261204-150000-postgres-only-storage](adrs/20261204-150000-postgres-only-storage.md) | Accepted, partly superseded | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. The PostgreSQL container for Go tests is superseded by [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md). |
 | [20261211-142229-capability-object-metadata.md](adrs/20261211-142229-capability-object-metadata.md) | Accepted | Labels and annotations on Capability Groups and Capabilities: per-capability strict decoding with indexed fixed messages, full replacement on group `POST` and `PUT`, shared 512 KiB body limit, migration `058`, Admin API `4.1.0`, no runtime effect. Extends `20261127-130441-object-labels-annotations`; partly supersedes `20261127-190555-capability-model` |
 | [20261210-160625-embedded-postgres-test-servers](adrs/20261210-160625-embedded-postgres-test-servers.md) | Accepted | Go tests start embedded PostgreSQL 17 from a prefetched local cache, without Docker, and fail when it cannot start. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
+| [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md) | Accepted | Agent Grants, explicit principal kinds, Agent-owned Account Links, advisory ceiling checks and authoritative Grant Revision. Partly supersedes `20261125-154231-service-accounts-stored-jwt` account-delete checks, `20261127-190555-capability-model` locked definition readers and `048-authzen-delegation-pip` §10 future agent-kind revision binding only; current human runtime/wire contracts remain unchanged. |
 | [20261211-131810-opa-token-exchange-authorization](adrs/20261211-131810-opa-token-exchange-authorization.md) | Accepted | Independent token-exchange OPA consumer, service-first held failures, Service/Agent labels, AuthZEN caller-policy denial/fault and terminal ExtProc denial; approval caller authorization follows the selected engine. Partly supersedes `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261204-153127-agent-label-token-claims` and `20261208-173703-agent-label-opa-impersonation` within its stated scope. |
 
 ## 11. Project Identification
@@ -1621,7 +1790,11 @@ The terms that follow describe domain models and their relationships.
 
 ### Session Management Domain
 
-**Principal**: The authenticated user identifier extracted from an HTTP header set by a reverse proxy after user authentication. Typically an email address, username, or unique ID. Examples: "<alice@example.com>", "user-123". Maximum length: 200 characters. Retrieved from context using principal.FromContext(ctx).
+**Principal**: The `id.Principal` owner identifier, interpreted only together with explicit Principal Kind for stored grant/session ownership; text alone is never an ownership key. Human identifiers may be email addresses, usernames or arbitrary IDs (at most 200 characters), including text identical to an agent UUID. An agent-kind owner uses its Agent UUID's canonical lowercase text. Request authentication and `principal.FromContext(ctx)` still identify the authenticated human/operator, never the target agent.
+
+**Principal Kind**: Required persisted owner namespace, `human` or `agent`, with no empty/default value and no inference from principal text. It is not Subject Category (the impersonation classifier) or Service Account Kind (the credential-behavior discriminator).
+
+**Kind-qualified Ownership**: The pair `(PrincipalKind, Principal)` identifying a grant or session owner. Grants are unique per `(PrincipalKind, Principal, AgentID)` and sessions per `(PrincipalKind, Principal, ServiceID)`; identical human and agent principal text never shares ownership. Existing rows migrate as human; repository contracts fix the kind rather than accepting caller-selected namespaces.
 
 **Principal Extraction**: The process of reading a principal value from a configured HTTP header, validating it, and making it available throughout request processing. Implemented by RequirePrincipalMiddleware (rejects invalid) and OptionalPrincipalMiddleware (non-rejecting).
 
@@ -1711,7 +1884,13 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **OAuth Scope**: A specific permission defined by an OAuth2 provider (e.g., "repo", "user:email"). Each scope has a scope_value (the OAuth scope string) and a human-readable description. Scopes are defined per service and validated during grant creation.
 
-**User Grant**: A record of a user (principal) delegating specific OAuth2 scopes to an agent for one or more third-party services. Grants have an optional expiration time (valid_until) and can be revoked at any time. Each user can have at most one active grant per agent (upsert semantics).
+**UserGrant (User Grant)**: The shared persisted delegation record for human or agent kind, storing explicit granted capability IDs per Permission Set, optional `ValidUntil`, and a Grant Revision. There is one row per `(PrincipalKind, Principal, AgentID)`. Human consent uses only human-kind records; an Agent Grant uses agent kind with `Principal = AgentID.String()`. Account links and credentials are not grant-owned. This shared record does not make human User Delegation or Resolved Grant agent-kind.
+
+**Agent Grant**: The consent-context delegation to an agent acting as itself, persisted as an agent-kind UserGrant, not a new UUID entity, table or bounded context. **Self-grant** is only its admin-resource alias. `consent.AgentGrantService` owns its lifecycle and explicit granted-set selections; existing capability rules own effective eligibility and selection. Agent Grant administration does not enable runtime machine access or feed Self-Agent Issuance under `045-agent-subject-impersonation`.
+
+**Account Link**: An Agent-owned reference `(service_id, service_account_id)`, at most one account per service, stored in `agent_service_account_links`. It selects the immutable account UUID, never copies its ceiling/credential or follows its renamable canonical name. The agents service validates service ownership, backed by a composite account/service foreign key with `RESTRICT` on account deletion; links cascade with their Agent and survive grant revocation. Use link, not binding, for this relationship.
+
+**Grant Revision**: The authoritative persisted pair `(GrantID, Version)`, represented by `storage.GrantRevision`; the ID is nonzero and the `int64` version starts at 1 and increases on committed row changes. Delete/recreate uses a fresh GrantID, so the strong self-grant ETag `"<grant UUID>:<version>"` distinguishes incarnations. `UpdatedAt` remains timestamp metadata. Future #473 agent permit/exchange-result reuse must bind to this pair. ADR `20261211-130600-agent-self-grants-and-service-account-links` supersedes `048-authzen-delegation-pip` §10 only for that future agent-kind revision component; current human Grant Context/wire `updated_at` projections and other principal/agent/scope checks remain unchanged.
 
 **GrantRevoked**: Domain event representing a user's explicit deletion of their grant for an agent. Its audit record carries principal, agent_id, and grant_id. Grant deletion ends refresh authority even if session-row cleanup fails; `refresh_cleanup=failed` reports that cleanup failure, not continuing authorization.
 
@@ -1751,7 +1930,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 ### AWS Encryption Vault Domain Model
 
-**UserSession**: Domain aggregate representing the complete lifecycle of a user's session with a third-party OAuth2 provider. Contains encrypted access/refresh tokens, expiration metadata, and manages token encryption/decryption through the EncryptionPort. Enforces one session per (principal, service_id) with automatic token refresh and secure deletion.
+**UserSession**: Kind-qualified aggregate of third-party OAuth2 state, with encrypted access/refresh tokens and expiration metadata, unique per `(PrincipalKind, Principal, ServiceID)`. Only human sessions have production writers in this feature; agent-session ownership is defined in Third-Party OAuth2 Session Management below. EncryptionPort encryption/decryption retains the `service_id`-only AAD; kind separates row identity, not ciphertext.
 
 **EncryptionContext**: Domain value object containing metadata that cryptographically binds encrypted material to its usage context. Implemented as an immutable single-subject `map[string]string`: `service_id` for user-session tokens and other service-scoped secrets, `kid` for broker signing-key private material. Preserves ADR 008's minimal-context rule while keeping non-service assets semantically correct.
 
@@ -1771,7 +1950,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 ### Third-Party OAuth2 Session Management
 
-**UserSession**: An authenticated OAuth2 session between a user (principal) and a third-party service. Contains encrypted access/refresh tokens, scope, and expiration metadata. One session per (principal, service_id) pair enforced by database unique constraint. Aggregate root that owns the encrypted tokens and manages session lifecycle.
+**UserSession**: Kind-qualified stored OAuth2 state owning encrypted tokens, scopes and expiration metadata, unique per `(PrincipalKind, Principal, ServiceID)`. Human runtime paths read/write only human-kind rows. Agent kind requires the canonical UUID text of an existing Agent; database-generated `principal_agent_id` references that Agent with `ON DELETE CASCADE`, without reclassifying same-text human rows. This is the ownership shape #473 inherits; no production agent-session writer is enabled here.
 
 **Refresh Rejection**: An observed terminal provider `invalid_grant` for a stored refresh token, recorded as `UserSession.RefreshRejectedAt`. The broker never predicts refresh-token expiry; a stored, not-rejected refresh token permits refresh attempts but does not guarantee acceptance.
 
@@ -1844,7 +2023,7 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 ### Service Accounts
 
-**Service Account**: A machine credential that a third-party service issued to software, registered with the broker by an administrator, attached to exactly one `ThirdpartyOAuth2Service` for its whole life and bounded by a Ceiling. Identified by a broker-generated `ServiceAccountID` and named by a `canonical_id` unique within its service; the name can be renamed, the ID and Kind cannot. Its credential is stored encrypted under the owning service's `service_id` context and never returned. A service may hold any number of accounts; a service that holds one cannot be deleted. In this release an account has no effect on any user or agent request ([20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md)).
+**Service Account**: A machine credential that a third-party service issued to software, registered with the broker by an administrator, attached to exactly one `ThirdpartyOAuth2Service` for its whole life and bounded by a Ceiling. Identified by a broker-generated `ServiceAccountID` and named by a `canonical_id` unique within its service; the name can be renamed, the ID and Kind cannot. Its credential is stored encrypted under the owning service's `service_id` context and never returned. A service may hold any number of accounts; a service that holds one cannot be deleted. Agents may explicitly reference it through Account Links; deletion is refused while linked. Its Kind owns ceiling-containment grammar (`jwt_bearer` uses literal scopes; unsupported kinds fail closed). Agent Grant writes use links and ceilings only for advisory validation, never decrypt credentials or call providers. Runtime user/agent requests remain unchanged until #473 ([20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md)).
 
 **Kind**: How a Service Account obtains tokens. It selects which Credential Formats are accepted and never changes after creation. The first kind is `jwt_bearer`.
 
@@ -1870,13 +2049,13 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Held Failure**: The first resolution failure after Service resolution, preserved unchanged and released only when the OPA Caller Policy allows. Denial/fault takes precedence; later resolution steps are skipped.
 
-**Resolved Grant**: The read-only, authorized resolution of a verified principal's UserGrant to an Agent for a normalized protected-resource URI: the agent, owning service, active grant, permission-set definitions and effective scopes. `tokenexchange.GrantResolver` enforces the shared exchange and evaluation invariants; a Resolved Grant is not a new persisted entity or a provider session.
+**Resolved Grant**: The read-only, authorized human-kind runtime resolution of a verified human principal's human-kind UserGrant to an Agent for a normalized protected-resource URI: the agent, owning service, active grant, permission-set definitions and effective scopes. `tokenexchange.GrantResolver` enforces the shared exchange and evaluation invariants; a Resolved Grant is not a new persisted entity or a provider session.
 
 **Access Evaluation**: The AuthZEN operation that authenticates and authorizes a gateway caller, resolves a Resolved Grant and returns a Grant Decision. It issues no token, accesses no provider session and does not replace ExtProc's tool-call authorization.
 
 **Grant Decision**: The outcome of AuthZEN Access Evaluation: a permit carrying credential-free Grant Context and bounded freshness (at most 60 seconds and grant expiry), a consent denial carrying a grant detail and consent URL, or an OPA caller-policy denial with `client_policy_denied` and no consent/delegation information. Request failures, including OPA fault HTTP 503, are never decisions. Only the exact caller-policy denial variant permits absent consent recovery; other malformed no-consent responses remain errors in ExtProc.
 
-**Grant Context**: Also the resolved delegation members of token-exchange OPA input, reused for its AuthZEN permit through one shared projector. The credential-free projection of an authorized delegation: verified principal, agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, granted permission sets with the services of their granted capabilities, and `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Optional canonical IDs and the grant expiry are omitted when unset, never null; a capability's canonical ID is always present.
+**Grant Context**: Also the resolved delegation members of token-exchange OPA input, reused for its AuthZEN permit through one shared projector. The credential-free projection of an authorized human-kind delegation (not an Agent Grant): verified human principal, agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, granted permission sets with the services of their granted capabilities, and `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Optional canonical IDs and the grant expiry are omitted when unset, never null; a capability's canonical ID is always present. Current human runtime/wire grant-version projections continue to use `updated_at`; the authoritative stored Grant Revision `(GrantID, Version)` does not change those contracts here. #473 must use that pair for future agent-kind permit/result revision binding, without changing the other principal/agent/scope identity checks; no agent Grant Context is emitted here.
 
 **Policy Decision Point (PDP) identifier**: The AuthZEN `policy_decision_point`, the broker's `server.enduser.public_url` without a trailing slash. A consumer compares it exactly with its expected value before sending credentials.
 
@@ -1952,13 +2131,13 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Policy Bootstrap**: The contained restricted configuration for either consumer's dedicated OPA engine (`opa.policy.config_file`), limited to `services`, `bundles`, `keys`, `labels` and `plugins.aib_bearer_token_file`; no OPA-native local-file references or decision logs.
 
-**Self-Agent Issuance**: Agent-category impersonation (ADR 045): an eligible, rule-authorized request whose agent-category subject `sub` equals the target UUID mints a token for the target agent itself, without user delegation.
+**Self-Agent Issuance**: Agent-category impersonation under `045-agent-subject-impersonation`: an eligible, rule-authorized request whose agent-category subject `sub` equals the target UUID mints a token for the target agent itself, without human User Delegation. It consumes no Agent Grant here; administrative self-grant is a distinct consent-context resource, not an issuance prerequisite.
 
 **Subject Identity**: For humans, the non-empty identity extracted from a validated signed subject token or an allowed unverified subject JWT via the selected rule's `subject` role `principal_expression`. It is represented as the `sub` claim and, byte-for-byte, as `id.Principal` for the mandatory `(principal, target agent)` user-delegation check. For eligible agents, the represented subject is the target UUID, even though principal extraction must still succeed. The impersonation audit `subject_identity` field records this represented identity. It may be accompanied by an optional `email` claim produced from the role's optional `email_expression`, fed through the existing local-token `principal` CEL context so `token_claims_expression` mints it unchanged.
 
 **Impersonated Broker Token**: A locally issued token minted by the normal local access-token path, carrying target-derived `agent_id`, subject identity, protected `act.iss`/`act.sub`, optional email, granted JWT `scope`, and normal local-policy claims. The routing URI never forces `aud`; local token policy may emit it or omit it.
 
-**User Delegation (UserGrant)**: An existing grant from a human subject principal to a target agent. After rule authorization, impersonation evaluates this grant and its service sessions through `ports.ConsentChecker`. Eligible agent-category requests skip the evaluation under [045-agent-subject-impersonation](adrs/045-agent-subject-impersonation.md). Impersonation never creates or infers consent. An unmet condition returns `access_denied` with the target consent URI; missing and expired grants have the same protocol response.
+**User Delegation (UserGrant)**: The human-kind runtime form of the shared persisted UserGrant: an existing delegation from a human subject principal to a target agent, never an administrative Agent Grant. After rule authorization, impersonation evaluates this grant and its service sessions through `ports.ConsentChecker`. Eligible agent-category requests skip the evaluation under [045-agent-subject-impersonation](adrs/045-agent-subject-impersonation.md). Impersonation never creates or infers consent. An unmet condition returns `access_denied` with the target consent URI; missing and expired grants have the same protocol response.
 
 **Consent Status**: A consent-domain decision for a resolved Agent and human Principal. It requires an active UserGrant with current Agent permission-set declarations, usable UserSessions for every included service, and mandatory service sessions with required scopes. Browser `/oauth2/authorize` uses it before a local authorization code. Local human impersonation uses it after rule authorization and before minting. A consent denial sends the user to the Agent's consent page; a repository failure returns `server_error` without a recovery signal.
 

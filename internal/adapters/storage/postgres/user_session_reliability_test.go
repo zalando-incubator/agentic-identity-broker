@@ -25,7 +25,7 @@ func TestUserSessionRefreshPersistsRefreshExpiryAndScope(t *testing.T) {
 	insertTestService(t, adapter, serviceID)
 	principal := id.Principal("refresh-metadata@example.com")
 	expired := time.Now().UTC().Add(-time.Hour)
-	require.NoError(t, repo.Create(ctx, &storage.UserSession{
+	require.NoError(t, repo.Create(ctx, &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: []byte("old-access"), EncryptedRefreshToken: []byte("old-refresh"),
 		TokenType: "Bearer", AccessTokenExpiresAt: &expired, Scope: []string{"repo", "user"},
@@ -69,7 +69,7 @@ func TestUserSessionReadsAfterSchemaExpansion(t *testing.T) {
 	for i := range sessions {
 		serviceID := id.NewServiceID()
 		insertTestService(t, adapter, serviceID)
-		sessions[i] = &storage.UserSession{
+		sessions[i] = &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 			CallbackID: "original-callback", EncryptedAccessToken: []byte("old-access"),
 			EncryptedRefreshToken: []byte("old-refresh"), TokenType: "Bearer",

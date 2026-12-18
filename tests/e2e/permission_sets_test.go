@@ -1569,10 +1569,11 @@ var _ = Describe("Permission Sets (019)", func() {
 			now := time.Now().UTC()
 			validUntil := now.Add(1 * time.Hour)
 			srOnlyGrant := &domainstorage.UserGrant{
-				ID:         id.NewGrantID(),
-				Principal:  id.Principal(userPrincipal),
-				AgentID:    srOnlyAgent.ID,
-				ValidUntil: &validUntil,
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            id.NewGrantID(),
+				Principal:     id.Principal(userPrincipal),
+				AgentID:       srOnlyAgent.ID,
+				ValidUntil:    &validUntil,
 				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{
 					{
 						PermissionSetID:      id.MustParsePermissionSetID(regressionPSID),
@@ -1829,7 +1830,8 @@ var _ = Describe("Permission Sets composed of capabilities", func() {
 			filesAgent := env.createAgent(fixtures.WorkspaceAssistantBody(googleID, fixtures.AgentPermissionSetBody{PermissionSetID: filesSet.ID, RequirementType: "optional"}))
 			validUntil := time.Now().Add(time.Hour)
 			Expect(env.store.UserGrants().Create(context.Background(), &domainstorage.UserGrant{
-				ID: id.NewGrantID(), Principal: env.user, AgentID: filesAgent, ValidUntil: &validUntil,
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            id.NewGrantID(), Principal: env.user, AgentID: filesAgent, ValidUntil: &validUntil,
 				GrantedPermissionSets: []domainstorage.GrantedPermissionSetEntry{{
 					PermissionSetID: id.MustParsePermissionSetID(filesSet.ID),
 					GrantedCapabilityIDs: []id.CapabilityID{
