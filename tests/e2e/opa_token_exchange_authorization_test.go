@@ -113,7 +113,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 				{"grant expired", "User authorization is insufficient. Please re-consent.", "grant_authorization", "grant_expired", 403, true, func() {
 					expired := j.now.Add(-time.Hour)
 					j.grant.ValidUntil = &expired
-					Expect(j.storage.UserGrants().Update(ctx, j.grant)).To(Succeed())
+					Expect(bootstrap.SetGrantValidUntil(ctx, j.storage, j.grant.ID, expired)).To(Succeed())
 				}, func() {
 					j.grant.ValidUntil = originalUntil
 					Expect(j.storage.UserGrants().Update(ctx, j.grant)).To(Succeed())
