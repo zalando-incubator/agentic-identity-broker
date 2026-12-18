@@ -30,7 +30,7 @@ Keys for an agent subject:
 
 For a human subject the only change is the category key with value `human`; `principal` and every other key stay as they are, and no `service_account_id` appears.
 
-Every agent-subject denial is one `…exchange_failed` or `…access_evaluation.denied` record with `token_exchange.failure_stage` and `token_exchange.failure_detail` (§ 3). Denials are logged at the level the existing records use for an authorization denial.
+Every agent-subject denial is one `…exchange_failed` or `…access_evaluation.denied` record with `token_exchange.failure_stage` and `token_exchange.failure_detail` (§ 3). The delegation-check record keeps its levels. The exchange record `token_exchange.token.exchange_failed` takes its level from the outcome: `Warn` for `authorization_denied` and for a rejected request, `Error` for an infrastructure or internal failure (LOGGING.md § 3). This also applies to a human subject.
 
 **Actor**: for an agent subject the request security context is finalized with the anonymous actor and the calling peer. The `actor` key that the context handler adds to every record therefore never holds the agent UUID, and `calling_peer` is still present (research R15).
 
@@ -119,4 +119,5 @@ The PR description states this amendment and its rationale (Principle XV).
 - No record, span or metric contains a stored JWT, any part of one, a decrypted credential document or a credential fingerprint (SR-003, FR-029).
 - Tests inject a buffer logger through the production constructors and assert, for an agent-subject exchange, an agent-subject denial, an agent permit and a sweep removal: the exact key set, the absence of `principal`, an `actor` that is not the agent UUID, and the absence of the stored JWT under test.
 - A test asserts the attribute set of `oauth2session.sweep.service_account_sessions_removed`.
-- A human exchange test asserts that its record differs from today's only by the category key.
+- A test asserts the level of the exchange record for an agent-subject denial (`Warn`) and for a dependency failure (`Error`).
+- A human exchange test asserts that its record differs from today's only by the category key and, for a denial, by the level `Warn`.

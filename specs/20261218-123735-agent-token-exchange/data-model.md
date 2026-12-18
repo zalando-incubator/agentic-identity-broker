@@ -75,12 +75,12 @@ Steps 1–4 are today's and are shared by both categories.
 4. Not an agent subject: today's human path, unchanged. Stop here.
 5. Read the agent grant. Absent → `grant_missing`. `ValidUntil` passed → `grant_expired`.
 6. Resolve the granted sets and capability definitions. `AgentGrantStale` → `grant_stale`.
-7. Coverage with `servicescope.Cover` for the requested service → existing coverage details, or the effective scopes.
+7. Coverage with `servicescope.Cover` for the requested service → existing coverage details, or the effective scopes. An undeclared or missing permission set found here → `grant_stale`.
 8. Load the agent's links. No link for the service → `account_link_missing`.
 9. Read the linked account without credential columns. Kind without grammar → `account_kind_unsupported`. Effective scopes not within the ceiling → `account_ceiling_exceeded`.
 10. **Delegation check stops**: permit.
 11. **Exchange only**: read the full account; repeat step 9 on it; status not `ready` → `account_not_ready`.
-12. Reuse the service-account session when reusable; otherwise obtain a token from the source of the account's kind under the lock and replace the session.
+12. Reuse the service-account session when reusable; otherwise obtain a token from the source of the account's kind under the lock and replace the session. Requests are coalesced only when they agree on the account, its version and the effective scopes.
 13. Compute Excess Access; answer.
 
 Any read failure in steps 5–12 is a server error (SR-001).
