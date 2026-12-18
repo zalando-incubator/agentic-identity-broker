@@ -50,6 +50,47 @@ func MissingMandatorySets(declared []storage.AgentPermissionSetEntry, selected [
 	return missing
 }
 
+// AgentGrantStale reports whether a saved agent grant no longer matches the agent's current
+// declaration: it names a permission set the agent does not declare, a capability outside the
+// effective capabilities of the agent's entry, or one whose set or capability definition is gone,
+// or it misses a declared mandatory set or a mandatory effective capability of a granted set. It
+// is the write-time selection rule read in the other direction and never trims or fills.
+func AgentGrantStale(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions, entries []storage.GrantedPermissionSetEntry) bool {
+	declared := make(map[id.PermissionSetID]storage.AgentPermissionSetEntry, len(agent.PermissionSets))
+	for _, entry := range agent.PermissionSets {
+		declared[entry.PermissionSetID] = entry
+	}
+	granted := make(map[id.PermissionSetID]bool, len(entries))
+	for _, grantEntry := range entries {
+		if granted[grantEntry.PermissionSetID] {
+			return true
+		}
+		granted[grantEntry.PermissionSetID] = true
+		agentEntry, ok := declared[grantEntry.PermissionSetID]
+		set := sets[grantEntry.PermissionSetID]
+		if !ok || set == nil {
+			return true
+		}
+		effective := EffectiveForAgent(agent, set, agentEntry, defs)
+		for _, capabilityID := range grantEntry.GrantedCapabilityIDs {
+			if _, defined := defs[capabilityID]; !defined || !Contains(effective, capabilityID) {
+				return true
+			}
+		}
+		for _, candidate := range effective {
+			if candidate.RequirementType.IsMandatory() && !slices.Contains(grantEntry.GrantedCapabilityIDs, candidate.CapabilityID) {
+				return true
+			}
+		}
+	}
+	for _, entry := range agent.PermissionSets {
+		if entry.RequirementType.IsMandatory() && !granted[entry.PermissionSetID] {
+			return true
+		}
+	}
+	return false
+}
+
 // SelectionError identifies an invalid permission-set or capability selection.
 type SelectionError struct {
 	PermissionSetID id.PermissionSetID
