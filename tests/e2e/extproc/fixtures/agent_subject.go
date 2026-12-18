@@ -85,7 +85,7 @@ func AgentSubjectDenialReply(code string) ContractReply {
 
 // AgentSubjectExchangeReply returns the agent-subject exchange of Journey 1 step 2.
 func AgentSubjectExchangeReply(agentID, storedJWT string) ContractReply {
-	return ContractReply{Status: http.StatusOK, Body: map[string]any{
+	return ContractReply{Status: http.StatusOK, Body: map[string]any{ // #nosec G101 -- broker-double reply carrying a fake test token, not a credential.
 		"access_token":            storedJWT,
 		"token_type":              "Bearer",
 		"issued_token_type":       "urn:ietf:params:oauth:token-type:access_token",
@@ -98,7 +98,7 @@ func AgentSubjectExchangeReply(agentID, storedJWT string) ContractReply {
 
 // AgentSubjectHumanExchangeReply returns alex's exchange for planner-bot.
 func AgentSubjectHumanExchangeReply() ContractReply {
-	return ContractReply{Status: http.StatusOK, Body: map[string]any{
+	return ContractReply{Status: http.StatusOK, Body: map[string]any{ // #nosec G101 -- broker-double reply carrying a fake test token, not a credential.
 		"access_token":            AgentSubjectHumanSession,
 		"token_type":              "Bearer",
 		"issued_token_type":       "urn:ietf:params:oauth:token-type:access_token",
