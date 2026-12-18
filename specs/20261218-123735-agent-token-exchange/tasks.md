@@ -49,10 +49,10 @@
 
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
-- [ ] T006 Review data-model.md against the spec's Domain Model: entities, value objects and the binding order of decision rules 1–13 (FR-004 to FR-016; Principle V)
-- [ ] T007 [P] Add Service Account Session, Token Source and Excess Access to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model, Glossary changes)
-- [ ] T008 Revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision, Resolved Grant and PermitResolver in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
-- [ ] T009 Document in `ARCHITECTURE.md` the agent-subject branch of the token-exchange flow, the invariants "checks before any session" and "a Service Account Session is a cache", and the extended principal-state inventory of the ADR's decision 12 (FR-002, SR-002; Principle II)
+- [X] T006 Review data-model.md against the spec's Domain Model: entities, value objects and the binding order of decision rules 1–13 (FR-004 to FR-016; Principle V)
+- [X] T007 [P] Add Service Account Session, Token Source and Excess Access to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model, Glossary changes)
+- [X] T008 Revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision, Resolved Grant and PermitResolver in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
+- [X] T009 Document in `ARCHITECTURE.md` the agent-subject branch of the token-exchange flow, the invariants "checks before any session" and "a Service Account Session is a cache", and the extended principal-state inventory of the ADR's decision 12 (FR-002, SR-002; Principle II)
 
 **Checkpoint**: Domain model and glossary documented
 

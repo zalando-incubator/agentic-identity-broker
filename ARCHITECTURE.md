@@ -429,31 +429,33 @@ enforces the principal-kind separation.
 The principal-state boundary remains:
 
 - Grants, third-party sessions, locked refresh and foreground/background refresh coalescing are
-  kind-qualified. Only human third-party session writers exist here.
+  kind-qualified. The only agent-kind session writer is `oauth2session.ServiceAccountSessionService`
+  (Agent-Subject Token Exchange, below); refresh selects human sessions only.
 - Local refresh-token sessions and issuance/rotation/revocation ports, authorization codes and
   sealed authorization continuations remain kind-less human-only state; Agent Grant CRUD
   invokes none of them.
 - Approval CRUD/query/sync, pair rate limits, broadcasts, ExtProc approval cache/snapshot keys,
-  permit/result caches and exchange-result identity remain human-only. Detected agent subjects
-  stay rejected at exchange and subject-token approval authentication.
+  remain human-only; subject-token approval authentication still rejects detected agent subjects.
+  Permits, the permit cache and exchange-result identity carry agent subjects under their own
+  binding (Subject Category, agent, scopes, Grant Revision).
 - Principal-filtered ledger visibility and request principal/profile context remain human-only.
   Agent Grant audits are post-commit operational records, not owner-visible typed ledger events;
   the actor stays the operator, and no owner `principal` attribute is added.
 - Capability, permission-set, service and key resolver caches use object IDs/URIs, not owner
-  principals. Before #473 enables any inventoried facility for agents, it must extend this
-  allow-list and inventory with kind-qualified storage, lookups, mutations, revocation, caches
-  and wire identity where applicable, or test a continuing prohibition.
+  principals. A facility opened to agents extends this allow-list and inventory with
+  kind-qualified storage, lookups, mutations, revocation, caches and wire identity where
+  applicable, or tests a continuing prohibition.
 
-**Approved future obligation, not implemented runtime (D5, #473)**: Authorize only the
-intersection of saved explicit membership, current `EffectiveForAgent` eligibility, current
-links and current account ceilings, with expiry and current mandatory conditions satisfied.
-Any mismatch, missing link, unsupported kind or ceiling failure must deny requested access
-until repair: never silently trim stale selections, auto-fill newly mandatory capabilities or
-add access from current declarations. Runtime scope authority remains `servicescope.Cover`,
-including agent caps, never the uncapped write-time projection. No machine exchange, session
-writer, AuthZEN/OPA member or approval identity is enabled here. Human User Delegation,
-Resolved Grant and Grant Context remain human-kind and unchanged. Self-Agent Issuance under
-`045-agent-subject-impersonation` remains independent and consumes no Agent Grant.
+**Request-time enforcement (D5)**: The agent-subject branch of token exchange and the
+delegation check authorizes only the intersection of saved explicit membership, current
+`EffectiveForAgent` eligibility, current links and current account ceilings, with expiry and
+current mandatory conditions satisfied. Any mismatch, missing link, unsupported kind or
+ceiling failure denies the requested access until repair: it never trims stale selections,
+auto-fills newly mandatory capabilities or adds access from current declarations. Runtime
+scope authority remains `servicescope.Cover`, including agent caps, never the uncapped
+write-time projection. Human User Delegation keeps its human-kind path unchanged.
+Self-Agent Issuance under `045-agent-subject-impersonation` remains independent and consumes
+no Agent Grant ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md); Agent-Subject Token Exchange, below).
 
 These boundaries follow [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md).
 A1, D1–D5 and ADR1 were approved by mjungsbluth on 2026-12-11 in
@@ -1061,15 +1063,59 @@ POST /oauth2/token (grant_type=urn:ietf:params:oauth:grant-type:token-exchange)
 
 **Reused Machinery**: the JWKS adapter (`internal/adapters/jwks`), the ADR-009 CEL evaluator pattern (`internal/domain/tokenexchange/cel_evaluator.go`), the signed-JWT validation pattern, and the local issuer's signing key + `token_claims_expression` principal context (`internal/domain/oauth2server`).
 
-**Agent-subject third-party boundary (Feature 054)**: After validated principal extraction and request-security capture finalization, but before agent extraction, authorization, resources, grants or sessions, third-party exchange evaluates `token_exchange.claim_extraction.agent_subject_expression`. Its default is `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`. A match returns `403 access_denied` without consent recovery (`identity_resolution/subject_category_unsupported`). Evaluation errors/timeouts return `500 server_error` (`cel_evaluation_failed`); dynamic non-boolean results use `cel_configuration`. Compilation errors, static non-boolean/non-dynamic output types, and expressions that do not reference `subject_token.sub` fail startup. Detection failures never become false. Default detection also rejects equal-claim legacy, mapped/unsigned human and trusted external tokens.
+**Agent-subject third-party boundary (Feature 054)**: After validated principal extraction, but before authorization, resources, grants or sessions, third-party exchange and the delegation check evaluate `token_exchange.claim_extraction.agent_subject_expression`. Its default is `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`. A match takes the agent-subject branch described in Agent-Subject Token Exchange below, which reads agent-kind state only; subject-token approval authentication still rejects a match (`identity_resolution/subject_category_unsupported`). Evaluation errors/timeouts return `500 server_error` (`cel_evaluation_failed`); dynamic non-boolean results use `cel_configuration`. Compilation errors, static non-boolean/non-dynamic output types, and expressions that do not reference `subject_token.sub` fail startup. Detection failures never become false. Default detection also rejects equal-claim legacy, mapped/unsigned human and trusted external tokens.
 
-A configured detector fully replaces the default and must reference `subject_token.sub` (ADR 045 decision 6, A12). Operators must retain broker agent-token matching, for example with the default as a disjunct. A non-matching override that references `sub` removes categorical rejection and same-text human-credential isolation; existing checks may read human grants/sessions and return consent errors. No unconditional exchange success is promised. No third-party agent identity is introduced.
+A configured detector fully replaces the default and must reference `subject_token.sub` (ADR 045 decision 6, A12). Operators must retain broker agent-token matching, for example with the default as a disjunct. A non-matching override that references `sub` sends those tokens down the human path and removes same-text human-credential isolation; existing checks may read human grants/sessions and return consent errors. No unconditional exchange success is promised.
 
 **Human-state observation boundary**: Under the existing ADR 011 provider pattern, child spans `tokenexchange.verify_agent_access` and `tokenexchange.get_valid_access_token` surround the corresponding read-capable consent/session calls, passing their child context and ending before error mapping. They add no credential attributes/events, SDK import, constructor parameter, telemetry port or test-only production API. Negative E2E evidence requires sampled request-correlated HTTP completion plus positive human controls that exercise the grant/session boundaries. Unchanged storage alone does not demonstrate zero reads.
 
 **State and performance**: Reuses existing Agent, UserGrant and UserSession storage; no new entity, repository or migration. Agent issuance removes the delegation lookup. Classification is one string comparison per evaluated rule; third-party detection adds one startup-compiled CEL evaluation within the existing timeout. Existing latency budgets remain unchanged. The feature's implementation and verification status is recorded in its [quickstart](specs/054-agent-subject-impersonation/quickstart.md); these are the approved design invariants, not a declaration of completed delivery.
 
 **See Also**: [032-impersonation-requires-user-delegation](adrs/032-impersonation-requires-user-delegation.md) — human delegation baseline; [045-agent-subject-impersonation](adrs/045-agent-subject-impersonation.md) — agent-only exemption; [046-observed-refresh-token-rejection](adrs/046-observed-refresh-token-rejection.md) — unusable provider sessions; [20261120-145501-human-impersonation-consent-status](adrs/20261120-145501-human-impersonation-consent-status.md) — narrow human consent and header supersession; [20261121-061324-opa-impersonation-authorization](adrs/20261121-061324-opa-impersonation-authorization.md) — OPA rule authorization; specs `037-oauth2-user-impersonation`, `054-agent-subject-impersonation`, and `20261120-153502-opa-impersonation-authorization`.
+
+#### 3.1.y.1. Agent-Subject Token Exchange (#473)
+
+**Purpose**: Let an Agent that holds a broker token for itself obtain the token of the Service Account an administrator linked to it, under its own Agent Grant, through RFC 8693 exchange and the AuthZEN delegation check ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
+
+**Branch**: `tokenexchange.GrantResolver.Resolve` classifies the subject with `CELEvaluator.ResolveSubject` after subject and client validation. Caller policy, resource resolution, agent loading and the `ExpectedAgentID` anchor run unchanged for both categories. A detection failure is a terminal server error. A subject that is not detected takes the human path byte for byte. A detected agent subject finalizes the request security context with the anonymous actor and the calling peer, and continues with the loaded Agent as owner (`PrincipalKind = agent`); the principal text is passed to the caller policy and then dropped, never a lookup key. Token exchange and the delegation check share this resolver, so they decide alike.
+
+**Decision order** (binding; each denial is `access_denied` with one reason and no `error_uri` or `scope`):
+
+1. Agent Grant read by Agent UUID: absent `grant_missing`, `valid_until` passed `grant_expired`.
+2. `capability.AgentGrantStale` over the cached permission-set and capability definitions: `grant_stale` for every service.
+3. Coverage with `servicescope.Cover` (agent cap included): the existing coverage details, or the effective scopes. An undeclared or missing set found here is `grant_stale`.
+4. Account Links loaded for the agent: no link for the requested service `account_link_missing`; no other account is used.
+5. The linked account read through `ServiceAccountCeilingReader` (no credential column): kind without grammar `account_kind_unsupported`, effective scopes outside the Ceiling `account_ceiling_exceeded`.
+6. **Delegation check stops**: permit with `subject_category: agent`, no `subject`, the agent as `agent.id`, `grant.version`, freshness bounded by the grant expiry.
+7. **Exchange only**: `oauth2session.ServiceAccountSessionService` reads the full account, repeats step 5 on it, denies an account that is not `ready` (`account_not_ready`), reuses the Service Account Session or obtains a token from the Token Source of the account's kind, and records Excess Access.
+
+Any read failure in steps 1–7 is a server error. An agent-subject denial is never retried as a human request.
+
+**Invariants**:
+
+- **Checks before any session**: steps 1–5 run on every exchange and every delegation check before a Service Account Session is considered; a cached token never substitutes for a check.
+- **A Service Account Session is a cache**: it never grants access, and deleting one loses nothing. It is reused only when its account ID and version equal the account read for the request, its requested scopes equal the effective scopes and its token has not expired; otherwise it is replaced in place under `singleflight` (key starts with the kind and holds agent, service, account, version and scopes) and a transaction-scoped advisory lock over kind, agent and service.
+- **Credential-free delegation check**: the delegation check never reads, decrypts or evaluates a credential, a credential summary or a status. An account whose stored JWT has expired is permitted by the check and refused by the exchange.
+- **No principal for agents**: exchange and delegation-check records of an agent subject carry `agent_id`, `subject_category` and, once resolved, `service_account_id`, never `principal`; the request `actor` is anonymous.
+
+**Principal-state inventory** (extends the boundary of Kind-qualified ownership above):
+
+| Facility | Status for agents | Key or control |
+|---|---|---|
+| Agent Grant read at request time | opened | `AgentGrantRepository.Get` by Agent UUID |
+| `user_sessions` of kind `agent` | opened, first production writer | `ServiceAccountSessionRepository`, `ServiceAccountSessionSweepRepository`; coalescing key starts with `agent\|<agent>\|<service>`; advisory lock includes the kind |
+| Permit and permit cache | opened | `subject_category`, agent as `agent.id`, no subject, Grant Revision |
+| Exchange result binding | opened | category, agent, scopes, Grant Revision; no principal |
+| Gateway token cache | unchanged | keyed by subject token and resource |
+| Tool approvals, rate limits, sync, gateway approval cache | human-only | approval endpoints reject agent-subject tokens; the gateway gate denies for lack of a principal |
+| `refresh_token_sessions`, authorization codes, sealed continuations, Virtual Service Scopes | human-only | never read or written by the agent-subject branch or the sweep |
+| Owner-visible domain-event ledger, request principal and profile context | human-only | agent-subject records carry no principal and are not typed domain events |
+
+The dependency allow-list tests of `ServiceAccountSessionService` and of the resolver's agent-subject dependencies, and the reflection-backed same-text matrix over the new session ports, enforce this inventory.
+
+**Sweep**: `SessionSweepService` adds a service-account pass after the human pass: it pages agent-kind sessions without token columns and removes one, with a conditional delete on `updated_at`, when the Agent Grant is missing or expired or the agent no longer links the session's account. A stale grant removes nothing. Background refresh and the refresh pass select human sessions only. The admin result reports `service_account_sessions_removed`.
+
+**Gateway**: ExtProc passes `subject_category` into `input.context` from the permit (grant context enabled) or from the exchange response (disabled), never defaulted; answers an agent-subject denial with `403 access_denied` without consent link or challenge; binds agent result reuse to category, agent, scopes and Grant Revision; and lets the approval gate deny an agent for lack of a principal.
 
 ### 3.2. Envoy External Processor (ExtProc) Token Exchange Service
 
@@ -1835,11 +1881,11 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 **UserGrant (User Grant)**: The shared persisted delegation record for human or agent kind, storing explicit granted capability IDs per Permission Set, optional `ValidUntil`, and a Grant Revision. There is one row per `(PrincipalKind, Principal, AgentID)`. Human consent uses only human-kind records; an Agent Grant uses agent kind with `Principal = AgentID.String()`. Account links and credentials are not grant-owned. This shared record does not make human User Delegation or Resolved Grant agent-kind.
 
-**Agent Grant**: The consent-context delegation to an agent acting as itself, persisted as an agent-kind UserGrant, not a new UUID entity, table or bounded context. **Self-grant** is only its admin-resource alias. `consent.AgentGrantService` owns its lifecycle and explicit granted-set selections; existing capability rules own effective eligibility and selection. Agent Grant administration does not enable runtime machine access or feed Self-Agent Issuance under `045-agent-subject-impersonation`.
+**Agent Grant**: The consent-context delegation to an agent acting as itself, persisted as an agent-kind UserGrant, not a new UUID entity, table or bounded context. **Self-grant** is only its admin-resource alias. `consent.AgentGrantService` owns its lifecycle and explicit granted-set selections; existing capability rules own effective eligibility and selection. Agent Grant administration does not feed Self-Agent Issuance under `045-agent-subject-impersonation`. The agent-subject branch of token exchange and the delegation check reads it by Agent UUID on every request and denies a missing, expired or stale grant without a consent link ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 **Account Link**: An Agent-owned reference `(service_id, service_account_id)`, at most one account per service, stored in `agent_service_account_links`. It selects the immutable account UUID, never copies its ceiling/credential or follows its renamable canonical name. The agents service validates service ownership, backed by a composite account/service foreign key with `RESTRICT` on account deletion; links cascade with their Agent and survive grant revocation. Use link, not binding, for this relationship.
 
-**Grant Revision**: The authoritative persisted pair `(GrantID, Version)`, represented by `storage.GrantRevision`; the ID is nonzero and the `int64` version starts at 1 and increases on committed row changes. Delete/recreate uses a fresh GrantID, so the strong self-grant ETag `"<grant UUID>:<version>"` distinguishes incarnations. `UpdatedAt` remains timestamp metadata. Future #473 agent permit/exchange-result reuse must bind to this pair. ADR `20261211-130600-agent-self-grants-and-service-account-links` supersedes `048-authzen-delegation-pip` §10 only for that future agent-kind revision component; current human Grant Context/wire `updated_at` projections and other principal/agent/scope checks remain unchanged.
+**Grant Revision**: The authoritative persisted pair `(GrantID, Version)`, represented by `storage.GrantRevision`; the ID is nonzero and the `int64` version starts at 1 and increases on committed row changes. Delete/recreate uses a fresh GrantID, so the strong self-grant ETag `"<grant UUID>:<version>"` distinguishes incarnations. `UpdatedAt` remains timestamp metadata. Agent permits carry the version as `grant.version`, and the gateway binds the reuse of an agent's exchange result to this pair ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md), applying ADR `20261211-130600-agent-self-grants-and-service-account-links` decision 7); current human Grant Context/wire `updated_at` projections and other principal/agent/scope checks remain unchanged.
 
 **GrantRevoked**: Domain event representing a user's explicit deletion of their grant for an agent. Its audit record carries principal, agent_id, and grant_id. Grant deletion ends refresh authority even if session-row cleanup fails; `refresh_cleanup=failed` reports that cleanup failure, not continuing authorization.
 
@@ -1879,7 +1925,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 ### AWS Encryption Vault Domain Model
 
-**UserSession**: Kind-qualified aggregate of third-party OAuth2 state, with encrypted access/refresh tokens and expiration metadata, unique per `(PrincipalKind, Principal, ServiceID)`. Only human sessions have production writers in this feature; agent-session ownership is defined in Third-Party OAuth2 Session Management below. EncryptionPort encryption/decryption retains the `service_id`-only AAD; kind separates row identity, not ciphertext.
+**UserSession**: Kind-qualified aggregate of third-party OAuth2 state, with encrypted access/refresh tokens and expiration metadata, unique per `(PrincipalKind, Principal, ServiceID)`. Agent-kind rows are Service Account Sessions, written only by `oauth2session.ServiceAccountSessionService`; ownership is defined in Third-Party OAuth2 Session Management below. EncryptionPort encryption/decryption retains the `service_id`-only AAD; kind separates row identity, not ciphertext.
 
 **EncryptionContext**: Domain value object containing metadata that cryptographically binds encrypted material to its usage context. Implemented as an immutable single-subject `map[string]string`: `service_id` for user-session tokens and other service-scoped secrets, `kid` for broker signing-key private material. Preserves ADR 008's minimal-context rule while keeping non-service assets semantically correct.
 
@@ -1899,7 +1945,7 @@ The next five entries describe the implemented, unreleased model from `051-oauth
 
 ### Third-Party OAuth2 Session Management
 
-**UserSession**: Kind-qualified stored OAuth2 state owning encrypted tokens, scopes and expiration metadata, unique per `(PrincipalKind, Principal, ServiceID)`. Human runtime paths read/write only human-kind rows. Agent kind requires the canonical UUID text of an existing Agent; database-generated `principal_agent_id` references that Agent with `ON DELETE CASCADE`, without reclassifying same-text human rows. This is the ownership shape #473 inherits; no production agent-session writer is enabled here.
+**UserSession**: Kind-qualified stored OAuth2 state owning encrypted tokens, scopes and expiration metadata, unique per `(PrincipalKind, Principal, ServiceID)`. Human runtime paths read/write only human-kind rows. Agent kind requires the canonical UUID text of an existing Agent; database-generated `principal_agent_id` references that Agent with `ON DELETE CASCADE`, without reclassifying same-text human rows. Agent-kind rows are Service Account Sessions: they also carry `service_account_id`, `service_account_version` and `requested_scopes`, which human rows never carry, and no refresh token ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 **Refresh Rejection**: An observed terminal provider `invalid_grant` for a stored refresh token, recorded as `UserSession.RefreshRejectedAt`. The broker never predicts refresh-token expiry; a stored, not-rejected refresh token permits refresh attempts but does not guarantee acceptance.
 
@@ -1972,7 +2018,7 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 ### Service Accounts
 
-**Service Account**: A machine credential that a third-party service issued to software, registered with the broker by an administrator, attached to exactly one `ThirdpartyOAuth2Service` for its whole life and bounded by a Ceiling. Identified by a broker-generated `ServiceAccountID` and named by a `canonical_id` unique within its service; the name can be renamed, the ID and Kind cannot. Its credential is stored encrypted under the owning service's `service_id` context and never returned. A service may hold any number of accounts; a service that holds one cannot be deleted. Agents may explicitly reference it through Account Links; deletion is refused while linked. Its Kind owns ceiling-containment grammar (`jwt_bearer` uses literal scopes; unsupported kinds fail closed). Agent Grant writes use links and ceilings only for advisory validation, never decrypt credentials or call providers. Runtime user/agent requests remain unchanged until #473 ([20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md)).
+**Service Account**: A machine credential that a third-party service issued to software, registered with the broker by an administrator, attached to exactly one `ThirdpartyOAuth2Service` for its whole life and bounded by a Ceiling. Identified by a broker-generated `ServiceAccountID` and named by a `canonical_id` unique within its service; the name can be renamed, the ID and Kind cannot. Its credential is stored encrypted under the owning service's `service_id` context and never returned. A service may hold any number of accounts; a service that holds one cannot be deleted. Agents may explicitly reference it through Account Links; deletion is refused while linked. Its Kind owns ceiling-containment grammar (`jwt_bearer` uses literal scopes; unsupported kinds fail closed). Agent Grant writes use links and ceilings only for advisory validation, never decrypt credentials or call providers. At request time an agent subject reaches the service through its linked account: the agent-subject branch checks the link and the ceiling on every request, and the exchange hands out the stored JWT of a `ready` `jwt_bearer` account through a Service Account Session ([20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md), [20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 **Kind**: How a Service Account obtains tokens. It selects which Credential Formats are accepted and never changes after creation. The first kind is `jwt_bearer`.
 
@@ -1984,19 +2030,25 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Credential Summary**: The non-secret recognition data that every Service Account representation carries instead of the credential, computed on each write that carries a credential. For `signed_jwt`: `format`, `use`, the `iss`, `sub`, `kid` and `exp` read from the token without verification (each omitted when absent), and a `SHA256:` fingerprint of the exact stored token. Its values are for display and status only, never for an authorization decision. Status is derived on read: `failed` with `credential_expired` from the instant a stated `exp` has passed, otherwise `ready`.
 
+**Service Account Session**: The agent-kind form of `UserSession`: the token the broker obtained for one Agent at one service from its linked Service Account, with the account, the account version and the effective scopes it was obtained for. One per (Agent, service); encrypted under the service's `service_id` context; never carries a refresh token; removed with its Agent, with its account, and by the operator's session sweep when the Agent Grant is missing or expired or the link changed. A cache, never an authority: every exchange re-runs the agent-subject checks first and reuses the session only for the same account, account version and effective scopes and an unexpired token ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
+
+**Token Source**: How one Service Account Kind obtains a token for given effective scopes (`oauth2session.TokenSource`): it returns the access token, its type, its expiry when known and the scopes the token carries. The stored-JWT source for `jwt_bearer` decrypts the stored JWT under the service's context and returns it unchanged, with the account's credential expiry and the Ceiling as the scopes carried; it verifies, signs, calls and narrows nothing.
+
+**Excess Access**: The sorted scopes a handed-out Service Account token carries beyond the effective scopes of the request. The exchange succeeds and its audit record lists them as `excess_scopes`; the gateway policy enforces the finer line.
+
 ### RFC 8693 Token Exchange
 
 **TokenExchangeRequest**: RFC 8693 token exchange request containing grant_type, subject_token, client_assertion, and resource parameters. Parsed from form-urlencoded POST body to /oauth2/token endpoint. Immutable value object after parsing.
 
 **TokenExchangeResponse**: RFC 8693 compliant response containing access_token, token_type, issued_token_type, and optional expires_in. Returned as JSON from successful token exchange. Format enables clients to use the exchanged token with third-party services.
 
-**Resolved Grant**: The read-only, authorized human-kind runtime resolution of a verified human principal's human-kind UserGrant to an Agent for a normalized protected-resource URI: the agent, owning service, active grant, permission-set definitions and effective scopes. `tokenexchange.GrantResolver` enforces the shared exchange and evaluation invariants; a Resolved Grant is not a new persisted entity or a provider session.
+**Resolved Grant**: The read-only, authorized runtime resolution of a subject's delegation to an Agent for a normalized protected-resource URI: the agent, owning service, active grant, permission-set definitions and effective scopes. Its human form resolves a verified human principal's human-kind UserGrant. Its agent form resolves the Agent's own Agent Grant for an agent subject, carries the Subject Category `agent`, the linked Service Account read without credential columns and no principal ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)). `tokenexchange.GrantResolver` enforces the shared exchange and evaluation invariants; a Resolved Grant is not a new persisted entity or a provider session.
 
 **Access Evaluation**: The AuthZEN operation that authenticates and authorizes a gateway caller, resolves a Resolved Grant and returns a Grant Decision. It issues no token, accesses no provider session and does not replace ExtProc's tool-call authorization.
 
-**Grant Decision**: The outcome of an AuthZEN Access Evaluation: a permit carrying a Grant Context and a bounded freshness (`max-age` ≤ 60 s and ≤ the grant expiry), a consent denial carrying one of nine grant details and the consent URL, or a request failure (400/401/403/500) that is never a decision.
+**Grant Decision**: The outcome of an AuthZEN Access Evaluation: a permit carrying a Grant Context and a bounded freshness (`max-age` ≤ 60 s and ≤ the grant expiry), a consent denial carrying one of nine grant details and the consent URL, an agent-subject denial carrying its reason and no consent URL ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)), or a request failure (400/401/403/500) that is never a decision.
 
-**Grant Context**: The credential-free projection of an authorized human-kind delegation (not an Agent Grant): verified human principal, agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, granted permission sets with the services of their granted capabilities, and `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Optional canonical IDs and the grant expiry are omitted when unset, never null; a capability's canonical ID is always present. Current human runtime/wire grant-version projections continue to use `updated_at`; the authoritative stored Grant Revision `(GrantID, Version)` does not change those contracts here. #473 must use that pair for future agent-kind permit/result revision binding, without changing the other principal/agent/scope identity checks; no agent Grant Context is emitted here.
+**Grant Context**: The credential-free projection of an authorized delegation, a human-kind UserGrant or, for an agent subject, the Agent Grant: subject category, verified human principal (human only), agent, resolved resource (`service_id` is the owning service UUID, `resource_uri` is the protected-resource identity) with effective scopes, grant version and expiry, granted permission sets with the services of their granted capabilities, and `granted_capabilities`, one `{id, canonical_id}` reference per granted capability, de-duplicated and sorted by `canonical_id`. Optional canonical IDs and the grant expiry are omitted when unset, never null; a capability's canonical ID is always present. Current human runtime/wire grant-version projections continue to use `updated_at`; the authoritative stored Grant Revision `(GrantID, Version)` does not change those contracts here. Every permit states `subject_category`. An agent permit projects the Agent Grant of an agent subject: no `subject`, the agent as `agent.id` and the Grant Revision version as `grant.version`, without changing the other principal/agent/scope identity checks ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 **Policy Decision Point (PDP) identifier**: The AuthZEN `policy_decision_point`, the broker's `server.enduser.public_url` without a trailing slash. A consumer compares it exactly with its expected value before sending credentials.
 
@@ -2058,11 +2110,11 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Actor Identity**: The non-empty identity extracted from the validated actor token via the selected rule's `actor` role `principal_expression`, represented with its validated issuer as the standardized `act.iss` and `act.sub` claims in a successful impersonated broker token.
 
-**Subject Category**: Per-rule classification: `agent` only when the raw string `sub` exactly equals the audience-selected target UUID and the subject is signed and verified or, if unverified, the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`; a `sub` that is another registered agent's UUID is a rejected cross-agent request (ADR 045 decision 2b); otherwise `human`. Classification precedes and is independent of eligibility.
+**Subject Category**: `id.SubjectCategory`, `human` or `agent`. In impersonation it is the per-rule classification: `agent` only when the raw string `sub` exactly equals the audience-selected target UUID and the subject is signed and verified or, if unverified, the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`; a `sub` that is another registered agent's UUID is a rejected cross-agent request (ADR 045 decision 2b); otherwise `human`. Classification precedes and is independent of eligibility. At token exchange and in the delegation check it is the outcome of `agent_subject_expression` detection, and the wire member `subject_category` in permits, denials, exchange responses, gateway policy input and audit records states that outcome ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 **Allowed Subject Categories**: Per-rule eligibility list containing one or two distinct values from `human` and `agent`; omitted means `[human]`. A classified ineligible request falls through; a human delegation denial remains terminal.
 
-**Agent-Subject Token**: An Impersonated Broker Token produced by Self-Agent Issuance: reserved `sub == agent_id == target UUID` and the existing `act`, without a category claim. Third-party exchange and subject-token approval authentication detect it with the boolean CEL detector `token_exchange.claim_extraction.agent_subject_expression` (default: guarded `sub == agent_id`; a replacement must reference `subject_token.sub`) and reject it before human state access; a non-matching replacement removes that guarantee. This detector is unrelated to the issuance binding controls, which apply to CEL rules only.
+**Agent-Subject Token**: An Impersonated Broker Token produced by Self-Agent Issuance: reserved `sub == agent_id == target UUID` and the existing `act`, without a category claim. Third-party exchange, the delegation check and subject-token approval authentication detect it with the boolean CEL detector `token_exchange.claim_extraction.agent_subject_expression` (default: guarded `sub == agent_id`; a replacement must reference `subject_token.sub`). Approval authentication rejects it before human state access; third-party exchange and the delegation check send it down the agent-subject branch, which reads agent-kind state only ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)). A non-matching replacement sends such tokens down the human path and removes that guarantee. This detector is unrelated to the issuance binding controls, which apply to CEL rules only.
 
 **Rule Authorization Type**: The authorization one impersonation rule selects in `authorization.type`: `cel` or `opa`. Not the shared Impersonation OPA Engine runtime.
 
@@ -2072,7 +2124,7 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Policy Bootstrap**: The contained OPA-native configuration file of the Impersonation OPA Engine (`impersonation.opa.policy.config_file`), limited to `services`, `bundles`, `keys`, `labels`, and the broker's `aib_bearer_token_file` credential plugin, with no OPA-native local-file references.
 
-**Self-Agent Issuance**: Agent-category impersonation under `045-agent-subject-impersonation`: an eligible, rule-authorized request whose agent-category subject `sub` equals the target UUID mints a token for the target agent itself, without human User Delegation. It consumes no Agent Grant here; administrative self-grant is a distinct consent-context resource, not an issuance prerequisite.
+**Self-Agent Issuance**: Agent-category impersonation under `045-agent-subject-impersonation`: an eligible, rule-authorized request whose agent-category subject `sub` equals the target UUID mints a token for the target agent itself, without human User Delegation. Issuance consumes no Agent Grant; administrative self-grant is a distinct consent-context resource, not an issuance prerequisite. The issued token can be exchanged for a linked Service Account's token, which the Agent Grant then governs ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
 
 **Subject Identity**: For humans, the non-empty identity extracted from a validated signed subject token or an allowed unverified subject JWT via the selected rule's `subject` role `principal_expression`. It is represented as the `sub` claim and, byte-for-byte, as `id.Principal` for the mandatory `(principal, target agent)` user-delegation check. For eligible agents, the represented subject is the target UUID, even though principal extraction must still succeed. The impersonation audit `subject_identity` field records this represented identity. It may be accompanied by an optional `email` claim produced from the role's optional `email_expression`, fed through the existing local-token `principal` CEL context so `token_claims_expression` mints it unchanged.
 
@@ -2090,9 +2142,9 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Exchanged Token**: OAuth2 access token obtained via RFC 8693 token exchange, scoped to a specific downstream service (resource URI). Replaces the original Bearer token in request headers. Used by agents to access third-party services without exposing their original credentials.
 
-**ExchangeResultBinding**: The permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle. Exchange response identities must match the permit before claim; mismatch fails closed. Shared result copies have one immutable binding; new installations have new identities even for identical credentials. It proves compatible local reuse, not provider scopes or broker exchange provenance, and is not IETF Token Binding (RFC 8471) proof of possession (ADR 048 §10).
+**ExchangeResultBinding**: The permit principal, agent UUID, sorted, de-duplicated resource scope set and grant update instant that atomically first claimed an exchange-result handle; for an agent subject, the subject category, agent UUID, scope set and Grant Revision `(GrantID, Version)` with no principal ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)). Exchange response identities must match the permit before claim; mismatch fails closed. Shared result copies have one immutable binding; new installations have new identities even for identical credentials. It proves compatible local reuse, not provider scopes or broker exchange provenance, and is not IETF Token Binding (RFC 8471) proof of possession (ADR 048 §10).
 
-**PermitResolver**: The ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`) that fetch fresh AuthZEN permits. Unlike the broker's `tokenexchange.GrantResolver`, it does not validate subject tokens or enforce UserGrant invariants. It maps the wire `subject.id` to the principal used by OPA. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity.
+**PermitResolver**: The ExtProc port and permit-cache implementation (`server.PermitResolver`, `grantcontext.PermitResolver`) that fetch fresh AuthZEN permits. Unlike the broker's `tokenexchange.GrantResolver`, it does not validate subject tokens or enforce UserGrant invariants. It maps the wire `subject.id` to the principal used by OPA; an agent permit has no `subject`, so no principal reaches the policy input and the agent is `agent.id`. Enabled mode checks it against the exchange-response approval identity under ADR 036; it does not replace that identity.
 
 **Singleflight Refresh**: Deduplication pattern preventing concurrent duplicate token exchange requests for identical (subjectToken, resourceURI) pairs. Uses `golang.org/x/sync/singleflight` to ensure exactly one exchange request completes while others wait for the result. Improves performance and reduces load on identity broker.
 
