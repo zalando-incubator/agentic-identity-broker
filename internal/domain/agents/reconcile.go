@@ -91,6 +91,9 @@ func (s *Service) reconcileExistingLocked(ctx context.Context, desired *storage.
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := s.loadServiceAccountLinks(ctx, existing); err != nil {
+		return nil, 0, err
+	}
 	candidate := desired.Copy()
 	candidate.ExternalID = &selector
 	candidate, err = s.updateCandidate(ctx, existing, candidate, UpdateInput{CanonicalIDPresent: input.CanonicalIDPresent})

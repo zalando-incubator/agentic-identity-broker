@@ -124,6 +124,7 @@ spans:
   storage.get_version.approval_sync: Retrieves the current approval sync version.
   storage.increment_version.approval_sync: Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent.
   storage.list.agent: Lists all agents with their client URIs.
+  storage.load_links.agent: Loads the service account links of the given agents in one query. Admin agent reads, agent updates and reconciliation, and Agent Grant writes call it; OAuth2 client lookups and other agent reads do not.
   storage.list.capability_group: Lists all capability groups by name, with their capabilities and their service scopes.
   storage.list.permission_set: Lists all permission sets, or those that include a capability that needs one service.
   storage.is_linked.service_account_link: Checks whether any agent links a service account, independently of saved grants.

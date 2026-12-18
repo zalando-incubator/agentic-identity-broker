@@ -56,7 +56,7 @@ func newGrantConcurrencyFixture(t *testing.T) *grantConcurrencyFixture {
 }
 
 func (f *grantConcurrencyFixture) service(grants ports.AgentGrantRepository, ceilings ports.ServiceAccountCeilingReader) *consent.AgentGrantService {
-	return consent.NewAgentGrantService(grants, NewAgentRepository(f.adapter), slog.New(slog.DiscardHandler)).WithDefinitions(NewPermissionSetRepository(f.adapter), NewCapabilityRepository(f.adapter), ceilings, NewCapabilityModelLock(f.adapter))
+	return consent.NewAgentGrantService(grants, NewAgentGrantAgentReader(NewAgentRepository(f.adapter)), slog.New(slog.DiscardHandler)).WithDefinitions(NewPermissionSetRepository(f.adapter), NewCapabilityRepository(f.adapter), ceilings, NewCapabilityModelLock(f.adapter))
 }
 
 type gatedGrantCeilings struct {
@@ -171,7 +171,7 @@ func TestAgentGrantConcurrency_SharedDefinitionLock(t *testing.T) {
 					mutationLock = gatedGrantDefinitionLock{CapabilityModelWriteLock: mutationLock, entered: entered, resume: resume}
 				}
 				logger := slog.New(slog.DiscardHandler)
-				agentService := agents.NewService(NewAgentRepository(f.adapter), emptyGrantServiceRequirements{}, logger, false, NewPermissionSetRepository(f.adapter)).WithCapabilities(NewCapabilityRepository(f.adapter)).WithServiceAccounts(NewServiceAccountRepository(f.adapter)).WithWriteLock(mutationLock)
+				agentService := agents.NewService(NewAgentRepository(f.adapter), emptyGrantServiceRequirements{}, logger, false, NewPermissionSetRepository(f.adapter)).WithCapabilities(NewCapabilityRepository(f.adapter)).WithServiceAccounts(NewServiceAccountRepository(f.adapter)).WithServiceAccountLinks(NewAgentRepository(f.adapter)).WithWriteLock(mutationLock)
 				capabilityService := capability.NewService(NewCapabilityRepository(f.adapter), NewCapabilityRepository(f.adapter), NewUserGrantRepository(f.adapter), NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter), logger).WithWriteLock(mutationLock)
 				mutate := func(ctx context.Context) error {
 					switch mutation {

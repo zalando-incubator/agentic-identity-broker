@@ -371,7 +371,7 @@ func (h *AgentsHandler) GetAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agent, err := h.agentService.Get(ctx, parsedAgentID)
+	agent, err := h.agentService.GetWithServiceAccountLinks(ctx, parsedAgentID)
 	if err != nil {
 		h.handleDomainError(w, r, "GetAgent", err)
 		return

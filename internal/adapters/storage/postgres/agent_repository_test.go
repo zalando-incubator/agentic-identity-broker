@@ -1501,12 +1501,16 @@ func TestAgentRepository_ServiceAccountLinks_ReadForms(t *testing.T) {
 			got, err := tc.read()
 			require.NoError(t, err)
 			require.Equal(t, tc.want.ID, got.ID)
+			assert.Empty(t, got.ServiceAccountLinks, "agent reads do not query account links")
+			require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{got}))
+			assert.NotNil(t, got.ServiceAccountLinks)
 			assert.True(t, maps.Equal(tc.want.ServiceAccountLinks, got.ServiceAccountLinks), "want links %v, got %v", tc.want.ServiceAccountLinks, got.ServiceAccountLinks)
 			if len(got.ServiceAccountLinks) > 0 {
 				delete(got.ServiceAccountLinks, firstAccount.ServiceID)
 				fresh, err := tc.read()
 				require.NoError(t, err)
-				assert.Equal(t, tc.want.ServiceAccountLinks, fresh.ServiceAccountLinks, "reads are independent")
+				require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{fresh}))
+				assert.Equal(t, tc.want.ServiceAccountLinks, fresh.ServiceAccountLinks, "loads are independent")
 			}
 		})
 	}
@@ -1527,6 +1531,10 @@ func TestAgentRepository_ServiceAccountLinks_ReadForms(t *testing.T) {
 			got, err := tc.read()
 			require.NoError(t, err)
 			require.Len(t, got, len(tc.want))
+			for _, agent := range got {
+				assert.Empty(t, agent.ServiceAccountLinks, "agent reads do not query account links")
+			}
+			require.NoError(t, repo.LoadServiceAccountLinks(ctx, got))
 			byID := map[id.AgentID]*storage.Agent{}
 			for i, agent := range got {
 				byID[agent.ID] = agent
@@ -1557,6 +1565,7 @@ func TestAgentRepository_ServiceAccountLinks_CreateAndReplace(t *testing.T) {
 		assert.Equal(t, agent.ServiceAccountLinks, storedAgentAccountLinks(t, adapter, agent.ID))
 		got, err := repo.Get(ctx, agent.ID)
 		require.NoError(t, err)
+		require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{got}))
 		assert.Equal(t, agent.ServiceAccountLinks, got.ServiceAccountLinks)
 	})
 	for _, tc := range []struct {
@@ -1581,6 +1590,7 @@ func TestAgentRepository_ServiceAccountLinks_CreateAndReplace(t *testing.T) {
 			}
 			got, err := repo.Get(ctx, agent.ID)
 			require.NoError(t, err)
+			require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{got}))
 			assert.Equal(t, agent.DisplayName, got.DisplayName)
 			assert.Len(t, got.ServiceAccountLinks, len(tc.links))
 			for serviceID, accountID := range tc.links {

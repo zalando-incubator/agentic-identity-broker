@@ -305,6 +305,15 @@ type AgentGrantAgentReader interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
 }
 
+// AgentServiceAccountLinkLoader fills Agent account links in one query for readers that present,
+// compare or check them. Agent reads leave links unloaded, so OAuth2 client lookups and runtime
+// reads pay no extra query.
+//
+//repolint:drivenport
+type AgentServiceAccountLinkLoader interface {
+	LoadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) error
+}
+
 // ServiceAccountCeilingReader reads all linked ceilings in one database snapshot,
 // selecting only account ID, service ID, kind and scopes, without credentials.
 //

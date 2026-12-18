@@ -127,11 +127,17 @@ func replaceAgentServiceAccountLinks(ctx context.Context, tx *sql.Tx, agent *sto
 	return nil
 }
 
-func (r *AgentRepository) loadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) error {
+// LoadServiceAccountLinks fills the account links of the given agents in one query. Agent reads do
+// not load links, so OAuth2 client lookups and runtime reads pay no extra query.
+func (r *AgentRepository) LoadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.load_links.agent", "LoadAgentServiceAccountLinks")
+	defer func() { endSpan(err) }()
 	const operation = "loadAgentServiceAccountLinks"
 	if len(agents) == 0 {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
 	agentIDs := make([]id.AgentID, len(agents))
 	byID := make(map[id.AgentID]*storage.Agent, len(agents))
 	for i, agent := range agents {
@@ -391,9 +397,6 @@ func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *stora
 		return nil, err
 	}
 	agent.ClientURIs = uris
-	if err := r.loadServiceAccountLinks(queryCtx, []*storage.Agent{agent}); err != nil {
-		return nil, err
-	}
 
 	return agent.Copy(), nil
 }
@@ -796,9 +799,6 @@ func (r *AgentRepository) scanAgentRows(ctx context.Context, rows *sql.Rows, ope
 	for i, agent := range agents {
 		agentIDs[i] = agent.ID
 	}
-	if err := r.loadServiceAccountLinks(ctx, agents); err != nil {
-		return nil, err
-	}
 	uriMap, err := r.batchFetchClientURIs(ctx, agentIDs)
 	if err != nil {
 		return nil, err
@@ -923,9 +923,6 @@ func (r *AgentRepository) GetByClientID(ctx context.Context, clientID id.ClientI
 	}
 
 	if agent.ObjectMetadata, err = restoreObjectMetadata("GetAgentByClientID", labelsJSON, annotationsJSON); err != nil {
-		return nil, err
-	}
-	if err := r.loadServiceAccountLinks(queryCtx, []*storage.Agent{agent}); err != nil {
 		return nil, err
 	}
 
@@ -1079,9 +1076,6 @@ func (r *AgentRepository) GetByClientURI(ctx context.Context, uri string) (_ *st
 	}
 
 	if agent.ObjectMetadata, err = restoreObjectMetadata("GetAgentByClientURI", labelsJSON, annotationsJSON); err != nil {
-		return nil, err
-	}
-	if err := r.loadServiceAccountLinks(queryCtx, []*storage.Agent{agent}); err != nil {
 		return nil, err
 	}
 

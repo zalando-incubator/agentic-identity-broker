@@ -65,6 +65,7 @@ type Adapter struct {
 	clientAssertionReplays       ports.ClientAssertionReplayRepository
 	agentGrants                  ports.AgentGrantRepository
 	agentGrantAgents             ports.AgentGrantAgentReader
+	agentLinks                   ports.AgentServiceAccountLinkLoader
 	serviceAccountLinks          ports.ServiceAccountLinkRepository
 	serviceAccounts              ports.ServiceAccountRepository
 	serviceAccountCeilings       ports.ServiceAccountCeilingReader
@@ -153,7 +154,8 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		pkceSessions:                 postgres.NewPKCESessionRepo(pgAdapter),
 		clientAssertionReplays:       postgres.NewClientAssertionReplayRepo(pgAdapter),
 		agentGrants:                  postgres.NewAgentGrantRepository(pgAdapter),
-		agentGrantAgents:             agents,
+		agentGrantAgents:             postgres.NewAgentGrantAgentReader(agents),
+		agentLinks:                   agents,
 		serviceAccountLinks:          postgres.NewServiceAccountLinkRepository(pgAdapter),
 		serviceAccounts:              serviceAccounts,
 		serviceAccountCeilings:       serviceAccounts,
@@ -235,6 +237,11 @@ func (a *Adapter) AgentGrants() ports.AgentGrantRepository {
 // AgentGrantAgents returns the read-only Agent definition port.
 func (a *Adapter) AgentGrantAgents() ports.AgentGrantAgentReader {
 	return a.agentGrantAgents
+}
+
+// AgentServiceAccountLinks returns the loader for Agent account links.
+func (a *Adapter) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader {
+	return a.agentLinks
 }
 
 // ServiceAccountLinks returns the Agent account-link query repository.

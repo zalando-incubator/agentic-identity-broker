@@ -31,6 +31,7 @@ type Service struct {
 	permissionSets    PermissionSetResolver
 	capabilities      capability.Resolver
 	writeLock         ports.CapabilityModelWriteLock
+	links             ports.AgentServiceAccountLinkLoader
 	logger            *slog.Logger
 	multiAgentEnabled bool
 }
@@ -76,6 +77,20 @@ func NewService(
 func (s *Service) WithServiceAccounts(accounts ServiceAccountReader) *Service {
 	s.serviceAccounts = accounts
 	return s
+}
+
+// WithServiceAccountLinks supplies the loader for the account links that admin reads present and
+// that updates and reconciliation compare. Repository reads leave links unloaded.
+func (s *Service) WithServiceAccountLinks(links ports.AgentServiceAccountLinkLoader) *Service {
+	s.links = links
+	return s
+}
+
+func (s *Service) loadServiceAccountLinks(ctx context.Context, agents ...*storage.Agent) error {
+	if s.links == nil || len(agents) == 0 {
+		return nil
+	}
+	return s.links.LoadServiceAccountLinks(ctx, agents)
 }
 
 // WithCapabilities sets the capability resolver used for capability-list validation and
@@ -168,7 +183,7 @@ type UpdateInput struct {
 // Update validates and persists the effective definition, preserving omitted identities (ADR 017).
 func (s *Service) Update(ctx context.Context, agentID id.AgentID, agent *storage.Agent, input UpdateInput) error {
 	return ports.WithCapabilityModelWriteLock(ctx, s.writeLock, func(ctx context.Context) error {
-		existing, err := s.repo.Get(ctx, agentID)
+		existing, err := s.GetWithServiceAccountLinks(ctx, agentID)
 		if err != nil {
 			return err
 		}
@@ -262,9 +277,21 @@ func (s *Service) ResolveUniqueByClientID(ctx context.Context, clientID id.Clien
 	return agent, nil
 }
 
-// Get retrieves an agent by ID.
+// Get retrieves an agent by ID without its account links.
 func (s *Service) Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
 	return s.repo.Get(ctx, agentID)
+}
+
+// GetWithServiceAccountLinks retrieves an agent by ID with its account links.
+func (s *Service) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
+	agent, err := s.repo.Get(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadServiceAccountLinks(ctx, agent); err != nil {
+		return nil, err
+	}
+	return agent, nil
 }
 
 // Delete removes an agent by ID.
@@ -279,9 +306,16 @@ func (s *Service) Delete(ctx context.Context, agentID id.AgentID) error {
 	return nil
 }
 
-// List retrieves all agents.
+// List retrieves all agents with their account links.
 func (s *Service) List(ctx context.Context) ([]*storage.Agent, error) {
-	return s.repo.List(ctx)
+	agents, err := s.repo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadServiceAccountLinks(ctx, agents...); err != nil {
+		return nil, err
+	}
+	return agents, nil
 }
 
 // ListByExternalID rejects unusable filters before querying storage.
@@ -294,6 +328,9 @@ func (s *Service) ListByExternalID(ctx context.Context, externalID id.ExternalID
 		return []*storage.Agent{}, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := s.loadServiceAccountLinks(ctx, agent); err != nil {
 		return nil, err
 	}
 	return []*storage.Agent{agent}, nil
