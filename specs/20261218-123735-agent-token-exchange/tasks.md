@@ -281,12 +281,12 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 
 ## Phase 8: Documentation
 
-- [ ] T099 [P] Explain to MCP authors in `docs/guides/token-exchange-gateway.md` and `docs/concepts/token-exchange.md` what token arrives, that validation does not change, when the MCP can tell agents apart, that the broker adds no permission sets or workload attribution, and when a rotation reaches the MCP (FR-030)
-- [ ] T100 [P] Describe `subject_category`, the agent-subject denials with their reasons, the difference between the delegation check and the exchange for an account that is not ready, and that agents never obtain human approval, in `docs/guides/token-exchange-gateway.md`, `docs/guides/agentgateway-token-exchange.md`, `docs/concepts/delegation-and-consent.md` and `docs/reference/extproc-token-cache.md` (FR-031)
-- [ ] T101 [P] Replace the statements that issue #473 must add request-time enforcement in `docs/guides/manage-agents-and-services.md` with a description of that enforcement and of `service_account_sessions_removed` (FR-031)
-- [ ] T102 [P] Add the new terms to `docs/concepts/glossary.md` (Principle V)
-- [ ] T103 Replace the "#473 must" and "future #473" obligations in `ARCHITECTURE.md`, in the Domain Glossary of `AGENTS.md` and in the ADR Decision Index rows of `048-authzen-delegation-pip` and `20261211-130600-agent-self-grants-and-service-account-links` with the implemented behaviour (Principle II)
-- [ ] T104 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (root `AGENTS.md`, Development Workflow)
+- [X] T099 [P] Explain to MCP authors in `docs/guides/token-exchange-gateway.md` and `docs/concepts/token-exchange.md` what token arrives, that validation does not change, when the MCP can tell agents apart, that the broker adds no permission sets or workload attribution, and when a rotation reaches the MCP (FR-030)
+- [X] T100 [P] Describe `subject_category`, the agent-subject denials with their reasons, the difference between the delegation check and the exchange for an account that is not ready, and that agents never obtain human approval, in `docs/guides/token-exchange-gateway.md`, `docs/guides/agentgateway-token-exchange.md`, `docs/concepts/delegation-and-consent.md` and `docs/reference/extproc-token-cache.md` (FR-031)
+- [X] T101 [P] Replace the statements that issue #473 must add request-time enforcement in `docs/guides/manage-agents-and-services.md` with a description of that enforcement and of `service_account_sessions_removed` (FR-031)
+- [X] T102 [P] Add the new terms to `docs/concepts/glossary.md` (Principle V)
+- [X] T103 Replace the "#473 must" and "future #473" obligations in `ARCHITECTURE.md`, in the Domain Glossary of `AGENTS.md` and in the ADR Decision Index rows of `048-authzen-delegation-pip` and `20261211-130600-agent-self-grants-and-service-account-links` with the implemented behaviour (Principle II)
+- [X] T104 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (root `AGENTS.md`, Development Workflow)
 
 ---
 

@@ -73,6 +73,21 @@ The broker-issued principal and agent ID go to the approval gate, not the OPA in
 For header-only requests, `processHeadersOnlyOPA` evaluates OPA before token exchange. OPA does not receive the returned token-bound metadata on that path.
 Sources: [`Server.processRequestHeaders`, `Server.processRequestHeadersOPA`, `Server.processRequestBody`, and `Server.processHeadersOnlyOPA`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/server.go).
 
+## Agent subjects
+
+An agent subject's exchange result is cached like a human's, keyed by the subject token, with the
+same lifetimes. The stored JWT's `expires_in` is the service account's credential expiry, so a
+replaced credential, a new account link or an expired agent grant reaches the MCP only after the
+cached entry lapses, at most `cache.max_ttl`, or after a stale window that the rules above allow.
+The broker's agent-subject refusals carry no `error_uri`, so they never become five-second
+re-authentication entries; agents never obtain human approval.
+
+With grant context enabled, a reused result for an agent is bound to the permit's subject
+category, agent UUID, scope set and grant revision `(grant ID, version)` instead of a principal.
+A permit for a different revision does not reuse the earlier result.
+`input.context.subject_category` reaches OPA on the body path from the permit or the exchange
+response, and on the header-only path only from a permit.
+
 ## Unresolved policy conflict
 
 [Feature 015, FR-015](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/specs/015-extproc-token-exchange/spec.md#functional-requirements) requires eviction before reuse of expired entries.

@@ -750,8 +750,10 @@ example a JWT that your identity provider signed for one agent. You attach it to
 service, the same service that users already hold sessions with, and give it a scope ceiling:
 the most the account may ever obtain. A service can hold any number of service accounts.
 
-In this release, a service account is an inventory entry. No agent can use it yet, and it has no
-effect on user or agent requests.
+An agent uses a service account when the account is linked on the agent and the agent's own
+grant covers the request (see
+[Grant an agent capabilities for its own use](#grant-an-agent-capabilities-for-its-own-use)).
+A service account never affects user requests.
 
 The first kind is `jwt_bearer` with the credential format `signed_jwt`: a ready-signed JWT that
 the broker stores and later hands out unchanged as an access token. The broker stores the JWT
@@ -1229,10 +1231,10 @@ The fetched CIMD document must also list `github-app://oauth/callback`. Without 
 
 Admin API **4.2.0** adds one self-grant per agent on the admin server. An administrator
 selects capabilities and, separately, links service accounts on the agent definition.
-These are saved administrative choices only: this release enables no machine token exchange,
-machine sessions, agent AuthZEN/OPA context or approval authentication. Future machine access
-belongs to issue #473. This resource is not Self-Agent Issuance (local impersonation), which
-continues independently. Human consent and the end-user API are unchanged, even for a human
+Since End-User API **2.5.0**, these choices decide an agent's own token exchange: when the
+agent calls with its own token, the broker hands out the linked account's stored JWT for the
+resources its grant covers. Agents never obtain human approval. This resource is not Self-Agent
+Issuance (local impersonation), which continues independently and consumes no grant. Human consent and the end-user API are unchanged, even for a human
 whose principal text equals the agent UUID.
 
 ### Choose accounts with a complete agent definition
@@ -1390,7 +1392,32 @@ These are **advisory checks at write time**, not runtime authorization or perman
 Valid declaration/link changes, link removal, ceiling tightening and permitted capability-scope
 changes remain possible even when they make a saved grant stale. Reads retain saved choices;
 rewrites revalidate them. No credential is decrypted or returned by self-grant/link management.
-Issue #473 must implement current-state, expiry and ceiling enforcement before machine access.
+
+### What is enforced on every request
+
+When an agent exchanges its own token, the broker checks the current state on every request,
+never the result of an earlier write:
+
+1. The grant exists and has not expired.
+2. The grant still fits the agent's declaration; a declaration change that removes a granted
+   set or capability makes it stale.
+3. The grant covers the requested resource and its scopes.
+4. The agent links an account at the resource's service.
+5. The account is `ready`, of kind `jwt_bearer`, and its ceiling contains the requested scopes.
+
+A failed check returns `403 access_denied` without a consent link, and the broker names the
+reason (see [agent-subject denials](/docs/reference/token-exchange#agent-subject-denials)). The
+AuthZEN delegation check applies steps 1–5 without decrypting the account, so it can permit an
+agent whose stored JWT has expired; the exchange then refuses. A `signed_jwt` account cannot be
+narrowed: the agent receives the stored JWT with every scope it carries, and the exchange audit
+record lists scopes beyond the request as `excess_scopes`. Use the gateway's tool policy for
+the finer line.
+
+The broker caches the token it obtained for an agent at a service and reuses it only for the
+same account, credential version and scopes. Replacing the credential, linking another account
+or changing the grant takes effect on the next exchange. A
+[session sweep](../operations/session-sweep.md) removes cached tokens whose grant is missing or
+expired or whose link changed, and reports them as `service_account_sessions_removed`.
 
 A database rollback through migration **061 loses saved account choices**. Re-establish links
 explicitly after re-upgrade; the broker never reconstructs them or chooses a default account.

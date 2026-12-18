@@ -358,6 +358,73 @@ sessions:
 ```
 
 The cache is warmed asynchronously at startup and then refreshed by one ETag long-poll loop. A failed refresh, malformed response, missing approval identity, or failed one-time consume denies the request. `ciba_required`, batches, and header-only requests never enter the approval elicitation flow.
+## Agents acting as themselves
+
+An agent can call an MCP with its own token, issued by `client_credentials` or by self-agent
+impersonation. The broker detects it as an agent subject and checks, on every exchange and every
+delegation check, the agent's grant, its coverage of the resource, the agent's service-account
+link and the account's ceiling. It never reads a human grant or session for it. On success the
+exchange returns the linked account's stored JWT, and the gateway forwards it like any other
+exchanged token.
+
+### What the policy sees
+
+Both modes set `input.context.subject_category` to `agent`:
+
+| Mode | Source | `principal` | Agent members |
+|---|---|---|---|
+| `grant_context.enabled: true` | The broker's permit | Absent | `agent.id` and the granted capabilities from the agent's grant |
+| `grant_context.enabled: false` | The exchange response | Absent | The granted permission sets from the exchange response |
+
+With grant context disabled, a request without an MCP body runs the policy before the exchange,
+so `subject_category` is absent there. Write rules that allow a tool for an agent by matching
+`subject_category == "agent"` and a granted capability; a human request keeps every member it
+had before and adds `subject_category: human`.
+
+### Refusals
+
+Nobody can consent for an agent, so the gateway never sends a consent link or a re-authentication
+challenge for one. Every agent-subject refusal is `403` with
+`{"error":"access_denied","error_description":"..."}`, no `WWW-Authenticate` header and no
+JSON-RPC elicitation, and nothing is forwarded. With grant context enabled, `error_description`
+is `delegation denied: <reason code>`, for example `delegation denied: grant_missing`; with it
+disabled, it is the broker's exchange description. The broker's `token_exchange.*` diagnostics
+name the same reason:
+
+| Reason | Repair |
+|---|---|
+| The agent has no grant, or its grant has expired | An administrator saves the agent's self-grant |
+| The grant no longer fits the agent's declaration | An administrator rewrites the self-grant |
+| The grant does not cover the resource or its scopes | An administrator selects a covering capability |
+| The agent links no account at the service | An administrator links a service account on the agent |
+| The account's ceiling does not contain the scopes | An administrator widens the ceiling or narrows the grant |
+| The account is not `ready`, or of an unsupported kind | An administrator replaces the account's credential |
+
+The delegation check does not decrypt the account, so it permits an agent whose account is
+present and whose ceiling fits even when the stored JWT has expired. The exchange then refuses,
+and the gateway forwards nothing. See
+[agent-subject denials](/docs/reference/token-exchange#agent-subject-denials) for the exact
+details and recovery targets.
+
+Agents never obtain human approval. A tool that the policy marks `approval_required` is refused
+for an agent; no approval is created and no token is forwarded.
+
+### Exchange-result reuse
+
+With grant context enabled, the gateway binds a reused exchange result for an agent to the
+agent, the scope set and the grant revision of the permit. After an administrator rewrites the
+grant, the next permit carries a new revision, and the gateway exchanges again instead of
+reusing the earlier result.
+
+### What the MCP receives
+
+The MCP receives the token its issuer signed for the agent, unchanged, so its validation does
+not change. It can tell agents apart only when each agent links its own service account. The
+broker adds no permission sets and no workload attribution to the token. A replaced credential,
+a new link or an expired grant reaches the MCP when the gateway next exchanges, at the latest
+when its cached result lapses after `cache.max_ttl`. See
+[what an MCP receives for an agent](/docs/concepts/token-exchange#what-an-mcp-receives-for-an-agent).
+
 ## Use a trusted Compose JWT
 
 The Compose gateway trusts upstream JWTs from `http://upstream-oauth2:9001` and broker-issued local JWTs from `http://localhost:3000`.
