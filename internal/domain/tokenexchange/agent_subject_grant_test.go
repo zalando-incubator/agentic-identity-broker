@@ -14,6 +14,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	storagedomain "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -357,4 +358,220 @@ func TestAgentSubjectEvaluation_DependencyFailureStaysAnError(t *testing.T) {
 	require.Equal(t, DecisionRequestFailure, decision.Kind)
 	assert.Equal(t, 500, decision.Status, "an agent subject is never answered with 400")
 	assert.Equal(t, DetailAccountRepositoryUnavailable, decision.Diagnostic.Detail())
+}
+
+func TestAgentSubjectResolve_EachRuleDeniesWithoutConsentLink(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		setup       func(*agentSubjectFixture)
+		detail      FailureDetail
+		description string
+		linksRead   bool
+		ceilingRead bool
+	}{
+		{"no agent grant", func(f *agentSubjectFixture) { f.grants.grant = nil }, DetailGrantMissing, agentDenialGrantMissing, false, false},
+		{"expired agent grant", func(f *agentSubjectFixture) {
+			expired := f.now
+			f.agentGrant.ValidUntil = &expired
+		}, DetailGrantExpired, agentDenialGrantExpired, false, false},
+		{"set no longer declared", func(f *agentSubjectFixture) {
+			f.agent.PermissionSets = f.agent.PermissionSets[1:]
+		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		{"declared set made mandatory", func(f *agentSubjectFixture) {
+			f.agent.PermissionSets[1].RequirementType = storagedomain.RequirementTypeMandatory
+		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		{"granted capability removed from its set", func(f *agentSubjectFixture) {
+			f.psRepo.psMap[f.readerPSID].Capabilities = nil
+		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		{"empty grant", func(f *agentSubjectFixture) {
+			f.agentGrant.GrantedPermissionSets = nil
+		}, DetailGrantEmpty, agentDenialNotCovered, false, false},
+		{"service dropped from the agent's requirements", func(f *agentSubjectFixture) {
+			f.agent.ServiceRequirements = f.agent.ServiceRequirements[1:]
+		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		{"scope cap without overlap", func(f *agentSubjectFixture) {
+			f.agent.ServiceRequirements[0].RequiredScopes = []string{"admin:repo"}
+		}, DetailGrantScopeIntersectionEmpty, agentDenialNotCovered, false, false},
+		{"no link for the service", func(f *agentSubjectFixture) {
+			f.links.links = map[id.ServiceID]id.ServiceAccountID{f.otherSvcID: f.accountID}
+		}, DetailAccountLinkMissing, agentDenialLinkMissing, true, false},
+		{"link changed between the reads", func(f *agentSubjectFixture) {
+			f.ceilings.accounts = nil
+		}, DetailAccountLinkMissing, agentDenialLinkMissing, true, true},
+		{"effective scopes beyond the ceiling", func(f *agentSubjectFixture) {
+			f.ceilings.accounts[0].Scopes = []string{"write:repo"}
+		}, DetailAccountCeilingExceeded, agentDenialCeilingExceeded, true, true},
+		{"kind without grammar", func(f *agentSubjectFixture) {
+			f.ceilings.accounts[0].Kind = "client_credentials"
+		}, DetailAccountKindUnsupported, agentDenialKindUnsupported, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgentSubjectFixture(t)
+			tc.setup(f)
+			resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+			require.Nil(t, resolved)
+			var exchangeErr *TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, "access_denied", exchangeErr.Code())
+			assert.Equal(t, tc.description, exchangeErr.Description())
+			assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+			assert.Equal(t, RecoveryFixConfiguration, exchangeErr.Diagnostic().RecoveryAction())
+			assert.Empty(t, exchangeErr.ErrorURI(), "nobody can consent for an agent")
+			assert.Empty(t, exchangeErr.Scope())
+			assert.Equal(t, id.SubjectCategoryAgent, exchangeErr.Authorization().SubjectCategory)
+			assert.True(t, exchangeErr.Authorization().Principal.IsZero())
+			assert.Equal(t, tc.linksRead, f.links.calls > 0, "links are read only after the grant rules pass")
+			assert.Equal(t, tc.ceilingRead, len(f.ceilings.asked) > 0, "the ceiling is read only after the link")
+			assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "a denial is never retried as a human request")
+		})
+	}
+}
+
+func TestAgentSubjectResolve_ScopeLessServicePassesTheCeilingButNeedsALink(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.agentGrant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(f.writerPSID, f.otherSvcID)}
+	f.serviceRepo.service.ID = f.otherSvcID
+	f.links.links = map[id.ServiceID]id.ServiceAccountID{f.otherSvcID: f.accountID}
+	f.ceilings.accounts[0].ServiceID = f.otherSvcID
+	resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+	require.NoError(t, err)
+	assert.Empty(t, resolved.EffectiveScopes)
+
+	unlinked := newAgentSubjectFixture(t)
+	unlinked.agentGrant.GrantedPermissionSets = []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(unlinked.writerPSID, unlinked.otherSvcID)}
+	unlinked.serviceRepo.service.ID = unlinked.otherSvcID
+	_, _, err = unlinked.resolve(t, unlinked.selfToken(t, nil))
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, DetailAccountLinkMissing, exchangeErr.Diagnostic().Detail())
+}
+
+type tokenProviderDouble struct {
+	result *oauth2session.ServiceAccountTokenResult
+	err    error
+	asked  []oauth2session.ServiceAccountTokenRequest
+}
+
+func (d *tokenProviderDouble) ServiceAccountToken(_ context.Context, req oauth2session.ServiceAccountTokenRequest) (*oauth2session.ServiceAccountTokenResult, error) {
+	d.asked = append(d.asked, req)
+	return d.result, d.err
+}
+
+func agentResolvedGrant(f *agentSubjectFixture, t *testing.T) *ResolvedGrant {
+	t.Helper()
+	resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+	require.NoError(t, err)
+	return resolved
+}
+
+func TestAgentSubjectExchange_ResponseCarriesTheAccountTokenWithoutPrincipalOrScope(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	resolved := agentResolvedGrant(f, t)
+	expiry := time.Now().Add(time.Hour)
+	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+		Token:        oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer", ExpiresAt: &expiry, Scopes: []string{"read:repo", "write:repo"}},
+		SessionID:    id.NewSessionID(),
+		AccountKind:  model.ServiceAccountKindJWTBearer,
+		ExcessScopes: []string{"write:repo"},
+	}}
+	svc := &TokenExchangeService{serviceAccountTokens: provider}
+	authRef := agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
+	authRef.SubjectCategory = id.SubjectCategoryAgent
+	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, authRef)
+	require.NoError(t, err)
+
+	assert.Equal(t, []oauth2session.ServiceAccountTokenRequest{{AgentID: f.agent.ID, ServiceID: f.service.ID, AccountID: f.accountID,
+		EffectiveScopes: []string{"read:repo"}}}, provider.asked)
+	raw, err := response.ToJSON()
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(raw, &body))
+	assert.Equal(t, "eyJ.stored.jwt", body["access_token"])
+	assert.Equal(t, "Bearer", body["token_type"])
+	assert.Equal(t, AccessTokenType, body["issued_token_type"])
+	assert.InDelta(t, 3600, body["expires_in"], 2)
+	assert.Equal(t, f.agent.ID.String(), body["agent_id"])
+	assert.Equal(t, "agent", body["subject_category"])
+	assert.Equal(t, map[string]any{f.readerPSID.String(): []any{f.service.ID.String()}}, body["granted_permission_sets"])
+	assert.NotContains(t, body, "principal")
+	assert.NotContains(t, body, "scope", "an agent-subject exchange states no scope")
+	assert.Equal(t, []string{"write:repo"}, response.ExcessScopes)
+	assert.Equal(t, f.accountID, response.Authorization.ServiceAccountID)
+	assert.Equal(t, int64(2), response.Authorization.GrantVersion)
+
+	provider.result.Token.ExpiresAt = nil
+	response, err = svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, authRef)
+	require.NoError(t, err)
+	assert.Nil(t, response.ExpiresIn, "a stored JWT without exp states no lifetime")
+}
+
+func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	resolved := agentResolvedGrant(f, t)
+	_, err := (&TokenExchangeService{}).exchangeAgentSubject(context.Background(), resolved, ServiceRef{}, AuthorizationRef{})
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "server_error", exchangeErr.Code())
+}
+
+func TestAgentSubjectExchange_ExchangeTimeConditionsAreAgentDenials(t *testing.T) {
+	for _, tc := range []struct {
+		err         error
+		code        string
+		detail      FailureDetail
+		description string
+	}{
+		{oauth2session.ErrServiceAccountGone, "access_denied", DetailAccountLinkMissing, agentDenialLinkMissing},
+		{oauth2session.ErrServiceAccountCeilingExceeded, "access_denied", DetailAccountCeilingExceeded, agentDenialCeilingExceeded},
+		{oauth2session.ErrServiceAccountKindUnsupported, "access_denied", DetailAccountKindUnsupported, agentDenialKindUnsupported},
+		{oauth2session.ErrServiceAccountNotReady, "access_denied", DetailAccountNotReady, agentDenialAccountNotReady},
+		{oauth2session.ErrServiceAccountDecryption, "server_error", DetailAccountDecryptionFailed, ""},
+		{oauth2session.ErrServiceAccountUnavailable, "server_error", DetailAccountRepositoryUnavailable, ""},
+		{oauth2session.NewOperationError(oauth2session.NewErrorMetadata(oauth2session.OperationSessionLookup, oauth2session.DetailPersistenceFailed), errors.New("down")),
+			"server_error", DetailSessionPersistenceFailed, ""},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			mapped := serviceAccountTokenError(tc.err)
+			assert.Equal(t, tc.code, mapped.Code())
+			assert.Equal(t, tc.detail, mapped.Diagnostic().Detail())
+			assert.Empty(t, mapped.ErrorURI())
+			if tc.description != "" {
+				assert.Equal(t, tc.description, mapped.Description())
+				assert.Equal(t, RecoveryFixConfiguration, mapped.Diagnostic().RecoveryAction())
+			}
+		})
+	}
+	notReady := serviceAccountTokenError(oauth2session.ErrServiceAccountNotReady)
+	assert.Equal(t, StageSessionLookup, notReady.Diagnostic().Stage())
+	assert.Equal(t, TargetServiceAccount, notReady.Diagnostic().RecoveryTarget())
+}
+
+func TestAgentSubjectResolve_DetectionFailureReadsNoAgentState(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.detector = "subject_token.sub == subject_token.missing"
+	resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+	require.Nil(t, resolved)
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "server_error", exchangeErr.Code(), "a detection failure is never \"not an agent\"")
+	assert.Empty(t, f.grants.asked)
+	assert.Zero(t, f.links.calls)
+	assert.Empty(t, f.ceilings.asked)
+	assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls)
+}
+
+func TestAgentSubjectResolve_NonMatchingDetectorTakesTheHumanPath(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.detector = "has(subject_token.sub) && subject_token.sub == 'nobody'"
+	f.grantRepo.grant = nil
+	resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+	require.Nil(t, resolved)
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, DetailGrantMissing, exchangeErr.Diagnostic().Detail())
+	assert.NotEmpty(t, exchangeErr.ErrorURI(), "the human path keeps its consent recovery")
+	assert.Equal(t, id.SubjectCategoryHuman, exchangeErr.Authorization().SubjectCategory)
+	assert.Equal(t, 1, f.grantRepo.findByPrincipalAndAgentCalls, "only the human-kind grant is read")
+	assert.Empty(t, f.grants.asked, "no agent grant is read")
+	assert.Zero(t, f.links.calls)
 }

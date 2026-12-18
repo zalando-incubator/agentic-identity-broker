@@ -510,11 +510,13 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			compliantDetector   = "(has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id) || (has(subject_token.kind) && subject_token.kind == 'machine')"
 			nonMatchingDetector = "has(subject_token.sub) && subject_token.sub == 'nobody'"
 			failingDetector     = "subject_token.sub"
-			agentSubjectDenial  = "agent-subject tokens cannot be exchanged for third-party service tokens"
+			// A matched token takes the agent-subject path (ADR 20261218-132438-agent-subject-token-exchange);
+			// the target has no agent grant, so it is refused without consent recovery.
+			agentSubjectDenial = "the agent holds no grant for its own use"
 		)
 		type detectorOutcome int
 		const (
-			rejected detectorOutcome = iota
+			agentPath detectorOutcome = iota
 			continued
 			failed
 		)
@@ -598,7 +600,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			Expect(store.UserSessions().Delete(ctx, session.ID)).To(Succeed())
 		}
 
-		DescribeTable("observes detector rejection, replacement and failure before human-state boundaries",
+		DescribeTable("observes the agent-subject path, replacement and failure before human-state boundaries",
 			func(expression string, outcome detectorOutcome, sameTextHuman bool) {
 				if outcome == failed {
 					boot(configure(""), true)
@@ -626,17 +628,18 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 
 				status, body, spans, details := observe(token)
 				switch outcome {
-				case rejected:
+				case agentPath:
 					Expect(status).To(Equal(http.StatusForbidden))
 					Expect(body["error"]).To(Equal("access_denied"))
 					Expect(body["error_description"]).To(Equal(agentSubjectDenial))
-					Expect(details).To(ContainElement("subject_category_unsupported"))
+					Expect(body["subject_category"]).To(Equal("agent"))
+					Expect(details).To(ContainElement("grant_missing"))
 				case failed:
 					Expect(status).To(Equal(http.StatusInternalServerError))
 					Expect(body["error"]).To(Equal("server_error"))
 				case continued:
 					Expect(body["error_description"]).NotTo(Equal(agentSubjectDenial))
-					Expect(details).NotTo(ContainElement("subject_category_unsupported"))
+					Expect(body["subject_category"]).NotTo(Equal("agent"), "a non-matching detector sends the token down the human path")
 					Expect(spans["tokenexchange.verify_agent_access"]).To(Equal(1))
 					if sameTextHuman {
 						Expect(spans["tokenexchange.get_valid_access_token"]).To(Equal(1))
@@ -665,10 +668,10 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(storedSession).To(Equal(session))
 			},
-			Entry("default detector rejects", "", rejected, false),
-			Entry("default detector rejects despite same-text human state", "", rejected, true),
-			Entry("compliant replacement rejects", compliantDetector, rejected, false),
-			Entry("compliant replacement rejects despite same-text human state", compliantDetector, rejected, true),
+			Entry("default detector takes the agent-subject path", "", agentPath, false),
+			Entry("default detector takes the agent-subject path despite same-text human state", "", agentPath, true),
+			Entry("compliant replacement takes the agent-subject path", compliantDetector, agentPath, false),
+			Entry("compliant replacement takes the agent-subject path despite same-text human state", compliantDetector, agentPath, true),
 			Entry("non-matching replacement continues to grant checks", nonMatchingDetector, continued, false),
 			Entry("non-matching replacement continues to same-text human state", nonMatchingDetector, continued, true),
 			Entry("detector failure fails closed", failingDetector, failed, false),
