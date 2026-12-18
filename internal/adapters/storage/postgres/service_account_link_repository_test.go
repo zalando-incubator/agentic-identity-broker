@@ -34,7 +34,7 @@ func newLinkTestAccount(t *testing.T, adapter *Adapter) *model.ServiceAccount {
 func newLinkTestAgent(t *testing.T, adapter *Adapter, name string) *storage.Agent {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: name, Description: name, CreatedAt: now, UpdatedAt: now}
+	agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: name, Description: name, ConsentGranularity: storage.ConsentGranularityServices, CreatedAt: now, UpdatedAt: now}
 	attachTestPermissionSet(t, adapter, agent)
 	return agent
 }

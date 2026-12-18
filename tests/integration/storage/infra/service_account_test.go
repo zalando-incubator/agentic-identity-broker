@@ -45,7 +45,7 @@ func TestServiceAccountLinkProtectionIndependentOfGrantKindAndExpiry(t *testing.
 			require.NoError(t, st.ServiceAccounts().Create(ctx, account))
 			set := &storage.PermissionSet{ID: id.NewPermissionSetID(), Name: "Link protection", CreatedAt: now, UpdatedAt: now}
 			require.NoError(t, st.PermissionSets().Create(ctx, set))
-			agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Link owner", Description: "Link owner",
+			agent := &storage.Agent{ID: id.NewAgentID(), DisplayName: "Link owner", Description: "Link owner", ConsentGranularity: storage.ConsentGranularityServices,
 				PermissionSets:      []storage.AgentPermissionSetEntry{{PermissionSetID: set.ID, RequirementType: storage.RequirementTypeOptional}},
 				ServiceAccountLinks: map[id.ServiceID]id.ServiceAccountID{service.ID: account.ID}, CreatedAt: now, UpdatedAt: now}
 			require.NoError(t, st.Agents().Create(ctx, agent))
