@@ -67,7 +67,7 @@ func OPATokenExchangePermissionSet() *storage.PermissionSet {
 func OPATokenExchangeGrant() *storage.UserGrant {
 	updated := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	until := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
-	return &storage.UserGrant{ID: id.MustParseGrantID(OPACallerPolicyGrantID), Principal: id.Principal(OPACallerPolicyPrincipal), AgentID: id.MustParseAgentID(OPACallerPolicyAgentID),
+	return &storage.UserGrant{ID: id.MustParseGrantID(OPACallerPolicyGrantID), Principal: id.Principal(OPACallerPolicyPrincipal), PrincipalKind: id.PrincipalKindHuman, AgentID: id.MustParseAgentID(OPACallerPolicyAgentID),
 		CreatedAt: updated, UpdatedAt: updated, ValidUntil: &until,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.MustParsePermissionSetID(OPACallerPolicySetID), GrantedCapabilityIDs: []id.CapabilityID{id.MustParseCapabilityID(OPACallerPolicyCapabilityID)}}}}
 }
