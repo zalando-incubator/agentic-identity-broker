@@ -25,6 +25,8 @@ type Repositories struct {
 	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts                ports.ServiceAccountRepository
 	ServiceAccountCeilings         ports.ServiceAccountCeilingReader
+	ServiceAccountSessions         ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep     ports.ServiceAccountSessionSweepRepository
 	AgentGrants                    ports.AgentGrantRepository
 	AgentGrantAgents               ports.AgentGrantAgentReader
 	AgentServiceAccountLinks       ports.AgentServiceAccountLinkLoader
@@ -74,11 +76,17 @@ func New() *Storage {
 	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
 	events := &domainEventRepository{}
 	return &Storage{Repos: Repositories{
-		Users:                    struct{ ports.UserRepository }{},
-		Agents:                   agentRepository{},
-		Services:                 providers,
-		DiscoveryStatusWriter:    providers,
-		ServiceAccounts:          struct{ ports.ServiceAccountRepository }{},
+		Users:                 struct{ ports.UserRepository }{},
+		Agents:                agentRepository{},
+		Services:              providers,
+		DiscoveryStatusWriter: providers,
+		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
+		ServiceAccountSessions: struct {
+			ports.ServiceAccountSessionRepository
+		}{},
+		ServiceAccountSessionSweep: struct {
+			ports.ServiceAccountSessionSweepRepository
+		}{},
 		UserGrants:               struct{ ports.UserGrantRepository }{},
 		UserSessions:             sessions,
 		UserGrantQueries:         struct{ ports.UserGrantQueryRepository }{},
@@ -137,6 +145,12 @@ func (s *Storage) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
 }
 func (s *Storage) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return s.Repos.ServiceAccountCeilings
+}
+func (s *Storage) ServiceAccountSessions() ports.ServiceAccountSessionRepository {
+	return s.Repos.ServiceAccountSessions
+}
+func (s *Storage) ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository {
+	return s.Repos.ServiceAccountSessionSweep
 }
 func (s *Storage) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 	return s.Repos.ServiceAccountLinks

@@ -545,6 +545,35 @@ type UserSessionExpiryRepository interface {
 	ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
 }
 
+// ServiceAccountSessionRepository serves agent-kind sessions (Service Account Sessions) only.
+// The owner is always the agent; kind is fixed to agent and never inferred from principal text.
+//
+//repolint:drivenport
+type ServiceAccountSessionRepository interface {
+	// FindByAgentAndService returns the agent's session for the service, or a not_found
+	// StorageError. The session carries its encrypted tokens.
+	FindByAgentAndService(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID) (*storage.UserSession, error)
+	// WithLockedServiceAccountSession serializes replacement per (agent, service) with a
+	// transaction-scoped advisory lock over kind, agent and service. replace receives the current
+	// session or nil and returns the session to store, or nil to keep the current one. A stored
+	// replacement keeps the current session's ID. The result is the stored or kept session.
+	WithLockedServiceAccountSession(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID,
+		replace func(context.Context, *storage.UserSession) (*storage.UserSession, error)) (*storage.UserSession, error)
+}
+
+// ServiceAccountSessionSweepRepository lists and removes agent-kind sessions for the session sweep.
+// It never selects token columns.
+//
+//repolint:drivenport
+type ServiceAccountSessionSweepRepository interface {
+	// ListServiceAccountSessions returns at most limit sessions with an ID greater than after, in
+	// ID order, without tokens. A zero after starts at the first session. limit must be in [1, 1000].
+	ListServiceAccountSessions(ctx context.Context, after id.SessionID, limit int) ([]*storage.UserSession, error)
+	// DeleteUnchanged removes the session only if it still has the given updated_at, and reports
+	// whether it removed it.
+	DeleteUnchanged(ctx context.Context, sessionID id.SessionID, updatedAt time.Time) (bool, error)
+}
+
 // UserSessionHealthRepository counts human-kind sessions for session-health metrics.
 // It reads metadata columns only and never returns or decrypts token material.
 //

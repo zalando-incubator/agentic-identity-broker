@@ -11,10 +11,15 @@ import (
 
 // ExchangeResultBinding identifies the permit that first claims an exchange result, not exchange provenance.
 type ExchangeResultBinding struct {
-	Principal      string
-	AgentID        string
-	Scopes         []string
-	GrantUpdatedAt time.Time
+	// SubjectCategory, GrantID and GrantVersion bind an agent subject's result to its Grant
+	// Revision; Principal is empty for an agent subject.
+	SubjectCategory string
+	Principal       string
+	AgentID         string
+	Scopes          []string
+	GrantUpdatedAt  time.Time
+	GrantID         string
+	GrantVersion    int64
 }
 
 func (ExchangeResultBinding) String() string         { return "exchange result binding [redacted]" }

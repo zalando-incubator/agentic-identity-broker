@@ -89,6 +89,14 @@ type UserSession struct {
 	UpdatedAt         time.Time         `json:"updated_at" db:"updated_at"`
 
 	PrincipalKind id.PrincipalKind `json:"-" db:"principal_kind"`
+
+	// ServiceAccountID, ServiceAccountVersion and RequestedScopes are set on every agent-kind
+	// session (a Service Account Session) and nil on every human session: the account and
+	// account version the token came from, and the effective scopes it was obtained for.
+	// RequestedScopes is non-nil, possibly empty, on an agent-kind session.
+	ServiceAccountID      *id.ServiceAccountID `json:"-" db:"service_account_id"`
+	ServiceAccountVersion *int64               `json:"-" db:"service_account_version"`
+	RequestedScopes       []string             `json:"-" db:"requested_scopes"`
 }
 
 // EncryptionContext holds metadata for token encryption/decryption.

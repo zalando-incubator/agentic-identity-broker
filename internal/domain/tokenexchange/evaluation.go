@@ -35,11 +35,12 @@ type AccessEvaluationRequest struct {
 // GrantContext is the credential-free projection of an authorized resolved (FR-007,
 // FR-008). Optional members are omitted when unset, never null or synthesized.
 type GrantContext struct {
-	Subject        GrantSubject         `json:"subject"`
-	Agent          GrantEntityRef       `json:"agent"`
-	Resource       GrantResource        `json:"resource"`
-	Grant          GrantDetails         `json:"grant"`
-	PermissionSets []GrantPermissionSet `json:"permission_sets"`
+	SubjectCategory id.SubjectCategory   `json:"subject_category,omitempty"`
+	Subject         GrantSubject         `json:"subject"`
+	Agent           GrantEntityRef       `json:"agent"`
+	Resource        GrantResource        `json:"resource"`
+	Grant           GrantDetails         `json:"grant"`
+	PermissionSets  []GrantPermissionSet `json:"permission_sets"`
 	// GrantedCapabilities holds one reference per granted capability across all granted sets,
 	// de-duplicated and sorted by canonical ID, without set attribution (FR-014).
 	GrantedCapabilities []GrantEntityRef `json:"granted_capabilities"`
@@ -62,7 +63,9 @@ type GrantResource struct {
 }
 
 type GrantDetails struct {
-	ID         string `json:"id"`
+	ID string `json:"id"`
+	// Version is the Grant Revision version; set on agent permits only.
+	Version    *int64 `json:"version,omitempty"`
 	UpdatedAt  string `json:"updated_at"`
 	ValidUntil string `json:"valid_until,omitempty"`
 }

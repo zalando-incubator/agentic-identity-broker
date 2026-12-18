@@ -45,6 +45,8 @@ type GrantResolutionRequest struct {
 // entity and still carries its encrypted client secret; only the GrantContext projection
 // is credential-free.
 type ResolvedGrant struct {
+	SubjectCategory id.SubjectCategory
+	// Principal is empty for an agent subject.
 	Principal       id.Principal
 	Agent           *storage.Agent
 	Service         *model.ThirdpartyOAuth2ProviderEntity
@@ -53,6 +55,8 @@ type ResolvedGrant struct {
 	PermissionSets  map[id.PermissionSetID]*storage.PermissionSet
 	Capabilities    capability.Definitions
 	EffectiveScopes []string
+	// Account is the linked service account read without credential columns; agent subjects only.
+	Account *model.ServiceAccount
 }
 
 // GrantResolver verifies the subject and caller, authorizes the caller, resolves the
@@ -66,6 +70,7 @@ type GrantResolver struct {
 	permissionSetService *permissionset.Service
 	capabilities         capability.Resolver
 	agentRepository      ports.AgentRepository
+	agentSubject         agentSubjectReaders
 	consentBaseURL       string
 	// serviceScope names the resolved service's Virtual Service Scope on recoverable errors.
 	serviceScope func(*model.ThirdpartyOAuth2ProviderEntity) string

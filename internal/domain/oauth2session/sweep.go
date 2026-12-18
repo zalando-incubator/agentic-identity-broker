@@ -37,13 +37,16 @@ type SweepRequest struct {
 // SweepResult classifies every evaluated candidate exactly once:
 // Refreshed + Skipped + Failed == TotalEvaluated.
 type SweepResult struct {
-	Refreshed          int
-	Skipped            int
-	Failed             int
-	TotalEvaluated     int
-	DryRun             bool
-	EffectiveLookahead time.Duration
-	EffectivePageSize  int
+	Refreshed      int
+	Skipped        int
+	Failed         int
+	TotalEvaluated int
+	// ServiceAccountSessionsRemoved counts the Service Account Sessions removed, or that a dry run
+	// would remove. It is outside the refresh invariant.
+	ServiceAccountSessionsRemoved int
+	DryRun                        bool
+	EffectiveLookahead            time.Duration
+	EffectivePageSize             int
 }
 
 type SessionSweepService struct {

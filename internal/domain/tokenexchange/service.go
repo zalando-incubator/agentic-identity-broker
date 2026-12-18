@@ -62,6 +62,11 @@ type TokenExchangeService struct {
 
 	// config provides token exchange configuration
 	config *ports.TokenExchangeConfig
+
+	// agentSubject holds the agent-subject branch dependencies; serviceAccountTokens hands out
+	// the linked account's token. Both fail closed when unset.
+	agentSubject         agentSubjectReaders
+	serviceAccountTokens ServiceAccountTokenProvider
 }
 
 // NewTokenExchangeService creates a new token exchange service.
@@ -148,6 +153,13 @@ func (s *TokenExchangeService) WithCapabilities(capabilities capability.Resolver
 	return s
 }
 
+// WithAgentSubject wires the agent-subject branch.
+func (s *TokenExchangeService) WithAgentSubject(deps AgentSubjectDependencies) *TokenExchangeService {
+	s.agentSubject = agentSubjectReaders{grants: deps.Grants, links: deps.Links, ceilings: deps.Ceilings, now: deps.Now}
+	s.serviceAccountTokens = deps.Tokens
+	return s
+}
+
 // GrantResolver returns the resolver for exchange steps 2–9a over this service's
 // dependencies. It is stateless, so access evaluation and exchange resolve identically.
 func (s *TokenExchangeService) GrantResolver() *GrantResolver {
@@ -163,6 +175,7 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 		permissionSetService: s.permissionSetService,
 		capabilities:         s.capabilities,
 		agentRepository:      s.agentRepository,
+		agentSubject:         s.agentSubject,
 		consentBaseURL:       consentBaseURL,
 		serviceScope:         s.oauth2SessionService.ServiceScope,
 	}

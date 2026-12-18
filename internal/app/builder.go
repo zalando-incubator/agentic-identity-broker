@@ -52,6 +52,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	domjwtauth "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtauth"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	oauth2service "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	domaincimd "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/cimd"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -83,6 +84,8 @@ type Storage interface {
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
 	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
+	ServiceAccountSessions() ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository
 	UserGrants() ports.UserGrantRepository
 	UserSessions() ports.UserSessionRepository
 	UserGrantQueries() ports.UserGrantQueryRepository
@@ -1513,6 +1516,28 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		tokenExchangeService.WithCapabilities(app.CapabilityService)
+		storedJWTSource, err := oauth2session.NewStoredJWTSource(encryptor)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create stored JWT source: %w", err)
+		}
+		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
+			b.storage.ServiceAccountSessions(),
+			b.storage.ServiceAccounts(),
+			encryptor,
+			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
+			time.Now,
+			b.logger,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create service-account session service: %w", err)
+		}
+		tokenExchangeService.WithAgentSubject(tokenexchange.AgentSubjectDependencies{
+			Grants:   b.storage.AgentGrants(),
+			Links:    b.storage.AgentServiceAccountLinks(),
+			Ceilings: b.storage.ServiceAccountCeilings(),
+			Tokens:   serviceAccountSessions,
+			Now:      time.Now,
+		})
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)
