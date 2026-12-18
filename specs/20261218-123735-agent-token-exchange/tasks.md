@@ -294,64 +294,64 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 
 ### Design Phase Verification [MANDATORY]
 
-- [ ] T105 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
-- [ ] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and twelve revised terms (Principle V)
-- [ ] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
-- [ ] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
-- [ ] T109 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)
-- [ ] T110 Verify that the PR description references the maintainer's confirmation of A1–A3 (Principle X)
-- [ ] T111 Verify that migration `062` is the only schema change and is documented (Principle IX)
-- [ ] T112 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded JWT claims (Principle XIV)
-- [ ] T113 Verify that all 29 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
-- [ ] T114 Verify that every new log event, span, span attribute and the new instrument is in contracts/observability.md (Principle XV)
+- [X] T105 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
+- [X] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and twelve revised terms (Principle V)
+- [X] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
+- [X] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
+- [X] T109 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)
+- [X] T110 Verify that the PR description references the maintainer's confirmation of A1–A3 (Principle X)
+- [X] T111 Verify that migration `062` is the only schema change and is documented (Principle IX)
+- [X] T112 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded JWT claims (Principle XIV)
+- [X] T113 Verify that all 29 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
+- [X] T114 Verify that every new log event, span, span attribute and the new instrument is in contracts/observability.md (Principle XV)
 
 ### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope**:
-- [ ] T115 Verify that no unrelated remediation was added and that approved issue URLs appear only under Future Work (Feature Scope & Deferred Findings)
+- [X] T115 Verify that no unrelated remediation was added and that approved issue URLs appear only under Future Work (Feature Scope & Deferred Findings)
 
 **API & Documentation** (Principles IV, X):
-- [ ] T116 [P] Verify that the handlers match the OpenAPI documents exactly, including the examples; run `just openapi-validate` and `just openapi-routes`
-- [ ] T117 [P] Verify that the rendered API reference under `docs/reference/api.md` and `docs/api/` matches the documents
+- [X] T116 [P] Verify that the handlers match the OpenAPI documents exactly, including the examples; run `just openapi-validate` and `just openapi-routes`
+- [X] T117 [P] Verify that the rendered API reference under `docs/reference/api.md` and `docs/api/` matches the documents
 
 **Architecture & Documentation** (Principle II):
-- [ ] T118 Verify that `ARCHITECTURE.md` describes the branch, the inventory, the storage change and the sweep
-- [ ] T119 [P] Verify that the ADR in `adrs/` has status Accepted and agrees with the implementation; revise it in this PR where they differ
+- [X] T118 Verify that `ARCHITECTURE.md` describes the branch, the inventory, the storage change and the sweep
+- [X] T119 [P] Verify that the ADR in `adrs/` has status Accepted and agrees with the implementation; revise it in this PR where they differ
 
 **Configuration** (Principle VII):
-- [ ] T120 [P] Verify that the broker and ExtProc read no new setting outside their configuration systems
-- [ ] T121 Verify that the Helm chart is unchanged and that this is correct
+- [X] T120 [P] Verify that the broker and ExtProc read no new setting outside their configuration systems
+- [X] T121 Verify that the Helm chart is unchanged and that this is correct
 
 **Database & Persistence** (Principle IX):
-- [ ] T122 [P] Verify the migration's number, naming, atomicity and explicit columns
-- [ ] T123 [P] Verify that apply, rollback and re-apply are tested on PostgreSQL
-- [ ] T124 [P] Verify that both new repositories are tested on PostgreSQL with the production migrations, and that the isolation inventory covers every new method
-- [ ] T125 Verify that domain services use the focused ports and that domain and HTTP unit tests use focused port doubles
-- [ ] T126 Verify that the adapter follows `docs/STORAGE_EXTENSION_GUIDE.md`
+- [X] T122 [P] Verify the migration's number, naming, atomicity and explicit columns
+- [X] T123 [P] Verify that apply, rollback and re-apply are tested on PostgreSQL
+- [X] T124 [P] Verify that both new repositories are tested on PostgreSQL with the production migrations, and that the isolation inventory covers every new method
+- [X] T125 Verify that domain services use the focused ports and that domain and HTTP unit tests use focused port doubles
+- [X] T126 Verify that the adapter follows `docs/STORAGE_EXTENSION_GUIDE.md`
 
 **Security** (Principles I, III):
-- [ ] T127 Verify that every step of the agent-subject branch fails closed and that no setting weakens a check (SR-001, SR-002)
-- [ ] T128 [P] Verify that no cryptography was added outside `ports.EncryptionPort` (SR-009)
-- [ ] T129 [P] Verify that every permit, exchange and denial for an agent subject is logged as contracts/observability.md states (SR-008)
+- [X] T127 Verify that every step of the agent-subject branch fails closed and that no setting weakens a check (SR-001, SR-002)
+- [X] T128 [P] Verify that no cryptography was added outside `ports.EncryptionPort` (SR-009)
+- [X] T129 [P] Verify that every permit, exchange and denial for an agent subject is logged as contracts/observability.md states (SR-008)
 
 **Coding Standards** (Principle XV):
-- [ ] T130 Verify the new and changed log calls, spans and the instrument against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`
-- [ ] T131 Verify that the required tests exist: stored JWT absent from logs and spans, exact key sets, no `principal` and no agent UUID under `actor` for agent subjects, the metric's attribute set
-- [ ] T132 Verify that no lint or standard check was disabled and that the only deviation is covered by the LOGGING.md § 8 amendment
+- [X] T130 Verify the new and changed log calls, spans and the instrument against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`
+- [X] T131 Verify that the required tests exist: stored JWT absent from logs and spans, exact key sets, no `principal` and no agent UUID under `actor` for agent subjects, the metric's attribute set
+- [X] T132 Verify that no lint or standard check was disabled and that the only deviation is covered by the LOGGING.md § 8 amendment
 
 **Architecture Patterns** (Principle VI):
-- [ ] T133 Verify that handlers contain no decision logic and reach storage only through domain services
+- [X] T133 Verify that handlers contain no decision logic and reach storage only through domain services
 
 **Testing** (Principle VIII):
-- [ ] T134 Verify that tests were written before the code they drive and changed minimally afterwards
-- [ ] T135 Verify that unit and integration tests cover every decision rule, reuse condition and repository method
-- [ ] T136 Verify that no Bash script validates code correctness
+- [X] T134 Verify that tests were written before the code they drive and changed minimally afterwards
+- [X] T135 Verify that unit and integration tests cover every decision rule, reuse condition and repository method
+- [X] T136 Verify that no Bash script validates code correctness
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T137 Verify that each `It` maps to exactly one scenario and names it in a comment
-- [ ] T138 Verify that the E2E specs changed only in fixtures during implementation
-- [ ] T139 Verify the structure `Describe` → `Context` → `It` and the patterns of `tests/e2e/README.md`
-- [ ] T140 Run `just test-e2e-backend` and `just test-e2e-extproc`; all specs pass
+- [X] T137 Verify that each `It` maps to exactly one scenario and names it in a comment
+- [X] T138 Verify that the E2E specs changed only in fixtures during implementation
+- [X] T139 Verify the structure `Describe` → `Context` → `It` and the patterns of `tests/e2e/README.md`
+- [X] T140 Run `just test-e2e-backend` and `just test-e2e-extproc`; all specs pass
 - [ ] T141 Run `just verify` as the full gate of `CONTRIBUTING.md`
 
 ---
