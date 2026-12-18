@@ -421,10 +421,10 @@ The `AgentGrantService` dependency allow-list is closed: `AgentGrantRepository`,
 `ServiceAccountCeilingReader`, `CapabilityModelWriteLock`, clock and logger only. It applies to
 constructors/options, fields and service-owned helpers, including interface method sets.
 Mutable `AgentRepository`, storage factories, human revokers, retained consent/approval/OAuth2
-services, ledger publishers and unrestricted callbacks/interfaces are forbidden. The executable
-[dependency allow-list](internal/domain/consent/agent_grant_dependencies_test.go) and
+services, ledger publishers and unrestricted callbacks/interfaces are forbidden. Reviews check the
+allow-list; the executable
 [same-text isolation inventory](internal/adapters/storage/postgres/principal_kind_test.go)
-enforce this separation.
+enforces the principal-kind separation.
 
 The principal-state boundary remains:
 
