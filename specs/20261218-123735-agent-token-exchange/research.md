@@ -55,14 +55,12 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
   type TokenSource interface {
       // Token obtains an access token for the account and the effective scopes.
       Token(ctx context.Context, account *model.ServiceAccount, scopes []string) (*ServiceAccountToken, error)
-      // Renewable reports whether the source can obtain another token without an administrator.
-      Renewable() bool
   }
   ```
 
   `ServiceAccountToken` holds the access token as a `model.Secret`, the token type, the expiry when known and the scopes the token carries. The builder registers sources by `model.ServiceAccountKind`. This feature registers `StoredJWTSource` for `jwt_bearer`.
-- **Stored-JWT source**: decrypts `account.Credential` with `ports.EncryptionPort` under `NewServiceBranchKeySubject(account.ServiceID).EncryptionContext()`, decodes the credential document, requires format `signed_jwt` and use `access_token`, and returns the JWT unchanged with type `Bearer`, expiry `account.CredentialExpiresAt` and scopes `account.Scopes`. It parses no claim, calls nothing and is not renewable (FR-018, SR-003, SR-009). `CredentialExpiresAt` is the `exp` the JWT stated when it was stored, so no second parse is needed.
-- **Rationale**: The interface lives in the domain because existing token acquisition (`oauth2session` refresh) is domain code that reaches providers through its own HTTP clients; #474–#476 follow that pattern. `Renewable` is the one fact proactive refresh needs (R11).
+- **Stored-JWT source**: decrypts `account.Credential` with `ports.EncryptionPort` under `NewServiceBranchKeySubject(account.ServiceID).EncryptionContext()`, decodes the credential document, requires format `signed_jwt` and use `access_token`, and returns the JWT unchanged with type `Bearer`, expiry `account.CredentialExpiresAt` and scopes `account.Scopes`. It parses no claim and calls nothing (FR-018, SR-003, SR-009). `CredentialExpiresAt` is the `exp` the JWT stated when it was stored, so no second parse is needed.
+- **Rationale**: The interface lives in the domain because existing token acquisition (`oauth2session` refresh) is domain code that reaches providers through its own HTTP clients; #474–#476 follow that pattern.
 - **Alternatives considered**: An interface in `internal/ports` with adapter implementations (rejected for this step: the only implementation needs no infrastructure beyond the encryption port).
 
 ## R9 — Service-account session record and reuse
@@ -80,8 +78,8 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R11 — Proactive refresh and sweep
 
-- **Decision**: `ListExpiringSessions` keeps its human filter, so background refresh and the refresh pass of the sweep never see a service-account session. `SessionSweepService.Sweep` gains a service-account pass after the human pass. It pages through agent-kind sessions and, per session: removes it when the agent has no agent grant, the grant has expired, or the agent's link for the service is absent or names another account; otherwise leaves it alone unless its source is renewable and the token is due, in which case it asks `ServiceAccountSessionService` for a new token through the full agent-subject decision. Removal is a conditional delete on the session ID and `updated_at`, so a session that an exchange replaced meanwhile survives. A stale grant removes nothing.
-- **Result**: `SweepResult` gains `ServiceAccountSessionsRemoved`. A dry run counts without deleting. Renewed service-account sessions count in the existing `Refreshed`, `Failed` and `TotalEvaluated`; no kind in this release is renewable, so those stay human-only in practice.
+- **Decision**: `ListExpiringSessions` keeps its human filter, so background refresh and the refresh pass of the sweep never see a service-account session. `SessionSweepService.Sweep` gains a service-account pass after the human pass. It pages through agent-kind sessions and, per session: removes it when the agent has no agent grant, the grant has expired, or the agent's link for the service is absent or names another account; otherwise leaves it alone. Renewal is out of scope until an account kind can mint (#474). Removal is a conditional delete on the session ID and `updated_at`, so a session that an exchange replaced meanwhile survives. A stale grant removes nothing.
+- **Result**: `SweepResult` gains `ServiceAccountSessionsRemoved`. A dry run counts without deleting. `Refreshed`, `Failed` and `TotalEvaluated` stay human-only.
 - **Rationale**: FR-028 and the clarification on "gone". Scenario 4.4 must be observable through a production API (`tests/AGENTS.md`), and no API lists service-account sessions, so the sweep summary carries the count (API-007).
 - **Alternatives considered**: Deleting sessions when the grant is deleted (rejected: Step 2 decision 3). A periodic background removal (rejected: ADR `038-proactive-token-refresh` gives the sweep to the operator).
 
@@ -92,12 +90,12 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R13 — Response members
 
-- **Decision**: An agent-subject exchange answers with `access_token`, `token_type`, `issued_token_type`, `expires_in` when the expiry is known, `granted_permission_sets` built as for a user, `principal` and `agent_id` both set to the agent UUID, and `subject_category: agent`. It omits `scope`. A human exchange adds `subject_category: human` and nothing else.
+- **Decision**: An agent-subject exchange answers with `access_token`, `token_type`, `issued_token_type`, `expires_in` when the expiry is known, `granted_permission_sets` built as for a user, `agent_id` set to the agent UUID and `subject_category: agent`. It omits `scope` and `principal`. A human exchange adds `subject_category: human` and nothing else.
 - **Rationale**: FR-019 and Journey 1. For a human, `scope` states what the provider granted. For a stored JWT the broker knows only the ceiling an administrator declared and never verifies the token, so stating a scope would claim something the broker has not checked (SR-003).
 
 ## R14 — Subject category type
 
-- **Decision**: `id.SubjectCategory` (`human`, `agent`) is added to `internal/domain/id` as a string value type, and `impersonation.SubjectCategory` becomes an alias of it.
+- **Decision**: `id.SubjectCategory` (`human`, `agent`) is added to `internal/domain/id` as a string value type, and `impersonation.SubjectCategory` becomes an alias of it. At token exchange and in the delegation check the value is the outcome of `agent_subject_expression` detection; the glossary entry states both rules.
 - **Rationale**: `tokenexchange` and `impersonation` both need the type and must not import each other for it. ExtProc keeps plain strings, because it must not import `internal/domain/id` (LOGGING.md § 5 rule 10).
 
 ## R15 — Audit identity
@@ -114,18 +112,18 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 ## R17 — Gateway: category, denials and binding
 
 - **Category in policy input**: `authorization.ContextInput` gains `SubjectCategory` with `json:"subject_category,omitempty"`. Enabled mode copies it from the permit; disabled mode copies it from the exchange response, including from a cached exchange result. An absent value stays absent; a present value other than `human` or `agent` makes the permit or response invalid. The disabled header-only path sets nothing, because policy runs before the exchange there (FR-021).
-- **Permit parsing**: `subject_category` is optional so that a new gateway still works with a broker before this feature. `grant.version` is required when the category is `agent`.
+- **Permit parsing**: `subject_category` is optional so that a new gateway still works with a broker before this feature. `grant.version` is required when the category is `agent`, and only then may `subject` be absent.
 - **Denial from the check**: `parseDenial` accepts a denial without `reason_user` only when `subject_category` is `agent`. The gateway answers `403 access_denied` with `delegation denied: <code>`, no `error_uri` and no challenge. The allow-listed codes gain `grant_stale`, `account_link_missing`, `account_ceiling_exceeded` and `account_kind_unsupported`.
 - **Denial from the exchange**: the broker's error body carries `subject_category: agent` on an agent-subject denial. The gateway maps a broker `access_denied` with that member and without `error_uri` to `403 access_denied` with the broker's description. Every other `access_denied` without `error_uri` keeps today's `500 token_exchange_failed`.
 - **Rationale**: FR-022 and the maintainer answer of 2026-12-18. Without a discriminator the gateway could not tell an agent-subject denial from a caller-policy denial, and mapping both to `403` would change an existing answer for humans.
 - **Alternatives considered**: Map every `access_denied` without `error_uri` to `403` (rejected: changes human-path behaviour). Recognise agent-subject denials by description text (rejected: descriptions are not a contract).
-- **Binding**: `ExchangeResultBinding` gains `SubjectCategory`, `GrantID` and `GrantVersion`. For an agent permit the binding holds category, principal, agent, scopes, grant ID and version, and a zero `GrantUpdatedAt`. For a human permit the new members are zero and the comparison is today's. `matchesIdentity` also requires the exchange response's category to equal the permit's (FR-023).
+- **Binding**: `ExchangeResultBinding` gains `SubjectCategory`, `GrantID` and `GrantVersion`. For an agent permit the binding holds category, agent, scopes, grant ID and version, an empty principal and a zero `GrantUpdatedAt`. For a human permit the new members are zero and the comparison is today's. `matchesIdentity` also requires the exchange response's category to equal the permit's (FR-023).
 - **Cooldown**: an agent-subject denial is a broker 4xx and takes the existing failure path of the exchanger; no new cache is added.
 
 ## R18 — Gateway approval gate
 
-- **Decision**: When the policy outcome is `approval_required` and the request's subject category is `agent`, the gateway refuses with `403 access_denied` before it calls the approval gate.
-- **Rationale**: FR-025. The gate's local approval cache is keyed by principal and agent and stays human-only (Step 2 decision 2). An agent whose UUID equals a human principal's text could otherwise match that human's permanent approval. The broker's approval endpoints still reject agent-subject tokens, which covers a request whose category is unknown.
+- **Decision**: No agent-specific approval check. An agent-subject request has no principal, so the approval identity is invalid and the gate denies under ADR `036-extproc-approval-cache-and-gate`.
+- **Rationale**: FR-025. The gate's local approval cache is keyed by principal and agent and stays human-only (Step 2 decision 2). Without a principal an agent can never match a human's approval, also when its UUID equals a human principal's text. The broker's approval endpoints still reject agent-subject tokens.
 
 ## R19 — Diagnostics
 
@@ -144,6 +142,6 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R22 — Names
 
-- **Decision**: The branch for a detected agent subject is the **agent-subject** branch (path, denial, Agent-Subject Decision). The session that holds a token obtained from a service account is a **Service Account Session**; its ports are `ServiceAccountSessionRepository` and `ServiceAccountSessionSweepRepository`. Issues #473 and #478 say "machine" for both.
+- **Decision**: The branch for a detected agent subject is the **agent-subject** branch (path, denial). The session that holds a token obtained from a service account is a **Service Account Session**; its ports are `ServiceAccountSessionRepository` and `ServiceAccountSessionSweepRepository`. Issues #473 and #478 say "machine" for both.
 - **Rationale**: The glossary already has Agent-Subject Token and the detector is `agent_subject_expression`. The session is defined by where its token comes from.
 - **Alternatives considered**: "Agent session" (rejected: `agent_session_id` in the gateway's policy input and the approval API already means the agent's conversation session). "Workload" (rejected: the spec uses it for the job that impersonates an agent). "Self session" (rejected: it does not say where the token comes from).

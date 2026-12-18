@@ -38,6 +38,7 @@ The design does not decide these two points. The maintainer accepted the recomme
 
 - Q: Where does `subject_category` come from on a header-only request when the gateway's grant context is disabled, given that the gateway evaluates its policy before the exchange there? → A: Nowhere: the member is absent from the policy input in that one case, as `granted_permission_sets` is unavailable there today. The gateway never defaults it, and the documentation tells policy authors to treat an absent value as unknown. The ordering of ADR `028-opa-extproc-authorization` does not change. Rejected alternative: exchange before policy on that path.
 - Q: What does the gateway return to the agent when the broker denies the agent-subject path? → A: `403 access_denied` with the broker's reason in both gateway modes, with no consent link and no re-authentication challenge. Today's `500 token_exchange_failed` for a broker `access_denied` without `error_uri` no longer applies to agent-subject denials. Rejected alternative: keep today's mapping.
+- Q: Does an agent-subject permit or exchange response carry the agent UUID as the principal? → A: No. The agent is named by `agent_id` (exchange) and `agent.id` (permit) with `subject_category: agent`; `principal` and `subject` are omitted. A gateway from the previous release then rejects an agent permit as invalid, and its approval gate denies for lack of a principal. #473 says "principal = agent UUID"; this answer replaces it. Rejected alternative: the agent UUID in `principal` and `subject.id`, which an older gateway would read as a human with the same text.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -53,7 +54,7 @@ An agent that holds a self token calls a company-built MCP through the gateway. 
 
 **Acceptance Scenarios**:
 
-1. **Given** an agent with an agent grant that covers a service and a link to a ready stored-JWT account of that service whose ceiling covers the granted access, **When** the agent's self token from `client_credentials` is exchanged for a protected resource of that service, **Then** the response carries the account's stored JWT unchanged as the access token, a lifetime equal to the time left until the JWT's `exp`, the agent UUID as `principal` and `agent_id`, `subject_category: agent` and the granted permission sets.
+1. **Given** an agent with an agent grant that covers a service and a link to a ready stored-JWT account of that service whose ceiling covers the granted access, **When** the agent's self token from `client_credentials` is exchanged for a protected resource of that service, **Then** the response carries the account's stored JWT unchanged as the access token, a lifetime equal to the time left until the JWT's `exp`, the agent UUID as `agent_id`, no `principal`, `subject_category: agent` and the granted permission sets.
 2. **Given** the same setup and an impersonation rule that lets a workload identity act as the agent, **When** the self token obtained through agent-subject impersonation is exchanged, **Then** the result equals scenario 1, and the audit record names the agent and the service account without any credential.
 3. **Given** two agents linked to two different accounts on one service, each with its own grant, **When** each agent's self token is exchanged for the same resource, **Then** each receives the stored JWT of its own account and never the other's.
 4. **Given** a human with a user grant for the agent and a session at the service, and the agent's own grant and link, **When** the human's token for that agent is exchanged, **Then** the human receives the token of the human's own session, `subject_category` is `human`, and no service account is read.
@@ -93,7 +94,7 @@ A gateway operator writes one policy for humans and agents. The policy sees whic
 
 **Acceptance Scenarios**:
 
-1. **Given** a gateway with grant context enabled and a policy that allows a tool only for an agent subject holding a named capability, **When** an agent with that capability calls the tool with its self token, **Then** the policy input holds `subject_category: agent`, the agent UUID as principal and the granted capabilities, the call is forwarded with the stored JWT of the agent's account, and a call to a tool whose capability the agent lacks is refused by policy.
+1. **Given** a gateway with grant context enabled and a policy that allows a tool only for an agent subject holding a named capability, **When** an agent with that capability calls the tool with its self token, **Then** the policy input holds `subject_category: agent`, the agent UUID as `agent.id`, no `principal` and the granted capabilities, the call is forwarded with the stored JWT of the agent's account, and a call to a tool whose capability the agent lacks is refused by policy.
 2. **Given** a gateway with grant context disabled and a policy on `subject_category` and the granted permission sets, **When** the same agent makes a body-bearing tool call, **Then** the policy input holds `subject_category: agent` and the granted permission sets from the exchange response, and the call is forwarded with the stored JWT; on a header-only request in this mode the policy input holds no `subject_category`.
 3. **Given** an agent without a grant, **When** it calls a tool through the gateway with grant context enabled and with it disabled, **Then** in both modes the agent receives `403 access_denied` without a consent link or re-authentication challenge, and nothing is forwarded.
 4. **Given** a human with a user grant and a session, **When** the human's token is used through the gateway in both modes, **Then** the policy input holds `subject_category: human`, every other member is as before, and the human's session token is forwarded.
@@ -258,7 +259,6 @@ Cache-Control: private, max-age=60
   "decision": true,
   "context": {
     "subject_category": "agent",
-    "subject": { "id": "550e8400-e29b-41d4-a716-446655440000" },
     "agent": { "id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "triage-bot" },
     "resource": {
       "service_id": "880e8400-e29b-41d4-a716-446655440010",
@@ -287,7 +287,7 @@ Cache-Control: private, max-age=60
 }
 ```
 
-`subject_category` and `grant.version` are *(new)*. `subject.id` is the agent UUID. The check read the grant, the link and the ceiling `[read]`; it did not read the account's credential or status.
+`subject_category` and `grant.version` are *(new)*. There is no `subject`: the agent is `agent.id`. The check read the grant, the link and the ceiling `[read]`; it did not read the account's credential or status.
 
 ```http
 POST /oauth2/token HTTP/1.1
@@ -313,7 +313,6 @@ Cache-Control: no-store
   "granted_permission_sets": {
     "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440010"]
   },
-  "principal": "550e8400-e29b-41d4-a716-446655440000",
   "agent_id": "550e8400-e29b-41d4-a716-446655440000",
   "subject_category": "agent"
 }
@@ -326,7 +325,6 @@ Cache-Control: no-store
 ```json
 {
   "subject_category": "agent",
-  "principal": "550e8400-e29b-41d4-a716-446655440000",
   "agent": { "id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "triage-bot" },
   "granted_capabilities": [
     { "id": "660e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-read" }
@@ -470,7 +468,7 @@ The expired JWT is not returned although a service-account session still holds i
 **Delegation check**
 
 - **FR-012**: For an agent subject, the delegation check MUST stop after FR-010. It MUST NOT read, decrypt or evaluate the account's credential, credential summary or status.
-- **FR-013**: A permit for an agent MUST carry the agent UUID as the subject, the granted capabilities and permission sets as for a user, the effective scopes, the grant revision (grant ID and version) and `subject_category: agent`. A permit for a human MUST carry `subject_category: human` and MUST otherwise stay as it is. The freshness rules of `048-authzen-delegation-pip` §3 apply unchanged, bounded by the agent grant's expiry.
+- **FR-013**: A permit for an agent MUST carry no `subject`, the agent as `agent.id`, the granted capabilities and permission sets as for a user, the effective scopes, the grant revision (grant ID and version) and `subject_category: agent`. A permit for a human MUST carry `subject_category: human` and MUST otherwise stay as it is. The freshness rules of `048-authzen-delegation-pip` §3 apply unchanged, bounded by the agent grant's expiry.
 - **FR-014**: A denial for an agent MUST be `decision: false` with a `reason_admin.code`, `subject_category: agent` and no `reason_user`. The reasons MUST distinguish at least: missing grant, expired grant, stale grant, missing account link, ceiling exceeded, unsupported account kind, and the existing coverage reasons. Request, credential, caller-policy and dependency failures MUST stay errors and never decisions. An agent subject MUST no longer be answered with `400`.
 
 **Exchange**
@@ -479,22 +477,22 @@ The expired JWT is not returned although a service-account session still holds i
 - **FR-016**: The exchange MUST then use the service-account session of (agent, service) when one exists and all of these hold: it came from the account the agent links now, it came from that account's current version (every credential change raises the version; so does a ceiling change or a rename), the access it was obtained for equals the effective scopes of this request, and its token has not expired. Otherwise it MUST obtain a token from the token source of the account's kind and replace the service-account session.
 - **FR-017**: A token source MUST receive the account and the effective scopes, and return an access token, its type, its expiry when known and the access the token actually carries. The interface MUST be the one that later kinds (#474–#476) implement; this feature implements the stored-JWT source only.
 - **FR-018**: The stored-JWT source MUST return the account's stored JWT unchanged as the access token, with the expiry taken from the `exp` the JWT states and none when it states none. It MUST make no outbound call, sign nothing, verify nothing and narrow nothing. It reports the account's ceiling as the access carried.
-- **FR-019**: A successful agent-subject exchange MUST answer in the existing response shape: the token, its type and lifetime, the agent UUID as `principal` and `agent_id`, the deprecated `granted_permission_sets` populated from the agent grant as for a user, and `subject_category: agent`. A human exchange MUST carry `subject_category: human` and MUST otherwise stay as it is.
+- **FR-019**: A successful agent-subject exchange MUST answer in the existing response shape: the token, its type and lifetime, the agent UUID as `agent_id` and no `principal`, the deprecated `granted_permission_sets` populated from the agent grant as for a user, and `subject_category: agent`. A human exchange MUST carry `subject_category: human` and MUST otherwise stay as it is.
 - **FR-020**: When the access a token carries exceeds the effective scopes, the exchange MUST succeed and MUST record the excess scopes in the audit record of that exchange.
 
 **Gateway**
 
 - **FR-021**: `subject_category` MUST reach the gateway's policy input as `input.context.subject_category` in both modes: from the permit when grant context is enabled, and from the exchange response when it is disabled. The gateway MUST pass the value it received and MUST NOT default or derive it. Every existing input member MUST keep its shape. On a header-only request with grant context disabled, the policy runs before the exchange and the member MUST be absent.
 - **FR-022**: When the broker denies the agent-subject path, the gateway MUST return `403 access_denied` with the broker's reason to the caller in both modes, without a consent link and without a re-authentication challenge, MUST forward nothing, and MUST NOT cache the denial beyond the existing exchange cooldown.
-- **FR-023**: For an agent subject, the gateway's reuse of an exchange result MUST be bound to the permit's subject category, principal, agent, effective scopes and grant revision (grant ID and version). The identity checks between permit and exchange response of `048-authzen-delegation-pip` §§9.1 and 10 MUST apply with the agent UUID as principal. Human bindings MUST stay as they are. **(merged contract)**
+- **FR-023**: For an agent subject, the gateway's reuse of an exchange result MUST be bound to the permit's subject category, agent, effective scopes and grant revision (grant ID and version). The identity checks between permit and exchange response of `048-authzen-delegation-pip` §§9.1 and 10 MUST apply to `agent_id` and `subject_category`. Human bindings MUST stay as they are. **(merged contract)**
 - **FR-024**: Scopes MUST stay flat per service. The gateway MUST tell MCPs of one service apart by permission set and capability, as for users: from the grant context when it is enabled, otherwise from `granted_permission_sets`.
-- **FR-025**: The gateway's approval gate MUST keep failing closed for agent subjects: a policy outcome that requires approval ends in a refusal, and no approval is created.
+- **FR-025**: The gateway's approval gate MUST keep failing closed for agent subjects: a policy outcome that requires approval ends in a refusal, and no approval is created. The gate's existing rule denies a request without a principal; no agent-specific check is added.
 
 **Service-account sessions and refresh**
 
 - **FR-026**: A service-account session MUST be a session record with principal kind `agent`, owned by the agent, one per (agent, service), stored encrypted under the service's context like a user session. It MUST record which account and which credential of that account it came from and the access it was obtained for. It MUST never appear in a human's session list and MUST be removed with its agent.
 - **FR-027**: Concurrent requests for the same agent and service MUST obtain at most one token from the source at a time and MUST NOT serve a human's session to an agent or the reverse; coalescing and locking MUST include the principal kind. **(merged contract)**
-- **FR-028**: Proactive refresh (ADR `038-proactive-token-refresh`) MUST treat service-account sessions as follows: it obtains a new token through the source for kinds whose source can mint; it leaves a stored-JWT session alone; and the session sweep removes a service-account session whose agent grant is missing or expired or whose agent no longer links the account it came from. Refresh of human sessions MUST stay unchanged. A service-account session MUST never be refreshed with a provider refresh token.
+- **FR-028**: Proactive refresh (ADR `038-proactive-token-refresh`) MUST leave service-account sessions alone: neither background refresh nor the sweep's refresh pass selects them. The session sweep removes a service-account session whose agent grant is missing or expired or whose agent no longer links the account it came from. Renewal of a service-account session is out of scope until an account kind can mint (#474). Refresh of human sessions MUST stay unchanged. A service-account session MUST never be refreshed with a provider refresh token.
 
 **Audit and documentation**
 
@@ -579,14 +577,13 @@ flowchart TD
 
 **Value Objects**:
 
-- **Subject Category**: `human` or `agent`, as classified by the existing detector. Now also carried in permits, exchange responses, gateway policy input and audit records.
-- **Agent-Subject Decision**: The outcome of the agent-subject branch: permitted with the resolved access and account, or denied with exactly one reason.
+- **Subject Category**: `human` or `agent`. At token exchange and in the delegation check it is the outcome of `agent_subject_expression` detection. Now also carried in permits, exchange responses, gateway policy input and audit records.
 - **Token Source**: The way a service-account kind obtains a token for given effective scopes. The stored-JWT source returns the stored token.
 - **Excess Access**: The scopes a handed-out token carries beyond the effective scopes of the request.
 
 **Domain Events**: No owner-visible ledger event is added. Exchange and delegation-check audit records gain members (FR-029).
 
-Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source, Agent-Subject Decision and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision and Resolved Grant, which today say that no runtime agent-subject access exists.
+Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision and Resolved Grant, which today say that no runtime agent-subject access exists.
 
 ### Configuration Requirements *(if applicable - document before implementation)*
 
@@ -601,7 +598,7 @@ The effect of both keys is shown in "Shared cast and setup".
 Proposed changes are formalized in the OpenAPI documents and approved by the maintainer before implementation (Principles IV and X). Names below are proposals, except `subject_category`, which the design fixes.
 
 - **API-001**: `POST /access/v1/evaluation`: an agent subject is answered with a permit or a denial instead of `400`. The description of the `400` response drops the agent-subject case.
-- **API-002**: `GrantContext` gains `subject_category` (`human`, `agent`), present on every permit, and `grant.version` (integer, at least 1), present on agent permits. For an agent, `subject.id` is the agent UUID. Human permits change only by `subject_category`.
+- **API-002**: `GrantContext` gains `subject_category` (`human`, `agent`), present on every permit, and `grant.version` (integer, at least 1), present on agent permits. For an agent, `subject` is omitted. Human permits change only by `subject_category`.
 - **API-003**: `AccessEvaluationDenial`: `reason_user` becomes optional and is omitted for agent subjects; `subject_category` is added. `reason_admin.code` gains `grant_stale`, `account_link_missing`, `account_ceiling_exceeded` and `account_kind_unsupported`; `grant_missing`, `grant_expired` and the coverage codes are reused.
 - **API-004**: `TokenExchangeResponse` gains `subject_category`, and the error body of an agent-subject denial gains `subject_category: agent`; a human error body does not carry the member. The `403` examples of `POST /oauth2/token` replace the agent-subject rejection with the agent-subject denials, each without `error_uri` and `scope`: no grant, expired grant, stale grant, no account link, ceiling exceeded, unsupported account kind, account not ready.
 - **API-005**: Examples for an agent permit, an agent denial and an agent-subject exchange are added, in agreement with the journeys above.
@@ -653,8 +650,8 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 
 - #471 (service accounts), #472 (agent grants and account links, merged as #725) and #579 (capability model) are merged. Their contracts are taken as merged: `service_account_links` on the agent, the self-grant resource with its `"<grant ID>:<version>"` validator, migrations `059`–`061`, account status `ready` or `failed` with `credential_expired` derived on read, and kind `jwt_bearer` with format `signed_jwt` and use `access_token` as the only credential.
 - Self tokens come from the two existing routes, `client_credentials` and agent-subject impersonation. Neither route changes.
-- Out of scope: the OPA decision in the shared grant resolution (#458, draft #726) and its agent case (#713); other account kinds and sources (#474–#476); keyless accounts (#477); narrowing; a strict mode that refuses instead of handing out the ceiling; per-MCP scopes; a stored JWT used as an assertion; any human approval for agents; an administrator UI; a grant-state member on the self-grant resource (#478 mentions that the grant's state is visible in the admin API; the merged step-2 contract exposes none and #473 does not ask for one).
+- Out of scope: the OPA decision in the shared grant resolution (#458, draft #726) and its agent case (#713); other account kinds and sources (#474–#476); keyless accounts (#477); renewal of service-account sessions; narrowing; a strict mode that refuses instead of handing out the ceiling; per-MCP scopes; a stored JWT used as an assertion; any human approval for agents; an administrator UI; a grant-state member on the self-grant resource (#478 mentions that the grant's state is visible in the admin API; the merged step-2 contract exposes none and #473 does not ask for one).
 - #458 changes the same shared resolution, the delegation check's denial shape and the gateway's permit handling. This feature does not depend on it. Whichever merges second reconciles the two; both use the name `subject_category`.
 - The gateway's token cache (ADR `012-extproc-in-memory-token-cache`) keeps its keys and lifetimes. The spec does not shorten it for agents; the bound is documented (FR-030).
-- A deployment upgrades the broker and the gateway together or the gateway first. An older gateway fails closed on the new denial shape.
+- A deployment upgrades the broker and the gateway together or the gateway first. An older gateway with grant context enabled rejects an agent permit as invalid and forwards nothing. With grant context disabled it forwards an agent's request as its policy allows, without `principal` and `subject_category` in the policy input, and denies any approval.
 - The names proposed in API-002 to API-004, the migration number and the End-User API version are approval items for planning.

@@ -56,14 +56,12 @@ Read only. Fields used at request time:
 | Name | Go type | Definition |
 |---|---|---|
 | Subject Category | `id.SubjectCategory` | `human` or `agent`; `impersonation.SubjectCategory` becomes an alias |
-| Agent-Subject Decision | fields on `tokenexchange.ResolvedGrant`, or a `*TokenExchangeError` | Permitted with category, agent, grant, effective scopes and linked account reference; or denied with exactly one failure detail |
-| Linked Account | `tokenexchange.LinkedAccount{ID, Kind, Scopes}` | Credential-free projection of the account the decision checked |
 | Token Source | `oauth2session.TokenSource` | How one account kind obtains a token for given scopes (research R8) |
 | Service Account Token | `oauth2session.ServiceAccountToken{AccessToken model.Secret, TokenType, ExpiresAt, Scopes}` | Result of a source |
 | Excess Access | `[]string` | Scopes the token carries minus the effective scopes, sorted; empty when none |
 | Grant Revision | `storage.GrantRevision` (existing) | `(GrantID, Version)`; carried in agent permits and the gateway binding |
 
-`ResolvedGrant` gains `SubjectCategory` and `Account *LinkedAccount` (nil for a human). `Principal` is empty for an agent. `AuthorizationRef` gains `SubjectCategory`, `GrantVersion` and `ServiceAccountID`.
+`ResolvedGrant` gains `SubjectCategory` and `Account *model.ServiceAccount`, the credential-free value the ceiling reader returns (nil for a human). `Principal` is empty for an agent. `AuthorizationRef` gains `SubjectCategory`, `GrantVersion` and `ServiceAccountID`.
 
 ## Decision rules (order is binding)
 
@@ -132,7 +130,7 @@ Every existing human grant and session port keeps its signature and its `princip
 | `TokenExchangeService` (changed) | `tokenexchange` | Routes an agent-subject decision to the service-account token provider; builds the response | plus `ServiceAccountTokenProvider` (consumer interface) |
 | `ServiceAccountSessionService` (new) | `oauth2session` | Steps 11–13 | `ServiceAccountSessionRepository`, account reader, `EncryptionPort`, `map[ServiceAccountKind]TokenSource`, clock, logger |
 | `StoredJWTSource` (new) | `oauth2session` | Token Source for `jwt_bearer` | `EncryptionPort` |
-| `SessionSweepService` (changed) | `oauth2session` | service-account pass | plus `ServiceAccountSessionSweepRepository`, `AgentGrantRepository` (`Get`), `AgentServiceAccountLinkLoader`, `ServiceAccountSessionService` |
+| `SessionSweepService` (changed) | `oauth2session` | service-account pass | plus `ServiceAccountSessionSweepRepository`, `AgentGrantRepository` (`Get`), `AgentServiceAccountLinkLoader` |
 
 Wiring is in `internal/app/builder.go` only (Principle XII). Handlers gain no dependency.
 
@@ -142,15 +140,16 @@ Formal shapes are in [contracts/enduser-api.md](contracts/enduser-api.md), [cont
 
 | Projection | Agent subject | Human subject |
 |---|---|---|
-| Permit `subject.id` | agent UUID | principal, as today |
+| Permit `subject` | absent | `id` is the principal, as today |
 | Permit `subject_category` | `agent` | `human` |
 | Permit `grant.version` | grant version | absent |
-| Exchange `principal`, `agent_id` | both the agent UUID | as today |
+| Exchange `principal` | absent | as today |
+| Exchange `agent_id` | agent UUID | as today |
 | Exchange `subject_category` | `agent` | `human` |
 | Denial `reason_user` | absent | consent URL, as today |
-| Gateway binding | category, principal, agent, scopes, grant ID, grant version | principal, agent, scopes, `updated_at`, as today |
+| Gateway binding | category, agent, scopes, grant ID, grant version | principal, agent, scopes, `updated_at`, as today |
 
 ## Glossary changes (`ARCHITECTURE.md`, root `AGENTS.md`)
 
-- **Add**: Service Account Session, Token Source, Agent-Subject Decision, Excess Access.
-- **Revise**: Agent-Subject Token (third-party exchange enters the agent-subject path; approvals still reject), Subject Category (carried in permits, exchange responses, policy input and audit records), Agent Grant (read at request time), UserSession (agent production writer exists; new fields), Grant Context (agent permits; `grant.version`), ExchangeResultBinding (agent binding to the Grant Revision), Self-Agent Issuance (its tokens can now be exchanged), Service Account (runtime agent-subject access for `jwt_bearer`), Grant Decision (an agent-subject denial has no consent URL), Grant Revision (agent permits and the gateway binding carry it; the "#473 must" wording goes), Resolved Grant (has a human form and an agent form; the agent form carries the linked account and no principal).
+- **Add**: Service Account Session, Token Source, Excess Access.
+- **Revise**: Agent-Subject Token (third-party exchange enters the agent-subject path; approvals still reject), Subject Category (impersonation still classifies by a verified `sub` equal to the target UUID; at token exchange and in the delegation check the category is the outcome of `agent_subject_expression` detection, and the wire member `subject_category` in permits, exchange responses, policy input and audit records states that outcome), Agent Grant (read at request time), UserSession (agent production writer exists; new fields), Grant Context (agent permits; `grant.version`), ExchangeResultBinding (agent binding to the Grant Revision), Self-Agent Issuance (its tokens can now be exchanged), Service Account (runtime agent-subject access for `jwt_bearer`), Grant Decision (an agent-subject denial has no consent URL), Grant Revision (agent permits and the gateway binding carry it; the "#473 must" wording goes), Resolved Grant (has a human form and an agent form; the agent form carries the linked account and no principal).

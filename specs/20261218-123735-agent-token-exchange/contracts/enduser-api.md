@@ -17,7 +17,7 @@ Every change adds a member or an enumeration value, or changes the answer for an
 | Member | Change | Rule |
 |---|---|---|
 | `subject_category` | new, required | `human` or `agent` |
-| `subject.id` | unchanged shape | For `agent`: the agent UUID, equal to `agent.id` |
+| `subject` | required → optional | Present with `id` exactly when `subject_category` is `human`; omitted for `agent`, where the agent is `agent.id` |
 | `grant.version` | new, optional | Integer ≥ 1. Present exactly when `subject_category` is `agent` |
 | `grant.updated_at`, `grant.valid_until` | unchanged | For an agent: timestamps of the agent grant; `updated_at` is not a revision |
 | every other member | unchanged | Built from the agent grant exactly as from a user grant |
@@ -70,7 +70,8 @@ A human denial gains only `"subject_category": "human"`.
 | `access_token` | unchanged shape | Agent: the linked account's stored JWT, byte for byte |
 | `token_type` | unchanged | Agent: `Bearer` |
 | `expires_in` | unchanged | Agent: whole seconds until the stored JWT's `exp`; omitted when it states none |
-| `principal`, `agent_id` | unchanged shape | Agent: both the agent UUID |
+| `principal` | unchanged shape | Agent: omitted |
+| `agent_id` | unchanged shape | Agent: the agent UUID |
 | `granted_permission_sets` | unchanged, deprecated | Agent: built from the agent grant as for a user |
 | `scope` | unchanged | Agent: omitted (research R13) |
 

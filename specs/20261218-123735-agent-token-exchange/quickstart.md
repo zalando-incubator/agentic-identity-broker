@@ -28,7 +28,7 @@ Expected:
 - `oauth2session.ServiceAccountSessionService` tests pass: reuse for each of the four reuse conditions, replacement, account not ready, expired session never returned, concurrent requests obtaining one token, excess scopes.
 - `StoredJWTSource` tests pass with real AES-256-GCM round trips: the JWT is returned byte for byte, a wrong encryption context fails, an unsupported format or use fails.
 - The dependency allow-list test rejects a human revoker, refresh-token, authorization-code, approval or ledger dependency on the service-account session types.
-- ExtProc tests pass: policy input with and without `subject_category`, permit and denial parsing, the response table of [contracts/gateway.md](contracts/gateway.md) § 3, binding by Grant Revision, approval refusal before the gate.
+- ExtProc tests pass: policy input with and without `subject_category`, permit and denial parsing, the response table of [contracts/gateway.md](contracts/gateway.md) § 3, binding by Grant Revision, approval denied by the gate for an agent.
 - Log tests assert the key sets of [contracts/observability.md](contracts/observability.md) and the absence of `principal`, of an agent UUID under `actor`, and of the stored JWT.
 
 ## 2. Migration and repositories

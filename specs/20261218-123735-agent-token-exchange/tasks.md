@@ -20,7 +20,7 @@
 - A finding outside this scope is described to the user, who decides whether to file an issue. An approved issue URL is recorded under a `Future Work` note, never as a task.
 - Expanding the scope needs the user's approval and an update of spec.md and this file first.
 
-**Approval gate**: T020 records the maintainer's decision on approval items A1–A3, D1–D4 and ADR1 of plan.md. No task after Phase 2 starts before it.
+**Approval gate**: T020 records the maintainer's decision on approval items A1–A3, D1–D3 and ADR1 of plan.md. No task after Phase 2 starts before it.
 
 ---
 
@@ -50,7 +50,7 @@
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
 - [ ] T006 Review data-model.md against the spec's Domain Model: entities, value objects and the binding order of decision rules 1–13 (FR-004 to FR-016; Principle V)
-- [ ] T007 [P] Add Service Account Session, Token Source, Agent-Subject Decision and Excess Access to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model, Glossary changes)
+- [ ] T007 [P] Add Service Account Session, Token Source and Excess Access to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model, Glossary changes)
 - [ ] T008 Revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision and Resolved Grant in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
 - [ ] T009 Document in `ARCHITECTURE.md` the agent-subject branch of the token-exchange flow, the invariants "checks before any session" and "a Service Account Session is a cache", and the extended principal-state inventory of the ADR's decision 12 (FR-002, SR-002; Principle II)
 
@@ -83,7 +83,7 @@
 
 ### Approval gate
 
-- [ ] T020 Obtain the maintainer's decision on A1, A2, A3, D1, D2, D3, D4 and ADR1 of plan.md § Approval Items, record the reference in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently (Principles IV, X)
+- [ ] T020 Obtain the maintainer's decision on A1, A2, A3, D1, D2, D3 and ADR1 of plan.md § Approval Items, record the reference in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently (Principles IV, X)
 
 ### Phase 2e: Frontend/Design System Review
 
@@ -124,7 +124,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T037 [P] Add both repositories to the PostgreSQL adapter in `internal/adapters/storage/postgres/service_account_session_repository.go` with methods that return an unimplemented `StorageError`, and expose accessors in `internal/adapters/storage/postgres/adapter.go` and `internal/adapters/storage/factory.go` (Principle IX)
 - [ ] T038 [P] Define `TokenSource`, `ServiceAccountToken` and the empty `StoredJWTSource` in `internal/domain/oauth2session/token_source.go` and `internal/domain/oauth2session/stored_jwt_source.go` (FR-017; R8)
 - [ ] T039 [P] Define `ServiceAccountSessionService` with its constructor and a method that returns a not-implemented error in `internal/domain/oauth2session/service_account_session.go` (FR-015, FR-016; R7)
-- [ ] T040 Add `SubjectCategory` and `Account *LinkedAccount` to `ResolvedGrant`, `SubjectCategory`, `GrantVersion` and `ServiceAccountID` to `AuthorizationRef`, `SubjectCategory` to `TokenExchangeResponse` and `GrantContext`, `Version` to `GrantDetails`, and the consumer interfaces `AgentGrantReader` and `ServiceAccountTokenProvider` in `internal/domain/tokenexchange/` (`grant_resolver.go`, `agent_subject_grant.go`, `errors.go`, `response.go`, `evaluation.go`, `service.go`) (data-model.md, Value objects)
+- [ ] T040 Add `SubjectCategory` and `Account *model.ServiceAccount` to `ResolvedGrant`, `SubjectCategory`, `GrantVersion` and `ServiceAccountID` to `AuthorizationRef`, `SubjectCategory` to `TokenExchangeResponse` and `GrantContext`, `Version` to `GrantDetails`, and the consumer interfaces `AgentGrantReader` and `ServiceAccountTokenProvider` in `internal/domain/tokenexchange/` (`grant_resolver.go`, `agent_subject_grant.go`, `errors.go`, `response.go`, `evaluation.go`, `service.go`) (data-model.md, Value objects)
 - [ ] T041 [P] Add `SubjectCategory` to `authorization.ContextInput` in `internal/extproc/authorization/input.go` and the members `SubjectCategory`, `GrantID`, `GrantVersion` to `ExchangeResultBinding` in `internal/extproc/server/exchange_result_binding.go`, without using them (contracts/gateway.md §§ 1, 4)
 - [ ] T042 Add `ServiceAccountSessionsRemoved` to `SweepResult` in `internal/domain/oauth2session/sweep.go` and render it as `service_account_sessions_removed` in `internal/adapters/http/handlers/admin/session_sweep_handler.go` (API-007)
 - [ ] T043 Wire the new repositories, `StoredJWTSource` for `jwt_bearer`, `ServiceAccountSessionService` and the resolver's readers in `internal/app/builder.go` (Principle XII)
@@ -162,10 +162,10 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 ### Tests for User Story 1 ⚠️
 
 - [ ] T055 [P] [US1] Write resolver tests with local port doubles in `internal/domain/tokenexchange/agent_subject_grant_test.go`: the permitted path through Rules 5–9, the owner is the loaded agent when `sub` differs from the agent ID, the principal text is never a lookup key, a read failure at each step is a server error, a human subject calls none of the new dependencies (FR-003 to FR-010, SR-001, SC-009)
-- [ ] T056 [P] [US1] Write permit tests in `internal/domain/tokenexchange/evaluation_test.go`: agent permit with `subject.id` equal to the agent UUID, `subject_category: agent`, `grant.version`, freshness bounded by the grant's expiry; human permit changed only by `subject_category: human` (FR-013)
-- [ ] T057 [P] [US1] Write `StoredJWTSource` tests in `internal/domain/oauth2session/stored_jwt_source_test.go` with `testutil.NewTestEncryptionAdapter`: byte-for-byte JWT, expiry from the account, ceiling as scopes carried, wrong context fails, unsupported format or use fails, not renewable (FR-018, SR-003, SR-009)
+- [ ] T056 [P] [US1] Write permit tests in `internal/domain/tokenexchange/evaluation_test.go`: agent permit without `subject` and with the agent as `agent.id`, `subject_category: agent`, `grant.version`, freshness bounded by the grant's expiry; human permit changed only by `subject_category: human` (FR-013)
+- [ ] T057 [P] [US1] Write `StoredJWTSource` tests in `internal/domain/oauth2session/stored_jwt_source_test.go` with `testutil.NewTestEncryptionAdapter`: byte-for-byte JWT, expiry from the account, ceiling as scopes carried, wrong context fails, unsupported format or use fails (FR-018, SR-003, SR-009)
 - [ ] T058 [P] [US1] Write `ServiceAccountSessionService` tests in `internal/domain/oauth2session/service_account_session_test.go`: first token stored as a session, reuse when reusable, another account, another account version, other requested scopes and an expired token each replace the session in place and keep its ID, excess scopes computed, concurrent requests obtain one token, the flight key starts with the kind and holds the account, its version and the effective scopes; a request that read another link or a later account version while a flight is open does not receive that flight's token (FR-016, FR-020, FR-026, FR-027, SR-005; data-model.md `Service Account Session.Scope`, `Service Account Session.TokenType`, `Service Account Session.EncryptionContext`, `Service Account Session.PrincipalKind`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.AccessTokenExpiresAt`)
-- [ ] T059 [P] [US1] Write exchange tests in `internal/domain/tokenexchange/service_test.go`: agent-subject response members, no `scope`, `expires_in` present and omitted, fail closed without a token provider; human response changed only by `subject_category: human` (FR-019; R13)
+- [ ] T059 [P] [US1] Write exchange tests in `internal/domain/tokenexchange/service_test.go`: agent-subject response members, no `principal`, no `scope`, `expires_in` present and omitted, fail closed without a token provider; human response changed only by `subject_category: human` (FR-019; R13)
 - [ ] T060 [P] [US1] Write handler tests in `internal/adapters/http/enduser/oauth2_token_test.go` and `internal/adapters/http/enduser/authzen_evaluation_test.go`: rendered members, and the exact audit key sets of contracts/observability.md § 1 with no `principal`, an anonymous `actor` and no stored JWT, and the level of the exchange record (FR-029, SR-003, SR-008)
 
 ### Implementation for User Story 1
@@ -237,10 +237,10 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T083 [P] [US3] Write parsing tests in `internal/extproc/grantcontext/client_test.go`: optional `subject_category`, an invalid value rejected, `grant.version` required for an agent, a denial without `reason_user` accepted only for an agent, the four new allow-listed codes (contracts/gateway.md § 2; FR-021, FR-022)
-- [ ] T084 [P] [US3] Write policy-input tests in `internal/extproc/authorization/input_builder_shape_test.go` and `internal/extproc/server/grant_context_test.go`: the member from the permit when enabled, from the exchange response and from a cached exchange result when disabled, absent on a header-only request when disabled and with an older broker; every existing member unchanged (FR-021, FR-024)
-- [ ] T085 [P] [US3] Write response tests in `internal/extproc/server/server_test.go` for each row of contracts/gateway.md § 3: `403 access_denied` without `error_uri` and `WWW-Authenticate` for both agent-subject denials, `500` kept for other denials, nothing forwarded, no success-cache entry, approval refused for an agent without a gate call (FR-022, FR-025)
-- [ ] T086 [P] [US3] Write binding tests in `internal/extproc/server/exchange_result_binding_test.go`: agent binding by category, principal, agent, scopes, grant ID and version; a higher version and a new grant ID are not reused; human binding unchanged; a category mismatch between permit and exchange response fails closed (FR-023)
+- [ ] T083 [P] [US3] Write parsing tests in `internal/extproc/grantcontext/client_test.go`: optional `subject_category`, an invalid value rejected, `grant.version` required for an agent, a permit without `subject` accepted only for an agent, a denial without `reason_user` accepted only for an agent, the four new allow-listed codes (contracts/gateway.md § 2; FR-021, FR-022)
+- [ ] T084 [P] [US3] Write policy-input tests in `internal/extproc/authorization/input_builder_shape_test.go` and `internal/extproc/server/grant_context_test.go`: the member from the permit when enabled, from the exchange response and from a cached exchange result when disabled, absent on a header-only request when disabled and with an older broker; no `principal` for an agent in both modes; every existing member unchanged (FR-021, FR-024)
+- [ ] T085 [P] [US3] Write response tests in `internal/extproc/server/server_test.go` for each row of contracts/gateway.md § 3: `403 access_denied` without `error_uri` and `WWW-Authenticate` for both agent-subject denials, `500` kept for other denials, nothing forwarded, no success-cache entry, approval denied by the gate for an agent, with no approval created (FR-022, FR-025)
+- [ ] T086 [P] [US3] Write binding tests in `internal/extproc/server/exchange_result_binding_test.go`: agent binding by category, agent, scopes, grant ID and version, with an empty principal; a higher version and a new grant ID are not reused; human binding unchanged; a category mismatch between permit and exchange response fails closed (FR-023)
 
 ### Implementation for User Story 3
 
@@ -249,7 +249,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T089 [US3] Set `ContextInput.SubjectCategory` from the permit in `internal/extproc/server/grant_context.go` and from the exchange result in `internal/extproc/server/server.go`, never defaulting it (FR-021)
 - [ ] T090 [US3] Answer the two agent-subject denials with `403 access_denied` in `internal/extproc/server/server.go` and `internal/extproc/server/grant_context.go`, with the records of contracts/observability.md § 4 (FR-022)
 - [ ] T091 [US3] Build the agent binding from the permit and compare the new members and the category in `internal/extproc/server/grant_context.go` and `internal/extproc/server/exchange_result_binding.go` (FR-023)
-- [ ] T092 [US3] Refuse `approval_required` for an agent subject before the approval gate in `internal/extproc/server/server.go` (FR-025; D4)
+- [ ] T092 [US3] Confirm that an agent-subject request reaches the approval gate with an invalid identity and is denied there; correct `internal/extproc/server/server.go` only if T085 shows otherwise (FR-025; ADR `036-extproc-approval-cache-and-gate`)
 - [ ] T093 [US3] Run `just test-e2e-extproc` for Scenarios 3.1–3.7, or push for their first run in CI when no Docker is available, and correct the implementation until they pass (Principle XIII)
 
 **Checkpoint**: The gateway passes the category, refuses agents without delegation and never reuses a result across grant revisions
@@ -266,12 +266,12 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T094 [P] [US4] Write sweep tests in `internal/domain/oauth2session/sweep_test.go`: removal for a missing grant, an expired grant and a changed link; a stale grant keeps the session; a dry run counts only; a conditional delete lost to a concurrent replacement is not counted; a renewable fake source is renewed through the full decision; the human pass and its counters unchanged (FR-028)
+- [ ] T094 [P] [US4] Write sweep tests in `internal/domain/oauth2session/sweep_test.go`: removal for a missing grant, an expired grant and a changed link; a stale grant keeps the session; a dry run counts only; a conditional delete lost to a concurrent replacement is not counted; the human pass and its counters unchanged (FR-028)
 - [ ] T095 [P] [US4] Write a handler test in `internal/adapters/http/handlers/admin/session_sweep_handler_test.go` for `service_account_sessions_removed`, and a metric test for the attribute set of `oauth2session.sweep.service_account_sessions_removed` in `internal/domain/oauth2session/sweep_test.go` (API-007; contracts/observability.md § 5)
 
 ### Implementation for User Story 4
 
-- [ ] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, renewal through `ServiceAccountSessionService` for a renewable source, the counter and the record `session.service_account.removed` (FR-028; R11)
+- [ ] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, the counter and the record `session.service_account.removed` (FR-028; R11)
 - [ ] T097 [US4] Wire the sweep's new dependencies in `internal/app/builder.go` (Principle XII)
 - [ ] T098 [US4] Run Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
 
@@ -295,7 +295,7 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 ### Design Phase Verification [MANDATORY]
 
 - [ ] T105 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
-- [ ] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the four new and eleven revised terms (Principle V)
+- [ ] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and eleven revised terms (Principle V)
 - [ ] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
 - [ ] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
 - [ ] T109 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)

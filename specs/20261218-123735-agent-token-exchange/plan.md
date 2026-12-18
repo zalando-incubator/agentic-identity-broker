@@ -13,7 +13,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 - **Delegation check**: stops after the ceiling check and reads the account through the credential-free ceiling reader. A permit carries `subject_category: agent`, the agent UUID as subject and the grant version.
 - **Exchange**: a new `oauth2session.ServiceAccountSessionService` reads the full account, repeats the ceiling check on it, refuses an account that is not ready, reuses or replaces the service-account session, and obtains the token from a Token Source. The stored-JWT source returns the stored JWT unchanged.
 - **Service-account session**: an agent-kind `user_sessions` row with the account, the account version and the scopes it was obtained for (migration `062`). The operator's session sweep removes service-account sessions whose grant or link is gone.
-- **Gateway**: `subject_category` reaches the policy input in both modes; agent-subject denials become `403 access_denied`; for agents, result reuse is bound to the Grant Revision; approval is refused before the gate.
+- **Gateway**: `subject_category` reaches the policy input in both modes; agent-subject denials become `403 access_denied`; for agents, result reuse is bound to the Grant Revision; the approval gate denies an agent for lack of a principal.
 - **Contracts**: End-User API `2.5.0`, Admin API `4.3.0`, no configuration key, one new ADR that supersedes ADR `045-agent-subject-impersonation` decision 6 in part.
 
 ## Technical Context
@@ -36,8 +36,8 @@ An agent that holds a broker token for itself can exchange it for the token of t
 
 **Design Preconditions (BLOCKING)**:
 
-- [x] **Domain Model**: The spec's Domain Model and [data-model.md](data-model.md) document Service Account Session, the value objects (Subject Category, Agent-Subject Decision, Token Source, Excess Access), the binding decision order and the ports.
-- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain four terms and revise eleven (data-model.md, Glossary changes), in Phase 2a.
+- [x] **Domain Model**: The spec's Domain Model and [data-model.md](data-model.md) document Service Account Session, the value objects (Subject Category, Token Source, Excess Access), the binding decision order and the ports.
+- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain three terms and revise eleven (data-model.md, Glossary changes), in Phase 2a.
 - [x] **Entity IDs**: No new UUID-keyed entity. A service-account session reuses `SessionID`. `id.SubjectCategory` is a string value type and is documented in `internal/domain/id/AGENTS.md` (ADR `013-strongly-typed-entity-ids`).
 - [x] **Configuration Design**: No key is added (CFG-001, research R21). The spec's "Shared cast and setup" shows the two existing keys whose meaning changes.
 - [x] **Config Examples**: The comments on `agent_subject_expression` in `examples/config/` and the descriptions in `docs/configuration.md` change (CFG-002, CFG-003).
@@ -79,13 +79,12 @@ An agent that holds a broker token for itself can exchange it for the token of t
 
 | ID | Type | Decision | Details |
 |---|---|---|---|
-| A1 | API | End-User API `2.5.0` as a minor version: `subject_category` on permits, denials and third-party exchange responses; `grant.version` on agent permits; `reason_user` optional and absent for agents; reason codes `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`, `account_kind_unsupported`; agent subjects answered with a decision instead of `400`; agent-subject exchange without `scope`; the `403` examples | [contracts/enduser-api.md](contracts/enduser-api.md) |
+| A1 | API | End-User API `2.5.0` as a minor version: `subject_category` on permits, denials and third-party exchange responses; `grant.version` on agent permits; no `subject` on agent permits and no `principal` on agent-subject exchange responses; `reason_user` optional and absent for agents; reason codes `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`, `account_kind_unsupported`; agent subjects answered with a decision instead of `400`; agent-subject exchange without `scope`; the `403` examples | [contracts/enduser-api.md](contracts/enduser-api.md) |
 | A2 | API | The OAuth error body of an agent-subject denial carries `subject_category: agent`, so that the gateway can answer `403` for it and keep `500` for other denials without `error_uri`. Alternative: the gateway maps every such `access_denied` to `403`, which changes the answer for human caller-policy denials | [contracts/enduser-api.md](contracts/enduser-api.md) § 2.2, [research.md](research.md) R17 |
 | A3 | API | Admin API `4.3.0`: `service_account_sessions_removed` on the session sweep result | [contracts/admin-api.md](contracts/admin-api.md) |
 | D1 | Schema | Migration `062`: `service_account_id`, `service_account_version`, `requested_scopes` on `user_sessions`; required on agent rows, forbidden on human rows; no refresh token on agent rows; composite foreign key with cascade; up and down both delete agent-kind sessions | [contracts/migration-062.md](contracts/migration-062.md) |
 | D2 | Decision | A service-account session records the account **version** as its credential revision, not the credential fingerprint. A ceiling change or rename then also replaces the session | [research.md](research.md) R9 |
 | D3 | Decision | For an agent subject the audit records carry `agent_id` and no `principal`, and the request's `actor` is anonymous. This changes today's record of a rejected agent-subject request and amends LOGGING.md § 8 | [research.md](research.md) R15, [contracts/observability.md](contracts/observability.md) § 6 |
-| D4 | Decision | The gateway refuses `approval_required` for an agent subject before it calls the approval gate, so a same-text human's cached approval can never match | [research.md](research.md) R18 |
 | ADR1 | ADR | New ADR `20261218-132438-agent-subject-token-exchange` (Status: Accepted; merging the PR accepts it) | [adrs/20261218-132438-agent-subject-token-exchange.md](adrs/20261218-132438-agent-subject-token-exchange.md) |
 
 The migration number `062`, the two API versions and the member names of API-002 to API-004 are the approval items the spec's Assumptions name; they are covered by A1, A3 and D1.
@@ -129,7 +128,7 @@ internal/domain/capability/rules.go                        # AgentGrantStale
 internal/domain/storage/user_session.go                    # three fields, validation, Reusable
 internal/domain/tokenexchange/
   human_subject.go                                         # ResolveSubject; ResolveHumanSubject kept for approvals
-  grant_resolver.go, agent_subject_grant.go (new)                # branch, decision rules 5–9, LinkedAccount
+  grant_resolver.go, agent_subject_grant.go (new)                # branch, decision rules 5–9
   evaluation.go                                            # category, grant.version, agent-subject denial classification
   service.go, response.go                                  # agent-subject route, subject_category, ServiceAccountTokenProvider
   diagnostic.go, errors.go                                 # new details, recovery targets, category on AuthorizationRef
@@ -151,7 +150,7 @@ internal/extproc/grantcontext/context.go, client.go        # permit and denial p
 internal/extproc/server/
   exchanger.go                                             # subject_category on the result and the cache entry
   exchange_result_binding.go, grant_context.go             # binding members, agent binding
-  server.go                                                # agent-subject denial response, approval refusal, policy context
+  server.go                                                # agent-subject denial response, policy context
 
 docs/guides/token-exchange-gateway.md, agentgateway-token-exchange.md, manage-agents-and-services.md
 docs/concepts/token-exchange.md, delegation-and-consent.md, glossary.md
@@ -181,7 +180,7 @@ tests/e2e/fixtures/agent_subject_exchange.go (new), agent_self_grant.go, service
 5. **Foundation (Phase 2.5)**: session fields and validation, repositories with the isolation inventory, `AgentGrantStale`, the diagnostic vocabulary.
 6. **User Story 1 and 2 (broker decision and exchange)**: decision rules 5–9 in the resolver with one test per rule; agent-subject denial classification and permit projection in the delegation check; `StoredJWTSource`; `ServiceAccountSessionService`; the agent-subject route in `TokenExchangeService`; handler rendering and audit keys. The two stories are implemented together, because the refusals are the same code as the permit.
 7. **User Story 5 (kept protections)**: no production change is expected beyond steps 2 and 6. The work is the evidence: approval endpoints, failing and non-matching detector, same-text identities, the dependency allow-list test.
-8. **User Story 3 (gateway)**: policy input member, permit and denial parsing, the response table, the binding, the approval refusal.
+8. **User Story 3 (gateway)**: policy input member, permit and denial parsing, the response table, the binding.
 9. **User Story 4 (rotation, relink, expiry, sweep)**: reuse rules are part of step 6; this step adds the sweep's service-account pass, the admin result member and the metric.
 10. **Documentation**: the end-user guides and references named above, `just telemetry-doc`.
 
@@ -271,8 +270,8 @@ Order of delivery follows the dependencies, not the priorities alone: User Story
 - **`tokenexchange` evaluation**: agent permit projection (`subject.id`, `subject_category`, `grant.version`, freshness bounded by expiry), agent-subject denial classification with an empty consent URL, human denial still with its URL, no status `400` for an agent subject.
 - **`tokenexchange` service**: agent-subject response members, no `scope`, `expires_in` present and omitted, fail-closed without a service-account token provider, error descriptions per condition.
 - **`oauth2session.ServiceAccountSessionService`**: each reuse condition, replacement keeps the session ID, account gone, ceiling repeated on the full account, not ready, expired session never returned, unknown kind, excess scopes, coalescing of concurrent requests, key includes the kind, the account, its version and the scopes.
-- **`oauth2session.StoredJWTSource`**: byte-for-byte return with the test encryption adapter, wrong context, unsupported format and use, not renewable.
-- **`oauth2session` sweep**: the three removal reasons, stale grant keeps the session, dry run counts only, conditional delete lost to a concurrent replacement, a renewable fake source is renewed through the agent-subject decision, human pass unchanged.
+- **`oauth2session.StoredJWTSource`**: byte-for-byte return with the test encryption adapter, wrong context, unsupported format and use.
+- **`oauth2session` sweep**: the three removal reasons, stale grant keeps the session, dry run counts only, conditional delete lost to a concurrent replacement, human pass unchanged.
 - **`storage.UserSession`**: presence rule for the three fields per kind, no refresh token on an agent row, `Reusable`.
 - **Dependency allow-list**: `ServiceAccountSessionService` and the resolver's agent-subject dependencies (research R16).
 - **Handlers**: rendering of `subject_category`, `grant.version`, omitted `reason_user`, the error-body member, the sweep member; exact audit key sets, no `principal`, anonymous `actor`, no stored JWT in any record.

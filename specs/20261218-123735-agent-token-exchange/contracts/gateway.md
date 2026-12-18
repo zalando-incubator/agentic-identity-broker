@@ -15,7 +15,7 @@
 - The gateway passes the received value. It never defaults or derives one. A policy must treat an absent value as unknown.
 - A value other than `human` or `agent` makes the permit or the exchange response invalid; the gateway answers `503` and forwards nothing.
 - With a broker older than this feature, the member is absent in both modes.
-- For an agent in enabled mode, `principal` is the agent UUID and equals `agent.id`. `granted_capabilities`, `permission_sets`, `resource` and `grant` have their existing shapes. In disabled mode `granted_permission_sets` comes from the exchange response as today (FR-024).
+- For an agent, `principal` is absent in both modes; the agent is `agent.id`. `granted_capabilities`, `permission_sets`, `resource` and `grant` have their existing shapes. In disabled mode `granted_permission_sets` comes from the exchange response as today (FR-024).
 - Every existing member keeps its name, type and presence rule.
 
 Example policy fragment for one bundle that serves both categories. The capability rule is the existing one; only the first condition is new:
@@ -33,6 +33,7 @@ agent_holds(capability) if {
 | Rule | Detail |
 |---|---|
 | `subject_category` | Optional. When present it must be `human` or `agent` |
+| `subject` | Required for a human permit. A permit without `subject` is accepted only when `subject_category` is `agent` |
 | `grant.version` | Required and ≥ 1 when `subject_category` is `agent`; ignored otherwise |
 | Denial without `reason_user` | Accepted only when the denial's `subject_category` is `agent`. Any other denial without a consent URL stays an invalid response (`503`) |
 | Allow-listed denial codes | Existing nine plus `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`, `account_kind_unsupported`. Another code is reported as `grant_context_denied` |
@@ -46,7 +47,7 @@ agent_holds(capability) if {
 | Check permits, exchange denies (account not ready) | enabled | The row above |
 | Broker exchange answers `access_denied` without `error_uri` and without `subject_category: agent` | both | `500 token_exchange_failed`, as today |
 | Human denials and re-authentication | both | As today, with consent URL or challenge |
-| Policy outcome `approval_required` and `subject_category` is `agent` | both | `403`, `{"error":"access_denied","error_description":"approval is not available to agents"}`; the approval gate is not called and no approval is created |
+| Policy outcome `approval_required` for an agent subject | both | `403 access_denied` with the approval gate's reason: the request has no principal, so the approval identity is invalid and the gate denies (ADR `036-extproc-approval-cache-and-gate`). No approval is created |
 
 In every row above nothing is forwarded upstream. On the body path in enabled mode the existing precedence holds: denial from the check, then a resolution error, then the exchange error.
 
@@ -57,13 +58,13 @@ An agent-subject denial is not stored in the success cache. It follows the excha
 | Binding member | Human permit | Agent permit |
 |---|---|---|
 | `SubjectCategory` | `human`, or empty with an older broker | `agent` |
-| `Principal` | permit `subject.id` | agent UUID |
+| `Principal` | permit `subject.id` | empty; not compared |
 | `AgentID` | permit `agent.id` | agent UUID |
 | `Scopes` | permit `resource.scopes`, sorted and unique | same |
 | `GrantUpdatedAt` | permit `grant.updated_at` | zero; not compared |
 | `GrantID`, `GrantVersion` | empty, 0; not compared | permit `grant.id`, `grant.version` |
 
-- Before a result is claimed, the exchange response's `principal`, `agent_id` and `subject_category` must equal the permit's. A mismatch fails closed with `503` (ADR `048-authzen-delegation-pip` §§ 9.1 and 10).
+- Before a result is claimed, the exchange response's `agent_id` and `subject_category` must equal the permit's, and for a human also its `principal`. A mismatch fails closed with `503` (ADR `048-authzen-delegation-pip` §§ 9.1 and 10).
 - A result claimed under one binding is never reused under another. On a mismatch the gateway drops the cached result and exchanges once more, as today. A rewritten agent grant has a higher version, and a deleted and recreated one has a new ID, so neither can reuse the earlier result (FR-023, scenario 3.6).
 - The token cache key (subject token and resource) and its lifetimes do not change (ADR `012-extproc-in-memory-token-cache`).
 
@@ -72,7 +73,8 @@ An agent-subject denial is not stored in the success cache. It follows the excha
 | Pairing | Result |
 |---|---|
 | New gateway, older broker | No `subject_category` anywhere; human traffic unchanged; agent subjects rejected by the broker as before |
-| Older gateway, new broker | An agent denial without a consent URL is an invalid response; the gateway answers `503` and forwards nothing. An agent-subject exchange denial maps to `500` |
+| Older gateway, new broker, enabled | An agent permit has no `subject` and an agent denial has no consent URL; both are invalid responses. The gateway answers `503` and forwards nothing |
+| Older gateway, new broker, disabled | An agent-subject exchange succeeds without `principal`; the gateway forwards as its policy allows, with neither `principal` nor `subject_category` in the policy input, and its approval gate denies. An agent-subject exchange denial maps to `500` |
 
 ## 6. Diagnostics
 

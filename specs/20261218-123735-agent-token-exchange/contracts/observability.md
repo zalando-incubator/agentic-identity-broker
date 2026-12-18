@@ -68,7 +68,7 @@ A reused session writes no record. A dry run writes no `removed` record. No reco
 |---|---|
 | `extproc.grant_context.denied` record | `grant_context.code` can hold the four new codes; gains `subject_category` when the denial states it |
 | Exchange failure record for an agent-subject denial | Existing `logOperationError` keys; level `Info`; message constant `token exchange denied for an agent subject`; gains `subject_category` |
-| Approval refusal for an agent | One `Warn` record with the existing policy-denied diagnostic and constant message `approval required for an agent subject` |
+| Approval denial for an agent | The gate's existing denial record; no new record |
 | Policy decision records | unchanged |
 
 ExtProc logs no principal for an agent subject and does not import `internal/domain/id`.
