@@ -2877,3 +2877,28 @@ func (r *MockSessionRepository) ListSummariesByPrincipal(ctx context.Context, pr
 func (r *MockSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
 	panic("unexpected ListActiveServiceIDsByPrincipal")
 }
+
+func TestGrantResolverFailsClosedWhenOPAIsSelectedWithoutItsCallerPolicy(t *testing.T) {
+	t.Parallel()
+	celEvaluator, err := NewCELEvaluator(validTokenExchangeConfig(t))
+	require.NoError(t, err)
+	service, err := NewTokenExchangeService(
+		&JWTValidator{},
+		celEvaluator,
+		newTestProviderService(&MockServiceRepository{}),
+		&oauth2session.OAuth2SessionService{},
+		&consent.Service{},
+		newMockPermissionSetService(),
+		&MockAgentRepository{},
+		&ports.TokenExchangeConfig{Authorization: ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/bundle"}}}},
+	)
+	require.NoError(t, err)
+
+	policy := service.GrantResolver().callerPolicy
+	require.NotNil(t, policy, "selecting OPA must never fall back to CEL authorization")
+	assert.Equal(t, "opa", policy.Engine())
+	assert.True(t, policy.PostResolution())
+	_, err = policy.Authorize(context.Background(), CallerPolicyInput{})
+	tokenErr := assertOriginDiagnostic(t, err, "server_error", OutcomeInfrastructureError, StageClientAuthorization, DetailOPAEvaluationFailed)
+	assert.Equal(t, "caller policy is unavailable", tokenErr.Description())
+}

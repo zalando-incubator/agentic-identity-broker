@@ -1354,6 +1354,11 @@
                 "agentIdExpression": {
                   "type": "string",
                   "description": "CEL expression to extract the agent identifier from subject_token"
+                },
+                "evaluationTimeout": {
+                  "type": "string",
+                  "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "description": "Per-evaluation timeout for claim extraction and agent-subject detection. Empty or zero uses the CEL authorization timeout, or 100ms with OPA; positive range 10ms..5s, validated by the broker."
                 }
               }
             },

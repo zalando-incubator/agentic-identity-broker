@@ -1487,6 +1487,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			AgentIDExpression:       b.config.TokenExchange.ClaimExtraction.AgentIDExpression,
 			AuthorizationExpression: b.config.TokenExchange.Authorization.CEL.Expression,
 			EvaluationTimeout:       b.config.TokenExchange.Authorization.CEL.EvaluationTimeout,
+			ExtractionTimeout:       b.config.TokenExchange.ClaimExtraction.EvaluationTimeout,
 		}
 		if !ov.multiAgentClient.Enabled {
 			celConfig.ResolveAgentIDByClientID = newTokenExchangeAgentIDResolver(agentService, b.config.Storage.Timeouts.Read)

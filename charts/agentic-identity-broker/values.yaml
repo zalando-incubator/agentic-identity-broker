@@ -689,6 +689,10 @@ broker:
       # When multiAgentClient.enabled = true: read the agent ID claim directly:
       #   "subject_token.x_agent_id"  (use your configured agentIdClaimName)
       agentIdExpression: "resolveAgentIdByClientId(subject_token.azp)"
+      # -- Timeout for each claim-extraction and agent-subject evaluation, including
+      # resolveAgentIdByClientId lookups. Empty/0 uses authorization.cel.evaluationTimeout, or
+      # 100ms with OPA (which leaves the cel block empty). Otherwise 10ms..5s.
+      evaluationTimeout: ""
     authorization:
       # -- Selected engine: "cel" or "opa". Only its block renders.
       type: "cel"

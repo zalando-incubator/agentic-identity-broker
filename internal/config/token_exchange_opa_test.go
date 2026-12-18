@@ -338,3 +338,32 @@ func setTokenExchangeOPAFile(t *testing.T, document string) {
 	require.NoError(t, os.WriteFile(path, []byte(document), 0600))
 	t.Setenv("IDENTITY_BROKER_CONFIG_PATH", path)
 }
+
+func TestTokenExchangeClaimExtractionTimeoutWithOPA(t *testing.T) {
+	for _, source := range []string{"file", "environment", "cli"} {
+		t.Run(source, func(t *testing.T) {
+			setMinimalConfigEnv(t)
+			document := "token_exchange:\n  authorization:\n    type: opa\n    opa:\n      policy: {path: /bundle}\n"
+			if source == "file" {
+				document = "token_exchange:\n  claim_extraction:\n    evaluation_timeout: 500ms\n" + strings.TrimPrefix(document, "token_exchange:\n")
+			}
+			if source == "environment" {
+				t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT", "500ms")
+			}
+			setTokenExchangeOPAFile(t, document)
+			l := NewLoader()
+			if source == "cli" {
+				t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT", "2s")
+				cmd := &cobra.Command{}
+				name := "token_exchange.claim_extraction.evaluation_timeout"
+				cmd.Flags().String(name, "", "")
+				require.NoError(t, cmd.Flags().Set(name, "500ms"))
+				l.SetCommand(cmd)
+			}
+			cfg, err := l.GetConfig(context.Background())
+			require.NoError(t, err, "claim extraction keeps its own timeout when OPA replaces CEL authorization")
+			assert.Equal(t, 500*time.Millisecond, cfg.TokenExchange.ClaimExtraction.EvaluationTimeout)
+			assert.Equal(t, ports.CELAuthorizationConfig{}, cfg.TokenExchange.Authorization.CEL)
+		})
+	}
+}

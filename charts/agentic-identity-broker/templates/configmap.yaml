@@ -257,6 +257,9 @@ data:
         {{- with .claimExtraction.agentSubjectExpression }}
         agent_subject_expression: {{ . | quote }}
         {{- end }}
+        {{- with .claimExtraction.evaluationTimeout }}
+        evaluation_timeout: {{ . | quote }}
+        {{- end }}
       authorization:
         type: {{ .authorization.type | default "cel" | quote }}
         {{- if eq (.authorization.type | default "cel") "cel" }}
@@ -274,7 +277,7 @@ data:
             {{- if .policy.path }}
             path: {{ .policy.path | quote }}
             {{- end }}
-          {{- if hasKey . "startupTimeout" }}
+          {{- if .startupTimeout }}
           startup_timeout: {{ .startupTimeout | quote }}
           {{- end }}
           {{- if .package }}
@@ -283,7 +286,7 @@ data:
           {{- if .decision }}
           decision: {{ .decision | quote }}
           {{- end }}
-          {{- if hasKey . "evaluationTimeout" }}
+          {{- if .evaluationTimeout }}
           evaluation_timeout: {{ .evaluationTimeout | quote }}
           {{- end }}
         {{- end }}

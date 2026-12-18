@@ -102,6 +102,16 @@ func (p *opaCallerPolicy) Close(ctx context.Context) error {
 	return nil
 }
 
+// unwiredOPACallerPolicy fails every decision, so selecting OPA without wiring its engine never
+// falls back to CEL authorization.
+type unwiredOPACallerPolicy struct{}
+
+func (unwiredOPACallerPolicy) Engine() string       { return "opa" }
+func (unwiredOPACallerPolicy) PostResolution() bool { return true }
+func (unwiredOPACallerPolicy) Authorize(context.Context, CallerPolicyInput) (PolicyDecisionRecord, error) {
+	return PolicyDecisionRecord{Engine: "opa"}, NewServerError("caller policy is unavailable").WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailOPAEvaluationFailed))
+}
+
 func (*opaCallerPolicy) Engine() string       { return "opa" }
 func (*opaCallerPolicy) PostResolution() bool { return true }
 func (p *opaCallerPolicy) Authorize(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {

@@ -811,3 +811,58 @@ func TestAuthorizePrivilegedClientExposesPrincipalAsCELString(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, authorized)
 }
+
+func TestCELEvaluatorExtractionTimeoutIsIndependentOfAuthorization(t *testing.T) {
+	t.Parallel()
+	slowResolver := func(string) (string, error) {
+		time.Sleep(150 * time.Millisecond)
+		return "agent", nil
+	}
+	config := validTokenExchangeConfig(t)
+	config.EvaluationTimeout = 10 * time.Millisecond
+	config.ExtractionTimeout = 2 * time.Second
+	config.AgentIDExpression = "resolveAgentIdByClientId(subject_token.azp)"
+	config.AuthorizationExpression = "resolveAgentIdByClientId(client_assertion.sub) == 'agent'"
+	config.ResolveAgentIDByClientID = slowResolver
+	evaluator, err := NewCELEvaluator(config)
+	require.NoError(t, err)
+
+	agentID, err := evaluator.ExtractAgentID(map[string]any{"sub": "user", "azp": "client"})
+	require.NoError(t, err, "claim extraction must use extraction_timeout, not the authorization timeout")
+	assert.Equal(t, "agent", agentID)
+
+	_, err = evaluator.AuthorizePrivilegedClient(map[string]any{"sub": "client"}, nil, CELRequestContext{})
+	require.ErrorIs(t, err, context.DeadlineExceeded, "authorization must keep its own timeout")
+}
+
+func TestNewCELEvaluatorExtractionTimeoutDefaults(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		evaluation, extraction, want time.Duration
+	}{
+		"inherits the CEL authorization timeout": {evaluation: 250 * time.Millisecond, want: 250 * time.Millisecond},
+		"defaults when both are zero":            {want: time.Duration(DefaultEvaluationTimeoutMs) * time.Millisecond},
+		"explicit extraction timeout":            {evaluation: 50 * time.Millisecond, extraction: 750 * time.Millisecond, want: 750 * time.Millisecond},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			config := validTokenExchangeConfig(t)
+			config.EvaluationTimeout = tc.evaluation
+			config.ExtractionTimeout = tc.extraction
+			evaluator, err := NewCELEvaluator(config)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, evaluator.extractionTimeout)
+		})
+	}
+}
+
+func TestNewCELEvaluatorRejectsOutOfRangeExtractionTimeout(t *testing.T) {
+	t.Parallel()
+	for _, timeout := range []time.Duration{-time.Millisecond, 9 * time.Millisecond, 5*time.Second + time.Nanosecond} {
+		config := validTokenExchangeConfig(t)
+		config.ExtractionTimeout = timeout
+		_, err := NewCELEvaluator(config)
+		require.Error(t, err, "extraction timeout %s must be rejected", timeout)
+		assert.Contains(t, err.Error(), "claim_extraction.evaluation_timeout")
+	}
+}

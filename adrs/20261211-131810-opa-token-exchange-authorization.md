@@ -43,7 +43,9 @@ state to a policy, however, must not let a denied caller learn whether a grant e
 1. **Engine choice.** `token_exchange.authorization.type` is `cel` (default) or `opa`. Exactly one
    engine block is configured: `cel.*` is absent or empty under `opa`, and `opa.*` is absent or
    empty under `cel`. With `opa` the OPA decision is the only caller authorization; there is no CEL
-   fallback. `claim_extraction.*`, including `agent_subject_expression`, stays CEL. The former
+   fallback. `claim_extraction.*`, including `agent_subject_expression`, stays CEL. Its timeout is
+   `claim_extraction.evaluation_timeout` (zero uses `cel.evaluation_timeout`, then `100ms`; nonzero
+   `10ms`–`5s`), so the identity expressions stay configurable while `cel.*` is empty. The former
    placeholder keys `token_exchange.authorization.opa.policy_url` and `policy_path`, and every other
    unknown key under `opa`, fail startup and name the full key.
 2. **A dedicated engine per consumer.** Token exchange owns its own engine, configured only under
