@@ -5,7 +5,7 @@
 This contract defines the observable behavior. It is the source for the OpenAPI description
 changes ([openapi-descriptions.md](openapi-descriptions.md)), the ADR, and the E2E assertions.
 The HTTP shapes of every response in this contract already exist. No new field, response shape, or
-error code is added, while End-User API bumps its major version (`2.3.0 → 3.0.0`) because previously
+error code is added, while End-User API bumps its major version (`2.4.0 → 3.0.0`) because previously
 successful token releases after an Admin client-ID change now return `400 invalid_grant` and forced
 refresh on a filesystem client-ID mismatch changes from `500 internal_error` to `409 refresh_unavailable`
 (API-001–API-003; [openapi-descriptions.md](openapi-descriptions.md)).
@@ -33,9 +33,9 @@ Established Client ID, because the history row of the intermediate client lies a
 epoch (US1.8). A session that already used the new client ID before the change stays usable (US1.7).
 
 Sessions whose Established Client ID already differs from the stored client ID when the feature is
-deployed have `client_id_invalidated_at` set by migration `060` (after schema migration `059`), so
+deployed have `client_id_invalidated_at` set by migration `063` (after schema migration `062`), so
 their deployment-time invalidation is durable even if the client ID later changes to that value (research §6).
-Migration `060` also marks sessions without a recorded client ID on stored services that were
+Migration `063` also marks sessions without a recorded client ID on stored services that were
 transitioned from file-based credentials, because their tokens may come from the previous file
 client ID.
 
@@ -49,7 +49,7 @@ The broker evaluates the steps in order. The first step that applies decides.
 | 2 | Session is client-ID invalidated: derived (superseded) or persisted | `client_id_invalidated`. No decryption, no provider request. |
 | 3 | Service is `filesystem` and `ReadClientID` fails (missing binding, not found, permission denied, empty, too large, not regular, read failed) | Existing `credential_source_unavailable` server error without `error_uri`. Nothing is written (US2.3). |
 | 4 | Service is `filesystem` and the file value differs from the Established Client ID, or none is recorded | Persist `client_id_invalidated_at` on this session under the session lock only if the post-lock read shows the compared callback generation and the compared locked service state (version, credential source, canonical ID). If a newer callback generation committed before the lock, leave the new session untouched and re-evaluate the request once from step 1 with the new session; a second newer generation returns the transient `session_changed` detail without writing. If the locked service state changed, write nothing and re-evaluate the request once from step 1 with a fresh session and service read; a second stale service state returns the step 3 failure without writing. |
-| 5 | Otherwise | Existing behavior: release a valid token, or refresh. For a `filesystem` service at refresh, an `identity_mismatch` or `identity_missing` result persists the invalidation as in step 4 only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start, keeps the existing `session.oauth2.credential_source_failed` (`operation=refresh`) log, and returns `client_id_invalidated` (joining `ErrClientIDInvalidated`, `ErrReauthenticationRequired`, and `ErrRefreshNotAvailable`). On a previously transitioned `stored` service, a legacy session without a recorded client ID that migration `060` did not mark keeps its existing non-persistent refresh refusal (`041-oauth2-client-secret-file-overrides`). |
+| 5 | Otherwise | Existing behavior: release a valid token, or refresh. For a `filesystem` service at refresh, an `identity_mismatch` or `identity_missing` result persists the invalidation as in step 4 only when the comparison used a provider read taken after the session lock or the locked row's callback generation matches the refresh start, keeps the existing `session.oauth2.credential_source_failed` (`operation=refresh`) log, and returns `client_id_invalidated` (joining `ErrClientIDInvalidated`, `ErrReauthenticationRequired`, and `ErrRefreshNotAvailable`). On a previously transitioned `stored` service, a legacy session without a recorded client ID that migration `063` did not mark keeps its existing non-persistent refresh refusal (`041-oauth2-client-secret-file-overrides`). |
 
 Steps 3 and 4 use the service credential source resolved at the start of the request. Each replica reads its own mount: while mounts disagree after a publication, the result depends on the replica that serves the request (FR-005, SC-002). Step 3 reads
 only the client-ID file. In `refreshLockedSession`, a `filesystem` service runs steps 3 and 4

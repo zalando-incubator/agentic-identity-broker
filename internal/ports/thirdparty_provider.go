@@ -31,7 +31,8 @@ type ProtectedResourceMutationResult struct {
 }
 
 // ThirdpartyOAuth2ProviderRepository stores third-party OAuth2 providers and their protected
-// resources.
+// resources. Deletion and identity-change protection counts grants and sessions of every
+// principal kind, preserving existing expiry rules; human CRUD/query filters must not apply.
 //
 //repolint:drivenport
 type ThirdpartyOAuth2ProviderRepository interface {

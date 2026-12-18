@@ -41,7 +41,7 @@ service. Sessions for other services and all user delegations stay unchanged.
 ### Session 2026-12-13
 
 - Q: Is the ExtProc cache window (FR-016) acceptable for issue #388, which asks for sessions to become unusable immediately? → A: Yes. The issue owner accepted the window that `cache.max_ttl` bounds.
-- Q: May a legacy session without a recorded client ID on a previously transitioned stored service keep releasing its access token until the next client-ID change? → A: No. Migration `060` invalidates these sessions at deployment, because no rule can tell which client issued their tokens. Sessions without a recorded client ID on never-transitioned stored services stay usable.
+- Q: May a legacy session without a recorded client ID on a previously transitioned stored service keep releasing its access token until the next client-ID change? → A: No. Migration `063` invalidates these sessions at deployment, because no rule can tell which client issued their tokens. Sessions without a recorded client ID on never-transitioned stored services stay usable.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -501,7 +501,7 @@ unchanged. Invalidation is always on and cannot be disabled (Constitution I).
 
 ### API Requirements
 
-- **API-001**: The End-User API response shapes do not change, and `api/enduser/openapi.yaml` bumps its major version (`2.3.0 → 3.0.0`, Constitution Principle X) because two released behaviors change on existing routes: an unexpired, unrejected session after an Admin client-ID change now returns `400 invalid_grant` instead of releasing its token, and `POST /api/third-party/{serviceId}/session/refresh` on a filesystem client-ID mismatch returns `409 refresh_unavailable` instead of `500 internal_error`. The `UserSessionSummary.requires_reauthentication` description MUST name recorded client-ID invalidation as a cause (noting that a credential-file change is recorded at next use), and the `POST /api/third-party/{serviceId}/session/refresh` `409 refresh_unavailable` description MUST state that it also applies to client-ID-invalidated sessions even when a refresh token is stored.
+- **API-001**: The End-User API response shapes do not change, and `api/enduser/openapi.yaml` bumps its major version (`2.4.0 → 3.0.0`, Constitution Principle X) because two released behaviors change on existing routes: an unexpired, unrejected session after an Admin client-ID change now returns `400 invalid_grant` instead of releasing its token, and `POST /api/third-party/{serviceId}/session/refresh` on a filesystem client-ID mismatch returns `409 refresh_unavailable` instead of `500 internal_error`. The `UserSessionSummary.requires_reauthentication` description MUST name recorded client-ID invalidation as a cause (noting that a credential-file change is recorded at next use), and the `POST /api/third-party/{serviceId}/session/refresh` `409 refresh_unavailable` description MUST state that it also applies to client-ID-invalidated sessions even when a refresh token is stored.
 - **API-002**: The Admin API request and response shapes do not change. In `api/admin/openapi.yaml`, the `PUT /api/services/{service-id}` description MUST state which updates invalidate sessions, and the `POST /api/sessions/sweep` Selection, Processing, and Dry run descriptions and its `skipped` and `failed` field descriptions MUST state how client-ID invalidation changes candidate selection and counts, including that first detection of a changed client-ID file on a due filesystem session persists client-ID invalidation and counts as `failed`.
 - **API-003**: The token-exchange and impersonation error responses and their `error_uri` targets do not change.
 
@@ -554,7 +554,7 @@ and Login action in `web/src/components/sessions/SessionCard.tsx`.
 - The session list reports the recorded state. It does not read credential files.
 - Sessions of a never-transitioned stored service without a recorded client ID stay usable for token
   release until the service's client ID changes. This keeps the existing legacy behavior. On a
-  previously transitioned stored service, migration `060` invalidates these sessions at deployment,
+  previously transitioned stored service, migration `063` invalidates these sessions at deployment,
   because their tokens may come from the previous file client ID.
 - Reusing `credential_identity_changed` keeps clients and dashboards stable. No new error code is
   added.

@@ -23,8 +23,8 @@ func TestUserGrantRepositorySnapshotDeleteFailureResults(t *testing.T) {
 	agentID := id.NewAgentID()
 	grantID := id.NewGrantID()
 	now := time.Now().UTC()
-	columns := []string{"id", "principal", "agent_id", "valid_until", "granted_permission_sets", "created_at", "updated_at"}
-	row := []driver.Value{grantID.String(), string(principal), agentID.String(), nil, []byte(`[]`), now, now}
+	columns := []string{"id", "principal", "agent_id", "valid_until", "granted_permission_sets", "created_at", "updated_at", "principal_kind", "version"}
+	row := []driver.Value{grantID.String(), string(principal), agentID.String(), nil, []byte(`[]`), now, now, "human", int64(1)}
 	badID := append([]driver.Value(nil), row...)
 	badID[0] = "invalid-grant-id"
 	badJSON := append([]driver.Value(nil), row...)
@@ -69,7 +69,7 @@ func TestUserGrantRepositoryFailedWritesLeaveMetadataUnchanged(t *testing.T) {
 	failure := errors.New("injected storage failure")
 	for _, update := range []bool{false, true} {
 		operation := "create"
-		columns := []string{"id", "created_at", "updated_at", "valid_until"}
+		columns := []string{"id", "created_at", "updated_at", "valid_until", "version"}
 		if update {
 			operation = "update"
 			columns = columns[1:]
@@ -78,19 +78,21 @@ func TestUserGrantRepositoryFailedWritesLeaveMetadataUnchanged(t *testing.T) {
 			now := time.Now().UTC()
 			validUntil := now.Add(time.Hour)
 			grant := &storage.UserGrant{
-				ID:         id.NewGrantID(),
-				Principal:  id.Principal("failed-write@example.com"),
-				AgentID:    id.NewAgentID(),
-				CreatedAt:  now,
-				UpdatedAt:  now,
-				ValidUntil: &validUntil,
+				PrincipalKind: id.PrincipalKindHuman,
+				Version:       12,
+				ID:            id.NewGrantID(),
+				Principal:     id.Principal("failed-write@example.com"),
+				AgentID:       id.NewAgentID(),
+				CreatedAt:     now,
+				UpdatedAt:     now,
+				ValidUntil:    &validUntil,
 			}
-			returned := []driver.Value{now.Add(-time.Hour), now.Add(time.Minute), nil}
+			returned := []driver.Value{now.Add(-time.Hour), now.Add(time.Minute), nil, int64(13)}
 			if !update {
 				returned = append([]driver.Value{id.NewGrantID().String()}, returned...)
 			}
 			badScan := append([]driver.Value(nil), returned...)
-			badScan[len(badScan)-2] = "not-a-timestamp"
+			badScan[len(badScan)-3] = "not-a-timestamp"
 			cases := []struct {
 				name string
 				cfg  signingKeyRepoTestConfig

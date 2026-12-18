@@ -139,20 +139,21 @@ func (m *MockPermissionSetRepository) CountPermissionSetsForService(ctx context.
 
 // newMockConsentService creates a consent.Service with mock repositories for testing
 func newMockConsentService() *consent.Service {
+	grantStore := &MockGrantRepository{
+		grant: &storagedomain.UserGrant{
+			ID:            id.NewGrantID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     id.Principal("test-principal"),
+			AgentID:       id.NewAgentID(),
+			ValidUntil:    func() *time.Time { t := time.Now().Add(24 * time.Hour); return &t }(),
+			CreatedAt:     time.Now(),
+			UpdatedAt:     time.Now(),
+		},
+	}
 	return consent.NewService(
 		&MockAgentRepository{},
-		newTestProviderService(&MockServiceRepository{}),
-		&MockGrantRepository{
-			grant: &storagedomain.UserGrant{
-				ID:         id.NewGrantID(),
-				Principal:  id.Principal("test-principal"),
-				AgentID:    id.NewAgentID(),
-				ValidUntil: func() *time.Time { t := time.Now().Add(24 * time.Hour); return &t }(),
-				CreatedAt:  time.Now(),
-				UpdatedAt:  time.Now(),
-			},
-		},
-		nil,
+		newTestProviderService(&MockServiceRepository{}), grantStore, grantStore,
+		nil, nil,
 		nil,
 		nil,
 		slog.Default(),
@@ -238,11 +239,12 @@ func (m *MockOAuth2SessionService) GetValidAccessToken(ctx context.Context, prin
 	}
 	// Return a mock session and token
 	session := &storagedomain.UserSession{
-		ID:        id.NewSessionID(),
-		Principal: principal,
-		ServiceID: serviceID,
-		TokenType: "Bearer",
-		Scope:     []string{"read", "write"},
+		ID:            id.NewSessionID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     principal,
+		ServiceID:     serviceID,
+		TokenType:     "Bearer",
+		Scope:         []string{"read", "write"},
 	}
 	return session, "mock-access-token", nil
 }
@@ -253,11 +255,12 @@ func (m *MockOAuth2SessionService) GetSessionWithValidToken(ctx context.Context,
 	}
 	// Return a mock session and token
 	session := &storagedomain.UserSession{
-		ID:        id.NewSessionID(),
-		Principal: principal,
-		ServiceID: serviceID,
-		TokenType: "Bearer",
-		Scope:     []string{"read", "write"},
+		ID:            id.NewSessionID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     principal,
+		ServiceID:     serviceID,
+		TokenType:     "Bearer",
+		Scope:         []string{"read", "write"},
 	}
 	return session, "mock-access-token", nil
 }
@@ -825,6 +828,7 @@ func TestGrantVerification_ExpiredGrant(t *testing.T) {
 	// Create an expired grant
 	expiredTime := time.Now().UTC().Add(-1 * time.Hour)
 	expiredGrant := &storagedomain.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               id.NewAgentID(),
 		ValidUntil:            &expiredTime,
@@ -858,6 +862,7 @@ func TestGrantVerification_ActiveGrant(t *testing.T) {
 	// Create an active (non-expired) grant
 	futureTime := time.Now().UTC().Add(24 * time.Hour)
 	activeGrant := &storagedomain.UserGrant{
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               id.NewAgentID(),
 		ValidUntil:            &futureTime,
@@ -903,11 +908,12 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 
 	t.Run("GetValidAccessToken with custom function", func(t *testing.T) {
 		customSession := &storagedomain.UserSession{
-			ID:        id.NewSessionID(),
-			Principal: id.Principal("user@example.com"),
-			ServiceID: testSvcID,
-			TokenType: "Custom",
-			Scope:     []string{"custom"},
+			ID:            id.NewSessionID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     id.Principal("user@example.com"),
+			ServiceID:     testSvcID,
+			TokenType:     "Custom",
+			Scope:         []string{"custom"},
 		}
 		mock.GetValidAccessTokenFn = func(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storagedomain.UserSession, string, error) {
 			return customSession, "custom-token", nil
@@ -931,11 +937,12 @@ func TestMockOAuth2SessionService_NewMethods(t *testing.T) {
 
 	t.Run("GetSessionWithValidToken with custom function", func(t *testing.T) {
 		customSession := &storagedomain.UserSession{
-			ID:        id.NewSessionID(),
-			Principal: id.Principal("custom@example.com"),
-			ServiceID: testSvcID,
-			TokenType: "Custom",
-			Scope:     []string{"custom"},
+			ID:            id.NewSessionID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     id.Principal("custom@example.com"),
+			ServiceID:     testSvcID,
+			TokenType:     "Custom",
+			Scope:         []string{"custom"},
 		}
 		mock.GetSessionWithValidTokenFn = func(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storagedomain.UserSession, string, error) {
 			return customSession, "custom-token", nil
@@ -1456,11 +1463,11 @@ func newServiceForStep9TestWithAuthz(t *testing.T, keySet jwk.Set, agentRepo por
 	}
 	providerRepo := &MockServiceRepository{service: providerEntity}
 
+	grantStore := &MockGrantRepository{err: ports.ErrNotFound}
 	consentSvc := consent.NewService(
 		&MockAgentRepository{},
-		newTestProviderService(&MockServiceRepository{}),
-		&MockGrantRepository{err: ports.ErrNotFound},
-		nil,
+		newTestProviderService(&MockServiceRepository{}), grantStore, grantStore,
+		nil, nil,
 		nil,
 		nil,
 		slog.Default(),
@@ -1648,6 +1655,7 @@ func TestExchange_PSAgentNoSRs_EmptyGrantGuard(t *testing.T) {
 	grant := &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
 		AgentID:               agentUUID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		ValidUntil:            &futureTime,
 		GrantedPermissionSets: nil,
@@ -1671,8 +1679,8 @@ func TestExchange_PSAgentNoSRs_EmptyGrantGuard(t *testing.T) {
 	consentSvc := consent.NewService(
 		agentRepo,
 		newTestProviderService(&MockServiceRepository{}),
-		grantRepo,
-		nil,
+		grantRepo, grantRepo,
+		nil, nil,
 		nil,
 		nil,
 		slog.Default(),
@@ -1933,6 +1941,7 @@ func TestExchange_GrantCoverageScopeMath(t *testing.T) {
 			future := time.Now().Add(time.Hour)
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal("user@example.com"),
 				EncryptedAccessToken: []byte("access-token"),
 				AccessTokenExpiresAt: &future,
@@ -2072,6 +2081,7 @@ func TestExchange_MapsSessionRetrievalErrors(t *testing.T) {
 	refreshableSession := func() *storagedomain.UserSession {
 		return &storagedomain.UserSession{
 			ID:                    id.NewSessionID(),
+			PrincipalKind:         id.PrincipalKindHuman,
 			Principal:             id.Principal("user@example.com"),
 			EncryptedAccessToken:  []byte("expired-access-token"),
 			EncryptedRefreshToken: []byte("stored-refresh-token"),
@@ -2107,7 +2117,7 @@ func TestExchange_MapsSessionRetrievalErrors(t *testing.T) {
 		{name: "decryption failure", session: refreshableSession(), encryptionErr: errors.New("kms unavailable"), wantCode: "server_error"},
 		{name: "storage failure", repoErr: errors.New("database unavailable"), wantCode: "server_error"},
 		{name: "missing session", wantCode: "invalid_grant", wantReauthURI: true},
-		{name: "expired session without refresh token", session: &storagedomain.UserSession{ID: id.NewSessionID(), Principal: id.Principal("user@example.com"), EncryptedAccessToken: []byte("expired"), AccessTokenExpiresAt: &expired}, wantCode: "invalid_grant", wantReauthURI: true},
+		{name: "expired session without refresh token", session: &storagedomain.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), EncryptedAccessToken: []byte("expired"), AccessTokenExpiresAt: &expired}, wantCode: "invalid_grant", wantReauthURI: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2181,6 +2191,7 @@ type exchangeFixtureConfig struct {
 	coverage        grantCoverage
 	callbackBaseURL string
 	sessionRepo     ports.UserSessionRepository
+	sessionQueries  ports.UserSessionQueryRepository
 	refreshRepo     ports.UserSessionRefreshRepository
 	encryption      ports.EncryptionPort
 	tokenEndpoint   string
@@ -2244,6 +2255,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 	grant := &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
 		AgentID:               agentID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		ValidUntil:            &futureTime,
 		GrantedPermissionSets: entries,
@@ -2266,7 +2278,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 	psRepo := &MockPermissionSetRepository{psMap: psMap}
 	psService := permissionset.NewPermissionSetService(psRepo, grantRepo, slog.Default())
 	t.Cleanup(psService.Close)
-	consentSvc := consent.NewService(agentRepo, newTestProviderService(&MockServiceRepository{}), grantRepo, nil, nil, nil, slog.Default())
+	consentSvc := consent.NewService(agentRepo, newTestProviderService(&MockServiceRepository{}), grantRepo, grantRepo, nil, nil, nil, nil, slog.Default())
 
 	provider := &model.ThirdpartyOAuth2ProviderEntity{
 		ID:                 requestedServiceID,
@@ -2280,7 +2292,7 @@ func newExchangeFixture(t *testing.T, cfg exchangeFixtureConfig) exchangeFixture
 	sessionConfig.CallbackBaseURL = cfg.callbackBaseURL
 	oauth2SessionService := oauth2session.NewOAuth2SessionService(
 		newTestProviderService(&fixedProviderRepository{MockServiceRepository{service: provider}}),
-		cfg.sessionRepo,
+		cfg.sessionRepo, cfg.sessionQueries,
 		cfg.refreshRepo,
 		nil,
 		nil,
@@ -2551,6 +2563,7 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 			future := time.Now().Add(time.Hour)
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal("user@example.com"),
 				EncryptedAccessToken: []byte("access-token"),
 				AccessTokenExpiresAt: &future,
@@ -2730,6 +2743,7 @@ func TestExchange_GrantedPermissionSetsDerivedFromCapabilities(t *testing.T) {
 	future := time.Now().Add(time.Hour)
 	sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
 		ID:                   id.NewSessionID(),
+		PrincipalKind:        id.PrincipalKindHuman,
 		Principal:            id.Principal("user@example.com"),
 		EncryptedAccessToken: []byte("access-token"),
 		AccessTokenExpiresAt: &future,
@@ -2765,4 +2779,12 @@ func TestExchange_GrantedPermissionSetsDerivedFromCapabilities(t *testing.T) {
 	raw, err := json.Marshal(response)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "capabilit")
+}
+
+func (r *MockSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storagedomain.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}
+
+func (r *MockSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
 }

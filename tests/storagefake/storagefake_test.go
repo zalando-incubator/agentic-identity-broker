@@ -22,8 +22,8 @@ func TestSessionReadsDeriveClientIdentitySuperseded(t *testing.T) {
 	service := &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), ClientID: "client-A", CredentialSource: model.CredentialSourceStored}
 	require.NoError(t, fake.Services().Create(ctx, service))
 	clientA, clientB := id.ClientID("client-A"), id.ClientID("client-B")
-	oldSession := &storage.UserSession{ID: id.NewSessionID(), Principal: "old@example.com", ServiceID: service.ID, UpstreamClientID: &clientA}
-	legacySession := &storage.UserSession{ID: id.NewSessionID(), Principal: "legacy@example.com", ServiceID: service.ID}
+	oldSession := &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "old@example.com", ServiceID: service.ID, UpstreamClientID: &clientA}
+	legacySession := &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "legacy@example.com", ServiceID: service.ID}
 	for _, session := range []*storage.UserSession{oldSession, legacySession} {
 		require.NoError(t, fake.UserSessions().Create(ctx, session))
 	}
@@ -44,7 +44,7 @@ func TestSessionReadsDeriveClientIdentitySuperseded(t *testing.T) {
 	updated := service.Copy()
 	updated.ClientID = clientB
 	require.NoError(t, fake.Services().UpdateWithClientIdentityChange(ctx, updated, 1, clientB, time.Now()))
-	newSession := &storage.UserSession{ID: id.NewSessionID(), Principal: "new@example.com", ServiceID: service.ID, UpstreamClientID: &clientB, ClientIdentityEpoch: updated.ClientIdentityEpoch}
+	newSession := &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "new@example.com", ServiceID: service.ID, UpstreamClientID: &clientB, ClientIdentityEpoch: updated.ClientIdentityEpoch}
 	require.NoError(t, fake.UserSessions().Create(ctx, newSession))
 
 	superseded := map[string]bool{"find": true, "get": true, "locked": true}

@@ -73,7 +73,7 @@ func newBackgroundRefresher(service *OAuth2SessionService, workers int) *backgro
 func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserSession, lookahead time.Duration) {
 	principal, serviceID, sessionID, generation := session.Principal, session.ServiceID, session.ID, generationOf(session)
 	due := backgroundDue{lookahead: lookahead, observedToken: bytes.Clone(session.EncryptedAccessToken)}
-	key := principal.String() + "|" + serviceID.String()
+	key := string(id.PrincipalKindHuman) + "|" + principal.String() + "|" + serviceID.String()
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()

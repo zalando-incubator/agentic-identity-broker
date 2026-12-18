@@ -50,16 +50,17 @@ func (c countingBranchKeys) Create(ctx context.Context, subject domainencryption
 // metadataHarness serves the Admin Agent, Service, and Permission Set routes
 // over repository fakes, with production domain services.
 type metadataHarness struct {
-	t           *testing.T
-	router      chi.Router
-	logs        *bytes.Buffer
-	agents      *metadataAgentRepository
-	sets        *metadataPermissionSetRepository
-	grants      *adminGrantRepository
-	groups      *adminCapabilityRepository
-	services    *adminProviderRepository
-	providers   *thirdparty.ThirdpartyOAuth2ProviderService
-	sideEffects *atomic.Int64
+	t            *testing.T
+	router       chi.Router
+	logs         *bytes.Buffer
+	agents       *metadataAgentRepository
+	agentService *agents.Service
+	sets         *metadataPermissionSetRepository
+	grants       *adminGrantRepository
+	groups       *adminCapabilityRepository
+	services     *adminProviderRepository
+	providers    *thirdparty.ThirdpartyOAuth2ProviderService
+	sideEffects  *atomic.Int64
 }
 
 func newMetadataHarness(t *testing.T) *metadataHarness {
@@ -105,7 +106,7 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	router.Get("/api/capability-groups/{capability-group-id}", groupHandler.Get)
 	router.Put("/api/capability-groups/{capability-group-id}", groupHandler.Update)
 	router.Delete("/api/capability-groups/{capability-group-id}", groupHandler.Delete)
-	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, sets: setRepo, grants: grantRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
+	return &metadataHarness{t: t, router: router, logs: &logs, agents: agentRepo, agentService: agentHandler.agentService, sets: setRepo, grants: grantRepo, groups: capabilityRepo, services: serviceRepo, providers: providers, sideEffects: sideEffects}
 }
 
 func (h *metadataHarness) do(method, path, body string) *httptest.ResponseRecorder {

@@ -106,9 +106,9 @@ func newFlightFixture(t *testing.T, beforeLock, afterCommit *refreshGate) *fligh
 	provider := createTestService(serviceID)
 	provider.Endpoints.TokenEndpoint = upstream.URL
 	require.NoError(t, providers.Create(ctx, provider))
-	held := &heldRefreshRepository{UserSessionRefreshRepository: sessions.(ports.UserSessionRefreshRepository), beforeLock: beforeLock, afterCommit: afterCommit}
+	held := &heldRefreshRepository{UserSessionRefreshRepository: sessions, beforeLock: beforeLock, afterCommit: afterCommit}
 	reads := make(chan struct{}, 8)
-	service := oauth2session.NewOAuth2SessionService(providers, observedSessionReads{UserSessionRepository: sessions, reads: reads}, held, grants, agents, newTestEncryption(t),
+	service := oauth2session.NewOAuth2SessionService(providers, observedSessionReads{UserSessionRepository: sessions, reads: reads}, sessions, held, grants, agents, newTestEncryption(t),
 		&http.Client{}, nil, oauth2session.DefaultConfig(), slog.New(slog.DiscardHandler))
 	joins := make(chan struct{}, 8)
 	oauth2session.ObserveRefreshFlightJoins(service, joins)
@@ -127,7 +127,7 @@ func (f *flightFixture) store(t *testing.T, sessionID id.SessionID, callbackID, 
 	expiry := time.Now().Add(accessExpiresIn)
 	established := id.ClientID("test-client-id")
 	require.NoError(t, f.sessions.Create(ctx, &storage.UserSession{
-		ID: sessionID, Principal: f.principal, ServiceID: f.serviceID, CallbackID: callbackID,
+		ID: sessionID, PrincipalKind: id.PrincipalKindHuman, Principal: f.principal, ServiceID: f.serviceID, CallbackID: callbackID,
 		UpstreamClientID: &established, EncryptedAccessToken: encryptedAccess, EncryptedRefreshToken: encryptedRefresh,
 		TokenType: "Bearer", AccessTokenExpiresAt: &expiry, Scope: []string{"repo"}, ClientIDInvalidatedAt: invalidatedAt,
 		EncryptionContext: storage.EncryptionContext{ServiceID: f.serviceID}, InitiatedAt: time.Now(), CreatedAt: time.Now(),

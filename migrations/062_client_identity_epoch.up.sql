@@ -1,4 +1,4 @@
--- Keep table scans in 060, after this transaction releases its exclusive locks.
+-- Keep table scans in 063, after this transaction releases its exclusive locks.
 -- Bounds the lock retries below (about 10 s) and the metadata-only DDL.
 SET LOCAL statement_timeout = '15s';
 

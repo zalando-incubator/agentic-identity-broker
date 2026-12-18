@@ -82,10 +82,10 @@ func (r *countingServiceAccountRepo) Delete(ctx context.Context, s id.ServiceID,
 	return r.ServiceAccountRepository.Delete(ctx, s, a, v)
 }
 
-type boundBindings struct{ bound bool }
+type stubLinks struct{ linked bool }
 
-func (b *boundBindings) IsBound(context.Context, id.ServiceAccountID) (bool, error) {
-	return b.bound, nil
+func (b *stubLinks) IsLinked(context.Context, id.ServiceAccountID) (bool, error) {
+	return b.linked, nil
 }
 
 type saHandlerHarness struct {
@@ -95,7 +95,7 @@ type saHandlerHarness struct {
 	other     id.ServiceID
 	logs      *bytes.Buffer
 	spans     *tracetest.SpanRecorder
-	bindings  *boundBindings
+	links     *stubLinks
 	tokens    []string
 }
 
@@ -106,7 +106,7 @@ func newSAHandlerHarness(t *testing.T) *saHandlerHarness {
 	ctx := context.Background()
 	providers := newAdminProviderRepository()
 	accounts := &adminServiceAccountRepository{accounts: make(map[id.ServiceAccountID]model.ServiceAccount)}
-	h := &saHandlerHarness{repo: &countingServiceAccountRepo{ServiceAccountRepository: accounts}, logs: &bytes.Buffer{}, bindings: &boundBindings{}}
+	h := &saHandlerHarness{repo: &countingServiceAccountRepo{ServiceAccountRepository: accounts}, logs: &bytes.Buffer{}, links: &stubLinks{}}
 	for i, canonicalID := range []string{"company-platform", "other-platform"} {
 		name := canonicalID
 		service := &model.ThirdpartyOAuth2ProviderEntity{
@@ -130,7 +130,7 @@ func newSAHandlerHarness(t *testing.T) *saHandlerHarness {
 	logger := slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	encryption := testutil.NewTestEncryptionAdapter(t)
 	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(providers, encryption, &encryptionnoop.BranchKeyManager{}, nil, false, logger)
-	accountService := thirdparty.NewServiceAccountService(h.repo, encryption, providers, h.bindings, time.Now, logger)
+	accountService := thirdparty.NewServiceAccountService(h.repo, encryption, providers, h.links, time.Now, logger)
 	handler := NewServiceAccountsHandler(accountService, providerService, logger)
 	router := chi.NewRouter()
 	router.Route("/api/services/{service-id}/service-accounts", func(r chi.Router) {
@@ -492,17 +492,17 @@ func TestServiceAccountsHandler_Delete(t *testing.T) {
 	stale := h.do(t, http.MethodDelete, path, saTestOperator, map[string]string{"If-Match": `"2"`}, "")
 	assertErrorBody(t, stale, http.StatusPreconditionFailed, "precondition failed", "service account was changed; read it again and retry")
 
-	h.bindings.bound = true
-	bound := h.do(t, http.MethodDelete, path, saTestOperator, nil, "")
-	assertErrorBody(t, bound, http.StatusConflict, "conflict", "service account is bound by an agent grant")
-	h.bindings.bound = false
+	h.links.linked = true
+	linked := h.do(t, http.MethodDelete, path, saTestOperator, nil, "")
+	assertErrorBody(t, linked, http.StatusConflict, "conflict", "service account is linked by an agent")
+	h.links.linked = false
 
 	deleted := h.do(t, http.MethodDelete, path, saTestOperator, map[string]string{"If-Match": `"1"`}, "")
 	require.Equal(t, http.StatusNoContent, deleted.Code)
 	assert.Empty(t, deleted.Body.String())
 	assert.Equal(t, http.StatusNotFound, h.do(t, http.MethodDelete, path, saTestOperator, nil, "").Code)
 	assert.Equal(t, http.StatusNotFound, h.do(t, http.MethodGet, path, saTestOperator, nil, "").Code)
-	h.assertNoCredential(t, malformed, stale, bound, deleted)
+	h.assertNoCredential(t, malformed, stale, linked, deleted)
 }
 
 func TestServiceAccountsHandler_ReadFailureIsLoggedOnceByKind(t *testing.T) {

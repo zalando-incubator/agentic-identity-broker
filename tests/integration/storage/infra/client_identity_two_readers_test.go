@@ -36,7 +36,7 @@ func (s *clientIdentityStore) fileReplica(t *testing.T, encryption ports.Encrypt
 	config := oauth2session.DefaultConfig()
 	config.CallbackBaseURL = "https://broker.example.com"
 	config.CredentialFiles = map[string]ports.CredentialFileBinding{canonicalID: binding}
-	return oauth2session.NewOAuth2SessionService(providers, s.sessions, s.sessions, nil, nil, encryption,
+	return oauth2session.NewOAuth2SessionService(providers, s.sessions, s.sessions, s.sessions, nil, nil, encryption,
 		&http.Client{Timeout: 5 * time.Second}, nil, config, slog.New(slog.DiscardHandler)).WithCredentialFileReader(credentialfile.New())
 }
 
@@ -49,7 +49,7 @@ func (s *clientIdentityStore) connectedSession(t *testing.T, encryption ports.En
 	expiry := now.Add(time.Hour)
 	established := id.ClientID(clientID)
 	require.NoError(t, s.sessions.Create(s.ctx, &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, UpstreamClientID: &established,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, UpstreamClientID: &established,
 		EncryptedAccessToken: access, TokenType: "Bearer", Scope: []string{}, AccessTokenExpiresAt: &expiry,
 		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, CallbackID: "callback-" + string(principal),
 		CreatedAt: now, InitiatedAt: now, UpdatedAt: now,

@@ -87,7 +87,7 @@ function returns `true` when either rule holds:
 | (b) | some change has `Epoch > sessionEpoch` and a `ClientID` that differs from `established` (`nil` differs from every value) |
 
 Neither rule supersedes a legacy session without an Established Client ID on a previously
-transitioned stored service until an Admin client-ID change writes a history row. Migration `060` UP
+transitioned stored service until an Admin client-ID change writes a history row. Migration `063` UP
 marks these sessions at deployment (§5), because their tokens may come from the previous file client
 ID. This release records an Established Client ID for every new session.
 
@@ -126,7 +126,7 @@ at epoch 1, or S1 on stored A before A→B at epoch 1), followed by B→A at epo
 
 S2 is US1.7. S1 after epoch 2 is US1.8. A pre-feature stored-service session whose Established Client
 ID already differed from `svc.client_id` at deployment receives `client_id_invalidated_at = now()` in
-migration `060` UP (§5), so it stays invalidated even if the client ID later changes to its value.
+migration `063` UP (§5), so it stays invalidated even if the client ID later changes to its value.
 
 ### Usability states
 
@@ -182,22 +182,22 @@ because the history is append-only and the new generation gets the current epoch
 
 ## 5. Persistence
 
-### Migrations `059_client_identity_epoch` and `060_mark_mismatched_stored_sessions` (atomic, Principle IX)
+### Migrations `062_client_identity_epoch` and `063_mark_mismatched_stored_sessions` (atomic, Principle IX)
 
-Re-check the next unused numbers before you create the files. Never use `054`: `adrs/20261127-190555-capability-model.md` retires it because some development databases applied a withdrawn migration with that number. On 2026-12-11 the latest migration on `main` was `058_capability_metadata`. Following the `040`/`041` migration
+Re-check the next unused numbers before you create the files. Never use `054`: `adrs/20261127-190555-capability-model.md` retires it because some development databases applied a withdrawn migration with that number. On 2026-12-18 the latest migration on `main` was `061_agent_service_account_links`. Following the `040`/`041` migration
 pattern (`migrations/040_add_oauth2_credential_source_and_client_identity.up.sql`), schema DDL runs
-in `059` after `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`, retried a bounded number of times
-(unlike `040`, which tries once), and the marking table scan runs in `060` after `059` releases its exclusive locks. Rule (a) already
+in `062` after `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE NOWAIT`, retried a bounded number of times
+(unlike `040`, which tries once), and the marking table scan runs in `063` after `062` releases its exclusive locks. Rule (a) already
 treats pre-existing mismatched stored-service sessions as superseded until a later client-ID change,
-so splitting `059` and `060` leaves no exposure window for them. Transitioned legacy sessions release
-tokens until `060` commits, as they did before the upgrade.
+so splitting `062` and `063` leaves no exposure window for them. Transitioned legacy sessions release
+tokens until `063` commits, as they did before the upgrade.
 
-#### Migration `059_client_identity_epoch` (schema)
+#### Migration `062_client_identity_epoch` (schema)
 
 **UP**
 
 ```sql
--- Keep table scans in 060, after this transaction releases its exclusive locks.
+-- Keep table scans in 063, after this transaction releases its exclusive locks.
 -- Bounds the lock retries below (about 10 s) and the metadata-only DDL.
 SET LOCAL statement_timeout = '15s';
 
@@ -246,7 +246,7 @@ sweep).
 The loop therefore retries `NOWAIT` up to 40 times, 250 ms apart. Each failed attempt rolls back
 only its own subtransaction, and an acquired lock stays with the migration transaction. After the
 last attempt the migration fails with `lock_not_available` and changes nothing, but golang-migrate
-marks version `059` dirty. Recovery is `migrate force 58` and a retry outside a sweep window
+marks version `062` dirty. Recovery is `migrate force 61` and a retry outside a sweep window
 (`charts/agentic-identity-broker/README.md`).
 
 **DOWN**
@@ -259,13 +259,13 @@ ALTER TABLE user_sessions DROP COLUMN client_identity_epoch, DROP COLUMN client_
 ALTER TABLE thirdparty_oauth2_services DROP COLUMN client_identity_epoch;
 ```
 
-`059` DOWN keeps rollback fail-closed (research §6). It deletes the invalidated sessions instead of
+`062` DOWN keeps rollback fail-closed (research §6). It deletes the invalidated sessions instead of
 writing `refresh_token_expires_at`, so that column keeps its observed-only meaning from
 `adrs/046-observed-refresh-token-rejection.md` and a later upgrade reports no session as
 `refresh_rejected` that the provider never rejected. After DOWN, the previous binary shows those
 services as not connected. It is a bulk write. Run it in a maintenance window.
 
-#### Migration `060_mark_mismatched_stored_sessions` (durable deployment-time marking)
+#### Migration `063_mark_mismatched_stored_sessions` (durable deployment-time marking)
 
 **UP**
 
@@ -281,7 +281,7 @@ WHERE svc.id = s.service_id
   AND s.client_id_invalidated_at IS NULL;
 ```
 
-Runs after `059` releases its exclusive locks so only refreshes and reconnects of the rows it marks
+Runs after `062` releases its exclusive locks so only refreshes and reconnects of the rows it marks
 can wait for the scan. It marks pre-existing mismatched sessions on stored services so
 deployment-time invalidation is durable even if the client ID later changes to that value (FR-010).
 It also marks pre-existing sessions without a recorded client ID on stored services that were
@@ -294,8 +294,8 @@ No client ID is inferred (DB-002). Re-running UP is idempotent.
 
 ```sql
 -- Intentional no-op: keep client_id_invalidated_at intact so rollback stays fail-closed
--- until migration 059 DOWN deletes the invalidated sessions.
--- Re-applying 060 UP is idempotent.
+-- until migration 062 DOWN deletes the invalidated sessions.
+-- Re-applying 063 UP is idempotent.
 SELECT 1;
 ```
 

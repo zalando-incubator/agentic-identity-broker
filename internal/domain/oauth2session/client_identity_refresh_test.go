@@ -86,7 +86,7 @@ func TestRefreshDecryptsNoSecretForASessionInvalidatedAfterItsFirstRead(t *testi
 			provider.Endpoints.TokenEndpoint = upstream.URL
 			require.NoError(t, services.Create(ctx, provider))
 			storeClientIdentitySession(t, sessions, principal, serviceID, -time.Minute, nil)
-			repo := sessions.(*testSessionRepository)
+			repo := sessions
 			var invalidate sync.Once
 			repo.beforeLock = func() {
 				// Another replica persists a file-detected invalidation after this request's first read.
@@ -141,7 +141,7 @@ func TestRefreshRecordsEachSecretDecryptionOnceAfterTheSessionTransaction(t *tes
 			provider.Endpoints.TokenEndpoint = upstream.URL
 			require.NoError(t, services.Create(ctx, provider))
 			storeClientIdentitySession(t, sessions, principal, serviceID, -time.Minute, nil)
-			repo := sessions.(*testSessionRepository)
+			repo := sessions
 			repo.commitErr = tc.commitErr
 			var inside []string
 			var start int

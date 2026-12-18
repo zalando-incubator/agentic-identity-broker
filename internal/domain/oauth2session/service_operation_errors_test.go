@@ -97,7 +97,7 @@ func newOperationTestService(t *testing.T, logs io.Writer) (*OAuth2SessionServic
 	}
 	expired := time.Now().Add(-time.Hour)
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: "user", ServiceID: provider.ID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user", ServiceID: provider.ID,
 		EncryptedAccessToken: []byte("old-access"), EncryptedRefreshToken: []byte("old-refresh"),
 		AccessTokenExpiresAt: &expired,
 	}

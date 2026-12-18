@@ -185,7 +185,7 @@ func TestClientIdentitySessionWrites(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		expiry := now.Add(time.Hour)
 		return &storage.UserSession{
-			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, CallbackID: callbackID,
+			ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, CallbackID: callbackID,
 			UpstreamClientID: clientIDPointer("A"), ClientIdentityEpoch: epoch,
 			EncryptedAccessToken: []byte("access"), EncryptedRefreshToken: []byte("refresh"), TokenType: "Bearer",
 			AccessTokenExpiresAt: &expiry, Scope: []string{"read"},

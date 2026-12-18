@@ -186,7 +186,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 		// US2 S4 from specs/055-incremental-service-authorization/spec.md.
 		It("returns from the recovery link to the service page and the next exchange succeeds without agent authorization", func() {
 			ctx := context.Background()
-			grant, err := store.UserGrants().FindByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			grant, err := store.UserGrantQueries().FindByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			response, body := exchange()
 			Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
@@ -203,7 +203,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 			response, body = exchange()
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(body["access_token"]).To(Equal("synthetic-repaired-access"))
-			unchanged, err := store.UserGrants().FindByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			unchanged, err := store.UserGrantQueries().FindByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(unchanged).To(Equal(grant))
 			Expect(provider.GetAuthorizationRequestCount()).To(Equal(1))

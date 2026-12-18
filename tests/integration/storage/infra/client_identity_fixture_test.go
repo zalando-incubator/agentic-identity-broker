@@ -107,9 +107,9 @@ func (s *clientIdentityStore) seedSession(t *testing.T, principal id.Principal, 
 		seed.accessExpiry = time.Now().Add(time.Hour)
 	}
 	_, err := s.db.ExecContext(s.ctx, `INSERT INTO user_sessions
-		(id, principal, service_id, encrypted_access_token, encrypted_refresh_token, access_token_expires_at,
+		(id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token, access_token_expires_at,
 		 encryption_context, callback_id, upstream_client_id, client_identity_epoch, client_id_invalidated_at)
-		VALUES ($1, $2, $3, decode('01', 'hex'), $4, $5, $6, 'callback-1', $7, $8, $9)`,
+		VALUES ($1, 'human', $2, $3, decode('01', 'hex'), $4, $5, $6, 'callback-1', $7, $8, $9)`,
 		sessionID, principal, serviceID, refresh, seed.accessExpiry, fmt.Sprintf(`{"service_id":%q}`, serviceID.String()),
 		established, seed.epoch, seed.invalidatedAt)
 	require.NoError(t, err)

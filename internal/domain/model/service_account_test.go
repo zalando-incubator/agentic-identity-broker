@@ -129,6 +129,48 @@ func TestServiceAccount_StatusAt(t *testing.T) {
 	}
 }
 
+func TestServiceAccount_CeilingContains(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		ceiling, required, missing []string
+	}{
+		{"contained irrespective of order", []string{"write", "read"}, []string{"read", "write"}, nil},
+		{"missing literal scope", []string{"read"}, []string{"read", "write"}, []string{"write"}},
+		{"drive does not imply drive.readonly", []string{"drive"}, []string{"drive.readonly"}, []string{"drive.readonly"}},
+		{"drive.readonly does not imply drive", []string{"drive.readonly"}, []string{"drive"}, []string{"drive"}},
+		{"colon scopes have no permission hierarchy", []string{"issues:write"}, []string{"issues:read", "issues:write"}, []string{"issues:read"}},
+		{"colon scopes match literally", []string{"issues:read"}, []string{"issues:read"}, nil},
+		{"case matters", []string{"Read"}, []string{"read"}, []string{"read"}},
+		{"nil requirements", []string{"read"}, nil, nil},
+		{"empty requirements", []string{"read"}, []string{}, nil},
+		{"empty ceiling", nil, []string{"read"}, []string{"read"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Scopes: tc.ceiling}
+			before := append([]string(nil), account.Scopes...)
+			requiredBefore := append([]string(nil), tc.required...)
+			missing, err := account.CeilingContains(tc.required)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.missing, missing)
+			assert.Equal(t, before, account.Scopes, "containment does not reorder or mutate the ceiling")
+			assert.Equal(t, requiredBefore, append([]string(nil), tc.required...), "requirements stay unchanged")
+		})
+	}
+}
+
+func TestServiceAccount_CeilingContainsUnsupportedKind(t *testing.T) {
+	for _, kind := range []ServiceAccountKind{"", "undefined"} {
+		for _, required := range [][]string{nil, {}, {"read"}} {
+			t.Run(fmt.Sprintf("%q/%v", kind, required), func(t *testing.T) {
+				account := &ServiceAccount{Kind: kind, Scopes: []string{"read"}}
+				missing, err := account.CeilingContains(required)
+				require.ErrorIs(t, err, ErrServiceAccountKindUnsupported)
+				assert.Nil(t, missing, "unsupported grammar is an error, never a missing-scope result")
+			})
+		}
+	}
+}
+
 func TestServiceAccount_Narrowing(t *testing.T) {
 	account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Summary: CredentialSummary{Format: CredentialFormatSignedJWT}}
 	assert.Equal(t, NarrowingNone, account.Narrowing())

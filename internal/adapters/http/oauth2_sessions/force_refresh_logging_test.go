@@ -86,7 +86,7 @@ func TestRefreshSession_LogsEachFailureOnceAtItsLevel(t *testing.T) {
 			serviceID := id.NewServiceID()
 			expiry := time.Now().Add(time.Hour)
 			previous := &storage.UserSession{
-				ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, CallbackID: "callback-a",
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, CallbackID: "callback-a",
 				EncryptedAccessToken: []byte("access-a"), EncryptedRefreshToken: []byte("refresh-a"),
 				TokenType: "Bearer", AccessTokenExpiresAt: &expiry,
 				EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
@@ -108,14 +108,14 @@ func TestRefreshSession_LogsEachFailureOnceAtItsLevel(t *testing.T) {
 			encryption := testutil.NewTestEncryptionAdapter(t)
 			providers := thirdparty.NewThirdpartyOAuth2ProviderService(&forceRefreshProviderRepository{provider: provider}, encryption, unusedBranchKeys{}, nil, false, logger)
 			service := oauth2session.NewOAuth2SessionService(
-				providers, &forceRefreshSessionRepository{session: previous, err: tc.readErr}, reconnectedRefreshRepository{replacement: &reconnected},
+				providers, &forceRefreshSessionRepository{session: previous, err: tc.readErr}, nil, reconnectedRefreshRepository{replacement: &reconnected},
 				nil, nil, encryption, &http.Client{}, domjwe.New(key), oauth2session.DefaultConfig(), logger,
 			)
 			router := chi.NewRouter()
 			router.Use(middleware.OptionalPrincipalMiddleware(ports.AuthenticationConfig{
 				Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"},
 			}, nil, logger))
-			router.Route("/api", NewHandler(service, logger).RegisterRoutes)
+			router.Post("/api/third-party/{serviceId}/session/refresh", NewHandler(service, logger).RefreshSession)
 
 			request := httptest.NewRequest(http.MethodPost, "/api/third-party/"+serviceID.String()+"/session/refresh", nil)
 			request.Header.Set("X-Remote-User", principal.String())

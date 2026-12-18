@@ -630,19 +630,6 @@ func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": summary})
 }
 
-// RegisterRoutes registers all OAuth2 session routes with the router.
-// Routes are relative to /api (e.g., "/third-party/sessions" becomes "/api/third-party/sessions")
-func (h *Handler) RegisterRoutes(router chi.Router) {
-	router.Get("/third-party/sessions", h.ListSessions)
-	router.Get("/third-party/sessions/{service}", h.GetServiceSessionDetail)
-	router.Get("/third-party/{serviceId}/oauth2/authorize", h.InitiateFlow)
-	router.With(http.NewCrossOriginProtection().Handler).Post("/third-party/{serviceId}/oauth2/authorize", h.InitiateFlow)
-	router.Get("/third-party/{serviceId}/oauth2/callback", h.HandleCallback)
-	router.Get("/third-party/{serviceId}/session", h.GetSessionDetails)
-	router.Delete("/third-party/{serviceId}/session", h.TerminateSession)
-	router.Post("/third-party/{serviceId}/session/refresh", h.RefreshSession)
-}
-
 // logSessionFailure logs a session operation failure at the provider boundary as typed
 // metadata. The wrapped cause can carry a provider URL with its query or a response body.
 func (h *Handler) logSessionFailure(ctx context.Context, msg string, principalValue id.Principal, serviceID string, err error) {

@@ -99,6 +99,7 @@ func TestNewUserSessionDetails(t *testing.T) {
 	accessExp := now.Add(time.Hour)
 	session := &storage.UserSession{
 		ID:                   id.NewSessionID(),
+		PrincipalKind:        id.PrincipalKindHuman,
 		Principal:            id.Principal("user@example.com"),
 		ServiceID:            id.NewServiceID(),
 		TokenType:            "Bearer",

@@ -2,6 +2,7 @@ package capability
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -18,6 +19,117 @@ var (
 	// ErrDefinitionMissing means a referenced capability has no definition.
 	ErrDefinitionMissing = errors.New("capability definition missing")
 )
+
+// UndeclaredSets returns selected IDs absent from declared, in selection order.
+func UndeclaredSets(declared []storage.AgentPermissionSetEntry, selected []id.PermissionSetID) []id.PermissionSetID {
+	declaredIDs := make(map[id.PermissionSetID]bool, len(declared))
+	for _, entry := range declared {
+		declaredIDs[entry.PermissionSetID] = true
+	}
+	var undeclared []id.PermissionSetID
+	for _, setID := range selected {
+		if !declaredIDs[setID] {
+			undeclared = append(undeclared, setID)
+		}
+	}
+	return undeclared
+}
+
+// MissingMandatorySets returns absent mandatory IDs in declaration order, without filling them.
+func MissingMandatorySets(declared []storage.AgentPermissionSetEntry, selected []id.PermissionSetID) []id.PermissionSetID {
+	selectedIDs := make(map[id.PermissionSetID]bool, len(selected))
+	for _, setID := range selected {
+		selectedIDs[setID] = true
+	}
+	var missing []id.PermissionSetID
+	for _, entry := range declared {
+		if entry.RequirementType == storage.RequirementTypeMandatory && !selectedIDs[entry.PermissionSetID] {
+			missing = append(missing, entry.PermissionSetID)
+		}
+	}
+	return missing
+}
+
+// SelectionError identifies an invalid permission-set or capability selection.
+type SelectionError struct {
+	PermissionSetID id.PermissionSetID
+	CapabilityID    id.CapabilityID
+}
+
+func (e *SelectionError) Error() string {
+	if e.CapabilityID != (id.CapabilityID{}) {
+		return fmt.Sprintf("invalid agent grant selection for permission set %s: capability %s", e.PermissionSetID, e.CapabilityID)
+	}
+	return fmt.Sprintf("invalid agent grant selection for permission set %s", e.PermissionSetID)
+}
+
+// AgentGrantSelection resolves explicit selections, filling only mandatory sets and
+// effective mandatory capabilities. Results follow declaration and set capability order.
+func AgentGrantSelection(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions, requested []storage.GrantedPermissionSetEntry) ([]storage.GrantedPermissionSetEntry, error) {
+	selected := make(map[id.PermissionSetID][]id.CapabilityID, len(requested))
+	var selectedIDs []id.PermissionSetID
+	for _, entry := range requested {
+		if _, duplicate := selected[entry.PermissionSetID]; duplicate {
+			return nil, &SelectionError{PermissionSetID: entry.PermissionSetID}
+		}
+		selected[entry.PermissionSetID] = entry.GrantedCapabilityIDs
+		selectedIDs = append(selectedIDs, entry.PermissionSetID)
+	}
+	for _, entry := range agent.PermissionSets {
+		if _, present := selected[entry.PermissionSetID]; !present && entry.RequirementType.IsMandatory() {
+			selected[entry.PermissionSetID] = nil
+			selectedIDs = append(selectedIDs, entry.PermissionSetID)
+		}
+	}
+	if undeclared := UndeclaredSets(agent.PermissionSets, selectedIDs); len(undeclared) > 0 {
+		return nil, &SelectionError{PermissionSetID: undeclared[0]}
+	}
+	if missing := MissingMandatorySets(agent.PermissionSets, selectedIDs); len(missing) > 0 {
+		return nil, &SelectionError{PermissionSetID: missing[0]}
+	}
+	var granted []storage.GrantedPermissionSetEntry
+	for _, entry := range agent.PermissionSets {
+		capabilityIDs, present := selected[entry.PermissionSetID]
+		if !present {
+			continue
+		}
+		set := sets[entry.PermissionSetID]
+		if set == nil {
+			return nil, &SelectionError{PermissionSetID: entry.PermissionSetID}
+		}
+		effective := EffectiveForAgent(agent, set, entry, defs)
+		resolved, err := agentGrantCapabilities(entry.PermissionSetID, effective, defs, capabilityIDs)
+		if err != nil {
+			return nil, err
+		}
+		granted = append(granted, storage.GrantedPermissionSetEntry{PermissionSetID: entry.PermissionSetID, GrantedCapabilityIDs: resolved})
+	}
+	return granted, nil
+}
+
+func agentGrantCapabilities(setID id.PermissionSetID, effective []EffectiveCapability, defs Definitions, requested []id.CapabilityID) ([]id.CapabilityID, error) {
+	selected := make(map[id.CapabilityID]bool, len(requested))
+	for _, capabilityID := range requested {
+		if selected[capabilityID] || !Contains(effective, capabilityID) {
+			return nil, &SelectionError{PermissionSetID: setID, CapabilityID: capabilityID}
+		}
+		selected[capabilityID] = true
+	}
+	var granted []id.CapabilityID
+	for _, candidate := range effective {
+		if !selected[candidate.CapabilityID] && !candidate.RequirementType.IsMandatory() {
+			continue
+		}
+		if _, exists := defs[candidate.CapabilityID]; !exists {
+			return nil, &SelectionError{PermissionSetID: setID, CapabilityID: candidate.CapabilityID}
+		}
+		granted = append(granted, candidate.CapabilityID)
+	}
+	if len(granted) == 0 {
+		return nil, &SelectionError{PermissionSetID: setID}
+	}
+	return granted, nil
+}
 
 // Definitions indexes capability definitions by ID.
 type Definitions map[id.CapabilityID]storage.Capability

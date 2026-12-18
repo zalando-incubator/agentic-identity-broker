@@ -697,7 +697,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 			body, err := helpers.CredentialResponseObject(response)
 			Expect(err).NotTo(HaveOccurred())
 			if tc.missingIdentity && current.CredentialSource == model.CredentialSourceStored && !session.ClientIDInvalidated() {
-				// A legacy session on a transitioned stored service that migration 060 did not mark
+				// A legacy session on a transitioned stored service that migration 063 did not mark
 				// keeps its non-persistent refusal.
 				Expect(response.StatusCode).To(Equal(http.StatusInternalServerError))
 				Expect(body).To(HaveKeyWithValue("error", "internal_error"))

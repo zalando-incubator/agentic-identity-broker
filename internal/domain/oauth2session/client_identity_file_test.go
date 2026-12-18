@@ -435,7 +435,7 @@ func TestClientIdentitySweep_FirstDetectionPersistsAndCountsFailed(t *testing.T)
 			})
 			require.NoError(t, publishCredential(f.binding.ClientIDFile, "client-B"))
 			requests := len(f.endpoint.captured(t))
-			sweeper := oauth2session.NewSessionSweepService(f.sessions.(ports.UserSessionExpiryRepository), f.service, slog.New(slog.NewJSONHandler(f.logs, nil)))
+			sweeper := oauth2session.NewSessionSweepService(f.sessions, f.service, slog.New(slog.NewJSONHandler(f.logs, nil)))
 			ids, pairs := f.reader.counts()
 
 			preview, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute, DryRun: true})
@@ -473,7 +473,7 @@ func TestClientIdentityAtRefresh_PairReadDifferenceAfterTheClientIDCheckPersists
 			f.reader.onNextID(func() {
 				assert.NoError(t, publishCredentialGenerationFiles(f.binding, "client-B", "secret-B"))
 			})
-			sessions := f.sessions.(*testSessionRepository)
+			sessions := f.sessions
 			var recordedInside []credentialSourceRecord
 			var start int
 			sessions.insideLock = func(entering bool) {
@@ -514,7 +514,7 @@ func TestClientIdentityAtRefresh_PairReadDifferenceAfterTheClientIDCheckPersists
 func TestClientIdentityAtRefresh_AnOlderRefreshNeverInvalidatesAReconnect(t *testing.T) {
 	f := newFileIdentityFixture(t)
 	requests := len(f.endpoint.captured(t))
-	sessions := f.sessions.(*testSessionRepository)
+	sessions := f.sessions
 	reconnectedID := id.ClientID("client-B")
 	var reconnect sync.Once
 	sessions.beforeLock = func() {
@@ -606,7 +606,7 @@ func TestClientIdentityAtRelease_ASupersededRequestNeverActsOnTheReplacement(t *
 			expired := time.Now().Add(-time.Minute)
 			f.replace(t, func(session *storage.UserSession) { session.AccessTokenExpiresAt = &expired })
 			requests := len(f.endpoint.captured(t))
-			sessions := f.sessions.(*testSessionRepository)
+			sessions := f.sessions
 			reconnectedID := id.ClientID("client-B")
 			var reconnect sync.Once
 			sessions.beforeLock = func() {

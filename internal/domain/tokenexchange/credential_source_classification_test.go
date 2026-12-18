@@ -157,7 +157,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			now := time.Now()
 			future, past := now.Add(time.Hour), now.Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
-				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
+				ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ValidUntil: &future,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			psRepo := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{psID: {
@@ -168,7 +168,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				establishedID = id.ClientID(establishedClient)
 			}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID, UpstreamClientID: &establishedID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ServiceID: svcID, UpstreamClientID: &establishedID,
 				EncryptedAccessToken: []byte(expiredAccessToken), EncryptedRefreshToken: []byte(refreshToken),
 				TokenType: "Bearer", Scope: []string{"repo"}, AccessTokenExpiresAt: &past,
 				EncryptionContext: storagedomain.EncryptionContext{ServiceID: svcID},
@@ -195,7 +195,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			var logs strings.Builder
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			thirdpartyService := newTestProviderService(repo)
-			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, nil, nil,
+			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, sessionRepo, nil, nil,
 				&MockEncryption{}, &http.Client{Timeout: time.Second}, nil, config, logger).WithCredentialFileReader(credentialfile.New())
 			jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
 			require.NoError(t, err)
@@ -208,7 +208,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				capabilities: testCapabilities,
 				jwtValidator: jwtValidator, celEvaluator: celEvaluator, providerService: thirdpartyService,
 				oauth2SessionService: sessionService, agentRepository: agentRepo,
-				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, nil, nil, nil, logger),
+				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, grantRepo, nil, nil, nil, nil, logger),
 				permissionSetService: permissionset.NewPermissionSetService(psRepo, grantRepo, logger),
 			}
 			claims := map[string]interface{}{

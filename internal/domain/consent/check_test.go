@@ -15,7 +15,7 @@ import (
 )
 
 type consentGrantStore struct {
-	ports.UserGrantRepository
+	ports.UserGrantQueryRepository
 	grant *storage.UserGrant
 	err   error
 }
@@ -116,7 +116,7 @@ func TestCheckConsent(t *testing.T) {
 			if tc.optional {
 				agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: optionalID, RequirementType: storage.RequirementTypeOptional})
 			}
-			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal}
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, PrincipalKind: id.PrincipalKindHuman, Principal: principal}
 			if tc.grantExpiry != nil {
 				grant.ValidUntil = tc.grantExpiry
 			}
@@ -184,7 +184,7 @@ func TestCheckConsentRequiresConsentForNewlyMandatoryCapability(t *testing.T) {
 				capabilitytest.ServiceScope{ServiceID: google, RequirementType: storage.RequirementTypeOptional},
 				capabilitytest.ServiceScope{ServiceID: slack, RequirementType: tc.slack})
 			agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID}}, ServiceRequirements: tc.requirements}
-			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal,
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, PrincipalKind: id.PrincipalKindHuman, Principal: principal,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, google)}}
 			store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{google: {AccessTokenExpiresAt: &future}}, calls: make(map[id.ServiceID]int)}
 

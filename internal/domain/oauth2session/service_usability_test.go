@@ -77,7 +77,7 @@ func TestCheckServiceUsability(t *testing.T) {
 					accessExpiry = time.Now().Add(*tc.accessExpiresIn)
 				}
 				session := &storage.UserSession{
-					ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+					ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 					EncryptedAccessToken: access, TokenType: "Bearer", AccessTokenExpiresAt: &accessExpiry,
 					Scope: tc.scopes, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 					InitiatedAt: time.Now(), CreatedAt: time.Now(),
@@ -127,7 +127,7 @@ func TestServiceSessionSnapshotUsesOneVerifiedRead(t *testing.T) {
 	require.NoError(t, err)
 	expiry := time.Now().Add(time.Hour)
 	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, EncryptedAccessToken: access,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, EncryptedAccessToken: access,
 		TokenType: "Bearer", AccessTokenExpiresAt: &expiry, Scope: []string{"repo"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, InitiatedAt: time.Now(), CreatedAt: time.Now(),
 	}))
@@ -155,7 +155,7 @@ func storeClientIdentitySession(t *testing.T, sessions ports.UserSessionReposito
 	expiry := time.Now().Add(accessExpiresIn)
 	established := id.ClientID("test-client-id")
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, CallbackID: "callback-1",
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, CallbackID: "callback-1",
 		UpstreamClientID: &established, EncryptedAccessToken: access, EncryptedRefreshToken: refresh,
 		TokenType: "Bearer", AccessTokenExpiresAt: &expiry, Scope: []string{"repo"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, InitiatedAt: time.Now(), CreatedAt: time.Now(),

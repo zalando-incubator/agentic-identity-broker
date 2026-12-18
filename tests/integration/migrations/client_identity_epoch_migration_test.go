@@ -31,7 +31,7 @@ const (
 	clientIdentityRejectedAt                 = "2026-01-02 03:04:05+00"
 )
 
-// clientIdentityMigrationFixture is a database at migration 058 with a stored service whose
+// clientIdentityMigrationFixture is a database at migration 061 with a stored service whose
 // client ID is B, a filesystem service, and sessions established with A, B, no client ID, and a
 // file client ID. A stored service with client ID T that was transitioned from file-based
 // credentials has a session without a client ID and one established with T. A second file
@@ -39,8 +39,8 @@ const (
 func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
 	t.Helper()
 	pg := bootstrap.RequireSharedPostgres(t)
-	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "client_identity_58", func(t *testing.T, name string) {
-		pg.ApplyMigrationsUpTo(t, name, 58)
+	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "client_identity_61", func(t *testing.T, name string) {
+		pg.ApplyMigrationsUpTo(t, name, 61)
 	})
 	db, err := sql.Open("pgx", url)
 	require.NoError(t, err)
@@ -56,16 +56,16 @@ func clientIdentityMigrationFixture(t *testing.T) *MigrationTestFramework {
 		INSERT INTO thirdparty_oauth2_services
 		(id, canonical_id, display_name, client_id, client_secret_encrypted, credential_source, credential_source_transitioned, oauth2_flavor, issuer_uri, scopes)
 		VALUES ('`+clientIdentityTransitionedService+`', 'transitioned-service', 'Transitioned', 'T', decode('0102','hex'), 'stored', true, 'standard', 'https://provider.example.test', '[]');
-		INSERT INTO user_sessions (id, principal, service_id, encrypted_access_token, access_token_expires_at, upstream_client_id, refresh_token_expires_at)
+		INSERT INTO user_sessions (id, principal_kind, principal, service_id, encrypted_access_token, access_token_expires_at, upstream_client_id, refresh_token_expires_at)
 		VALUES
-		('`+clientIdentityMismatchedSession+`', 'mismatched@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', NULL),
-		('`+clientIdentityCurrentSession+`', 'current@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'B', NULL),
-		('`+clientIdentityLegacySession+`', 'legacy@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
-		('`+clientIdentityFileSession+`', 'file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', NULL),
-		('`+clientIdentityRejectedSession+`', 'rejected@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', '`+clientIdentityRejectedAt+`'),
-		('`+clientIdentityTransitionedLegacySession+`', 'transitioned-legacy@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
-		('`+clientIdentityTransitionedCurrentSession+`', 'transitioned-current@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', 'T', NULL),
-		('`+clientIdentityRejectedFileSession+`', 'rejected-file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', '`+clientIdentityRejectedAt+`');`))
+		('`+clientIdentityMismatchedSession+`', 'human', 'mismatched@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', NULL),
+		('`+clientIdentityCurrentSession+`', 'human', 'current@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'B', NULL),
+		('`+clientIdentityLegacySession+`', 'human', 'legacy@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
+		('`+clientIdentityFileSession+`', 'human', 'file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', NULL),
+		('`+clientIdentityRejectedSession+`', 'human', 'rejected@example.test', '`+clientIdentityStoredService+`', decode('01','hex'), now() + interval '1 hour', 'A', '`+clientIdentityRejectedAt+`'),
+		('`+clientIdentityTransitionedLegacySession+`', 'human', 'transitioned-legacy@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', NULL, NULL),
+		('`+clientIdentityTransitionedCurrentSession+`', 'human', 'transitioned-current@example.test', '`+clientIdentityTransitionedService+`', decode('01','hex'), now() + interval '1 hour', 'T', NULL),
+		('`+clientIdentityRejectedFileSession+`', 'human', 'rejected-file@example.test', '`+clientIdentityFilesystemService+`', decode('01','hex'), now() + interval '1 hour', 'X', '`+clientIdentityRejectedAt+`');`))
 	return f
 }
 
@@ -95,7 +95,7 @@ func refreshTokenExpiresAt(t *testing.T, f *MigrationTestFramework, sessionID st
 	return value
 }
 
-const clientIdentityColumnsAfter059 = "service_client_identity_changes.changed_at:timestamp with time zone:NO:," +
+const clientIdentityColumnsAfter062 = "service_client_identity_changes.changed_at:timestamp with time zone:NO:," +
 	"service_client_identity_changes.client_id:text:NO:," +
 	"service_client_identity_changes.epoch:bigint:NO:," +
 	"service_client_identity_changes.service_id:uuid:NO:," +
@@ -105,8 +105,8 @@ const clientIdentityColumnsAfter059 = "service_client_identity_changes.changed_a
 
 func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 	f := clientIdentityMigrationFixture(t)
-	require.NoError(t, f.Up(t, 60))
-	assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+	require.NoError(t, f.Up(t, 63))
+	assert.Equal(t, clientIdentityColumnsAfter062, clientIdentityColumns(t, f))
 
 	keys, err := f.QuerySQL(t, `SELECT string_agg(c.contype::text || ':' || pg_get_constraintdef(c.oid), ' | ' ORDER BY c.contype, pg_get_constraintdef(c.oid))
 		FROM pg_constraint c WHERE c.conrelid = 'service_client_identity_changes'::regclass`)
@@ -116,7 +116,7 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 	assert.Contains(t, keys, "c:CHECK ((epoch > 0))")
 	assert.Contains(t, keys, "c:CHECK ((client_id <> ''::text))")
 
-	t.Run("060 marks pre-existing mismatched and transitioned legacy stored-service sessions and infers no client ID", func(t *testing.T) {
+	t.Run("063 marks pre-existing mismatched and transitioned legacy stored-service sessions and infers no client ID", func(t *testing.T) {
 		for _, tc := range []struct {
 			session  string
 			upstream sql.NullString
@@ -144,13 +144,13 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 		assert.Zero(t, history)
 	})
 
-	t.Run("060 DOWN keeps the marker and 060 UP is idempotent", func(t *testing.T) {
+	t.Run("063 DOWN keeps the marker and 063 UP is idempotent", func(t *testing.T) {
 		_, _, marked := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
 		require.True(t, marked.Valid)
-		require.NoError(t, f.Down(t, 59))
+		require.NoError(t, f.Down(t, 62))
 		_, _, kept := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
 		assert.Equal(t, marked, kept)
-		require.NoError(t, f.Up(t, 60))
+		require.NoError(t, f.Up(t, 63))
 		_, _, again := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
 		assert.Equal(t, marked, again, "a re-run keeps the first marking time")
 	})
@@ -167,23 +167,23 @@ func TestClientIdentityMigrationUpDownUp(t *testing.T) {
 		assert.Zero(t, history)
 	})
 
-	require.NoError(t, f.Down(t, 58))
+	require.NoError(t, f.Down(t, 61))
 	assert.Empty(t, clientIdentityColumns(t, f))
-	require.NoError(t, f.Up(t, 60))
-	assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+	require.NoError(t, f.Up(t, 63))
+	assert.Equal(t, clientIdentityColumnsAfter062, clientIdentityColumns(t, f))
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(60), version)
+	assert.Equal(t, uint(63), version)
 	assert.False(t, dirty)
 }
 
-// TestClientIdentityMigrationQuiescedRollbackFailsClosed checks that 060 DOWN and 059 DOWN delete
+// TestClientIdentityMigrationQuiescedRollbackFailsClosed checks that 063 DOWN and 062 DOWN delete
 // every session with a persisted or derived invalidation, because the previous release cannot see
 // one, and that they write no refresh_token_expires_at, so a later upgrade reports no session as
 // refresh_rejected that the provider never rejected.
 func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 	f := clientIdentityMigrationFixture(t)
-	require.NoError(t, f.Up(t, 60))
+	require.NoError(t, f.Up(t, 63))
 	_, _, mismatchedMarker := sessionClientIdentityState(t, f, clientIdentityMismatchedSession)
 	require.True(t, mismatchedMarker.Valid)
 	_, _, transitionedMarker := sessionClientIdentityState(t, f, clientIdentityTransitionedLegacySession)
@@ -199,8 +199,8 @@ func TestClientIdentityMigrationQuiescedRollbackFailsClosed(t *testing.T) {
 	_, _, currentMarker := sessionClientIdentityState(t, f, clientIdentityCurrentSession)
 	require.False(t, currentMarker.Valid, "the B session must be invalidated by history only")
 
-	require.NoError(t, f.Down(t, 59))
-	require.NoError(t, f.Down(t, 58))
+	require.NoError(t, f.Down(t, 62))
+	require.NoError(t, f.Down(t, 61))
 	assert.Empty(t, clientIdentityColumns(t, f))
 
 	for _, tc := range []struct {
@@ -259,24 +259,24 @@ func TestClientIdentityMigrationRetriesTheExclusiveLock(t *testing.T) {
 		timer := time.AfterFunc(1500*time.Millisecond, release)
 		defer timer.Stop()
 		started := time.Now()
-		require.NoError(t, f.Up(t, 59))
+		require.NoError(t, f.Up(t, 62))
 		assert.GreaterOrEqual(t, time.Since(started), time.Second, "the migration must have waited for the row lock")
-		assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+		assert.Equal(t, clientIdentityColumnsAfter062, clientIdentityColumns(t, f))
 	})
 
-	t.Run("fails with lock_not_available and keeps the 058 schema when the lock outlasts the budget", func(t *testing.T) {
+	t.Run("fails with lock_not_available and keeps the 061 schema when the lock outlasts the budget", func(t *testing.T) {
 		f := clientIdentityMigrationFixture(t)
 		release := holdSessionRowLock(t, f)
 		started := time.Now()
-		err := f.Up(t, 59)
+		err := f.Up(t, 62)
 		require.ErrorContains(t, err, "could not obtain lock on relation")
 		elapsed := time.Since(started)
 		assert.GreaterOrEqual(t, elapsed, 9*time.Second, "the migration must retry for about ten seconds")
 		assert.Less(t, elapsed, 15*time.Second)
 		assert.Empty(t, clientIdentityColumns(t, f), "contention must roll back every schema change")
 		release()
-		require.NoError(t, f.Force(t, 58))
-		require.NoError(t, f.Up(t, 60))
-		assert.Equal(t, clientIdentityColumnsAfter059, clientIdentityColumns(t, f))
+		require.NoError(t, f.Force(t, 61))
+		require.NoError(t, f.Up(t, 63))
+		assert.Equal(t, clientIdentityColumnsAfter062, clientIdentityColumns(t, f))
 	})
 }

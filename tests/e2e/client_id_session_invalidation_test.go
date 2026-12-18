@@ -526,7 +526,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 				Expect(j.connect(j.Principal, changed)).To(Equal(fixtures.CredentialClientID))
 				Expect(j.connect(j.Principal, other)).To(Equal(fixtures.CredentialClientID))
 				var err error
-				grantBefore, err = j.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), id.Principal(j.Principal), j.agent.ID)
+				grantBefore, err = j.Storage.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), id.Principal(j.Principal), j.agent.ID)
 				Expect(err).NotTo(HaveOccurred())
 			})
 
@@ -538,7 +538,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 				j.expectReleased(j.Principal, other, clientIDAccessToken)
 				summary, _ := j.sessionSummary(j.Principal, other)
 				Expect(summary).To(HaveKeyWithValue("requires_reauthentication", false))
-				grantAfter, err := j.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), id.Principal(j.Principal), j.agent.ID)
+				grantAfter, err := j.Storage.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), id.Principal(j.Principal), j.agent.ID)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(grantAfter.ID).To(Equal(grantBefore.ID))
 				Expect(grantAfter.UpdatedAt).To(BeTemporally("==", grantBefore.UpdatedAt))

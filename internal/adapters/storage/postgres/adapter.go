@@ -18,6 +18,17 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
+var (
+	_ ports.UserGrantRepository                = (*UserGrantRepository)(nil)
+	_ ports.UserGrantQueryRepository           = (*UserGrantRepository)(nil)
+	_ ports.PermissionSetGrantReferenceCounter = (*UserGrantRepository)(nil)
+	_ ports.CapabilityGrantReferenceCounter    = (*UserGrantRepository)(nil)
+	_ ports.UserSessionRepository              = (*PostgresUserSessionRepository)(nil)
+	_ ports.UserSessionQueryRepository         = (*PostgresUserSessionRepository)(nil)
+	_ ports.ServiceSessionReferenceCounter     = (*PostgresUserSessionRepository)(nil)
+	_ ports.UserSessionRefreshRepository       = (*PostgresUserSessionRepository)(nil)
+)
+
 const (
 	maxOpenConnections = 25
 	maxLockedSessions  = maxOpenConnections - 5

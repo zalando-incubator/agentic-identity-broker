@@ -28,7 +28,7 @@ func TestCreateIfAbsentKeepsConcurrentCallbackWinner(t *testing.T) {
 	results := make(chan result, 2)
 	for _, token := range []string{"first-account", "second-account"} {
 		now := time.Now().UTC()
-		candidate := &storage.UserSession{
+		candidate := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, CallbackID: token,
 			UpstreamClientID:     new(id.ClientID(token)),
 			EncryptedAccessToken: []byte(token), TokenType: "Bearer", Scope: []string{"repo"},
@@ -85,7 +85,7 @@ func TestWithLockedSessionNewCallbackGenerationReplacesClientIdentityStateTogeth
 	insertTestService(t, adapter, serviceID)
 	now := time.Now().UTC()
 	created, err := repo.CreateIfAbsent(ctx, &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, CallbackID: "first-generation",
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, CallbackID: "first-generation",
 		UpstreamClientID:     new(id.ClientID("first-client")),
 		EncryptedAccessToken: []byte("first-access"), TokenType: "Bearer", Scope: []string{"repo"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
