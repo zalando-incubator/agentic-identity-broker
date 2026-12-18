@@ -67,10 +67,10 @@
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [ ] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.5.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
-- [ ] T015 [P] Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.3.0`: `service_account_sessions_removed` on `SessionSweepResult`, the operation description and the example (API-007)
-- [ ] T016 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
-- [ ] T017 [P] Update the API version statements in `ARCHITECTURE.md` and regenerate the rendered reference under `docs/reference/api.md` and `docs/api/` (Principle IV)
+- [X] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.5.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
+- [X] T015 [P] Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.3.0`: `service_account_sessions_removed` on `SessionSweepResult`, the operation description and the example (API-007)
+- [X] T016 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
+- [X] T017 [P] Update the API version statements in `ARCHITECTURE.md` and regenerate the rendered reference under `docs/reference/api.md` and `docs/api/` (Principle IV)
 
 **Checkpoint**: Both OpenAPI documents hold the design
 

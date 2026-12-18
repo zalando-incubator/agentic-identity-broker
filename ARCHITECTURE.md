@@ -288,7 +288,7 @@ internal/adapters/storage/postgres/
 
 - **[api/admin/openapi.yaml](api/admin/openapi.yaml)** - Admin server (Port 14000)
   - Canonical OpenAPI documentation for all administrative APIs
-  - Admin API 4.2.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service-account CRUD/status, and operator-triggered session sweep
+  - Admin API 4.3.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service-account CRUD/status, and operator-triggered session sweep
   - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT); admin access controlled upstream
   - Security emphasis: Client secrets always redacted in responses (SR-003); service-account credentials never returned, only a credential summary
   - Referential integrity: 409 Conflict responses when deleting services with active grants or with service accounts
@@ -1524,6 +1524,8 @@ Non-functional requirements remain in the [success criteria](specs/20261118-1259
 
 **End-User API 2.4.0 (issues #525 and #526)** is additive. It adds `GET /api/me/activity`, the owner-scoped read of the domain event ledger, with the schemas `ActivityPage`, `ActivityEntry`, `GrantRevokedActivityAttributes`, and `EventReference`. The operation returns the signed-in user's `consent.grant.revoked` entries, newest first, in pages of at most 100. It returns `404` when activity is not offered and rejects every query parameter that it does not define. Existing operations and schemas are unchanged. The [ledger design](#43-domain-event-ledger) states the read rules and the pagination convention of the end-user API.
 
+**End-User API 2.5.0 (issue #473)** adds `subject_category` to permits, delegation denials and third-party exchange responses; answers an agent-subject token in the delegation check with a permit or a denial instead of `400`; makes the permit's `subject` and the denial's `reason_user` optional, omitted only for agent subjects; adds `grant.version` to agent permits and the denial codes `grant_stale`, `account_link_missing`, `account_ceiling_exceeded` and `account_kind_unsupported`; and returns a linked service account's token for an agent-subject exchange, without `principal` and `scope`, with agent-subject refusals carrying `subject_category: agent` and no `error_uri` ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md)).
+
 **End-User API 2.1.0 (Feature 055)** adds the approved Feature 055 contract on top of `2.0.0`: virtual scopes, protected consent continuation, requested-service coverage and the additive service-session detail read. Changing the recovery `error_uri` target to the service page stays within its documented recovery purpose. [20261106-141214-service-session-recovery-return](adrs/20261106-141214-service-session-recovery-return.md) and [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md) record those decisions.
 
 The broker's external integrations have distinct owners:
@@ -1577,6 +1579,8 @@ full, a capability's rejection message starts with `capabilities[<index>]: `, an
 capability-group body keeps the 512 KiB limit of the other metadata writes. Capability metadata
 has no runtime effect and never appears in permission-set entries or the End-User API. Migration `058` adds the columns
 ([20261211-142229-capability-object-metadata](adrs/20261211-142229-capability-object-metadata.md)).
+
+**Admin API 4.3.0 (issue #473)** is additive: the session sweep result gains `service_account_sessions_removed`, the service-account sessions removed because the agent grant is missing or expired or the account link changed.
 
 **Admin API 4.2.0 (issue #472)** is additive: admin-only
 `PUT/GET/DELETE /api/agents/{agent-id}/self-grant`, with `201` creation, `200` read/replacement,
