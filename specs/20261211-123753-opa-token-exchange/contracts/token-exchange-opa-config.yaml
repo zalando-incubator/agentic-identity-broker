@@ -16,6 +16,11 @@ keys:
     note: Unchanged for type cel. Must be absent or empty for type opa.
   token_exchange.authorization.cel.evaluation_timeout:
     note: Unchanged for type cel. Must be absent or zero for type opa.
+  token_exchange.claim_extraction.evaluation_timeout:
+    type: duration
+    default: unset (zero uses cel.evaluation_timeout, which is zero for type opa, then 100ms)
+    validation: Zero or 10ms-5s inclusive, in both modes. Bounds the CEL identity expressions only.
+    sources: [file, IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT, --token_exchange.claim_extraction.evaluation_timeout]
   token_exchange.authorization.opa.policy.config_file:
     type: string (absolute path)
     default: unset

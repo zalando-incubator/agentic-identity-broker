@@ -332,6 +332,7 @@ func (l *Loader) setDefaults() {
 	}
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "expected_audience"), "IDENTITY_BROKER_TOKEN_EXCHANGE_EXPECTED_AUDIENCE")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "claim_extraction", "agent_subject_expression"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_AGENT_SUBJECT_EXPRESSION")
+	_ = l.v.BindEnv(configutil.Key("token_exchange", "claim_extraction", "evaluation_timeout"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "client_assertion", "issuer_uri"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_ISSUER_URI")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "client_assertion", "expected_audience"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_EXPECTED_AUDIENCE")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "client_assertion", "jwks_uri"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_JWKS_URI")
@@ -1141,6 +1142,10 @@ func (l *Loader) bindFlags() error {
 		expression, _ := l.cmd.Flags().GetString("token_exchange.claim_extraction.agent_subject_expression")
 		l.v.Set(configutil.Key("token_exchange", "claim_extraction", "agent_subject_expression"), expression)
 		cliKeys = append(cliKeys, "token_exchange.claim_extraction.agent_subject_expression")
+	}
+	if flag := l.cmd.Flags().Lookup("token_exchange.claim_extraction.evaluation_timeout"); flag != nil && flag.Changed {
+		l.v.Set(configutil.Key("token_exchange", "claim_extraction", "evaluation_timeout"), flag.Value.String())
+		cliKeys = append(cliKeys, "token_exchange.claim_extraction.evaluation_timeout")
 	}
 
 	// Record CLI source if any flags were set

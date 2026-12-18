@@ -493,6 +493,7 @@ func init() {
 	for _, name := range []string{"startup_timeout", "evaluation_timeout"} {
 		rootCmd.PersistentFlags().String("token_exchange.authorization.opa."+name, "", "token-exchange OPA duration (zero selects the bounded default)")
 	}
+	rootCmd.PersistentFlags().String("token_exchange.claim_extraction.evaluation_timeout", "", "claim-extraction CEL timeout, 10ms to 5s (zero uses the CEL authorization timeout, else 100ms)")
 	rootCmd.PersistentFlags().String("token_exchange.claim_extraction.agent_subject_expression", "", "replacing CEL agent-subject detector; must reference subject_token.sub (empty uses guarded sub == agent_id)")
 
 	// Request security-context configuration flags

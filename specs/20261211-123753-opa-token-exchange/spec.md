@@ -555,7 +555,7 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 | `opa.decision` | `result` | One Rego identifier; exact rule admission |
 | `opa.evaluation_timeout` | `100ms` | Omitted/zero selects default; positive inclusive range `10ms`–`5s`; never unbounded |
 
-- **CFG-001**: `cel.*` MUST be absent or empty when type is OPA; `opa.*` MUST be absent or empty when type is CEL. Defaults MUST NOT accidentally create a conflicting inactive block.
+- **CFG-001**: `cel.*` MUST be absent or empty when type is OPA; `opa.*` MUST be absent or empty when type is CEL. Defaults MUST NOT accidentally create a conflicting inactive block. Because `cel.evaluation_timeout` is then zero, `token_exchange.claim_extraction.evaluation_timeout` (file, environment and CLI; zero uses `cel.evaluation_timeout`, then `100ms`; nonzero `10ms`–`5s`) MUST bound the CEL identity expressions in both modes.
 - **CFG-002**: Former `opa.policy_url` and `opa.policy_path` placeholders MUST fail startup naming the full key, never be ignored or migrated implicitly. Invalid or unknown OPA settings MUST fail with the same validation discipline as impersonation.
 - **CFG-003**: Paths MUST be absolute and use impersonation's per-directory containment. Bootstrap is restricted to its existing closed member allowlist, including the sole allowed token-file plugin; OPA-native file references and decision-log configuration remain forbidden. Bootstrap, token file and local bundle size/type limits MUST remain the existing engine limits.
 - **CFG-004**: Impersonation's engine configuration and rule decision keys MUST NOT move, share values, or change defaults. No broker-wide engine configuration is added.

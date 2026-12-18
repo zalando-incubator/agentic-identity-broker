@@ -1026,6 +1026,11 @@ type ClaimExtractionConfig struct {
 	// This value is REQUIRED and MUST be a valid CEL expression.
 	// It is validated at startup (FR-017) and will cause startup failure if invalid.
 	AgentIDExpression string `mapstructure:"agent_id_expression" validate:"required"`
+
+	// EvaluationTimeout bounds each claim-extraction and agent-subject evaluation, including
+	// resolveAgentIdByClientId lookups. Zero uses authorization.cel.evaluation_timeout, or 100ms
+	// when that is zero (always with OPA). Nonzero values must be 10ms-5s.
+	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout"`
 }
 
 // AuthorizationConfig defines broker-side authorization policies for RFC 8693 token exchange.

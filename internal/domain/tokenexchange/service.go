@@ -194,8 +194,12 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 	if s.oauth2SessionService != nil {
 		consentBaseURL = s.oauth2SessionService.GetCallbackBaseURL()
 	}
+	callerPolicy := s.callerPolicy
+	if callerPolicy == nil && s.config != nil && s.config.Authorization.Type == "opa" {
+		callerPolicy = unwiredOPACallerPolicy{}
+	}
 	return &GrantResolver{
-		callerPolicy:         s.callerPolicy,
+		callerPolicy:         callerPolicy,
 		canonicalIDs:         s.canonicalIDs,
 		jwtValidator:         s.jwtValidator,
 		celEvaluator:         s.celEvaluator,

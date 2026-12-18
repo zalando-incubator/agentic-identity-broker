@@ -32,6 +32,10 @@ type CELEvaluatorConfig struct {
 	// EvaluationTimeout is the maximum time allowed for CEL expression evaluation
 	EvaluationTimeout time.Duration
 
+	// ExtractionTimeout bounds the claim-extraction and agent-subject expressions. Zero uses
+	// EvaluationTimeout, so it stays configurable when OPA replaces CEL authorization.
+	ExtractionTimeout time.Duration
+
 	// ResolveAgentIDByClientID is an optional function that maps an upstream OAuth2 client_id
 	// to the broker's internal agent.id (UUID string).
 	// Non-nil only when multi_agent_client.enabled = false.
@@ -73,6 +77,9 @@ type CELEvaluator struct {
 	// evaluationTimeout is the maximum time allowed for CEL expression evaluation
 	// per SC-005. Defaults to 100ms, configurable via config.Authorization.CEL.EvaluationTimeout
 	evaluationTimeout time.Duration
+
+	// extractionTimeout bounds principal, agent ID and agent-subject evaluation.
+	extractionTimeout time.Duration
 }
 
 // NewCELEvaluator creates a new CEL evaluator with compiled expressions.
@@ -93,6 +100,14 @@ func NewCELEvaluator(config CELEvaluatorConfig) (*CELEvaluator, error) {
 	// Default timeout if not configured
 	if evaluator.evaluationTimeout == 0 {
 		evaluator.evaluationTimeout = time.Duration(DefaultEvaluationTimeoutMs) * time.Millisecond
+	}
+	switch timeout := config.ExtractionTimeout; {
+	case timeout == 0:
+		evaluator.extractionTimeout = evaluator.evaluationTimeout
+	case timeout < 10*time.Millisecond || timeout > 5*time.Second:
+		return nil, NewServerError("token_exchange.claim_extraction.evaluation_timeout: must be zero or a duration between 10ms and 5s")
+	default:
+		evaluator.extractionTimeout = timeout
 	}
 
 	// Compile principal extraction expression
@@ -267,7 +282,7 @@ func (e *CELEvaluator) compileAgentSubjectExpression() error {
 }
 
 func (e *CELEvaluator) IsAgentSubject(subjectTokenClaims map[string]interface{}) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), e.evaluationTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), e.extractionTimeout)
 	defer cancel()
 	result, err := e.evaluateWithTimeout(ctx, e.agentSubjectProgram, map[string]interface{}{CELSubjectTokenVariable: subjectTokenClaims})
 	if err != nil {
@@ -288,7 +303,7 @@ func (e *CELEvaluator) IsAgentSubject(subjectTokenClaims map[string]interface{})
 // Per T059, this is used to identify the authenticated user for grant verification.
 func (e *CELEvaluator) ExtractPrincipal(subjectTokenClaims map[string]interface{}) (id.Principal, error) {
 	// Create evaluation context
-	ctx, cancel := context.WithTimeout(context.Background(), e.evaluationTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), e.extractionTimeout)
 	defer cancel()
 
 	// Prepare variables for evaluation
@@ -329,7 +344,7 @@ func (e *CELEvaluator) ExtractPrincipal(subjectTokenClaims map[string]interface{
 // Per T060, this is used to look up the agent for grant verification.
 func (e *CELEvaluator) ExtractAgentID(subjectTokenClaims map[string]interface{}) (string, error) {
 	// Create evaluation context
-	ctx, cancel := context.WithTimeout(context.Background(), e.evaluationTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), e.extractionTimeout)
 	defer cancel()
 
 	// Prepare variables for evaluation

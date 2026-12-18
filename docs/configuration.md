@@ -1361,6 +1361,12 @@ AuthZEN evaluation and approval create/sync: `cel` (default, also when empty) or
 OPA has its own engine, independent of impersonation and standalone ExtProc. Selecting OPA
 never falls back to CEL authorization. JWT validation and the CEL identity controls
 `agent_subject_expression`, `principal_expression` and `agent_id_expression` still apply.
+Their per-evaluation timeout is `token_exchange.claim_extraction.evaluation_timeout`
+(`IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT`,
+`--token_exchange.claim_extraction.evaluation_timeout`):
+zero or absent uses `cel.evaluation_timeout`, which is always zero with OPA, and then `100ms`.
+Nonzero values must be `10ms`–`5s`. Set it under OPA when an identity expression needs more than
+`100ms`, for example a `resolveAgentIdByClientId` storage lookup.
 
 All keys below are relative to `token_exchange.authorization`:
 

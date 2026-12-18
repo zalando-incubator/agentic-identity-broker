@@ -764,6 +764,9 @@ func validateJWTConfig(jwt *ports.JWTConfig, prefix string, security *ports.Secu
 }
 
 func validateTokenExchangeConfig(cfg *ports.TokenExchangeConfig, security *ports.SecurityConfig) error {
+	if timeout := cfg.ClaimExtraction.EvaluationTimeout; timeout != 0 && (timeout < 10*time.Millisecond || timeout > 5*time.Second) {
+		return formatValidationError("token_exchange.claim_extraction.evaluation_timeout", timeout.String(), "zero or a duration between 10ms and 5s", nil)
+	}
 	clientAssertion := &cfg.ClientAssertion
 	if err := validateOptionalHTTPSURL(clientAssertion.IssuerURI, "token_exchange.client_assertion.issuer_uri", security); err != nil {
 		return err

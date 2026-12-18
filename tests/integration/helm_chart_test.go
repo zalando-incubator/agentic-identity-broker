@@ -737,6 +737,25 @@ func TestHelmTokenExchangeAuthorizationRendering(t *testing.T) {
 		}}, map[string]any{})
 		require.Equal(t, map[string]any{"policy": map[string]any{"path": "/etc/opa/bundle"}, "startup_timeout": "1m30s", "evaluation_timeout": "0.5s", "package": "custom.exchange", "decision": "permit"}, policy["opa"])
 	})
+	t.Run("empty active duration strings select broker defaults", func(t *testing.T) {
+		policy, _ := tokenExchangeHelmAuthorization(t, map[string]any{"type": "opa", "opa": map[string]any{
+			"policy": map[string]any{"path": "/etc/opa/bundle"}, "startupTimeout": "", "evaluationTimeout": "",
+		}}, map[string]any{})
+		require.Equal(t, map[string]any{"policy": map[string]any{"path": "/etc/opa/bundle"}}, policy["opa"], "an empty duration must not render as a value the broker rejects")
+	})
+	t.Run("claim extraction timeout", func(t *testing.T) {
+		values := credentialHelmValuesFile(t, map[string]any{"broker": map[string]any{"tokenExchange": map[string]any{
+			"claimExtraction": map[string]any{"evaluationTimeout": "500ms"},
+			"authorization":   map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": "/etc/opa/bundle"}}},
+		}}})
+		configuration, _, _ := credentialHelmConfiguration(t, renderHelmTemplate(t, "-f", values))
+		extraction := configuration["token_exchange"].(map[string]any)["claim_extraction"].(map[string]any)
+		require.Equal(t, "500ms", extraction["evaluation_timeout"])
+		policy, _ := tokenExchangeHelmAuthorization(t, map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": "/etc/opa/bundle"}}}, map[string]any{})
+		require.NotContains(t, policy, "cel")
+		configuration, _, _ = credentialHelmConfiguration(t, renderHelmTemplate(t, "-f", credentialHelmValuesFile(t, map[string]any{})))
+		require.NotContains(t, configuration["token_exchange"].(map[string]any)["claim_extraction"], "evaluation_timeout", "an unset timeout must not render")
+	})
 	t.Run("empty inactive duration strings", func(t *testing.T) {
 		policy, _ := tokenExchangeHelmAuthorization(t, map[string]any{"opa": map[string]any{"startupTimeout": "", "evaluationTimeout": ""}}, map[string]any{})
 		require.NotContains(t, policy, "opa")
@@ -774,6 +793,14 @@ func TestHelmTokenExchangeAuthorizationRejectsInvalidValues(t *testing.T) {
 			setting["policy"] = map[string]any{"path": "/etc/opa/bundle"}
 		}
 		cases[name] = map[string]any{"type": "opa", "opa": setting}
+	}
+	for name, timeout := range map[string]any{"negative claim extraction timeout": "-1s", "claim extraction timeout type": 30} {
+		t.Run(name, func(t *testing.T) {
+			values := credentialHelmValuesFile(t, map[string]any{"broker": map[string]any{"tokenExchange": map[string]any{"claimExtraction": map[string]any{"evaluationTimeout": timeout}}}})
+			output, err := runHelmTemplate(t, "-f", values)
+			require.Error(t, err, "invalid claim-extraction timeout must fail Helm validation")
+			require.Contains(t, output, "evaluationTimeout")
+		})
 	}
 	for name, authorization := range cases {
 		t.Run(name, func(t *testing.T) {
