@@ -56,7 +56,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 
 - [x] **Security-First**: Detection fails closed. Every agent-subject step fails closed, with no fallback to a human path, a default account or a cached token. Agent-subject access needs an explicit grant and an explicit link; there is no switch that weakens a check. Approval endpoints keep rejecting agent subjects. Every permit, exchange and denial is audited.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` updates the token-exchange flow, the delegation check, the principal-state inventory, the storage section for `user_sessions`, the sweep, the ADR table, the glossary and both API versions.
-- [x] **ADRs**: New ADR `20261218-132438-agent-subject-token-exchange`, status Accepted, drafted in [adrs/](adrs/20261218-132438-agent-subject-token-exchange.md) and moved to the repository's `adrs/` by the Setup phase (Phase 1), after the Phase 0 refactoring. It supersedes ADR `045-agent-subject-impersonation` decision 6 in part and records how ADRs `048-authzen-delegation-pip` and `033-request-security-context-propagation` apply to agent subjects (FR-001, FR-002). Needs approval item ADR1.
+- [x] **ADRs**: New ADR `20261218-132438-agent-subject-token-exchange`, status Accepted, in [`adrs/20261218-132438-agent-subject-token-exchange.md`](../../adrs/20261218-132438-agent-subject-token-exchange.md), moved there from the feature directory by the Setup phase (Phase 1). It supersedes ADR `045-agent-subject-impersonation` decision 6 in part and records how ADRs `048-authzen-delegation-pip` and `033-request-security-context-propagation` apply to agent subjects (FR-001, FR-002). Needs approval item ADR1.
 - [x] **Library-First Security**: No cryptography is added. The stored-JWT source uses `ports.EncryptionPort` only (SR-009).
 - [x] **Zalando Guidelines**: snake_case members, additive changes, minor version increments, existing error envelopes.
 - [x] **End-User Docs**: `docs/guides/token-exchange-gateway.md`, `docs/guides/agentgateway-token-exchange.md`, `docs/concepts/token-exchange.md`, `docs/concepts/delegation-and-consent.md`, `docs/concepts/glossary.md`, `docs/reference/token-exchange.md`, `docs/reference/extproc-token-cache.md`, `docs/guides/manage-agents-and-services.md` and `docs/configuration.md` (FR-030, FR-031). They describe use, not procedures or internals.
@@ -85,7 +85,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 | D1 | Schema | Migration `062`: `service_account_id`, `service_account_version`, `requested_scopes` on `user_sessions`; required on agent rows, forbidden on human rows; no refresh token on agent rows; composite foreign key with cascade; up and down both delete agent-kind sessions | [contracts/migration-062.md](contracts/migration-062.md) |
 | D2 | Decision | A service-account session records the account **version** as its credential revision, not the credential fingerprint. A ceiling change or rename then also replaces the session | [research.md](research.md) R9 |
 | D3 | Decision | For an agent subject the audit records carry `agent_id` and no `principal`, and the request's `actor` is anonymous. This changes today's record of a rejected agent-subject request and amends LOGGING.md § 8 | [research.md](research.md) R15, [contracts/observability.md](contracts/observability.md) § 6 |
-| ADR1 | ADR | New ADR `20261218-132438-agent-subject-token-exchange` (Status: Accepted; merging the PR accepts it) | [adrs/20261218-132438-agent-subject-token-exchange.md](adrs/20261218-132438-agent-subject-token-exchange.md) |
+| ADR1 | ADR | New ADR `20261218-132438-agent-subject-token-exchange` (Status: Accepted; merging the PR accepts it) | [adrs/20261218-132438-agent-subject-token-exchange.md](../../adrs/20261218-132438-agent-subject-token-exchange.md) |
 
 The migration number `062`, the two API versions and the member names of API-002 to API-004 are the approval items the spec's Assumptions name; they are covered by A1, A3 and D1.
 
@@ -106,8 +106,6 @@ specs/20261218-123735-agent-token-exchange/
 │   ├── gateway.md
 │   ├── migration-062.md
 │   └── observability.md
-├── adrs/
-│   └── 20261218-132438-agent-subject-token-exchange.md   # moved to adrs/ in Phase 1
 ├── checklists/
 └── tasks.md             # created by /speckit-tasks
 ```

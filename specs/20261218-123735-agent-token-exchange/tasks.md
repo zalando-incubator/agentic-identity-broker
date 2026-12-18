@@ -28,9 +28,9 @@
 
 **Purpose**: Two extractions without behaviour change, each in its own commit ahead of the feature commits (plan.md, Design and Implementation Approach step 2).
 
-- [ ] T001 Add `id.SubjectCategory` with the constants `human` and `agent` in `internal/domain/id/subject_category.go`, make `impersonation.SubjectCategory` and its constants aliases in `internal/domain/impersonation/subject_category.go`, and document the type in `internal/domain/id/AGENTS.md` (R14; ADR `013-strongly-typed-entity-ids`)
-- [ ] T002 Extract `CELEvaluator.ResolveSubject` (category, principal, agent ID; detection failure as today) in `internal/domain/tokenexchange/human_subject.go` and make `ResolveHumanSubject` delegate to it and keep its rejection (R1; FR-003, SR-006)
-- [ ] T003 Run `just check` and `just test` and confirm that no existing test changed and all pass; commit T001 and T002 as two separate commits (Constitution, Task List Requirements, Phase 0)
+- [X] T001 Add `id.SubjectCategory` with the constants `human` and `agent` in `internal/domain/id/subject_category.go`, make `impersonation.SubjectCategory` and its constants aliases in `internal/domain/impersonation/subject_category.go`, and document the type in `internal/domain/id/AGENTS.md` (R14; ADR `013-strongly-typed-entity-ids`)
+- [X] T002 Extract `CELEvaluator.ResolveSubject` (category, principal, agent ID; detection failure as today) in `internal/domain/tokenexchange/human_subject.go` and make `ResolveHumanSubject` delegate to it and keep its rejection (R1; FR-003, SR-006)
+- [X] T003 Run `just check` and `just test` and confirm that no existing test changed and all pass; commit T001 and T002 as two separate commits (Constitution, Task List Requirements, Phase 0)
 
 **Checkpoint**: Refactoring complete, all existing tests pass unchanged
 
@@ -38,8 +38,8 @@
 
 ## Phase 1: Setup
 
-- [ ] T004 Move `specs/20261218-123735-agent-token-exchange/adrs/20261218-132438-agent-subject-token-exchange.md` to `adrs/`, and fix the links to it in `specs/20261218-123735-agent-token-exchange/plan.md` (FR-001, FR-002; Principle II)
-- [ ] T005 Add the ADR's row to the ADR Decision Index in `AGENTS.md` and to the ADR table in `ARCHITECTURE.md`, and mark `045-agent-subject-impersonation`, `048-authzen-delegation-pip` and `033-request-security-context-propagation` as partly superseded there (FR-001)
+- [X] T004 Move `specs/20261218-123735-agent-token-exchange/adrs/20261218-132438-agent-subject-token-exchange.md` to `adrs/`, and fix the links to it in `specs/20261218-123735-agent-token-exchange/plan.md` (FR-001, FR-002; Principle II)
+- [X] T005 Add the ADR's row to the ADR Decision Index in `AGENTS.md` and to the ADR table in `ARCHITECTURE.md`, and mark `045-agent-subject-impersonation`, `048-authzen-delegation-pip` and `033-request-security-context-propagation` as partly superseded there (FR-001)
 
 ---
 
