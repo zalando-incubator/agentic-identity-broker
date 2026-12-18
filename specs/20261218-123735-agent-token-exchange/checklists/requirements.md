@@ -32,4 +32,4 @@
 ## Notes
 
 - The two questions the design left open (`subject_kind` on header-only requests with grant context disabled; the gateway response to a machine denial) were answered by the maintainer on 2026-12-18 and are recorded in the spec's Clarifications section.
-- The spec names wire members, HTTP exchanges and existing configuration keys. The repository's spec template and Constitution Principle XIV require them (API, configuration and example-journey sections), so they do not count as implementation leakage. Member names other than `subject_kind` and `subject_category` are proposals for API approval at planning.
+- The spec names wire members, HTTP exchanges and existing configuration keys. The repository's spec template and Constitution Principle XIV require them (API, configuration and example-journey sections), so they do not count as implementation leakage. Member names other than `subject_kind` are proposals for API approval at planning.
