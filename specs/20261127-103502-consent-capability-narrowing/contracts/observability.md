@@ -4,7 +4,7 @@
 
 ## Spans and metrics
 
-Migration `059` drops the `user_grant_included_services` view, and the repository methods that read it go with it (plan.md R3). Their storage spans change:
+Migration `062` drops the `user_grant_included_services` view, and the repository methods that read it go with it (plan.md R3). Their storage spans change:
 
 | Span | Change | Kind, attributes and status |
 |---|---|---|

@@ -81,7 +81,7 @@ func TestService_RevocationInvalidatesRefreshSessions(t *testing.T) {
 					principal id.Principal
 					agent     id.AgentID
 				}{{principal, agentID}, {otherPrincipal, agentID}, {principal, otherAgent}} {
-					require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: pair.principal, AgentID: pair.agent}))
+					require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: pair.principal, AgentID: pair.agent}))
 				}
 				var grantRepo ports.UserGrantRepository = grants
 				var refreshRepo ports.RefreshTokenSessionRepository = refresh
@@ -93,7 +93,7 @@ func TestService_RevocationInvalidatesRefreshSessions(t *testing.T) {
 					refreshRepo = failingConsentRefreshRepo{refresh, failureErr}
 				}
 				var logs bytes.Buffer
-				svc := NewService(nil, nil, grantRepo, nil, refreshRepo, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+				svc := NewService(nil, nil, grantRepo, grants, nil, nil, refreshRepo, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 				var err error
 				if userFacing {
 					err = svc.RevokeConsentForPrincipal(ctx, principal, agentID)
@@ -151,13 +151,13 @@ func TestService_ExpiredGrantRenewalInvalidatesRefreshSessions(t *testing.T) {
 			entries := []storage.GrantedPermissionSetEntry{capabilities.Grant(psID, serviceID)}
 			grants := &mockGrantRepo{grants: make(map[id.GrantID]*storage.UserGrant)}
 			refresh := &lifecycleRefreshRepo{}
-			require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: principal, AgentID: agentID, ValidUntil: tc.validUntil, GrantedPermissionSets: entries}))
+			require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID, ValidUntil: tc.validUntil, GrantedPermissionSets: entries}))
 			require.NoError(t, refresh.Create(ctx, &storage.RefreshTokenSession{Signature: "old", Principal: principal, AgentID: agentID}))
 			require.NoError(t, refresh.Create(ctx, &storage.RefreshTokenSession{Signature: "other", Principal: id.Principal("bob"), AgentID: agentID}))
 			agents := &mockAgentRepo{agents: make(map[id.AgentID]*storage.Agent)}
 			require.NoError(t, agents.Create(ctx, &storage.Agent{ID: agentID, DisplayName: "Agent", Description: "Lifecycle test", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: psID, RequirementType: storage.RequirementTypeOptional}}, ServiceRequirements: []storage.ServiceRequirement{{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional}}, ConsentGranularity: storage.ConsentGranularityServices}))
 			sessions := &mockUserSessionRepo{sessions: make(map[id.SessionID]*storage.UserSession)}
-			require.NoError(t, sessions.Create(ctx, &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, EncryptedAccessToken: []byte("opaque"), EncryptedRefreshToken: []byte("refresh"), TokenType: "Bearer"}))
+			require.NoError(t, sessions.Create(ctx, &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, EncryptedAccessToken: []byte("opaque"), EncryptedRefreshToken: []byte("refresh"), TokenType: "Bearer"}))
 			psRepo := &mockPermissionSetRepository{&mockPermissionSetService{permissionSets: make(map[id.PermissionSetID]*storage.PermissionSet)}}
 			require.NoError(t, psRepo.Create(ctx, &storage.PermissionSet{ID: psID, Name: "Access", Description: "Lifecycle test", Capabilities: psEntries}))
 			psService := permissionset.NewPermissionSetService(psRepo, grants, slog.Default())
@@ -168,7 +168,7 @@ func TestService_ExpiredGrantRenewalInvalidatesRefreshSessions(t *testing.T) {
 				refreshRepo = failingConsentRefreshRepo{refresh, failureErr}
 			}
 			var logs bytes.Buffer
-			svc := NewService(agents, nil, grants, sessions, refreshRepo, psService, slog.New(slog.NewJSONHandler(&logs, nil))).WithCapabilities(capabilities)
+			svc := NewService(agents, nil, grants, grants, sessions, sessions, refreshRepo, psService, slog.New(slog.NewJSONHandler(&logs, nil))).WithCapabilities(capabilities)
 			inclusions := []SetGrantRequest{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
 			grant, _, err := svc.GrantConsent(ctx, &GrantRequest{Principal: principal, AgentID: agentID, GrantedPermissionSets: inclusions})
 			if tc.fail {

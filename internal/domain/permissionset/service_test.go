@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
@@ -1143,6 +1144,123 @@ func TestUpdateRunsUnderCapabilityModelWriteLock(t *testing.T) {
 // FR-024: the coverage check reads the agent's other sets from storage. A cached copy that still
 // covers the service, as another replica's update may have left it, must not hide that the
 // stored set no longer does.
+func cachedDefinitions(resolver capability.Resolver) *capability.Service {
+	return capability.NewService(
+		struct {
+			ports.CapabilityGroupRepository
+		}{},
+		definitionRepository{resolver: resolver},
+		struct {
+			ports.CapabilityGrantReferenceCounter
+		}{},
+		struct{ capability.ServiceLookup }{},
+		slog.Default(),
+	)
+}
+
+type definitionRepository struct {
+	ports.CapabilityRepository
+	resolver capability.Resolver
+}
+
+func (r definitionRepository) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	return r.resolver.GetByIDs(ctx, ids)
+}
+
+func TestWritesUseCurrentCapabilitiesDespiteAnotherInstancesCache(t *testing.T) {
+	for _, operation := range []string{"create", "update"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newFR021Fixture()
+			current := capabilitytest.New()
+			current.Entries(f.set.ID, scope(f.serviceA, storage.RequirementTypeOptional, "a"))
+			capabilityID := current.ID(f.set.ID, f.serviceA)
+			stored := &definitionRepository{resolver: current}
+			cached := cachedDefinitions(stored)
+			before, err := cached.GetByIDs(context.Background(), []id.CapabilityID{capabilityID})
+			require.NoError(t, err)
+			require.Len(t, before, 1)
+			// A second instance deletes this definition without invalidating the first cache.
+			stored.resolver = capabilitytest.New()
+			writes := 0
+			var expected []storage.AgentReference
+			svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+				WithCapabilities(stored, &stubAgentReferences{})
+			defer svc.Close()
+			candidate := f.set.Copy()
+			candidate.Capabilities = []storage.CapabilityEntry{{CapabilityID: capabilityID, RequirementType: storage.RequirementTypeOptional}}
+			if operation == "create" {
+				candidate.ID = id.PermissionSetID{}
+				err = svc.Create(context.Background(), candidate)
+			} else {
+				err = svc.Update(context.Background(), candidate)
+			}
+			requireStorageErrorKind(t, err, storage.ErrorKindValidation)
+			assert.Contains(t, err.Error(), "does not exist")
+			assert.Zero(t, writes)
+			after, err := cached.GetByIDs(context.Background(), []id.CapabilityID{capabilityID})
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+}
+
+type omittingDefinitions struct {
+	capability.Resolver
+	omit id.CapabilityID
+}
+
+func (r omittingDefinitions) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	defs, err := r.Resolver.GetByIDs(ctx, ids)
+	return slices.DeleteFunc(defs, func(definition storage.Capability) bool { return definition.ID == r.omit }), err
+}
+
+func TestUpdateRejectsMissingDefinitionsInOtherDeclaredSets(t *testing.T) {
+	f := newFR021Fixture()
+	stored := &definitionRepository{resolver: f.catalog}
+	cached := cachedDefinitions(stored)
+	before, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.capC})
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+	stored.resolver = omittingDefinitions{Resolver: f.catalog, omit: f.capC}
+	agent := requires(agentDeclaring(
+		storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional},
+		storage.AgentPermissionSetEntry{PermissionSetID: f.other.ID, RequirementType: storage.RequirementTypeOptional},
+	), f.serviceA)
+	writes := 0
+	var expected []storage.AgentReference
+	svc := NewPermissionSetService(f.repo(&writes, &expected), &stubGrantRepository{}, slog.Default()).
+		WithCapabilities(stored, &stubAgentReferences{agents: []*storage.Agent{agent}})
+	defer svc.Close()
+	err = svc.Update(context.Background(), f.describedAs("Changed"))
+	requireStorageErrorKind(t, err, storage.ErrorKindValidation)
+	assert.Contains(t, err.Error(), f.capC.String()+" does not exist")
+	assert.Zero(t, writes)
+	after, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.capC})
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestUpdateRejectsMissingOtherDeclaredSetBeforeDerivingCoverage(t *testing.T) {
+	f := newFR021Fixture()
+	agent := requires(agentDeclaring(
+		storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional},
+		storage.AgentPermissionSetEntry{PermissionSetID: f.other.ID, RequirementType: storage.RequirementTypeOptional},
+	), f.serviceA)
+	writes := 0
+	var expected []storage.AgentReference
+	repo := f.repo(&writes, &expected)
+	repo.getByIDsFunc = func(context.Context, []id.PermissionSetID) ([]*storage.PermissionSet, error) {
+		return nil, nil
+	}
+	svc := NewPermissionSetService(repo, &stubGrantRepository{}, slog.Default()).
+		WithCapabilities(f.catalog, &stubAgentReferences{agents: []*storage.Agent{agent}})
+	defer svc.Close()
+	err := svc.Update(context.Background(), f.describedAs("Changed"))
+	requireStorageErrorKind(t, err, storage.ErrorKindValidation)
+	assert.Contains(t, err.Error(), f.other.ID.String()+" does not exist")
+	assert.Zero(t, writes)
+}
+
 func TestUpdateChecksCoverageAgainstStoredSetsNotTheCache(t *testing.T) {
 	f := newFR021Fixture()
 	staleOther := f.catalog.Set(f.other.ID, "Other",

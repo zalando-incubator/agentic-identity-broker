@@ -23,8 +23,8 @@ import (
 func newAdmissionTestRepository(t *testing.T, cfg signingKeyRepoTestConfig) *PostgresUserSessionRepository {
 	t.Helper()
 	serviceID := id.NewServiceID()
-	cfg.queryColumns = []string{"id", "principal", "service_id", "encrypted_access_token", "token_type"}
-	cfg.queryRows = [][]driver.Value{{id.NewSessionID().String(), "admission-user", serviceID.String(), []byte("encrypted-access"), "Bearer"}}
+	cfg.queryColumns = []string{"id", "principal_kind", "principal", "service_id", "encrypted_access_token", "token_type"}
+	cfg.queryRows = [][]driver.Value{{id.NewSessionID().String(), "human", "admission-user", serviceID.String(), []byte("encrypted-access"), "Bearer"}}
 	adapter, err := NewAdapter(&ports.StorageConfig{
 		Backend: "postgres", Postgres: ports.PostgresConfig{ConnectionURL: "postgres://admission-test"},
 		Timeouts: ports.StorageTimeouts{Read: time.Second, Write: time.Second},

@@ -78,14 +78,14 @@ func assertViewExists(t *testing.T, f *MigrationTestFramework, exists bool) {
 	assert.Equal(t, [][]string{{strconv.FormatBool(exists)}}, queryRows(t, f, viewExists))
 }
 
-func TestMigration059DropsTheViewAndKeepsGrants(t *testing.T) {
+func TestMigration062DropsTheViewAndKeepsGrants(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	seedIntents(t, f)
 	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 
-	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.Up(t, 62))
 
 	grantsAfter, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
@@ -93,23 +93,23 @@ func TestMigration059DropsTheViewAndKeepsGrants(t *testing.T) {
 	assertViewExists(t, f, false)
 }
 
-func TestMigration059DownRefusesIntents(t *testing.T) {
+func TestMigration062DownRefusesIntents(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	seedIntents(t, f)
-	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.Up(t, 62))
 	grantsBefore, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
 
-	err = f.Down(t, 58)
+	err = f.Down(t, 61)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "migration 059 down refused: 6 grant entr(y/ies) hold an intent")
+	assert.Contains(t, err.Error(), "migration 062 down refused: 6 grant entr(y/ies) hold an intent")
 	assert.NotContains(t, err.Error(), "alice@example.com", "the refusal names no principal")
-	require.NoError(t, f.Force(t, 59))
+	require.NoError(t, f.Force(t, 62))
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(59), version)
+	assert.Equal(t, uint(62), version)
 	assert.False(t, dirty)
 	grantsAfter, err := f.QuerySQL(t, grantSnapshot)
 	require.NoError(t, err)
@@ -117,7 +117,7 @@ func TestMigration059DownRefusesIntents(t *testing.T) {
 	assertViewExists(t, f, false)
 }
 
-func TestMigration059DownUpRoundTrip(t *testing.T) {
+func TestMigration062DownUpRoundTrip(t *testing.T) {
 	f := NewMigrationTestFramework(t)
 	defer f.Cleanup(t)
 	seedIntents(t, f)
@@ -126,14 +126,14 @@ func TestMigration059DownUpRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	view057 := queryRows(t, f, includedServicesView)
 
-	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.Up(t, 62))
 	assertViewExists(t, f, false)
-	require.NoError(t, f.Down(t, 58))
+	require.NoError(t, f.Down(t, 61))
 
 	definition, err := f.QuerySQL(t, `SELECT pg_get_viewdef('user_grant_included_services')`)
 	require.NoError(t, err)
 	assert.Equal(t, definition057, definition, "down restores the 057 view")
 	assert.Equal(t, view057, queryRows(t, f, includedServicesView))
-	require.NoError(t, f.Up(t, 59))
+	require.NoError(t, f.Up(t, 62))
 	assertViewExists(t, f, false)
 }

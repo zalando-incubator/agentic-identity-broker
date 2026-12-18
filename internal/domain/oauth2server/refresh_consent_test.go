@@ -29,7 +29,7 @@ type testConsentVerifier struct {
 
 func newTestGrantVerifier(agents ports.AgentRepository) *testConsentVerifier {
 	grants := &testGrantRepo{}
-	return &testConsentVerifier{consent.NewService(agents, nil, grants, nil, nil, scopePermissionSetQuerier{}, testSlogger()).WithCapabilities(scopeCatalog), grants}
+	return &testConsentVerifier{consent.NewService(agents, nil, grants, grants, nil, nil, nil, scopePermissionSetQuerier{}, testSlogger()).WithCapabilities(scopeCatalog), grants}
 }
 
 // scopePermissionSetQuerier serves scopePermissionSets to consent, which resolves Full intent.
@@ -40,7 +40,7 @@ func (scopePermissionSetQuerier) ValidateIDs(context.Context, []id.PermissionSet
 func seedTestGrant(t *testing.T, verifier grantVerifier, agentID id.AgentID, principal id.Principal) {
 	t.Helper()
 	require.NoError(t, verifier.(*testConsentVerifier).grants.Create(context.Background(), &storage.UserGrant{
-		ID: id.NewGrantID(), AgentID: agentID, Principal: principal, CreatedAt: time.Now().UTC(),
+		ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: principal, CreatedAt: time.Now().UTC(),
 	}))
 }
 
@@ -99,9 +99,9 @@ func TestProvider_RefreshContinuingConsent(t *testing.T) {
 			agent.RedirectURIs = []string{"https://client.example.com/callback"}
 			require.NoError(t, agents.Update(ctx, agent))
 			grants := &testGrantRepo{}
-			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: id.Principal("user@example.com"), CreatedAt: time.Now().UTC().Add(-time.Hour)}
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), CreatedAt: time.Now().UTC().Add(-time.Hour)}
 			require.NoError(t, grants.Create(ctx, grant))
-			provider.fositeStorage.verifier = consent.NewService(agents, nil, grants, nil, provider.fositeStorage.refreshRepo, nil, testSlogger())
+			provider.fositeStorage.verifier = consent.NewService(agents, nil, grants, grants, nil, nil, provider.fositeStorage.refreshRepo, nil, testSlogger())
 			verifier := "refresh-consent-verifier-12345678901234567890"
 			code, err := provider.HandleAuthorize(ctx, agent.ID.String(), agent.RedirectURIs[0], "code", "offline_access read", "state", generateS256Challenge(verifier), "S256", grant.Principal)
 			require.NoError(t, err)
@@ -266,7 +266,7 @@ func TestProvider_RefreshConsentRevokedBeforeRotation(t *testing.T) {
 			principal := id.Principal("user@example.com")
 			repo := provider.fositeStorage.refreshRepo
 			grants := provider.fositeStorage.verifier.(*testConsentVerifier).grants
-			consentService := consent.NewService(agents, nil, grants, nil, repo, nil, testSlogger())
+			consentService := consent.NewService(agents, nil, grants, grants, nil, nil, repo, nil, testSlogger())
 			provider.fositeStorage.verifier = consentService
 			verifier := "refresh-consent-verifier-12345678901234567890"
 			code, err := provider.HandleAuthorize(ctx, agent.ID.String(), agent.RedirectURIs[0], "code", "offline_access read", "state", generateS256Challenge(verifier), "S256", principal)
@@ -359,11 +359,11 @@ func TestProvider_RefreshRevokedAfterConsumption(t *testing.T) {
 			inclusions := []consent.SetGrantRequest{{PermissionSetID: psID, IncludedServiceIDs: []id.ServiceID{serviceID}}}
 			grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{catalog.Grant(psID, serviceID)}
 			require.NoError(t, grants.Update(ctx, grant))
-			sessions := &testConsentSessionRepo{session: storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, EncryptedAccessToken: []byte("opaque"), EncryptedRefreshToken: []byte("refresh"), TokenType: "Bearer"}}
+			sessions := &testConsentSessionRepo{session: storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, EncryptedAccessToken: []byte("opaque"), EncryptedRefreshToken: []byte("refresh"), TokenType: "Bearer"}}
 			psRepo := &testConsentPermissionSetRepo{set: *permissionSet}
 			psService := permissionset.NewPermissionSetService(psRepo, grants, testSlogger())
 			t.Cleanup(psService.Close)
-			consentService := consent.NewService(agents, nil, grants, sessions, repo, psService, testSlogger()).WithCapabilities(catalog)
+			consentService := consent.NewService(agents, nil, grants, grants, sessions, sessions, repo, psService, testSlogger()).WithCapabilities(catalog)
 			provider.fositeStorage.verifier = consentService
 			verifier := "refresh-consent-verifier-12345678901234567890"
 			code, err := provider.HandleAuthorize(ctx, agent.ID.String(), agent.RedirectURIs[0], "code", "offline_access read", "state", generateS256Challenge(verifier), "S256", principal)
@@ -434,9 +434,9 @@ func TestProvider_RefreshIssuanceRequiresConsent(t *testing.T) {
 			agent.RedirectURIs = []string{"https://client.example.com/callback"}
 			require.NoError(t, agents.Update(ctx, agent))
 			grants := &testGrantRepo{}
-			provider.fositeStorage.verifier = consent.NewService(agents, nil, grants, nil, provider.fositeStorage.refreshRepo, nil, testSlogger())
+			provider.fositeStorage.verifier = consent.NewService(agents, nil, grants, grants, nil, nil, provider.fositeStorage.refreshRepo, nil, testSlogger())
 			if name == "expired" {
-				require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: id.Principal("user@example.com"), ValidUntil: ptr.To(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))}))
+				require.NoError(t, grants.Create(ctx, &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), ValidUntil: ptr.To(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))}))
 			}
 			expected := ErrInvalidGrant
 			if name == "verifier failure" {

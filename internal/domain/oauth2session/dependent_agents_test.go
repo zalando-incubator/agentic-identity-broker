@@ -45,7 +45,7 @@ func TestDependentAgentsResolveGrants(t *testing.T) {
 		return created
 	}
 	grant := func(principal id.Principal, agent *storage.Agent, validUntil *time.Time, entries ...storage.GrantedPermissionSetEntry) {
-		require.NoError(t, grants.Create(ctx, &storage.UserGrant{Principal: principal, AgentID: agent.ID, ValidUntil: validUntil, GrantedPermissionSets: entries}))
+		require.NoError(t, grants.Create(ctx, &storage.UserGrant{PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agent.ID, ValidUntil: validUntil, GrantedPermissionSets: entries}))
 	}
 	full := agent("Full intent")
 	explicit := agent("Explicit Google")
@@ -78,7 +78,7 @@ func TestDependentAgentsResolveGrants(t *testing.T) {
 	now := time.Now()
 	for _, serviceID := range []id.ServiceID{google, zoom, slack} {
 		require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-			ID: id.NewSessionID(), Principal: alice, ServiceID: serviceID, EncryptedAccessToken: []byte("sealed"), TokenType: "Bearer",
+			ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: alice, ServiceID: serviceID, EncryptedAccessToken: []byte("sealed"), TokenType: "Bearer",
 			EncryptionContext: storage.EncryptionContext{ServiceID: serviceID}, InitiatedAt: now, CreatedAt: now,
 		}))
 	}

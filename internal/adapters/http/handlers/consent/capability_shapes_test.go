@@ -53,7 +53,7 @@ func TestCreateGrant_CapabilityModelKeepsRequestAndResponseShape(t *testing.T) {
 	serviceA, serviceB, serviceC := id.NewServiceID(), id.NewServiceID(), id.NewServiceID()
 	validUntil := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	stored := &storage.UserGrant{
-		ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID, ValidUntil: &validUntil,
+		ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", AgentID: agentID, ValidUntil: &validUntil,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
 			{PermissionSetID: firstSet, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}},
 			{PermissionSetID: secondSet, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID(), id.NewCapabilityID()}},
@@ -100,7 +100,7 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 	setID := id.NewPermissionSetID()
 	serviceA, serviceB := id.NewServiceID(), id.NewServiceID()
 	grant := &storage.UserGrant{
-		ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
+		ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", AgentID: agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
 		CreatedAt:             time.Now(), UpdatedAt: time.Now(),
 	}
@@ -129,7 +129,7 @@ func TestGetGrant_CapabilityModelKeepsResponseShape(t *testing.T) {
 func TestGetGrant_GrantViewFailureIsInternalError(t *testing.T) {
 	t.Parallel()
 	agentID := id.NewAgentID()
-	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
+	grant := &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", AgentID: agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}}
 	newService := func() *mockConsentService {
 		return &mockConsentService{
@@ -155,7 +155,7 @@ func TestGetGrant_GrantViewFailureIsInternalError(t *testing.T) {
 func TestCreateGrant_RendersIncludedServicesFromGrantConsent(t *testing.T) {
 	t.Parallel()
 	agentID, setID, serviceID := id.NewAgentID(), id.NewPermissionSetID(), id.NewServiceID()
-	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: "user@example.com", AgentID: agentID,
+	grant := &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", AgentID: agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: setID, GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}}}
 	service := &mockConsentService{
 		grantConsentFunc: func(context.Context, *consent.GrantRequest) (*storage.UserGrant, error) { return grant, nil },

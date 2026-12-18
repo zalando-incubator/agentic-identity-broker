@@ -156,6 +156,7 @@ func TestUserGrant_Validate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.grant.PrincipalKind = id.PrincipalKindHuman
 			err := tt.grant.Validate()
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -163,6 +164,67 @@ func TestUserGrant_Validate(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestUserGrant_OwnershipValidation(t *testing.T) {
+	agentID := id.NewAgentID()
+	future := time.Now().Add(time.Hour)
+	past := time.Now().Add(-time.Hour)
+	for _, tc := range []struct {
+		name      string
+		kind      id.PrincipalKind
+		principal id.Principal
+		expiry    *time.Time
+		wantErr   string
+	}{
+		{"human", id.PrincipalKindHuman, "alice", nil, ""},
+		{"UUID-looking human", id.PrincipalKindHuman, id.Principal(agentID.String()), nil, ""},
+		{"agent", id.PrincipalKindAgent, id.Principal(agentID.String()), &future, ""},
+		{"missing kind", "", "alice", nil, "principal kind"},
+		{"unknown kind", "machine", "alice", nil, "principal kind"},
+		{"agent principal mismatch", id.PrincipalKindAgent, id.Principal(id.NewAgentID().String()), nil, "principal must equal agent_id"},
+		{"human expired write", id.PrincipalKindHuman, "alice", &past, "valid_until must be in the future"},
+		{"agent expired write", id.PrincipalKindAgent, id.Principal(agentID.String()), &past, "valid_until must be in the future"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grant := &UserGrant{ID: id.NewGrantID(), PrincipalKind: tc.kind, Principal: tc.principal, AgentID: agentID, ValidUntil: tc.expiry}
+			for _, validate := range []func() error{grant.Validate, grant.ValidateForCreate} {
+				if tc.wantErr == "" {
+					require.NoError(t, validate(), "version is assigned by the repository, not the caller")
+				} else {
+					require.ErrorContains(t, validate(), tc.wantErr)
+				}
+			}
+			if tc.expiry == &past {
+				stored := grant.Copy()
+				assert.Equal(t, grant, stored, "expired grants remain readable and copyable")
+				assert.False(t, stored.IsActive())
+			}
+		})
+	}
+}
+
+func TestUserGrant_CopyOwnership(t *testing.T) {
+	for _, kind := range []id.PrincipalKind{id.PrincipalKindHuman, id.PrincipalKindAgent} {
+		t.Run(string(kind), func(t *testing.T) {
+			agentID := id.NewAgentID()
+			expiry := time.Now().Add(time.Hour)
+			grant := &UserGrant{
+				ID: id.NewGrantID(), PrincipalKind: kind, Principal: id.Principal(agentID.String()), AgentID: agentID,
+				Version: 7, ValidUntil: &expiry, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+				GrantedPermissionSets: []GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{id.NewCapabilityID()}}},
+			}
+			copied := grant.Copy()
+			require.Equal(t, grant, copied)
+			copied.GrantedPermissionSets[0].GrantedCapabilityIDs[0] = id.NewCapabilityID()
+			copied.GrantedPermissionSets[0].PermissionSetID = id.NewPermissionSetID()
+			*copied.ValidUntil = expiry.Add(time.Hour)
+			assert.NotEqual(t, grant.GrantedPermissionSets, copied.GrantedPermissionSets)
+			assert.NotEqual(t, grant.ValidUntil, copied.ValidUntil)
+			assert.Equal(t, kind, grant.PrincipalKind)
+			assert.Equal(t, int64(7), grant.Version)
 		})
 	}
 }
@@ -283,6 +345,7 @@ func TestUserGrant_ValidateForCreate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			tt.grant.PrincipalKind = id.PrincipalKindHuman
 			err := tt.grant.ValidateForCreate()
 			if tt.wantErr != "" {
 				require.Error(t, err)
@@ -317,6 +380,7 @@ func TestGrantedPermissionSetEntry_Forms(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			grant := &UserGrant{
 				ID:                    id.NewGrantID(),
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal("user123@example.com"),
 				AgentID:               id.NewAgentID(),
 				GrantedPermissionSets: []GrantedPermissionSetEntry{tt.entry},

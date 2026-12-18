@@ -1,6 +1,6 @@
-# Contract: Migration `060_agent_consent_granularity`
+# Contract: Migration `063_agent_consent_granularity`
 
-**Files**: `migrations/060_agent_consent_granularity.{up,down}.sql` | **Spec**: DB-002, FR-014 | **Research**: R16
+**Files**: `migrations/063_agent_consent_granularity.{up,down}.sql` | **Spec**: DB-002, FR-014 | **Research**: R16
 
 Both directions run in one transaction (Principle IX). Neither carries `-- migrate:no-transaction`. Every query lists explicit columns.
 
@@ -39,8 +39,8 @@ No guard is needed. The granularity changes no grant, so dropping it loses only 
 
 | Test | Steps and assertions |
 |---|---|
-| `TestMigration060DerivesExistingAgents` | Up to `059`, seed an agent without capability lists, one with a list in one entry, one with no permission sets, and one with an empty `capabilities` array written directly, then up to `060`. The values are `services`, `capabilities`, `services` and `services`, and they equal `agents.DeriveConsentGranularity` for each (Go/SQL parity) |
-| `TestMigration060RejectsUnknownValues` | After up, an `UPDATE` to `'other'` or `NULL` fails |
-| `TestMigration060DownUpRoundTrip` | Down to `059` drops the column with the rows intact. Up again derives the same values |
+| `TestMigration063DerivesExistingAgents` | Up to `062`, seed an agent without capability lists, one with a list in one entry, one with no permission sets, and one with an empty `capabilities` array written directly, then up to `063`. The values are `services`, `capabilities`, `services` and `services`, and they equal `agents.DeriveConsentGranularity` for each (Go/SQL parity) |
+| `TestMigration063RejectsUnknownValues` | After up, an `UPDATE` to `'other'` or `NULL` fails |
+| `TestMigration063DownUpRoundTrip` | Down to `062` drops the column with the rows intact. Up again derives the same values |
 
 The PostgreSQL agent repository tests round-trip both values through `Create`, `Update` and every read path.

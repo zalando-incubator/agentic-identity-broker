@@ -44,19 +44,19 @@ func newTestSessionTokenService() *sessiontoken.Service {
 
 // newTestAuthorizationService connects every service, as FR-020 guarantees for included
 // services at consent time. Tests of session state use newTestAuthorizationServiceWithSessions.
-func newTestAuthorizationService(agentRepo ports.AgentRepository, grantRepo ports.UserGrantRepository, cfg *OAuth2Config) ports.OAuth2Service {
+func newTestAuthorizationService(agentRepo ports.AgentRepository, grantRepo ports.UserGrantQueryRepository, cfg *OAuth2Config) ports.OAuth2Service {
 	return NewAuthorizationService(grantRepo, newConnectedSessionRepository(), NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 }
 
 func newConnectedSessionRepository() *MockSessionRepository {
 	repo := NewMockSessionRepository()
 	repo.findFunc = func(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
-		return &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
+		return &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
 	}
 	return repo
 }
 
-func newTestAuthorizationServiceWithSessions(agentRepo ports.AgentRepository, grantRepo ports.UserGrantRepository, sessionRepo ports.UserSessionRepository, cfg *OAuth2Config) ports.OAuth2Service {
+func newTestAuthorizationServiceWithSessions(agentRepo ports.AgentRepository, grantRepo ports.UserGrantQueryRepository, sessionRepo ports.UserSessionRepository, cfg *OAuth2Config) ports.OAuth2Service {
 	return NewAuthorizationService(grantRepo, sessionRepo, NewAgentClientResolver(agentRepo, slog.New(slog.DiscardHandler)), cfg, nil, newTestSessionTokenService()).WithCapabilities(testCapabilities, testCapabilities.PermissionSets())
 }
 
@@ -406,6 +406,7 @@ func TestService_HandleAuthorization(t *testing.T) {
 			setupGrant: func(r *MockGrantRepository) {
 				grant := &storage.UserGrant{
 					ID:                    id.NewGrantID(),
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               testAgentID,
 					ValidUntil:            nil,
@@ -476,6 +477,7 @@ func TestService_HandleAuthorization(t *testing.T) {
 				expiredTime := time.Now().Add(-1 * time.Hour)
 				grant := &storage.UserGrant{
 					ID:                    id.NewGrantID(),
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal("user@example.com"),
 					AgentID:               testAgentID,
 					ValidUntil:            &expiredTime,
@@ -546,9 +548,10 @@ func TestService_HandleAuthorization_RemovedPermissionSetRequiresConsent(t *test
 	require.NoError(t, agentRepo.Create(context.Background(), agent))
 	grantRepo := NewMockGrantRepository()
 	require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
-		ID:        id.NewGrantID(),
-		Principal: principal,
-		AgentID:   agentID,
+		ID:            id.NewGrantID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     principal,
+		AgentID:       agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
 			grantedEntry(declaredSet, serviceA),
 			grantedEntry(removedSet, serviceB),
@@ -558,7 +561,7 @@ func TestService_HandleAuthorization_RemovedPermissionSetRequiresConsent(t *test
 	sessionRepo := NewMockSessionRepository()
 	sessionRepo.findFunc = func(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
 		sessionLookups++
-		return &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
+		return &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
 	}
 	svc := newTestAuthorizationServiceWithSessions(agentRepo, grantRepo, sessionRepo, &OAuth2Config{
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
@@ -603,14 +606,14 @@ func TestService_HandleAuthorization_StaleGrantedCapabilityRequiresConsent(t *te
 	entry.GrantedCapabilityIDs = append(entry.GrantedCapabilityIDs, id.NewCapabilityID())
 	grantRepo := NewMockGrantRepository()
 	require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
-		ID: id.NewGrantID(), Principal: principal, AgentID: agentID,
+		ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{entry},
 	}))
 	sessionLookups := 0
 	sessionRepo := NewMockSessionRepository()
 	sessionRepo.findFunc = func(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
 		sessionLookups++
-		return &storage.UserSession{ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
+		return &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, TokenType: "Bearer"}, nil
 	}
 	svc := newTestAuthorizationServiceWithSessions(agentRepo, grantRepo, sessionRepo, &OAuth2Config{
 		UpstreamAuthorizeEndpoint: "https://auth.example.com/authorize",
@@ -675,6 +678,7 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 	activeGrant := func(r *MockGrantRepository) {
 		grant := &storage.UserGrant{
 			ID:                    id.NewGrantID(),
+			PrincipalKind:         id.PrincipalKindHuman,
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{grantedEntry(permissionSetID, serviceID)},
@@ -705,10 +709,11 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 			setupSession: func(r *MockSessionRepository) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
-						ID:        id.NewSessionID(),
-						Principal: id.Principal("user@example.com"),
-						ServiceID: serviceID,
-						TokenType: "Bearer",
+						ID:            id.NewSessionID(),
+						PrincipalKind: id.PrincipalKindHuman,
+						Principal:     id.Principal("user@example.com"),
+						ServiceID:     serviceID,
+						TokenType:     "Bearer",
 					}, nil
 				}
 			},
@@ -721,6 +726,7 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
 						ID:                   id.NewSessionID(),
+						PrincipalKind:        id.PrincipalKindHuman,
 						Principal:            id.Principal("user@example.com"),
 						ServiceID:            serviceID,
 						TokenType:            "Bearer",
@@ -745,6 +751,7 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
 						ID:                    id.NewSessionID(),
+						PrincipalKind:         id.PrincipalKindHuman,
 						Principal:             id.Principal("user@example.com"),
 						ServiceID:             serviceID,
 						TokenType:             "Bearer",
@@ -764,6 +771,7 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
 						ID:                    id.NewSessionID(),
+						PrincipalKind:         id.PrincipalKindHuman,
 						Principal:             id.Principal("user@example.com"),
 						ServiceID:             serviceID,
 						TokenType:             "Bearer",
@@ -783,10 +791,11 @@ func TestService_HandleAuthorization_SessionExpiry(t *testing.T) {
 						return nil, nil
 					}
 					return &storage.UserSession{
-						ID:        id.NewSessionID(),
-						Principal: id.Principal("user@example.com"),
-						ServiceID: serviceID,
-						TokenType: "Bearer",
+						ID:            id.NewSessionID(),
+						PrincipalKind: id.PrincipalKindHuman,
+						Principal:     id.Principal("user@example.com"),
+						ServiceID:     serviceID,
+						TokenType:     "Bearer",
 					}, nil
 				}
 			},
@@ -848,6 +857,7 @@ func TestService_HandleAuthorization_PreservesParameters(t *testing.T) {
 	// Add active grant
 	grant := &storage.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		ValidUntil:            nil,
@@ -907,9 +917,10 @@ func TestService_HandleAuthorization_UUIDResolution(t *testing.T) {
 
 	setupActiveGrant := func(r *MockGrantRepository) {
 		grant := &storage.UserGrant{
-			ID:        id.NewGrantID(),
-			Principal: id.Principal("user@example.com"),
-			AgentID:   agentID,
+			ID:            id.NewGrantID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     id.Principal("user@example.com"),
+			AgentID:       agentID,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
 				grantedEntry(permissionSetID, serviceID),
 			},
@@ -1009,9 +1020,10 @@ func TestService_HandleAuthorization_UUIDResolution_UpstreamClientID(t *testing.
 	_ = agentRepo.Create(context.Background(), agent)
 
 	grant := &storage.UserGrant{
-		ID:        id.NewGrantID(),
-		Principal: id.Principal("user@example.com"),
-		AgentID:   agentID,
+		ID:            id.NewGrantID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     id.Principal("user@example.com"),
+		AgentID:       agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
 			grantedEntry(permissionSetID, serviceID),
 		},
@@ -1117,9 +1129,10 @@ func TestService_HandleAuthorization_MultiAgentParamInjection(t *testing.T) {
 		_ = agentRepo.Create(context.Background(), agent)
 
 		grant := &storage.UserGrant{
-			ID:        id.NewGrantID(),
-			Principal: id.Principal("user@example.com"),
-			AgentID:   agentID,
+			ID:            id.NewGrantID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     id.Principal("user@example.com"),
+			AgentID:       agentID,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{
 				grantedEntry(permissionSetID, serviceID),
 			},
@@ -1556,6 +1569,7 @@ func TestService_HandleAuthorization_MandatoryRequirements(t *testing.T) {
 	setupGrant := func(grantRepo *MockGrantRepository) {
 		_ = grantRepo.Create(context.Background(), &storage.UserGrant{
 			ID:                    id.NewGrantID(),
+			PrincipalKind:         id.PrincipalKindHuman,
 			Principal:             id.Principal("user@example.com"),
 			AgentID:               agentID,
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{},
@@ -1574,10 +1588,11 @@ func TestService_HandleAuthorization_MandatoryRequirements(t *testing.T) {
 			setupSess: func(r *MockSessionRepository) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
-						ID:        id.NewSessionID(),
-						Principal: id.Principal("user@example.com"),
-						ServiceID: serviceID,
-						Scope:     []string{"repo", "user:email", "read:user"},
+						ID:            id.NewSessionID(),
+						PrincipalKind: id.PrincipalKindHuman,
+						Principal:     id.Principal("user@example.com"),
+						ServiceID:     serviceID,
+						Scope:         []string{"repo", "user:email", "read:user"},
 					}, nil
 				}
 			},
@@ -1622,7 +1637,7 @@ func TestService_HandleAuthorization_MandatoryRequirements(t *testing.T) {
 			scopeLess: true,
 			setupSess: func(r *MockSessionRepository) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
-					return &storage.UserSession{ID: id.NewSessionID(), Principal: id.Principal("user@example.com"), ServiceID: serviceID}, nil
+					return &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal("user@example.com"), ServiceID: serviceID}, nil
 				}
 			},
 			wantAction: "proceed",
@@ -1632,10 +1647,11 @@ func TestService_HandleAuthorization_MandatoryRequirements(t *testing.T) {
 			setupSess: func(r *MockSessionRepository) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
-						ID:        id.NewSessionID(),
-						Principal: id.Principal("user@example.com"),
-						ServiceID: serviceID,
-						Scope:     []string{"repo"}, // missing user:email
+						ID:            id.NewSessionID(),
+						PrincipalKind: id.PrincipalKindHuman,
+						Principal:     id.Principal("user@example.com"),
+						ServiceID:     serviceID,
+						Scope:         []string{"repo"}, // missing user:email
 					}, nil
 				}
 			},
@@ -1648,6 +1664,7 @@ func TestService_HandleAuthorization_MandatoryRequirements(t *testing.T) {
 				r.findFunc = func(_ context.Context, _ id.Principal, _ id.ServiceID) (*storage.UserSession, error) {
 					return &storage.UserSession{
 						ID:                   id.NewSessionID(),
+						PrincipalKind:        id.PrincipalKindHuman,
 						Principal:            id.Principal("user@example.com"),
 						ServiceID:            serviceID,
 						Scope:                []string{"repo", "user:email"},
@@ -1701,6 +1718,7 @@ func TestService_HandleAuthorization_InvalidUpstreamAuthorizeURL(t *testing.T) {
 
 	require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{},
@@ -1745,6 +1763,7 @@ func TestService_HandleAuthorization_LocalClientInHybridMode(t *testing.T) {
 	}))
 	require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{},
@@ -1792,6 +1811,7 @@ func TestService_HandleAuthorization_CIMDClientInHybridMode(t *testing.T) {
 	agentRepo.RegisterURI("https://cimd.example.com/agent.json", agent)
 	require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               agentID,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{},
@@ -1874,6 +1894,7 @@ func TestService_HandleAuthorization_CIMDPrivateUseRedirectURI(t *testing.T) {
 			agentRepo.RegisterURI(clientURI, agent)
 			require.NoError(t, grantRepo.Create(context.Background(), &storage.UserGrant{
 				ID:                    id.NewGrantID(),
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal("user@example.com"),
 				AgentID:               agentID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{},
@@ -2088,9 +2109,10 @@ func TestService_HandleAuthorization_ModeBoundary(t *testing.T) {
 		for _, a := range agents {
 			_ = repo.Create(ctx, a)
 			_ = grantRepo.Create(ctx, &storage.UserGrant{
-				ID:        id.NewGrantID(),
-				Principal: principal,
-				AgentID:   a.ID,
+				ID:            id.NewGrantID(),
+				PrincipalKind: id.PrincipalKindHuman,
+				Principal:     principal,
+				AgentID:       a.ID,
 			})
 		}
 		return newTestAuthorizationService(repo, grantRepo, &OAuth2Config{ModeStrategy: strategy})
@@ -2218,7 +2240,7 @@ func TestHandleAuthorizationConsentLogReasons(t *testing.T) {
 			}
 			agents, grants := NewMockAgentRepository(), NewMockGrantRepository()
 			require.NoError(t, agents.Create(ctx, agent))
-			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, Principal: principal}
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: principal}
 			if tc.included {
 				grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{grantedEntry(permissionSetID, serviceID)}
 			}

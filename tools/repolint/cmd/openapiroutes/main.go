@@ -120,9 +120,15 @@ func check(root string, contracts []contract, exceptions []exception) ([]string,
 	if err != nil {
 		return nil, err
 	}
+	documents, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer documents.Close()
+
 	var findings []string
 	for _, contract := range contracts {
-		operations, err := readOperations(filepath.Join(root, contract.document))
+		operations, err := readOperations(documents, contract.document)
 		if err != nil {
 			return nil, err
 		}
@@ -279,8 +285,8 @@ func mappingPairsVisiting(file string, node *yaml.Node, visiting map[*yaml.Node]
 }
 
 // readOperations returns the operations of the OpenAPI document in that file, in document order.
-func readOperations(file string) ([]operation, error) {
-	data, err := os.ReadFile(file)
+func readOperations(documents *os.Root, file string) ([]operation, error) {
+	data, err := documents.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}

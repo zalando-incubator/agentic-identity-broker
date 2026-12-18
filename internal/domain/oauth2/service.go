@@ -66,7 +66,7 @@ type OAuth2Config struct {
 
 // AuthorizationService implements the OAuth2Service port.
 type AuthorizationService struct {
-	grantRepo           ports.UserGrantRepository
+	grantRepo           ports.UserGrantQueryRepository
 	sessionRepo         ports.UserSessionRepository
 	clientResolver      ports.ClientResolver
 	sessionTokenService *sessiontoken.Service
@@ -96,7 +96,7 @@ func (s *AuthorizationService) WithRequestedServices(resolver *servicescope.Reso
 // NewAuthorizationService creates an AuthorizationService.
 // Panics if sessionTokenService, sessionRepo, or config.ModeStrategy is nil.
 func NewAuthorizationService(
-	grantRepo ports.UserGrantRepository,
+	grantRepo ports.UserGrantQueryRepository,
 	sessionRepo ports.UserSessionRepository,
 	clientResolver ports.ClientResolver,
 	config *OAuth2Config,

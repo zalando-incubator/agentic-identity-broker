@@ -211,7 +211,8 @@ func TestService_GrantConsentCapabilitySelection(t *testing.T) {
 		t.Parallel()
 		f := newCapabilityConsentFixture()
 		svc := f.service()
-		svc.sessionRepo = &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{}}
+		noSessions := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{}}
+		svc.sessionRepo, svc.sessionQueries = noSessions, noSessions
 		_, _, err := svc.GrantConsent(context.Background(), f.explicit(f.audit))
 		require.ErrorIs(t, err, ErrUnconnectedServices)
 		assert.Contains(t, err.Error(), f.serviceC.String())

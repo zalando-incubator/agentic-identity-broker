@@ -117,7 +117,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 
 func (f *sweepFixture) resetService(config oauth2session.Config, encryption ports.EncryptionPort) {
 	f.service = oauth2session.NewOAuth2SessionService(
-		f.providers, f.repo, f.refresh, nil, nil, encryption,
+		f.providers, f.repo, f.repo, f.refresh, nil, nil, encryption,
 		&http.Client{Timeout: 10 * time.Second}, nil, config,
 		slog.New(slog.NewJSONHandler(f.logs, nil)),
 	)
@@ -143,7 +143,7 @@ func (f *sweepFixture) seed(n int, accessExpiry, refreshRejectedAt *time.Time, h
 		require.NoError(f.t, err)
 	}
 	session := &storage.UserSession{
-		ID: sweepSessionID(n), Principal: id.Principal(fmt.Sprintf("user-%d@example.com", n)), ServiceID: f.serviceID,
+		ID: sweepSessionID(n), PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal(fmt.Sprintf("user-%d@example.com", n)), ServiceID: f.serviceID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: accessExpiry, RefreshRejectedAt: refreshRejectedAt,
 		EncryptionContext: storage.EncryptionContext{ServiceID: f.serviceID}, InitiatedAt: time.Now(), CreatedAt: time.Now(),

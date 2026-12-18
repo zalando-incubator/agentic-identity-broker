@@ -191,6 +191,7 @@ var _ = Describe("CIMD private_key_jwt assertion replay protection", func() {
 			RequirementType: domainstorage.RequirementTypeMandatory,
 		})).To(Succeed())
 		Expect(storageA.UserSessions().Create(ctx, &domainstorage.UserSession{
+			PrincipalKind:        id.PrincipalKindHuman,
 			ID:                   id.NewSessionID(),
 			Principal:            id.Principal(fixtures.DefaultPrincipal().String()),
 			ServiceID:            fixtures.PlaceholderServiceID,

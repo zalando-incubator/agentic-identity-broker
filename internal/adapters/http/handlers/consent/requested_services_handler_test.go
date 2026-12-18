@@ -54,7 +54,7 @@ func TestCreateGrantRequestedServices(t *testing.T) {
 		var received *consent.GrantRequest
 		handler := NewGrantsHandler(&mockConsentService{grantConsentFunc: func(_ context.Context, req *consent.GrantRequest) (*storage.UserGrant, error) {
 			received = req
-			return &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, Principal: "alice@example.com", CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil
+			return &storage.UserGrant{ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "alice@example.com", CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil
 		}}, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 		rr := httptest.NewRecorder()
 		handler.CreateGrant(rr, routedRequest(http.MethodPost, path, agentID.String(), "alice@example.com", GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})}))

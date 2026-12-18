@@ -297,6 +297,7 @@ func SeedDefaultConsentData(ctx context.Context, store *storageadapter.Adapter, 
 
 	return store.UserSessions().Create(ctx, &storagedomain.UserSession{
 		ID:                   id.NewSessionID(),
+		PrincipalKind:        id.PrincipalKindHuman,
 		Principal:            principal,
 		ServiceID:            PlaceholderServiceID,
 		EncryptedAccessToken: []byte("opaque-test-token"),
@@ -344,6 +345,7 @@ func ActiveGrant(principal string, agentID id.AgentID, serviceID id.ServiceID, s
 
 	return &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
@@ -361,6 +363,7 @@ func ExpiredGrant(principal string, agentID id.AgentID, serviceID id.ServiceID, 
 
 	return &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
@@ -378,6 +381,7 @@ func GrantExpiringIn(principal string, agentID id.AgentID, serviceID id.ServiceI
 
 	return &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
@@ -394,6 +398,7 @@ func IndefiniteGrant(principal string, agentID id.AgentID, serviceID id.ServiceI
 
 	return &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            nil,
@@ -411,10 +416,11 @@ func GrantWithMultipleServices(principal string, agentID id.AgentID) *storagedom
 	validUntil := now.Add(24 * time.Hour)
 
 	return &storagedomain.UserGrant{
-		ID:         id.NewGrantID(),
-		Principal:  id.Principal(principal),
-		AgentID:    agentID,
-		ValidUntil: &validUntil,
+		ID:            id.NewGrantID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     id.Principal(principal),
+		AgentID:       agentID,
+		ValidUntil:    &validUntil,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			placeholderEntry(),
 			GrantEntry(SecondaryPlaceholderPermissionSetID, SecondaryPlaceholderServiceID),
@@ -431,6 +437,7 @@ func GrantWithService(principal string, agentID id.AgentID, serviceID id.Service
 
 	return &storagedomain.UserGrant{
 		ID:                    id.NewGrantID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		AgentID:               agentID,
 		ValidUntil:            &validUntil,
@@ -491,10 +498,11 @@ func SeedIncrementalCast(ctx context.Context, store *storageadapter.Adapter, pri
 	now := time.Now().UTC()
 	validUntil := now.Add(24 * time.Hour).Truncate(time.Second)
 	cast.Grant = &storagedomain.UserGrant{
-		ID:         id.NewGrantID(),
-		Principal:  id.Principal(principal),
-		AgentID:    cast.Agent.ID,
-		ValidUntil: &validUntil,
+		ID:            id.NewGrantID(),
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     id.Principal(principal),
+		AgentID:       cast.Agent.ID,
+		ValidUntil:    &validUntil,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			GrantEntry(cast.IdentityAccess.ID, cast.Identity.ID),
 			GrantEntry(cast.GitHubRead.ID, cast.GitHub.ID),

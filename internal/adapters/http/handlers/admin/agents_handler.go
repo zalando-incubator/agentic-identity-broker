@@ -111,6 +111,7 @@ type AgentRequest struct {
 	GovernanceURL        *string                     `json:"governance_url,omitempty"`
 	UserDocumentationURL *string                     `json:"user_documentation_url,omitempty"`
 	AgentInterfaceURL    *string                     `json:"agent_interface_url,omitempty"`
+	ServiceAccountLinks  map[string]json.RawMessage  `json:"service_account_links"`
 	ServiceRequirements  []ServiceRequirementRequest `json:"service_requirements,omitempty"`
 	PermissionSets       []PermissionSetRequest      `json:"permission_sets,omitempty"`
 	RedirectURIs         []string                    `json:"redirect_uris,omitempty"`
@@ -118,7 +119,7 @@ type AgentRequest struct {
 	ClientURIs           []string                    `json:"client_uris,omitempty"`
 }
 
-func (req AgentRequest) toAgent(serviceReqs []storage.ServiceRequirement, permissionSets []storage.AgentPermissionSetEntry) *storage.Agent {
+func (req AgentRequest) toAgent(serviceReqs []storage.ServiceRequirement, permissionSets []storage.AgentPermissionSetEntry, links map[id.ServiceID]id.ServiceAccountID) *storage.Agent {
 	return &storage.Agent{
 		CanonicalID:          req.CanonicalID,
 		ClientID:             clientIDFromRequest(req.ClientID),
@@ -128,6 +129,7 @@ func (req AgentRequest) toAgent(serviceReqs []storage.ServiceRequirement, permis
 		GovernanceURL:        req.GovernanceURL,
 		UserDocumentationURL: req.UserDocumentationURL,
 		AgentInterfaceURL:    req.AgentInterfaceURL,
+		ServiceAccountLinks:  links,
 		ServiceRequirements:  serviceReqs,
 		PermissionSets:       permissionSets,
 		RedirectURIs:         req.RedirectURIs,
@@ -163,6 +165,7 @@ type AgentResponse struct {
 	GovernanceURL        *string                            `json:"governance_url,omitempty"`
 	UserDocumentationURL *string                            `json:"user_documentation_url,omitempty"`
 	AgentInterfaceURL    *string                            `json:"agent_interface_url,omitempty"`
+	ServiceAccountLinks  map[string]string                  `json:"service_account_links"`
 	ServiceRequirements  []ServiceRequirementResponse       `json:"service_requirements,omitempty"`
 	PermissionSets       []PermissionSetDeclarationResponse `json:"permission_sets,omitempty"`
 	RedirectURIs         []string                           `json:"redirect_uris,omitempty"`
@@ -247,7 +250,11 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	_, canonicalPresent := fields["canonical_id"]
 	rawExternal, externalPresent := fields["external_id"]
 	input := agents.ReconcileInput{CanonicalIDPresent: canonicalPresent, ExternalIDPresent: externalPresent, ExternalIDNull: externalPresent && bytes.Equal(rawExternal, []byte("null"))}
-	desired := req.toAgent(serviceReqs, permissionSets)
+	links, ok := h.requestServiceAccountLinks(w, r, req.ServiceAccountLinks)
+	if !ok {
+		return
+	}
+	desired := req.toAgent(serviceReqs, permissionSets, links)
 	desired.ConsentGranularity = consentGranularity
 	desired.ObjectMetadata = metadata
 	httpmiddleware.FinalizeRequestSecurityContext(ctx)
@@ -331,8 +338,12 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	links, ok := h.requestServiceAccountLinks(w, r, req.ServiceAccountLinks)
+	if !ok {
+		return
+	}
 	now := time.Now().UTC()
-	agent := req.toAgent(serviceReqs, permissionSets)
+	agent := req.toAgent(serviceReqs, permissionSets, links)
 	agent.ObjectMetadata = metadata
 	agent.CreatedAt = now
 	agent.ConsentGranularity = consentGranularity
@@ -371,7 +382,7 @@ func (h *AgentsHandler) GetAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agent, err := h.agentService.Get(ctx, parsedAgentID)
+	agent, err := h.agentService.GetWithServiceAccountLinks(ctx, parsedAgentID)
 	if err != nil {
 		h.handleDomainError(w, r, "GetAgent", err)
 		return
@@ -462,7 +473,11 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agent := req.toAgent(serviceReqs, permissionSets)
+	links, ok := h.requestServiceAccountLinks(w, r, req.ServiceAccountLinks)
+	if !ok {
+		return
+	}
+	agent := req.toAgent(serviceReqs, permissionSets, links)
 	agent.ObjectMetadata = metadata
 	agent.UpdatedAt = time.Now().UTC()
 	agent.ConsentGranularity = consentGranularity
@@ -633,9 +648,14 @@ func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMa
 		RedirectURIs:         agent.RedirectURIs,
 		AllowedScopes:        agent.AllowedScopes,
 		ClientURIs:           slices.Sorted(slices.Values(agent.ClientURIs)),
+		ServiceAccountLinks:  make(map[string]string, len(agent.ServiceAccountLinks)),
 		Metadata:             objectMetadataResponse(agent.ObjectMetadata),
 		CreatedAt:            agent.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:            agent.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+
+	for serviceID, accountID := range agent.ServiceAccountLinks {
+		resp.ServiceAccountLinks[serviceID.String()] = accountID.String()
 	}
 
 	if len(agent.ServiceRequirements) > 0 {
@@ -943,6 +963,26 @@ func (h *AgentsHandler) requestConsentGranularity(w http.ResponseWriter, r *http
 		return "", false
 	}
 	return storage.ConsentGranularity(value), true
+}
+
+func (h *AgentsHandler) requestServiceAccountLinks(w http.ResponseWriter, r *http.Request, raw map[string]json.RawMessage) (map[id.ServiceID]id.ServiceAccountID, bool) {
+	links := make(map[id.ServiceID]id.ServiceAccountID, len(raw))
+	for key, value := range raw {
+		serviceID, serviceErr := id.ParseServiceID(key)
+		var account string
+		decodeErr := json.Unmarshal(value, &account)
+		accountID, accountErr := id.ParseServiceAccountID(account)
+		if serviceErr != nil || decodeErr != nil || accountErr != nil {
+			h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", "service_account_links keys and values must be UUIDs")
+			return nil, false
+		}
+		if _, duplicate := links[serviceID]; duplicate {
+			h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", "service_account_links must contain at most one account per service")
+			return nil, false
+		}
+		links[serviceID] = accountID
+	}
+	return links, true
 }
 
 // requestMetadata reads the metadata member. An omitted member is the empty

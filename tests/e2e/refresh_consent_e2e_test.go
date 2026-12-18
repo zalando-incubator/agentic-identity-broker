@@ -175,7 +175,7 @@ var _ = Describe("Continuing consent for local refresh", func() {
 				It("rejects refresh after grant expiration", func() {
 					past := time.Now().UTC().Add(-time.Hour)
 					grant.ValidUntil = &past
-					Expect(store.UserGrants().Update(context.Background(), grant)).To(Succeed())
+					Expect(bootstrap.SetGrantValidUntil(context.Background(), store, grant.ID, past)).To(Succeed())
 					expectDenied()
 				})
 

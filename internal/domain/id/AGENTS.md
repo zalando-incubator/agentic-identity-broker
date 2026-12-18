@@ -24,6 +24,16 @@ Read `internal/domain/id/uuid_ids_gen.go` for JSON, SQL, and text serialization 
 `ClientID`, `ExternalID`, `KeyID`, and `Principal` wrap `string`. They expose `String()`, `IsZero()`, and `New*()`.
 Read `internal/domain/id/string_ids.go` for these types. Their constructors wrap strings without syntax validation.
 
+### Owner namespace value object
+
+`PrincipalKind` is a string-backed value object, not an entity ID. Its only values are
+`PrincipalKindHuman` (`human`) and `PrincipalKindAgent` (`agent`); `Validate()` rejects
+empty and unknown values. There is no default or inference from `Principal` text.
+Persisted grant/session ownership is the pair `(PrincipalKind, Principal)`, so a
+UUID-looking human principal remains human. Agent ownership uses canonical lowercase
+Agent UUID text. This namespace is distinct from impersonation Subject Category and
+Service Account Kind; request authentication still identifies the human/operator.
+
 ## Code Generation
 
 Do not edit `internal/domain/id/uuid_ids_gen.go` by hand.

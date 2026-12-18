@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -437,6 +438,102 @@ func TestAgent_Copy_StringCollections(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAgent_ValidateServiceAccountLinks(t *testing.T) {
+	serviceID := id.NewServiceID()
+	accountID := id.NewServiceAccountID()
+	var zeroServiceID id.ServiceID
+	var zeroAccountID id.ServiceAccountID
+
+	for _, tc := range []struct {
+		name    string
+		links   map[id.ServiceID]id.ServiceAccountID
+		wantErr bool
+	}{
+		{name: "nil links"},
+		{name: "empty links", links: map[id.ServiceID]id.ServiceAccountID{}},
+		{name: "valid link", links: map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}},
+		{name: "zero service ID", links: map[id.ServiceID]id.ServiceAccountID{zeroServiceID: accountID}, wantErr: true},
+		{name: "zero account ID", links: map[id.ServiceID]id.ServiceAccountID{serviceID: zeroAccountID}, wantErr: true},
+		{name: "both IDs zero", links: map[id.ServiceID]id.ServiceAccountID{zeroServiceID: zeroAccountID}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := &Agent{
+				ID:                  id.NewAgentID(),
+				DisplayName:         "Linked Agent",
+				Description:         "Agent with explicit service account links",
+				ServiceAccountLinks: tc.links,
+				PermissionSets: []AgentPermissionSetEntry{{
+					PermissionSetID: id.NewPermissionSetID(),
+					RequirementType: RequirementTypeOptional,
+				}},
+			}
+			for _, validation := range []struct {
+				name string
+				run  func() error
+			}{
+				{name: "Validate", run: agent.Validate},
+				{name: "ValidateForCreate", run: agent.ValidateForCreate},
+			} {
+				t.Run(validation.name, func(t *testing.T) {
+					err := validation.run()
+					if tc.wantErr {
+						require.Error(t, err)
+					} else {
+						require.NoError(t, err)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestAgent_Copy_ServiceAccountLinks(t *testing.T) {
+	serviceID := id.NewServiceID()
+	accountID := id.NewServiceAccountID()
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{name: "nil"},
+		{name: "empty", links: map[id.ServiceID]id.ServiceAccountID{}},
+		{name: "populated", links: map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := &Agent{ServiceAccountLinks: tc.links}
+			shared := &Agent{ServiceAccountLinks: tc.links}
+			cloned := original.Copy()
+			require.Equal(t, original.ServiceAccountLinks, cloned.ServiceAccountLinks)
+			if tc.links == nil {
+				return
+			}
+
+			originalAccountID := original.ServiceAccountLinks[serviceID]
+			replacementID := id.NewServiceAccountID()
+			cloned.ServiceAccountLinks[serviceID] = replacementID
+			assert.Equal(t, originalAccountID, original.ServiceAccountLinks[serviceID])
+			assert.Equal(t, originalAccountID, shared.ServiceAccountLinks[serviceID])
+
+			otherServiceID := id.NewServiceID()
+			original.ServiceAccountLinks[otherServiceID] = accountID
+			assert.NotContains(t, cloned.ServiceAccountLinks, otherServiceID)
+			delete(cloned.ServiceAccountLinks, serviceID)
+			assert.Equal(t, originalAccountID, original.ServiceAccountLinks[serviceID])
+		})
+	}
+}
+
+func TestAgent_Copy_ServiceAccountLinksNilEmptyEquality(t *testing.T) {
+	withoutLinks := (&Agent{}).Copy()
+	emptyLinks := (&Agent{ServiceAccountLinks: map[id.ServiceID]id.ServiceAccountID{}}).Copy()
+	linked := (&Agent{ServiceAccountLinks: map[id.ServiceID]id.ServiceAccountID{
+		id.NewServiceID(): id.NewServiceAccountID(),
+	}}).Copy()
+
+	assert.True(t, maps.Equal(withoutLinks.ServiceAccountLinks, emptyLinks.ServiceAccountLinks))
+	assert.False(t, maps.Equal(withoutLinks.ServiceAccountLinks, linked.ServiceAccountLinks))
+	assert.False(t, maps.Equal(emptyLinks.ServiceAccountLinks, linked.ServiceAccountLinks))
 }
 
 func TestAgent_Copy_Nil(t *testing.T) {

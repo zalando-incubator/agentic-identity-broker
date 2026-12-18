@@ -54,6 +54,10 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 		)
 	}
 
+	if grant.PrincipalKind != id.PrincipalKindHuman {
+		return storage.NewStorageError("CreateUserGrant", storage.ErrorKindValidation, nil, "grant must have human principal kind")
+	}
+
 	candidateID := grant.ID
 	if candidateID.IsZero() {
 		candidateID = id.NewGrantID()
@@ -109,20 +113,22 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 	// Use ON CONFLICT to implement upsert semantics
 	query := `
 		INSERT INTO user_grants (
-			id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+			id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (principal, agent_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'human', 1)
+		ON CONFLICT (principal_kind, principal, agent_id)
 		DO UPDATE SET
 			valid_until = EXCLUDED.valid_until,
 			granted_permission_sets = EXCLUDED.granted_permission_sets,
-			updated_at = EXCLUDED.updated_at
-		RETURNING id, created_at, updated_at, valid_until
+			updated_at = EXCLUDED.updated_at,
+			version = user_grants.version + 1
+		RETURNING id, created_at, updated_at, valid_until, version
 	`
 
 	var returnedID id.GrantID
 	var returnedCreatedAt, returnedUpdatedAt time.Time
 	var returnedValidUntil *time.Time
+	var returnedVersion int64
 	err = tx.QueryRowContext(
 		ctxTimeout,
 		query,
@@ -133,7 +139,7 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 		permissionSetsJSON,
 		grant.CreatedAt.UTC(),
 		grant.UpdatedAt.UTC(),
-	).Scan(&returnedID, &returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
+	).Scan(&returnedID, &returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil, &returnedVersion)
 
 	if err != nil {
 		return r.handlePostgresError("CreateUserGrant", err)
@@ -147,6 +153,7 @@ func (r *UserGrantRepository) Create(ctx context.Context, grant *storage.UserGra
 	grant.CreatedAt = returnedCreatedAt
 	grant.UpdatedAt = returnedUpdatedAt
 	grant.ValidUntil = returnedValidUntil
+	grant.Version = returnedVersion
 
 	return nil
 }
@@ -171,9 +178,9 @@ func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (_ *s
 	defer cancel()
 
 	query := `
-		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 		FROM user_grants
-		WHERE id = $1
+		WHERE id = $1 AND principal_kind = 'human'
 	`
 
 	var grant storage.UserGrant
@@ -187,6 +194,8 @@ func (r *UserGrantRepository) Get(ctx context.Context, grantID id.GrantID) (_ *s
 		&permissionSetsJSON,
 		&grant.CreatedAt,
 		&grant.UpdatedAt,
+		&grant.PrincipalKind,
+		&grant.Version,
 	)
 
 	if err != nil {
@@ -239,6 +248,13 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 		)
 	}
 
+	if grant.PrincipalKind != id.PrincipalKindHuman {
+		return storage.NewStorageError("UpdateUserGrant", storage.ErrorKindValidation, nil, "grant must have human principal kind")
+	}
+	if err := grant.ValidateForCreate(); err != nil {
+		return storage.NewStorageError("UpdateUserGrant", storage.ErrorKindValidation, err, "grant validation failed")
+	}
+
 	// Serialize granted permission sets to JSON for PostgreSQL JSONB
 	permissionSetsJSON, err := json.Marshal(grant.GrantedPermissionSets)
 	if err != nil {
@@ -267,13 +283,15 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 		UPDATE user_grants
 		SET valid_until = $2,
 		    granted_permission_sets = $3,
-		    updated_at = $4
-		WHERE id = $1
-		RETURNING created_at, updated_at, valid_until
+		    updated_at = $4,
+		    version = version + 1
+		WHERE id = $1 AND principal_kind = 'human'
+		RETURNING created_at, updated_at, valid_until, version
 	`
 
 	var returnedCreatedAt, returnedUpdatedAt time.Time
 	var returnedValidUntil *time.Time
+	var returnedVersion int64
 	err = tx.QueryRowContext(
 		ctxTimeout,
 		query,
@@ -281,7 +299,7 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 		utcTimePtr(grant.ValidUntil),
 		permissionSetsJSON,
 		grant.UpdatedAt.UTC(),
-	).Scan(&returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil)
+	).Scan(&returnedCreatedAt, &returnedUpdatedAt, &returnedValidUntil, &returnedVersion)
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -312,6 +330,7 @@ func (r *UserGrantRepository) Update(ctx context.Context, grant *storage.UserGra
 	grant.CreatedAt = returnedCreatedAt
 	grant.UpdatedAt = returnedUpdatedAt
 	grant.ValidUntil = returnedValidUntil
+	grant.Version = returnedVersion
 
 	return nil
 }
@@ -343,7 +362,7 @@ func (r *UserGrantRepository) Delete(ctx context.Context, grantID id.GrantID) (e
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 
-	query := `DELETE FROM user_grants WHERE id = $1`
+	query := `DELETE FROM user_grants WHERE id = $1 AND principal_kind = 'human'`
 
 	_, err = r.adapter.db.ExecContext(ctxTimeout, query, grantID)
 	if err != nil {
@@ -375,9 +394,9 @@ func (r *UserGrantRepository) ListByPrincipalAndAgent(ctx context.Context, princ
 	defer cancel()
 
 	query := `
-		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 		FROM user_grants
-		WHERE principal = $1 AND agent_id = $2
+		WHERE principal_kind = 'human' AND principal = $1 AND agent_id = $2
 		ORDER BY created_at DESC
 	`
 
@@ -401,6 +420,8 @@ func (r *UserGrantRepository) ListByPrincipalAndAgent(ctx context.Context, princ
 			&permissionSetsJSON,
 			&grant.CreatedAt,
 			&grant.UpdatedAt,
+			&grant.PrincipalKind,
+			&grant.Version,
 		)
 		if err != nil {
 			return nil, storage.NewStorageError(
@@ -455,9 +476,9 @@ func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, princ
 	defer cancel()
 
 	query := `
-		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 		FROM user_grants
-		WHERE principal = $1 AND agent_id = $2
+		WHERE principal_kind = 'human' AND principal = $1 AND agent_id = $2
 		LIMIT 1
 	`
 
@@ -472,6 +493,8 @@ func (r *UserGrantRepository) FindByPrincipalAndAgent(ctx context.Context, princ
 		&permissionSetsJSON,
 		&grant.CreatedAt,
 		&grant.UpdatedAt,
+		&grant.PrincipalKind,
+		&grant.Version,
 	)
 
 	if err != nil {
@@ -518,7 +541,7 @@ func (r *UserGrantRepository) DeleteByAgent(ctx context.Context, agentID id.Agen
 	ctxTimeout, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 
-	query := `DELETE FROM user_grants WHERE agent_id = $1`
+	query := `DELETE FROM user_grants WHERE principal_kind = 'human' AND agent_id = $1`
 
 	_, err = r.adapter.db.ExecContext(ctxTimeout, query, agentID)
 	if err != nil {
@@ -537,9 +560,9 @@ func (r *UserGrantRepository) ListByPrincipal(ctx context.Context, principal id.
 	defer func() { endSpan(err) }()
 
 	return r.listByPrincipal(ctx, "ListByPrincipal", `
-		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 		FROM user_grants
-		WHERE principal = $1
+		WHERE principal_kind = 'human' AND principal = $1
 		  AND (valid_until IS NULL OR valid_until > NOW())
 		ORDER BY updated_at DESC
 	`, principal)
@@ -552,9 +575,9 @@ func (r *UserGrantRepository) ListIncludingExpiredByPrincipal(ctx context.Contex
 	defer func() { endSpan(err) }()
 
 	return r.listByPrincipal(ctx, "ListIncludingExpiredByPrincipal", `
-		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		SELECT id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 		FROM user_grants
-		WHERE principal = $1
+		WHERE principal_kind = 'human' AND principal = $1
 		ORDER BY agent_id
 	`, principal)
 }
@@ -592,6 +615,8 @@ func (r *UserGrantRepository) listByPrincipal(ctx context.Context, operation, qu
 			&permissionSetsJSON,
 			&grant.CreatedAt,
 			&grant.UpdatedAt,
+			&grant.PrincipalKind,
+			&grant.Version,
 		)
 		if err != nil {
 			return nil, storage.NewStorageError(
@@ -681,8 +706,8 @@ func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 	defer func() { _ = tx.Rollback() }()
 
 	query := `
-		DELETE FROM user_grants WHERE principal = $1 AND agent_id = $2
-		RETURNING id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at
+		DELETE FROM user_grants WHERE principal_kind = 'human' AND principal = $1 AND agent_id = $2
+		RETURNING id, principal, agent_id, valid_until, granted_permission_sets, created_at, updated_at, principal_kind, version
 	`
 	var grant storage.UserGrant
 	var permissionSetsJSON []byte
@@ -694,6 +719,8 @@ func (r *UserGrantRepository) DeleteByPrincipalAndAgentID(ctx context.Context, p
 		&permissionSetsJSON,
 		&grant.CreatedAt,
 		&grant.UpdatedAt,
+		&grant.PrincipalKind,
+		&grant.Version,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

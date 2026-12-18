@@ -28,8 +28,8 @@ func TestGetSessionWithAgentsSecurity_PrincipalIsolation(t *testing.T) {
 	require.NoError(t, providerRepo.Create(ctx, provider))
 
 	for _, session := range []*storage.UserSession{
-		{ID: id.NewSessionID(), Principal: principalA, ServiceID: serviceID, EncryptedAccessToken: []byte("token-a"), TokenType: "Bearer", InitiatedAt: now, CreatedAt: now},
-		{ID: id.NewSessionID(), Principal: principalB, ServiceID: serviceID, EncryptedAccessToken: []byte("token-b"), TokenType: "Bearer", InitiatedAt: now, CreatedAt: now},
+		{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principalA, ServiceID: serviceID, EncryptedAccessToken: []byte("token-a"), TokenType: "Bearer", InitiatedAt: now, CreatedAt: now},
+		{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principalB, ServiceID: serviceID, EncryptedAccessToken: []byte("token-b"), TokenType: "Bearer", InitiatedAt: now, CreatedAt: now},
 	} {
 		require.NoError(t, sessionRepo.Create(ctx, session))
 	}
@@ -62,8 +62,8 @@ func TestGetSessionWithAgentsSecurity_PrincipalIsolation(t *testing.T) {
 	catalog.Entries(permissionSetBID, capabilitytest.ServiceScope{ServiceID: serviceID})
 	wireGrantCapabilities(t, service, catalog)
 	for _, grant := range []*storage.UserGrant{
-		{Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
-		{Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},
+		{PrincipalKind: id.PrincipalKindHuman, Principal: principalA, AgentID: agentA.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetAID, serviceID)}},
+		{PrincipalKind: id.PrincipalKindHuman, Principal: principalB, AgentID: agentB.ID, GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(permissionSetBID, serviceID)}},
 	} {
 		require.NoError(t, grantRepo.Create(ctx, grant))
 	}

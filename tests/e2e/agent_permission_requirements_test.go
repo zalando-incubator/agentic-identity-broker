@@ -511,6 +511,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 
 			// And: User has a grant (permission set IDs replace legacy DelegatedOAuth2Tokens)
 			grantWithPartialScopes := &storage.UserGrant{
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)},
@@ -555,6 +556,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 
 			// And: User has grant with all required scopes
 			grantWithRequiredScopes := &storage.UserGrant{
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(agent.PermissionSets[0].PermissionSetID, githubService.ID)},
@@ -645,6 +647,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 
 			// And: User has grant without all required scopes
 			grantWithoutEmail := &storage.UserGrant{
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal(userPrincipal),
 				AgentID:               agent.ID,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)},
@@ -718,6 +721,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 
 				// And: User has a grant
 				grantWithoutServiceRequirements := &storage.UserGrant{
+					PrincipalKind:         id.PrincipalKindHuman,
 					Principal:             id.Principal(userPrincipal),
 					AgentID:               agent.ID,
 					GrantedPermissionSets: []storage.GrantedPermissionSetEntry{fixtures.GrantEntry(fixtures.PlaceholderPermissionSetID, fixtures.PlaceholderServiceID)},

@@ -140,7 +140,8 @@ func TestIntegration_GetAgentDetail(t *testing.T) {
 		t.Fatalf("failed to create service: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
+	sessionStore := &consent.TestSessionRepository{}
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionStore, sessionStore, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
 	handler := consent.NewAgentDetailHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())
 
 	reqCtx := principal.WithPrincipal(ctx, id.NewPrincipal(principalValue))
@@ -208,6 +209,7 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 	includedServiceID := id.NewServiceID()
 	grant := &storage.UserGrant{
 		ID:                    testGrantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
@@ -219,7 +221,7 @@ func TestIntegration_GetAgentGrants(t *testing.T) {
 		t.Fatalf("failed to create grant: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, nil, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, grantRepo, nil, nil, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
 	handler := consent.NewGrantsHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())
 
 	reqCtx := principal.WithPrincipal(ctx, id.NewPrincipal(principalValue))
@@ -342,6 +344,7 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 	validUntil := time.Now().Add(30 * 24 * time.Hour)
 	existingGrant := &storage.UserGrant{
 		ID:                    testGrantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principalValue),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
@@ -353,7 +356,8 @@ func TestIntegration_AgentDetailFlow(t *testing.T) {
 		t.Fatalf("failed to create grant: %v", err)
 	}
 
-	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, &consent.TestSessionRepository{}, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
+	sessionStore := &consent.TestSessionRepository{}
+	consentSvc := consentservice.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionStore, sessionStore, nil, testPermissionSetQuerier{}, slog.Default()).WithCapabilities(integrationCapabilities)
 
 	t.Run("GetAgentDetail", func(t *testing.T) {
 		handler := consent.NewAgentDetailHandler(consentSvc, slog.New(slog.DiscardHandler), newIntegrationSessionTokenValidator())

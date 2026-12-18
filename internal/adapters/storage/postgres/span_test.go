@@ -525,7 +525,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		}
 	}
 	session := func() *storage.UserSession {
-		return &storage.UserSession{
+		return &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 			EncryptedAccessToken: []byte("access"), TokenType: "Bearer", Scope: []string{},
 			EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
@@ -580,7 +580,7 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 			return err
 		}},
 		{"storage.update.user_grant", func(ctx context.Context) error {
-			return grants.Update(ctx, &storage.UserGrant{ID: id.NewGrantID(), Principal: principal, AgentID: agentID})
+			return grants.Update(ctx, &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, AgentID: agentID})
 		}},
 		{"storage.delete.user_grant", func(ctx context.Context) error {
 			return grants.Delete(ctx, id.NewGrantID())
@@ -886,7 +886,7 @@ func TestUserSessionSpans_RejectedInput(t *testing.T) {
 			return sessions.Create(ctx, nil)
 		}},
 		{"storage.create_if_absent.user_session", "principal is required", func(ctx context.Context) error {
-			_, err := sessions.CreateIfAbsent(ctx, &storage.UserSession{ID: id.NewSessionID(), ServiceID: serviceID})
+			_, err := sessions.CreateIfAbsent(ctx, &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, ServiceID: serviceID})
 			return err
 		}},
 		{"storage.get.user_session", "session ID cannot be empty", func(ctx context.Context) error {

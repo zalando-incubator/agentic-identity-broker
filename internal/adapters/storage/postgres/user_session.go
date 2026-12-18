@@ -12,19 +12,19 @@ import (
 	"github.com/lib/pq"
 )
 
-const userSessionColumns = `id, principal, service_id, callback_id, upstream_client_id,
+const userSessionColumns = `id, principal_kind, principal, service_id, callback_id, upstream_client_id,
 encrypted_access_token, encrypted_refresh_token, token_type, access_token_expires_at,
 refresh_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at`
 
 const listExpiringSessionsFirstPageQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
-WHERE access_token_expires_at IS NOT NULL
+WHERE principal_kind = 'human' AND access_token_expires_at IS NOT NULL
   AND access_token_expires_at <= $1
   AND refresh_token_expires_at IS NULL
 ORDER BY access_token_expires_at, id
 LIMIT $2`
 
 const listExpiringSessionsAfterCursorQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
-WHERE access_token_expires_at IS NOT NULL
+WHERE principal_kind = 'human' AND access_token_expires_at IS NOT NULL
   AND access_token_expires_at <= $1
   AND refresh_token_expires_at IS NULL
   AND (access_token_expires_at, id) > ($2, $3)
@@ -42,6 +42,7 @@ const countSessionsByExpiryQuery = `SELECT service_id,
         AND refresh_token_expires_at IS NULL) AS refresh_usable,
        COUNT(*) AS session_count
 FROM user_sessions
+WHERE principal_kind = 'human'
 GROUP BY 1, 2, 3`
 
 // SQL projection of NOT storage.RequiresReauthentication; both active-session reads share this
@@ -56,6 +57,7 @@ const usableSessionPredicate = `(refresh_token_expires_at IS NULL
 // returns TEXT[] as a string literal ("{val1,val2}") which []string cannot absorb.
 type userSessionRecord struct {
 	ID                    id.SessionID              `db:"id"`
+	PrincipalKind         id.PrincipalKind          `db:"principal_kind"`
 	Principal             id.Principal              `db:"principal"`
 	ServiceID             id.ServiceID              `db:"service_id"`
 	CallbackID            string                    `db:"callback_id"`
@@ -86,6 +88,7 @@ type userSessionSummaryRecord struct {
 func recordToSession(r *userSessionRecord) *storage.UserSession {
 	s := &storage.UserSession{
 		ID:                    r.ID,
+		PrincipalKind:         r.PrincipalKind,
 		Principal:             r.Principal,
 		ServiceID:             r.ServiceID,
 		CallbackID:            r.CallbackID,
@@ -162,6 +165,9 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 	if session == nil {
 		return nil, rejectInput(errors.New("session cannot be nil"))
 	}
+	if session.PrincipalKind != id.PrincipalKindHuman {
+		return nil, storage.NewStorageError("Create", storage.ErrorKindValidation, nil, "session principal kind must be human")
+	}
 	if err := session.Validate(); err != nil {
 		return nil, rejectInput(err)
 	}
@@ -179,18 +185,18 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 	// which take the service row's exclusive lock before counting sessions.
 	const insertQuery = `
 		INSERT INTO user_sessions (
-			id, principal, service_id, encrypted_access_token, encrypted_refresh_token,
+			id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token,
 			token_type, access_token_expires_at, refresh_token_expires_at, scope,
 			encryption_context, initiated_at, created_at, updated_at, callback_id, upstream_client_id
 		)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+		SELECT $1, 'human', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
 		FROM thirdparty_oauth2_services AS service
 		WHERE service.id = $3
 			AND ((service.resource_url IS NULL AND $16::text = '' AND $17::text = '')
 				OR (service.resource_url IS NOT NULL AND $16::text <> '' AND $17::text <> ''
 					AND service.issuer_uri = $16::text AND service.authorization_params ->> 'resource' = $17::text))
 		FOR SHARE OF service
-		ON CONFLICT (principal, service_id)
+		ON CONFLICT (principal_kind, principal, service_id)
 	`
 	query := insertQuery + `DO NOTHING`
 	if replace {
@@ -277,7 +283,7 @@ func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.Se
 	}
 
 	var rec userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE id = $1`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND id = $1`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -301,7 +307,7 @@ func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Co
 	}
 
 	var rec userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal = $1 AND service_id = $2`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND service_id = $2`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -360,7 +366,7 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 
 	var rec userSessionRecord
 	readCtx, cancel := context.WithTimeout(lockCtx, r.adapter.timeouts.Read)
-	err = tx.GetContext(readCtx, &rec, `SELECT `+userSessionColumns+` FROM user_sessions WHERE principal = $1 AND service_id = $2 FOR UPDATE`, principal, serviceID)
+	err = tx.GetContext(readCtx, &rec, `SELECT `+userSessionColumns+` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND service_id = $2 FOR UPDATE`, principal, serviceID)
 	cancel()
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -376,6 +382,9 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	updated, err := refresh(ctx, session)
 	if err != nil {
 		return nil, err
+	}
+	if session.PrincipalKind != id.PrincipalKindHuman || session.ID != rec.ID || session.Principal != rec.Principal || session.ServiceID != rec.ServiceID {
+		return nil, storage.NewStorageError("WithLockedSession", storage.ErrorKindValidation, nil, "locked session ownership cannot change")
 	}
 	if session.CallbackID == rec.CallbackID {
 		session.UpstreamClientID = upstreamClientID
@@ -395,7 +404,7 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 		writeCtx, cancel := context.WithTimeout(commitCtx, r.adapter.timeouts.Write)
 		_, err = tx.ExecContext(writeCtx, `UPDATE user_sessions SET encrypted_access_token = $1, encrypted_refresh_token = $2,
 			access_token_expires_at = $3, refresh_token_expires_at = $4, token_type = $5, scope = $6,
-			encryption_context = $7, updated_at = $8, callback_id = $9, upstream_client_id = $10 WHERE id = $11`,
+			encryption_context = $7, updated_at = $8, callback_id = $9, upstream_client_id = $10 WHERE principal_kind = 'human' AND id = $11`,
 			session.EncryptedAccessToken, session.EncryptedRefreshToken, session.AccessTokenExpiresAt,
 			session.RefreshRejectedAt, session.TokenType, pq.Array(session.Scope), session.EncryptionContext,
 			session.UpdatedAt, session.CallbackID, session.UpstreamClientID, session.ID)
@@ -421,7 +430,7 @@ func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 	}
 
 	var records []*userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal = $1 ORDER BY created_at DESC`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 ORDER BY created_at DESC`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -449,7 +458,7 @@ func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Con
 	err = r.adapter.db.SelectContext(queryCtx, &records, `SELECT id, service_id, token_type, scope, initiated_at,
 		access_token_expires_at, refresh_token_expires_at,
 		COALESCE(octet_length(encrypted_refresh_token), 0) > 0 AS has_refresh_token
-		FROM user_sessions WHERE principal = $1 ORDER BY created_at DESC`, principal)
+		FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 ORDER BY created_at DESC`, principal)
 	if err != nil {
 		return nil, r.wrapError(err, "ListSummariesByPrincipal")
 	}
@@ -481,7 +490,7 @@ func (r *PostgresUserSessionRepository) ListActiveServiceIDsByPrincipal(ctx cont
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	ids := make([]id.ServiceID, 0)
-	err = r.adapter.db.SelectContext(queryCtx, &ids, `SELECT service_id FROM user_sessions WHERE principal = $1
+	err = r.adapter.db.SelectContext(queryCtx, &ids, `SELECT service_id FROM user_sessions WHERE principal_kind = 'human' AND principal = $1
 		AND `+usableSessionPredicate+` ORDER BY created_at DESC`, principal)
 	if err != nil {
 		return nil, r.wrapError(err, "ListActiveServiceIDsByPrincipal")
@@ -500,7 +509,7 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 	}
 
 	var records []*userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal = $1 AND ` + usableSessionPredicate + ` ORDER BY created_at DESC`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND ` + usableSessionPredicate + ` ORDER BY created_at DESC`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -556,7 +565,7 @@ func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id
 		return rejectInput(errors.New("session ID cannot be empty"))
 	}
 
-	query := `DELETE FROM user_sessions WHERE id = $1`
+	query := `DELETE FROM user_sessions WHERE principal_kind = 'human' AND id = $1`
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 	_, err = r.adapter.db.ExecContext(execCtx, query, sessionID)
@@ -575,7 +584,7 @@ func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.
 		return rejectInput(errors.New("principal and serviceID required"))
 	}
 
-	query := `DELETE FROM user_sessions WHERE principal = $1 AND service_id = $2`
+	query := `DELETE FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND service_id = $2`
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 	_, err = r.adapter.db.ExecContext(execCtx, query, principal, serviceID)

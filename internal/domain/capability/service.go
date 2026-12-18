@@ -60,7 +60,7 @@ const defaultCacheTTL = 60 * time.Second
 type Service struct {
 	groups       ports.CapabilityGroupRepository
 	capabilities ports.CapabilityRepository
-	grants       ports.UserGrantRepository
+	grants       ports.CapabilityGrantReferenceCounter
 	services     ServiceLookup
 	writeLock    ports.CapabilityModelWriteLock
 	logger       *slog.Logger
@@ -73,7 +73,7 @@ type Service struct {
 }
 
 // NewService creates a capability service.
-func NewService(groups ports.CapabilityGroupRepository, capabilities ports.CapabilityRepository, grants ports.UserGrantRepository, services ServiceLookup, logger *slog.Logger) *Service {
+func NewService(groups ports.CapabilityGroupRepository, capabilities ports.CapabilityRepository, grants ports.CapabilityGrantReferenceCounter, services ServiceLookup, logger *slog.Logger) *Service {
 	if groups == nil || capabilities == nil || grants == nil || services == nil || logger == nil {
 		panic("capability.NewService: dependencies must not be nil")
 	}
