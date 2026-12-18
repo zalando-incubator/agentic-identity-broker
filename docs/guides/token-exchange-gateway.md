@@ -289,6 +289,12 @@ grant_context:
   enabled: true
 ```
 
+`input.context.subject_category` (`human` or `agent`) tells the policy whether the subject is a
+user or an agent acting as itself. With `grant_context.enabled: true` it comes from the broker's
+permit. With `grant_context.enabled: false` it comes from the broker's token-exchange response,
+so it is absent on a request that carries no MCP body, where the policy runs before the exchange.
+ExtProc never defaults or derives it.
+
 The sample policy
 [`examples/policies/capability-tool-map.rego`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/policies/capability-tool-map.rego)
 maps each tool to one capability canonical ID and denies by default:

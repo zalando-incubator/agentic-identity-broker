@@ -58,10 +58,10 @@
 
 ### Phase 2b: Configuration Design [MANDATORY]
 
-- [ ] T010 Confirm that no configuration key is added for the broker or the gateway and record it in the PR description (CFG-001; R21)
-- [ ] T011 [P] Change the description of `token_exchange.claim_extraction.agent_subject_expression` in `docs/configuration.md` and in the comments of the files under `examples/config/` that set it: a match takes the agent-subject path; keep the warning that an override must keep matching broker self tokens (CFG-002)
-- [ ] T012 [P] State in `docs/guides/token-exchange-gateway.md` where `subject_category` comes from for each value of the gateway's `grant_context.enabled` (CFG-003)
-- [ ] T013 Verify that `charts/agentic-identity-broker/` needs no change, because no parameter of a chart-managed workload changes and ExtProc keeps its own configuration path under ADR `011-extproc-standalone-binary` (Principle VII)
+- [X] T010 Confirm that no configuration key is added for the broker or the gateway and record it in the PR description (CFG-001; R21)
+- [X] T011 [P] Change the description of `token_exchange.claim_extraction.agent_subject_expression` in `docs/configuration.md` and in the comments of the files under `examples/config/` that set it: a match takes the agent-subject path; keep the warning that an override must keep matching broker self tokens (CFG-002)
+- [X] T012 [P] State in `docs/guides/token-exchange-gateway.md` where `subject_category` comes from for each value of the gateway's `grant_context.enabled` (CFG-003)
+- [X] T013 Verify that `charts/agentic-identity-broker/` needs no change, because no parameter of a chart-managed workload changes and ExtProc keeps its own configuration path under ADR `011-extproc-standalone-binary` (Principle VII)
 
 **Checkpoint**: Configuration descriptions updated; deployment contract verified unchanged
 
