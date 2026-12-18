@@ -230,7 +230,7 @@ func (s *AgentGrantService) validateSelection(ctx context.Context, agent *storag
 	}
 	selection, err := capability.AgentGrantSelection(agent, byID, defs, requested)
 	if err != nil {
-		var invalid *capability.SelectionError
+		var invalid *capability.AgentGrantSelectionError
 		if errors.As(err, &invalid) {
 			if invalid.CapabilityID != (id.CapabilityID{}) {
 				return nil, agentGrantValidationError(string(AgentGrantIneligibleCapability), fmt.Sprintf("capability %s is not effective for the agent in permission set %s", invalid.CapabilityID, invalid.PermissionSetID))
@@ -249,7 +249,7 @@ func (s *AgentGrantService) validateSelection(ctx context.Context, agent *storag
 		if !present {
 			continue
 		}
-		for _, candidate := range capability.EffectiveForAgent(agent, byID[entry.PermissionSetID], entry, defs) {
+		for _, candidate := range capability.Offered(agent, byID[entry.PermissionSetID], entry, defs) {
 			if slices.Contains(ids, candidate.CapabilityID) {
 				granted = append(granted, candidate)
 			}

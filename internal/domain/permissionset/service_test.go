@@ -128,12 +128,10 @@ func (s *stubGrantRepository) DeleteByPrincipalAndAgentID(_ context.Context, _ i
 func (s *stubGrantRepository) ListByPrincipal(_ context.Context, _ id.Principal) ([]storage.UserGrant, error) {
 	return nil, nil
 }
-func (s *stubGrantRepository) CountAgentsByPrincipalAndServiceID(_ context.Context, _ id.Principal, _ id.ServiceID) (int, error) {
-	return 0, nil
-}
-func (s *stubGrantRepository) ListByPrincipalAndServiceID(_ context.Context, _ id.Principal, _ id.ServiceID) ([]id.AgentID, error) {
+func (s *stubGrantRepository) ListIncludingExpiredByPrincipal(_ context.Context, _ id.Principal) ([]storage.UserGrant, error) {
 	return nil, nil
 }
+
 func (s *stubGrantRepository) CountGrantsReferencingPermissionSet(_ context.Context, _ id.PermissionSetID) (int, error) {
 	return 0, nil
 }
@@ -896,7 +894,7 @@ func agentDeclaring(entries ...storage.AgentPermissionSetEntry) *storage.Agent {
 
 func requires(agent *storage.Agent, services ...id.ServiceID) *storage.Agent {
 	for _, serviceID := range services {
-		agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID, RequirementType: storage.RequirementTypeMandatory})
+		agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: serviceID, RequirementType: storage.RequirementTypeOptional})
 	}
 	return agent
 }
@@ -939,6 +937,22 @@ func TestUpdateRejectsChangesThatInvalidateDeclaringAgents(t *testing.T) {
 				storage.AgentPermissionSetEntry{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeMandatory},
 				storage.AgentPermissionSetEntry{PermissionSetID: f.alsoA.ID, RequirementType: storage.RequirementTypeOptional},
 			), f.serviceA),
+			updated: f.without(f.capA),
+		},
+		{
+			name:   "leaves a mandatory service requirement to optional sets only",
+			reason: "service requirements no capability covers: [" + f.serviceA.String() + "] (a mandatory service requirement needs a mandatory permission set)",
+			agent: &storage.Agent{
+				ID: id.NewAgentID(), ConsentGranularity: storage.ConsentGranularityCapabilities,
+				PermissionSets: []storage.AgentPermissionSetEntry{
+					{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeMandatory},
+					{PermissionSetID: f.alsoA.ID, RequirementType: storage.RequirementTypeOptional},
+				},
+				ServiceRequirements: []storage.ServiceRequirement{
+					{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory},
+					{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional},
+				},
+			},
 			updated: f.without(f.capA),
 		},
 		{

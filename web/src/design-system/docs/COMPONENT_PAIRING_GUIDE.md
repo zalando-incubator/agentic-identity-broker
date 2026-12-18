@@ -366,6 +366,10 @@ Real-world examples showing how to combine design system components with exact s
 
 ### Pattern: Segmented Control (Equal Actions)
 
+For a single choice that applies a mode or preset, use the `SegmentedControl` primitive in
+`components/inputs/SegmentedControl`. It provides radio-group semantics and roving focus. The
+markup below shows its visual recipe only.
+
 ```tsx
 <div className="inline-flex rounded-lg border border-neutral-300 p-1 bg-neutral-50">
   <button

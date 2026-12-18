@@ -398,10 +398,9 @@ func TestAgentGrantRepository_SaveStoresEmptySelectionAsArray(t *testing.T) {
 	}
 	assertServiceReferenceQueryWorks := func() {
 		t.Helper()
-		var referenced bool
-		require.NoError(t, adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, id.NewServiceID().String()).Scan(&referenced),
-			"service deletion reads every grant's selections")
-		assert.False(t, referenced)
+		count, err := NewUserGrantRepository(adapter).CountActiveGrantsReferencingCapability(ctx, id.NewCapabilityID())
+		require.NoError(t, err, "capability deletion reads every grant's selections")
+		assert.Zero(t, count)
 	}
 
 	created, err := repo.Save(ctx, grant, nil)

@@ -42,8 +42,8 @@ func TestPostgresMigrationTemplates(t *testing.T) {
 			require.ErrorIs(t, err, os.ErrNotExist, "cloned database must include every repository migration")
 		}
 
-		pg.ExecuteSQL(t, firstDB, `INSERT INTO agents (id, display_name, description)
-			VALUES ('10000000-0000-0000-0000-000000000001', 'isolated agent', 'migration fixture');`)
+		pg.ExecuteSQL(t, firstDB, `INSERT INTO agents (id, display_name, description, consent_granularity)
+			VALUES ('10000000-0000-0000-0000-000000000001', 'isolated agent', 'migration fixture', 'services');`)
 		require.Equal(t, "0", pg.QuerySQL(t, secondDB, `SELECT COUNT(*) FROM agents
 			WHERE id = '10000000-0000-0000-0000-000000000001';`))
 

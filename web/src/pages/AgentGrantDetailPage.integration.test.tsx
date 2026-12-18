@@ -106,6 +106,8 @@ describe('AgentGrantDetailPage - Integration', () => {
           id: 'files', name: 'Files access', description: 'Project files',
           service_scopes: [{ service_id: 'github', requirement_type: 'optional' }],
         },
+        read_only_preset: [],
+        required_service_ids: [],
       }],
     };
     const previousGrant = { ...mockGrant, granted_permission_sets: { files: ['github'] } };
@@ -284,6 +286,8 @@ describe('AgentGrantDetailPage - Integration', () => {
             { service_id: 'birch', requirement_type: 'optional' },
           ],
         },
+        read_only_preset: [],
+        required_service_ids: [],
       }],
     };
     const services = [

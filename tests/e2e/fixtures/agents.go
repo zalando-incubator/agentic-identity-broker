@@ -19,13 +19,14 @@ func DefaultPermissionSets() []storage.AgentPermissionSetEntry {
 func newTestAgent(clientID *id.ClientID, displayName, description string) *storage.Agent {
 	now := time.Now()
 	return &storage.Agent{
-		ID:             id.NewAgentID(),
-		ClientID:       clientID,
-		DisplayName:    displayName,
-		Description:    description,
-		PermissionSets: DefaultPermissionSets(),
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:                 id.NewAgentID(),
+		ClientID:           clientID,
+		DisplayName:        displayName,
+		Description:        description,
+		PermissionSets:     DefaultPermissionSets(),
+		ConsentGranularity: storage.ConsentGranularityServices,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 }
 

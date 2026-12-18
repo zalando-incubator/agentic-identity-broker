@@ -295,6 +295,7 @@ const (
 	ConsentGrantExpired               ConsentReason = "grant_expired"
 	ConsentPermissionSetUndeclared    ConsentReason = "permission_set_undeclared"
 	ConsentCapabilityStale            ConsentReason = "capability_stale"
+	ConsentMandatoryCapabilityMissing ConsentReason = "mandatory_capability_missing"
 	ConsentIncludedSessionMissing     ConsentReason = "included_session_missing"
 	ConsentIncludedSessionUnusable    ConsentReason = "included_session_unusable"
 	ConsentMandatorySessionMissing    ConsentReason = "mandatory_session_missing"

@@ -25,12 +25,13 @@ func seedAgent(t *testing.T, adapter *Adapter, agentID id.AgentID) {
 	ctx := context.Background()
 	repo := NewAgentRepository(adapter)
 	agent := &storage.Agent{
-		ID:          agentID,
-		ClientID:    ptr.To(id.ClientID("test-client-" + agentID.String()[:8])),
-		DisplayName: "Test Agent",
-		Description: "seeded for FK constraint",
-		CreatedAt:   time.Now().UTC(),
-		UpdatedAt:   time.Now().UTC(),
+		ConsentGranularity: storage.ConsentGranularityServices,
+		ID:                 agentID,
+		ClientID:           ptr.To(id.ClientID("test-client-" + agentID.String()[:8])),
+		DisplayName:        "Test Agent",
+		Description:        "seeded for FK constraint",
+		CreatedAt:          time.Now().UTC(),
+		UpdatedAt:          time.Now().UTC(),
 	}
 	attachTestPermissionSet(t, adapter, agent)
 	err := repo.Create(ctx, agent)

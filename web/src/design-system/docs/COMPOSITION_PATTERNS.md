@@ -429,6 +429,41 @@ import { DelegationList } from '@/components/consent/DelegationList';
 </Stack>;
 ```
 
+### Capability Consent Row
+
+Used by the capability consent screen (`CapabilitySetsList`, `CapabilitySetCard`) and the delegation detail (`DelegationSummary`) of agents in the `capabilities` Consent Granularity. Agents in the `services` granularity keep `PermissionSetsList` and `PermissionSetCard` unchanged.
+
+| Need | Component | Notes |
+| --- | --- | --- |
+| Global Read-only mode | `Switch` with `label` | Boolean only. A Partly state shows it off with a `Badge` passed as `status` (see ACCESSIBILITY_GUIDE.md, Switch with a Mixed State) |
+| Include an optional set | `Switch` with `aria-label="Toggle {set}"` | No visible label, as on the per-service row |
+| Preset per set | `SegmentedControl` (`Read-only`, `Full`) | `value={null}` when the selection matches neither preset; omitted when both presets are equal |
+| Partly, Custom, Keeps write access | `Badge variant="warning"`, `size="sm"`, `shape="rounded"` | Text, plus an icon for Partly; never colour alone |
+| Show or hide the capabilities | `Accordion` with one item | Title "Show what {preset} includes", then "Hide details" |
+| Capabilities | `Checkbox` under an `h4` group heading | Locked mandatory capability: `disabled` and checked, described "Required by this agent" |
+| Row accent | `border-l-4` | `border-success-primary` for an included set, `border-warning-primary` when it keeps write access, `border-transparent` when switched off |
+| Full and Read-only on the detail, Connected, Active | `Badge` with `bg-success-light text-success-dark border-success-primary` | Small text needs 4.5:1, which white on `success-primary` misses |
+
+No permission-set row or capability names a service or a scope. Only a requested-service group heading names the service the agent asked for.
+
+```tsx
+<Switch
+  checked={mode === 'on'}
+  onChange={setReadOnlyMode}
+  label="Read-only mode"
+  status={mode === 'partly' && <Badge variant="warning" size="sm" shape="rounded" iconBefore={<PartlyIcon />}>Partly</Badge>}
+/>
+
+<SegmentedControl
+  aria-label={`Preset for ${set.name}`}
+  size="sm"
+  options={[{ value: 'read-only', label: 'Read-only' }, { value: 'full', label: 'Full' }]}
+  value={preset === 'custom' ? null : preset}
+  onChange={applyPreset}
+/>
+{preset === 'custom' && <Badge variant="warning" size="sm" shape="rounded">Custom</Badge>}
+```
+
 ## Modal & Overlay Patterns
 
 ### Confirmation Dialog

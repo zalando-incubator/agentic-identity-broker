@@ -14,7 +14,7 @@
  * - WCAG 2.1 AA compliant
  */
 
-import React from 'react';
+import React, { useId } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@design-system/utils';
 
@@ -47,6 +47,8 @@ export interface CheckboxProps
     VariantProps<typeof checkboxVariants> {
   /** Label text displayed next to checkbox */
   label?: string;
+  /** Inline content after the label, such as a status badge */
+  labelAddon?: React.ReactNode;
   /** Description text displayed below label */
   description?: string;
   /** Error message (changes variant to error) */
@@ -82,6 +84,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
     {
       size = 'md',
       label,
+      labelAddon,
       description,
       errorMessage,
       successMessage,
@@ -89,10 +92,18 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
       id,
       disabled = false,
       checked,
+      'aria-describedby': ariaDescribedBy,
       ...props
     },
     ref,
   ) => {
+    const generatedId = useId();
+    const messageId = `${id ?? generatedId}-message`;
+    const hasMessage = Boolean(description || errorMessage || successMessage);
+    const describedBy =
+      [ariaDescribedBy, hasMessage ? messageId : undefined].filter(Boolean).join(' ') ||
+      undefined;
+
     // Determine variant based on error/success state
     const variant = errorMessage
       ? 'error'
@@ -110,6 +121,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             type="checkbox"
             checked={checked}
             disabled={disabled}
+            aria-describedby={describedBy}
             className={cn(
               checkboxVariants({ size, variant }),
               'accent-current',
@@ -124,31 +136,36 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
         {(label || description || errorMessage || successMessage) && (
           <div className="flex flex-col gap-1">
             {label && (
-              <label
-                htmlFor={id}
-                className={cn(
-                  'text-sm font-medium',
-                  disabled
-                    ? 'text-neutral-500 cursor-not-allowed'
-                    : 'text-neutral-900 cursor-pointer',
-                )}
-              >
-                {label}
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor={id}
+                  className={cn(
+                    'text-sm font-medium',
+                    disabled
+                      ? 'text-neutral-500 cursor-not-allowed'
+                      : 'text-neutral-900 cursor-pointer',
+                  )}
+                >
+                  {label}
+                </label>
+                {labelAddon}
+              </div>
             )}
 
             {description && !errorMessage && !successMessage && (
-              <p className="text-xs text-neutral-600">{description}</p>
+              <p id={messageId} className="text-xs text-neutral-600">
+                {description}
+              </p>
             )}
 
             {errorMessage && (
-              <p className="text-xs text-error-primary font-medium">
+              <p id={messageId} className="text-xs text-error-primary font-medium">
                 {errorMessage}
               </p>
             )}
 
             {successMessage && !errorMessage && (
-              <p className="text-xs text-success-primary font-medium">
+              <p id={messageId} className="text-xs text-success-primary font-medium">
                 {successMessage}
               </p>
             )}

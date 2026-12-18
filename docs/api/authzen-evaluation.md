@@ -128,7 +128,8 @@ service that a grant includes is always defined by one of its capabilities. Clie
 accept the value.
 
 A grant that holds a capability its permission set no longer includes is denied with
-`grant_permission_set_missing`. A grant that holds a capability the agent no longer declares is
+`grant_permission_set_missing`. So is a grant whose resolved capabilities lack one that has since
+become mandatory, for example a Read-only approval after a write capability became mandatory. A grant that holds a capability the agent no longer declares is
 denied with `grant_permission_set_undeclared`. Both carry the consent URL, so the user can consent
 again.
 

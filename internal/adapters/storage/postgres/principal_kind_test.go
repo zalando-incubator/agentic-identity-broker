@@ -492,23 +492,14 @@ func TestGrantPrincipalKindMethodInventory(t *testing.T) {
 			require.NoError(t, err)
 			assert.Empty(t, grants)
 		},
-		"UserGrantQueryRepository.CountAgentsByPrincipalAndServiceID": func(t *testing.T, f *grantKindFixture) {
-			count, err := f.repo.CountAgentsByPrincipalAndServiceID(ctx, f.human.Principal, f.serviceID)
+		"UserGrantQueryRepository.ListIncludingExpiredByPrincipal": func(t *testing.T, f *grantKindFixture) {
+			grants, err := f.repo.ListIncludingExpiredByPrincipal(ctx, f.human.Principal)
 			require.NoError(t, err)
-			assert.Equal(t, 1, count)
+			assert.Equal(t, []storage.UserGrant{*f.human}, grants)
 			f.removeHuman(t)
-			count, err = f.repo.CountAgentsByPrincipalAndServiceID(ctx, f.human.Principal, f.serviceID)
+			grants, err = f.repo.ListIncludingExpiredByPrincipal(ctx, f.human.Principal)
 			require.NoError(t, err)
-			assert.Zero(t, count)
-		},
-		"UserGrantQueryRepository.ListByPrincipalAndServiceID": func(t *testing.T, f *grantKindFixture) {
-			agents, err := f.repo.ListByPrincipalAndServiceID(ctx, f.human.Principal, f.serviceID)
-			require.NoError(t, err)
-			assert.Equal(t, []id.AgentID{f.human.AgentID}, agents)
-			f.removeHuman(t)
-			agents, err = f.repo.ListByPrincipalAndServiceID(ctx, f.human.Principal, f.serviceID)
-			require.NoError(t, err)
-			assert.Empty(t, agents)
+			assert.Empty(t, grants)
 		},
 	}
 	interfaces := []reflect.Type{
@@ -614,18 +605,12 @@ func TestGrantPrincipalKindAllKindReferences(t *testing.T) {
 				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only grant protects permission set")
 				err = NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.serviceID)
 				require.ErrorAs(t, err, &storageErr)
-				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "agent-only grant protects provider deletion")
-				var referenced bool
-				require.NoError(t, f.adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, f.serviceID).Scan(&referenced))
-				assert.True(t, referenced, "agent-only grant protects provider identity")
+				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind, "the granted capability protects provider deletion")
 			}
 			_, err = f.adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE id = $2`, time.Now().Add(-time.Hour), f.agent.ID)
 			require.NoError(t, err)
 		}
 	}
-	var referenced bool
-	require.NoError(t, f.adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, f.serviceID).Scan(&referenced))
-	assert.False(t, referenced, "expired agent grant does not protect provider identity")
 	deleted, err := NewPermissionSetRepository(f.adapter).Delete(ctx, entry.PermissionSetID)
 	require.NoError(t, err)
 	assert.True(t, deleted, "expired agent grant does not prevent permission-set deletion")

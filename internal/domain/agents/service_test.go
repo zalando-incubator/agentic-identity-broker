@@ -715,12 +715,13 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 	agent.ServiceRequirements[1].RequireAllScopes = false
 	agent.ServiceAccountLinks[serviceID] = id.NewServiceAccountID()
 	fields := agentAuditFields(t, capture.records[0])
-	require.Len(t, fields, 5)
+	require.Len(t, fields, 6)
 	assert.Equal(t, want.ServiceAccountLinks, fields["service_account_links"])
 	assert.Equal(t, "agents.agent.created", fields["event"])
 	assert.Equal(t, want.ID, fields["agent_id"])
 	assert.Equal(t, want.PermissionSets, fields["permission_sets"])
 	assert.Equal(t, want.ServiceRequirements, fields["service_requirements"])
+	assert.Equal(t, storage.ConsentGranularityServices, fields["consent_granularity"], "derived when omitted")
 }
 
 func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
@@ -743,6 +744,8 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 			{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeMandatory, RequireAllScopes: true},
 		},
 	}
+	// A mandatory service requirement needs a mandatory permission set.
+	agent.PermissionSets[0].RequirementType = storage.RequirementTypeMandatory
 	agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: id.NewServiceAccountID()}
 	wantNew := agent.Copy()
 	writes := 0
@@ -777,7 +780,7 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	agent.ServiceRequirements[0].RequiredScopes[0] = "mutated"
 	agent.ServiceAccountLinks[serviceID] = id.NewServiceAccountID()
 	fields := agentAuditFields(t, capture.records[0])
-	require.Len(t, fields, 9)
+	require.Len(t, fields, 11)
 	assert.Equal(t, wantNew.ServiceAccountLinks, fields["service_account_links"])
 	assert.Equal(t, wantPrevious.ServiceAccountLinks, fields["previous_observed_service_account_links"])
 	assert.Equal(t, "agents.agent.updated", fields["event"])
@@ -787,6 +790,8 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	assert.Equal(t, wantPrevious.PermissionSets, fields["previous_observed_permission_sets"])
 	assert.Equal(t, wantPrevious.ServiceRequirements, fields["previous_observed_service_requirements"])
 	assert.Equal(t, wantPrevious.UpdatedAt.UTC().Format(time.RFC3339Nano), fields["previous_observed_updated_at"])
+	assert.Equal(t, storage.ConsentGranularityServices, fields["consent_granularity"])
+	assert.Equal(t, storage.ConsentGranularity(""), fields["previous_observed_consent_granularity"])
 }
 
 func TestUpdateAuditsSuccessfulUnchangedDefinition(t *testing.T) {
@@ -1016,11 +1021,11 @@ func TestWritesAcceptCapabilityListsThatTightenTheSet(t *testing.T) {
 		reqs    []storage.ServiceRequirement
 	}{
 		{name: "every set capability", entries: []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}},
-			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
 		{name: "subset restating mandatory", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))},
-			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}}},
 		{name: "makes an optional capability mandatory", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capB, storage.RequirementTypeMandatory))},
-			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeMandatory}}},
+			reqs: []storage.ServiceRequirement{{ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}},
 		{name: "keeps an optional capability optional", entries: []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeOptional))}},
 	} {
 		for _, operation := range agentWriteOperations {
@@ -1072,12 +1077,12 @@ func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
 		ServiceScopes: []storage.CapabilityServiceScope{{ServiceID: f.serviceA, Scopes: []string{"a"}}, {ServiceID: f.serviceB, Scopes: []string{"b"}}}}
 	twoServices.Capabilities = []storage.CapabilityEntry{{CapabilityID: shared, RequirementType: storage.RequirementTypeOptional}}
 	resolver := capability.NewDefinitions(append([]storage.Capability{sharedDefinition}, mapValues(f.catalog.Definitions())...))
-	both := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}
+	both := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}, {ServiceID: f.serviceB, RequirementType: storage.RequirementTypeOptional}}
 
 	repo := newMockAgentRepo()
 	svc := NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set, twoServices.ID: twoServices}).WithCapabilities(definitionsResolver(resolver))
 	agent := desiredAgent()
-	agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional}}
+	agent.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeMandatory}}
 	agent.ServiceRequirements = both
 	require.NoError(t, svc.Create(context.Background(), agent), "one capability on two services covers both requirements")
 
@@ -1094,7 +1099,7 @@ func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
 	combined.ServiceRequirements = both
 	require.NoError(t, svc.Create(context.Background(), combined), "another declared set covers the service the list leaves out")
 
-	onlyA := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}
+	onlyA := []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeOptional}}
 	notGrantable := desiredAgent()
 	notGrantable.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: twoServices.ID, RequirementType: storage.RequirementTypeOptional}}
 	notGrantable.ServiceRequirements = onlyA
@@ -1340,4 +1345,53 @@ func TestReconcileReadsAgentUnderCapabilityModelWriteLock(t *testing.T) {
 	assert.Equal(t, "ops-copilot", *agent.CanonicalID)
 	require.NotNil(t, repo.agents[existing.ID].CanonicalID)
 	assert.Equal(t, "ops-copilot", *repo.agents[existing.ID].CanonicalID)
+}
+
+func TestDeriveConsentGranularity(t *testing.T) {
+	listed := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(),
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeOptional}}}
+	whole := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID()}
+	empty := storage.AgentPermissionSetEntry{PermissionSetID: id.NewPermissionSetID(), Capabilities: []storage.CapabilityEntry{}}
+
+	assert.Equal(t, storage.ConsentGranularityServices, DeriveConsentGranularity(nil))
+	assert.Equal(t, storage.ConsentGranularityServices, DeriveConsentGranularity([]storage.AgentPermissionSetEntry{whole, empty}))
+	assert.Equal(t, storage.ConsentGranularityCapabilities, DeriveConsentGranularity([]storage.AgentPermissionSetEntry{whole, listed}))
+}
+
+func TestCreateAndUpdateConsentGranularity(t *testing.T) {
+	listed := []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeMandatory,
+		Capabilities: []storage.CapabilityEntry{{CapabilityID: id.NewCapabilityID(), RequirementType: storage.RequirementTypeMandatory}}}}
+	newAgent := func(granularity storage.ConsentGranularity, sets []storage.AgentPermissionSetEntry) *storage.Agent {
+		return &storage.Agent{DisplayName: "Workspace Assistant", Description: "Calendar", PermissionSets: sets, ConsentGranularity: granularity}
+	}
+
+	t.Run("create derives an omitted value", func(t *testing.T) {
+		repo := newMockAgentRepo()
+		svc := newTestService(repo, true)
+		agent := newAgent("", testPermissionSets())
+		require.NoError(t, svc.Create(context.Background(), agent))
+		assert.Equal(t, storage.ConsentGranularityServices, repo.agents[agent.ID].ConsentGranularity)
+	})
+	t.Run("create keeps an explicit value", func(t *testing.T) {
+		repo := newMockAgentRepo()
+		svc := newTestService(repo, true)
+		agent := newAgent(storage.ConsentGranularityCapabilities, testPermissionSets())
+		require.NoError(t, svc.Create(context.Background(), agent))
+		assert.Equal(t, storage.ConsentGranularityCapabilities, repo.agents[agent.ID].ConsentGranularity)
+	})
+	t.Run("replace derives an omitted value again", func(t *testing.T) {
+		repo := newMockAgentRepo()
+		existing := newAgent(storage.ConsentGranularityCapabilities, testPermissionSets())
+		existing.ID = id.NewAgentID()
+		repo.agents[existing.ID] = existing.Copy()
+		svc := newTestService(repo, true)
+		replacement := newAgent("", testPermissionSets())
+		require.NoError(t, svc.Update(context.Background(), existing.ID, replacement, UpdateInput{}))
+		assert.Equal(t, storage.ConsentGranularityServices, repo.agents[existing.ID].ConsentGranularity)
+	})
+	t.Run("an agent with capability lists derives capabilities", func(t *testing.T) {
+		agent := newAgent("", listed)
+		applyConsentGranularity(agent)
+		assert.Equal(t, storage.ConsentGranularityCapabilities, agent.ConsentGranularity)
+	})
 }

@@ -377,12 +377,8 @@ func (r *testGrantRepo) ListByPrincipal(ctx context.Context, principal id.Princi
 	panic("unexpected ListByPrincipal")
 }
 
-func (r *testGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	panic("unexpected CountAgentsByPrincipalAndServiceID")
-}
-
-func (r *testGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	panic("unexpected ListByPrincipalAndServiceID")
+func (r *testGrantRepo) ListIncludingExpiredByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListIncludingExpiredByPrincipal")
 }
 
 func (r *testGrantRepo) CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error) {
