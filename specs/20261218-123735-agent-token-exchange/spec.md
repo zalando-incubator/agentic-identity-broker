@@ -583,7 +583,7 @@ flowchart TD
 
 **Domain Events**: No owner-visible ledger event is added. Exchange and delegation-check audit records gain members (FR-029).
 
-Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision and Resolved Grant, which today say that no runtime agent-subject access exists.
+Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision, Resolved Grant and PermitResolver, which today say that no runtime agent-subject access exists.
 
 ### Configuration Requirements *(if applicable - document before implementation)*
 

@@ -10,7 +10,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 
 - **One branch**: `tokenexchange.GrantResolver` classifies the subject with the unchanged detector. A detected agent subject takes the agent-subject branch instead of the rejection of ADR `045-agent-subject-impersonation` decision 6. Token exchange and the delegation check share the resolver, so both decide alike. The human path does not change.
 - **Request-time checks**: grant present and not expired, grant not stale (one pure rule in `capability/rules.go`), coverage with `servicescope.Cover`, link for the requested service, effective scopes within the linked account's ceiling. Each denial has one reason code and no consent link.
-- **Delegation check**: stops after the ceiling check and reads the account through the credential-free ceiling reader. A permit carries `subject_category: agent`, the agent UUID as subject and the grant version.
+- **Delegation check**: stops after the ceiling check and reads the account through the credential-free ceiling reader. A permit carries `subject_category: agent`, no `subject`, the agent as `agent.id` and the grant version.
 - **Exchange**: a new `oauth2session.ServiceAccountSessionService` reads the full account, repeats the ceiling check on it, refuses an account that is not ready, reuses or replaces the service-account session, and obtains the token from a Token Source. The stored-JWT source returns the stored JWT unchanged.
 - **Service-account session**: an agent-kind `user_sessions` row with the account, the account version and the scopes it was obtained for (migration `062`). The operator's session sweep removes service-account sessions whose grant or link is gone.
 - **Gateway**: `subject_category` reaches the policy input in both modes; agent-subject denials become `403 access_denied`; for agents, result reuse is bound to the Grant Revision; the approval gate denies an agent for lack of a principal.
@@ -37,7 +37,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: The spec's Domain Model and [data-model.md](data-model.md) document Service Account Session, the value objects (Subject Category, Token Source, Excess Access), the binding decision order and the ports.
-- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain three terms and revise eleven (data-model.md, Glossary changes), in Phase 2a.
+- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain three terms and revise twelve (data-model.md, Glossary changes), in Phase 2a.
 - [x] **Entity IDs**: No new UUID-keyed entity. A service-account session reuses `SessionID`. `id.SubjectCategory` is a string value type and is documented in `internal/domain/id/AGENTS.md` (ADR `013-strongly-typed-entity-ids`).
 - [x] **Configuration Design**: No key is added (CFG-001, research R21). The spec's "Shared cast and setup" shows the two existing keys whose meaning changes.
 - [x] **Config Examples**: The comments on `agent_subject_expression` in `examples/config/` and the descriptions in `docs/configuration.md` change (CFG-002, CFG-003).
@@ -69,7 +69,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 ### Post-design re-check
 
 - [x] Phase 1 added no configuration key, chart value or UI change.
-- [x] Every API change is additive or affects only agent-subject tokens; `reason_user` becomes optional only for responses that state `subject_category: agent`.
+- [x] Every API change is additive or affects only agent-subject tokens; `reason_user` and the permit's `subject` become optional only for responses that state `subject_category: agent`.
 - [x] The migration stays atomic; ADR `039-concurrent-session-expiry-index` is not extended. Nullable columns keep the upgrade rolling (research R20).
 - [x] One coding-standard amendment is needed and planned in the same PR: LOGGING.md § 8 for audit records of agent-subject requests (Principle XV, [contracts/observability.md](contracts/observability.md) § 6).
 - [x] The observability contract lists every new log event, span, span attribute and the one new metric instrument.
@@ -107,7 +107,7 @@ specs/20261218-123735-agent-token-exchange/
 │   ├── migration-062.md
 │   └── observability.md
 ├── adrs/
-│   └── 20261218-132438-agent-subject-token-exchange.md   # moved to adrs/ by the first task
+│   └── 20261218-132438-agent-subject-token-exchange.md   # moved to adrs/ in Phase 1
 ├── checklists/
 └── tasks.md             # created by /speckit-tasks
 ```
@@ -269,7 +269,7 @@ Order of delivery follows the dependencies, not the priorities alone: User Story
 
 - **`capability`**: table-driven `AgentGrantStale` for the four conditions, missing definitions, omitted agent capability list, and a matching grant.
 - **`tokenexchange` resolver**: one test per decision rule 5–9 with local port doubles, asserting the detail, no `error_uri`, no `scope`, and which dependencies were not called; a read failure at each step is a server error; a detection failure calls nothing after it; the agent owner is the loaded agent when `sub` differs from the agent ID; human tests unchanged.
-- **`tokenexchange` evaluation**: agent permit projection (`subject.id`, `subject_category`, `grant.version`, freshness bounded by expiry), agent-subject denial classification with an empty consent URL, human denial still with its URL, no status `400` for an agent subject.
+- **`tokenexchange` evaluation**: agent permit projection (no `subject`, `subject_category`, `grant.version`, freshness bounded by expiry), agent-subject denial classification with an empty consent URL, human denial still with its URL, no status `400` for an agent subject.
 - **`tokenexchange` service**: agent-subject response members, no `scope`, `expires_in` present and omitted, fail-closed without a service-account token provider, error descriptions per condition.
 - **`oauth2session.ServiceAccountSessionService`**: each reuse condition, replacement keeps the session ID, account gone, ceiling repeated on the full account, not ready, expired session never returned, unknown kind, excess scopes, coalescing of concurrent requests, key includes the kind, the account, its version and the scopes.
 - **`oauth2session.StoredJWTSource`**: byte-for-byte return with the test encryption adapter, wrong context, unsupported format and use.
@@ -277,7 +277,7 @@ Order of delivery follows the dependencies, not the priorities alone: User Story
 - **`storage.UserSession`**: presence rule for the three fields per kind, no refresh token on an agent row, `Reusable`.
 - **Dependency allow-list**: `ServiceAccountSessionService` and the resolver's agent-subject dependencies (research R16).
 - **Handlers**: rendering of `subject_category`, `grant.version`, omitted `reason_user`, the error-body member, the sweep member; exact audit key sets, no `principal`, anonymous `actor`, no stored JWT in any record.
-- **ExtProc**: `ContextInput` shape with and without the member in each mode; permit parsing (`grant.version` required for agents, invalid category); denial parsing without `reason_user` only for agents; response table of the gateway contract; binding equality for agent and human permits and category mismatch; approval refusal without a gate call; cached exchange result keeps the category.
+- **ExtProc**: `ContextInput` shape with and without the member in each mode; permit parsing (`grant.version` required for agents, invalid category); denial parsing without `reason_user` only for agents; response table of the gateway contract; binding equality for agent and human permits and category mismatch; approval denied by the gate for an agent; cached exchange result keeps the category.
 
 **Integration tests**:
 

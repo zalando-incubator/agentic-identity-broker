@@ -51,7 +51,7 @@
 
 - [ ] T006 Review data-model.md against the spec's Domain Model: entities, value objects and the binding order of decision rules 1–13 (FR-004 to FR-016; Principle V)
 - [ ] T007 [P] Add Service Account Session, Token Source and Excess Access to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model, Glossary changes)
-- [ ] T008 Revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision and Resolved Grant in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
+- [ ] T008 Revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision, Resolved Grant and PermitResolver in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
 - [ ] T009 Document in `ARCHITECTURE.md` the agent-subject branch of the token-exchange flow, the invariants "checks before any session" and "a Service Account Session is a cache", and the extended principal-state inventory of the ADR's decision 12 (FR-002, SR-002; Principle II)
 
 **Checkpoint**: Domain model and glossary documented
@@ -67,7 +67,7 @@
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [ ] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.5.0`: `subject_category` and `grant.version` on `GrantContext`, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
+- [ ] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.5.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
 - [ ] T015 [P] Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.3.0`: `service_account_sessions_removed` on `SessionSweepResult`, the operation description and the example (API-007)
 - [ ] T016 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
 - [ ] T017 [P] Update the API version statements in `ARCHITECTURE.md` and regenerate the rendered reference under `docs/reference/api.md` and `docs/api/` (Principle IV)
@@ -172,7 +172,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 - [ ] T061 [US1] Implement the branch in `GrantResolver.Resolve` in `internal/domain/tokenexchange/grant_resolver.go`: classify with `ResolveSubject`, finalize the security context with the anonymous actor and the calling peer for an agent subject, keep the human path byte for byte (FR-003, FR-004, FR-005; R1, R2, R15)
 - [ ] T062 [US1] Implement Rules 5–9 in `internal/domain/tokenexchange/agent_subject_grant.go` under the span `tokenexchange.resolve_agent_grant`: grant read and expiry, `AgentGrantStale`, coverage through the existing `resolveGrantCoverage`, link load, credential-free ceiling read and `CeilingContains` (FR-006 to FR-010, SR-004; R3, R5)
-- [ ] T063 [US1] Project the agent permit in `internal/domain/tokenexchange/evaluation.go` (subject, category, grant version, freshness) and add `subject_category: human` to the human permit (FR-013; API-002)
+- [ ] T063 [US1] Project the agent permit in `internal/domain/tokenexchange/evaluation.go` (no subject, category, grant version, freshness) and add `subject_category: human` to the human permit (FR-013; API-002)
 - [ ] T064 [P] [US1] Implement `StoredJWTSource` in `internal/domain/oauth2session/stored_jwt_source.go` and export the credential-document decoding it needs from `internal/domain/model/service_account_credential.go` (FR-018, SR-003, SR-009)
 - [ ] T065 [US1] Implement `ServiceAccountSessionService` in `internal/domain/oauth2session/service_account_session.go` for the permitted path: full account read, reuse or replacement in place, source call under `singleflight` with the key of R10 and `WithLockedServiceAccountSession`, encryption under the service context, the span `oauth2session.service_account_token` and the record `session.service_account.obtained` (FR-016, FR-026, FR-027; R7, R9, R10; data-model.md `Service Account Session.Scope`, `Service Account Session.EncryptedAccessToken`, `Service Account Session.TokenType`, `Service Account Session.EncryptionContext`)
 - [ ] T066 [US1] Route an agent-subject decision to the token provider and build the response in `internal/domain/tokenexchange/service.go` and `response.go`; add `subject_category: human` to the human response (FR-019; API-004)
@@ -244,7 +244,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Implementation for User Story 3
 
-- [ ] T087 [US3] Parse `subject_category` and `grant.version` and the agent denial in `internal/extproc/grantcontext/context.go` and `internal/extproc/grantcontext/client.go`, and extend the allow-listed codes (FR-021, FR-022)
+- [ ] T087 [US3] Parse `subject_category` and `grant.version` and the agent denial, accept a permit without `subject` only for an agent, in `internal/extproc/grantcontext/context.go` and `internal/extproc/grantcontext/client.go`, and extend the allow-listed codes (FR-021, FR-022)
 - [ ] T088 [US3] Carry `subject_category` on `ExchangeResult` and on the cache entry in `internal/extproc/server/exchanger.go`, and parse the member from the broker's response and error body (FR-021; A2)
 - [ ] T089 [US3] Set `ContextInput.SubjectCategory` from the permit in `internal/extproc/server/grant_context.go` and from the exchange result in `internal/extproc/server/server.go`, never defaulting it (FR-021)
 - [ ] T090 [US3] Answer the two agent-subject denials with `403 access_denied` in `internal/extproc/server/server.go` and `internal/extproc/server/grant_context.go`, with the records of contracts/observability.md § 4 (FR-022)
@@ -295,7 +295,7 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 ### Design Phase Verification [MANDATORY]
 
 - [ ] T105 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
-- [ ] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and eleven revised terms (Principle V)
+- [ ] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and twelve revised terms (Principle V)
 - [ ] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
 - [ ] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
 - [ ] T109 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)
