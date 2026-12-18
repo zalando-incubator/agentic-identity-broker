@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.2.0
+  version: 4.2.1
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -1714,6 +1714,17 @@ paths:
         Existing service row-version checks remain active. Concurrent modification returns `409` without partial icon, credential, or metadata changes.
         The successful response returns the current strong ETag and exact source, or omits cleared source.
         Existing proxy administrator authorization, not-found errors, and response formats remain unchanged.
+
+        **Effect on user sessions**: When the update changes the service's stored client ID,
+        including a switch between `static` and `cimd` client registration or a change from
+        `filesystem` to `stored` credentials, every user session of this service that was not
+        established with the new client ID is invalid from that commit on. Affected
+        users must connect the service again; agents receive `invalid_grant` with a reconnection
+        `error_uri` until they do. A change back to an earlier client ID does not restore
+        invalidated sessions. A change to `filesystem` credentials invalidates nothing at commit;
+        the broker compares each session with the client-ID file when the session is next used.
+        Secret rotation, a repeated client ID, and changes to the icon, scopes, metadata, or
+        protected resources invalidate nothing. A rejected update invalidates nothing.
 
       operationId: updateService
       tags:
@@ -3489,7 +3500,9 @@ paths:
         **Selection**: A session is a candidate when its access token has a recorded expiry at or
         before `now + lookahead_duration`. Sessions with no access-token expiry are never
         candidates. Healthy sessions outside the window are not evaluated and do not appear in any
-        count.
+        count. Sessions that are client-ID invalidated, whether recorded or derived from a client-ID
+        change of their service, are not candidates. They appear in no count, and the provider is
+        not contacted until the user reconnects.
 
         **Processing**: Candidates are read in pages of `page_size` and refreshed one at a time
         using each session's stored refresh token. Newly issued tokens are encrypted before they
@@ -3500,10 +3513,17 @@ paths:
         `invalid_grant` (other than `429`), the broker records the rejection and counts that
         attempt as `failed`. Later sweeps exclude the session from their candidates, so it
         contributes to no count and the provider is not contacted again until the user reconnects.
+        A candidate that becomes client-ID invalidated after it was selected (for example, by a
+        concurrent client-ID change or by a detection on another replica) is counted as `skipped`.
+        For a candidate of a `filesystem` service, the broker first reads the client-ID file. When
+        it differs from the client ID that established the session, the broker records client-ID
+        invalidation, counts the candidate as `failed`, and sends no provider request; later
+        sweeps exclude the session. This applies with or without a stored refresh token.
 
         **Dry run**: With `dry_run: true`, candidates are classified without calling any upstream
         provider and without writing. Candidates that would be refreshed are counted in
-        `refreshed`.
+        `refreshed`. A dry run reads no client-ID file. It classifies candidates by their recorded
+        state, so a client-ID file change that no request has detected yet is not reported.
 
         **Concurrency**: Safe to invoke concurrently on several broker replicas. Each session is
         refreshed under a row lock, so concurrent sweeps never refresh the same session twice and
@@ -5948,12 +5968,12 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Candidates that no longer needed a refresh when evaluated (already refreshed by another request or replica, or deleted during the sweep).
+          description: Candidates that no longer needed a refresh when evaluated (already refreshed by another request or replica, deleted, or client-ID invalidated during the sweep).
         failed:
           type: integer
           format: int32
           minimum: 0
-          description: Candidates that needed a refresh but could not be refreshed (refresh token missing or expired, upstream error, provider misconfiguration). Their stored sessions are unchanged.
+          description: Candidates that needed a refresh but could not be refreshed (refresh token missing or expired, upstream error, provider misconfiguration, or first detection of a changed client-ID file on a `filesystem` service, which records client-ID invalidation so later sweeps exclude the session). Apart from these records, their stored sessions are unchanged.
         total_evaluated:
           type: integer
           format: int32

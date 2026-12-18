@@ -236,7 +236,10 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 			called := false
 			session, err := f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
 				called = true
-				assert.Equal(t, f.human, current)
+				require.NotNil(t, current.LockedService, "the locked read carries the service state it compared")
+				locked := *current
+				locked.LockedService = nil
+				assert.Equal(t, f.human, &locked)
 				current.EncryptedAccessToken = []byte("refreshed-human")
 				return true, nil
 			})
@@ -245,12 +248,15 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 			stored := readSessionKindRow(t, f.adapter, f.human.ID)
 			assert.False(t, stored.UpdatedAt.Before(session.UpdatedAt))
 			session.UpdatedAt = stored.UpdatedAt
+			session.LockedService = nil
 			assert.Equal(t, session, stored)
 			before := readSessionKindRow(t, f.adapter, f.human.ID)
 			failure := errors.New("provider refresh failed")
 			for _, updated := range []bool{false, true} {
 				result, err := f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
-					assert.Equal(t, before, current)
+					locked := *current
+					locked.LockedService = nil
+					assert.Equal(t, before, &locked)
 					current.EncryptedAccessToken = []byte("must-rollback")
 					if updated {
 						return true, failure

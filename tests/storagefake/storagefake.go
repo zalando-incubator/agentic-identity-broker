@@ -68,8 +68,8 @@ type Storage struct {
 
 // New returns a Storage with the default fake repositories.
 func New() *Storage {
-	providers := &providerRepository{byID: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)}
-	sessions := &sessionRepository{byID: make(map[id.SessionID]*domstorage.UserSession), byKey: make(map[string]id.SessionID)}
+	providers := &providerRepository{byID: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity), history: make(map[id.ServiceID][]model.ClientIdentityChange)}
+	sessions := &sessionRepository{byID: make(map[id.SessionID]*domstorage.UserSession), byKey: make(map[string]id.SessionID), providers: providers}
 	approvals := approvalRepository{}
 	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
 	events := &domainEventRepository{}
@@ -244,8 +244,9 @@ func (replayRepository) DeleteExpired(context.Context) (int, error) { return 0, 
 
 type providerRepository struct {
 	ports.ThirdpartyOAuth2ProviderRepository
-	mu   sync.RWMutex
-	byID map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	mu      sync.RWMutex
+	byID    map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	history map[id.ServiceID][]model.ClientIdentityChange
 }
 
 func (r *providerRepository) Create(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
@@ -284,6 +285,47 @@ func (r *providerRepository) Update(_ context.Context, entity *model.ThirdpartyO
 	entity.Version = cur.Version + 1
 	r.byID[entity.ID] = entity.Copy()
 	return nil
+}
+
+func (r *providerRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	r.mu.RLock()
+	epoch := int64(0)
+	if stored, ok := r.byID[entity.ID]; ok {
+		epoch = stored.ClientIdentityEpoch
+	}
+	r.mu.RUnlock()
+	if err := r.Update(ctx, entity, &expectedVersion); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entity.ClientIdentityEpoch = epoch + 1
+	r.byID[entity.ID] = entity.Copy()
+	r.history[entity.ID] = append(r.history[entity.ID], model.ClientIdentityChange{Epoch: entity.ClientIdentityEpoch, ClientID: current, ChangedAt: changedAt})
+	return nil
+}
+
+// clientIdentitySuperseded applies storage.ClientIdentitySuperseded, the rule that the
+// PostgreSQL session reads project into SQL.
+func (r *providerRepository) clientIdentitySuperseded(session *domstorage.UserSession) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	service, ok := r.byID[session.ServiceID]
+	if !ok {
+		return false
+	}
+	source := service.CredentialSource
+	if source == "" {
+		source = model.CredentialSourceStored
+	}
+	var after []model.ClientIdentityChange
+	for _, change := range r.history[session.ServiceID] {
+		if change.Epoch > session.ClientIdentityEpoch {
+			after = append(after, change)
+		}
+	}
+	return domstorage.ClientIdentitySuperseded(session.UpstreamClientID, session.ClientIdentityEpoch,
+		domstorage.ServiceClientIdentity{CredentialSource: source, ClientID: service.ClientID}, after)
 }
 
 func (r *providerRepository) List(context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
@@ -644,6 +686,18 @@ type sessionRepository struct {
 	byKey   map[string]id.SessionID
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
+	// providers supplies the client identity and change history that each read derives
+	// ClientIdentitySuperseded from.
+	providers *providerRepository
+}
+
+// read returns a copy of a stored session with ClientIdentitySuperseded derived.
+func (r *sessionRepository) read(s *domstorage.UserSession) *domstorage.UserSession {
+	cp := copyUserSession(s)
+	if cp != nil && r.providers != nil {
+		cp.ClientIdentitySuperseded = r.providers.clientIdentitySuperseded(cp)
+	}
+	return cp
 }
 
 func (r *sessionRepository) pairLock(key string) *sync.Mutex {
@@ -701,7 +755,7 @@ func (r *sessionRepository) Get(_ context.Context, sessionID id.SessionID) (*dom
 	if !ok {
 		return nil, domstorage.NewStorageError("Get", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
 	}
-	return copyUserSession(s), nil
+	return r.read(s), nil
 }
 
 func (r *sessionRepository) FindByPrincipalAndService(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*domstorage.UserSession, error) {
@@ -711,7 +765,7 @@ func (r *sessionRepository) FindByPrincipalAndService(_ context.Context, princip
 	if !ok {
 		return nil, nil
 	}
-	return copyUserSession(r.byID[sid]), nil
+	return r.read(r.byID[sid]), nil
 }
 
 func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *domstorage.UserSession) (bool, error)) (*domstorage.UserSession, error) {
@@ -724,7 +778,7 @@ func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.
 	sid, ok := r.byKey[key]
 	var current *domstorage.UserSession
 	if ok {
-		current = copyUserSession(r.byID[sid])
+		current = r.read(r.byID[sid])
 	}
 	r.mu.Unlock()
 
@@ -738,7 +792,7 @@ func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.
 		r.byKey[key] = current.ID
 		r.mu.Unlock()
 	}
-	return copyUserSession(current), nil
+	return r.read(current), nil
 }
 
 // ListExpiringSessions reports no sessions: proactive refresh has nothing to do in wiring tests.
