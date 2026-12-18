@@ -27,14 +27,35 @@ const grantContextBindingUnavailableBody = `{"error":"service_unavailable","erro
 
 var errInvalidGrantTimestamp = errors.New("grant timestamp invalid")
 
+const agentSubjectCategory = grantcontext.SubjectCategoryAgent
+
 func (s *Server) exchangeWithGrantContext(ctx context.Context, state *requestState, observed *ExchangeResult) (ExchangeResult, error) {
-	updatedAt, err := time.Parse(time.RFC3339Nano, state.grantContext.Context.Grant.UpdatedAt)
+	permit := state.grantContext.Context
+	if permit.SubjectCategory == agentSubjectCategory {
+		// An agent's result is bound to its Grant Revision; there is no principal to compare.
+		binding := ExchangeResultBinding{SubjectCategory: agentSubjectCategory, AgentID: permit.Agent.ID,
+			Scopes: copyStrings(permit.Resource.Scopes), GrantID: permit.Grant.ID, GrantVersion: permit.Grant.Version}
+		return s.exchanger.ExchangeBound(ctx, state.subjectToken, state.resourceURI, observed, binding)
+	}
+	updatedAt, err := time.Parse(time.RFC3339Nano, permit.Grant.UpdatedAt)
 	if err != nil {
 		return ExchangeResult{}, errInvalidGrantTimestamp
 	}
-	binding := ExchangeResultBinding{Principal: state.grantContext.Context.Principal, AgentID: state.grantContext.Context.Agent.ID,
-		Scopes: copyStrings(state.grantContext.Context.Resource.Scopes), GrantUpdatedAt: updatedAt}
+	binding := ExchangeResultBinding{SubjectCategory: permit.SubjectCategory, Principal: permit.Principal, AgentID: permit.Agent.ID,
+		Scopes: copyStrings(permit.Resource.Scopes), GrantUpdatedAt: updatedAt}
 	return s.exchanger.ExchangeBound(ctx, state.subjectToken, state.resourceURI, observed, binding)
+}
+
+// validSubjectCategory accepts an absent category (an older broker) or human or agent.
+func validSubjectCategory(category string) bool {
+	return category == "" || category == grantcontext.SubjectCategoryHuman || category == agentSubjectCategory
+}
+
+// agentSubjectDenialResponse answers a refusal of the agent-subject path with 403 and the
+// broker's reason, without a consent link or a re-authentication challenge.
+func agentSubjectDenialResponse(description string) *extprocv3.ProcessingResponse {
+	body, _ := json.Marshal(map[string]string{"error": "access_denied", "error_description": description})
+	return immediateResponse(httpv3.StatusCode_Forbidden, string(body))
 }
 
 // WithPermitResolver enables grant context. It requires an authorizer.
@@ -58,7 +79,11 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 	if err != nil {
 		var denied *grantcontext.DeniedError
 		if errors.As(err, &denied) {
-			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", denied.Code), slog.LevelInfo, "delegation denied", NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied))
+			deniedLogger := logger.With("event", "extproc.grant_context.denied", "grant_context.code", denied.Code)
+			if denied.SubjectCategory != "" {
+				deniedLogger = deniedLogger.With("subject_category", denied.SubjectCategory)
+			}
+			logDiagnostic(ctx, deniedLogger, slog.LevelInfo, "delegation denied", NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied))
 		} else {
 			category := "unavailable"
 			var resolveErr *grantcontext.Error
@@ -84,6 +109,9 @@ func (s *Server) grantContextFailureResponse(ctx context.Context, err, exchangeE
 	}
 	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
 	description := "delegation denied: " + denied.Code
+	if denied.SubjectCategory == agentSubjectCategory {
+		return agentSubjectDenialResponse(description), diagnostic
+	}
 	body, _ := json.Marshal(map[string]string{
 		"error":             "access_denied",
 		"error_description": description,
@@ -146,6 +174,7 @@ func contextInputFromGrantContext(result *grantcontext.Result, agentSessionID st
 		capabilities[i] = authorization.CapabilityContext{ID: ref.ID, CanonicalID: ref.CanonicalID}
 	}
 	return authorization.ContextInput{
+		SubjectCategory:                c.SubjectCategory,
 		GrantedPermissionSetsAvailable: true,
 		GrantedPermissionSets:          granted,
 		AgentSessionID:                 agentSessionID,

@@ -51,8 +51,10 @@ func (h *tokenResultHandle) bindOnce(binding ExchangeResultBinding) bool {
 		copy := binding.normalized()
 		h.binding = &copy
 	}
-	return h.binding.Principal == binding.Principal && h.binding.AgentID == binding.AgentID &&
-		slices.Equal(h.binding.Scopes, binding.Scopes) && h.binding.GrantUpdatedAt.Equal(binding.GrantUpdatedAt)
+	return h.binding.SubjectCategory == binding.SubjectCategory && h.binding.Principal == binding.Principal &&
+		h.binding.AgentID == binding.AgentID && slices.Equal(h.binding.Scopes, binding.Scopes) &&
+		h.binding.GrantUpdatedAt.Equal(binding.GrantUpdatedAt) && h.binding.GrantID == binding.GrantID &&
+		h.binding.GrantVersion == binding.GrantVersion
 }
 
 func (te *TokenExchanger) ExchangeBound(ctx context.Context, subjectToken, resourceURI string, observed *ExchangeResult, binding ExchangeResultBinding) (ExchangeResult, error) {
@@ -108,10 +110,13 @@ func (te *TokenExchanger) ExchangeBound(ctx context.Context, subjectToken, resou
 	return result, nil
 }
 
+// matchesIdentity checks the exchange response against the permit before a result is claimed:
+// agent and subject category always, and the principal, which is empty for an agent.
 func (r ExchangeResult) matchesIdentity(binding ExchangeResultBinding) bool {
-	return r.Principal == binding.Principal && r.AgentID == binding.AgentID
+	return r.SubjectCategory == binding.SubjectCategory && r.Principal == binding.Principal && r.AgentID == binding.AgentID
 }
 
 func (c *cachedToken) result() ExchangeResult {
-	return ExchangeResult{handle: c.handle, Token: c.accessToken, GrantedPermissionSets: cloneGrantedPermissionSets(c.grantedPermissionSets), Principal: c.principal, AgentID: c.agentID}
+	return ExchangeResult{handle: c.handle, Token: c.accessToken, GrantedPermissionSets: cloneGrantedPermissionSets(c.grantedPermissionSets),
+		Principal: c.principal, AgentID: c.agentID, SubjectCategory: c.subjectCategory}
 }

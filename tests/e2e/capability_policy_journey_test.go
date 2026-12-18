@@ -259,8 +259,9 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			Expect(permit.Body).To(Equal(map[string]any{
 				"decision": false,
 				"context": map[string]any{
-					"reason_admin": map[string]any{"code": "grant_permission_set_missing"},
-					"reason_user":  map[string]any{"consent_url": j.consentURL()},
+					"subject_category": "human",
+					"reason_admin":     map[string]any{"code": "grant_permission_set_missing"},
+					"reason_user":      map[string]any{"consent_url": j.consentURL()},
 				},
 			}))
 
@@ -387,8 +388,9 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			Expect(permit.Body).To(Equal(map[string]any{
 				"decision": false,
 				"context": map[string]any{
-					"reason_admin": map[string]any{"code": "grant_permission_set_undeclared"},
-					"reason_user":  map[string]any{"consent_url": j.consentURL()},
+					"subject_category": "human",
+					"reason_admin":     map[string]any{"code": "grant_permission_set_undeclared"},
+					"reason_user":      map[string]any{"consent_url": j.consentURL()},
 				},
 			}))
 
@@ -459,7 +461,7 @@ var _ = Describe("Capability Policy journey", Label("grant-context"), func() {
 			}
 			Expect(keys).To(ContainElements("access_token", "issued_token_type", "token_type", "granted_permission_sets", "principal", "agent_id"))
 			Expect(keys).To(HaveEach(BeElementOf("access_token", "issued_token_type", "token_type", "expires_in", "refresh_token", "scope",
-				"granted_permission_sets", "principal", "agent_id")), "the response gains no capability member")
+				"granted_permission_sets", "principal", "agent_id", "subject_category")), "the response gains no capability member")
 		})
 	})
 })

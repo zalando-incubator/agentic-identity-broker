@@ -48,6 +48,9 @@ func newError(category string, cause error) *Error { return &Error{Category: cat
 type DeniedError struct {
 	Code       string
 	ConsentURL string
+	// SubjectCategory is the broker's category when the denial states one. An agent denial has
+	// no ConsentURL.
+	SubjectCategory string
 }
 
 func (e *DeniedError) Error() string { return "delegation denied: " + e.Code }
@@ -62,11 +65,28 @@ var allowlistedDenialCodes = map[string]bool{
 	"grant_service_definition_missing":   true,
 	"grant_service_requirement_excluded": true,
 	"grant_scope_intersection_empty":     true,
+	"grant_stale":                        true,
+	"account_link_missing":               true,
+	"account_ceiling_exceeded":           true,
+	"account_kind_unsupported":           true,
+}
+
+// Subject categories the broker states. ExtProc passes the received value and never derives one.
+const (
+	SubjectCategoryHuman = "human"
+	SubjectCategoryAgent = "agent"
+)
+
+// validSubjectCategory accepts an absent category (an older broker) or human or agent.
+func validSubjectCategory(category string) bool {
+	return category == "" || category == SubjectCategoryHuman || category == SubjectCategoryAgent
 }
 
 // Context is the typed, validated permit context. Timestamps keep the received RFC 3339
 // strings. Optional members are empty when the broker omitted them.
 type Context struct {
+	// SubjectCategory is empty when the broker stated none. Principal is empty for an agent.
+	SubjectCategory     string
 	Principal           string
 	Agent               EntityRef
 	Resource            Resource
@@ -91,6 +111,8 @@ type Grant struct {
 	ID         string
 	UpdatedAt  string
 	ValidUntil string
+	// Version is the Grant Revision version of an agent permit; zero for a human permit.
+	Version int64
 }
 
 type PermissionSet struct {
@@ -295,7 +317,8 @@ func splitDirectives(value string) ([]string, bool) {
 func parseDenial(raw json.RawMessage) error {
 	var denial struct {
 		Context *struct {
-			ReasonAdmin *struct {
+			SubjectCategory string `json:"subject_category"`
+			ReasonAdmin     *struct {
 				Code string `json:"code"`
 			} `json:"reason_admin"`
 			ReasonUser *struct {
@@ -304,18 +327,28 @@ func parseDenial(raw json.RawMessage) error {
 		}
 	}
 	if err := json.Unmarshal([]byte(`{"context":`+orNull(raw)+`}`), &denial); err != nil ||
-		denial.Context == nil || denial.Context.ReasonUser == nil {
-		return newError(CategoryInvalidResponse, nil)
-	}
-	consentURL, err := url.Parse(denial.Context.ReasonUser.ConsentURL)
-	if err != nil || !consentURL.IsAbs() || consentURL.Host == "" || (consentURL.Scheme != "http" && consentURL.Scheme != "https") {
+		denial.Context == nil || !validSubjectCategory(denial.Context.SubjectCategory) {
 		return newError(CategoryInvalidResponse, nil)
 	}
 	code := "grant_context_denied"
 	if denial.Context.ReasonAdmin != nil && allowlistedDenialCodes[denial.Context.ReasonAdmin.Code] {
 		code = denial.Context.ReasonAdmin.Code
 	}
-	return &DeniedError{Code: code, ConsentURL: consentURL.String()}
+	if denial.Context.SubjectCategory == SubjectCategoryAgent {
+		// Nobody can consent for an agent; an agent denial carries no consent URL.
+		if denial.Context.ReasonUser != nil {
+			return newError(CategoryInvalidResponse, nil)
+		}
+		return &DeniedError{Code: code, SubjectCategory: SubjectCategoryAgent}
+	}
+	if denial.Context.ReasonUser == nil {
+		return newError(CategoryInvalidResponse, nil)
+	}
+	consentURL, err := url.Parse(denial.Context.ReasonUser.ConsentURL)
+	if err != nil || !consentURL.IsAbs() || consentURL.Host == "" || (consentURL.Scheme != "http" && consentURL.Scheme != "https") {
+		return newError(CategoryInvalidResponse, nil)
+	}
+	return &DeniedError{Code: code, ConsentURL: consentURL.String(), SubjectCategory: denial.Context.SubjectCategory}
 }
 
 func orNull(raw json.RawMessage) string {
