@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Two open questions (OQ-1, OQ-2 in the spec's Clarifications section) wait for the maintainer. The spec states the recommended answer for each and marks the affected requirements (FR-021, FR-022) and scenarios (3.2, 3.3). The first Requirement Completeness item stays open until they are answered.
+- The two questions the design left open (`subject_category` on header-only requests with grant context disabled; the gateway response to a machine denial) were answered by the maintainer on 2026-12-18 and are recorded in the spec's Clarifications section.
 - The spec names wire members, HTTP exchanges and existing configuration keys. The repository's spec template and Constitution Principle XIV require them (API, configuration and example-journey sections), so they do not count as implementation leakage. Member names other than `subject_category` are proposals for API approval at planning.
