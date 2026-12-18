@@ -1,4 +1,4 @@
-# Feature Specification: Machine branch in token exchange for agent-subject tokens
+# Feature Specification: Token exchange for agent-subject tokens
 
 **Feature Branch**: `feat/473-agent-token-exchange`
 
@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: Issue [#473](https://github.com/zalando-incubator/agentic-identity-broker/issues/473) — "feat: machine branch in token exchange for agent-subject tokens". Step 3 of the design in [#478](https://github.com/zalando-incubator/agentic-identity-broker/issues/478), whose decisions are settled. It builds on the merged step 1 (#471, ADR `20261125-154231-service-accounts-stored-jwt`) and step 2 (#472, ADR `20261211-130600-agent-self-grants-and-service-account-links`). Where the merged step-2 contract differs from the wording of #473 or #478, the merged contract wins; each such place is marked **(merged contract)**.
+**Input**: Issue [#473](https://github.com/zalando-incubator/agentic-identity-broker/issues/473) — "feat: machine branch in token exchange for agent-subject tokens". Step 3 of the design in [#478](https://github.com/zalando-incubator/agentic-identity-broker/issues/478), whose decisions are settled. It builds on the merged step 1 (#471, ADR `20261125-154231-service-accounts-stored-jwt`) and step 2 (#472, ADR `20261211-130600-agent-self-grants-and-service-account-links`). Where the merged step-2 contract differs from the wording of #473 or #478, the merged contract wins; each such place is marked **(merged contract)**. Issues #473 and #478 say "machine branch" and "machine session"; this specification says "agent-subject branch" and "Service Account Session" for the same things.
 
 ## Clarifications
 
@@ -28,16 +28,16 @@ Every answer below comes from #478, #473 or a merged contract. The source is nam
 - Q: Is an expired agent grant handled like a missing one? → A: It is denied, with its own reason code and no consent link. **(merged contract)** Source: ADR `20261211-130600-agent-self-grants-and-service-account-links` Consequences ("with expiry … satisfied"); #473 does not mention expiry.
 - Q: Does the audit record of an agent request carry the agent UUID as a principal? → A: No. It carries `agent_id` and `subject_category`; no principal-keyed attribute holds the agent UUID, so the record is never attributed to a human with the same text. **(merged contract)** Source: ADR `20261211-130600-agent-self-grants-and-service-account-links` decisions 2 and 9.
 - Q: Which error does the exchange return when the linked account is not ready or the ceiling is exceeded? → A: A denial, `access_denied`, whose description names the condition so that an administrator knows to look at the service account; the audit record names the account. It is not a server error and not a re-authentication request. Source: #478 "The exchange decision" ("yields a denial that points administrators to the service account").
-- Q: Does the broker keep a machine session for a stored JWT, although the token never changes? → A: Yes. The exchange always goes through the machine session of (agent, service), and proactive refresh leaves a stored-JWT session alone. Source: #473 requirements 5 and 10.
-- Q: When is a machine session's grant or link "gone" for the session sweep? → A: When the agent has no agent grant, when the grant has expired, or when the agent no longer links the account the session came from. A stale grant is repairable and does not remove the session; the session is not served meanwhile, because every exchange checks the grant first. Source: #473 requirement 10 ("drops machine sessions whose grant or link is gone"); counting an expired grant as gone is this spec's reading of that sentence.
-- Q: Does a deleted agent grant remove the agent's machine sessions at once? → A: No. Deleting the grant changes no session, as in step 2. The next exchange is denied because the grant is checked first, and the sweep removes the session. **(merged contract)** Source: ADR `20261211-130600-agent-self-grants-and-service-account-links` decision 3; #473 requirement 10.
+- Q: Does the broker keep a service-account session for a stored JWT, although the token never changes? → A: Yes. The exchange always goes through the service-account session of (agent, service), and proactive refresh leaves a stored-JWT session alone. Source: #473 requirements 5 and 10.
+- Q: When is a service-account session's grant or link "gone" for the session sweep? → A: When the agent has no agent grant, when the grant has expired, or when the agent no longer links the account the session came from. A stale grant is repairable and does not remove the session; the session is not served meanwhile, because every exchange checks the grant first. Source: #473 requirement 10 ("drops machine sessions whose grant or link is gone"); counting an expired grant as gone is this spec's reading of that sentence.
+- Q: Does a deleted agent grant remove the agent's service-account sessions at once? → A: No. Deleting the grant changes no session, as in step 2. The next exchange is denied because the grant is checked first, and the sweep removes the session. **(merged contract)** Source: ADR `20261211-130600-agent-self-grants-and-service-account-links` decision 3; #473 requirement 10.
 
 ### Maintainer answers 2026-12-18
 
 The design does not decide these two points. The maintainer accepted the recommended answer for each in the specification session on 2026-12-18.
 
 - Q: Where does `subject_category` come from on a header-only request when the gateway's grant context is disabled, given that the gateway evaluates its policy before the exchange there? → A: Nowhere: the member is absent from the policy input in that one case, as `granted_permission_sets` is unavailable there today. The gateway never defaults it, and the documentation tells policy authors to treat an absent value as unknown. The ordering of ADR `028-opa-extproc-authorization` does not change. Rejected alternative: exchange before policy on that path.
-- Q: What does the gateway return to the agent when the broker denies the machine path? → A: `403 access_denied` with the broker's reason in both gateway modes, with no consent link and no re-authentication challenge. Today's `500 token_exchange_failed` for a broker `access_denied` without `error_uri` no longer applies to machine denials. Rejected alternative: keep today's mapping.
+- Q: What does the gateway return to the agent when the broker denies the agent-subject path? → A: `403 access_denied` with the broker's reason in both gateway modes, with no consent link and no re-authentication challenge. Today's `500 token_exchange_failed` for a broker `access_denied` without `error_uri` no longer applies to agent-subject denials. Rejected alternative: keep today's mapping.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -116,13 +116,13 @@ An administrator rotates an account's stored JWT, points an agent at another acc
 1. **Given** an agent that has exchanged its self token once, **When** an administrator replaces the account's stored JWT and the self token is exchanged again, **Then** the new JWT is returned and the earlier one is never returned again.
 2. **Given** an agent that has exchanged its self token once, **When** an administrator links the agent to another account of the same service whose ceiling covers the grant and the self token is exchanged again, **Then** the other account's JWT is returned.
 3. **Given** an agent that has exchanged its self token once, **When** the stored JWT's `exp` passes and the self token is exchanged again, **Then** the account's status is `failed`, the exchange refuses, the expired JWT is not returned, and after an administrator replaces the JWT the next exchange returns the new one.
-4. **Given** machine sessions for one agent whose grant was deleted, one agent whose link was removed and one agent that is unchanged, plus a human session that is due for refresh, **When** the operator runs the session sweep, **Then** the first two machine sessions are removed, the unchanged stored-JWT session is left as it is, and the human session is refreshed as before.
+4. **Given** service-account sessions for one agent whose grant was deleted, one agent whose link was removed and one agent that is unchanged, plus a human session that is due for refresh, **When** the operator runs the session sweep, **Then** the first two service-account sessions are removed, the unchanged stored-JWT session is left as it is, and the human session is refreshed as before.
 
 ---
 
 ### User Story 5 - The protections around agent tokens stay in place (Priority: P1)
 
-A security reviewer can confirm that opening the machine path removed exactly one rejection and nothing else: detection still fails closed, approvals still refuse agents, and a human and an agent whose identifiers have the same text never borrow each other's state.
+A security reviewer can confirm that opening the agent-subject path removed exactly one rejection and nothing else: detection still fails closed, approvals still refuse agents, and a human and an agent whose identifiers have the same text never borrow each other's state.
 
 **Why this priority**: The feature reverses a recent security decision. The parts of that decision that are kept need their own evidence.
 
@@ -140,11 +140,11 @@ A security reviewer can confirm that opening the machine path removed exactly on
 - A request names a resource of a service that the agent's grant does not cover at all. The existing coverage reasons apply (`grant_service_omitted` and its siblings), without a consent URL.
 - The linked account has a kind that this release cannot mint from. The request is refused with its own reason, as the grant write is refused in step 2. No empty or default result counts as success.
 - The agent's effective scopes for a scope-less service are empty. The ceiling check passes vacuously, but a link is still required.
-- Two requests for the same agent and service arrive at once with no machine session. One token is obtained; both get the same result.
+- Two requests for the same agent and service arrive at once with no service-account session. One token is obtained; both get the same result.
 - The grant is rewritten between the check and the exchange. Each reads the grant once; the gateway's revision binding refuses to forward a result that belongs to a different revision than the permit.
-- The account's ceiling is changed without a credential change, and still covers the grant. The request succeeds; whether the existing machine session is reused is not observable for a stored JWT, because the token is the same.
-- The agent's grant is rewritten with different access while a machine session exists. The session was obtained for other access, so it is replaced.
-- The agent is deleted. Its grant, links and machine sessions go with it (step 2 schema), and its self tokens no longer resolve an agent.
+- The account's ceiling is changed without a credential change, and still covers the grant. The request succeeds; whether the existing service-account session is reused is not observable for a stored JWT, because the token is the same.
+- The agent's grant is rewritten with different access while a service-account session exists. The session was obtained for other access, so it is replaced.
+- The agent is deleted. Its grant, links and service-account sessions go with it (step 2 schema), and its self tokens no longer resolve an agent.
 - The account is rotated while an exchange for it is in flight. The exchange returns either the earlier or the new JWT; the next exchange returns the new one.
 - A stored JWT that never expires is rotated. The earlier JWT stays valid at the MCP until its issuer revokes it; the broker stops handing it out.
 - A gateway that caches exchanged tokens keeps an earlier token until its own cache lifetime ends, also after a rotation, a relink or a deleted grant when grant context is disabled. With grant context enabled, a deleted or stale grant stops requests within the permit freshness of at most 60 seconds.
@@ -203,7 +203,7 @@ oauth2_authorization_server:
 token_exchange:
   claim_extraction:
     agent_subject_expression: ""               # empty selects the default detector (sub == agent_id);
-                                               # a match now enters the machine path instead of a rejection
+                                               # a match now enters the agent-subject path instead of a rejection
 ```
 
 ```yaml
@@ -419,11 +419,11 @@ There is no `error_uri`, no `scope` and no `reason_user`. A human in the same po
 
 ### Journey 4 — rotation, relink and expiry (User Story 4; Scenarios 4.1–4.3; also 3.5)
 
-**Step 1 — 12:00:00: triage-bot exchanges and receives `eyJ…triage-v1`.** The broker keeps a machine session for (triage-bot, platform) that records the account, the credential it came from and the access `[read]`.
+**Step 1 — 12:00:00: triage-bot exchanges and receives `eyJ…triage-v1`.** The broker keeps a service-account session for (triage-bot, platform) that records the account, the credential it came from and the access `[read]`.
 
-**Step 2 — 12:10:00: Morgan rotates the credential of `platform-triage-bot` to `eyJ…triage-v2`** (existing service-account `PUT` with a new `credential`). The next exchange at 12:10:30 returns `eyJ…triage-v2`: the machine session came from the earlier credential and is not reused.
+**Step 2 — 12:10:00: Morgan rotates the credential of `platform-triage-bot` to `eyJ…triage-v2`** (existing service-account `PUT` with a new `credential`). The next exchange at 12:10:30 returns `eyJ…triage-v2`: the service-account session came from the earlier credential and is not reused.
 
-**Step 3 — 12:20:00: Morgan links triage-bot to a second account, `platform-readonly` (`990e8400-e29b-41d4-a716-446655440022`, ceiling `[read]`, JWT `eyJ…readonly-v1`).** The next exchange returns `eyJ…readonly-v1`: the machine session came from another account.
+**Step 3 — 12:20:00: Morgan links triage-bot to a second account, `platform-readonly` (`990e8400-e29b-41d4-a716-446655440022`, ceiling `[read]`, JWT `eyJ…readonly-v1`).** The next exchange returns `eyJ…readonly-v1`: the service-account session came from another account.
 
 **Step 4 — the stored JWT of `platform-readonly` states an `exp` of 12:30:00.** At 12:30:05 the account's status resource shows `failed` with `credential_expired`. The check still answers `decision: true`, because it never reads the account's status. The exchange answers:
 
@@ -438,7 +438,7 @@ Cache-Control: no-store
 }
 ```
 
-The expired JWT is not returned although a machine session still holds it. Through the gateway, triage-bot receives a refusal and nothing reaches the MCP.
+The expired JWT is not returned although a service-account session still holds it. Through the gateway, triage-bot receives a refusal and nothing reaches the MCP.
 
 **Step 5 — 12:40:00: Morgan replaces the credential.** The next exchange returns the new JWT.
 
@@ -450,20 +450,20 @@ The expired JWT is not returned although a machine session still holds it. Throu
 
 **Decision record**
 
-- **FR-001**: A new ADR, written with status Accepted, MUST supersede decision 6 of `045-agent-subject-impersonation` for third-party exchange and for the delegation check, and MUST record how `048-authzen-delegation-pip` applies to agent subjects. It MUST keep decision 6a and these fail-closed properties: a detection failure stays a server error and is never "not an agent"; a configured detector that does not match removes the machine path for those tokens and leaves the operator responsible; an agent without a grant is denied, now without a consent link. It MUST withdraw the non-goal "third-party service identities for agents" of that ADR.
+- **FR-001**: A new ADR, written with status Accepted, MUST supersede decision 6 of `045-agent-subject-impersonation` for third-party exchange and for the delegation check, and MUST record how `048-authzen-delegation-pip` applies to agent subjects. It MUST keep decision 6a and these fail-closed properties: a detection failure stays a server error and is never "not an agent"; a configured detector that does not match removes the agent-subject path for those tokens and leaves the operator responsible; an agent without a grant is denied, now without a consent link. It MUST withdraw the non-goal "third-party service identities for agents" of that ADR.
 - **FR-002**: The same ADR MUST extend the principal-state inventory of `20261211-130600-agent-self-grants-and-service-account-links` decision 2 for every facility this feature opens to agents (agent grant reads at runtime, agent-kind sessions, the permit, the exchange result binding), and MUST state the continuing prohibition for every facility it leaves human-only (approvals, refresh-token sessions, authorization codes, the owner-visible event ledger). **(merged contract)**
 
 **Shared decision**
 
-- **FR-003**: Detection of an agent subject MUST stay as it is today (`agent_subject_expression`, default and override). A detected agent subject MUST enter the machine branch instead of being rejected. A subject that is not detected MUST take today's path unchanged.
-- **FR-004**: The machine branch MUST be part of the one grant resolution that token exchange and the delegation check share, so that both reach the same decision from the same rules for the same request. Subject and caller validation, the caller policy, resource resolution and agent resolution before the branch MUST stay unchanged.
-- **FR-005**: The owner of all agent state in the machine branch MUST be the registered agent resolved from the token, with principal kind `agent`. The branch MUST read agent-kind grants and sessions only, and the human path MUST read human-kind grants and sessions only, including when a human principal and an agent UUID have the same text. Kind MUST never be inferred from text. **(merged contract)**
+- **FR-003**: Detection of an agent subject MUST stay as it is today (`agent_subject_expression`, default and override). A detected agent subject MUST enter the agent-subject branch instead of being rejected. A subject that is not detected MUST take today's path unchanged.
+- **FR-004**: The agent-subject branch MUST be part of the one grant resolution that token exchange and the delegation check share, so that both reach the same decision from the same rules for the same request. Subject and caller validation, the caller policy, resource resolution and agent resolution before the branch MUST stay unchanged.
+- **FR-005**: The owner of all agent state in the agent-subject branch MUST be the registered agent resolved from the token, with principal kind `agent`. The branch MUST read agent-kind grants and sessions only, and the human path MUST read human-kind grants and sessions only, including when a human principal and an agent UUID have the same text. Kind MUST never be inferred from text. **(merged contract)**
 - **FR-006**: The branch MUST look up the agent grant of the agent. A missing grant and a grant whose `valid_until` has passed MUST be denied, each with its own reason.
 - **FR-007**: The branch MUST deny a stale grant as a whole, for every service: one that names a permission set the agent no longer declares, names a capability outside the current effective capabilities of the agent's entry, misses a currently mandatory permission set, or misses a currently mandatory capability of a granted set. It MUST NOT trim, fill or widen the saved selection. **(merged contract)**
 - **FR-008**: For a grant that is not stale, the capabilities it holds, the permission sets and the effective scopes at the requested service MUST be resolved exactly as for a user grant, including the agent's service requirements and scope cap. The existing coverage denials apply with their existing reasons.
 - **FR-009**: The branch MUST find the agent's account link for the requested service. Without a link the request MUST be denied. The broker MUST NOT use another account, including the only account of the service.
 - **FR-010**: The branch MUST check that the effective scopes at the requested service are contained in the linked account's ceiling, under the scope grammar of the account's kind (literal set containment for `jwt_bearer`). An account whose kind has no grammar or no token source in this release MUST be denied with its own reason. This request-time check is the authoritative one; the check at grant-write time stays advisory. **(merged contract)**
-- **FR-011**: Every denial of the machine branch MUST carry no consent link: no `error_uri` and no `scope` on the exchange, no `reason_user.consent_url` on the delegation check. A denial MUST NOT be retried as a human request.
+- **FR-011**: Every denial of the agent-subject branch MUST carry no consent link: no `error_uri` and no `scope` on the exchange, no `reason_user.consent_url` on the delegation check. A denial MUST NOT be retried as a human request.
 
 **Delegation check**
 
@@ -473,32 +473,32 @@ The expired JWT is not returned although a machine session still holds it. Throu
 
 **Exchange**
 
-- **FR-015**: After FR-010, the exchange MUST check the linked account's status. An account that is not `ready` MUST yield a denial that names the condition, and no token. A stored JWT whose `exp` has passed MUST never be returned, from the account or from a machine session.
-- **FR-016**: The exchange MUST then use the machine session of (agent, service) when one exists and all of these hold: it came from the account the agent links now, it came from that account's current credential, the access it was obtained for equals the effective scopes of this request, and its token has not expired. Otherwise it MUST obtain a token from the token source of the account's kind and replace the machine session.
+- **FR-015**: After FR-010, the exchange MUST check the linked account's status. An account that is not `ready` MUST yield a denial that names the condition, and no token. A stored JWT whose `exp` has passed MUST never be returned, from the account or from a service-account session.
+- **FR-016**: The exchange MUST then use the service-account session of (agent, service) when one exists and all of these hold: it came from the account the agent links now, it came from that account's current credential, the access it was obtained for equals the effective scopes of this request, and its token has not expired. Otherwise it MUST obtain a token from the token source of the account's kind and replace the service-account session.
 - **FR-017**: A token source MUST receive the account and the effective scopes, and return an access token, its type, its expiry when known and the access the token actually carries. The interface MUST be the one that later kinds (#474–#476) implement; this feature implements the stored-JWT source only.
 - **FR-018**: The stored-JWT source MUST return the account's stored JWT unchanged as the access token, with the expiry taken from the `exp` the JWT states and none when it states none. It MUST make no outbound call, sign nothing, verify nothing and narrow nothing. It reports the account's ceiling as the access carried.
-- **FR-019**: A successful machine exchange MUST answer in the existing response shape: the token, its type and lifetime, the agent UUID as `principal` and `agent_id`, the deprecated `granted_permission_sets` populated from the agent grant as for a user, and `subject_category: agent`. A human exchange MUST carry `subject_category: human` and MUST otherwise stay as it is.
+- **FR-019**: A successful agent-subject exchange MUST answer in the existing response shape: the token, its type and lifetime, the agent UUID as `principal` and `agent_id`, the deprecated `granted_permission_sets` populated from the agent grant as for a user, and `subject_category: agent`. A human exchange MUST carry `subject_category: human` and MUST otherwise stay as it is.
 - **FR-020**: When the access a token carries exceeds the effective scopes, the exchange MUST succeed and MUST record the excess scopes in the audit record of that exchange.
 
 **Gateway**
 
 - **FR-021**: `subject_category` MUST reach the gateway's policy input as `input.context.subject_category` in both modes: from the permit when grant context is enabled, and from the exchange response when it is disabled. The gateway MUST pass the value it received and MUST NOT default or derive it. Every existing input member MUST keep its shape. On a header-only request with grant context disabled, the policy runs before the exchange and the member MUST be absent.
-- **FR-022**: When the broker denies the machine path, the gateway MUST return `403 access_denied` with the broker's reason to the caller in both modes, without a consent link and without a re-authentication challenge, MUST forward nothing, and MUST NOT cache the denial beyond the existing exchange cooldown.
+- **FR-022**: When the broker denies the agent-subject path, the gateway MUST return `403 access_denied` with the broker's reason to the caller in both modes, without a consent link and without a re-authentication challenge, MUST forward nothing, and MUST NOT cache the denial beyond the existing exchange cooldown.
 - **FR-023**: For an agent subject, the gateway's reuse of an exchange result MUST be bound to the permit's subject category, principal, agent, effective scopes and grant revision (grant ID and version). The identity checks between permit and exchange response of `048-authzen-delegation-pip` §§9.1 and 10 MUST apply with the agent UUID as principal. Human bindings MUST stay as they are. **(merged contract)**
 - **FR-024**: Scopes MUST stay flat per service. The gateway MUST tell MCPs of one service apart by permission set and capability, as for users: from the grant context when it is enabled, otherwise from `granted_permission_sets`.
 - **FR-025**: The gateway's approval gate MUST keep failing closed for agent subjects: a policy outcome that requires approval ends in a refusal, and no approval is created.
 
-**Machine sessions and refresh**
+**Service-account sessions and refresh**
 
-- **FR-026**: A machine session MUST be a session record with principal kind `agent`, owned by the agent, one per (agent, service), stored encrypted under the service's context like a user session. It MUST record which account and which credential of that account it came from and the access it was obtained for. It MUST never appear in a human's session list and MUST be removed with its agent.
+- **FR-026**: A service-account session MUST be a session record with principal kind `agent`, owned by the agent, one per (agent, service), stored encrypted under the service's context like a user session. It MUST record which account and which credential of that account it came from and the access it was obtained for. It MUST never appear in a human's session list and MUST be removed with its agent.
 - **FR-027**: Concurrent requests for the same agent and service MUST obtain at most one token from the source at a time and MUST NOT serve a human's session to an agent or the reverse; coalescing and locking MUST include the principal kind. **(merged contract)**
-- **FR-028**: Proactive refresh (ADR `038-proactive-token-refresh`) MUST treat machine sessions as follows: it obtains a new token through the source for kinds whose source can mint; it leaves a stored-JWT session alone; and the session sweep removes a machine session whose agent grant is missing or expired or whose agent no longer links the account it came from. Refresh of human sessions MUST stay unchanged. A machine session MUST never be refreshed with a provider refresh token.
+- **FR-028**: Proactive refresh (ADR `038-proactive-token-refresh`) MUST treat service-account sessions as follows: it obtains a new token through the source for kinds whose source can mint; it leaves a stored-JWT session alone; and the session sweep removes a service-account session whose agent grant is missing or expired or whose agent no longer links the account it came from. Refresh of human sessions MUST stay unchanged. A service-account session MUST never be refreshed with a provider refresh token.
 
 **Audit and documentation**
 
-- **FR-029**: The audit records of exchanges and delegation checks MUST gain `subject_category` for every subject and, for agent subjects, `service_account_id` once an account is resolved. Records for agent subjects MUST carry the agent as `agent_id` and MUST NOT carry the agent UUID under a principal attribute. Every machine denial MUST be audited with its reason. No record contains a credential, and the credential fingerprint stays limited to service-account administration records. **(merged contract)**
+- **FR-029**: The audit records of exchanges and delegation checks MUST gain `subject_category` for every subject and, for agent subjects, `service_account_id` once an account is resolved. Records for agent subjects MUST carry the agent as `agent_id` and MUST NOT carry the agent UUID under a principal attribute. Every agent-subject denial MUST be audited with its reason. No record contains a credential, and the credential fingerprint stays limited to service-account administration records. **(merged contract)**
 - **FR-030**: The end-user documentation MUST explain to MCP authors: the token is the one their own issuer signed for the agent, so validation does not change; an MCP sees which agent called only when each agent has its own service account; the broker adds no permission sets and no workload attribution to the token; whether the agent identity travels beyond the MCP is between the MCP and the token's issuer; and a rotation reaches the MCP when the gateway next exchanges.
-- **FR-031**: The gateway and token-exchange documentation MUST describe `subject_category`, the machine denials and their reasons, the difference between the delegation check and the exchange for an account that is not ready, and that agents never obtain human approval. The statement in the administration guide that issue #473 must add request-time enforcement MUST be replaced by a description of that enforcement.
+- **FR-031**: The gateway and token-exchange documentation MUST describe `subject_category`, the agent-subject denials and their reasons, the difference between the delegation check and the exchange for an account that is not ready, and that agents never obtain human approval. The statement in the administration guide that issue #473 must add request-time enforcement MUST be replaced by a description of that enforcement.
 
 ### Domain Model *(if applicable - document before API or database design)*
 
@@ -508,11 +508,11 @@ The expired JWT is not returned although a machine session still holds it. Throu
 erDiagram
     Agent ||--o| AgentGrant : "holds for itself"
     Agent ||--o{ AccountLink : "declares"
-    Agent ||--o{ MachineSession : "owns"
+    Agent ||--o{ ServiceAccountSession : "owns"
     Service ||--o{ ServiceAccount : "owns"
     ServiceAccount ||--o{ AccountLink : "selected by"
-    ServiceAccount ||--o{ MachineSession : "source of"
-    Service ||--o{ MachineSession : "token for"
+    ServiceAccount ||--o{ ServiceAccountSession : "source of"
+    Service ||--o{ ServiceAccountSession : "token for"
     AgentGrant {
         uuid id PK
         uuid agent_id FK
@@ -532,7 +532,7 @@ erDiagram
         string ceiling
         int version
     }
-    MachineSession {
+    ServiceAccountSession {
         uuid id PK
         uuid agent_id FK
         uuid service_id FK
@@ -561,7 +561,7 @@ flowchart TD
     G -- "yes, delegation check" --> P["Permit and stop"]
     G -- "yes, exchange" --> S{Account ready?}
     S -- no --> D3["Deny: account not ready"]
-    S -- yes --> T{Machine session reusable?}
+    S -- yes --> T{Service-account session reusable?}
     T -- yes --> R["Return token"]
     T -- no --> M["Obtain token from source and store session"]
     M --> R
@@ -571,25 +571,25 @@ flowchart TD
 
 - **Agent Grant**: Existing (step 2). Read at request time for the first time by this feature. Its revision (ID and version) identifies what a permit and a reused exchange result belong to.
 - **Service Account**: Existing (step 1). This feature reads its ceiling, kind and status at request time and decrypts its credential for hand-out.
-- **Machine Session**: The agent-kind form of the existing session record: the token the broker obtained for one agent at one service, with the account and credential it came from and the access it was obtained for. A cache, never an authority: every request re-checks grant, link and ceiling first.
+- **Service Account Session**: The agent-kind form of the existing session record: the token the broker obtained for one agent at one service, with the account and credential it came from and the access it was obtained for. A cache, never an authority: every request re-checks grant, link and ceiling first.
 
-**Aggregates**: No new aggregate. The agent owns its links; the agent grant owns its selections; the service owns its accounts. A machine session references an agent, a service and an account and is removed with its agent.
+**Aggregates**: No new aggregate. The agent owns its links; the agent grant owns its selections; the service owns its accounts. A service-account session references an agent, a service and an account and is removed with its agent.
 
 **Value Objects**:
 
 - **Subject Category**: `human` or `agent`, as classified by the existing detector. Now also carried in permits, exchange responses, gateway policy input and audit records.
-- **Machine Decision**: The outcome of the machine branch: permitted with the resolved access and account, or denied with exactly one reason.
+- **Agent-Subject Decision**: The outcome of the agent-subject branch: permitted with the resolved access and account, or denied with exactly one reason.
 - **Token Source**: The way a service-account kind obtains a token for given effective scopes. The stored-JWT source returns the stored token.
 - **Excess Access**: The scopes a handed-out token carries beyond the effective scopes of the request.
 
 **Domain Events**: No owner-visible ledger event is added. Exchange and delegation-check audit records gain members (FR-029).
 
-Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Machine Session, Token Source, Machine Decision and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance and Service Account, which today say that no runtime machine access exists.
+Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source, Agent-Subject Decision and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance and Service Account, which today say that no runtime agent-subject access exists.
 
 ### Configuration Requirements *(if applicable - document before implementation)*
 
-- **CFG-001**: This feature adds no broker and no gateway configuration key. The machine path is in effect when token exchange is configured; an agent without an agent grant is denied, so the grant is the opt-in.
-- **CFG-002**: The description of `token_exchange.claim_extraction.agent_subject_expression` in the configuration reference and the examples MUST change from "detected tokens are rejected" to "detected tokens take the machine path", and MUST keep the warning that an override must keep matching broker self tokens.
+- **CFG-001**: This feature adds no broker and no gateway configuration key. The agent-subject path is in effect when token exchange is configured; an agent without an agent grant is denied, so the grant is the opt-in.
+- **CFG-002**: The description of `token_exchange.claim_extraction.agent_subject_expression` in the configuration reference and the examples MUST change from "detected tokens are rejected" to "detected tokens take the agent-subject path", and MUST keep the warning that an override must keep matching broker self tokens.
 - **CFG-003**: The description of the gateway's `grant_context.enabled` MUST state where `subject_category` comes from in each mode.
 
 The effect of both keys is shown in "Shared cast and setup".
@@ -601,28 +601,28 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 - **API-001**: `POST /access/v1/evaluation`: an agent subject is answered with a permit or a denial instead of `400`. The description of the `400` response drops the agent-subject case.
 - **API-002**: `GrantContext` gains `subject_category` (`human`, `agent`), present on every permit, and `grant.version` (integer, at least 1), present on agent permits. For an agent, `subject.id` is the agent UUID. Human permits change only by `subject_category`.
 - **API-003**: `AccessEvaluationDenial`: `reason_user` becomes optional and is omitted for agent subjects; `subject_category` is added. `reason_admin.code` gains `grant_stale`, `account_link_missing`, `account_ceiling_exceeded` and `account_kind_unsupported`; `grant_missing`, `grant_expired` and the coverage codes are reused.
-- **API-004**: `TokenExchangeResponse` gains `subject_category`. The `403` examples of `POST /oauth2/token` replace the agent-subject rejection with the machine denials, each without `error_uri` and `scope`: no grant, expired grant, stale grant, no account link, ceiling exceeded, unsupported account kind, account not ready.
-- **API-005**: Examples for an agent permit, an agent denial and a machine exchange are added, in agreement with the journeys above.
+- **API-004**: `TokenExchangeResponse` gains `subject_category`. The `403` examples of `POST /oauth2/token` replace the agent-subject rejection with the agent-subject denials, each without `error_uri` and `scope`: no grant, expired grant, stale grant, no account link, ceiling exceeded, unsupported account kind, account not ready.
+- **API-005**: Examples for an agent permit, an agent denial and an agent-subject exchange are added, in agreement with the journeys above.
 - **API-006**: The End-User API version is raised. The changes add members and change behaviour only for agent-subject tokens, which received no decision and no token before; whether that is a minor version is an approval item.
-- **API-007**: The Admin API changes only if the session sweep summary needs a count of removed machine sessions; if so, the member is additive. No other admin contract changes. In particular the self-grant representation gains no state member in this feature.
+- **API-007**: The Admin API changes only if the session sweep summary needs a count of removed service-account sessions; if so, the member is additive. No other admin contract changes. In particular the self-grant representation gains no state member in this feature.
 
 ### Database Requirements *(if applicable)*
 
-- **DB-001**: Machine sessions use the existing session records with principal kind `agent` and the ownership shape that step 2 fixed (the owner is an existing agent, removed with it). **(merged contract)**
-- **DB-002**: The session record gains what FR-016 needs to decide reuse: the service account the token came from and the credential revision of that account. Human sessions carry neither. A numbered, atomic up/down migration after `061` adds them; its down direction removes machine sessions rather than turning them into human sessions.
+- **DB-001**: Service-account sessions use the existing session records with principal kind `agent` and the ownership shape that step 2 fixed (the owner is an existing agent, removed with it). **(merged contract)**
+- **DB-002**: The session record gains what FR-016 needs to decide reuse: the service account the token came from and the credential revision of that account. Human sessions carry neither. A numbered, atomic up/down migration after `061` adds them; its down direction removes service-account sessions rather than turning them into human sessions.
 - **DB-003**: Agent-kind session reads, writes, locks and deletions are added as agent-kind operations. Existing human-only operations keep their human-kind filter. The isolation test matrix of step 2 is extended to every new operation. **(merged contract)**
 - **DB-004**: Migrations and every new repository operation are tested against PostgreSQL with the production migrations, in both directions.
 
 ### Security Requirements *(mandatory for security-critical features)*
 
-- **SR-001**: Every step of the machine branch fails closed. A dependency failure while reading the grant, the agent's declaration, the link, the account or the session is a server error, never a permit, never a fallback to a human path, a default account or a cached token.
-- **SR-002**: The request-time checks of FR-006 to FR-010 run on every exchange and every delegation check, before any machine session is considered. A cached token never substitutes for a check.
+- **SR-001**: Every step of the agent-subject branch fails closed. A dependency failure while reading the grant, the agent's declaration, the link, the account or the session is a server error, never a permit, never a fallback to a human path, a default account or a cached token.
+- **SR-002**: The request-time checks of FR-006 to FR-010 run on every exchange and every delegation check, before any service-account session is considered. A cached token never substitutes for a check.
 - **SR-003**: The stored JWT is decrypted only for hand-out in an exchange that passed every check, under the owning service's encryption context, with no plaintext fallback. The broker never verifies it, never makes an authorization decision from its claims, and never logs it or any part of it.
 - **SR-004**: The delegation check never decrypts a credential and never reads an account's status (FR-012).
 - **SR-005**: A token obtained for one agent is never served to another agent, and a token obtained from one account or credential is never served after the agent's link or the account's credential changed (FR-016, FR-026).
 - **SR-006**: Approval endpoints keep rejecting agent-subject tokens before any approval is read or written, and a detection failure keeps answering unavailable (ADR `045-agent-subject-impersonation` decision 6a).
 - **SR-007**: Human and agent state stay separate under identical identifier text in grants, sessions, coalescing keys, the gateway's result binding and audit attribution (FR-005, FR-023, FR-027, FR-029).
-- **SR-008**: Every machine permit, exchange and denial is audited with the agent, the subject category, the reason on denial and, where resolved, the service account; excess access is recorded (FR-020, FR-029). Logging and telemetry follow `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; no principal and no credential enters a metric.
+- **SR-008**: Every agent permit, exchange and denial is audited with the agent, the subject category, the reason on denial and, where resolved, the service account; excess access is recorded (FR-020, FR-029). Logging and telemetry follow `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; no principal and no credential enters a metric.
 - **SR-009**: No custom cryptography is added. The stored-JWT source uses the existing encryption port only.
 
 ### Key Entities *(include if feature involves data)*
@@ -630,7 +630,7 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 - **Agent Grant**: What an administrator delegated to the agent for itself; read on every agent request.
 - **Account Link**: Which service account the agent uses at a service; read on every agent request, never defaulted.
 - **Service Account**: The machine credential with its ceiling, kind, version and derived status.
-- **Machine Session**: The token obtained for one agent at one service and where it came from.
+- **Service Account Session**: The token obtained for one agent at one service and where it came from.
 - **Grant Context / permit**: The credential-free answer of the delegation check, now also for agents.
 
 ## Success Criteria *(mandatory)*
@@ -645,7 +645,7 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 - **SC-006**: In every same-text human and agent scenario, zero requests read the other identity's grant or session.
 - **SC-007**: Agent-subject tokens are refused by the approval endpoints in 100% of the covered attempts, and a failing detector yields no permit and no token.
 - **SC-008**: An MCP author can learn from the documentation alone what token arrives, how to validate it and how to see which agent called, without reading broker internals.
-- **SC-009**: Adding the machine path adds no outbound call to an exchange, and human exchanges take no additional lookup.
+- **SC-009**: Adding the agent-subject path adds no outbound call to an exchange, and human exchanges take no additional lookup.
 
 ## Assumptions
 

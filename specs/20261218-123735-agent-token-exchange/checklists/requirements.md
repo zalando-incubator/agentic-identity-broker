@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Machine branch in token exchange for agent-subject tokens
+# Specification Quality Checklist: Token exchange for agent-subject tokens
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-18
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- The two questions the design left open (`subject_category` on header-only requests with grant context disabled; the gateway response to a machine denial) were answered by the maintainer on 2026-12-18 and are recorded in the spec's Clarifications section.
+- The two questions the design left open (`subject_category` on header-only requests with grant context disabled; the gateway response to an agent-subject denial) were answered by the maintainer on 2026-12-18 and are recorded in the spec's Clarifications section.
 - The spec names wire members, HTTP exchanges and existing configuration keys. The repository's spec template and Constitution Principle XIV require them (API, configuration and example-journey sections), so they do not count as implementation leakage. Member names other than `subject_category` are proposals for API approval at planning.

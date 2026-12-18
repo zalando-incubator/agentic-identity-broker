@@ -8,12 +8,12 @@
 
 | Member | Type | Rule |
 |---|---|---|
-| `machine_sessions_removed` | integer ≥ 0, required | Machine sessions removed in this run because the agent has no agent grant, its grant has expired, or the agent no longer links the account the session came from. With `dry_run: true`: the number that a real run would remove |
+| `service_account_sessions_removed` | integer ≥ 0, required | Service-account sessions removed in this run because the agent has no agent grant, its grant has expired, or the agent no longer links the account the session came from. With `dry_run: true`: the number that a real run would remove |
 
 - The member is outside the invariant `refreshed + skipped + failed = total_evaluated`, which keeps counting refresh candidates.
-- A machine session whose source cannot renew (every kind in this release) is neither a refresh candidate nor counted anywhere unless it is removed.
-- The operation description gains one paragraph: the sweep also removes machine sessions whose grant or link is gone, a stale grant removes nothing, and a stored-JWT session is otherwise left as it is.
-- `lookahead_duration` and `page_size` keep their meaning. The machine pass uses `page_size` for its own paging and ignores the lookahead for removal.
+- A service-account session whose source cannot renew (every kind in this release) is neither a refresh candidate nor counted anywhere unless it is removed.
+- The operation description gains one paragraph: the sweep also removes service-account sessions whose grant or link is gone, a stale grant removes nothing, and a stored-JWT session is otherwise left as it is.
+- `lookahead_duration` and `page_size` keep their meaning. The service-account pass uses `page_size` for its own paging and ignores the lookahead for removal.
 
 Example (spec scenario 4.4):
 
@@ -23,7 +23,7 @@ Example (spec scenario 4.4):
   "skipped": 0,
   "failed": 0,
   "total_evaluated": 1,
-  "machine_sessions_removed": 2,
+  "service_account_sessions_removed": 2,
   "dry_run": false
 }
 ```

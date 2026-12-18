@@ -50,7 +50,7 @@ agent_holds(capability) if {
 
 In every row above nothing is forwarded upstream. On the body path in enabled mode the existing precedence holds: denial from the check, then a resolution error, then the exchange error.
 
-A machine denial is not stored in the success cache. It follows the exchanger's existing handling of broker 4xx answers; no new cooldown or cache is added (FR-022).
+An agent-subject denial is not stored in the success cache. It follows the exchanger's existing handling of broker 4xx answers; no new cooldown or cache is added (FR-022).
 
 ## 4. Exchange result binding (enabled)
 
@@ -72,7 +72,7 @@ A machine denial is not stored in the success cache. It follows the exchanger's 
 | Pairing | Result |
 |---|---|
 | New gateway, older broker | No `subject_category` anywhere; human traffic unchanged; agent subjects rejected by the broker as before |
-| Older gateway, new broker | An agent denial without a consent URL is an invalid response; the gateway answers `503` and forwards nothing. A machine exchange denial maps to `500` |
+| Older gateway, new broker | An agent denial without a consent URL is an invalid response; the gateway answers `503` and forwards nothing. An agent-subject exchange denial maps to `500` |
 
 ## 6. Diagnostics
 

@@ -76,9 +76,9 @@ A human denial gains only `"subject_category": "human"`.
 
 Impersonation responses are not third-party exchange responses and do not gain the member.
 
-The exchange of spec Journey 1 step 2 is the normative example (`machine-exchange`).
+The exchange of spec Journey 1 step 2 is the normative example (`agent-subject-exchange`).
 
-### 2.2 Machine denials (`403`)
+### 2.2 Agent-subject denials (`403`)
 
 All have `error: access_denied`, no `error_uri`, no `scope`, `Cache-Control: no-store`, and the new member `subject_category: agent` (approval item A2; the gateway uses it, [gateway.md](gateway.md) § 3).
 
@@ -95,7 +95,7 @@ All have `error: access_denied`, no `error_uri`, no `scope`, `Cache-Control: no-
 
 The descriptions are constants. The example "agent-subject tokens cannot be exchanged for third-party service tokens" is removed from the `403` examples and replaced by one example per row (API-004).
 
-Example `machine-denial-ceiling`:
+Example `agent-subject-denial-ceiling`:
 
 ```json
 {

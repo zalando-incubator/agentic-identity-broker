@@ -1,4 +1,4 @@
-# Data Model: Machine branch in token exchange for agent-subject tokens
+# Data Model: Token exchange for agent-subject tokens
 
 **Feature**: `specs/20261218-123735-agent-token-exchange` | **Research**: [research.md](research.md)
 
@@ -6,7 +6,7 @@ No new aggregate and no new UUID-keyed entity. The feature reads Agent Grant, Ac
 
 ## Entities
 
-### Machine Session (`storage.UserSession`, `principal_kind = agent`)
+### Service Account Session (`storage.UserSession`, `principal_kind = agent`)
 
 | Field | Type | Rule |
 |---|---|---|
@@ -38,7 +38,7 @@ present ──agent deleted──▶ removed (cascade)
 present ──linked account deleted after unlinking──▶ removed (cascade)
 ```
 
-A machine session is a cache. No transition grants access: every exchange runs the machine decision before it looks at the session.
+A service-account session is a cache. No transition grants access: every exchange runs the agent-subject decision before it looks at the session.
 
 ### Agent Grant, Account Link, Service Account (existing)
 
@@ -56,10 +56,10 @@ Read only. Fields used at request time:
 | Name | Go type | Definition |
 |---|---|---|
 | Subject Category | `id.SubjectCategory` | `human` or `agent`; `impersonation.SubjectCategory` becomes an alias |
-| Machine Decision | fields on `tokenexchange.ResolvedGrant`, or a `*TokenExchangeError` | Permitted with category, agent, grant, effective scopes and linked account reference; or denied with exactly one failure detail |
+| Agent-Subject Decision | fields on `tokenexchange.ResolvedGrant`, or a `*TokenExchangeError` | Permitted with category, agent, grant, effective scopes and linked account reference; or denied with exactly one failure detail |
 | Linked Account | `tokenexchange.LinkedAccount{ID, Kind, Scopes}` | Credential-free projection of the account the decision checked |
 | Token Source | `oauth2session.TokenSource` | How one account kind obtains a token for given scopes (research R8) |
-| Machine Token | `oauth2session.MachineToken{AccessToken model.Secret, TokenType, ExpiresAt, Scopes}` | Result of a source |
+| Service Account Token | `oauth2session.ServiceAccountToken{AccessToken model.Secret, TokenType, ExpiresAt, Scopes}` | Result of a source |
 | Excess Access | `[]string` | Scopes the token carries minus the effective scopes, sorted; empty when none |
 | Grant Revision | `storage.GrantRevision` (existing) | `(GrantID, Version)`; carried in agent permits and the gateway binding |
 
@@ -80,7 +80,7 @@ Steps 1–4 are today's and are shared by both categories.
 9. Read the linked account without credential columns. Kind without grammar → `account_kind_unsupported`. Effective scopes not within the ceiling → `account_ceiling_exceeded`.
 10. **Delegation check stops**: permit.
 11. **Exchange only**: read the full account; repeat step 9 on it; status not `ready` → `account_not_ready`.
-12. Reuse the machine session when reusable; otherwise obtain a token from the source of the account's kind under the lock and replace the session.
+12. Reuse the service-account session when reusable; otherwise obtain a token from the source of the account's kind under the lock and replace the session.
 13. Compute Excess Access; answer.
 
 Any read failure in steps 5–12 is a server error (SR-001).
@@ -92,24 +92,24 @@ All in `internal/ports/storage.go`, marked `//repolint:drivenport`, implemented 
 ### New
 
 ```go
-// AgentSessionRepository serves agent-kind sessions only.
-type AgentSessionRepository interface {
+// ServiceAccountSessionRepository serves agent-kind sessions only.
+type ServiceAccountSessionRepository interface {
     FindByAgentAndService(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID) (*storage.UserSession, error)
-    // WithLockedAgentSession serializes replacement per (agent, service). replace receives the
+    // WithLockedServiceAccountSession serializes replacement per (agent, service). replace receives the
     // current session or nil and returns the session to store, or nil to keep the current one.
-    WithLockedAgentSession(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID,
+    WithLockedServiceAccountSession(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID,
         replace func(context.Context, *storage.UserSession) (*storage.UserSession, error)) (*storage.UserSession, error)
 }
 
-// AgentSessionSweepRepository lists and removes agent-kind sessions for the session sweep.
-type AgentSessionSweepRepository interface {
-    ListAgentSessions(ctx context.Context, after id.SessionID, limit int) ([]*storage.UserSession, error)
+// ServiceAccountSessionSweepRepository lists and removes agent-kind sessions for the session sweep.
+type ServiceAccountSessionSweepRepository interface {
+    ListServiceAccountSessions(ctx context.Context, after id.SessionID, limit int) ([]*storage.UserSession, error)
     // DeleteUnchanged removes the session only if it still has the given updated_at.
     DeleteUnchanged(ctx context.Context, sessionID id.SessionID, updatedAt time.Time) (bool, error)
 }
 ```
 
-`ListAgentSessions` returns metadata only: no token column is selected.
+`ListServiceAccountSessions` returns metadata only: no token column is selected.
 
 ### Reused without change
 
@@ -118,8 +118,8 @@ type AgentSessionSweepRepository interface {
 | `AgentGrantRepository` | `Get` | resolver through `AgentGrantReader`; sweep |
 | `AgentServiceAccountLinkLoader` | `LoadServiceAccountLinks` | resolver; sweep |
 | `ServiceAccountCeilingReader` | `GetCeilings` | resolver |
-| `ServiceAccountRepository` | `Get` | `MachineSessionService` through a one-method consumer interface |
-| `EncryptionPort` | `Encrypt`, `Decrypt` | `StoredJWTSource`, `MachineSessionService` |
+| `ServiceAccountRepository` | `Get` | `ServiceAccountSessionService` through a one-method consumer interface |
+| `EncryptionPort` | `Encrypt`, `Decrypt` | `StoredJWTSource`, `ServiceAccountSessionService` |
 
 Every existing human grant and session port keeps its signature and its `principal_kind = 'human'` filter.
 
@@ -128,11 +128,11 @@ Every existing human grant and session port keeps its signature and its `princip
 | Type | Package | Responsibility | Dependencies (closed list, research R16) |
 |---|---|---|---|
 | `GrantResolver` (changed) | `tokenexchange` | Steps 1–9 | existing ones plus `AgentGrantReader`, `AgentServiceAccountLinkLoader`, `ServiceAccountCeilingReader`, clock |
-| `AccessEvaluationService` (changed) | `tokenexchange` | Step 10, permit projection with category and grant version, machine denial classification | unchanged |
-| `TokenExchangeService` (changed) | `tokenexchange` | Routes a machine decision to the machine token provider; builds the response | plus `MachineTokenProvider` (consumer interface) |
-| `MachineSessionService` (new) | `oauth2session` | Steps 11–13 | `AgentSessionRepository`, account reader, `EncryptionPort`, `map[ServiceAccountKind]TokenSource`, clock, logger |
+| `AccessEvaluationService` (changed) | `tokenexchange` | Step 10, permit projection with category and grant version, agent-subject denial classification | unchanged |
+| `TokenExchangeService` (changed) | `tokenexchange` | Routes an agent-subject decision to the service-account token provider; builds the response | plus `ServiceAccountTokenProvider` (consumer interface) |
+| `ServiceAccountSessionService` (new) | `oauth2session` | Steps 11–13 | `ServiceAccountSessionRepository`, account reader, `EncryptionPort`, `map[ServiceAccountKind]TokenSource`, clock, logger |
 | `StoredJWTSource` (new) | `oauth2session` | Token Source for `jwt_bearer` | `EncryptionPort` |
-| `SessionSweepService` (changed) | `oauth2session` | Machine pass | plus `AgentSessionSweepRepository`, `AgentGrantRepository` (`Get`), `AgentServiceAccountLinkLoader`, `MachineSessionService` |
+| `SessionSweepService` (changed) | `oauth2session` | service-account pass | plus `ServiceAccountSessionSweepRepository`, `AgentGrantRepository` (`Get`), `AgentServiceAccountLinkLoader`, `ServiceAccountSessionService` |
 
 Wiring is in `internal/app/builder.go` only (Principle XII). Handlers gain no dependency.
 
@@ -152,5 +152,5 @@ Formal shapes are in [contracts/enduser-api.md](contracts/enduser-api.md), [cont
 
 ## Glossary changes (`ARCHITECTURE.md`, root `AGENTS.md`)
 
-- **Add**: Machine Session, Token Source, Machine Decision, Excess Access.
-- **Revise**: Agent-Subject Token (third-party exchange enters the machine path; approvals still reject), Subject Category (carried in permits, exchange responses, policy input and audit records), Agent Grant (read at request time), UserSession (agent production writer exists; new fields), Grant Context (agent permits; `grant.version`), ExchangeResultBinding (agent binding to the Grant Revision), Self-Agent Issuance (its tokens can now be exchanged), Service Account (runtime machine access for `jwt_bearer`), Grant Decision (a machine denial has no consent URL).
+- **Add**: Service Account Session, Token Source, Agent-Subject Decision, Excess Access.
+- **Revise**: Agent-Subject Token (third-party exchange enters the agent-subject path; approvals still reject), Subject Category (carried in permits, exchange responses, policy input and audit records), Agent Grant (read at request time), UserSession (agent production writer exists; new fields), Grant Context (agent permits; `grant.version`), ExchangeResultBinding (agent binding to the Grant Revision), Self-Agent Issuance (its tokens can now be exchanged), Service Account (runtime agent-subject access for `jwt_bearer`), Grant Decision (an agent-subject denial has no consent URL).

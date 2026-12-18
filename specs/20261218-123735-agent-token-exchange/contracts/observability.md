@@ -1,6 +1,6 @@
-# Observability Contract: Machine branch in token exchange
+# Observability Contract: Token exchange for agent-subject tokens
 
-**Scope**: Broker token exchange, delegation check, machine sessions and session sweep; gateway (ExtProc) exchange and policy path (issue #473).
+**Scope**: Broker token exchange, delegation check, service-account sessions and session sweep; gateway (ExtProc) exchange and policy path (issue #473).
 
 **Binding sources**: `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md`, `docs/reference/token-exchange.md`, ADR `033-request-security-context-propagation`, ADR `20261211-130600-agent-self-grants-and-service-account-links` decision 9, Constitution Principles I and XV, spec FR-020, FR-029, SR-003, SR-008.
 
@@ -30,18 +30,18 @@ Keys for an agent subject:
 
 For a human subject the only change is the category key with value `human`; `principal` and every other key stay as they are, and no `service_account_id` appears.
 
-Every machine denial is one `…exchange_failed` or `…access_evaluation.denied` record with `token_exchange.failure_stage` and `token_exchange.failure_detail` (§ 3). Denials are logged at the level the existing records use for an authorization denial.
+Every agent-subject denial is one `…exchange_failed` or `…access_evaluation.denied` record with `token_exchange.failure_stage` and `token_exchange.failure_detail` (§ 3). Denials are logged at the level the existing records use for an authorization denial.
 
 **Actor**: for an agent subject the request security context is finalized with the anonymous actor and the calling peer. The `actor` key that the context handler adds to every record therefore never holds the agent UUID, and `calling_peer` is still present (research R15).
 
-## 2. Machine session records (broker)
+## 2. Service-account session records (broker)
 
-Written by `MachineSessionService` and the sweep with `InfoContext`, after the write commits.
+Written by `ServiceAccountSessionService` and the sweep with `InfoContext`, after the write commits.
 
 | `event` | Message | Written when | Keys |
 |---|---|---|---|
-| `session.machine.obtained` | `machine session obtained` | A token was obtained from a source and the session stored | `agent_id`, `service_id`, `service_account_id`, `session_id`, `kind`, `replaced` (bool), `triggered_by` (`on_demand` or `sweep`) |
-| `session.machine.removed` | `machine session removed` | The sweep removed a session | `agent_id`, `service_id`, `service_account_id`, `session_id`, `reason` (`grant_missing`, `grant_expired`, `link_changed`), `triggered_by` (`sweep`) |
+| `session.service_account.obtained` | `service-account session obtained` | A token was obtained from a source and the session stored | `agent_id`, `service_id`, `service_account_id`, `session_id`, `kind`, `replaced` (bool), `triggered_by` (`on_demand` or `sweep`) |
+| `session.service_account.removed` | `service-account session removed` | The sweep removed a session | `agent_id`, `service_id`, `service_account_id`, `session_id`, `reason` (`grant_missing`, `grant_expired`, `link_changed`), `triggered_by` (`sweep`) |
 
 A reused session writes no record. A dry run writes no `removed` record. No record has a `principal` key.
 
@@ -58,7 +58,7 @@ A reused session writes no record. A dry run writes no `removed` record. No reco
 | `account_decryption_failed` | `session_lookup` | `infrastructure_error` | `fix_configuration` | `broker_configuration` |
 
 - For an agent subject, `grant_missing`, `grant_expired` and the coverage details keep their names and stage; their recovery is `fix_configuration` / `agent_delegation` instead of `reconsent` / `consent`. The classification function takes the subject category.
-- Machine session read, encryption and persistence failures reuse the existing `session_*` details.
+- Service-account session read, encryption and persistence failures reuse the existing `session_*` details.
 - `subject_category_unsupported` remains, produced only by approval authentication.
 - The exchange kind stays `third_party`.
 
@@ -67,7 +67,7 @@ A reused session writes no record. A dry run writes no `removed` record. No reco
 | Signal | Change |
 |---|---|
 | `extproc.grant_context.denied` record | `grant_context.code` can hold the four new codes; gains `subject_category` when the denial states it |
-| Exchange failure record for a machine denial | Existing `logOperationError` keys; level `Info`; message constant `token exchange denied for an agent subject`; gains `subject_category` |
+| Exchange failure record for an agent-subject denial | Existing `logOperationError` keys; level `Info`; message constant `token exchange denied for an agent subject`; gains `subject_category` |
 | Approval refusal for an agent | One `Warn` record with the existing policy-denied diagnostic and constant message `approval required for an agent subject` |
 | Policy decision records | unchanged |
 
@@ -89,12 +89,12 @@ Scopes are not set on spans: the value set is unbounded.
 
 | Span | Kind | Started by |
 |---|---|---|
-| `tokenexchange.resolve_machine_grant` | internal | `GrantResolver`, steps 5–9 |
-| `oauth2session.machine_token` | internal | `MachineSessionService`, steps 11–13 |
-| `storage.find.agent_session` | client | `AgentSessionRepository.FindByAgentAndService` |
-| `storage.replace.agent_session` | client | `AgentSessionRepository.WithLockedAgentSession` |
-| `storage.list.agent_session` | client | `AgentSessionSweepRepository.ListAgentSessions` |
-| `storage.delete.agent_session` | client | `AgentSessionSweepRepository.DeleteUnchanged` |
+| `tokenexchange.resolve_agent_grant` | internal | `GrantResolver`, steps 5–9 |
+| `oauth2session.service_account_token` | internal | `ServiceAccountSessionService`, steps 11–13 |
+| `storage.find.service_account_session` | client | `ServiceAccountSessionRepository.FindByAgentAndService` |
+| `storage.replace.service_account_session` | client | `ServiceAccountSessionRepository.WithLockedServiceAccountSession` |
+| `storage.list.service_account_session` | client | `ServiceAccountSessionSweepRepository.ListServiceAccountSessions` |
+| `storage.delete.service_account_session` | client | `ServiceAccountSessionSweepRepository.DeleteUnchanged` |
 
 Names follow the existing `startStorageSpan` pattern; the implementation uses the exact verb the neighbouring repository spans use. Each gets a description in `docs/reference/telemetry-descriptions.yaml`, and `just telemetry-doc` regenerates `docs/reference/telemetry.md`.
 
@@ -102,7 +102,7 @@ Names follow the existing `startStorageSpan` pattern; the implementation uses th
 
 | Instrument | Type | Unit | Attributes | Meaning |
 |---|---|---|---|---|
-| `oauth2session.sweep.machine_removed` | Int64 counter | `{session}` | `triggered_by` = `sweep` | Machine sessions removed by an admin sweep |
+| `oauth2session.sweep.service_account_sessions_removed` | Int64 counter | `{session}` | `triggered_by` = `sweep` | Service-account sessions removed by an admin sweep |
 
 No existing instrument gains an attribute. No metric carries a principal, an agent ID or an account ID.
 
@@ -117,6 +117,6 @@ The PR description states this amendment and its rationale (Principle XV).
 ## 7. Data rules and required tests
 
 - No record, span or metric contains a stored JWT, any part of one, a decrypted credential document or a credential fingerprint (SR-003, FR-029).
-- Tests inject a buffer logger through the production constructors and assert, for a machine exchange, a machine denial, a machine permit and a sweep removal: the exact key set, the absence of `principal`, an `actor` that is not the agent UUID, and the absence of the stored JWT under test.
-- A test asserts the attribute set of `oauth2session.sweep.machine_removed`.
+- Tests inject a buffer logger through the production constructors and assert, for an agent-subject exchange, an agent-subject denial, an agent permit and a sweep removal: the exact key set, the absence of `principal`, an `actor` that is not the agent UUID, and the absence of the stored JWT under test.
+- A test asserts the attribute set of `oauth2session.sweep.service_account_sessions_removed`.
 - A human exchange test asserts that its record differs from today's only by the category key.
