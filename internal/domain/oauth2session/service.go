@@ -1717,9 +1717,6 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 	if err != nil {
 		return nil, "", err
 	}
-	if session.ClientIDInvalidated() {
-		return nil, "", clientIDInvalidatedError(ctx, OperationSessionLookup)
-	}
 	service, err := s.providerService.GetWithoutSecret(ctx, serviceID)
 	if err != nil {
 		operation := OperationSessionLookup
@@ -1754,6 +1751,8 @@ func (s *OAuth2SessionService) GetValidAccessTokenForService(
 	return s.releaseAccessToken(ctx, principal, service, session, true)
 }
 
+// findSessionForRelease reads the session for a token release and returns a known Client-ID
+// Invalidation before the caller reads the service, so a failed service read cannot hide it.
 func (s *OAuth2SessionService) findSessionForRelease(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, sessionOperationError(ctx, OperationSessionLookup, DetailCallerCanceled, err)
@@ -1767,6 +1766,9 @@ func (s *OAuth2SessionService) findSessionForRelease(ctx context.Context, princi
 	}
 	if session == nil {
 		return nil, sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+	}
+	if session.ClientIDInvalidated() {
+		return nil, clientIDInvalidatedError(ctx, OperationSessionLookup)
 	}
 	return session, nil
 }

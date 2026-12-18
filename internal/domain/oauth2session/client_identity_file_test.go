@@ -317,6 +317,35 @@ func TestClientIdentityAtRelease_ASecondReconnectDuringTheReevaluationReportsThe
 	assert.Equal(t, "credential-access", token)
 }
 
+func TestClientIdentityAtRelease_ASupersededSessionOnTheRetryIsRejectedBeforeTheServiceRead(t *testing.T) {
+	f := newFileIdentityFixture(t)
+	require.NoError(t, publishCredential(f.binding.ClientIDFile, "client-B"))
+	unavailable := errors.New("provider store unavailable")
+	gets := 0
+	f.reader.onNextID(func() {
+		f.transition(t, f.provider.ID, model.CredentialSourceStored, "client-C", "secret-C")
+		f.records.mu.Lock()
+		f.records.getErr = unavailable
+		gets = f.records.gets
+		f.records.mu.Unlock()
+	})
+	requests := len(f.endpoint.captured(t))
+	f.logs.Reset()
+
+	token, err := f.release(context.Background())
+
+	assert.Empty(t, token)
+	assertClientIDInvalidated(t, err)
+	require.NotErrorIs(t, err, unavailable)
+	f.records.mu.Lock()
+	assert.Equal(t, gets, f.records.gets, "the superseded session is rejected before a second service read")
+	f.records.mu.Unlock()
+	assert.Len(t, f.endpoint.captured(t), requests)
+	assert.True(t, f.stored(t).ClientIdentitySuperseded)
+	assert.Nil(t, f.stored(t).ClientIDInvalidatedAt, "the stale comparison writes nothing")
+	assert.Equal(t, servicescope.UsabilityUnusableDefinitive, f.service.ServiceSessionSnapshot(context.Background(), f.principal, f.provider.ID).Usability)
+}
+
 func TestClientIdentityAtRelease_AdminSwitchToStoredBeforeTheSessionReadReevaluates(t *testing.T) {
 	f := newFileIdentityFixture(t)
 	resolved, err := f.providers.GetWithoutSecret(context.Background(), f.provider.ID)

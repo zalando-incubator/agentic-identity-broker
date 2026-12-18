@@ -23,6 +23,9 @@ type testProviderRepository struct {
 	mu        sync.RWMutex
 	providers map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
 	history   map[id.ServiceID][]model.ClientIdentityChange
+	// getErr, when set, fails each Get; gets counts the Get calls.
+	getErr error
+	gets   int
 }
 
 func (r *testProviderRepository) Create(_ context.Context, provider *model.ThirdpartyOAuth2ProviderEntity) error {
@@ -46,8 +49,12 @@ func (r *testProviderRepository) Create(_ context.Context, provider *model.Third
 }
 
 func (r *testProviderRepository) Get(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gets++
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	if provider := r.providers[serviceID]; provider != nil {
 		return provider.Copy(), nil
 	}
