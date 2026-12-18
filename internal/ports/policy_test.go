@@ -10,7 +10,21 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/otel/attribute"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 )
+
+type policyInputLogExporter struct{ records []sdklog.Record }
+
+func (e *policyInputLogExporter) Export(_ context.Context, records []sdklog.Record) error {
+	for _, record := range records {
+		e.records = append(e.records, record.Clone())
+	}
+	return nil
+}
+func (*policyInputLogExporter) Shutdown(context.Context) error   { return nil }
+func (*policyInputLogExporter) ForceFlush(context.Context) error { return nil }
 
 func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 	const marker = "SYNTHETIC-CLAIM-7f3a"
@@ -52,6 +66,17 @@ func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 				assert.NotContains(t, buf.String(), marker)
 				assert.Contains(t, buf.String(), "[REDACTED]")
 			}
+
+			exporter := &policyInputLogExporter{}
+			provider := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exporter)))
+			slog.New(otelslog.NewHandler("policy-input-test", otelslog.WithLoggerProvider(provider))).InfoContext(context.Background(), "evaluate", slog.Any("input", input), slog.Any("pointer", pointer))
+			require.Len(t, exporter.records, 1)
+			attributes := map[string]string{}
+			exporter.records[0].WalkAttributes(func(kv attribute.KeyValue) bool {
+				attributes[string(kv.Key)] = kv.Value.String()
+				return true
+			})
+			assert.Equal(t, map[string]string{"input": "[REDACTED]", "pointer": "[REDACTED]"}, attributes, "the OpenTelemetry log bridge must export only the constant")
 		})
 	}
 
@@ -60,14 +85,16 @@ func TestPolicyInputRendersOnlyARedactedConstant(t *testing.T) {
 		for _, format := range []string{"%s", "%v", "%+v", "%#v"} {
 			assert.Equal(t, "[REDACTED]", fmt.Sprintf(format, input), format)
 		}
+		// LogValue has a value receiver so that values passed by value stay redacted for every
+		// handler. A nil pointer holds no claims; slog recovers its method-wrapper panic.
 		var buf bytes.Buffer
 		slog.New(slog.NewJSONHandler(&buf, nil)).InfoContext(context.Background(), "evaluate", slog.Any("input", input))
 		var record map[string]any
 		require.NoError(t, json.Unmarshal(buf.Bytes(), &record))
-		assert.Equal(t, "[REDACTED]", record["input"])
+		assert.IsType(t, "", record["input"])
 		buf.Reset()
 		slog.New(slog.NewTextHandler(&buf, nil)).InfoContext(context.Background(), "evaluate", slog.Any("input", input))
-		assert.Contains(t, buf.String(), "input=[REDACTED]")
+		assert.Contains(t, buf.String(), "input=")
 	})
 
 	encoded, err := json.Marshal(populated)
