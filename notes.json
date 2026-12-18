@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": null
+    "investigation_after": 57
   },
   "issues": [
     {
@@ -228,18 +228,6 @@
       "note": "Prior response concerns event coverage/closure boundary. Main now includes event-related changes; recheck six CIMD audit families against current main before any duplicate fix or closure advice."
     },
     {
-      "number": 525,
-      "state": "resolution_recommended",
-      "updated_at": "2026-12-18",
-      "note": "Merged #675 implements owner reader. Fresh ten owner-reader PostgreSQL integration tests and 18 HTTP scenarios pass with race detection. Submitted closure recommendation; memory-adapter requirement superseded by postgres-only ADR."
-    },
-    {
-      "number": 526,
-      "state": "resolution_recommended",
-      "updated_at": "2026-12-18",
-      "note": "Merged #675 implements API. Accepted owner-matching/pagination ADR settles prior question. Fresh domain/handler/adapter race tests, ten PostgreSQL owner-reader tests and all 18 HTTP scenarios pass. Submitted closure recommendation; UI remains separate."
-    },
-    {
       "number": 530,
       "state": "commented",
       "note": "Current identifiers already strings; only revoked typed. Posted actual upsert/replay/concurrent winner onboarding tests; coordinate #615 references and #632 representation. Baseline race tests pass; no implementation.",
@@ -402,12 +390,6 @@
       "note": "Posted same-package ResultOf vs cross-package aggregation/facts boundary, typed unresolved call facts and module/custom-builder acceptance. Full telemetrydoc/current-reference and plugin race tests pass; no extractor implemented. Resume #663."
     },
     {
-      "number": 472,
-      "state": "deferred",
-      "updated_at": "2026-12-14",
-      "note": "Revised issue settles composite principal_kind identity, human backfill, capability grants and Agent-owned service-account links; draft #725 active. Replace old unanswered identity question; do not duplicate implementation."
-    },
-    {
       "number": 458,
       "state": "deferred",
       "updated_at": "2026-12-14",
@@ -486,12 +468,6 @@
       "note": "Posted two-string correction scope and stronger path-plus-colon regression assertions, including indexed impersonation client-assertion path. Preserve role restriction/normalization; no new error category needed. Deferred implementation at eight live drafts."
     },
     {
-      "number": 760,
-      "state": "commented",
-      "updated_at": "2026-12-18",
-      "note": "Failed main run50076370844 has one gosec G304 in openapiroutes. Existing #762 still open at d4e6e23a; issue links it. Both validation channels show no code/test failure. No duplicate fix/comment or fresh scan; classification/approval pending."
-    },
-    {
       "number": 713,
       "state": "deferred",
       "updated_at": "2026-12-17",
@@ -520,6 +496,18 @@
       "state": "deferred",
       "updated_at": "2026-12-18",
       "note": "Read issue/comments and fetched #725 cc8a8b5 diff: reference resolution precedes Replace, required references remain setters; main human expiry compares exact Equal. Contract/naming items remain on active #725 follow-up; no duplicate implementation or repeated review comment."
+    },
+    {
+      "number": 55,
+      "state": "commented",
+      "updated_at": "2026-12-18",
+      "note": "Current main retains expressions and builder activation gate; #61 auto-closed unmerged. Posted nested CEL field, enabled-installation migration and regression scope. Helm lint/existing race tests pass, not startup. Maintenance-only candidate."
+    },
+    {
+      "number": 57,
+      "state": "commented",
+      "updated_at": "2026-12-18",
+      "note": "Only checksum/config remains; #62 auto-closed unmerged. Posted independent one-key checksum tests and external-secret/rotation boundary. Helm lint/existing race tests pass, not key rollout. Maintenance-only candidate."
     }
   ],
   "fixes": [
@@ -578,14 +566,6 @@
       "status": "open",
       "updated_at": "2026-12-17",
       "note": "Verified live draft #759 at355224fb; both check/status channels show code/test pipelines pass. Missing classification and approvals remain. No duplicate fix or push."
-    },
-    {
-      "issue": 760,
-      "pr": 762,
-      "branch": "repo-assist/fix-security-scan-openapi-root-55f995ef84e957d0",
-      "status": "open",
-      "updated_at": "2026-12-18",
-      "note": "Existing draft #762 confirmed d4e6e23a. Both checks/statuses have no code/test failure; classification and approvals pending. Scan issue already links PR. No new scan or duplicate fix/push."
     }
   ],
   "checks": [
@@ -593,12 +573,6 @@
       "area": "performance",
       "checked_at": "2026-12-16",
       "result": "Inspected ExtProc approval cache snapshotRecords: nested ID reconciliation already belongs to open draft #420. No duplicate optimization or unsupported speedup claim. Task8 fell back to testing; #708 supplies distinct valuable coverage.",
-      "follow_up": null
-    },
-    {
-      "area": "qa",
-      "checked_at": "2026-12-17",
-      "result": "#707: strengthened three HTTP errors, then repaired permission-set fixtures. Missing canonical service avoids zero-ID and coverage checks. Full Agent Permission Requirements group passes with race detection on embedded PostgreSQL.",
       "follow_up": null
     },
     {
@@ -634,31 +608,37 @@
     {
       "area": "repo_assist_prs",
       "checked_at": "2026-12-18",
-      "result": "Reviewed nine live drafts: both check/status channels, comments/reviews/threads. No code/test failure reported; classification and approvals remain. #432/#456 dirty with known integration holds. #762 already covers main G304; no redundant output.",
-      "follow_up": "Maintainer classification and approvals, plus approved integration path, remain necessary."
+      "result": "Eight live drafts: both check/status channels and feedback read; no code/test failures. Classification/approvals pending. #432/#456 dirty with existing publication holds; no push. #762 merged, removed closed fix.",
+      "follow_up": "Maintainer classifications, approvals and approved integration path remain necessary."
     },
     {
       "area": "tests",
       "checked_at": "2026-12-18",
-      "result": "Main7c265e5e: uncached race-enabled activity domain/handler and PostgreSQL adapter package tests pass. All ten owner-reader integration tests pass on embedded PostgreSQL with migrations; all 18 activity HTTP acceptance scenarios pass. No code change/full gate/browser run.",
+      "result": "Main7e18b676: uncached race-enabled TestHelm* integration tests pass with REQUIRE_HELM=1. Existing coverage does not test #55 startup or #57 key checksums. No new tests, source changes, cluster or full gate.",
       "follow_up": null
     },
     {
       "area": "code",
       "checked_at": "2026-12-18",
-      "result": "Verified merged #675 read port, SQL owner/event-before-limit keysets, safe activity projection and accepted owner-policy ADR. Submitted #525/#526 closure recommendations. #761 belongs to active #725; inspected reference/setter diff without duplicate implementation.",
-      "follow_up": "Follow pending activity closures; timeline UI and extra event onboarding remain separate."
+      "result": "Investigated oldest unaddressed #55/#57: chart expressions still activate missing-issuer gate; deployment has only config checksum. Original #61/#62 auto-closed unmerged. Posted precise replacement/test guidance; no security reproduction.",
+      "follow_up": "Implement focused regressions when PR capacity permits."
     },
     {
       "area": "hygiene",
       "checked_at": "2026-12-18",
-      "result": "Oldest/newest inventories cover open issues: none unlabelled. Submitted documentation label to sole unlabelled PR745 after README diff review, without endorsement. Rechecked 73 monthly action threads: no newer human acknowledgement and all targets open; summary refreshed.",
+      "result": "All142 open issues/all open PRs labelled. Reread monthly issue/comments and82 action threads. Removed merged762 and closed760/525/526 checklist items; no checked boxes. Summary submitted with two new chart investigations.",
       "follow_up": null
     },
     {
       "area": "release",
       "checked_at": "2026-12-18",
-      "result": "Latest release v0.2.38 published December17. Maintenance-only investigation with no product change does not justify another release PR.",
+      "result": "Latest release v0.2.41 published December18. No product change or release PR in maintenance-only investigation.",
+      "follow_up": null
+    },
+    {
+      "area": "qa",
+      "checked_at": "2026-12-18",
+      "result": "just helm-lint passes (icon recommendation only). Current chart source confirms #55/#57 remain; existing Helm tests pass. No local startup, cluster rollout or key replacement experiment.",
       "follow_up": null
     }
   ],
@@ -698,14 +678,14 @@
       "note": "#424/#433/#448 closed unmerged; do not revive. #432 retains publication hold; #456 still needs approved integration. Preserve append-only history."
     },
     {
-      "task": 2,
-      "item": "Resume oldest actionable backlog after completing #761",
-      "note": "#525/#526 implemented by merged #675; closure recommendations submitted with fresh PostgreSQL/HTTP evidence. Do not retain obsolete policy blocker. #761 contracts/naming follow active #725; no duplicate implementation. Retain #739/#740 candidates and integration holds."
-    },
-    {
       "task": 3,
       "item": "Fix #712 diagnostic separators when capacity permits",
       "note": "Two builder strings; assert config path and colon in unit/E2E, cover indexed impersonation client_assertion path. Preserve normalized issuer/role semantics. #702 SDK normalization is a separate concern."
+    },
+    {
+      "task": 2,
+      "item": "Resume oldest unaddressed backlog after #57",
+      "note": "#55/#57 now have static guidance; originals auto-closed unmerged. #525/#526 closed and #762 merged. Preserve #739/#740 candidates and integration holds; no duplicate implementation."
     }
   ]
 }
