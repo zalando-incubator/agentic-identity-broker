@@ -60,6 +60,7 @@ func HealthJourneySessions(now time.Time, calendar, tickets id.ServiceID) []*sto
 func healthSession(principal string, serviceID id.ServiceID, now time.Time, accessExpiry *time.Time, refreshRejected, withRefresh bool) *storage.UserSession {
 	session := &storage.UserSession{
 		ID:                   id.NewSessionID(),
+		PrincipalKind:        id.PrincipalKindHuman,
 		Principal:            id.Principal(principal),
 		ServiceID:            serviceID,
 		EncryptedAccessToken: EncryptedToken(serviceID.String(), "health-access-"+principal),

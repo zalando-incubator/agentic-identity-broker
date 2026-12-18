@@ -398,8 +398,8 @@ func (h *ServiceAccountsHandler) domainError(w http.ResponseWriter, err error, s
 		h.writeError(w, http.StatusPreconditionFailed, "precondition failed", "service account was changed; read it again and retry")
 	case errors.Is(err, ports.ErrServiceAccountCanonicalIDConflict):
 		h.writeError(w, http.StatusConflict, "conflict", ports.ErrServiceAccountCanonicalIDConflict.Error())
-	case errors.Is(err, thirdparty.ErrServiceAccountBound):
-		h.writeError(w, http.StatusConflict, "conflict", thirdparty.ErrServiceAccountBound.Error())
+	case errors.Is(err, thirdparty.ErrServiceAccountLinked):
+		h.writeError(w, http.StatusConflict, "conflict", thirdparty.ErrServiceAccountLinked.Error())
 	case ports.IsNotFoundErr(err) && serviceScope:
 		h.writeError(w, http.StatusNotFound, "service not found", "service not found")
 	case ports.IsNotFoundErr(err):

@@ -638,6 +638,35 @@ func TestServiceRemovalRunsUnderCapabilityModelWriteLock(t *testing.T) {
 // A group mutation drops every cached definition, not only those of the group as it was read
 // before the write: a capability that a concurrent update added after that read would otherwise
 // stay cached after it is removed.
+func TestServiceLockedRemovalUsesStorageAfterAnotherInstanceAddsCapability(t *testing.T) {
+	for _, operation := range []string{"update", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newServiceFixture()
+			group := f.created(t)
+			before, err := f.svc.GetByIDs(context.Background(), []id.CapabilityID{group.Capabilities[0].ID})
+			require.NoError(t, err)
+			other := NewService(f.groups, f.groups, f.grants, f.services, slog.Default())
+			updated := group.Copy()
+			updated.Capabilities = append(updated.Capabilities, capabilityOn("added-by-other-instance", on(f.calendar, "calendar.events")))
+			require.NoError(t, other.Update(context.Background(), updated))
+			added := updated.Capabilities[len(updated.Capabilities)-1].ID
+			f.groups.setReferences[added] = 1
+			writes, deletes := f.groups.updates, f.groups.deletes
+			if operation == "update" {
+				err = f.svc.Update(context.Background(), group.Copy())
+			} else {
+				err = f.svc.Delete(context.Background(), group.ID)
+			}
+			requireKind(t, err, storage.ErrorKindConflict, added.String())
+			assert.Equal(t, writes, f.groups.updates)
+			assert.Equal(t, deletes, f.groups.deletes)
+			after, err := f.svc.GetByIDs(context.Background(), []id.CapabilityID{group.Capabilities[0].ID})
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+}
+
 func TestServiceMutationsClearTheWholeCache(t *testing.T) {
 	f := newServiceFixture()
 	first := f.created(t)

@@ -31,7 +31,7 @@ func TestInitiateFlow_InvalidRedirectURILogsNoQueryOrParseError(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	encryption := testutil.NewTestEncryptionAdapter(t)
 	service := oauth2session.NewOAuth2SessionService(
-		nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil,
 		encryption, &http.Client{}, domjwe.New(key), oauth2session.DefaultConfig(), logger,
 	)
 	handler := NewHandler(service, logger)

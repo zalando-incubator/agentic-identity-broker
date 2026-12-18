@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -63,6 +64,8 @@ type Agent struct {
 	ObjectMetadata model.ObjectMetadata `json:"-" db:"-"`
 	CreatedAt      time.Time            `json:"created_at" db:"created_at"`
 	UpdatedAt      time.Time            `json:"updated_at" db:"updated_at"`
+
+	ServiceAccountLinks map[id.ServiceID]id.ServiceAccountID `json:"-" db:"-"`
 }
 
 // Validate performs validation on the Agent entity.
@@ -73,6 +76,12 @@ func (a *Agent) validateFields() error {
 	}
 	if err := a.ObjectMetadata.Validate(); err != nil {
 		return err
+	}
+
+	for serviceID, accountID := range a.ServiceAccountLinks {
+		if serviceID.IsZero() || accountID.IsZero() {
+			return errors.New("service_account_links keys and values must be nonzero UUIDs")
+		}
 	}
 
 	if a.ExternalID != nil {
@@ -290,6 +299,7 @@ func (a *Agent) Copy() *Agent {
 	copy.RedirectURIs = slices.Clone(a.RedirectURIs)
 	copy.AllowedScopes = slices.Clone(a.AllowedScopes)
 	copy.ClientURIs = slices.Clone(a.ClientURIs)
+	copy.ServiceAccountLinks = maps.Clone(a.ServiceAccountLinks)
 
 	return copy
 }

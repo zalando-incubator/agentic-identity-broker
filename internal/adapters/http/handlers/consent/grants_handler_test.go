@@ -203,6 +203,7 @@ func TestToGrantResponse(t *testing.T) {
 
 	grant := &storage.UserGrant{
 		ID:                    testGrantID,
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal("user@example.com"),
 		AgentID:               testAgentID,
 		ValidUntil:            &validUntil,
@@ -353,6 +354,7 @@ func TestCreateGrant_Success(t *testing.T) {
 			capturedRequest = req
 			return &storage.UserGrant{
 				ID:                    testGrantID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal("user@example.com"),
 				AgentID:               testAgentID,
 				ValidUntil:            &futureTime,
@@ -430,6 +432,7 @@ func TestCreateGrant_WithoutRedirectURI(t *testing.T) {
 		grantConsentFunc: func(ctx context.Context, req *consent.GrantRequest) (*storage.UserGrant, error) {
 			return &storage.UserGrant{
 				ID:                    testGrantID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal("user@example.com"),
 				AgentID:               testAgentID,
 				ValidUntil:            &futureTime,
@@ -489,6 +492,7 @@ func TestCreateGrant_SessionToken_ValidFlow(t *testing.T) {
 		grantConsentFunc: func(_ context.Context, _ *consent.GrantRequest) (*storage.UserGrant, error) {
 			return &storage.UserGrant{
 				ID:                    testGrantID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal(principalVal),
 				AgentID:               testAgentID,
 				ValidUntil:            &futureTime,
@@ -662,6 +666,7 @@ func TestCreateGrant_RedirectURIWithoutSessionTokenIsIgnored(t *testing.T) {
 		grantConsentFunc: func(_ context.Context, _ *consent.GrantRequest) (*storage.UserGrant, error) {
 			return &storage.UserGrant{
 				ID:                    testGrantID,
+				PrincipalKind:         id.PrincipalKindHuman,
 				Principal:             id.Principal("user@example.com"),
 				AgentID:               testAgentID,
 				ValidUntil:            &futureTime,

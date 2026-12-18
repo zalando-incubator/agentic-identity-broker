@@ -24,6 +24,12 @@ var (
 	// ErrServiceAccountVersionMismatch identifies a write whose expected version is not the
 	// stored version. It is wrapped in a storage.StorageError of kind conflict.
 	ErrServiceAccountVersionMismatch = errors.New("service account version mismatch")
+	// ErrAgentGrantVersionMismatch identifies an Agent Grant precondition or CAS conflict.
+	ErrAgentGrantVersionMismatch = errors.New("agent grant version mismatch")
+	// ErrServiceAccountLinkInvalid identifies an account link with a missing or mismatched account.
+	ErrServiceAccountLinkInvalid = errors.New("service account link is invalid")
+	// ErrServiceAccountLinked identifies an account protected by an Agent link.
+	ErrServiceAccountLinked = errors.New("service account is linked by an agent")
 )
 
 // IsNotFoundErr returns true if err represents a not-found condition from any
@@ -279,15 +285,61 @@ type AgentCanonicalIDRepository interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
 }
 
-// UserGrantRepository defines storage operations for user grant entities.
-// Grants represent users delegating permissions to agents for third-party services.
-// One grant per user-agent pair (upsert semantics).
+// AgentGrantRepository persists only agent-kind self-grants.
+// Save with nil expected is insert-only; nonnil expected atomically matches ID and version.
+// Delete with nil expected is unconditional and returns the erased row.
+// Revision conflicts return ErrAgentGrantVersionMismatch.
+//
+//repolint:drivenport
+type AgentGrantRepository interface {
+	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
+	Save(ctx context.Context, grant *storage.UserGrant, expected *storage.GrantRevision) (created bool, err error)
+	Delete(ctx context.Context, agentID id.AgentID, expected *storage.GrantRevision) (*storage.UserGrant, error)
+}
+
+// AgentGrantAgentReader reads Agent definitions without exposing mutations.
+//
+//repolint:drivenport
+type AgentGrantAgentReader interface {
+	Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
+	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
+}
+
+// AgentServiceAccountLinkLoader fills Agent account links in one query for readers that present,
+// compare or check them. Agent reads leave links unloaded, so OAuth2 client lookups and runtime
+// reads pay no extra query.
+//
+//repolint:drivenport
+type AgentServiceAccountLinkLoader interface {
+	LoadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) error
+}
+
+// ServiceAccountCeilingReader reads all linked ceilings in one database snapshot,
+// selecting only account ID, service ID, kind and scopes, without credentials.
+//
+//repolint:drivenport
+type ServiceAccountCeilingReader interface {
+	GetCeilings(ctx context.Context, links map[id.ServiceID]id.ServiceAccountID) ([]model.ServiceAccount, error)
+}
+
+// ServiceAccountLinkRepository checks whether any Agent links an account.
+//
+//repolint:drivenport
+type ServiceAccountLinkRepository interface {
+	IsLinked(ctx context.Context, accountID id.ServiceAccountID) (bool, error)
+}
+
+// UserGrantRepository stores human-kind grants only; kind is never inferred from principal text.
+// Create and Update reject nil, missing-kind, unknown-kind and nonhuman entities with ErrorKindValidation.
+// By-ID Get and Update treat agent-kind rows as NotFound; Delete leaves them untouched (idempotent).
+// One human grant per principal-agent pair (upsert semantics).
 //
 //repolint:drivenport
 type UserGrantRepository interface {
 	// Create creates a new user grant or updates existing grant for same principal+agent (upsert).
 	// The grant ID should be generated before calling this method.
-	// On success, copies persisted ID, CreatedAt, UpdatedAt and ValidUntil back to grant.
+	// On success, copies persisted ID, Version, CreatedAt, UpdatedAt and ValidUntil back to grant.
+	// New rows start at version 1; conflicts increment the existing version.
 	// ValidUntil is a defensive value; failed writes do not publish committed metadata.
 	// Returns error if:
 	// - Agent ID doesn't exist (StorageError with Kind=NotFound)
@@ -301,7 +353,7 @@ type UserGrantRepository interface {
 	Get(ctx context.Context, id id.GrantID) (*storage.UserGrant, error)
 
 	// Update updates an existing user grant.
-	// On success, copies persisted ID, CreatedAt, UpdatedAt and defensive ValidUntil back to grant.
+	// On success, increments Version and copies persisted CreatedAt, UpdatedAt and defensive ValidUntil back to grant.
 	// Failed writes do not publish committed metadata.
 	// Returns error if:
 	// - Grant ID not found (StorageError with Kind=NotFound)
@@ -314,6 +366,24 @@ type UserGrantRepository interface {
 	// It is safe to delete non-existent grants (idempotent).
 	Delete(ctx context.Context, id id.GrantID) error
 
+	// DeleteByAgent deletes only human-kind grants associated with an agent.
+	// Deleting the Agent itself cascades both kinds through its foreign key.
+	// Returns error if storage operation fails.
+	// It is safe to call with non-existent agent (idempotent).
+	DeleteByAgent(ctx context.Context, agentID id.AgentID) error
+
+	// DeleteByPrincipalAndAgentID atomically deletes the owned grant and returns a defensive
+	// snapshot of the row actually deleted, only after successful persistence.
+	// Absence returns StorageError wrapping ports.ErrNotFound, never raw sql.ErrNoRows.
+	// This revocation operation is not idempotent and returns no snapshot on error.
+	DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error)
+}
+
+// UserGrantQueryRepository queries human-kind grants only, including for UUID-shaped principals.
+// Every method excludes agent-kind rows in storage, preserving its own expiry rules.
+//
+//repolint:drivenport
+type UserGrantQueryRepository interface {
 	// ListByPrincipalAndAgent retrieves all grants for a principal and specific agent.
 	// Includes expired grants; callers filter active grants when needed.
 	// Returns an empty slice if no grants exist (not an error).
@@ -325,18 +395,6 @@ type UserGrantRepository interface {
 	// Returns StorageError with Kind=NotFound if grant not found.
 	// Returns StorageError for connection/timeout issues.
 	FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error)
-
-	// DeleteByAgent deletes all grants associated with an agent.
-	// Used during cascade deletion when agent is deleted (FR-021).
-	// Returns error if storage operation fails.
-	// It is safe to call with non-existent agent (idempotent).
-	DeleteByAgent(ctx context.Context, agentID id.AgentID) error
-
-	// DeleteByPrincipalAndAgentID atomically deletes the owned grant and returns a defensive
-	// snapshot of the row actually deleted, only after successful persistence.
-	// Absence returns StorageError wrapping ports.ErrNotFound, never raw sql.ErrNoRows.
-	// This revocation operation is not idempotent and returns no snapshot on error.
-	DeleteByPrincipalAndAgentID(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error)
 
 	// ListByPrincipal retrieves all active grants for a principal across all agents.
 	// Filters expired grants (valid_until < NOW()).
@@ -353,19 +411,31 @@ type UserGrantRepository interface {
 	// Returns empty slice if no matching grants exist.
 	// Returns StorageError for connection/timeout issues.
 	ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error)
+}
 
+// PermissionSetGrantReferenceCounter counts active grants of every principal kind protecting permission-set deletion.
+//
+//repolint:drivenport
+type PermissionSetGrantReferenceCounter interface {
 	// CountGrantsReferencingPermissionSet counts user grants whose granted_permission_sets
 	// array contains an entry with the given permission set ID.
 	// Used for permission set deletion protection — blocks deletion if count > 0.
 	// Returns the count of user grants referencing this permission set.
 	CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error)
+}
 
+// CapabilityGrantReferenceCounter counts active grants of every principal kind protecting capability deletion.
+//
+//repolint:drivenport
+type CapabilityGrantReferenceCounter interface {
 	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability
 	// in any granted permission-set entry. Used for capability deletion protection.
 	CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
 }
 
-// UserSessionRepository stores and retrieves user OAuth2 sessions.
+// UserSessionRepository stores and retrieves human-kind OAuth2 sessions only.
+// Create and CreateIfAbsent reject wrong-kind entity input with ErrorKindValidation, never normalize it.
+// By-ID Get treats agent-kind rows as NotFound; Delete leaves them untouched (idempotent).
 //
 // IMPORTANT: This repository operates on encrypted tokens. The contract is:
 // - Input (Create): UserSession with tokens ALREADY ENCRYPTED by caller (OAuth2SessionService)
@@ -406,6 +476,21 @@ type UserSessionRepository interface {
 	// Returns nil if no session exists (not an error).
 	FindByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (*storage.UserSession, error)
 
+	// Delete deletes a session by ID.
+	// Returns error if storage operation fails.
+	// Idempotent: safe to delete non-existent session.
+	Delete(ctx context.Context, id id.SessionID) error
+
+	// DeleteByPrincipalAndService deletes the session for a principal and service.
+	// Returns error if storage operation fails.
+	// Idempotent: safe to delete non-existent session.
+	DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) error
+}
+
+// UserSessionQueryRepository queries human-kind session metadata and active sessions only.
+//
+//repolint:drivenport
+type UserSessionQueryRepository interface {
 	// ListByPrincipal retrieves all sessions for a principal, including expired ones.
 	// Used for user-visible session lists (DELETE /api/third-party/sessions).
 	// Returns empty slice if no sessions exist (not an error).
@@ -421,17 +506,12 @@ type UserSessionRepository interface {
 	// Used for FR-020 consent submission validation.
 	// Returns empty slice if no active sessions exist (not an error).
 	ListActiveByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error)
+}
 
-	// Delete deletes a session by ID.
-	// Returns error if storage operation fails.
-	// Idempotent: safe to delete non-existent session.
-	Delete(ctx context.Context, id id.SessionID) error
-
-	// DeleteByPrincipalAndService deletes the session for a principal and service.
-	// Returns error if storage operation fails.
-	// Idempotent: safe to delete non-existent session.
-	DeleteByPrincipalAndService(ctx context.Context, principal id.Principal, serviceID id.ServiceID) error
-
+// ServiceSessionReferenceCounter counts sessions of every principal kind protecting service identity and deletion.
+//
+//repolint:drivenport
+type ServiceSessionReferenceCounter interface {
 	// CountByService counts every session referencing a service, including expired ones.
 	// Used to block deletion, issuer changes, and effective-audience changes.
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)
@@ -442,6 +522,7 @@ type UserSessionRepository interface {
 // only when it has changed the session and the adapter must atomically persist the encrypted
 // tokens, access expiry, refresh rejection, token type, scope, encryption context and callback generation.
 // Only a new callback generation may replace the established upstream client identity.
+// Only human-kind rows reach the callback; wrong-kind callback output fails validation.
 // A nil session means the principal has no session for that service.
 //
 //repolint:drivenport
@@ -449,7 +530,7 @@ type UserSessionRefreshRepository interface {
 	WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error)
 }
 
-// UserSessionExpiryRepository lists sessions due for a bounded admin sweep.
+// UserSessionExpiryRepository lists human-kind sessions due for a bounded admin sweep.
 // Sessions without a recorded access-token expiry are never returned.
 //
 //repolint:drivenport
@@ -464,7 +545,7 @@ type UserSessionExpiryRepository interface {
 	ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
 }
 
-// UserSessionHealthRepository counts stored sessions for session-health metrics.
+// UserSessionHealthRepository counts human-kind sessions for session-health metrics.
 // It reads metadata columns only and never returns or decrypts token material.
 //
 //repolint:drivenport

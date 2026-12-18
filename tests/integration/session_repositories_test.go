@@ -131,3 +131,11 @@ func (r *inMemoryProviderRepo) GetByIDs(_ context.Context, ids []id.ServiceID) (
 	}
 	return entities, nil
 }
+
+func (r *inMemorySessionRepo) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *inMemorySessionRepo) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
+}

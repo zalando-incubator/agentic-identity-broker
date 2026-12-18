@@ -75,11 +75,21 @@ type Storage interface {
 	HealthCheck(ctx context.Context) error
 	Users() ports.UserRepository
 	Agents() ports.AgentRepository
+	AgentGrantAgents() ports.AgentGrantAgentReader
+	AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
+	AgentGrants() ports.AgentGrantRepository
+	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
+	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
 	UserGrants() ports.UserGrantRepository
 	UserSessions() ports.UserSessionRepository
+	UserGrantQueries() ports.UserGrantQueryRepository
+	UserSessionQueries() ports.UserSessionQueryRepository
+	ServiceSessionReferences() ports.ServiceSessionReferenceCounter
+	PermissionSetGrantReferences() ports.PermissionSetGrantReferenceCounter
+	CapabilityGrantReferences() ports.CapabilityGrantReferenceCounter
 	SessionRefresh() ports.UserSessionRefreshRepository
 	SessionExpiry() ports.UserSessionExpiryRepository
 	SessionHealth() ports.UserSessionHealthRepository
@@ -564,7 +574,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	if b.storage.PermissionSets() != nil {
 		app.PermissionSetService = permissionset.NewPermissionSetService(
 			b.storage.PermissionSets(),
-			b.storage.UserGrants(),
+			b.storage.PermissionSetGrantReferences(),
 			b.logger,
 		)
 		// Stop the background eviction goroutine on graceful shutdown.
@@ -595,22 +605,21 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.logger,
 		).WithCIMDPublicURL(b.config.Server.EndUser.PublicURL).
 			WithDCRClientName(b.config.ThirdPartyOAuth2.ClientName).
-			WithUserSessions(b.storage.UserSessions()).
+			WithUserSessions(b.storage.ServiceSessionReferences()).
 			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter()).
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
-	// The capability service owns capability groups and is the one cached capability resolver
-	// injected into every consumer of the capability rules.
+	// Runtime readers share the capability cache; coordinated writers validate against storage.
 	if app.ProviderService != nil && app.PermissionSetService != nil {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
 			b.storage.Capabilities(),
-			b.storage.UserGrants(),
+			b.storage.CapabilityGrantReferences(),
 			app.ProviderService,
 			b.logger,
 		).WithWriteLock(b.storage.CapabilityModelWriteLock())
-		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences()).
+		app.PermissionSetService.WithCapabilities(b.storage.Capabilities(), b.storage.AgentPermissionSetReferences()).
 			WithWriteLock(b.storage.CapabilityModelWriteLock())
 	}
 
@@ -663,12 +672,15 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.Agents(),
 			app.ProviderService,
 			b.storage.UserGrants(),
+			b.storage.UserGrantQueries(),
 			b.storage.UserSessions(),
+			b.storage.UserSessionQueries(),
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
 		).WithEventReferenceReader(b.storage.DomainEventReferences()).
 			WithCapabilities(app.CapabilityService).
+			WithCurrentCapabilities(b.storage.Capabilities()).
 			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 
@@ -812,7 +824,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		}
 
 		authorizationService = oauth2service.NewAuthorizationService(
-			b.storage.UserGrants(),
+			b.storage.UserGrantQueries(),
 			b.storage.UserSessions(),
 			clientResolver,
 			oauth2Config,
@@ -892,8 +904,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	app.OAuth2SessionService = oauth2session.NewOAuth2SessionService(
 		app.ProviderService,
 		b.storage.UserSessions(),
+		b.storage.UserSessionQueries(),
 		b.storage.SessionRefresh(),
-		b.storage.UserGrants(),
+		b.storage.UserGrantQueries(),
 		b.storage.Agents(),
 		encryptor,
 		upstreamClient,
@@ -926,7 +939,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.logger,
 		ov.multiAgentClient.Enabled,
 		b.storage.PermissionSets(),
-	).WithCapabilities(app.CapabilityService).
+	).WithCapabilities(b.storage.Capabilities()).
+		WithServiceAccounts(b.storage.ServiceAccounts()).
+		WithServiceAccountLinks(b.storage.AgentServiceAccountLinks()).
 		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
@@ -1139,12 +1154,16 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	}
 
 	// Admin handlers
+	agentGrantService := consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents(), b.logger).
+		WithDefinitions(b.storage.PermissionSets(), b.storage.Capabilities(), b.storage.ServiceAccountCeilings(), b.storage.CapabilityModelWriteLock()).
+		WithClock(time.Now)
 	app.AdminHandlers = &AdminHandlers{
+		AgentSelfGrant:     admin.NewAgentSelfGrantHandler(agentGrantService, b.logger).WithReferences(app.PermissionSetService, app.CapabilityService),
 		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
-			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
+			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), b.storage.ServiceAccountLinks(), time.Now, b.logger),
 			app.ProviderService, b.logger),
 		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
 		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),

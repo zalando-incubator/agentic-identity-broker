@@ -15,24 +15,24 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// ErrServiceAccountBound is returned when an agent grant still binds the account to be deleted.
-var ErrServiceAccountBound = errors.New("service account is bound by an agent grant")
+// ErrServiceAccountLinked is returned when an agent still links the account to be deleted.
+var ErrServiceAccountLinked = errors.New("service account is linked by an agent")
 
 // ServiceAccountCounter counts the service accounts a service holds.
 type ServiceAccountCounter interface {
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)
 }
 
-// ServiceAccountBindingChecker reports whether an agent grant binds a service account.
-type ServiceAccountBindingChecker interface {
-	IsBound(ctx context.Context, accountID id.ServiceAccountID) (bool, error)
+// ServiceAccountLinkChecker reports whether an agent links a service account.
+type ServiceAccountLinkChecker interface {
+	IsLinked(ctx context.Context, accountID id.ServiceAccountID) (bool, error)
 }
 
-// NoServiceAccountBindings is the binding checker until agent grants exist: nothing is bound.
-type NoServiceAccountBindings struct{}
+// NoServiceAccountLinks reports no links for callers without agent account links.
+type NoServiceAccountLinks struct{}
 
-// IsBound always reports false.
-func (NoServiceAccountBindings) IsBound(context.Context, id.ServiceAccountID) (bool, error) {
+// IsLinked always reports false.
+func (NoServiceAccountLinks) IsLinked(context.Context, id.ServiceAccountID) (bool, error) {
 	return false, nil
 }
 
@@ -86,7 +86,7 @@ type ServiceAccountService struct {
 	repo       ports.ServiceAccountRepository
 	encryption ports.EncryptionPort
 	services   ServiceLookup
-	bindings   ServiceAccountBindingChecker
+	links      ServiceAccountLinkChecker
 	now        func() time.Time
 	logger     *slog.Logger
 }
@@ -96,14 +96,14 @@ func NewServiceAccountService(
 	repo ports.ServiceAccountRepository,
 	encryption ports.EncryptionPort,
 	services ServiceLookup,
-	bindings ServiceAccountBindingChecker,
+	links ServiceAccountLinkChecker,
 	now func() time.Time,
 	logger *slog.Logger,
 ) *ServiceAccountService {
 	if logger == nil {
 		panic("thirdparty.NewServiceAccountService: logger must not be nil")
 	}
-	return &ServiceAccountService{repo: repo, encryption: encryption, services: services, bindings: bindings, now: now, logger: logger}
+	return &ServiceAccountService{repo: repo, encryption: encryption, services: services, links: links, now: now, logger: logger}
 }
 
 // Create validates, encrypts and stores a new account. The service must exist; a refused request
@@ -310,8 +310,7 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	return s.view(&candidate, s.now().UTC()), ServiceAccountUpdated, nil
 }
 
-// Delete erases the account and its credential. It is refused while an agent grant binds the
-// account.
+// Delete erases the account and its credential. It is refused while an agent links the account.
 func (s *ServiceAccountService) Delete(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error {
 	for attempt := 1; ; attempt++ {
 		stored, err := s.repo.Get(ctx, serviceID, accountID)
@@ -322,15 +321,20 @@ func (s *ServiceAccountService) Delete(ctx context.Context, operator id.Principa
 		if expectedVersion != nil && *expectedVersion != stored.Version {
 			return storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ports.ErrServiceAccountVersionMismatch, "service account version mismatch")
 		}
-		bound, err := s.bindings.IsBound(ctx, accountID)
+		linked, err := s.links.IsLinked(ctx, accountID)
 		if err != nil {
-			return fmt.Errorf("check service account bindings: %w", err)
+			return fmt.Errorf("check service account links: %w", err)
 		}
-		if bound {
-			return storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ErrServiceAccountBound, ErrServiceAccountBound.Error())
+		if linked {
+			err = storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ErrServiceAccountLinked, ErrServiceAccountLinked.Error())
+			s.logWriteFailure(ctx, operator, serviceID, &accountID, operationDelete, err)
+			return err
 		}
 		readVersion := stored.Version
 		err = s.repo.Delete(ctx, serviceID, accountID, &readVersion)
+		if errors.Is(err, ports.ErrServiceAccountLinked) {
+			err = storage.NewStorageError("DeleteServiceAccount", storage.ErrorKindConflict, ErrServiceAccountLinked, ErrServiceAccountLinked.Error())
+		}
 		if err == nil {
 			s.logger.InfoContext(ctx, "service account deleted", s.auditArgs("service.service_account.deleted", operator, stored)...)
 			return nil
@@ -425,8 +429,7 @@ func (s *ServiceAccountService) encrypt(ctx context.Context, operator id.Princip
 
 var errServiceAccountEncryption = errors.New("service account credential encryption failed")
 
-// logWriteFailure records a storage failure that needs operator action. Not-found, conflict and
-// validation results are client errors and are not logged here.
+// logWriteFailure records infrastructure failures and linked-account deletion conflicts.
 func (s *ServiceAccountService) logWriteFailure(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID *id.ServiceAccountID, operation string, err error) {
 	kind := storage.ErrorKindUnknown
 	var storageErr *storage.StorageError
@@ -434,8 +437,12 @@ func (s *ServiceAccountService) logWriteFailure(ctx context.Context, operator id
 		kind = storageErr.Kind
 	}
 	switch kind {
-	case storage.ErrorKindNotFound, storage.ErrorKindConflict, storage.ErrorKindValidation:
+	case storage.ErrorKindNotFound, storage.ErrorKindValidation:
 		return
+	case storage.ErrorKindConflict:
+		if !errors.Is(err, ErrServiceAccountLinked) {
+			return
+		}
 	case storage.ErrorKindConnection, storage.ErrorKindTimeout, storage.ErrorKindUnknown:
 	}
 	s.logFailure(ctx, operator, serviceID, accountID, operation, string(kind))
@@ -447,5 +454,9 @@ func (s *ServiceAccountService) logFailure(ctx context.Context, operator id.Prin
 		args = append(args, "service_account_id", *accountID)
 	}
 	args = append(args, "operation", operation, "error_kind", errorKind)
+	if errorKind == string(storage.ErrorKindConflict) {
+		s.logger.WarnContext(ctx, "service account write failed", args...)
+		return
+	}
 	s.logger.ErrorContext(ctx, "service account write failed", args...)
 }
