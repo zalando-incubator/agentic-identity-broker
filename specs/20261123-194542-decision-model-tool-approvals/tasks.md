@@ -269,7 +269,7 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 - [ ] T111a Make sure that `cmd/extproc-token-exchange/root.go` is the only place that connects the assessment parts. Make sure that the broker has no new wiring and no behavior change. The only changed broker file is `internal/domain/storage/tool_approval.go` of T002a, where `ComputeArgumentsHash` calls the leaf package (Principle XII, `adrs/011-extproc-standalone-binary.md`, D-07).
 - [ ] T112a Make sure that each behavior of the feature has a test that was written before it. Make sure that the tests changed only in small parts during implementation. Make sure that no Bash script validates code correctness. Evidence of a failed run is not necessary (Principle VIII).
 - [ ] T114 Do a security review of the feature diff in `internal/extproc/` and `internal/domain/approval/`. Correct each finding that blocks a safe release. Record the result in the pull request (Principle I).
-- [ ] T115 Do the eight journeys of `quickstart.md`. Record the real results and each prerequisite that was not available. Record the result for each success criterion of `spec.md`.
+- [ ] T115 Do the nine steps of `quickstart.md`. Record the real results and each prerequisite that was not available. Record the result for each success criterion of `spec.md`.
 - [ ] T116 Run `just verify`, as `CONTRIBUTING.md` requires. Run `just test-e2e`. Record the commands and their results in the pull request.
 - [ ] T117 Make sure that `spec.md`, `plan.md`, `research.md`, `data-model.md`, and the contracts agree with the final code. Keep the Simple English rules in each changed document.
 
@@ -320,7 +320,7 @@ One pull request delivers the full feature. Do the phases in this sequence:
 1. Complete Phase 0, Phase 1, and Phase 2 (T020 contract re-confirmation and Principle VII exception approval are complete).
 2. Complete the foundations.
 3. Complete US2, then US3, then US1, then US4.
-4. Complete Phase 7, and do the eight journeys of `quickstart.md`.
+4. Complete Phase 7, and do the nine steps of `quickstart.md`.
 
 The stakeholder approved the three contracts of API-006, re-confirmed their post-approval
 amendments, and explicitly approved the scoped Principle VII exception on 2026-12-12 (T020).
