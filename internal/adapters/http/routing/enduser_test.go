@@ -12,11 +12,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lestrrat-go/jwx/v4/jwk"
 
 	httpadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http"
 	enduserhttp "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/oauth2_sessions"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/routing"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -25,6 +27,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
 	"github.com/go-chi/chi/v5"
@@ -182,6 +185,57 @@ func TestSetupEnduserRoutes_ApprovalBrowserRoutesRequirePrincipal(t *testing.T) 
 	require.Equal(t, http.StatusOK, authenticatedResp.Code)
 }
 
+func TestSetupEnduserRoutes_ActivityRequiresPrincipal(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		ledgerEnabled bool
+		status        int
+		body          string
+	}{
+		"ledger enabled":  {ledgerEnabled: true, status: http.StatusOK, body: `{"data":[]}`},
+		"ledger disabled": {status: http.StatusNotFound, body: `{"error":"not found","message":"activity is not available"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := routingTestConfig()
+			cfg.DomainEvents = ports.DomainEventsConfig{
+				Enabled:      test.ledgerEnabled,
+				WriteTimeout: time.Second,
+				Retention:    ports.DomainEventsRetentionConfig{Period: 24 * time.Hour, Interval: time.Hour, BatchSize: 1000},
+			}
+			router, _ := newEnduserRouter(t, cfg)
+
+			for _, target := range []string{"/api/me/activity", "/api/me/activity?foo=1"} {
+				anonymous := httptest.NewRecorder()
+				router.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, target, nil))
+				require.Equal(t, http.StatusUnauthorized, anonymous.Code, target)
+				var middlewareBody map[string]string
+				require.NoError(t, json.Unmarshal(anonymous.Body.Bytes(), &middlewareBody))
+				require.NotEmpty(t, middlewareBody["error"])
+				require.NotContains(t, middlewareBody, "message", "the principal middleware answers before the handler")
+			}
+
+			authenticatedReq := httptest.NewRequest(http.MethodGet, "/api/me/activity", nil)
+			authenticatedReq.Header.Set("X-Remote-User", "user@example.com")
+			authenticated := httptest.NewRecorder()
+			router.ServeHTTP(authenticated, authenticatedReq)
+			require.Equal(t, test.status, authenticated.Code, authenticated.Body.String())
+			require.JSONEq(t, test.body, authenticated.Body.String())
+			require.Equal(t, "no-store", authenticated.Header().Get("Cache-Control"))
+
+			for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+				writeReq := httptest.NewRequest(method, "/api/me/activity", nil)
+				writeReq.Header.Set("X-Remote-User", "user@example.com")
+				write := httptest.NewRecorder()
+				router.ServeHTTP(write, writeReq)
+				require.Equal(t, http.StatusMethodNotAllowed, write.Code, method)
+			}
+		})
+	}
+}
+
 func TestSetupEnduserRoutes_ApprovalMutationsRejectCrossOriginPost(t *testing.T) {
 	t.Parallel()
 
@@ -202,12 +256,16 @@ func TestSetupEnduserRoutes_ApprovalMutationsRejectCrossOriginPost(t *testing.T)
 
 func newEnduserConsentRouter(t *testing.T) (http.Handler, string) {
 	t.Helper()
+	return newEnduserRouter(t, routingTestConfig())
+}
+
+func newEnduserRouter(t *testing.T, cfg *ports.Config) (http.Handler, string) {
+	t.Helper()
 
 	logger := slog.Default()
 	staticPath := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(staticPath, "index.html"), []byte("<!doctype html><title>test</title>"), 0o600))
 
-	cfg := routingTestConfig()
 	testAgent := fixtures.ValidAgent()
 	store := newRoutingStorage(t, routingStorageSeed{
 		agent: testAgent,
@@ -385,4 +443,59 @@ func TestSetupEnduserRoutes_AuthZENRouteAuditUsesFinalizedIdentity(t *testing.T)
 			require.Equal(t, tt.want, record["principal"], "the route audit must name the finalized resource owner")
 		})
 	}
+}
+
+func thirdPartySessionRoutes(t *testing.T, handlers *app.EnduserHandlers) []string {
+	t.Helper()
+
+	router := chi.NewRouter()
+	routing.SetupEnduserRoutes(router, handlers, routing.EnduserRouteConfig{
+		Authentication: ports.AuthenticationConfig{Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"}},
+		Logger:         slog.Default(),
+	})
+	var routes []string
+	require.NoError(t, chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		// chi.Walk keeps the wildcard of the authenticated subrouter, which is mounted at "/".
+		route = strings.ReplaceAll(route, "/*/", "/")
+		if strings.HasPrefix(route, "/api/third-party/") {
+			routes = append(routes, method+" "+route)
+		}
+		return nil
+	}))
+	return routes
+}
+
+func TestSetupEnduserRoutes_RegistersThirdPartySessionRoutesOnlyWithHandler(t *testing.T) {
+	t.Parallel()
+
+	require.ElementsMatch(t, []string{
+		"GET /api/third-party/sessions",
+		"GET /api/third-party/sessions/{service}",
+		"GET /api/third-party/{serviceId}/oauth2/authorize",
+		"POST /api/third-party/{serviceId}/oauth2/authorize",
+		"GET /api/third-party/{serviceId}/oauth2/callback",
+		"GET /api/third-party/{serviceId}/session",
+		"DELETE /api/third-party/{serviceId}/session",
+		"POST /api/third-party/{serviceId}/session/refresh",
+	}, thirdPartySessionRoutes(t, &app.EnduserHandlers{OAuth2Sessions: oauth2_sessions.NewHandler(nil, slog.Default())}))
+
+	require.Empty(t, thirdPartySessionRoutes(t, &app.EnduserHandlers{}))
+}
+
+func TestSetupEnduserRoutes_ThirdPartyAuthorizeRejectsCrossSitePost(t *testing.T) {
+	t.Parallel()
+
+	router := chi.NewRouter()
+	routing.SetupEnduserRoutes(router, &app.EnduserHandlers{OAuth2Sessions: oauth2_sessions.NewHandler(nil, slog.Default())}, routing.EnduserRouteConfig{
+		Authentication: ports.AuthenticationConfig{Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"}},
+		Logger:         slog.Default(),
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/api/third-party/"+fixtures.PlaceholderServiceID.String()+"/oauth2/authorize", nil)
+	request.Header.Set("X-Remote-User", "user@example.com")
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusForbidden, response.Code)
 }

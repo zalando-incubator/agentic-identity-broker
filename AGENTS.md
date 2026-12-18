@@ -237,6 +237,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261211-142229 | `adrs/20261211-142229-capability-object-metadata.md` | Labels and annotations on Capability Groups and Capabilities: full replacement on group writes, `capabilities[<index>]:`-prefixed fixed messages, shared 512 KiB body limit, migration `058`, Admin API 4.1.0, no runtime effect; partly supersedes `20261127-190555-capability-model` |
 | 20261210-160625 | `adrs/20261210-160625-embedded-postgres-test-servers.md` | Go tests start embedded PostgreSQL 17 through `tests/postgrestest` from a prefetched cache, without Docker; a start failure fails the test; `TEST_POSTGRES_RUN_AS` for `root` callers. Partly supersedes `20261204-150000-postgres-only-storage` §4. |
 | 20261211-130600 | `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` | Agent Grants, explicit principal kinds and Agent-owned Account Links; advisory ceiling checks and authoritative Grant Revision. Partly supersedes `20261125-154231-service-accounts-stored-jwt` account-delete checks, `20261127-190555-capability-model` locked definition readers and `048-authzen-delegation-pip` §10 future agent-kind revision binding only; human runtime/wire contracts remain unchanged. |
+| 20261216-071624 | `adrs/20261216-071624-activity-owner-matching-and-pagination.md` | Activity read owner matching: exact match with the policy rendering, `OwnerMatchable` declaration; a principal policy change ships in two releases, the first only sets the declaration to `false`; operators keep each principal value bound to one person across a principal-source change; End-User API pagination convention (`limit`, `cursor`, `data`, `next_cursor`, keyset order, `400` for out-of-range or undefined parameters). Extends `20261118-125900-domain-events-as-typed-log-records` § 7. |
 
 ## Domain Glossary
 
@@ -303,6 +304,10 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Requested Service Set** | Deduplicated services named by the virtual scopes of an authorization or refresh request, without changing permanent Agent requirements. |
 | **Service-Scope Binding** | Scope-string-to-service-UUID map sealed in the `session_token` continuation; pins service identity through consent re-entry. Never persisted on codes or refresh tokens. |
 | **Session Usability** | Verified effective provider scopes and established client identity with valid or successfully refreshed access: usable, missing, definitively unusable, or transiently unverifiable. Stored refreshability alone is not verification. |
+| **Activity Entry** | Owner-facing view of one Domain Event Occurrence in a response of `GET /api/me/activity`: ID, event identifier, event time, and the attributes that the Supported Activity Event allows. Never the stored document. |
+| **Supported Activity Event** | Event identifier with its allowed entry attributes, owned by `internal/domain/activity`; narrows the Domain Event Definition and never widens it. First and only: `consent.grant.revoked`. |
+| **Activity Cursor** | Opaque position in a user's activity (event time and ID of the last entry of a page). Holds no identity and no authorization. |
+| **Owner-Matchable Principal Policy** | Principal policy declared deterministic and one-to-one (`ports.PrincipalPolicy.OwnerMatchable`). Activity is served only under such a policy; a policy change ships in two releases, and the first only sets the declaration to false. |
 
 ## Development Workflow
 
@@ -323,6 +328,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just test-integration-infra` | Integration suites that also need the AWS emulator (Docker required) |
 | `just test-integration-all` | All integration layers |
 | `just openapi-validate` | Validate both OpenAPI 3.0.3 documents, including resolved references and examples |
+| `just openapi-routes` | Compare the routes in `internal/adapters/http/routing/` with the operations of both OpenAPI documents (method and path) |
 | `just postgres-prefetch` | Download embedded PostgreSQL for the tests; the PostgreSQL-backed recipes run it first |
 | `just cdk-test` | CDK unit tests |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |

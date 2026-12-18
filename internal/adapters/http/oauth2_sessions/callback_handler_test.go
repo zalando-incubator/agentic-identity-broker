@@ -65,7 +65,7 @@ func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
 	router.Use(middleware.OptionalPrincipalMiddleware(ports.AuthenticationConfig{
 		Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"},
 	}, nil, logger))
-	router.Route("/api", handler.RegisterRoutes)
+	router.Get("/api/third-party/{serviceId}/oauth2/callback", handler.HandleCallback)
 
 	owner := id.Principal("owner@example.com")
 	serviceID := id.NewServiceID()
@@ -125,7 +125,7 @@ func TestHandleCallback_ProviderErrorsRequireValidStateAndNeverReflectRemoteText
 	router.Use(middleware.OptionalPrincipalMiddleware(ports.AuthenticationConfig{
 		Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"},
 	}, nil, logger))
-	router.Route("/api", handler.RegisterRoutes)
+	router.Get("/api/third-party/{serviceId}/oauth2/callback", handler.HandleCallback)
 
 	serviceID := id.NewServiceID()
 	owner := id.Principal("owner@example.com")
