@@ -105,10 +105,10 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
 
-- [ ] T030 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and check contracts/observability.md against them: events, keys, spans, span attributes and the instrument `oauth2session.sweep.service_account_sessions_removed` with name, kind, unit, scope, attribute set and when it changes (Principle XV; FR-029)
-- [ ] T031 [P] Amend `coding-standards/LOGGING.md` § 8 with the rule of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D3; Principle XV)
-- [ ] T032 [P] Add the failure details and the recovery targets `agent_delegation` and `service_account` of contracts/observability.md § 3 to `docs/reference/token-exchange.md`, and the new span descriptions to `docs/reference/telemetry-descriptions.yaml` (FR-014, FR-015)
-- [ ] T033 List in the PR description each credential-handling path (stored-JWT decryption, session encryption) and each record of an agent-subject request that needs a safety test, as contracts/observability.md § 7 requires (SR-003, SR-008)
+- [X] T030 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and check contracts/observability.md against them: events, keys, spans, span attributes and the instrument `oauth2session.sweep.service_account_sessions_removed` with name, kind, unit, scope, attribute set and when it changes (Principle XV; FR-029)
+- [X] T031 [P] Amend `coding-standards/LOGGING.md` § 8 with the rule of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D3; Principle XV)
+- [X] T032 [P] Add the failure details and the recovery targets `agent_delegation` and `service_account` of contracts/observability.md § 3 to `docs/reference/token-exchange.md`, and the new span descriptions to `docs/reference/telemetry-descriptions.yaml` (FR-014, FR-015)
+- [X] T033 List in the PR description each credential-handling path (stored-JWT decryption, session encryption) and each record of an agent-subject request that needs a safety test, as contracts/observability.md § 7 requires (SR-003, SR-008)
 
 **Checkpoint**: Observability design checked against the standards
 
