@@ -79,7 +79,9 @@ var _ = Describe("Service-account session lifecycle", func() {
 		BeforeEach(func() {
 			cast := broker.Cast
 			var err error
-			expiringJWT = fixtures.AgentSubjectStoredJWT("triage-bot", "read", time.Now().Add(4*time.Second))
+			// The broker reads the real clock, so the lifetime must outlast seeding, relinking and the
+			// first exchange even on a loaded runner; exp is truncated to whole seconds.
+			expiringJWT = fixtures.AgentSubjectStoredJWT("triage-bot", "read", time.Now().Add(12*time.Second))
 			expiringID, err = fixtures.SeedAgentSubjectAccount(broker.Admin, broker.Operator, cast.PlatformID, "platform-readonly", []string{"read"}, expiringJWT)
 			Expect(err).NotTo(HaveOccurred())
 			broker.UpdateAgent(cast.TriageID, cast.TriageDefinition(map[string]string{cast.PlatformID.String(): expiringID.String()}))
@@ -94,7 +96,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 				status := broker.PlatformAccountStatus(expiringID)
 				g.Expect(status.Status).To(Equal("failed"))
 				g.Expect(status.FailureReason).To(HaveValue(Equal("credential_expired")))
-			}, 15*time.Second, 250*time.Millisecond).Should(Succeed())
+			}, 25*time.Second, 250*time.Millisecond).Should(Succeed())
 
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
 			broker.ExpectAgentRefusal(response, body, agentDenialAccountNotReady)

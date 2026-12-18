@@ -83,7 +83,7 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 			if denied.SubjectCategory != "" {
 				deniedLogger = deniedLogger.With("subject_category", denied.SubjectCategory)
 			}
-			logDiagnostic(ctx, deniedLogger, slog.LevelInfo, "delegation denied", NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied))
+			logDiagnostic(ctx, deniedLogger, slog.LevelInfo, "delegation denied", grantContextDeniedDiagnostic(denied))
 		} else {
 			category := "unavailable"
 			var resolveErr *grantcontext.Error
@@ -98,6 +98,16 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 	return &result, nil
 }
 
+// grantContextDeniedDiagnostic classifies a delegation denial. Nobody can consent for an agent, so
+// an agent-subject denial names configuration recovery by an administrator instead of consent.
+func grantContextDeniedDiagnostic(denied *grantcontext.DeniedError) Diagnostic {
+	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
+	if denied.SubjectCategory == agentSubjectCategory {
+		diagnostic.action, diagnostic.target = RecoveryFixConfiguration, TargetNone
+	}
+	return diagnostic
+}
+
 // grantContextFailureResponse maps a resolution failure to the client response: 403 with the
 // consent URL for a denial, otherwise 503. A denial also carries the disabled-mode
 // insufficient_scope challenge when the concurrent body-path exchange names the service
@@ -107,7 +117,7 @@ func (s *Server) grantContextFailureResponse(ctx context.Context, err, exchangeE
 	if !errors.As(err, &denied) {
 		return immediateResponse(httpv3.StatusCode_ServiceUnavailable, grantContextUnavailableBody), NewDiagnostic(StageClientAuthorization, DetailGrantContextUnavailable).asServerError(KindUnavailable)
 	}
-	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
+	diagnostic := grantContextDeniedDiagnostic(denied)
 	description := "delegation denied: " + denied.Code
 	if denied.SubjectCategory == agentSubjectCategory {
 		return agentSubjectDenialResponse(description), diagnostic

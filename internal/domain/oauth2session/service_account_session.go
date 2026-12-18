@@ -2,6 +2,7 @@ package oauth2session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -70,6 +71,7 @@ type ServiceAccountTokenResult struct {
 type ServiceAccountSessionService struct {
 	sessions  ports.ServiceAccountSessionRepository
 	accounts  ServiceAccountReader
+	links     ports.AgentServiceAccountLinkLoader
 	encryptor ports.EncryptionPort
 	sources   map[model.ServiceAccountKind]TokenSource
 	now       func() time.Time
@@ -81,6 +83,7 @@ type ServiceAccountSessionService struct {
 func NewServiceAccountSessionService(
 	sessions ports.ServiceAccountSessionRepository,
 	accounts ServiceAccountReader,
+	links ports.AgentServiceAccountLinkLoader,
 	encryptor ports.EncryptionPort,
 	sources map[model.ServiceAccountKind]TokenSource,
 	now func() time.Time,
@@ -91,6 +94,8 @@ func NewServiceAccountSessionService(
 		return nil, errors.New("oauth2session.NewServiceAccountSessionService: sessions must not be nil")
 	case accounts == nil:
 		return nil, errors.New("oauth2session.NewServiceAccountSessionService: accounts must not be nil")
+	case links == nil:
+		return nil, errors.New("oauth2session.NewServiceAccountSessionService: links must not be nil")
 	case encryptor == nil:
 		return nil, errors.New("oauth2session.NewServiceAccountSessionService: encryptor must not be nil")
 	case now == nil:
@@ -101,6 +106,7 @@ func NewServiceAccountSessionService(
 	return &ServiceAccountSessionService{
 		sessions:  sessions,
 		accounts:  accounts,
+		links:     links,
 		encryptor: encryptor,
 		sources:   sources,
 		now:       now,
@@ -129,6 +135,9 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrServiceAccountUnavailable, err)
 	}
+	if err := s.requireLinked(ctx, req); err != nil {
+		return nil, err
+	}
 	missing, err := account.CeilingContains(req.EffectiveScopes)
 	if err != nil {
 		return nil, ErrServiceAccountKindUnsupported
@@ -145,15 +154,24 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 	}
 
 	scopes := sortedUnique(req.EffectiveScopes)
-	value, err, _ := s.flights.Do(serviceAccountFlightKey(req, account), func() (any, error) {
+	flight := s.flights.DoChan(serviceAccountFlightKey(req, account), func() (any, error) {
 		return s.obtain(context.WithoutCancel(ctx), req, account, source, scopes)
 	})
-	if err != nil {
-		return nil, err
+	var outcome singleflight.Result
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case outcome = <-flight:
 	}
-	shared, ok := value.(*ServiceAccountTokenResult)
+	if outcome.Err != nil {
+		return nil, outcome.Err
+	}
+	shared, ok := outcome.Val.(*ServiceAccountTokenResult)
 	if !ok {
 		return nil, errors.New("service-account token flight returned no result")
+	}
+	if s.expired(shared.Token.ExpiresAt) {
+		return nil, ErrServiceAccountNotReady
 	}
 	result := *shared
 	result.Token.Scopes = slices.Clone(shared.Token.Scopes)
@@ -181,6 +199,9 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 			token, err := source.Token(ctx, account, scopes)
 			if err != nil {
 				return nil, err
+			}
+			if s.expired(token.ExpiresAt) {
+				return nil, ErrServiceAccountNotReady
 			}
 			session, err := s.newSession(ctx, req, account, scopes, token)
 			if err != nil {
@@ -215,6 +236,24 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 		AccountKind:  account.Kind,
 		ExcessScopes: excessScopes(obtained.Scopes, scopes),
 	}, nil
+}
+
+// requireLinked re-reads the agent's link after the full account was read, so the credential is
+// handed out only while the agent still links the account that the decision checked.
+func (s *ServiceAccountSessionService) requireLinked(ctx context.Context, req ServiceAccountTokenRequest) error {
+	agent := &storage.Agent{ID: req.AgentID}
+	if err := s.links.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
+		return fmt.Errorf("%w: %w", ErrServiceAccountUnavailable, err)
+	}
+	if linked, ok := agent.ServiceAccountLinks[req.ServiceID]; !ok || linked != req.AccountID {
+		return ErrServiceAccountGone
+	}
+	return nil
+}
+
+// expired reports whether a token of known expiry has expired; a token of unknown expiry has not.
+func (s *ServiceAccountSessionService) expired(expiresAt *time.Time) bool {
+	return expiresAt != nil && !s.now().Before(*expiresAt)
 }
 
 // newSession encrypts the token under the service's context and builds the agent-kind session.
@@ -273,7 +312,17 @@ func (s *ServiceAccountSessionService) fromSession(ctx context.Context, session 
 // checked, so a request never receives a token its own checks did not cover.
 func serviceAccountFlightKey(req ServiceAccountTokenRequest, account *model.ServiceAccount) string {
 	return strings.Join([]string{string(id.PrincipalKindAgent), req.AgentID.String(), req.ServiceID.String(), account.ID.String(),
-		strconv.FormatInt(account.Version, 10), strings.Join(sortedUnique(req.EffectiveScopes), " ")}, "|")
+		strconv.FormatInt(account.Version, 10), encodedScopes(req.EffectiveScopes)}, "|")
+}
+
+// encodedScopes encodes the sorted, de-duplicated scopes as a JSON array, so no two distinct
+// scope sets share an encoding.
+func encodedScopes(scopes []string) string {
+	encoded, err := json.Marshal(sortedUnique(scopes))
+	if err != nil {
+		panic(fmt.Sprintf("oauth2session: encoding a string slice cannot fail: %v", err))
+	}
+	return string(encoded)
 }
 
 func isServiceAccountDenial(err error) bool {

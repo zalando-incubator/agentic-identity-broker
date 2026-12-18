@@ -3124,7 +3124,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `configuration` | ExtProc's own configuration is unusable: it could not build the request to the broker, or the client assertion type is neither `id_token` nor `access_token`. |
 | `consent_required` | The broker answered `access_denied` with an `error_uri`, and ExtProc returned that URL to the client in a 403 `insufficient_scope` challenge. |
 | `credential_rejected` | The broker answered `invalid_grant` without an `error_uri`, which it does only when the subject token fails validation, or the OAuth provider did so during refresh. The client gets no sign-in URL. |
-| `grant_context_denied` | The broker's grant context evaluation denied the delegation, and ExtProc answered 403 `access_denied` with the consent URL as `error_uri`. |
+| `grant_context_denied` | The broker's grant context evaluation denied the delegation, and ExtProc answered 403 `access_denied`: with the consent URL as `error_uri` for a human subject, and without one for an agent subject. |
 | `grant_context_unavailable` | ExtProc had no usable delegation permit and answered 503: the broker evaluation failed or could not run, the request was canceled meanwhile, the permit expired or was invalid, or the exchange result did not match it. |
 | `internal_unclassified` | ExtProc could not classify the failure, such as an unexpected error or an OAuth error code that it does not map to a detail. |
 | `none` | Nothing failed; metrics of successful requests and successful `extproc.grant_context.*` spans carry it, while other successful spans and logs leave out the failure detail. |
@@ -3176,10 +3176,10 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 
 | Value | Meaning |
 |---|---|
-| `fix_configuration` | An operator should fix ExtProc's configuration or the gateway's metadata; ExtProc suggests it for `configuration` and `policy_configuration`. |
+| `fix_configuration` | An operator should fix ExtProc's configuration or the gateway's metadata, or an administrator an agent's grant, account link or service account; ExtProc suggests it for `configuration`, `policy_configuration` and an agent `grant_context_denied`. |
 | `none` | ExtProc suggests no recovery: the request succeeded or was canceled, or no listed action fits, as for rejected credentials and policy denials. |
 | `reauthenticate` | The user should sign in again at the `error_uri` that ExtProc returned; ExtProc suggests it only for `session_reauth_required`. |
-| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and `grant_context_denied`. |
+| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and a human `grant_context_denied`. |
 | `retry` | The failure may be temporary and a later request may succeed; ExtProc suggests it for every `infrastructure_error` outcome. |
 
 ### internal/extproc/server.RecoveryTarget

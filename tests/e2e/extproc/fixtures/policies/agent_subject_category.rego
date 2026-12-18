@@ -30,7 +30,10 @@ granted(capability) if {
 	entry.canonical_id == capability
 }
 
+# With grant context disabled there is no permit, so no capabilities: fall back to the
+# permission sets of the exchange response. A permit's capabilities stay authoritative.
 granted(capability) if {
+	not input.context.grant
 	input.context.granted_permission_sets_available == true
 	some set in capability_sets[capability]
 	platform_service in input.context.granted_permission_sets[set]

@@ -1409,9 +1409,10 @@ A failed check returns `403 access_denied` without a consent link, and the broke
 reason (see [agent-subject denials](/docs/reference/token-exchange#agent-subject-denials)). The
 AuthZEN delegation check applies steps 1–5 without decrypting the account, so it can permit an
 agent whose stored JWT has expired; the exchange then refuses. A `signed_jwt` account cannot be
-narrowed: the agent receives the stored JWT with every scope it carries, and the exchange audit
-record lists scopes beyond the request as `excess_scopes`. Use the gateway's tool policy for
-the finer line.
+narrowed: the agent receives the stored JWT with every scope it carries. The broker does not read
+those scopes; it treats the ceiling as what the token carries, so keep the ceiling in line with
+the credential. The exchange audit record lists the ceiling's scopes beyond the request as
+`excess_scopes`. Use the gateway's tool policy for the finer line.
 
 The broker caches the token it obtained for an agent at a service and reuses it only for the
 same account, credential version and scopes. Replacing the credential, linking another account

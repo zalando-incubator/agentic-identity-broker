@@ -77,8 +77,11 @@ Sources: [`Server.processRequestHeaders`, `Server.processRequestHeadersOPA`, `Se
 
 An agent subject's exchange result is cached like a human's, keyed by the subject token, with the
 same lifetimes. The stored JWT's `expires_in` is the service account's credential expiry, so a
-replaced credential, a new account link or an expired agent grant reaches the MCP only after the
-cached entry lapses, at most `cache.max_ttl`, or after a stale window that the rules above allow.
+replaced credential or a new account link reaches the MCP only after the cached entry lapses, at
+most `cache.max_ttl`, or after a stale window that the rules above allow. An expired or withdrawn
+agent grant follows the same cache rules with grant context disabled. With grant context enabled,
+the gateway resolves a permit before it uses a cached token, so it refuses such a grant once the
+permit's freshness of at most 60 seconds has lapsed, even while the cached token is fresh.
 The broker's agent-subject refusals carry no `error_uri`, so they never become five-second
 re-authentication entries; agents never obtain human approval.
 

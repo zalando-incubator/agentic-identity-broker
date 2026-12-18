@@ -45,7 +45,8 @@ session for each service.
 
 **Service account** — A machine credential that a third-party service issued to software, such
 as a JWT signed for one agent, registered on that service with a scope ceiling: the most the
-account may ever obtain. The broker stores it encrypted and never returns it.
+account may ever obtain. The broker stores it encrypted and never returns it through the
+administration API; it hands it out only through an agent's token exchange.
 
 **Agent grant** — The capabilities an administrator selected for an agent acting for itself (the
 agent's self-grant). It can expire, and it becomes stale when the agent's declaration changes.
@@ -63,9 +64,10 @@ changed.
 `agent` acting for itself. The broker states it as `subject_category` in its responses and in
 the gateway's policy input.
 
-**Excess access** — Scopes a handed-out service-account token carries beyond what the request
-asked for. The broker records them in its audit log and does not refuse; the gateway's tool
-policy draws the finer line.
+**Excess access** — Scopes of a service account's ceiling beyond what the request asked for. The
+broker never reads the scopes inside the stored token: it takes the ceiling as what the token
+carries, so administrators keep the ceiling in line with the credential. The broker records the
+difference in its audit log and does not refuse; the gateway's tool policy draws the finer line.
 
 **Consent flow** — The process where a user reviews, grants, adjusts, or revokes an agent
 request in the consent interface.

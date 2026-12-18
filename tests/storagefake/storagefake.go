@@ -85,6 +85,7 @@ func New() *Storage {
 			ports.ServiceAccountSessionRepository
 		}{},
 		ServiceAccountSessionSweep: noServiceAccountSessions{},
+		AgentServiceAccountLinks:   noServiceAccountLinks{},
 		UserGrants:                 struct{ ports.UserGrantRepository }{},
 		UserSessions:               sessions,
 		UserGrantQueries:           struct{ ports.UserGrantQueryRepository }{},
@@ -788,4 +789,14 @@ func (noServiceAccountSessions) ListServiceAccountSessions(context.Context, id.S
 
 func (noServiceAccountSessions) DeleteUnchanged(context.Context, id.SessionID, time.Time) (bool, error) {
 	return false, nil
+}
+
+// noServiceAccountLinks reports that no agent links a service account.
+type noServiceAccountLinks struct{}
+
+func (noServiceAccountLinks) LoadServiceAccountLinks(_ context.Context, agents []*domstorage.Agent) error {
+	for _, agent := range agents {
+		agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{}
+	}
+	return nil
 }

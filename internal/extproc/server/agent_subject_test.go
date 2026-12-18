@@ -109,6 +109,37 @@ func TestDelegationDenialForAnAgentHasNoConsentLink(t *testing.T) {
 	assert.JSONEq(t, `{"error":"access_denied","error_description":"delegation denied: grant_missing"}`, string(immediate.Body))
 	assert.Len(t, immediate.Headers.SetHeaders, 1, "only content-type: no challenge")
 	assert.Equal(t, DetailGrantContextDenied, diagnostic.Detail())
+	assert.Equal(t, RecoveryFixConfiguration, diagnostic.RecoveryAction(), "an administrator repairs an agent's grant, link or account")
+	assert.Equal(t, TargetNone, diagnostic.RecoveryTarget())
+
+	human := &grantcontext.DeniedError{Code: "grant_missing", ConsentURL: "https://broker.example/consent", SubjectCategory: grantcontext.SubjectCategoryHuman}
+	_, humanDiagnostic := s.grantContextFailureResponse(context.Background(), human, nil, nil)
+	assert.Equal(t, RecoveryReconsent, humanDiagnostic.RecoveryAction())
+	assert.Equal(t, TargetConsent, humanDiagnostic.RecoveryTarget())
+}
+
+func TestDelegationDenialLogForAnAgentNamesConfigurationRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		category       string
+		action, target string
+	}{
+		{grantcontext.SubjectCategoryAgent, string(RecoveryFixConfiguration), string(TargetNone)},
+		{grantcontext.SubjectCategoryHuman, string(RecoveryReconsent), string(TargetConsent)},
+	} {
+		t.Run(tc.category, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			denied := &grantcontext.DeniedError{Code: "grant_missing", SubjectCategory: tc.category}
+			s := &Server{grantContextResolver: observedGrantResolver{err: denied}}
+			_, err := s.resolveGrantContext(context.Background(), logger, "subject-token", "https://resource.example")
+			require.ErrorIs(t, err, denied)
+			var record map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
+			assert.Equal(t, "extproc.grant_context.denied", record["event"])
+			assert.Equal(t, tc.action, record["token_exchange.recovery_action"])
+			assert.Equal(t, tc.target, record["token_exchange.recovery_target"])
+		})
+	}
 }
 
 func TestPolicyInputCarriesTheReceivedCategoryInBothModes(t *testing.T) {
@@ -126,4 +157,28 @@ func TestPolicyInputCarriesTheReceivedCategoryInBothModes(t *testing.T) {
 	raw, err := json.Marshal(headerOnly)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "subject_category")
+}
+
+func TestAbsentSubjectCategoryFromAnOlderBrokerMatchesHuman(t *testing.T) {
+	human := ExchangeResultBinding{SubjectCategory: grantcontext.SubjectCategoryHuman, Principal: "user@example.com", AgentID: "agent-uuid"}
+	absent := human
+	absent.SubjectCategory = ""
+	agent := ExchangeResultBinding{SubjectCategory: agentSubjectCategory, AgentID: "agent-uuid"}
+	agentWithoutCategory := agent
+	agentWithoutCategory.SubjectCategory = ""
+
+	older := ExchangeResult{Principal: "user@example.com", AgentID: "agent-uuid"}
+	assert.True(t, older.matchesIdentity(human), "an older broker's exchange response matches a human permit of a newer broker")
+	newer := ExchangeResult{SubjectCategory: grantcontext.SubjectCategoryHuman, Principal: "user@example.com", AgentID: "agent-uuid"}
+	assert.True(t, newer.matchesIdentity(absent), "a newer broker's exchange response matches an older broker's permit")
+	agentResult := ExchangeResult{SubjectCategory: agentSubjectCategory, AgentID: "agent-uuid"}
+	assert.False(t, agentResult.matchesIdentity(agentWithoutCategory), "an agent never matches an absent category")
+	assert.False(t, (ExchangeResult{AgentID: "agent-uuid"}).matchesIdentity(agent))
+
+	handle := &tokenResultHandle{}
+	require.True(t, handle.bindOnce(absent))
+	assert.True(t, handle.bindOnce(human), "a result claimed under an older broker's permit stays reusable for the same human")
+	agentHandle := &tokenResultHandle{}
+	require.True(t, agentHandle.bindOnce(agent))
+	assert.False(t, agentHandle.bindOnce(agentWithoutCategory))
 }

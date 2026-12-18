@@ -131,11 +131,11 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 // sweepServiceAccountSessions pages through agent-kind sessions and removes one when its agent
 // has no agent grant, the grant has expired, or the agent no longer links the session's account.
 // A stale grant removes nothing; the next exchange refuses it. A dry run counts without removing.
-// The conditional delete leaves a session that an exchange replaced after it was listed.
+// The conditional delete leaves a session that an exchange replaced after it was listed. Grants
+// and links are read once per agent and page, after the page is listed, so no page is judged on
+// what an earlier page read.
 func (s *SessionSweepService) sweepServiceAccountSessions(ctx context.Context, pageSize int, dryRun bool) (int, error) {
 	removed := 0
-	grants := make(map[id.AgentID]*storage.UserGrant)
-	links := make(map[id.AgentID]map[id.ServiceID]id.ServiceAccountID)
 	var after id.SessionID
 	for {
 		if err := ctx.Err(); err != nil {
@@ -145,6 +145,8 @@ func (s *SessionSweepService) sweepServiceAccountSessions(ctx context.Context, p
 		if err != nil {
 			return removed, s.abortServiceAccountPass(ctx, removed, err)
 		}
+		grants := make(map[id.AgentID]*storage.UserGrant)
+		links := make(map[id.AgentID]map[id.ServiceID]id.ServiceAccountID)
 		for _, session := range page {
 			after = session.ID
 			agentID, reason, err := s.serviceAccountRemovalReason(ctx, session, grants, links)

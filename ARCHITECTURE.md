@@ -2046,7 +2046,7 @@ Every third-party authorization request uses PKCE with `code_challenge_method=S2
 
 **Token Source**: How one Service Account Kind obtains a token for given effective scopes (`oauth2session.TokenSource`): it returns the access token, its type, its expiry when known and the scopes the token carries. The stored-JWT source for `jwt_bearer` decrypts the stored JWT under the service's context and returns it unchanged, with the account's credential expiry and the Ceiling as the scopes carried; it verifies, signs, calls and narrows nothing.
 
-**Excess Access**: The sorted scopes a handed-out Service Account token carries beyond the effective scopes of the request. The exchange succeeds and its audit record lists them as `excess_scopes`; the gateway policy enforces the finer line.
+**Excess Access**: The sorted scopes a handed-out Service Account token carries beyond the effective scopes of the request, as its Token Source reports them; the stored-JWT source reports the Ceiling and never reads the token. The exchange succeeds and its audit record lists them as `excess_scopes`; the gateway policy enforces the finer line.
 
 ### RFC 8693 Token Exchange
 

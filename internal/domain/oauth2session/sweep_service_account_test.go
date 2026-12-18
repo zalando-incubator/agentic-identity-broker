@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -227,6 +228,45 @@ func TestSessionSweepDoesNotCountADeleteLostToAReplacement(t *testing.T) {
 	assert.Zero(t, result.ServiceAccountSessionsRemoved)
 	assert.Equal(t, 1, c.store.deletes)
 	assert.NotContains(t, f.logs.String(), "session.service_account.removed")
+}
+
+// restoredGrantReader reports the grant missing on its first read and present afterwards, as when
+// an administrator restores the grant while the sweep pages.
+type restoredGrantReader struct {
+	grant *storage.UserGrant
+	reads atomic.Int32
+}
+
+func (r *restoredGrantReader) Get(context.Context, id.AgentID) (*storage.UserGrant, error) {
+	if r.reads.Add(1) == 1 {
+		return nil, ports.ErrNotFound
+	}
+	return r.grant, nil
+}
+
+func TestSessionSweepRereadsGrantAndLinkForEveryPage(t *testing.T) {
+	f := newSweepFixture(t)
+	c := newServiceAccountSweepCase()
+	agentID, firstSession := c.agent(true, nil, c.account)
+	otherService := id.NewServiceID()
+	c.links.links[agentID][otherService] = c.account
+	account, version := c.account, int64(1)
+	second := &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindAgent, Principal: id.NewPrincipal(agentID.String()),
+		ServiceID: otherService, ServiceAccountID: &account, ServiceAccountVersion: &version, UpdatedAt: c.now}
+	c.store.sessions = append(c.store.sessions, second)
+	first, later := firstSession, second.ID
+	if strings.Compare(later.String(), first.String()) < 0 {
+		first, later = later, first
+	}
+	grants := &restoredGrantReader{grant: c.grants.grants[agentID]}
+
+	result, err := f.sweeper().WithServiceAccountSessions(c.store, grants, c.links, func() time.Time { return c.now }).
+		Sweep(context.Background(), oauth2session.SweepRequest{PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.ServiceAccountSessionsRemoved, "only the session judged before the grant was restored is removed")
+	assert.Equal(t, []id.SessionID{later}, c.store.remaining())
+	assert.Equal(t, int32(2), grants.reads.Load(), "the later page reads the grant again")
+	assert.NotEqual(t, first, later)
 }
 
 func TestSessionSweepServiceAccountPassFailsClosedOnReadFailures(t *testing.T) {

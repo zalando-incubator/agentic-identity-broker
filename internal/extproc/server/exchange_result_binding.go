@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
 )
 
 // ExchangeResultBinding identifies the permit that first claims an exchange result, not exchange provenance.
@@ -51,7 +53,7 @@ func (h *tokenResultHandle) bindOnce(binding ExchangeResultBinding) bool {
 		copy := binding.normalized()
 		h.binding = &copy
 	}
-	return h.binding.SubjectCategory == binding.SubjectCategory && h.binding.Principal == binding.Principal &&
+	return sameSubjectCategory(h.binding.SubjectCategory, binding.SubjectCategory) && h.binding.Principal == binding.Principal &&
 		h.binding.AgentID == binding.AgentID && slices.Equal(h.binding.Scopes, binding.Scopes) &&
 		h.binding.GrantUpdatedAt.Equal(binding.GrantUpdatedAt) && h.binding.GrantID == binding.GrantID &&
 		h.binding.GrantVersion == binding.GrantVersion
@@ -113,7 +115,20 @@ func (te *TokenExchanger) ExchangeBound(ctx context.Context, subjectToken, resou
 // matchesIdentity checks the exchange response against the permit before a result is claimed:
 // agent and subject category always, and the principal, which is empty for an agent.
 func (r ExchangeResult) matchesIdentity(binding ExchangeResultBinding) bool {
-	return r.SubjectCategory == binding.SubjectCategory && r.Principal == binding.Principal && r.AgentID == binding.AgentID
+	return sameSubjectCategory(r.SubjectCategory, binding.SubjectCategory) && r.Principal == binding.Principal && r.AgentID == binding.AgentID
+}
+
+// sameSubjectCategory compares two broker-stated categories. A broker older than End-User API
+// 2.5.0 states none and only ever answers for a human, so an absent category equals human during a
+// rolling upgrade; an agent category always has to match exactly.
+func sameSubjectCategory(a, b string) bool {
+	if a == "" {
+		a = grantcontext.SubjectCategoryHuman
+	}
+	if b == "" {
+		b = grantcontext.SubjectCategoryHuman
+	}
+	return a == b
 }
 
 func (c *cachedToken) result() ExchangeResult {

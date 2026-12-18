@@ -127,6 +127,37 @@ func (d *accountReaderDouble) Get(_ context.Context, serviceID id.ServiceID, acc
 }
 
 // countingSource stands in for a source of a kind that mints: it returns a new token per call.
+type linkLoaderDouble struct {
+	mu    sync.Mutex
+	links map[id.AgentID]map[id.ServiceID]id.ServiceAccountID
+	err   error
+}
+
+func (d *linkLoaderDouble) LoadServiceAccountLinks(_ context.Context, agents []*storage.Agent) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err != nil {
+		return d.err
+	}
+	for _, agent := range agents {
+		agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{}
+		for serviceID, accountID := range d.links[agent.ID] {
+			agent.ServiceAccountLinks[serviceID] = accountID
+		}
+	}
+	return nil
+}
+
+func (d *linkLoaderDouble) link(agentID id.AgentID, serviceID id.ServiceID, accountID *id.ServiceAccountID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if accountID == nil {
+		delete(d.links[agentID], serviceID)
+		return
+	}
+	d.links[agentID][serviceID] = *accountID
+}
+
 type countingSource struct {
 	calls  atomic.Int32
 	delay  time.Duration
@@ -159,6 +190,7 @@ func (s *countingSource) Token(_ context.Context, account *model.ServiceAccount,
 type serviceAccountSessionFixture struct {
 	sessions *serviceAccountSessionRepoDouble
 	accounts *accountReaderDouble
+	links    *linkLoaderDouble
 	source   *countingSource
 	logs     *bytes.Buffer
 	now      time.Time
@@ -181,8 +213,9 @@ func newServiceAccountSessionFixture(t *testing.T) *serviceAccountSessionFixture
 	f.account = &model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: id.NewServiceID(), Kind: model.ServiceAccountKindJWTBearer,
 		Scopes: []string{"read", "write"}, CredentialExpiresAt: &expiry, Version: 3}
 	f.accounts = &accountReaderDouble{accounts: map[id.ServiceAccountID]*model.ServiceAccount{f.account.ID: f.account}}
+	f.links = &linkLoaderDouble{links: map[id.AgentID]map[id.ServiceID]id.ServiceAccountID{f.agentID: {f.account.ServiceID: f.account.ID}}}
 	logger := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc, err := NewServiceAccountSessionService(f.sessions, f.accounts, testutil.NewTestEncryptionAdapter(t),
+	svc, err := NewServiceAccountSessionService(f.sessions, f.accounts, f.links, testutil.NewTestEncryptionAdapter(t),
 		map[model.ServiceAccountKind]TokenSource{model.ServiceAccountKindJWTBearer: f.source}, func() time.Time { return f.now }, logger)
 	require.NoError(t, err)
 	f.svc = svc
@@ -282,6 +315,7 @@ func TestServiceAccountSession_ReplacesInPlace(t *testing.T) {
 			other := &model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: f.account.ServiceID, Kind: model.ServiceAccountKindJWTBearer,
 				Scopes: []string{"read"}, Version: 1}
 			f.accounts.accounts[other.ID] = other
+			f.links.link(f.agentID, f.account.ServiceID, &other.ID)
 			f.request.AccountID = other.ID
 		}},
 		{"another account version", func(f *serviceAccountSessionFixture) { f.account.Version = 4 }},
@@ -337,7 +371,7 @@ func TestServiceAccountSession_FlightKeyHoldsKindAccountVersionAndScopes(t *test
 		EffectiveScopes: []string{"write", "read"}}
 	account := &model.ServiceAccount{ID: request.AccountID, Version: 7}
 	key := serviceAccountFlightKey(request, account)
-	assert.Equal(t, "agent|"+request.AgentID.String()+"|"+request.ServiceID.String()+"|"+request.AccountID.String()+"|7|read write", key)
+	assert.Equal(t, "agent|"+request.AgentID.String()+"|"+request.ServiceID.String()+"|"+request.AccountID.String()+`|7|["read","write"]`, key)
 	assert.True(t, strings.HasPrefix(key, "agent|"), "agent flights never share a key with human flights")
 	other := *account
 	other.Version = 8
@@ -390,6 +424,14 @@ func TestServiceAccountSession_ExchangeTimeRefusals(t *testing.T) {
 			f.account.CredentialExpiresAt = &expired
 		}, ErrServiceAccountNotReady},
 		{"account unreadable", func(f *serviceAccountSessionFixture) { f.accounts.err = errors.New("connection refused") }, ErrServiceAccountUnavailable},
+		{"agent unlinked after the decision", func(f *serviceAccountSessionFixture) {
+			f.links.link(f.agentID, f.account.ServiceID, nil)
+		}, ErrServiceAccountGone},
+		{"agent relinked to another account after the decision", func(f *serviceAccountSessionFixture) {
+			other := id.NewServiceAccountID()
+			f.links.link(f.agentID, f.account.ServiceID, &other)
+		}, ErrServiceAccountGone},
+		{"links unreadable", func(f *serviceAccountSessionFixture) { f.links.err = errors.New("connection refused") }, ErrServiceAccountUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newServiceAccountSessionFixture(t)
@@ -413,6 +455,54 @@ func TestServiceAccountSession_ExpiredStoredJWTIsNeverReturnedFromASession(t *te
 	require.ErrorIs(t, err, ErrServiceAccountNotReady)
 	assert.Nil(t, result)
 	assert.Equal(t, 1, f.sessions.finds, "the not-ready refusal comes before any session is considered")
+}
+
+func TestServiceAccountSession_TokenThatExpiredDuringRetrievalIsRefused(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	expired := f.now
+	f.source.expiry = &expired
+	result, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrServiceAccountNotReady)
+	assert.Nil(t, result)
+
+	live := f.now.Add(500 * time.Millisecond)
+	f.source.expiry = &live
+	f.sessions = newServiceAccountSessionRepoDouble()
+	f.svc.sessions = f.sessions
+	result, err = f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.NoError(t, err, "a live sub-second token is handed out")
+	assert.Equal(t, &live, result.Token.ExpiresAt)
+
+	f.source.expiry = nil
+	f.sessions = newServiceAccountSessionRepoDouble()
+	f.svc.sessions = f.sessions
+	_, err = f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.NoError(t, err, "a token of unknown expiry is handed out")
+}
+
+func TestServiceAccountSession_FlightKeyEncodesScopesUnambiguously(t *testing.T) {
+	request := ServiceAccountTokenRequest{AgentID: id.NewAgentID(), ServiceID: id.NewServiceID(), AccountID: id.NewServiceAccountID()}
+	account := &model.ServiceAccount{ID: request.AccountID, Version: 1}
+	spaced, split := request, request
+	spaced.EffectiveScopes = []string{"a b"}
+	split.EffectiveScopes = []string{"a", "b"}
+	assert.NotEqual(t, serviceAccountFlightKey(spaced, account), serviceAccountFlightKey(split, account))
+	reordered := request
+	reordered.EffectiveScopes = []string{"b", "a", "b"}
+	assert.Equal(t, serviceAccountFlightKey(split, account), serviceAccountFlightKey(reordered, account),
+		"reordered or duplicated scopes still share a flight")
+}
+
+func TestServiceAccountSession_CanceledCallerStopsWaitingForASharedFlight(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.source.delay = 2 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	started := time.Now()
+	result, err := f.svc.ServiceAccountToken(ctx, f.request)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, result)
+	assert.Less(t, time.Since(started), time.Second, "the canceled caller returns without waiting for the source")
 }
 
 func TestServiceAccountSession_StorageFailuresAreSessionErrors(t *testing.T) {

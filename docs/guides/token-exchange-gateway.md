@@ -420,9 +420,11 @@ reusing the earlier result.
 
 The MCP receives the token its issuer signed for the agent, unchanged, so its validation does
 not change. It can tell agents apart only when each agent links its own service account. The
-broker adds no permission sets and no workload attribution to the token. A replaced credential,
-a new link or an expired grant reaches the MCP when the gateway next exchanges, at the latest
-when its cached result lapses after `cache.max_ttl`. See
+broker adds no permission sets and no workload attribution to the token. A replaced credential
+or a new link reaches the MCP when the gateway next exchanges, at the latest when its cached
+result lapses after `cache.max_ttl`. With grant context enabled, an expired or withdrawn grant is
+refused once the permit's freshness of at most 60 seconds lapses, even while a cached result is
+fresh. See
 [what an MCP receives for an agent](/docs/concepts/token-exchange#what-an-mcp-receives-for-an-agent).
 
 ## Use a trusted Compose JWT

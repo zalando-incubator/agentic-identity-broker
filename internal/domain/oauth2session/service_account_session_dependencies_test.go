@@ -20,6 +20,7 @@ func TestServiceAccountSessionServiceDependencyAllowList(t *testing.T) {
 	allowed := map[reflect.Type]bool{
 		reflect.TypeFor[ports.ServiceAccountSessionRepository]():    true,
 		reflect.TypeFor[ServiceAccountReader]():                     true,
+		reflect.TypeFor[ports.AgentServiceAccountLinkLoader]():      true,
 		reflect.TypeFor[ports.EncryptionPort]():                     true,
 		reflect.TypeFor[map[model.ServiceAccountKind]TokenSource](): true,
 		reflect.TypeFor[func() time.Time]():                         true,
@@ -33,6 +34,8 @@ func TestServiceAccountSessionServiceDependencyAllowList(t *testing.T) {
 	}
 	reader := reflect.TypeFor[ServiceAccountReader]()
 	assert.Equal(t, 1, reader.NumMethod(), "the account reader reads one account and writes nothing")
+	links := reflect.TypeFor[ports.AgentServiceAccountLinkLoader]()
+	assert.Equal(t, 1, links.NumMethod(), "the link loader reads links and writes nothing")
 	sessions := reflect.TypeFor[ports.ServiceAccountSessionRepository]()
 	for i := range sessions.NumMethod() {
 		assert.Contains(t, []string{"FindByAgentAndService", "WithLockedServiceAccountSession"}, sessions.Method(i).Name)

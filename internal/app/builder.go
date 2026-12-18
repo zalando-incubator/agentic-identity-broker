@@ -1525,6 +1525,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
 			b.storage.ServiceAccountSessions(),
 			b.storage.ServiceAccounts(),
+			b.storage.AgentServiceAccountLinks(),
 			encryptor,
 			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
 			time.Now,
