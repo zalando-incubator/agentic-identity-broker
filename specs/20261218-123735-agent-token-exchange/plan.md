@@ -37,7 +37,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: The spec's Domain Model and [data-model.md](data-model.md) document Service Account Session, the value objects (Subject Category, Agent-Subject Decision, Token Source, Excess Access), the binding decision order and the ports.
-- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain four terms and revise nine (data-model.md, Glossary changes), in Phase 2a.
+- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain four terms and revise eleven (data-model.md, Glossary changes), in Phase 2a.
 - [x] **Entity IDs**: No new UUID-keyed entity. A service-account session reuses `SessionID`. `id.SubjectCategory` is a string value type and is documented in `internal/domain/id/AGENTS.md` (ADR `013-strongly-typed-entity-ids`).
 - [x] **Configuration Design**: No key is added (CFG-001, research R21). The spec's "Shared cast and setup" shows the two existing keys whose meaning changes.
 - [x] **Config Examples**: The comments on `agent_subject_expression` in `examples/config/` and the descriptions in `docs/configuration.md` change (CFG-002, CFG-003).
@@ -139,7 +139,7 @@ internal/domain/oauth2session/
   sweep.go                                                 # service-account pass, ServiceAccountSessionsRemoved
 internal/ports/storage.go                                  # ServiceAccountSessionRepository, ServiceAccountSessionSweepRepository
 internal/adapters/storage/postgres/
-  service_account_session_repository.go (new), user_session.go, adapter.go
+  service_account_session_repository.go (new), adapter.go
 internal/adapters/storage/factory.go                       # accessors
 internal/adapters/http/enduser/oauth2_token.go             # response member, error body member, descriptions, audit keys
 internal/adapters/http/enduser/authzen_evaluation.go       # permit and denial rendering, audit keys

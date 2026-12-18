@@ -16,7 +16,7 @@ No new aggregate and no new UUID-keyed entity. The feature reads Agent Grant, Ac
 | `ServiceID` | `id.ServiceID` | One session per (agent, service) through the existing unique constraint |
 | `ServiceAccountID` *(new)* | `*id.ServiceAccountID` | The account the token came from; set on every agent row, nil on every human row |
 | `ServiceAccountVersion` *(new)* | `*int64` | The account's version when the token was obtained; same presence rule |
-| `RequestedScopes` *(new)* | `[]string` | The effective scopes the token was obtained for, sorted and unique; same presence rule, may be empty for a scope-less service |
+| `RequestedScopes` *(new)* | `[]string` | The effective scopes the token was obtained for, sorted and unique. A non-nil slice on every agent row, empty for a scope-less service; nil on every human row. The adapter writes an empty array, never `NULL`, for an empty slice, and reads `NULL` as nil |
 | `Scope` | `[]string` | The scopes the token carries, as its source reported them |
 | `EncryptedAccessToken` | `[]byte` | Encrypted under the service's context, as for a human session |
 | `EncryptedRefreshToken` | `[]byte` | Always empty |
@@ -153,4 +153,4 @@ Formal shapes are in [contracts/enduser-api.md](contracts/enduser-api.md), [cont
 ## Glossary changes (`ARCHITECTURE.md`, root `AGENTS.md`)
 
 - **Add**: Service Account Session, Token Source, Agent-Subject Decision, Excess Access.
-- **Revise**: Agent-Subject Token (third-party exchange enters the agent-subject path; approvals still reject), Subject Category (carried in permits, exchange responses, policy input and audit records), Agent Grant (read at request time), UserSession (agent production writer exists; new fields), Grant Context (agent permits; `grant.version`), ExchangeResultBinding (agent binding to the Grant Revision), Self-Agent Issuance (its tokens can now be exchanged), Service Account (runtime agent-subject access for `jwt_bearer`), Grant Decision (an agent-subject denial has no consent URL).
+- **Revise**: Agent-Subject Token (third-party exchange enters the agent-subject path; approvals still reject), Subject Category (carried in permits, exchange responses, policy input and audit records), Agent Grant (read at request time), UserSession (agent production writer exists; new fields), Grant Context (agent permits; `grant.version`), ExchangeResultBinding (agent binding to the Grant Revision), Self-Agent Issuance (its tokens can now be exchanged), Service Account (runtime agent-subject access for `jwt_bearer`), Grant Decision (an agent-subject denial has no consent URL), Grant Revision (agent permits and the gateway binding carry it; the "#473 must" wording goes), Resolved Grant (has a human form and an agent form; the agent form carries the linked account and no principal).

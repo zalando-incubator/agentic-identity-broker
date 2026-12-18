@@ -378,7 +378,8 @@ Cache-Control: no-store
 
 {
   "error": "access_denied",
-  "error_description": "the agent holds no grant for its own use"
+  "error_description": "the agent holds no grant for its own use",
+  "subject_category": "agent"
 }
 ```
 
@@ -403,13 +404,13 @@ Cache-Control: no-store
 }
 ```
 
-There is no `error_uri`, no `scope` and no `reason_user`. A human in the same position still receives the consent link, as today.
+There is no `error_uri`, no `scope` and no `reason_user`; the error body states `subject_category: agent` *(new)*, which the gateway uses to answer `403`. A human in the same position still receives the consent link, as today.
 
 **Step 2 — 11:05:00: Morgan writes the grant again (new grant `bb0e8400-e29b-41d4-a716-446655440032`, version 1).** Requests succeed as in Journey 1.
 
 **Step 3 — 11:10:00: planner-bot's access outgrows its ceiling.** Morgan lowers the ceiling of `platform-planner-bot` to `[read]`. The admin API accepts it. planner-bot's next exchange answers `403 access_denied` with `error_description` "the granted access exceeds the ceiling of the linked service account"; the check answers `decision: false` with `reason_admin.code: account_ceiling_exceeded` *(new)*. Morgan restores the ceiling, and requests succeed again.
 
-**Step 4 — 11:20:00: Morgan adds a second service, `wiki`, to Platform reader's capability and leaves triage-bot unlinked there.** An exchange for a `wiki` resource answers `403 access_denied`; the check answers `reason_admin.code: account_link_missing` *(new)*. `wiki` has exactly one service account; it is not used. Requests for `platform` keep succeeding.
+**Step 4 — 11:20:00: Morgan creates the capability `wiki-read` on a second service, `wiki`, adds it to Platform reader as optional, and rewrites triage-bot's grant to hold it.** The grant write is accepted without a link for `wiki`, because a write needs a link only for the services of a mandatory granted capability **(merged contract)**. An exchange for a `wiki` resource answers `403 access_denied`; the check answers `reason_admin.code: account_link_missing` *(new)*. `wiki` has exactly one service account; it is not used. Requests for `platform` keep succeeding.
 
 **Step 5 — 11:30:00: Morgan tightens planner-bot's declaration so that Platform operator lists only `platform-read`.** The agent update succeeds and the saved grant still names `platform-write`. Every exchange for planner-bot, for any service, answers `403 access_denied`; the check answers `reason_admin.code: grant_stale` *(new)*.
 
@@ -419,9 +420,9 @@ There is no `error_uri`, no `scope` and no `reason_user`. A human in the same po
 
 ### Journey 4 — rotation, relink and expiry (User Story 4; Scenarios 4.1–4.3; also 3.5)
 
-**Step 1 — 12:00:00: triage-bot exchanges and receives `eyJ…triage-v1`.** The broker keeps a service-account session for (triage-bot, platform) that records the account, the credential it came from and the access `[read]`.
+**Step 1 — 12:00:00: triage-bot exchanges and receives `eyJ…triage-v1`.** The broker keeps a service-account session for (triage-bot, platform) that records the account, the account version it came from and the access `[read]`.
 
-**Step 2 — 12:10:00: Morgan rotates the credential of `platform-triage-bot` to `eyJ…triage-v2`** (existing service-account `PUT` with a new `credential`). The next exchange at 12:10:30 returns `eyJ…triage-v2`: the service-account session came from the earlier credential and is not reused.
+**Step 2 — 12:10:00: Morgan rotates the credential of `platform-triage-bot` to `eyJ…triage-v2`** (existing service-account `PUT` with a new `credential`). The next exchange at 12:10:30 returns `eyJ…triage-v2`: the service-account session came from the earlier account version and is not reused.
 
 **Step 3 — 12:20:00: Morgan links triage-bot to a second account, `platform-readonly` (`990e8400-e29b-41d4-a716-446655440022`, ceiling `[read]`, JWT `eyJ…readonly-v1`).** The next exchange returns `eyJ…readonly-v1`: the service-account session came from another account.
 
@@ -434,7 +435,8 @@ Cache-Control: no-store
 
 {
   "error": "access_denied",
-  "error_description": "the linked service account is not ready"
+  "error_description": "the linked service account is not ready",
+  "subject_category": "agent"
 }
 ```
 
@@ -474,7 +476,7 @@ The expired JWT is not returned although a service-account session still holds i
 **Exchange**
 
 - **FR-015**: After FR-010, the exchange MUST check the linked account's status. An account that is not `ready` MUST yield a denial that names the condition, and no token. A stored JWT whose `exp` has passed MUST never be returned, from the account or from a service-account session.
-- **FR-016**: The exchange MUST then use the service-account session of (agent, service) when one exists and all of these hold: it came from the account the agent links now, it came from that account's current credential, the access it was obtained for equals the effective scopes of this request, and its token has not expired. Otherwise it MUST obtain a token from the token source of the account's kind and replace the service-account session.
+- **FR-016**: The exchange MUST then use the service-account session of (agent, service) when one exists and all of these hold: it came from the account the agent links now, it came from that account's current version (every credential change raises the version; so does a ceiling change or a rename), the access it was obtained for equals the effective scopes of this request, and its token has not expired. Otherwise it MUST obtain a token from the token source of the account's kind and replace the service-account session.
 - **FR-017**: A token source MUST receive the account and the effective scopes, and return an access token, its type, its expiry when known and the access the token actually carries. The interface MUST be the one that later kinds (#474–#476) implement; this feature implements the stored-JWT source only.
 - **FR-018**: The stored-JWT source MUST return the account's stored JWT unchanged as the access token, with the expiry taken from the `exp` the JWT states and none when it states none. It MUST make no outbound call, sign nothing, verify nothing and narrow nothing. It reports the account's ceiling as the access carried.
 - **FR-019**: A successful agent-subject exchange MUST answer in the existing response shape: the token, its type and lifetime, the agent UUID as `principal` and `agent_id`, the deprecated `granted_permission_sets` populated from the agent grant as for a user, and `subject_category: agent`. A human exchange MUST carry `subject_category: human` and MUST otherwise stay as it is.
@@ -537,8 +539,8 @@ erDiagram
         uuid agent_id FK
         uuid service_id FK
         uuid service_account_id FK
-        string credential_revision
-        string obtained_scopes
+        int service_account_version
+        string requested_scopes
         datetime access_token_expires_at
     }
 ```
@@ -571,7 +573,7 @@ flowchart TD
 
 - **Agent Grant**: Existing (step 2). Read at request time for the first time by this feature. Its revision (ID and version) identifies what a permit and a reused exchange result belong to.
 - **Service Account**: Existing (step 1). This feature reads its ceiling, kind and status at request time and decrypts its credential for hand-out.
-- **Service Account Session**: The agent-kind form of the existing session record: the token the broker obtained for one agent at one service, with the account and credential it came from and the access it was obtained for. A cache, never an authority: every request re-checks grant, link and ceiling first.
+- **Service Account Session**: The agent-kind form of the existing session record: the token the broker obtained for one agent at one service, with the account and account version it came from and the access it was obtained for. A cache, never an authority: every request re-checks grant, link and ceiling first.
 
 **Aggregates**: No new aggregate. The agent owns its links; the agent grant owns its selections; the service owns its accounts. A service-account session references an agent, a service and an account and is removed with its agent.
 
@@ -584,7 +586,7 @@ flowchart TD
 
 **Domain Events**: No owner-visible ledger event is added. Exchange and delegation-check audit records gain members (FR-029).
 
-Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source, Agent-Subject Decision and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance and Service Account, which today say that no runtime agent-subject access exists.
+Glossary changes in `ARCHITECTURE.md` and the shared agent guidance: add Service Account Session, Token Source, Agent-Subject Decision and Excess Access; revise Agent-Subject Token, Subject Category, Agent Grant, UserSession, Grant Context, ExchangeResultBinding, Self-Agent Issuance, Service Account, Grant Decision, Grant Revision and Resolved Grant, which today say that no runtime agent-subject access exists.
 
 ### Configuration Requirements *(if applicable - document before implementation)*
 
@@ -601,7 +603,7 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 - **API-001**: `POST /access/v1/evaluation`: an agent subject is answered with a permit or a denial instead of `400`. The description of the `400` response drops the agent-subject case.
 - **API-002**: `GrantContext` gains `subject_category` (`human`, `agent`), present on every permit, and `grant.version` (integer, at least 1), present on agent permits. For an agent, `subject.id` is the agent UUID. Human permits change only by `subject_category`.
 - **API-003**: `AccessEvaluationDenial`: `reason_user` becomes optional and is omitted for agent subjects; `subject_category` is added. `reason_admin.code` gains `grant_stale`, `account_link_missing`, `account_ceiling_exceeded` and `account_kind_unsupported`; `grant_missing`, `grant_expired` and the coverage codes are reused.
-- **API-004**: `TokenExchangeResponse` gains `subject_category`. The `403` examples of `POST /oauth2/token` replace the agent-subject rejection with the agent-subject denials, each without `error_uri` and `scope`: no grant, expired grant, stale grant, no account link, ceiling exceeded, unsupported account kind, account not ready.
+- **API-004**: `TokenExchangeResponse` gains `subject_category`, and the error body of an agent-subject denial gains `subject_category: agent`; a human error body does not carry the member. The `403` examples of `POST /oauth2/token` replace the agent-subject rejection with the agent-subject denials, each without `error_uri` and `scope`: no grant, expired grant, stale grant, no account link, ceiling exceeded, unsupported account kind, account not ready.
 - **API-005**: Examples for an agent permit, an agent denial and an agent-subject exchange are added, in agreement with the journeys above.
 - **API-006**: The End-User API version is raised. The changes add members and change behaviour only for agent-subject tokens, which received no decision and no token before; whether that is a minor version is an approval item.
 - **API-007**: The Admin API changes only if the session sweep summary needs a count of removed service-account sessions; if so, the member is additive. No other admin contract changes. In particular the self-grant representation gains no state member in this feature.
@@ -609,7 +611,7 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 ### Database Requirements *(if applicable)*
 
 - **DB-001**: Service-account sessions use the existing session records with principal kind `agent` and the ownership shape that step 2 fixed (the owner is an existing agent, removed with it). **(merged contract)**
-- **DB-002**: The session record gains what FR-016 needs to decide reuse: the service account the token came from and the credential revision of that account. Human sessions carry neither. A numbered, atomic up/down migration after `061` adds them; its down direction removes service-account sessions rather than turning them into human sessions.
+- **DB-002**: The session record gains what FR-016 needs to decide reuse: the service account the token came from, the version of that account, and the effective scopes the token was obtained for. Human sessions carry neither. A numbered, atomic up/down migration after `061` adds them; its down direction removes service-account sessions rather than turning them into human sessions.
 - **DB-003**: Agent-kind session reads, writes, locks and deletions are added as agent-kind operations. Existing human-only operations keep their human-kind filter. The isolation test matrix of step 2 is extended to every new operation. **(merged contract)**
 - **DB-004**: Migrations and every new repository operation are tested against PostgreSQL with the production migrations, in both directions.
 

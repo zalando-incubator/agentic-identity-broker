@@ -99,4 +99,4 @@ Listed for the explicit-column rule; the final SQL is written with the repositor
 | `ListServiceAccountSessions` | `SELECT id, principal, service_id, service_account_id, service_account_version, access_token_expires_at, updated_at FROM user_sessions WHERE principal_kind = 'agent' AND id > $1 ORDER BY id LIMIT $2` |
 | `DeleteUnchanged` | `DELETE FROM user_sessions WHERE principal_kind = 'agent' AND id = $1 AND updated_at = $2` |
 
-The existing human statements and `userSessionColumns` are extended by the three columns only where a shared row scanner needs them; their `principal_kind = 'human'` predicates do not change.
+The existing human statements and `userSessionColumns` do not change. The new repository has its own column list.
