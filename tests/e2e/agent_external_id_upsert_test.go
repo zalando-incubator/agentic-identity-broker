@@ -576,9 +576,9 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 				requirements, err := json.Marshal(a.ServiceRequirements)
 				Expect(err).To(Succeed())
 				_, err = db.ExecContext(ctx, `INSERT INTO agents
-					(id, client_id, external_id, display_name, description, permission_sets, service_requirements, created_at, updated_at)
-					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-					a.ID, a.ClientID, a.ExternalID, a.DisplayName, a.Description, permissionSets, requirements, a.CreatedAt, a.UpdatedAt)
+					(id, client_id, external_id, display_name, description, permission_sets, service_requirements, consent_granularity, created_at, updated_at)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+					a.ID, a.ClientID, a.ExternalID, a.DisplayName, a.Description, permissionSets, requirements, storage.ConsentGranularityServices, a.CreatedAt, a.UpdatedAt)
 				Expect(err).To(Succeed())
 				for _, uri := range a.ClientURIs {
 					_, err = db.ExecContext(ctx, `INSERT INTO agent_client_uris (agent_id, client_uri) VALUES ($1, $2)`, a.ID, uri)
