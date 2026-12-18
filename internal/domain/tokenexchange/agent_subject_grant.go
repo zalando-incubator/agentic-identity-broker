@@ -2,9 +2,18 @@ package tokenexchange
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -36,4 +45,169 @@ type AgentSubjectDependencies struct {
 	Ceilings ports.ServiceAccountCeilingReader
 	Tokens   ServiceAccountTokenProvider
 	Now      func() time.Time
+}
+
+// Constant descriptions of agent-subject denials (End-User API 2.5.0). None carries a consent link.
+const (
+	agentDenialGrantMissing     = "the agent holds no grant for its own use"
+	agentDenialGrantExpired     = "the agent's grant has expired"
+	agentDenialGrantStale       = "the agent's grant no longer matches the agent's declaration"
+	agentDenialNotCovered       = "the agent's grant does not cover the requested service"
+	agentDenialLinkMissing      = "the agent links no service account for the requested service"
+	agentDenialCeilingExceeded  = "the granted access exceeds the ceiling of the linked service account"
+	agentDenialKindUnsupported  = "the kind of the linked service account is not supported"
+	agentDenialAccountNotReady  = "the linked service account is not ready"
+	agentSubjectNotConfiguredAt = "agent-subject token exchange is not configured"
+)
+
+// agentSubjectDenial builds an agent-subject denial: access_denied without error_uri, so the
+// resolver adds no scope either, and classified for an agent subject.
+func agentSubjectDenial(stage FailureStage, description string, detail FailureDetail) *TokenExchangeError {
+	return NewAccessDeniedError(description).WithDiagnostic(NewDiagnosticFor(id.SubjectCategoryAgent, stage, detail))
+}
+
+// agentSubjectObservation is what the agent-subject branch has read so far, for audit.
+type agentSubjectObservation struct {
+	grant     *storage.UserGrant
+	accountID id.ServiceAccountID
+}
+
+// resolveAgentSubject runs decision rules 5–9 for an agent subject acting as itself. The owner
+// of every read is the loaded agent with principal kind agent; the subject's principal text is
+// never a lookup key. Every denial is built here without a consent link, and every read failure
+// is a server error.
+func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.Agent, service *model.ThirdpartyOAuth2ProviderEntity,
+	resourceURI string, observed *agentSubjectObservation) (_ *ResolvedGrant, err error) {
+	ctx, span := otel.Tracer("tokenexchange").Start(ctx, "tokenexchange.resolve_agent_grant", trace.WithSpanKind(trace.SpanKindInternal))
+	defer func() {
+		var tokenErr *TokenExchangeError
+		if err != nil && errors.As(err, &tokenErr) && tokenErr.Code() == "server_error" && (ctx.Err() == nil || !errors.Is(err, ctx.Err())) {
+			span.SetAttributes(attribute.String("error.type", string(tokenErr.Diagnostic().Detail())))
+			span.SetStatus(codes.Error, "agent grant resolution failed")
+		}
+		span.End()
+	}()
+	deps := r.agentSubject
+	if deps.grants == nil || deps.links == nil || deps.ceilings == nil || deps.now == nil {
+		return nil, NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("agent-subject dependencies are not wired")).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailInternalUnclassified))
+	}
+
+	// Rule 5: the agent's own grant, present and not expired.
+	grant, err := deps.grants.Get(ctx, agent.ID)
+	if errors.Is(err, ports.ErrNotFound) || (err == nil && grant == nil) {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantMissing, DetailGrantMissing)
+	}
+	if err != nil {
+		return nil, NewServerErrorWithCause("failed to read the agent grant", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+	}
+	if grant.PrincipalKind != id.PrincipalKindAgent || grant.AgentID != agent.ID {
+		return nil, NewServerErrorWithCause("failed to read the agent grant", errors.New("agent grant reader returned another owner")).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+	}
+	observed.grant = grant
+	if grant.ValidUntil != nil && !deps.now().Before(*grant.ValidUntil) {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
+	}
+
+	// Rule 6: a stale grant is denied for every service.
+	stale, err := r.agentGrantStale(ctx, agent, grant)
+	if err != nil {
+		return nil, err
+	}
+	if stale {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+	}
+
+	// Rule 7: coverage of the requested service, exactly as for a user grant.
+	if len(grant.GrantedPermissionSets) == 0 {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialNotCovered, DetailGrantEmpty)
+	}
+	effectiveScopes, psIndex, defs, coverageDetail, err := r.resolveGrantCoverage(ctx, grant, agent, service.ID)
+	if err != nil {
+		var tokenErr *TokenExchangeError
+		if errors.As(err, &tokenErr) && tokenErr.Code() == "access_denied" {
+			// The declaration changed between the staleness rule and coverage.
+			return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+		}
+		return nil, err
+	}
+	if coverageDetail != DetailNone {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialNotCovered, coverageDetail)
+	}
+	scopes := effectiveScopes[service.ID]
+
+	// Rule 8: the account the agent links for this service, and no other.
+	if err := deps.links.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
+		return nil, NewServerErrorWithCause("failed to read the agent's account links", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAccountRepositoryUnavailable))
+	}
+	accountID, linked := agent.ServiceAccountLinks[service.ID]
+	if !linked {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialLinkMissing, DetailAccountLinkMissing)
+	}
+	observed.accountID = accountID
+
+	// Rule 9: the effective scopes within the linked account's ceiling, read without credentials.
+	accounts, err := deps.ceilings.GetCeilings(ctx, map[id.ServiceID]id.ServiceAccountID{service.ID: accountID})
+	if err != nil {
+		return nil, NewServerErrorWithCause("failed to read the linked service account", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAccountRepositoryUnavailable))
+	}
+	index := slices.IndexFunc(accounts, func(account model.ServiceAccount) bool {
+		return account.ID == accountID && account.ServiceID == service.ID
+	})
+	if index < 0 {
+		// The link changed between the two reads.
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialLinkMissing, DetailAccountLinkMissing)
+	}
+	account := model.ServiceAccount{ID: accounts[index].ID, ServiceID: accounts[index].ServiceID, Kind: accounts[index].Kind,
+		Scopes: slices.Clone(accounts[index].Scopes)}
+	missing, err := account.CeilingContains(scopes)
+	if err != nil {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialKindUnsupported, DetailAccountKindUnsupported)
+	}
+	if len(missing) > 0 {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialCeilingExceeded, DetailAccountCeilingExceeded)
+	}
+
+	return &ResolvedGrant{
+		SubjectCategory: id.SubjectCategoryAgent,
+		Agent:           agent,
+		Service:         service,
+		ResourceURI:     resourceURI,
+		Grant:           grant,
+		PermissionSets:  psIndex,
+		Capabilities:    defs,
+		EffectiveScopes: scopes,
+		Account:         &account,
+	}, nil
+}
+
+// agentGrantStale reads the definitions the grant references and applies capability.AgentGrantStale.
+func (r *GrantResolver) agentGrantStale(ctx context.Context, agent *storage.Agent, grant *storage.UserGrant) (bool, error) {
+	setIDs := make([]id.PermissionSetID, 0, len(grant.GrantedPermissionSets))
+	for _, entry := range grant.GrantedPermissionSets {
+		setIDs = append(setIDs, entry.PermissionSetID)
+	}
+	var sets []*storage.PermissionSet
+	if len(setIDs) > 0 {
+		var err error
+		sets, err = r.permissionSetService.GetByIDs(ctx, setIDs)
+		if err != nil {
+			return false, NewServerErrorWithCause("failed to resolve permission sets", err).
+				WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+		}
+	}
+	index := make(map[id.PermissionSetID]*storage.PermissionSet, len(sets))
+	for _, set := range sets {
+		index[set.ID] = set
+	}
+	defs, err := capability.Resolve(ctx, r.capabilities, capability.ReferencedIDs(sets, grant.GrantedPermissionSets))
+	if err != nil {
+		return false, NewServerErrorWithCause("failed to resolve capabilities", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+	}
+	return capability.AgentGrantStale(agent, index, defs, grant.GrantedPermissionSets), nil
 }

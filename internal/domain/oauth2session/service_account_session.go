@@ -11,6 +11,23 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
+// Exchange-time conditions of a service-account token. The token exchange maps the first four
+// to agent-subject denials and the others to server errors.
+var (
+	// ErrServiceAccountGone means the linked account no longer exists for the service.
+	ErrServiceAccountGone = errors.New("linked service account is gone")
+	// ErrServiceAccountCeilingExceeded means the effective scopes are not within the full account's ceiling.
+	ErrServiceAccountCeilingExceeded = errors.New("effective scopes exceed the service account ceiling")
+	// ErrServiceAccountKindUnsupported means no ceiling grammar or token source exists for the account's kind.
+	ErrServiceAccountKindUnsupported = errors.New("service account kind is unsupported")
+	// ErrServiceAccountNotReady means the account's status is not ready, such as an expired stored JWT.
+	ErrServiceAccountNotReady = errors.New("service account is not ready")
+	// ErrServiceAccountDecryption means the account's credential could not be decrypted or decoded.
+	ErrServiceAccountDecryption = errors.New("service account credential cannot be decrypted")
+	// ErrServiceAccountUnavailable means the account could not be read.
+	ErrServiceAccountUnavailable = errors.New("service account cannot be read")
+)
+
 // ServiceAccountReader reads one service account with its encrypted credential.
 type ServiceAccountReader interface {
 	Get(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error)

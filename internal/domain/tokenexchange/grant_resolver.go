@@ -122,6 +122,12 @@ func (r *GrantResolver) WithCapabilities(capabilities capability.Resolver) *Gran
 	return r
 }
 
+// WithAgentSubject sets the readers of the agent-subject branch. The branch fails closed without them.
+func (r *GrantResolver) WithAgentSubject(deps AgentSubjectDependencies) *GrantResolver {
+	r.agentSubject = agentSubjectReaders{grants: deps.Grants, links: deps.Links, ceilings: deps.Ceilings, now: deps.Now}
+	return r
+}
+
 // Resolve runs exchange steps 2–9a. Every error is a *TokenExchangeError that carries the
 // failing stage's diagnostic and the service and authorization references observed so far.
 func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest) (_ *ResolvedGrant, err error) {
@@ -131,6 +137,8 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 	var resolvedPrincipal id.Principal
 	var registeredAgentID id.AgentID
 	var grant *storage.UserGrant
+	var subjectCategory id.SubjectCategory
+	var agentObserved agentSubjectObservation
 	stage := StageSubjectValidation
 	defer func() {
 		if err == nil {
@@ -152,7 +160,12 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 				tokenErr = tokenErr.WithScope(scope)
 			}
 		}
-		err = tokenErr.WithObservation(diagnostic, serviceRef, authorizationRef(resolvedPrincipal, registeredAgentID, grant))
+		ref := authorizationRef(resolvedPrincipal, registeredAgentID, grant)
+		if subjectCategory == id.SubjectCategoryAgent {
+			ref = agentAuthorizationRef(registeredAgentID, agentObserved)
+		}
+		ref.SubjectCategory = subjectCategory
+		err = tokenErr.WithObservation(diagnostic, serviceRef, ref)
 	}()
 
 	// Step 2: Validate subject_token JWT
@@ -174,18 +187,23 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		}
 	}
 
-	// Steps 4–5: resolve the human principal and agent_id; agent-subject tokens are denied
-	// before agent extraction and any grant or session lookup (ADR 045 decision 6).
+	// Steps 4–5: classify the subject and resolve the principal and agent_id. A detected agent
+	// subject takes the agent-subject branch after the agent is loaded; a detection failure is
+	// terminal (ADR 20261218-132438-agent-subject-token-exchange decision 1).
 	stage = StageIdentityResolution
 	subjectTokenClaims := jwtclaims.FromToken(subjectTokenJWT)
-	principal, agentID, err := r.celEvaluator.ResolveHumanSubject(subjectTokenClaims)
+	subjectCategory, principal, agentID, err := r.celEvaluator.ResolveSubject(subjectTokenClaims)
 
 	// ADR 033 §3: finalize the request security context at the post-validation
 	// token-exchange seam. The subject-token principal (Actor) and the validated
 	// client_assertion subject (CallingPeer) are both known here. Finalizing before
 	// the authorization decision guarantees a denied exchange still carries
-	// actor/calling_peer on the security-sensitive failure audit path.
-	if principal != "" {
+	// actor/calling_peer on the security-sensitive failure audit path. An agent subject
+	// finalizes with the anonymous actor, so the agent UUID never becomes a principal.
+	if subjectCategory == id.SubjectCategoryAgent {
+		callingPeer, _ := clientAssertionJWT.Subject()
+		_, _ = security.FinalizeCaptureHolder(ctx, "", callingPeer)
+	} else if principal != "" {
 		resolvedPrincipal = principal
 		callingPeer, _ := clientAssertionJWT.Subject()
 		_, _ = security.FinalizeCaptureHolder(ctx, principal, callingPeer)
@@ -251,6 +269,11 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		return nil, NewInvalidRequestError("context.agent does not match the agent resolved from the subject token").
 			WithCause(ErrAgentAnchorMismatch).WithDiagnostic(NewDiagnostic(StageRequestValidation, DetailRequestMalformed))
 	}
+	if subjectCategory == id.SubjectCategoryAgent {
+		stage = StageGrantAuthorization
+		return r.resolveAgentSubject(ctx, agent, service, normalizedResource, &agentObserved)
+	}
+
 	// T061-T065: Delegate grant verification to ConsentService using internal agent UUID
 	stage = StageGrantAuthorization
 	grantCtx, grantSpan := otel.Tracer("tokenexchange").Start(ctx, "tokenexchange.verify_agent_access",
@@ -292,6 +315,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 	}
 
 	return &ResolvedGrant{
+		SubjectCategory: id.SubjectCategoryHuman,
 		Principal:       principal,
 		Agent:           agent,
 		Service:         service,
@@ -337,6 +361,17 @@ func authorizationRef(principal id.Principal, agentID id.AgentID, grant *storage
 		ref.GrantValidUntil = *grant.ValidUntil
 		ref.GrantHasValidUntil = true
 	}
+	return ref
+}
+
+// agentAuthorizationRef is the observation of an agent subject: the agent, its grant revision and
+// the linked account once read, and never a principal.
+func agentAuthorizationRef(agentID id.AgentID, observed agentSubjectObservation) AuthorizationRef {
+	ref := authorizationRef("", agentID, observed.grant)
+	if observed.grant != nil {
+		ref.GrantVersion = observed.grant.Version
+	}
+	ref.ServiceAccountID = observed.accountID
 	return ref
 }
 

@@ -87,8 +87,11 @@ type TokenExchangeResponse struct {
 	AgentID   string       `json:"agent_id,omitempty"`
 	// SubjectCategory is set on every third-party exchange response and absent on impersonation.
 	SubjectCategory id.SubjectCategory `json:"subject_category,omitempty"`
-	Service         ServiceRef         `json:"-"`
-	Authorization   AuthorizationRef   `json:"-"`
+	// ExcessScopes are the scopes a handed-out service-account token carries beyond the effective
+	// scopes; recorded in the audit record, never rendered.
+	ExcessScopes  []string         `json:"-"`
+	Service       ServiceRef       `json:"-"`
+	Authorization AuthorizationRef `json:"-"`
 }
 
 // NewTokenExchangeResponse creates a new token exchange response.
