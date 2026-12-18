@@ -24,8 +24,10 @@ type PolicyInput map[string]any
 
 const redactedPolicyInput = "[REDACTED]"
 
-// LogValue renders the input as a constant, so no claim reaches a log record.
-func (*PolicyInput) LogValue() slog.Value { return slog.StringValue(redactedPolicyInput) }
+// LogValue renders the input as a constant, so no claim reaches a log record. The value receiver
+// covers values and pointers; handlers that walk maps by reflection, such as the OpenTelemetry
+// log bridge, would otherwise export every claim of a value passed by value.
+func (PolicyInput) LogValue() slog.Value { return slog.StringValue(redactedPolicyInput) }
 
 // MarshalJSON protects values passed to slog's JSON handler. Evaluation explicitly converts
 // the outer document to map[string]any, retaining every policy member without serialization.
