@@ -32,12 +32,15 @@ spans:
   storage.approve.tool_approval: Transitions a pending tool approval to approved in PostgreSQL.
   storage.commit_bootstrap.signing_key: Commits the signing key bootstrap transaction, which releases the advisory lock.
   storage.commit_locked.user_session: Writes the tokens of a locked session when the refresh changed them, and commits the transaction, which releases the row lock.
+  storage.commit_locked.service_account_session: Stores the replacement of a locked service-account session, keeping its ID, and commits the transaction, which releases the advisory lock.
   storage.consume.client_assertion_replay: Records the `jti` of a client assertion, or reports a conflict when it is already recorded.
   storage.consume.tool_approval: Marks an approved tool approval with persistence `once` as consumed in PostgreSQL.
   storage.count.service_account: Counts the service accounts a third-party service holds.
   storage.count_active.signing_key: Counts the signing keys of a domain that are not removed.
   storage.count_agents_by_principal_and_service.user_grant: Counts the agents whose grants from a principal include a service, including expired grants.
   storage.count_by_expiry.user_session: Counts the sessions by service, access token expiry and refresh token usability for the session health gauge. It runs at each metric export, in a new trace.
+  storage.delete_unchanged.service_account_session: Removes a service-account session for the session sweep, only if it has not changed since the sweep listed it.
+  storage.find_by_agent_and_service.service_account_session: Reads the service-account session of an agent and a service, with its encrypted token.
   storage.count_by_service.permission_set: Counts the permission sets that include a capability that needs a service.
   storage.count_by_service.user_session: Counts the sessions of a service.
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
@@ -141,10 +144,12 @@ spans:
   storage.list_by_principal.user_session: Lists the sessions of a principal, including those that require reauthentication.
   storage.list_by_principal_and_agent.user_grant: Lists the grants of a principal and agent pair, including expired ones.
   storage.list_expiring.user_session: Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected.
+  storage.list.service_account_session: Lists one page of service-account sessions in ID order for the session sweep, without their tokens.
   storage.list_permanent.tool_approval: Lists the permanent approvals and denials of a principal.
   storage.list_protected_resources.thirdparty_provider: Lists the protected resources of a third-party service, with the service version.
   storage.list_summaries_by_principal.user_session: Lists the sessions of a principal without their tokens.
   storage.lock.user_session: Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends.
+  storage.lock.service_account_session: Waits for a locked-session slot and a connection, begins a transaction, takes the advisory lock over kind, agent and service, and reads the current service-account session. The token source runs after the span ends.
   storage.lock.capability_model: Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends.
   storage.lock_bootstrap.signing_key: Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends.
   storage.mark_used.authorization_code: Marks an unused authorization code as used.
