@@ -56,7 +56,7 @@ An agent that holds a broker token for itself can exchange it for the token of t
 
 - [x] **Security-First**: Detection fails closed. Every agent-subject step fails closed, with no fallback to a human path, a default account or a cached token. Agent-subject access needs an explicit grant and an explicit link; there is no switch that weakens a check. Approval endpoints keep rejecting agent subjects. Every permit, exchange and denial is audited.
 - [x] **Architecture Docs**: `ARCHITECTURE.md` updates the token-exchange flow, the delegation check, the principal-state inventory, the storage section for `user_sessions`, the sweep, the ADR table, the glossary and both API versions.
-- [x] **ADRs**: New ADR `20261218-132438-agent-subject-token-exchange`, status Accepted, drafted in [adrs/](adrs/20261218-132438-agent-subject-token-exchange.md) and moved to the repository's `adrs/` by the first task. It supersedes ADR `045-agent-subject-impersonation` decision 6 in part and records how ADRs `048-authzen-delegation-pip` and `033-request-security-context-propagation` apply to agent subjects (FR-001, FR-002). Needs approval item ADR1.
+- [x] **ADRs**: New ADR `20261218-132438-agent-subject-token-exchange`, status Accepted, drafted in [adrs/](adrs/20261218-132438-agent-subject-token-exchange.md) and moved to the repository's `adrs/` by the Setup phase (Phase 1), after the Phase 0 refactoring. It supersedes ADR `045-agent-subject-impersonation` decision 6 in part and records how ADRs `048-authzen-delegation-pip` and `033-request-security-context-propagation` apply to agent subjects (FR-001, FR-002). Needs approval item ADR1.
 - [x] **Library-First Security**: No cryptography is added. The stored-JWT source uses `ports.EncryptionPort` only (SR-009).
 - [x] **Zalando Guidelines**: snake_case members, additive changes, minor version increments, existing error envelopes.
 - [x] **End-User Docs**: `docs/guides/token-exchange-gateway.md`, `docs/guides/agentgateway-token-exchange.md`, `docs/concepts/token-exchange.md`, `docs/concepts/delegation-and-consent.md`, `docs/concepts/glossary.md`, `docs/reference/token-exchange.md`, `docs/reference/extproc-token-cache.md`, `docs/guides/manage-agents-and-services.md` and `docs/configuration.md` (FR-030, FR-031). They describe use, not procedures or internals.
@@ -171,7 +171,7 @@ tests/e2e/fixtures/agent_subject_exchange.go (new), agent_self_grant.go, service
 
 ## Design and Implementation Approach
 
-1. **Decision record first**: Move the ADR into `adrs/`, add its index row and the glossary changes (Phase 1 and 2a).
+1. **Decision record before any design task**: Move the ADR into `adrs/`, add its index row and the glossary changes (Phase 1 and 2a).
 2. **Refactoring without behaviour change (Phase 0)**, each in its own commit with the existing tests unchanged:
    - `id.SubjectCategory` with `impersonation.SubjectCategory` as an alias.
    - `CELEvaluator.ResolveSubject` extracted; `ResolveHumanSubject` delegates to it and keeps its rejection.
@@ -195,10 +195,12 @@ Order of delivery follows the dependencies, not the priorities alone: User Story
 | **Phase 2** | Design preconditions | **MANDATORY**: 2a glossary, 2b configuration descriptions (no key, no Helm change), 2c OpenAPI, 2d migration and its tests, 2f E2E specs, 2g observability contract and LOGGING.md amendment. 2e skipped: no UI |
 | **Phase 2.7** | Entity boilerplate | **Include**, in its own commits: ports, adapter stubs, service and source types, new members. No new handler or route |
 | **Phase 2.5** | Foundational infrastructure | Session fields, repositories, staleness rule, diagnostics |
-| **Phase 3** | User Stories 1 and 2: agent-subject exchange and refusals (P1) | |
-| **Phase 4** | User Story 5: kept protections (P1) | |
-| **Phase 5** | User Story 3: gateway (P1) | |
-| **Phase 6** | User Story 4: rotation, relink, expiry, sweep (P2) | |
+| **Phase 3** | User Story 1: agent-subject exchange (P1) | |
+| **Phase 4** | User Story 2: refusals (P1); one deliverable with Phase 3 | |
+| **Phase 5** | User Story 5: kept protections (P1) | |
+| **Phase 6** | User Story 3: gateway (P1) | |
+| **Phase 7** | User Story 4: rotation, relink, expiry, sweep (P2) | |
+| **Phase 8** | Documentation | |
 | **Phase N** | Constitution compliance verification | **MANDATORY** |
 
 - [x] Phase 0 (refactoring): include — the subject-category type and the subject resolution are shared by code that must not change behaviour, so they are separated from the feature commits.

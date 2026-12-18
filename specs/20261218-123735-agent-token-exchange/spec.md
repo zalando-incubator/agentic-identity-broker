@@ -450,7 +450,7 @@ The expired JWT is not returned although a service-account session still holds i
 
 **Decision record**
 
-- **FR-001**: A new ADR, written with status Accepted, MUST supersede decision 6 of `045-agent-subject-impersonation` for third-party exchange and for the delegation check, and MUST record how `048-authzen-delegation-pip` applies to agent subjects. It MUST keep decision 6a and these fail-closed properties: a detection failure stays a server error and is never "not an agent"; a configured detector that does not match removes the agent-subject path for those tokens and leaves the operator responsible; an agent without a grant is denied, now without a consent link. It MUST withdraw the non-goal "third-party service identities for agents" of that ADR.
+- **FR-001**: A new ADR, written with status Accepted, MUST supersede in part: decision 6 of `045-agent-subject-impersonation` for third-party exchange and for the delegation check; `048-authzen-delegation-pip` §§ 1, 4 and 6 for agent subjects (denial without a consent URL, a decision instead of `400`, a permit without `subject`, the agent ID as audit identity); and `033-request-security-context-propagation` § 3 for agent subjects (anonymous actor). It MUST state that it extends `036-extproc-approval-cache-and-gate`, whose rule denies approval for a request without a principal. It MUST keep decision 6a and these fail-closed properties: a detection failure stays a server error and is never "not an agent"; a configured detector that does not match removes the agent-subject path for those tokens and leaves the operator responsible; an agent without a grant is denied, now without a consent link. It MUST withdraw the non-goal "third-party service identities for agents" of that ADR.
 - **FR-002**: The same ADR MUST extend the principal-state inventory of `20261211-130600-agent-self-grants-and-service-account-links` decision 2 for every facility this feature opens to agents (agent grant reads at runtime, agent-kind sessions, the permit, the exchange result binding), and MUST state the continuing prohibition for every facility it leaves human-only (approvals, refresh-token sessions, authorization codes, the owner-visible event ledger). **(merged contract)**
 
 **Shared decision**
@@ -643,7 +643,7 @@ Proposed changes are formalized in the OpenAPI documents and approved by the mai
 - **SC-005**: A gateway policy can distinguish human and agent subjects in both gateway modes with one policy bundle, and every human journey that worked before works unchanged.
 - **SC-006**: In every same-text human and agent scenario, zero requests read the other identity's grant or session.
 - **SC-007**: Agent-subject tokens are refused by the approval endpoints in 100% of the covered attempts, and a failing detector yields no permit and no token.
-- **SC-008**: An MCP author can learn from the documentation alone what token arrives, how to validate it and how to see which agent called, without reading broker internals.
+- **SC-008**: The end-user documentation answers each point of FR-030 (which token arrives, that validation does not change, when an MCP can tell agents apart, what the broker does not add, when a rotation arrives) without referring the reader to broker source code or `ARCHITECTURE.md`.
 - **SC-009**: Adding the agent-subject path adds no outbound call to an exchange, and human exchanges take no additional lookup.
 
 ## Assumptions

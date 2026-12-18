@@ -40,7 +40,7 @@ Written by `ServiceAccountSessionService` and the sweep with `InfoContext`, afte
 
 | `event` | Message | Written when | Keys |
 |---|---|---|---|
-| `session.service_account.obtained` | `service-account session obtained` | A token was obtained from a source and the session stored | `agent_id`, `service_id`, `service_account_id`, `session_id`, `kind`, `replaced` (bool), `triggered_by` (`on_demand` or `sweep`) |
+| `session.service_account.obtained` | `service-account session obtained` | A token was obtained from a source and the session stored | `agent_id`, `service_id`, `service_account_id`, `session_id`, `service_account_kind`, `replaced` (bool), `triggered_by` (`on_demand`) |
 | `session.service_account.removed` | `service-account session removed` | The sweep removed a session | `agent_id`, `service_id`, `service_account_id`, `session_id`, `reason` (`grant_missing`, `grant_expired`, `link_changed`), `triggered_by` (`sweep`) |
 
 A reused session writes no record. A dry run writes no `removed` record. No record has a `principal` key.
@@ -91,12 +91,12 @@ Scopes are not set on spans: the value set is unbounded.
 |---|---|---|
 | `tokenexchange.resolve_agent_grant` | internal | `GrantResolver`, steps 5–9 |
 | `oauth2session.service_account_token` | internal | `ServiceAccountSessionService`, steps 11–13 |
-| `storage.find.service_account_session` | client | `ServiceAccountSessionRepository.FindByAgentAndService` |
-| `storage.replace.service_account_session` | client | `ServiceAccountSessionRepository.WithLockedServiceAccountSession` |
+| `storage.find_by_agent_and_service.service_account_session` | client | `ServiceAccountSessionRepository.FindByAgentAndService` |
+| `storage.lock.service_account_session` | client | `ServiceAccountSessionRepository.WithLockedServiceAccountSession` |
 | `storage.list.service_account_session` | client | `ServiceAccountSessionSweepRepository.ListServiceAccountSessions` |
-| `storage.delete.service_account_session` | client | `ServiceAccountSessionSweepRepository.DeleteUnchanged` |
+| `storage.delete_unchanged.service_account_session` | client | `ServiceAccountSessionSweepRepository.DeleteUnchanged` |
 
-Names follow the existing `startStorageSpan` pattern; the implementation uses the exact verb the neighbouring repository spans use. Each gets a description in `docs/reference/telemetry-descriptions.yaml`, and `just telemetry-doc` regenerates `docs/reference/telemetry.md`.
+Names follow the existing pattern `storage.<method>.<entity>`. If the locked replacement needs a second span for its commit, it is `storage.commit_locked.service_account_session`, as for `user_session`. Each gets a description in `docs/reference/telemetry-descriptions.yaml`, and `just telemetry-doc` regenerates `docs/reference/telemetry.md`.
 
 **New metric instrument**:
 

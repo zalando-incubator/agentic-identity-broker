@@ -76,8 +76,8 @@
 
 ### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
-- [ ] T018 Create `migrations/062_service_account_sessions.up.sql` and `migrations/062_service_account_sessions.down.sql` exactly as contracts/migration-062.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken` (DB-001, DB-002; Principle IX)
-- [ ] T019 Write the migration tests of contracts/migration-062.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-004)
+- [ ] T018 Write the migration tests of contracts/migration-062.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` (DB-004)
+- [ ] T019 Create `migrations/062_service_account_sessions.up.sql` and `migrations/062_service_account_sessions.down.sql` exactly as contracts/migration-062.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken`, and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-001, DB-002; Principle IX)
 
 **Checkpoint**: Migration and its tests exist. Existing tests that seed an agent-kind session fail from here until the seed repairs in Phase 2.7 and Phase 2.5; T054 is the first full PostgreSQL run.
 
@@ -94,7 +94,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T021 Create the fixture `tests/e2e/fixtures/agent_subject_exchange.go` with the spec's shared cast, seeded through the Admin API on top of `tests/e2e/fixtures/agent_self_grant.go`, and a signer for synthetic stored JWTs with chosen `sub`, `scope` and `exp` (plan.md, Test data)
 - [ ] T022 [P] Add request helpers for the journeys' exchange and delegation-check calls and for obtaining self tokens by `client_credentials` and by agent-subject impersonation in `tests/e2e/helpers/agent_subject_exchange.go` (Scenarios 1.1, 1.2)
 - [ ] T023 [P] Write the six `It` blocks for Scenarios 1.1–1.6 in `tests/e2e/agent_subject_exchange_test.go` with the descriptions of plan.md's mapping table and a `// Scenario X.Y from specs/20261218-123735-agent-token-exchange/spec.md` comment each (Principle XIII)
-- [ ] T024 [P] Write the eight `It` blocks for Scenarios 2.1–2.8 in `tests/e2e/agent_subject_exchange_denial_test.go`; for 2.4, reach the state through an optional capability on a second service that the grant holds and the agent does not link (Principle XIII)
+- [ ] T024 [P] Write the eight `It` blocks for Scenarios 2.1–2.8 in `tests/e2e/agent_subject_exchange_denial_test.go`; for 2.4, reach the state through an optional capability on a second service that the grant holds and the agent does not link; 2.7 also asserts the permit's `subject_category: agent`, the absent `subject` and `grant.version` after the rewrite (Principle XIII)
 - [ ] T025 [P] Write the four `It` blocks for Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go`, using a stored JWT with a near `exp` and `Eventually` on the account status for 4.3 (Principle XIII)
 - [ ] T026 [P] Write the four `It` blocks for Scenarios 5.1–5.4 in `tests/e2e/agent_subject_exchange_isolation_test.go`, with a configured `agent_subject_expression` for 5.2 and 5.3 and a same-text human for 5.4 (Principle XIII)
 - [ ] T027 [P] Write the seven `It` blocks for Scenarios 3.1–3.7 in `tests/e2e/extproc/agent_subject_gateway_test.go` with a policy bundle that reads `input.context.subject_category`, reusing the bootstrap and fixtures of `tests/e2e/extproc/` (Principle XIII)
@@ -126,7 +126,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T039 [P] Define `ServiceAccountSessionService` with its constructor and a method that returns a not-implemented error in `internal/domain/oauth2session/service_account_session.go` (FR-015, FR-016; R7)
 - [ ] T040 Add `SubjectCategory` and `Account *model.ServiceAccount` to `ResolvedGrant`, `SubjectCategory`, `GrantVersion` and `ServiceAccountID` to `AuthorizationRef`, `SubjectCategory` to `TokenExchangeResponse` and `GrantContext`, `Version` to `GrantDetails`, and the consumer interfaces `AgentGrantReader` and `ServiceAccountTokenProvider` in `internal/domain/tokenexchange/` (`grant_resolver.go`, `agent_subject_grant.go`, `errors.go`, `response.go`, `evaluation.go`, `service.go`) (data-model.md, Value objects)
 - [ ] T041 [P] Add `SubjectCategory` to `authorization.ContextInput` in `internal/extproc/authorization/input.go` and the members `SubjectCategory`, `GrantID`, `GrantVersion` to `ExchangeResultBinding` in `internal/extproc/server/exchange_result_binding.go`, without using them (contracts/gateway.md §§ 1, 4)
-- [ ] T042 Add `ServiceAccountSessionsRemoved` to `SweepResult` in `internal/domain/oauth2session/sweep.go` and render it as `service_account_sessions_removed` in `internal/adapters/http/handlers/admin/session_sweep_handler.go` (API-007)
+- [ ] T042 Add `ServiceAccountSessionsRemoved` to `SweepResult` in `internal/domain/oauth2session/sweep.go` (API-007)
 - [ ] T043 Wire the new repositories, `StoredJWTSource` for `jwt_bearer`, `ServiceAccountSessionService` and the resolver's readers in `internal/app/builder.go` (Principle XII)
 - [ ] T044 Run `just build` and compile the E2E packages (`go vet ./tests/e2e/...`); commit the scaffold separately from business logic
 
@@ -147,7 +147,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [ ] T051 Implement both repositories in `internal/adapters/storage/postgres/service_account_session_repository.go` with sqlx, explicit columns, its own column list and row scanner, so that `user_session.go` and `userSessionColumns` stay unchanged, the advisory lock over kind, agent and service, and storage spans named as the neighbouring repository spans (R10; contracts/migration-062.md, Queries; contracts/observability.md § 5; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
 - [ ] T052 Repair the agent-kind seed in `internal/adapters/storage/postgres/principal_kind_test.go` (a service account of the session's service, the three new columns, no refresh token), then extend the reflection inventory and the same-text matrix in `internal/adapters/storage/postgres/principal_kind_test.go` to every method of the two new ports, and confirm that every human session method still ignores agent rows that carry the new columns (DB-003, FR-005, SR-007; R16)
 - [ ] T053 [P] Add the failure details, the two recovery targets and the category-dependent classification of contracts/observability.md § 3 to `internal/domain/tokenexchange/diagnostic.go`, with table tests in `internal/domain/tokenexchange/diagnostic_test.go` (FR-014, FR-015; R19)
-- [ ] T054 Run `just test-integration-postgres` and confirm that the migration tests of T019 and the repository tests pass (DB-004)
+- [ ] T054 Run `just test-integration-postgres` and confirm that the migration tests of T018 and the repository tests pass (DB-004)
 
 **Checkpoint**: Session record, repositories, staleness rule and diagnostics are ready
 
@@ -216,7 +216,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T078 [P] [US5] Write the dependency allow-list test in `internal/domain/oauth2session/service_account_session_dependencies_test.go` for `ServiceAccountSessionService` and in `internal/domain/tokenexchange/agent_subject_dependencies_test.go` for the resolver's new dependencies: it fails on a human revoker, refresh-token, authorization-code, approval or ledger dependency (FR-002, SR-007; R16)
+- [ ] T078 [P] [US5] Write the dependency allow-list test in `internal/domain/oauth2session/service_account_session_dependencies_test.go` for `ServiceAccountSessionService` and in `internal/domain/tokenexchange/agent_subject_dependencies_test.go` for the resolver's new dependencies: it fails on a human revoker, refresh-token, authorization-code, approval or ledger dependency, and for the resolver also on an encryption port or a service-account reader that returns credential columns (FR-002, FR-012, SR-004, SR-007; R16)
 - [ ] T079 [P] [US5] Write resolver tests in `internal/domain/tokenexchange/agent_subject_grant_test.go`: a detection failure reads no grant, link, account or session and is a server error; a detector that does not match sends a self token down the human path with human-kind reads only (FR-003, FR-005, SR-001)
 - [ ] T080 [P] [US5] Confirm with a test in `internal/adapters/http/middleware/approval_auth_test.go` that an agent-subject token still receives `403` before an approval is read or written and `503` on a detection failure after T002 (SR-006)
 
@@ -239,7 +239,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 
 - [ ] T083 [P] [US3] Write parsing tests in `internal/extproc/grantcontext/client_test.go`: optional `subject_category`, an invalid value rejected, `grant.version` required for an agent, a permit without `subject` accepted only for an agent, a denial without `reason_user` accepted only for an agent, the four new allow-listed codes (contracts/gateway.md § 2; FR-021, FR-022)
 - [ ] T084 [P] [US3] Write policy-input tests in `internal/extproc/authorization/input_builder_shape_test.go` and `internal/extproc/server/grant_context_test.go`: the member from the permit when enabled, from the exchange response and from a cached exchange result when disabled, absent on a header-only request when disabled and with an older broker; no `principal` for an agent in both modes; every existing member unchanged (FR-021, FR-024)
-- [ ] T085 [P] [US3] Write response tests in `internal/extproc/server/server_test.go` for each row of contracts/gateway.md § 3: `403 access_denied` without `error_uri` and `WWW-Authenticate` for both agent-subject denials, `500` kept for other denials, nothing forwarded, no success-cache entry, approval denied by the gate for an agent, with no approval created (FR-022, FR-025)
+- [ ] T085 [P] [US3] Write response tests in `internal/extproc/server/server_test.go` for each row of contracts/gateway.md § 3: `403 access_denied` without `error_uri` and `WWW-Authenticate` for both agent-subject denials, `500` kept for other denials, nothing forwarded, no success-cache entry, approval denied by the gate for an agent, with no approval created, an exchange response with a `subject_category` other than `human` or `agent` answered with `503` and nothing forwarded (FR-021, FR-022, FR-025)
 - [ ] T086 [P] [US3] Write binding tests in `internal/extproc/server/exchange_result_binding_test.go`: agent binding by category, agent, scopes, grant ID and version, with an empty principal; a higher version and a new grant ID are not reused; human binding unchanged; a category mismatch between permit and exchange response fails closed (FR-023)
 
 ### Implementation for User Story 3
@@ -271,7 +271,7 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 
 ### Implementation for User Story 4
 
-- [ ] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, the counter and the record `session.service_account.removed` (FR-028; R11)
+- [ ] T096 [US4] Implement the service-account pass in `internal/domain/oauth2session/sweep.go`: paging, the three removal reasons, conditional delete, the counter and the record `session.service_account.removed`, and render the count as `service_account_sessions_removed` in `internal/adapters/http/handlers/admin/session_sweep_handler.go` (FR-028, API-007; R11)
 - [ ] T097 [US4] Wire the sweep's new dependencies in `internal/app/builder.go` (Principle XII)
 - [ ] T098 [US4] Run Scenarios 4.1–4.4 in `tests/e2e/service_account_session_lifecycle_test.go` and correct the implementation until they pass without a change to test logic (Principle XIII)
 
