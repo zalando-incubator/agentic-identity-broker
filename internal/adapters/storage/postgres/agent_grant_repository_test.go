@@ -379,3 +379,40 @@ func assertFailedAgentGrantWrite(t *testing.T, repo *AgentGrantRepository, ctx c
 		assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, span), codes.Error, "connection", "")
 	}
 }
+
+func TestAgentGrantRepository_SaveStoresEmptySelectionAsArray(t *testing.T) {
+	adapter, cleanup := setupMigratedAdapter(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentGrantRepository(adapter)
+	grant := agentGrantFixture(t, adapter)
+	grant.GrantedPermissionSets = nil
+
+	storedType := func() string {
+		t.Helper()
+		var jsonType string
+		require.NoError(t, adapter.db.QueryRowContext(ctx,
+			`SELECT jsonb_typeof(granted_permission_sets) FROM user_grants WHERE principal_kind = 'agent' AND agent_id = $1`,
+			grant.AgentID).Scan(&jsonType))
+		return jsonType
+	}
+	assertServiceReferenceQueryWorks := func() {
+		t.Helper()
+		var referenced bool
+		require.NoError(t, adapter.db.QueryRowContext(ctx, activeProviderGrantReferenceQuery, id.NewServiceID().String()).Scan(&referenced),
+			"service deletion reads every grant's selections")
+		assert.False(t, referenced)
+	}
+
+	created, err := repo.Save(ctx, grant, nil)
+	require.NoError(t, err)
+	require.True(t, created)
+	assert.Equal(t, "array", storedType())
+	assertServiceReferenceQueryWorks()
+
+	grant.GrantedPermissionSets = nil
+	_, err = repo.Save(ctx, grant, &storage.GrantRevision{GrantID: grant.ID, Version: grant.Version})
+	require.NoError(t, err)
+	assert.Equal(t, "array", storedType())
+	assertServiceReferenceQueryWorks()
+}

@@ -107,7 +107,12 @@ func (r *AgentGrantRepository) Save(ctx context.Context, grant *storage.UserGran
 	if err := grant.ValidateForCreate(); err != nil {
 		return false, storage.NewStorageError(operation, storage.ErrorKindValidation, err, "agent grant validation failed")
 	}
-	selections, err := json.Marshal(grant.GrantedPermissionSets)
+	entries := grant.GrantedPermissionSets
+	if entries == nil {
+		// Views over user_grants expand this column as a JSON array; JSON null would break them.
+		entries = []storage.GrantedPermissionSetEntry{}
+	}
+	selections, err := json.Marshal(entries)
 	if err != nil {
 		return false, storage.NewStorageError(operation, storage.ErrorKindValidation, err, "invalid agent grant selections")
 	}
