@@ -1,0 +1,84 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+)
+
+func TestServiceAccountSessionSweepRepository_ListsInIDOrderWithoutTokens(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	ctx := context.Background()
+	var stored []id.SessionID
+	for range 3 {
+		agent := newLinkTestAgent(t, f.adapter, "sweep agent")
+		require.NoError(t, NewAgentRepository(f.adapter).Create(ctx, agent))
+		session := storeServiceAccountSession(t, f.repo, newServiceAccountSession(agent.ID, f.account, "token", []string{"read"}))
+		stored = append(stored, session.ID)
+	}
+	require.NoError(t, NewUserSessionRepository(f.adapter).Create(ctx, &storage.UserSession{ID: id.NewSessionID(),
+		PrincipalKind: id.PrincipalKindHuman, Principal: "alice@example.test", ServiceID: f.account.ServiceID,
+		EncryptedAccessToken: []byte("human"), TokenType: "Bearer", Scope: []string{"read"}, EncryptionContext: storage.EncryptionContext{ServiceID: f.account.ServiceID}}))
+	slices.SortFunc(stored, func(a, b id.SessionID) int { return compareSessionIDs(a, b) })
+
+	first, err := f.repo.ListServiceAccountSessions(ctx, id.SessionID{}, 2)
+	require.NoError(t, err)
+	require.Len(t, first, 2)
+	assert.Equal(t, stored[:2], []id.SessionID{first[0].ID, first[1].ID})
+	second, err := f.repo.ListServiceAccountSessions(ctx, first[1].ID, 2)
+	require.NoError(t, err)
+	require.Len(t, second, 1, "human sessions are never listed")
+	assert.Equal(t, stored[2], second[0].ID)
+	for _, session := range append(first, second...) {
+		assert.Equal(t, id.PrincipalKindAgent, session.PrincipalKind)
+		assert.Empty(t, session.EncryptedAccessToken, "no token column is selected")
+		assert.Empty(t, session.EncryptedRefreshToken)
+		assert.Equal(t, f.account.ServiceID, session.ServiceID)
+		assert.Equal(t, f.account.ID, *session.ServiceAccountID)
+		assert.Equal(t, f.account.Version, *session.ServiceAccountVersion)
+		assert.False(t, session.UpdatedAt.IsZero())
+	}
+	empty, err := f.repo.ListServiceAccountSessions(ctx, second[0].ID, 2)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+	_, err = f.repo.ListServiceAccountSessions(ctx, id.SessionID{}, 0)
+	requireServiceAccountSessionErrorKind(t, err, storage.ErrorKindValidation)
+}
+
+func compareSessionIDs(a, b id.SessionID) int {
+	return slices.Compare(a[:], b[:])
+}
+
+func TestServiceAccountSessionSweepRepository_DeleteUnchanged(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	ctx := context.Background()
+	session := storeServiceAccountSession(t, f.repo, f.newSession("token", []string{"read"}))
+	listed, err := f.repo.ListServiceAccountSessions(ctx, id.SessionID{}, 10)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+
+	removed, err := f.repo.DeleteUnchanged(ctx, session.ID, listed[0].UpdatedAt.Add(-time.Second))
+	require.NoError(t, err)
+	assert.False(t, removed, "a session replaced after it was listed survives")
+	_, err = f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
+	require.NoError(t, err)
+
+	removed, err = f.repo.DeleteUnchanged(ctx, session.ID, listed[0].UpdatedAt)
+	require.NoError(t, err)
+	assert.True(t, removed)
+	_, err = f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
+	requireServiceAccountSessionErrorKind(t, err, storage.ErrorKindNotFound)
+
+	removed, err = f.repo.DeleteUnchanged(ctx, session.ID, listed[0].UpdatedAt)
+	require.NoError(t, err)
+	assert.False(t, removed)
+}

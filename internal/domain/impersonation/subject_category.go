@@ -6,11 +6,11 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
-type SubjectCategory string
+type SubjectCategory = id.SubjectCategory
 
 const (
-	SubjectCategoryHuman SubjectCategory = "human"
-	SubjectCategoryAgent SubjectCategory = "agent"
+	SubjectCategoryHuman = id.SubjectCategoryHuman
+	SubjectCategoryAgent = id.SubjectCategoryAgent
 )
 
 var ErrInvalidAllowedSubjectCategories = errors.New("allowed_subject_categories must contain 1–2 distinct human/agent strings")

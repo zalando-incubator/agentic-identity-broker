@@ -1,6 +1,6 @@
 # AuthZEN Delegation Evaluation
 
-The broker acts as an AuthZEN 1.0 Policy Decision Point (PDP) for user delegations
+The broker acts as an AuthZEN 1.0 Policy Decision Point (PDP) for user delegations and for agents acting as themselves
 ([ADR 048](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/048-authzen-delegation-pip.md)).
 A gateway asks whether a verified user's delegation to an agent covers one protected resource and
 receives a credential-free answer. Both endpoints exist on the end-user server whenever token
@@ -75,6 +75,7 @@ Cache-Control: private, max-age=15
 X-Request-ID: delegation-001
 
 {"decision":true,"context":{
+  "subject_category":"human",
   "subject":{"id":"alice@example.com"},
   "agent":{"id":"550e8400-e29b-41d4-a716-446655440000","canonical_id":"data-assistant"},
   "resource":{"service_id":"880e8400-e29b-41d4-a716-446655440010","canonical_id":"repo-api",
@@ -109,6 +110,32 @@ X-Request-ID: delegation-001
   delay cannot extend a permit past its grant. ExtProc does this.
 - Evaluation reads no provider session and never refreshes or returns a credential. A permit
   means the delegation covers the resource, not that a provider session exists.
+- `subject_category` is `human` for a user and `agent` for an agent acting as itself. It is
+  present on every permit and every delegation denial.
+
+### Agent permit
+
+For an agent-subject token, the evaluation checks the agent's own agent grant, the agent's
+account link for the resource's service and the linked service account's ceiling. The permit has
+no `subject`; the agent is `agent.id`, and `grant.version` names the grant revision:
+
+```json
+{"decision":true,"context":{
+  "subject_category":"agent",
+  "agent":{"id":"550e8400-e29b-41d4-a716-446655440000","canonical_id":"triage-bot"},
+  "resource":{"service_id":"880e8400-e29b-41d4-a716-446655440010","canonical_id":"platform",
+              "resource_uri":"https://mcp.platform.example.com/issues","scopes":["read"]},
+  "grant":{"id":"aa0e8400-e29b-41d4-a716-446655440030","version":1,
+           "updated_at":"2026-12-18T09:00:00Z"},
+  "permission_sets":[{"id":"770e8400-e29b-41d4-a716-446655440001","canonical_id":"platform-reader",
+    "services":[{"id":"880e8400-e29b-41d4-a716-446655440010","canonical_id":"platform",
+                 "scopes":["read"]}]}],
+  "granted_capabilities":[
+    {"id":"660e8400-e29b-41d4-a716-446655440001","canonical_id":"platform-read"}]}}
+```
+
+The evaluation never reads the account's credential or status. An account whose stored JWT has
+expired is permitted here and refused by the token exchange.
 
 ### Delegation denial
 
@@ -116,6 +143,7 @@ A grant that does not cover the resource is a decision, not an error:
 
 ```json
 {"decision":false,"context":{
+  "subject_category":"human",
   "reason_admin":{"code":"grant_missing"},
   "reason_user":{"consent_url":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}}}
 ```
@@ -132,6 +160,20 @@ A grant that holds a capability its permission set no longer includes is denied 
 denied with `grant_permission_set_undeclared`. Both carry the consent URL, so the user can consent
 again.
 
+### Agent denial
+
+An agent-subject denial has no `reason_user`: nobody can consent for the agent, and only an
+administrator can repair it.
+
+```json
+{"decision":false,"context":{"subject_category":"agent","reason_admin":{"code":"grant_missing"}}}
+```
+
+`code` is one of `grant_missing`, `grant_expired`, `grant_stale` (the saved selection no longer
+matches the agent's declaration), the coverage codes `grant_empty`, `grant_service_omitted`,
+`grant_service_requirement_excluded` and `grant_scope_intersection_empty`, `account_link_missing`,
+`account_ceiling_exceeded` or `account_kind_unsupported`.
+
 ### Errors
 
 Errors are never decisions. Every error is `Cache-Control: no-store` and uses the end-user
@@ -139,7 +181,7 @@ Errors are never decisions. Every error is `Cache-Control: no-store` and uses th
 
 | Status | `error` | When |
 |---|---|---|
-| 400 | `invalid_request` | Malformed or oversized body, wrong `Content-Type`, missing or unsupported member, invalid or expired subject token, agent-subject token, `context.agent` mismatch, unregistered resource |
+| 400 | `invalid_request` | Malformed or oversized body, wrong `Content-Type`, missing or unsupported member, invalid or expired subject token, `context.agent` mismatch, unregistered resource |
 | 401 | `unauthorized` | Missing, invalid or expired client assertion, or one without a `sub`; `WWW-Authenticate: Bearer`, with `error="invalid_token"` for an invalid credential |
 | 403 | `forbidden` | The token-exchange caller policy rejects the gateway or resource |
 | 500 | `server_error` | Configuration or dependency failure, such as a grant-repository outage |

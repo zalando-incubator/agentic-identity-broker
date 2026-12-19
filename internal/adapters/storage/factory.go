@@ -69,6 +69,7 @@ type Adapter struct {
 	serviceAccountLinks          ports.ServiceAccountLinkRepository
 	serviceAccounts              ports.ServiceAccountRepository
 	serviceAccountCeilings       ports.ServiceAccountCeilingReader
+	serviceAccountSessions       *postgres.ServiceAccountSessionRepository
 	domainEvents                 ports.DomainEventAppender
 	domainEventRetention         ports.DomainEventRetention
 	domainEventReferences        ports.DomainEventReferenceReader
@@ -159,6 +160,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		serviceAccountLinks:          postgres.NewServiceAccountLinkRepository(pgAdapter),
 		serviceAccounts:              serviceAccounts,
 		serviceAccountCeilings:       serviceAccounts,
+		serviceAccountSessions:       postgres.NewServiceAccountSessionRepository(pgAdapter),
 		domainEvents:                 pgAdapter,
 		domainEventRetention:         pgAdapter,
 		domainEventReferences:        pgAdapter,
@@ -257,6 +259,16 @@ func (a *Adapter) ServiceAccounts() ports.ServiceAccountRepository {
 // ServiceAccountCeilings returns the credential-free batch ceiling reader.
 func (a *Adapter) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return a.serviceAccountCeilings
+}
+
+// ServiceAccountSessions returns the agent-kind session repository.
+func (a *Adapter) ServiceAccountSessions() ports.ServiceAccountSessionRepository {
+	return a.serviceAccountSessions
+}
+
+// ServiceAccountSessionSweep returns the agent-kind session sweep repository.
+func (a *Adapter) ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository {
+	return a.serviceAccountSessions
 }
 
 // UserGrants returns the UserGrantRepository interface implementation.

@@ -338,6 +338,12 @@ func WithFixedPort(port int) TestServerOption {
 	}
 }
 
+// WithListener serves on a listener the caller reserved, for example to configure the broker's
+// public URL with the server's address before the application is built.
+func WithListener(listener net.Listener) TestServerOption {
+	return withListener(listener)
+}
+
 func withListener(listener net.Listener) TestServerOption {
 	return func(o *testServerOptions) {
 		o.listener = listener

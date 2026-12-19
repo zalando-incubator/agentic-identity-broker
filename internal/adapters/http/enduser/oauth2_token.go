@@ -427,7 +427,11 @@ func (h *OAuth2TokenHandler) writeTokenExchangeSuccess(ctx context.Context, span
 		h.observeTokenExchangeResponseWriteFailure(ctx, span, writeErr, kind, response.Service, authorization)
 		return
 	}
-	h.observeTokenExchange(ctx, span, tokenexchange.SuccessDiagnostic(kind), nil, response.Service, authorization)
+	var excess []slog.Attr
+	if len(response.ExcessScopes) > 0 {
+		excess = append(excess, slog.Any("excess_scopes", response.ExcessScopes))
+	}
+	h.observeTokenExchange(ctx, span, tokenexchange.SuccessDiagnostic(kind), nil, response.Service, authorization, excess...)
 }
 
 func (h *OAuth2TokenHandler) observeTokenExchangeResponseWriteFailure(ctx context.Context, span trace.Span, cause error, kind tokenexchange.ExchangeKind, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef) {
@@ -438,7 +442,9 @@ func (h *OAuth2TokenHandler) observeTokenExchangeResponseWriteFailure(ctx contex
 	h.observeTokenExchange(ctx, span, diagnostic, nil, service, authorization)
 }
 
-func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trace.Span, diagnostic tokenexchange.Diagnostic, err error, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef) {
+// observeTokenExchange records the exchange span attributes and its audit record. extra holds
+// record-only members, such as the excess scopes of a service-account token.
+func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trace.Span, diagnostic tokenexchange.Diagnostic, err error, service tokenexchange.ServiceRef, authorization tokenexchange.AuthorizationRef, extra ...slog.Attr) {
 	attrs := []attribute.KeyValue{
 		attribute.String("token_exchange.outcome", string(diagnostic.Outcome())),
 		attribute.String("token_exchange.recovery_action", string(diagnostic.RecoveryAction())),
@@ -456,11 +462,20 @@ func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trac
 	if !service.ID.IsZero() {
 		attrs = append(attrs, attribute.String("token_exchange.service.id", service.ID.String()))
 	}
+	if authorization.SubjectCategory != "" {
+		attrs = append(attrs, attribute.String("token_exchange.subject_category", string(authorization.SubjectCategory)))
+	}
 	if !authorization.AgentID.IsZero() {
 		attrs = append(attrs, attribute.String("token_exchange.agent.id", authorization.AgentID.String()))
 	}
 	if !authorization.GrantID.IsZero() {
 		attrs = append(attrs, attribute.String("token_exchange.grant.id", authorization.GrantID.String()))
+		if authorization.SubjectCategory == id.SubjectCategoryAgent {
+			attrs = append(attrs, attribute.Int64("token_exchange.grant.version", authorization.GrantVersion))
+		}
+	}
+	if authorization.SubjectCategory == id.SubjectCategoryAgent && !authorization.ServiceAccountID.IsZero() {
+		attrs = append(attrs, attribute.String("token_exchange.service_account.id", authorization.ServiceAccountID.String()))
 	}
 	if !authorization.GrantUpdatedAt.IsZero() {
 		attrs = append(attrs, attribute.String("token_exchange.grant.updated_at", authorization.GrantUpdatedAt.UTC().Format(time.RFC3339Nano)))
@@ -495,11 +510,27 @@ func (h *OAuth2TokenHandler) observeTokenExchange(ctx context.Context, span trac
 		for _, attr := range attrs {
 			logAttrs = append(logAttrs, slog.Any(string(attr.Key), attr.Value.AsInterface()))
 		}
-		if succeeded {
+		logAttrs = append(logAttrs, extra...)
+		switch {
+		case succeeded:
 			h.Logger.LogAttrs(ctx, slog.LevelInfo, "token exchange succeeded", logAttrs...)
-		} else {
+		case clientSideExchangeOutcome(diagnostic.Outcome()):
+			h.Logger.LogAttrs(ctx, slog.LevelWarn, "token exchange failed", logAttrs...)
+		default:
 			h.Logger.LogAttrs(ctx, slog.LevelError, "token exchange failed", logAttrs...)
 		}
+	}
+}
+
+// clientSideExchangeOutcome reports a denial or a rejected request, which LOGGING.md § 3 logs at
+// Warn; infrastructure, configuration and internal failures stay at Error.
+func clientSideExchangeOutcome(outcome tokenexchange.Outcome) bool {
+	switch outcome {
+	case tokenexchange.OutcomeAuthorizationDenied, tokenexchange.OutcomeInvalidRequest,
+		tokenexchange.OutcomeAuthenticationFailed, tokenexchange.OutcomeReauthRequired:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -520,6 +551,10 @@ func (h *OAuth2TokenHandler) handleTokenExchangeError(w http.ResponseWriter, err
 		}
 		if exchangeErr.Scope() != "" {
 			errBody["scope"] = exchangeErr.Scope()
+		}
+		// The gateway tells an agent-subject denial from other denials by this member.
+		if exchangeErr.Code() == tokenexchange.AccessDeniedError && exchangeErr.Authorization().SubjectCategory == id.SubjectCategoryAgent {
+			errBody["subject_category"] = string(id.SubjectCategoryAgent)
 		}
 	}
 	return writeTokenExchangeErrorJSON(w, status, errBody)
@@ -546,8 +581,9 @@ func tokenExchangeErrorDescription(err *tokenexchange.TokenExchangeError) string
 	if diagnostic.Detail() == tokenexchange.DetailSubjectCategoryIneligible {
 		return "impersonation not permitted"
 	}
-	if diagnostic.Detail() == tokenexchange.DetailSubjectCategoryUnsupported {
-		return "agent-subject tokens cannot be exchanged for third-party service tokens"
+	if err.Code() == tokenexchange.AccessDeniedError && err.Authorization().SubjectCategory == id.SubjectCategoryAgent {
+		// Agent-subject denials carry constant descriptions (End-User API 2.5.0).
+		return err.Description()
 	}
 	if diagnostic.Detail() == tokenexchange.DetailResourceMissing {
 		return "resource parameter is required"

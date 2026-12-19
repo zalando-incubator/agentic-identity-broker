@@ -122,7 +122,7 @@ Some agentgateway scenarios use Docker and `Ordered` to share the expensive cont
 | Type/Symbol | Purpose |
 |---|---|
 | `Exchanger` interface | Port: `Exchange(ctx, subjectToken, resourceURI string) (ExchangeResult, error)`, `ExchangeBound(ctx, subjectToken, resourceURI, observed *ExchangeResult, ExchangeResultBinding)` + `Shutdown()` |
-| `ExchangeResultBinding` | Permit principal/agent UUID, sorted, de-duplicated resource scopes and parsed grant-update instant; exchange identities must match; never broker grant-version provenance |
+| `ExchangeResultBinding` | Human permit: principal, agent UUID, sorted, de-duplicated resource scopes and parsed grant-update instant. Agent permit: subject category, agent UUID, scopes and Grant Revision `(GrantID, Version)`, no principal. Exchange identities must match; an absent category from an older broker compares as `human` |
 | `ApprovalGate` interface | Port: `Evaluate(context.Context, approval.Invocation) approval.Outcome` |
 | `PermitResolver` interface | Port: `Resolve(ctx, subjectToken, resourceURI) (grantcontext.Result, hit bool, error)` + `Shutdown()` (ADR 048) |
 | `Server` struct | Implements `ExternalProcessorServer`. Fields: `cfg`, `exchanger`, `authorizer`, `approvalGate`, optional `grantContextResolver`, `logger` |

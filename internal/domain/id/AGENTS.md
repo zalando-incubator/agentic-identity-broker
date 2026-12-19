@@ -34,6 +34,15 @@ UUID-looking human principal remains human. Agent ownership uses canonical lower
 Agent UUID text. This namespace is distinct from impersonation Subject Category and
 Service Account Kind; request authentication still identifies the human/operator.
 
+### Subject category value object
+
+`SubjectCategory` is a string-backed value object, not an entity ID. Its only values are
+`SubjectCategoryHuman` (`human`) and `SubjectCategoryAgent` (`agent`). It classifies the
+subject of a token: in impersonation by the rule's subject classification, at token
+exchange and in the delegation check by the `agent_subject_expression` detector.
+`impersonation.SubjectCategory` is an alias of it. It is never persisted and never an
+owner namespace; stored ownership uses `PrincipalKind`.
+
 ## Code Generation
 
 Do not edit `internal/domain/id/uuid_ids_gen.go` by hand.

@@ -92,6 +92,12 @@ func (g *UserGrant) IsActive() bool {
 	return g.ValidUntil.After(time.Now())
 }
 
+// ExpiredAt reports whether the grant has expired at now: from its valid_until instant on. An
+// indefinite grant never expires.
+func (g *UserGrant) ExpiredAt(now time.Time) bool {
+	return g.ValidUntil != nil && !now.Before(*g.ValidUntil)
+}
+
 // Copy creates a deep copy of the UserGrant.
 func (g *UserGrant) Copy() *UserGrant {
 	if g == nil {
