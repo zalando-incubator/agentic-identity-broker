@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 57
+    "investigation_after": 289
   },
   "issues": [
     {
@@ -34,12 +34,6 @@
       "state": "deferred",
       "updated_at": "2026-11-06",
       "note": "Maintainer explicitly parked usage terms on 2026-10-08; documentation_url may suffice. Do not implement or repeat clarification without new human activity."
-    },
-    {
-      "number": 188,
-      "state": "commented",
-      "updated_at": "2026-11-06",
-      "note": "Verified #381 excludes user activity API/UI and external events. Commented with remaining acceptance slices: authenticated user-scoped projection and separate trusted external ingestion. Keep issue open after ledger merge; do not duplicate #381."
     },
     {
       "number": 245,
@@ -208,12 +202,6 @@
       "state": "awaiting_clarification",
       "updated_at": "2026-12-04",
       "note": "Nov23 human follow-up requires target MCP context and tool description in model input, not MCP name alone. Placement discussion acknowledged; remaining assessor/data-egress contracts need design. Do not repeat earlier placement questions."
-    },
-    {
-      "number": 427,
-      "state": "deferred",
-      "updated_at": "2026-12-04",
-      "note": "Design draft #490 closed. Main now has Accepted object-labels-annotations ADR and implementation. Review issue remaining scope/closure against that contract before new work; do not revive literal-tag draft."
     },
     {
       "number": 367,
@@ -508,6 +496,24 @@
       "state": "commented",
       "updated_at": "2026-12-18",
       "note": "Only checksum/config remains; #62 auto-closed unmerged. Posted independent one-key checksum tests and external-secret/rotation boundary. Helm lint/existing race tests pass, not key rollout. Maintenance-only candidate."
+    },
+    {
+      "number": 289,
+      "state": "resolution_recommended",
+      "updated_at": "2026-12-19",
+      "note": "Submitted closure recommendation from current routes/shared GrantResolver/accepted ADR048. #292 closed unmerged, not proof. Preserve #441 compatibility and #462 provenance; HTTP/domain/ExtProc race tests pass, E2E inspected only."
+    },
+    {
+      "number": 427,
+      "state": "resolution_recommended",
+      "updated_at": "2026-12-19",
+      "note": "Submitted closure against final Admin-only decision and accepted metadata contract; main implements shared model/handlers/migrations051/052. Preserve #581 and future selectors/ExtProc scope; domain/Admin race tests pass, no PostgreSQL/E2E rerun."
+    },
+    {
+      "number": 188,
+      "state": "commented",
+      "updated_at": "2026-12-19",
+      "note": "Revised issue body and current activity read path checked. GET /api/me/activity now exists; only consent.grant.revoked is supported. Remaining timeline/event/ingestion slices stay open. Activity race tests pass; no repeated comment or UI implementation."
     }
   ],
   "fixes": [
@@ -606,39 +612,39 @@
       "follow_up": null
     },
     {
-      "area": "repo_assist_prs",
+      "area": "qa",
       "checked_at": "2026-12-18",
-      "result": "Eight live drafts: both check/status channels and feedback read; no code/test failures. Classification/approvals pending. #432/#456 dirty with existing publication holds; no push. #762 merged, removed closed fix.",
-      "follow_up": "Maintainer classifications, approvals and approved integration path remain necessary."
+      "result": "just helm-lint passes (icon recommendation only). Current chart source confirms #55/#57 remain; existing Helm tests pass. No local startup, cluster rollout or key replacement experiment.",
+      "follow_up": null
+    },
+    {
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-19",
+      "result": "Eight live drafts: both check/status channels and all feedback read; no code/test failures. #432/#456 still dirty under integration holds. #420/#734/#750/#758/#759 need unavailable classification labels; all approvals pending. No push.",
+      "follow_up": "Maintainer classification, review and approved integration paths remain."
     },
     {
       "area": "tests",
-      "checked_at": "2026-12-18",
-      "result": "Main7e18b676: uncached race-enabled TestHelm* integration tests pass with REQUIRE_HELM=1. Existing coverage does not test #55 startup or #57 key checksums. No new tests, source changes, cluster or full gate.",
+      "checked_at": "2026-12-19",
+      "result": "Main7e18b676: uncached race-enabled HTTP AuthZEN, ExtProc grantcontext, model, activity, tokenexchange and Admin-handler suites pass via just test override. Initial --set syntax rejected before execution, corrected. No new tests or E2E/full gate.",
       "follow_up": null
     },
     {
       "area": "code",
-      "checked_at": "2026-12-18",
-      "result": "Investigated oldest unaddressed #55/#57: chart expressions still activate missing-issuer gate; deployment has only config checksum. Original #61/#62 auto-closed unmerged. Posted precise replacement/test guidance; no security reproduction.",
-      "follow_up": "Implement focused regressions when PR capacity permits."
+      "checked_at": "2026-12-19",
+      "result": "Investigated unaddressed #289 and revisited #427: current accepted baselines support closure; preserve follow-up contracts. #188 has activity API but only grant-revoked projection; remaining timeline/ingestion open. No source changes.",
+      "follow_up": "Resume oldest unaddressed backlog after #289; retain #314/#533/#712 fix candidates."
     },
     {
       "area": "hygiene",
-      "checked_at": "2026-12-18",
-      "result": "All142 open issues/all open PRs labelled. Reread monthly issue/comments and82 action threads. Removed merged762 and closed760/525/526 checklist items; no checked boxes. Summary submitted with two new chart investigations.",
+      "checked_at": "2026-12-19",
+      "result": "All142 open issues and all27 open PRs have labels. Task1 substituted Task2. Reread monthly body/comments and80 action threads; no checked boxes/new acknowledgement. Submitted two closure recommendations; no new PR in maintenance-only mode.",
       "follow_up": null
     },
     {
       "area": "release",
-      "checked_at": "2026-12-18",
-      "result": "Latest release v0.2.41 published December18. No product change or release PR in maintenance-only investigation.",
-      "follow_up": null
-    },
-    {
-      "area": "qa",
-      "checked_at": "2026-12-18",
-      "result": "just helm-lint passes (icon recommendation only). Current chart source confirms #55/#57 remain; existing Helm tests pass. No local startup, cluster rollout or key replacement experiment.",
+      "checked_at": "2026-12-19",
+      "result": "Latest release v0.2.41 published December18. Investigation-only maintenance run adds no product changes or release proposal.",
       "follow_up": null
     }
   ],
@@ -684,8 +690,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest unaddressed backlog after #57",
-      "note": "#55/#57 now have static guidance; originals auto-closed unmerged. #525/#526 closed and #762 merged. Preserve #739/#740 candidates and integration holds; no duplicate implementation."
+      "item": "Resume oldest unaddressed backlog after #289",
+      "note": "#289/#427 baseline closure guidance submitted; #188 now has grant-revocation API. Continue unaddressed product issues; preserve PR integration holds and #314/#533/#712 candidates."
     }
   ]
 }
