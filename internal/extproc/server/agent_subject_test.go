@@ -71,6 +71,21 @@ func TestExchangeCarriesTheBrokersSubjectCategory(t *testing.T) {
 	assert.Equal(t, KindInvalidResponse, operationErr.Metadata().Kind(), "an unknown category is an invalid broker response")
 }
 
+func TestAgentSubjectDenialRecordHasAnEventAndNoCredential(t *testing.T) {
+	var logs bytes.Buffer
+	s := &Server{cfg: &extprocconfig.Config{}, logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+	brokerErr := &BrokerExchangeError{StatusCode: 403, Code: "access_denied", Description: "the linked service account is not ready", SubjectCategory: "agent"}
+	_, _ = s.exchangeErrorResponse(context.Background(), NewOperationError(brokerErr.Metadata(), brokerErr), nil)
+	var record map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
+	assert.Equal(t, "extproc.token_exchange.agent_subject_denied", record["event"])
+	assert.Equal(t, "agent", record["subject_category"])
+	assert.NotContains(t, record, "principal")
+	for _, credential := range []string{"eyJ", "Bearer", "subject_token", "access_token"} {
+		assert.NotContains(t, logs.String(), credential, "the denial record carries no credential")
+	}
+}
+
 func TestExchangeResponseForAnAgentSubjectDenial(t *testing.T) {
 	s := &Server{cfg: &extprocconfig.Config{}, logger: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))}
 	for _, tc := range []struct {

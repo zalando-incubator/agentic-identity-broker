@@ -184,6 +184,7 @@ func TestSessionSweepRemovesServiceAccountSessionsWithoutGrantOrLink(t *testing.
 		assert.Equal(t, "sweep", record["triggered_by"])
 		assert.Equal(t, c.service.String(), record["service_id"])
 		assert.Equal(t, c.account.String(), record["service_account_id"])
+		assert.Equal(t, "agent", record["subject_category"])
 		assert.NotContains(t, record, "principal")
 		reasons[record["session_id"].(string)] = record["reason"].(string)
 		if record["session_id"] == missing.String() {

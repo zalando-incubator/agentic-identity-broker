@@ -675,8 +675,9 @@ broker:
       # Compile/type errors and expressions not referencing subject_token.sub fail startup;
       # runtime errors/timeouts/non-boolean results fail closed.
       # Overrides must preserve broker agent-token matching, e.g. keep the default as a disjunct.
-      # A non-matching override that references sub removes categorical rejection and protection
-      # against access to same-text human credentials. Equal-claim human/external tokens also match.
+      # Matches take the agent-subject path; equal-claim human/external tokens also match. A
+      # non-matching override that references sub sends those tokens down the human path and
+      # removes protection against access to same-text human credentials.
       agentSubjectExpression: ""
       # -- CEL expression to extract the user principal from subject_token.
       # Default: "subject_token.sub"

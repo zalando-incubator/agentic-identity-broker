@@ -520,7 +520,9 @@ Returns the token of the linked service account for an agent-subject exchange. R
 
 Started in `internal/domain/oauth2session/service_account_session.go`.
 
-No attributes.
+| Attribute | Values |
+|---|---|
+| `error.type` | any `string` |
 
 ### storage.add_protected_resource.thirdparty_provider
 

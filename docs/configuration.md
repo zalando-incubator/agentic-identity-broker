@@ -1753,6 +1753,8 @@ token_exchange:
       (has(subject_token.token_use) && subject_token.token_use == 'machine')
 ```
 
+**Warning:** Every token the detector matches is treated as an agent acting for itself. The broker takes the agent from `agent_id_expression` and does not compare `sub` with the agent UUID, so a matched token receives the linked service account's token of the agent that `agent_id_expression` names, as far as that agent's grant, account link and ceiling allow. Widen the detector, as in the `token_use` example above, only for tokens whose issuer you trust to name the right agent.
+
 **Warning:** An override must keep matching broker self tokens. A non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path: they no longer reach the agent-subject path, and the protection against same-text human-credential access is gone. Existing checks may then consult matching human grants/sessions and return consent errors; such a token never receives a service-account token. See [token-exchange examples](../examples/config/token-exchange.yaml), [concepts](concepts/token-exchange.md), [reference](reference/token-exchange.md), and [token endpoint](api/enduser-api.md#agent-subject-token-exchange).
 
 **Configuration block** (nested under `oauth2_authorization_server`, `local` mode only):

@@ -400,6 +400,12 @@ name the same reason:
 | The account's ceiling does not contain the scopes | An administrator widens the ceiling or narrows the grant |
 | The account is not `ready`, or of an unsupported kind | An administrator replaces the account's credential |
 
+A broker refusal of the gateway's own client assertion by the privileged-client policy is also
+answered with `403 access_denied` and the broker's description (`privileged client authorization
+failed`) when the subject is an agent, because the broker marks every refusal of an agent's
+request with `subject_category: agent`. For a human subject the same refusal is the generic
+`500 token_exchange_failed`. Check the gateway's client configuration when an agent sees it.
+
 The delegation check does not decrypt the account, so it permits an agent whose account is
 present and whose ceiling fits even when the stored JWT has expired. The exchange then refuses,
 and the gateway forwards nothing. See

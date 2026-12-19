@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/singleflight"
@@ -123,6 +124,7 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 	ctx, span := otel.Tracer("oauth2session").Start(ctx, "oauth2session.service_account_token", trace.WithSpanKind(trace.SpanKindInternal))
 	defer func() {
 		if err != nil && !isServiceAccountDenial(err) && (ctx.Err() == nil || !errors.Is(err, ctx.Err())) {
+			span.SetAttributes(attribute.String("error.type", serviceAccountErrorType(err)))
 			span.SetStatus(codes.Error, "service-account token failed")
 		}
 		span.End()
@@ -222,6 +224,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 	}
 	s.logger.InfoContext(ctx, "service-account session obtained",
 		slog.String("event", "session.service_account.obtained"),
+		slog.String("subject_category", string(id.SubjectCategoryAgent)),
 		slog.String("agent_id", req.AgentID.String()),
 		slog.String("service_id", req.ServiceID.String()),
 		slog.String("service_account_id", account.ID.String()),
@@ -323,6 +326,22 @@ func encodedScopes(scopes []string) string {
 		panic(fmt.Sprintf("oauth2session: encoding a string slice cannot fail: %v", err))
 	}
 	return string(encoded)
+}
+
+// serviceAccountErrorType names an infrastructure failure of a service-account token for the
+// span's error.type; refusals are outcomes and set no error.
+func serviceAccountErrorType(err error) string {
+	var operationErr *OperationError
+	switch {
+	case errors.Is(err, ErrServiceAccountUnavailable):
+		return "account_repository_unavailable"
+	case errors.Is(err, ErrServiceAccountDecryption):
+		return "account_decryption_failed"
+	case errors.As(err, &operationErr):
+		return string(operationErr.Metadata().Detail())
+	default:
+		return "internal_unclassified"
+	}
 }
 
 func isServiceAccountDenial(err error) bool {

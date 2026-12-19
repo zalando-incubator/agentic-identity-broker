@@ -40,8 +40,8 @@ Written by `ServiceAccountSessionService` and the sweep with `InfoContext`, afte
 
 | `event` | Message | Written when | Keys |
 |---|---|---|---|
-| `session.service_account.obtained` | `service-account session obtained` | A token was obtained from a source and the session stored | `agent_id`, `service_id`, `service_account_id`, `session_id`, `service_account_kind`, `replaced` (bool), `triggered_by` (`on_demand`) |
-| `session.service_account.removed` | `service-account session removed` | The sweep removed a session | `agent_id`, `service_id`, `service_account_id`, `session_id`, `reason` (`grant_missing`, `grant_expired`, `link_changed`), `triggered_by` (`sweep`) |
+| `session.service_account.obtained` | `service-account session obtained` | A token was obtained from a source and the session stored | `subject_category` (`agent`), `agent_id`, `service_id`, `service_account_id`, `session_id`, `service_account_kind`, `replaced` (bool), `triggered_by` (`on_demand`) |
+| `session.service_account.removed` | `service-account session removed` | The sweep removed a session | `subject_category` (`agent`), `agent_id`, `service_id`, `service_account_id`, `session_id`, `reason` (`grant_missing`, `grant_expired`, `link_changed`), `triggered_by` (`sweep`) |
 
 A reused session writes no record. A dry run writes no `removed` record. No record has a `principal` key.
 
@@ -67,7 +67,7 @@ A reused session writes no record. A dry run writes no `removed` record. No reco
 | Signal | Change |
 |---|---|
 | `extproc.grant_context.denied` record | `grant_context.code` can hold the four new codes; gains `subject_category` when the denial states it |
-| Exchange failure record for an agent-subject denial | Existing `logOperationError` keys; level `Warn`, as for the broker's record of the same denial (LOGGING.md § 3); message constant `token exchange denied for an agent subject`; gains `subject_category` |
+| Exchange failure record for an agent-subject denial | Existing `logOperationError` keys; level `Warn`, as for the broker's record of the same denial (LOGGING.md § 3); message constant `token exchange denied for an agent subject`; gains `event` (`extproc.token_exchange.agent_subject_denied`) and `subject_category` |
 | Approval denial for an agent | The gate's existing denial record; no new record |
 | Policy decision records | unchanged |
 

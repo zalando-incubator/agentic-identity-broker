@@ -14,6 +14,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -289,8 +293,49 @@ func TestServiceAccountSession_FirstTokenIsStoredAsAnAgentSession(t *testing.T) 
 	assert.Equal(t, "jwt_bearer", record["service_account_kind"])
 	assert.Equal(t, false, record["replaced"])
 	assert.Equal(t, "on_demand", record["triggered_by"])
+	assert.Equal(t, "agent", record["subject_category"])
 	assert.NotContains(t, record, "principal")
 	assert.NotContains(t, f.logs.String(), plaintext, "no record contains the token")
+}
+
+func TestServiceAccountSession_SpanCarriesNoCredentialAndNamesTheErrorType(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
+
+	f := newServiceAccountSessionFixture(t)
+	_, plaintext := f.token(t)
+	f.account.Scopes = []string{"write"}
+	_, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrServiceAccountCeilingExceeded)
+	f.accounts.err = errors.New("connection refused")
+	_, err = f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrServiceAccountUnavailable)
+
+	var spans []sdktrace.ReadOnlySpan
+	for _, span := range recorder.Ended() {
+		if span.Name() == "oauth2session.service_account_token" {
+			spans = append(spans, span)
+		}
+	}
+	require.Len(t, spans, 3)
+	for _, span := range spans {
+		for _, attr := range span.Attributes() {
+			assert.NotContains(t, attr.Value.String(), plaintext, "no span attribute contains the token")
+		}
+	}
+	assert.Equal(t, codes.Unset, spans[1].Status().Code, "a refusal is an outcome, not a span error")
+	failed := spans[2]
+	assert.Equal(t, codes.Error, failed.Status().Code)
+	errorType := ""
+	for _, attr := range failed.Attributes() {
+		if attr.Key == "error.type" {
+			errorType = attr.Value.AsString()
+		}
+	}
+	assert.Equal(t, "account_repository_unavailable", errorType)
 }
 
 func TestServiceAccountSession_ReusesAReusableSession(t *testing.T) {

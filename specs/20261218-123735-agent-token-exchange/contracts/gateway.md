@@ -44,6 +44,7 @@ agent_holds(capability) if {
 |---|---|---|
 | Delegation check denies an agent | enabled | `403`, `{"error":"access_denied","error_description":"delegation denied: <code>"}`; no `error_uri`, no `WWW-Authenticate` |
 | Broker exchange answers `access_denied` with `subject_category: agent` and no `error_uri` | both | `403`, `{"error":"access_denied","error_description":"<broker description>"}`; no `error_uri`, no `WWW-Authenticate` |
+| Broker refuses the caller's privileged-client policy for an agent subject (`client_policy_denied`) | both | Same row as above: `403` with `"privileged client authorization failed"`. For a human subject the same denial is `500 token_exchange_failed`. The marker states whose request was refused, not which check refused it (ADR decision 10) |
 | Check permits, exchange denies (account not ready) | enabled | The row above |
 | Broker exchange answers `access_denied` without `error_uri` and without `subject_category: agent` | both | `500 token_exchange_failed`, as today |
 | Human denials and re-authentication | both | As today, with consent URL or challenge |

@@ -1017,7 +1017,7 @@ func (s *Server) exchangeErrorResponse(ctx context.Context, err error, resourceM
 	logger := loggerFromContext(ctx, s.logger)
 	if hasBrokerError && brokerErr.isAgentSubjectDenial() && !isTransientBrokerError(err) {
 		logOperationError(ctx, logger, slog.LevelWarn, "token exchange denied for an agent subject", metadata, diagnostic,
-			slog.String("subject_category", agentSubjectCategory))
+			slog.String("event", "extproc.token_exchange.agent_subject_denied"), slog.String("subject_category", agentSubjectCategory))
 		return agentSubjectDenialResponse(brokerErr.Description), diagnostic
 	}
 	if hasBrokerError && brokerErr.ErrorURI != "" && !isTransientBrokerError(err) {

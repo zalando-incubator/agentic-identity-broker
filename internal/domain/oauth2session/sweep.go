@@ -168,9 +168,10 @@ func (s *SessionSweepService) sweepServiceAccountSessions(ctx context.Context, p
 				continue
 			}
 			removed++
-			s.removedCounter.Add(ctx, 1, sweepMetricAttributes)
+			s.removedCounter.Add(context.WithoutCancel(ctx), 1, sweepMetricAttributes)
 			s.logger.InfoContext(ctx, "service-account session removed",
 				slog.String("event", "session.service_account.removed"),
+				slog.String("subject_category", string(id.SubjectCategoryAgent)),
 				slog.String("agent_id", agentID.String()),
 				slog.String("service_id", session.ServiceID.String()),
 				slog.String("service_account_id", session.ServiceAccountID.String()),

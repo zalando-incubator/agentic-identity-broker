@@ -41,14 +41,14 @@ func (e *CELEvaluator) ResolveSubject(subjectTokenClaims map[string]interface{})
 	return category, principal, agentID, nil
 }
 
-// ResolveHumanSubject resolves the human principal and agent ID a subject token speaks for.
-// Agent-subject tokens are denied (ADR 045 decisions 6 and 6a), so no caller can treat one
-// as a human principal. The principal is returned whenever it was extracted, including on
+// ResolveHumanSubject resolves the human principal and agent ID a subject token speaks for, for
+// callers that accept human subjects only, such as approval authentication. Agent-subject tokens
+// are denied, so no caller can treat one as a human principal. The principal is returned whenever it was extracted, including on
 // failure, so callers can still attribute the request.
 func (e *CELEvaluator) ResolveHumanSubject(subjectTokenClaims map[string]interface{}) (principal id.Principal, agentID string, err error) {
 	category, principal, agentID, err := e.ResolveSubject(subjectTokenClaims)
 	if category == id.SubjectCategoryAgent {
-		return principal, "", NewAccessDeniedError("agent-subject tokens cannot be exchanged for third-party service tokens").
+		return principal, "", NewAccessDeniedError("agent-subject tokens have no human principal").
 			WithDiagnostic(NewDiagnostic(StageIdentityResolution, DetailSubjectCategoryUnsupported)).
 			WithCause(ErrAgentSubjectToken)
 	}
