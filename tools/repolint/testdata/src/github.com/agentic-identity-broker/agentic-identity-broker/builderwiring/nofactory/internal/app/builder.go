@@ -1,5 +1,5 @@
 // Package app assigns the provider factory a value that is not a function literal.
-package app // want `^builder\.go does not declare the function buildLocalProvider; local and hybrid mode build the local provider with this one function, which receives the shared services \(constitution Principle XII, tools/repolint/builderwiring\.go\)$`
+package app // want `^builder\.go does not declare the function buildLocalProvider; local and hybrid mode build the local provider with this one function \(constitution Principle XII, tools/repolint/builderwiring\.go\)$`
 
 import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/admin"

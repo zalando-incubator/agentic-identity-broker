@@ -18,7 +18,7 @@ const (
 )
 
 func TestBuilderWiring(t *testing.T) {
-	for _, variant := range []string{"wired", "duplicate", "absent", "factory", "declared", "nofactory", "otherfile"} {
+	for _, variant := range []string{"wired", "duplicate", "funcvalue", "absent", "factory", "declared", "nofactory", "otherfile"} {
 		t.Run(variant, func(t *testing.T) {
 			analysistest.Run(t, analysistest.TestData(), repolint.BuilderWiring, brokerModule+"/builderwiring/"+variant+"/internal/app")
 		})

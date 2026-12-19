@@ -60,6 +60,20 @@ func resolved(ctx context.Context, logger *structured.Logger, p id.Principal, o 
 	logger.InfoContext(ctx, "rendered value", "principal", slog.StringValue(string(p)))                                 // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not slog.StringValue\(string\(p\)\)`
 }
 
+// aligned holds the arguments that log/slog does not read as a key: the message, a group name,
+// and the value of a different key.
+func aligned(ctx context.Context, logger *slog.Logger, raw string, dynamic any) {
+	logger.InfoContext(ctx, "principal", "count", 1)
+	logger.InfoContext(ctx, "value", "field", "principal", "count", 1)
+	logger.InfoContext(ctx, "after attr", slog.Int("count", 1), "principal", raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	_ = slog.Group("principal", "count", 1)
+	_ = slog.Group("grant", "principal", raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	// An argument of an interface type can be a key or an attribute, so each reserved key counts.
+	logger.InfoContext(ctx, "dynamic", dynamic, "principal", raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	// The position of the first key in a []any is not known, so each reserved key counts.
+	_ = []any{"field", "principal", "count", 1} // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not "count"`
+}
+
 // rendered holds a principal that is a string under a key that is not reserved.
 func rendered(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
 	logger.InfoContext(ctx, "owner", slog.String("owner", p.String()))        // want `principal-log: a principal is logged as a string; log the id.Principal value under a reserved key \(LOGGING.md section 5.1\)`

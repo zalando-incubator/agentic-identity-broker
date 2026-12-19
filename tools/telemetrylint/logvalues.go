@@ -15,8 +15,8 @@ const eventKey = "event"
 // principal type, and a principal that a log/slog call receives as a string (LOGGING.md section
 // 5.1, rules 2 and 5). It checks the key-value arguments of each log/slog call, the pairs in a
 // []any literal and in an append to a []any, which a call spreads later with args..., and
-// slog.Attr literals. The methods of the principal type, which implement its slog.LogValuer form,
-// are not checked.
+// slog.Attr literals. The LogValue method of the principal type renders the principal as a string:
+// that is its slog.LogValuer form.
 func (c *checker) checkPrincipalLogs(file *ast.File) {
 	for _, re := range c.cfg.logExempt {
 		if re.MatchString(c.pass.Pkg.Path()) {
@@ -25,26 +25,28 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 	}
 	// A value with a diagnostic. The expressions in it do not get a second one.
 	var reported []ast.Expr
-	pairs := func(exprs []ast.Expr) {
+	check := func(keyExpr, value ast.Expr) {
+		key, ok := c.constString(keyExpr)
+		if !ok || !c.cfg.logKeys[key] || isExactNamed(c.info.TypeOf(value), c.cfg.principal) {
+			return
+		}
+		c.reportf(value, "principal-log: key %q is reserved for principals; log the id.Principal value, not %s (LOGGING.md section 5.1)",
+			key, types.ExprString(value))
+		reported = append(reported, value)
+	}
+	// adjacent checks each expression with the one after it. Use it where the position of the
+	// first key is not known: each constant reserved key counts as a key.
+	adjacent := func(exprs []ast.Expr) {
 		for i := 0; i+1 < len(exprs); i++ {
-			key, ok := c.constString(exprs[i])
-			if !ok || !c.cfg.logKeys[key] {
-				continue
-			}
-			value := exprs[i+1]
-			if isExactNamed(c.info.TypeOf(value), c.cfg.principal) {
-				continue
-			}
-			c.reportf(value, "principal-log: key %q is reserved for principals; log the id.Principal value, not %s (LOGGING.md section 5.1)",
-				key, types.ExprString(value))
-			reported = append(reported, value)
+			check(exprs[i], exprs[i+1])
 		}
 	}
+	var logValue *ast.BlockStmt
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
-			if fn, ok := c.info.Defs[n.Name].(*types.Func); ok && c.isPrincipalMethod(fn, "") {
-				return false
+			if fn, ok := c.info.Defs[n.Name].(*types.Func); ok && c.isPrincipalMethod(fn, "LogValue") {
+				logValue = n.Body
 			}
 		case *ast.CompositeLit:
 			typ := c.info.TypeOf(n)
@@ -55,15 +57,23 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 					reported = append(reported, value)
 				}
 			case isAnySlice(typ):
-				pairs(n.Elts)
+				adjacent(n.Elts)
 			}
 		case *ast.CallExpr:
 			switch {
 			case c.isAppendToAnySlice(n):
-				pairs(n.Args[1:])
+				adjacent(n.Args[1:])
 			case c.callsSlog(n):
 				if !n.Ellipsis.IsValid() {
-					pairs(n.Args)
+					args := c.keyValueArgs(n)
+					if c.alignable(args) {
+						c.eachPair(args, check)
+					} else {
+						adjacent(args)
+					}
+				}
+				if logValue != nil && logValue.Pos() <= n.Pos() && n.End() <= logValue.End() {
+					break
 				}
 				for _, arg := range n.Args {
 					within := func(value ast.Expr) bool { return value.Pos() <= arg.Pos() && arg.End() <= value.End() }
@@ -75,6 +85,45 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 		}
 		return true
 	})
+}
+
+// keyValueArgs returns the arguments of a log/slog call that hold keys, values, and attributes:
+// the variadic arguments, or all arguments of a function that is not variadic, such as
+// slog.String. It returns nil when one tuple expression supplies multiple parameters.
+func (c *checker) keyValueArgs(call *ast.CallExpr) []ast.Expr {
+	sig, ok := c.info.TypeOf(call.Fun).(*types.Signature)
+	if !ok || !sig.Variadic() {
+		return call.Args
+	}
+	fixed := sig.Params().Len() - 1
+	if len(call.Args) < fixed {
+		return nil
+	}
+	return call.Args[fixed:]
+}
+
+// alignable reports whether the static types of args show how log/slog reads them. An argument of
+// an interface type can hold a string key, an attribute, or a different value.
+func (c *checker) alignable(args []ast.Expr) bool {
+	for _, arg := range args {
+		if typ := c.info.TypeOf(arg); typ == nil || types.IsInterface(typ) {
+			return false
+		}
+	}
+	return true
+}
+
+// eachPair calls visit for each key and its value in args as log/slog reads them: a string is a
+// key and the argument after it is its value. An argument of a different type stands alone.
+func (c *checker) eachPair(args []ast.Expr, visit func(key, value ast.Expr)) {
+	for len(args) > 1 {
+		if !c.isStringKey(args[0]) {
+			args = args[1:]
+			continue
+		}
+		visit(args[0], args[1])
+		args = args[2:]
+	}
 }
 
 // untypedPrincipalAttr reports a slog.Attr literal whose reserved key holds a value other than
@@ -155,15 +204,7 @@ func (c *checker) checkEventKeys(file *ast.File) {
 				if c.callsAnyValue(n) {
 					break
 				}
-				args := n.Args
-				if sig, ok := c.info.TypeOf(n.Fun).(*types.Signature); ok && sig.Variadic() {
-					fixed := sig.Params().Len() - 1
-					if len(args) < fixed {
-						break // One tuple expression supplies multiple parameters.
-					}
-					args = args[fixed:]
-				}
-				checkPairs(args, token.NoPos)
+				checkPairs(c.keyValueArgs(n), token.NoPos)
 			}
 		case *ast.CompositeLit:
 			typ := c.info.TypeOf(n)

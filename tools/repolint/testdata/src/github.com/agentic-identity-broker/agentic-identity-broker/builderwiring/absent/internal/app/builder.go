@@ -1,5 +1,5 @@
 // Package app does not wire two of the shared constructors.
-package app // want `^builder\.go does not reference oauth2server\.NewClientAuthService; wire it one time in builder\.go, so that local and hybrid mode share one instance \(constitution Principle XII, tools/repolint/builderwiring\.go\)$` `^builder\.go does not reference admin\.NewClientCredentialsHandler; wire it one time in builder\.go`
+package app // want `^builder\.go does not call oauth2server\.NewClientAuthService; call it one time in builder\.go, so that local and hybrid mode share one instance \(constitution Principle XII, tools/repolint/builderwiring\.go\)$` `^builder\.go does not call admin\.NewClientCredentialsHandler; call it one time in builder\.go`
 
 import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/admin"

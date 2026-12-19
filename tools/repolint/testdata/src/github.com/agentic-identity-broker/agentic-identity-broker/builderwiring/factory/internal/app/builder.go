@@ -15,7 +15,7 @@ type App struct {
 func Build() *App {
 	app := &App{}
 	buildLocalProvider := func() *oauth2server.Provider {
-		signingKeyService := oauth2server.NewSigningKeyService() // want `^buildLocalProvider references oauth2server\.NewSigningKeyService; construct the service one time outside buildLocalProvider and pass it in, so that local and hybrid mode share one instance \(constitution Principle XII, tools/repolint/builderwiring\.go\)$`
+		signingKeyService := oauth2server.NewSigningKeyService() // want `^buildLocalProvider references oauth2server\.NewSigningKeyService; construct the service one time outside buildLocalProvider, so that local and hybrid mode share one wiring \(constitution Principle XII, tools/repolint/builderwiring\.go\)$`
 		wire := func() *oauth2server.CredentialService {
 			return oauth2server.NewCredentialService(oauth2server.NewClientAuthService()) // want `^buildLocalProvider references oauth2server\.NewClientAuthService; construct the service one time outside buildLocalProvider`
 		}
