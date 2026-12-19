@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 289
+    "investigation_after": 441
   },
   "issues": [
     {
@@ -367,9 +367,9 @@
     },
     {
       "number": 661,
-      "state": "commented",
-      "updated_at": "2026-12-13",
-      "note": "Posted 12-principal-fixture parity, event append alignment/reassignment/closure negatives, and builder absence/duplicate/nested-factory invariants. Logging rules telemetrylint; architecture repolint. Existing fixture and builder race tests pass; no analyzer or full guard run."
+      "state": "deferred",
+      "updated_at": "2026-12-19",
+      "note": "Active external #764 migrates guards with fixture parity, append/reassignment/closure negatives and builder invariants; read body/diff, submitted enhancement label. No duplicate fix or repeated comment."
     },
     {
       "number": 662,
@@ -514,6 +514,24 @@
       "state": "commented",
       "updated_at": "2026-12-19",
       "note": "Revised issue body and current activity read path checked. GET /api/me/activity now exists; only consent.grant.revoked is supported. Remaining timeline/event/ingestion slices stay open. Activity race tests pass; no repeated comment or UI implementation."
+    },
+    {
+      "number": 431,
+      "state": "commented",
+      "updated_at": "2026-12-19",
+      "note": "Submitted current Fosite seam/GrantScope migration guidance; go-jose exceptions expire Jan31. Preserve direct requests, JWX, transaction/error and auth/replay tests. Baseline oauth2server/ExtProc race tests pass; no fork or scanner run."
+    },
+    {
+      "number": 441,
+      "state": "commented",
+      "updated_at": "2026-12-19",
+      "note": "Submitted enabled/disabled availability matrix and accepted capability-member update. Compatibility fields remain; resource ceiling not availability. Separate versioned approval and #462 provenance; current ExtProc race tests pass, no policy changes."
+    },
+    {
+      "number": 388,
+      "state": "deferred",
+      "updated_at": "2026-12-19",
+      "note": "Read settled Dec13 client-change/cache/legacy decision; active external #618 owns fix. No duplicate implementation, token/provider request or repeated comment."
     }
   ],
   "fixes": [
@@ -588,12 +606,6 @@
       "follow_up": null
     },
     {
-      "area": "dependencies",
-      "checked_at": "2026-12-17",
-      "result": "Latest failed main scan 50076370844 contains one gosec G304 in openapiroutes, not a dependency advisory. No overlapping PR. Runner-provided complete scan now passes including govulncheck and OSV, with existing exceptions unchanged.",
-      "follow_up": null
-    },
-    {
       "area": "ci",
       "checked_at": "2026-12-17",
       "result": "just verify reruns static checks/gosec successfully, then exits137 during root govulncheck. Earlier standalone runner scan fully passes. Later full-gate stages not reached; no full verification or cause of termination claimed.",
@@ -618,18 +630,6 @@
       "follow_up": null
     },
     {
-      "area": "repo_assist_prs",
-      "checked_at": "2026-12-19",
-      "result": "Eight live drafts: both check/status channels and all feedback read; no code/test failures. #432/#456 still dirty under integration holds. #420/#734/#750/#758/#759 need unavailable classification labels; all approvals pending. No push.",
-      "follow_up": "Maintainer classification, review and approved integration paths remain."
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-19",
-      "result": "Main7e18b676: uncached race-enabled HTTP AuthZEN, ExtProc grantcontext, model, activity, tokenexchange and Admin-handler suites pass via just test override. Initial --set syntax rejected before execution, corrected. No new tests or E2E/full gate.",
-      "follow_up": null
-    },
-    {
       "area": "code",
       "checked_at": "2026-12-19",
       "result": "Investigated unaddressed #289 and revisited #427: current accepted baselines support closure; preserve follow-up contracts. #188 has activity API but only grant-revoked projection; remaining timeline/ingestion open. No source changes.",
@@ -646,6 +646,24 @@
       "checked_at": "2026-12-19",
       "result": "Latest release v0.2.41 published December18. Investigation-only maintenance run adds no product changes or release proposal.",
       "follow_up": null
+    },
+    {
+      "area": "repo_assist_prs",
+      "checked_at": "2026-12-19",
+      "result": "Eight drafts: read both checks/statuses and all feedback; reported code/test pipelines pass. #432/#456 dirty under integration holds. #420/#734/#750/#758/#759 lack required classification outside allowlist; approvals pending. No push.",
+      "follow_up": "Maintainer classification/review and approved integration paths remain."
+    },
+    {
+      "area": "dependencies",
+      "checked_at": "2026-12-19",
+      "result": "#431 migration seam remains Fosite0.49/go-jose3.0.5; current exceptions Jan31. Posted direct-request/JWX/GrantScope/transaction characterization plan; no fork/scanner compatibility claim.",
+      "follow_up": "Maintainer migration approval and dependency-graph/security verification."
+    },
+    {
+      "area": "tests",
+      "checked_at": "2026-12-19",
+      "result": "Uncached just test override with race passes oauth2server, ExtProc authorization, grantcontext and server. Existing baseline only; no code edit, PostgreSQL/E2E rerun or full-gate claim.",
+      "follow_up": "Preserve auth/replay and enabled/disabled wire contracts during #431/#441."
     }
   ],
   "completed_actions": [
@@ -690,8 +708,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest unaddressed backlog after #289",
-      "note": "#289/#427 baseline closure guidance submitted; #188 now has grant-revocation API. Continue unaddressed product issues; preserve PR integration holds and #314/#533/#712 candidates."
+      "item": "Resume oldest unaddressed backlog after #441",
+      "note": "#431/#441 migration guidance submitted; #388/#661 owned by active external PRs. Preserve #432/#456 integration holds and #314/#533/#712 candidates."
     }
   ]
 }
