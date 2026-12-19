@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -80,6 +81,12 @@ func agentSubjectConfig(issuer *helpers.MockJWKSServer) *ports.Config {
 
 // newAgentSubjectBroker boots the broker; configure may change the configuration first.
 func newAgentSubjectBroker(configure func(*ports.Config)) *agentSubjectBroker {
+	return newAgentSubjectBrokerOn(nil, configure)
+}
+
+// newAgentSubjectBrokerOn boots the broker with its end-user server on listener, when given, and
+// that server's address as the public URL, so a gateway's PDP discovery matches it.
+func newAgentSubjectBrokerOn(listener net.Listener, configure func(*ports.Config)) *agentSubjectBroker {
 	b := &agentSubjectBroker{Operator: fixtures.AdminPrincipal().String()}
 	logger, logs := bootstrap.NewBufferedJSONLogger(slog.LevelInfo)
 	b.Logs = logs
@@ -97,6 +104,9 @@ func newAgentSubjectBroker(configure func(*ports.Config)) *agentSubjectBroker {
 	DeferCleanup(b.Upstream.Close)
 
 	b.Config = agentSubjectConfig(b.Issuer)
+	if listener != nil {
+		b.Config.Server.EndUser.PublicURL = "http://" + listener.Addr().String()
+	}
 	if configure != nil {
 		configure(b.Config)
 	}
@@ -105,7 +115,11 @@ func newAgentSubjectBroker(configure func(*ports.Config)) *agentSubjectBroker {
 	b.Admin, err = bootstrap.NewAdminTestServer(application, logger)
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(b.Admin.Close)
-	b.Enduser, err = bootstrap.NewEndUserTestServer(application, logger)
+	if listener != nil {
+		b.Enduser, err = bootstrap.NewTestServerV2(application, logger, bootstrap.WithServerType(bootstrap.ServerTypeEndUser), bootstrap.WithListener(listener))
+	} else {
+		b.Enduser, err = bootstrap.NewEndUserTestServer(application, logger)
+	}
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(b.Enduser.Close)
 	Expect(helpers.ProvisionSigningKey(b.Admin.BaseURL())).To(Succeed())
