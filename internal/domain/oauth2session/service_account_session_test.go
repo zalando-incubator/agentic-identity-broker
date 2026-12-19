@@ -569,15 +569,30 @@ func TestServiceAccountSession_OlderAcquisitionNeverReplacesANewerSession(t *tes
 	_, newer := f.token(t)
 	f.logs.Reset()
 
-	// A request that read the account before its rotation still holds version 3.
+	// A request that read the account before its rotation still holds version 3. Its ceiling
+	// check covered only that version, so it receives neither its own superseded token nor the
+	// newer one.
 	f.account.Version = 3
-	result, older := f.token(t)
-	assert.NotEqual(t, newer, older, "the request receives the token of the version it checked")
-	assert.Contains(t, older, "-v3-")
+	result, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrServiceAccountUnavailable)
+	assert.Nil(t, result)
+	assert.Equal(t, int32(1), f.source.calls.Load(), "the superseded version is never acquired")
 	session := f.stored(t)
 	assert.Equal(t, int64(4), *session.ServiceAccountVersion, "the newer session stays cached")
-	assert.Equal(t, session.ID, result.SessionID)
+	assert.Contains(t, newer, "-v4-")
 	assert.Empty(t, f.records(t), "nothing was stored, so no session was obtained")
+}
+
+func TestServiceAccountSession_RelinkBeforeTheLockCachesNothingForTheOldAccount(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	successor := id.NewServiceAccountID()
+	f.sessions.afterFind = func() { f.links.link(f.agentID, f.account.ServiceID, &successor) }
+
+	result, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrServiceAccountGone)
+	assert.Nil(t, result)
+	assert.Zero(t, f.source.calls.Load(), "the old account is not acquired once the agent links another")
+	assert.Empty(t, f.sessions.sessions, "the old account's credential never takes the successor's slot")
 }
 
 func TestServiceAccountSession_SharedAcquisitionHasItsOwnLinkedRootSpan(t *testing.T) {

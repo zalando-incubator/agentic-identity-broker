@@ -162,8 +162,10 @@ func (r *ServiceAccountSessionRepository) WithLockedServiceAccountSession(ctx co
 	var current *storage.UserSession
 	var rec serviceAccountSessionRecord
 	readCtx, cancelRead := context.WithTimeout(lockCtx, r.adapter.timeouts.Read)
+	// FOR UPDATE holds the row until commit, so a sweep's DeleteUnchanged waits and then finds the
+	// row replaced instead of removing it between this read and the update.
 	err = tx.GetContext(readCtx, &rec, `SELECT `+serviceAccountSessionColumns+` FROM user_sessions
-		WHERE principal_kind = 'agent' AND principal = $1 AND service_id = $2`, agentID.String(), serviceID)
+		WHERE principal_kind = 'agent' AND principal = $1 AND service_id = $2 FOR UPDATE`, agentID.String(), serviceID)
 	cancelRead()
 	switch {
 	case err == nil:

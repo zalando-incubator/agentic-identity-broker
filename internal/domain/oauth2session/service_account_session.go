@@ -207,11 +207,20 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 	}
 
 	var obtained *ServiceAccountToken
-	replaced, persisted := false, false
+	replaced := false
 	stored, err := s.sessions.WithLockedServiceAccountSession(ctx, req.AgentID, req.ServiceID,
 		func(ctx context.Context, locked *storage.UserSession) (*storage.UserSession, error) {
 			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, s.now()) {
 				return nil, nil
+			}
+			if newerAccountVersion(locked, account) {
+				// A request that read the account later already cached its newer version.
+				return nil, fmt.Errorf("%w: a newer version of the account is cached", ErrServiceAccountUnavailable)
+			}
+			// An acquisition that read the account before a relink never caches it in the slot
+			// that the successor account now uses.
+			if err := s.requireLinked(ctx, req); err != nil {
+				return nil, err
 			}
 			token, err := source.Token(ctx, account, scopes)
 			if err != nil {
@@ -221,30 +230,23 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 				return nil, ErrServiceAccountNotReady
 			}
 			obtained = token
-			if newerAccountVersion(locked, account) {
-				// A request that read the account later already cached its newer version.
-				return nil, nil
-			}
 			session, err := s.newSession(ctx, req, account, scopes, token)
 			if err != nil {
 				return nil, err
 			}
-			replaced, persisted = locked != nil, true
+			replaced = locked != nil
 			return session, nil
 		})
 	if err != nil {
 		var operationErr *OperationError
-		if errors.As(err, &operationErr) || isServiceAccountDenial(err) || errors.Is(err, ErrServiceAccountDecryption) {
+		if errors.As(err, &operationErr) || isServiceAccountDenial(err) || errors.Is(err, ErrServiceAccountDecryption) ||
+			errors.Is(err, ErrServiceAccountUnavailable) {
 			return nil, err
 		}
 		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailPersistenceFailed), err)
 	}
 	if obtained == nil {
 		return s.fromSession(ctx, stored, account, scopes)
-	}
-	if !persisted {
-		return &ServiceAccountTokenResult{Token: *obtained, SessionID: stored.ID, AccountKind: account.Kind,
-			ExcessScopes: excessScopes(obtained.Scopes, scopes)}, nil
 	}
 	s.logger.InfoContext(ctx, "service-account session obtained",
 		slog.String("event", "session.service_account.obtained"),

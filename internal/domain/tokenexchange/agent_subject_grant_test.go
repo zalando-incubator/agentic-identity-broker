@@ -474,7 +474,7 @@ func TestAgentSubjectExchange_ResponseCarriesTheAccountTokenWithoutPrincipalOrSc
 		AccountKind:  model.ServiceAccountKindJWTBearer,
 		ExcessScopes: []string{"write:repo"},
 	}}
-	svc := &TokenExchangeService{serviceAccountTokens: provider}
+	svc := &TokenExchangeService{serviceAccountTokens: provider, agentSubject: agentSubjectReaders{grants: f.grants}}
 	authRef := agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
 	authRef.SubjectCategory = id.SubjectCategoryAgent
 	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, authRef)
@@ -512,7 +512,7 @@ func TestAgentSubjectExchange_RefusesATokenThatExpiredBeforeTheResponse(t *testi
 	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
 		Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer", ExpiresAt: &now},
 	}}
-	svc := &TokenExchangeService{serviceAccountTokens: provider, agentSubject: agentSubjectReaders{now: func() time.Time { return now }}}
+	svc := &TokenExchangeService{serviceAccountTokens: provider, agentSubject: agentSubjectReaders{grants: f.grants, now: func() time.Time { return now }}}
 	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
 	require.Nil(t, response)
 	var exchangeErr *TokenExchangeError
@@ -526,6 +526,51 @@ func TestAgentSubjectExchange_RefusesATokenThatExpiredBeforeTheResponse(t *testi
 	require.NoError(t, err, "a live sub-second token is handed out")
 	require.NotNil(t, response.ExpiresIn)
 	assert.Zero(t, *response.ExpiresIn)
+}
+
+func TestAgentSubjectExchange_GrantMustStayUnchangedUntilTheTokenIsHandedOut(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	resolved := agentResolvedGrant(f, t)
+	replaced := f.agentGrant.Copy()
+	replaced.ID = id.NewGrantID()
+	edited := f.agentGrant.Copy()
+	edited.Version++
+	expired := f.agentGrant.Copy()
+	past := f.now.Add(-time.Second)
+	expired.ValidUntil = &past
+	for _, tc := range []struct {
+		name        string
+		grants      *agentGrantReaderDouble
+		code        string
+		detail      FailureDetail
+		description string
+	}{
+		{"revoked", &agentGrantReaderDouble{}, "access_denied", DetailGrantMissing, agentDenialGrantMissing},
+		{"recreated", &agentGrantReaderDouble{grant: replaced}, "access_denied", DetailGrantStale, agentDenialGrantStale},
+		{"edited", &agentGrantReaderDouble{grant: edited}, "access_denied", DetailGrantStale, agentDenialGrantStale},
+		{"expired", &agentGrantReaderDouble{grant: expired}, "access_denied", DetailGrantExpired, agentDenialGrantExpired},
+		{"unreadable", &agentGrantReaderDouble{err: errors.New("down")}, "server_error", DetailGrantRepositoryUnavailable, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+				Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer"},
+			}}
+			svc := &TokenExchangeService{serviceAccountTokens: provider,
+				agentSubject: agentSubjectReaders{grants: tc.grants, now: func() time.Time { return f.now }}}
+			response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+			require.Nil(t, response, "no credential is handed out")
+			var exchangeErr *TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, tc.code, exchangeErr.Code())
+			assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+			assert.Empty(t, exchangeErr.ErrorURI())
+			if tc.description != "" {
+				assert.Equal(t, tc.description, exchangeErr.Description())
+			}
+			assert.Len(t, provider.asked, 1, "the grant is read again after the link was checked")
+			assert.Equal(t, []id.AgentID{f.agent.ID}, tc.grants.asked)
+		})
+	}
 }
 
 func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {

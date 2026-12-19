@@ -82,3 +82,40 @@ func TestServiceAccountSessionSweepRepository_DeleteUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, removed)
 }
+
+func TestServiceAccountSessionSweepRepository_DeleteWaitsForALockedReplacement(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	ctx := context.Background()
+	session := storeServiceAccountSession(t, f.repo, f.newSession("token-old", []string{"read"}))
+	listed, err := f.repo.ListServiceAccountSessions(ctx, id.SessionID{}, 10)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+
+	type deletion struct {
+		removed bool
+		err     error
+	}
+	done := make(chan deletion, 1)
+	_, err = f.repo.WithLockedServiceAccountSession(ctx, f.agent.ID, f.account.ServiceID,
+		func(_ context.Context, current *storage.UserSession) (*storage.UserSession, error) {
+			require.NotNil(t, current)
+			go func() {
+				removed, err := f.repo.DeleteUnchanged(ctx, session.ID, listed[0].UpdatedAt)
+				done <- deletion{removed, err}
+			}()
+			select {
+			case result := <-done:
+				t.Errorf("the sweep removed the row the acquisition holds: %+v", result)
+			case <-time.After(300 * time.Millisecond):
+			}
+			return f.newSession("token-new", []string{"read"}), nil
+		})
+	require.NoError(t, err, "the acquisition replaces the row it read")
+
+	result := <-done
+	require.NoError(t, result.err)
+	assert.False(t, result.removed, "the sweep finds the row replaced after it was listed")
+	found, err := f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("token-new"), found.EncryptedAccessToken)
+}

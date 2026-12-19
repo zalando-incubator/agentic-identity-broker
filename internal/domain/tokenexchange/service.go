@@ -397,6 +397,9 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	if err != nil {
 		return nil, serviceAccountTokenError(err)
 	}
+	if err := s.requireUnchangedAgentGrant(ctx, resolved.Grant); err != nil {
+		return nil, err
+	}
 	accessToken, err := result.Token.AccessToken.GetPlaintext()
 	if err != nil || accessToken == "" {
 		return nil, NewServerErrorWithCause("service-account token is unavailable", errors.New("token source returned no plaintext token")).
@@ -420,6 +423,34 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	response.Service = serviceRef
 	response.Authorization = authRef
 	return response, nil
+}
+
+// requireUnchangedAgentGrant reads the agent's grant again after the session service checked the
+// link and read the credential. The same unexpired Grant Revision means the grant held the whole
+// time, including while the link was checked, so a credential is never released on a grant and a
+// link that did not hold together. A missing grant is a missing-grant denial; another revision is a
+// stale-grant denial that a new request resolves against the current grant.
+func (s *TokenExchangeService) requireUnchangedAgentGrant(ctx context.Context, checked *storage.UserGrant) error {
+	if s.agentSubject.grants == nil || checked == nil {
+		return NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("agent grant reader is not wired")).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailInternalUnclassified))
+	}
+	current, err := s.agentSubject.grants.Get(ctx, checked.AgentID)
+	if errors.Is(err, ports.ErrNotFound) || (err == nil && current == nil) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantMissing, DetailGrantMissing)
+	}
+	if err != nil {
+		return NewServerErrorWithCause("failed to read the agent grant", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+	}
+	if current.PrincipalKind != id.PrincipalKindAgent || current.AgentID != checked.AgentID ||
+		current.ID != checked.ID || current.Version != checked.Version {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+	}
+	if current.ExpiredAt(s.agentSubjectNow()) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
+	}
+	return nil
 }
 
 // agentSubjectNow is the clock of the agent-subject branch.
