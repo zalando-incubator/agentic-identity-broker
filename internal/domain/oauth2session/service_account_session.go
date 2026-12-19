@@ -248,7 +248,7 @@ func (s *ServiceAccountSessionService) requireLinked(ctx context.Context, req Se
 	if err := s.links.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
 		return fmt.Errorf("%w: %w", ErrServiceAccountUnavailable, err)
 	}
-	if linked, ok := agent.ServiceAccountLinks[req.ServiceID]; !ok || linked != req.AccountID {
+	if !agent.LinksAccount(req.ServiceID, req.AccountID) {
 		return ErrServiceAccountGone
 	}
 	return nil

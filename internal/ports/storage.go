@@ -292,9 +292,17 @@ type AgentCanonicalIDRepository interface {
 //
 //repolint:drivenport
 type AgentGrantRepository interface {
-	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
+	AgentGrantReader
 	Save(ctx context.Context, grant *storage.UserGrant, expected *storage.GrantRevision) (created bool, err error)
 	Delete(ctx context.Context, agentID id.AgentID, expected *storage.GrantRevision) (*storage.UserGrant, error)
+}
+
+// AgentGrantReader reads an agent's own grant (agent-kind UserGrant) by agent UUID, without
+// mutations. The agent-subject branch of token exchange and the session sweep read through it.
+//
+//repolint:drivenport
+type AgentGrantReader interface {
+	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
 }
 
 // AgentGrantAgentReader reads Agent definitions without exposing mutations.

@@ -51,44 +51,41 @@ func MissingMandatorySets(declared []storage.AgentPermissionSetEntry, selected [
 }
 
 // AgentGrantStale reports whether a saved agent grant no longer matches the agent's current
-// declaration: it names a permission set the agent does not declare, a capability outside the
-// effective capabilities of the agent's entry, or one whose set or capability definition is gone,
-// or it misses a declared mandatory set or a mandatory effective capability of a granted set. It
-// is the write-time selection rule read in the other direction and never trims or fills.
+// declaration and definitions. It replays the write-time rule AgentGrantSelection on the saved
+// entries: a grant is stale when the rule refuses them (an undeclared set, a capability outside
+// the agent entry's effective capabilities, a missing set or capability definition, a duplicate)
+// or would change them (a declared mandatory set or a mandatory effective capability is missing).
+// Order is ignored. It never trims or fills a grant.
+//
+// The missing-mandatory part has no human counterpart (servicescope.FirstStaleCapability): a
+// person completes a newly mandatory set through the consent flow, while nobody consents for an
+// agent, so the broker refuses an agent grant that no longer satisfies the declaration instead.
 func AgentGrantStale(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions, entries []storage.GrantedPermissionSetEntry) bool {
-	declared := make(map[id.PermissionSetID]storage.AgentPermissionSetEntry, len(agent.PermissionSets))
-	for _, entry := range agent.PermissionSets {
-		declared[entry.PermissionSetID] = entry
+	replayed, err := AgentGrantSelection(agent, sets, defs, entries)
+	return err != nil || !sameGrantEntries(replayed, entries)
+}
+
+// sameGrantEntries compares two grants as sets of permission sets, each with its set of capabilities.
+func sameGrantEntries(a, b []storage.GrantedPermissionSetEntry) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	granted := make(map[id.PermissionSetID]bool, len(entries))
-	for _, grantEntry := range entries {
-		if granted[grantEntry.PermissionSetID] {
-			return true
+	capabilities := make(map[id.PermissionSetID][]id.CapabilityID, len(a))
+	for _, entry := range a {
+		capabilities[entry.PermissionSetID] = entry.GrantedCapabilityIDs
+	}
+	for _, entry := range b {
+		other, ok := capabilities[entry.PermissionSetID]
+		if !ok || len(other) != len(entry.GrantedCapabilityIDs) {
+			return false
 		}
-		granted[grantEntry.PermissionSetID] = true
-		agentEntry, ok := declared[grantEntry.PermissionSetID]
-		set := sets[grantEntry.PermissionSetID]
-		if !ok || set == nil {
-			return true
-		}
-		effective := EffectiveForAgent(agent, set, agentEntry, defs)
-		for _, capabilityID := range grantEntry.GrantedCapabilityIDs {
-			if _, defined := defs[capabilityID]; !defined || !Contains(effective, capabilityID) {
-				return true
-			}
-		}
-		for _, candidate := range effective {
-			if candidate.RequirementType.IsMandatory() && !slices.Contains(grantEntry.GrantedCapabilityIDs, candidate.CapabilityID) {
-				return true
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			if !slices.Contains(other, capabilityID) {
+				return false
 			}
 		}
 	}
-	for _, entry := range agent.PermissionSets {
-		if entry.RequirementType.IsMandatory() && !granted[entry.PermissionSetID] {
-			return true
-		}
-	}
-	return false
+	return true
 }
 
 // SelectionError identifies an invalid permission-set or capability selection.

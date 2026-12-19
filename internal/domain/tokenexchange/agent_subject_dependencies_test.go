@@ -16,7 +16,7 @@ import (
 // fails this test.
 func TestAgentSubjectReaderDependencyAllowList(t *testing.T) {
 	allowed := map[reflect.Type]bool{
-		reflect.TypeFor[AgentGrantReader]():                    true,
+		reflect.TypeFor[ports.AgentGrantReader]():              true,
 		reflect.TypeFor[ports.AgentServiceAccountLinkLoader](): true,
 		reflect.TypeFor[ports.ServiceAccountCeilingReader]():   true,
 		reflect.TypeFor[func() time.Time]():                    true,
@@ -26,7 +26,7 @@ func TestAgentSubjectReaderDependencyAllowList(t *testing.T) {
 		field := readers.Field(i)
 		assert.True(t, allowed[field.Type], "agentSubjectReaders.%s has a dependency outside the allow-list: %s", field.Name, field.Type)
 	}
-	grants := reflect.TypeFor[AgentGrantReader]()
+	grants := reflect.TypeFor[ports.AgentGrantReader]()
 	assert.Equal(t, 1, grants.NumMethod(), "the agent grant is read, never written, at request time")
 	ceilings := reflect.TypeFor[ports.ServiceAccountCeilingReader]()
 	assert.Equal(t, 1, ceilings.NumMethod(), "the ceiling reader has no credential-returning method")

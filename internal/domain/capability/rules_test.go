@@ -661,6 +661,16 @@ func TestAgentGrantStale(t *testing.T) {
 		{"empty grant entries with a mandatory set", func(_ fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
 			s.entries = nil
 		}, true},
+		{"declaration and set order changed after the grant", func(f fixture, reader *storage.PermissionSet, poster *storage.PermissionSet, s *state) {
+			s.entries = []storage.GrantedPermissionSetEntry{
+				{PermissionSetID: poster.ID, GrantedCapabilityIDs: []id.CapabilityID{f.post.ID}},
+				{PermissionSetID: reader.ID, GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.view.ID}},
+			}
+			s.agent.PermissionSets[0], s.agent.PermissionSets[1] = s.agent.PermissionSets[1], s.agent.PermissionSets[0]
+		}, false},
+		{"duplicate set entry", func(f fixture, reader *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.entries = append(s.entries, storage.GrantedPermissionSetEntry{PermissionSetID: reader.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}})
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, reader, poster, s := setup()

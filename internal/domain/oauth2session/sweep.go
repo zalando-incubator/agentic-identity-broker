@@ -58,15 +58,10 @@ type SessionSweepService struct {
 	skippedCounter   metric.Int64Counter
 
 	serviceAccountSessions ports.ServiceAccountSessionSweepRepository
-	agentGrants            SweepAgentGrantReader
+	agentGrants            ports.AgentGrantReader
 	agentLinks             ports.AgentServiceAccountLinkLoader
 	now                    func() time.Time
 	removedCounter         metric.Int64Counter
-}
-
-// SweepAgentGrantReader reads an agent's own grant by agent UUID.
-type SweepAgentGrantReader interface {
-	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
 }
 
 // Reasons why the sweep removes a Service Account Session.
@@ -109,7 +104,7 @@ func NewSessionSweepService(expiry ports.UserSessionExpiryRepository, sessions *
 
 // WithServiceAccountSessions enables the service-account pass: it removes the Service Account
 // Sessions whose agent grant is missing or expired or whose agent no longer links the account.
-func (s *SessionSweepService) WithServiceAccountSessions(sessions ports.ServiceAccountSessionSweepRepository, grants SweepAgentGrantReader,
+func (s *SessionSweepService) WithServiceAccountSessions(sessions ports.ServiceAccountSessionSweepRepository, grants ports.AgentGrantReader,
 	links ports.AgentServiceAccountLinkLoader, now func() time.Time) *SessionSweepService {
 	s.serviceAccountSessions, s.agentGrants, s.agentLinks, s.now = sessions, grants, links, now
 	return s
@@ -146,7 +141,7 @@ func (s *SessionSweepService) sweepServiceAccountSessions(ctx context.Context, p
 			return removed, s.abortServiceAccountPass(ctx, removed, err)
 		}
 		grants := make(map[id.AgentID]*storage.UserGrant)
-		links := make(map[id.AgentID]map[id.ServiceID]id.ServiceAccountID)
+		links := make(map[id.AgentID]*storage.Agent)
 		for _, session := range page {
 			after = session.ID
 			agentID, reason, err := s.serviceAccountRemovalReason(ctx, session, grants, links)
@@ -187,7 +182,7 @@ func (s *SessionSweepService) sweepServiceAccountSessions(ctx context.Context, p
 }
 
 func (s *SessionSweepService) serviceAccountRemovalReason(ctx context.Context, session *storage.UserSession,
-	grants map[id.AgentID]*storage.UserGrant, links map[id.AgentID]map[id.ServiceID]id.ServiceAccountID) (id.AgentID, string, error) {
+	grants map[id.AgentID]*storage.UserGrant, links map[id.AgentID]*storage.Agent) (id.AgentID, string, error) {
 	agentID, err := id.ParseAgentID(session.Principal.String())
 	if err != nil || session.ServiceAccountID == nil {
 		return agentID, "", errors.New("service-account session has no canonical agent owner or source account")
@@ -203,19 +198,18 @@ func (s *SessionSweepService) serviceAccountRemovalReason(ctx context.Context, s
 	if grant == nil {
 		return agentID, serviceAccountRemovalGrantMissing, nil
 	}
-	if grant.ValidUntil != nil && !s.now().Before(*grant.ValidUntil) {
+	if grant.ExpiredAt(s.now()) {
 		return agentID, serviceAccountRemovalGrantExpired, nil
 	}
-	agentLinks, cached := links[agentID]
+	agent, cached := links[agentID]
 	if !cached {
-		agent := &storage.Agent{ID: agentID}
+		agent = &storage.Agent{ID: agentID}
 		if err := s.agentLinks.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
 			return agentID, "", err
 		}
-		agentLinks = agent.ServiceAccountLinks
-		links[agentID] = agentLinks
+		links[agentID] = agent
 	}
-	if linked, ok := agentLinks[session.ServiceID]; !ok || linked != *session.ServiceAccountID {
+	if !agent.LinksAccount(session.ServiceID, *session.ServiceAccountID) {
 		return agentID, serviceAccountRemovalLinkChanged, nil
 	}
 	return agentID, "", nil

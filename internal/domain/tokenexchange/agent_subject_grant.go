@@ -19,11 +19,6 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// AgentGrantReader reads an agent's own grant (agent-kind UserGrant) by agent UUID.
-type AgentGrantReader interface {
-	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
-}
-
 // ServiceAccountTokenProvider obtains the linked account's token for an authorized agent subject.
 type ServiceAccountTokenProvider interface {
 	ServiceAccountToken(ctx context.Context, req oauth2session.ServiceAccountTokenRequest) (*oauth2session.ServiceAccountTokenResult, error)
@@ -32,7 +27,7 @@ type ServiceAccountTokenProvider interface {
 // agentSubjectReaders are the resolver's dependencies of the agent-subject branch. The branch
 // fails closed when any of them is missing.
 type agentSubjectReaders struct {
-	grants   AgentGrantReader
+	grants   ports.AgentGrantReader
 	links    ports.AgentServiceAccountLinkLoader
 	ceilings ports.ServiceAccountCeilingReader
 	now      func() time.Time
@@ -40,7 +35,7 @@ type agentSubjectReaders struct {
 
 // AgentSubjectDependencies wires the agent-subject branch of token exchange and the delegation check.
 type AgentSubjectDependencies struct {
-	Grants   AgentGrantReader
+	Grants   ports.AgentGrantReader
 	Links    ports.AgentServiceAccountLinkLoader
 	Ceilings ports.ServiceAccountCeilingReader
 	Tokens   ServiceAccountTokenProvider
@@ -107,7 +102,7 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
 	}
 	observed.grant = grant
-	if grant.ValidUntil != nil && !deps.now().Before(*grant.ValidUntil) {
+	if grant.ExpiredAt(deps.now()) {
 		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
 	}
 
@@ -143,7 +138,7 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 		return nil, NewServerErrorWithCause("failed to read the agent's account links", err).
 			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAccountRepositoryUnavailable))
 	}
-	accountID, linked := agent.ServiceAccountLinks[service.ID]
+	accountID, linked := agent.LinkedAccount(service.ID)
 	if !linked {
 		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialLinkMissing, DetailAccountLinkMissing)
 	}
