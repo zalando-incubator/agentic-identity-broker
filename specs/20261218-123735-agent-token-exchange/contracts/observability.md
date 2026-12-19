@@ -91,6 +91,7 @@ Scopes are not set on spans: the value set is unbounded.
 |---|---|---|
 | `tokenexchange.resolve_agent_grant` | internal | `GrantResolver`, steps 5–9 |
 | `oauth2session.service_account_token` | internal | `ServiceAccountSessionService`, steps 11–13 |
+| `oauth2session.service_account_acquire` | internal, new root linked to `oauth2session.service_account_token` | Shared acquisition of one flight (OPENTELEMETRY.md § 3.5); `error.type` on infrastructure failures |
 | `storage.find_by_agent_and_service.service_account_session` | client | `ServiceAccountSessionRepository.FindByAgentAndService` |
 | `storage.lock.service_account_session` | client | `ServiceAccountSessionRepository.WithLockedServiceAccountSession` |
 | `storage.list.service_account_session` | client | `ServiceAccountSessionSweepRepository.ListServiceAccountSessions` |

@@ -156,8 +156,9 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 	}
 
 	scopes := sortedUnique(req.EffectiveScopes)
+	origin := trace.SpanContextFromContext(ctx)
 	flight := s.flights.DoChan(serviceAccountFlightKey(req, account), func() (any, error) {
-		return s.obtain(context.WithoutCancel(ctx), req, account, source, scopes)
+		return s.acquire(context.WithoutCancel(ctx), origin, req, account, source, scopes)
 	})
 	var outcome singleflight.Result
 	select {
@@ -181,6 +182,25 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 	return &result, nil
 }
 
+// acquire runs the shared acquisition of one flight. It outlives a caller that stops waiting, so
+// it has its own root span, linked to the request span that started it.
+func (s *ServiceAccountSessionService) acquire(ctx context.Context, origin trace.SpanContext, req ServiceAccountTokenRequest, account *model.ServiceAccount,
+	source TokenSource, scopes []string) (_ *ServiceAccountTokenResult, err error) {
+	options := []trace.SpanStartOption{trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal)}
+	if origin.IsValid() {
+		options = append(options, trace.WithLinks(trace.Link{SpanContext: origin}))
+	}
+	ctx, span := otel.Tracer("oauth2session").Start(ctx, "oauth2session.service_account_acquire", options...)
+	defer func() {
+		if err != nil && !isServiceAccountDenial(err) {
+			span.SetAttributes(attribute.String("error.type", serviceAccountErrorType(err)))
+			span.SetStatus(codes.Error, "service-account acquisition failed")
+		}
+		span.End()
+	}()
+	return s.obtain(ctx, req, account, source, scopes)
+}
+
 func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAccountTokenRequest, account *model.ServiceAccount,
 	source TokenSource, scopes []string) (*ServiceAccountTokenResult, error) {
 	current, err := s.sessions.FindByAgentAndService(ctx, req.AgentID, req.ServiceID)
@@ -192,7 +212,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 	}
 
 	var obtained *ServiceAccountToken
-	replaced := false
+	replaced, persisted := false, false
 	stored, err := s.sessions.WithLockedServiceAccountSession(ctx, req.AgentID, req.ServiceID,
 		func(ctx context.Context, locked *storage.UserSession) (*storage.UserSession, error) {
 			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, s.now()) {
@@ -205,11 +225,16 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 			if s.expired(token.ExpiresAt) {
 				return nil, ErrServiceAccountNotReady
 			}
+			obtained = token
+			if newerAccountVersion(locked, account) {
+				// A request that read the account later already cached its newer version.
+				return nil, nil
+			}
 			session, err := s.newSession(ctx, req, account, scopes, token)
 			if err != nil {
 				return nil, err
 			}
-			obtained, replaced = token, locked != nil
+			replaced, persisted = locked != nil, true
 			return session, nil
 		})
 	if err != nil {
@@ -221,6 +246,10 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 	}
 	if obtained == nil {
 		return s.fromSession(ctx, stored, account, scopes)
+	}
+	if !persisted {
+		return &ServiceAccountTokenResult{Token: *obtained, SessionID: stored.ID, AccountKind: account.Kind,
+			ExcessScopes: excessScopes(obtained.Scopes, scopes)}, nil
 	}
 	s.logger.InfoContext(ctx, "service-account session obtained",
 		slog.String("event", "session.service_account.obtained"),
@@ -239,6 +268,13 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 		AccountKind:  account.Kind,
 		ExcessScopes: excessScopes(obtained.Scopes, scopes),
 	}, nil
+}
+
+// newerAccountVersion reports whether the cached session came from a later version of the same
+// account than the one this request read, so replacing it would cache a superseded credential.
+func newerAccountVersion(locked *storage.UserSession, account *model.ServiceAccount) bool {
+	return locked != nil && locked.ServiceAccountID != nil && *locked.ServiceAccountID == account.ID &&
+		locked.ServiceAccountVersion != nil && *locked.ServiceAccountVersion > account.Version
 }
 
 // requireLinked re-reads the agent's link after the full account was read, so the credential is

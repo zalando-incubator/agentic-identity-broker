@@ -51,6 +51,7 @@ Error status: whether the span can end with status `Error`.
 | [`jwks.fetch`](#jwksfetch) | Internal | `jwks` | Yes | Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call. |
 | [`oauth2.token_proxy`](#oauth2token_proxy) | Internal | `upstream` | Yes | Forwards a token request to the upstream authorization server and returns its response. |
 | [`oauth2session.background_refresh`](#oauth2sessionbackground_refresh) | Internal | `oauth2session` | No | Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh. |
+| [`oauth2session.service_account_acquire`](#oauth2sessionservice_account_acquire) | Internal | `oauth2session` | Yes | Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting. |
 | [`oauth2session.service_account_token`](#oauth2sessionservice_account_token) | Internal | `oauth2session` | Yes | Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session. |
 | [`storage.add_protected_resource.thirdparty_provider`](#storageadd_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`. |
 | [`storage.append.domain_event`](#storageappenddomain_event) | Client | `storage` | Yes | Inserts a ledger row through the connection pool, outside the state-change transaction. |
@@ -513,6 +514,16 @@ Started in `internal/domain/oauth2session/background_refresh.go`.
 |---|---|
 | `oauth2.refresh.outcome` | `failed`, `not_due`, `refreshed` |
 | `oauth2.refresh.triggered_by` | `background` |
+
+### oauth2session.service_account_acquire
+
+Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
+
+Started in `internal/domain/oauth2session/service_account_session.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | any `string` |
 
 ### oauth2session.service_account_token
 

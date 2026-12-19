@@ -557,6 +557,49 @@ func TestServiceAccountSession_CanceledCallerStopsWaitingForASharedFlight(t *tes
 	assert.NotNil(t, shared)
 }
 
+func TestServiceAccountSession_OlderAcquisitionNeverReplacesANewerSession(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.account.Version = 4
+	_, newer := f.token(t)
+	f.logs.Reset()
+
+	// A request that read the account before its rotation still holds version 3.
+	f.account.Version = 3
+	result, older := f.token(t)
+	assert.NotEqual(t, newer, older, "the request receives the token of the version it checked")
+	assert.Contains(t, older, "-v3-")
+	session := f.stored(t)
+	assert.Equal(t, int64(4), *session.ServiceAccountVersion, "the newer session stays cached")
+	assert.Equal(t, session.ID, result.SessionID)
+	assert.Empty(t, f.records(t), "nothing was stored, so no session was obtained")
+}
+
+func TestServiceAccountSession_SharedAcquisitionHasItsOwnLinkedRootSpan(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(context.Background()) })
+
+	f := newServiceAccountSessionFixture(t)
+	f.token(t)
+
+	var request, acquisition sdktrace.ReadOnlySpan
+	for _, span := range recorder.Ended() {
+		switch span.Name() {
+		case "oauth2session.service_account_token":
+			request = span
+		case "oauth2session.service_account_acquire":
+			acquisition = span
+		}
+	}
+	require.NotNil(t, request)
+	require.NotNil(t, acquisition, "the shared acquisition outlives a canceled caller, so it has its own span")
+	assert.False(t, acquisition.Parent().IsValid(), "a new root span")
+	require.Len(t, acquisition.Links(), 1)
+	assert.Equal(t, request.SpanContext().SpanID(), acquisition.Links()[0].SpanContext.SpanID(), "linked to the request that started it")
+}
+
 func TestServiceAccountSession_StorageFailuresAreSessionErrors(t *testing.T) {
 	failure := errors.New("connection refused")
 	for _, tc := range []struct {

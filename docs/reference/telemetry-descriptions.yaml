@@ -27,6 +27,7 @@ spans:
   jwks.fetch: Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call.
   oauth2.token_proxy: Forwards a token request to the upstream authorization server and returns its response.
   oauth2session.background_refresh: Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh.
+  oauth2session.service_account_acquire: Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
   oauth2session.service_account_token: Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session.
   storage.add_protected_resource.thirdparty_provider: Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`.
   storage.append.domain_event: Inserts a ledger row through the connection pool, outside the state-change transaction.
