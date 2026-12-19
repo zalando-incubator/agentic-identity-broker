@@ -116,8 +116,9 @@ func NewServiceAccountSessionService(
 }
 
 // ServiceAccountToken returns a token of the linked account for an authorized agent-subject
-// exchange. It reads the full account once, repeats the ceiling check on it and refuses an
-// account that is not ready before any session is read. It then reuses the session or obtains a
+// exchange. It reads the full account while the agent links it and its version stays unchanged,
+// repeats the ceiling check on it and refuses an account that is not ready before any session is
+// read. It then reuses the session or obtains a
 // token from the source of the account's kind and replaces the session in place. Concurrent
 // requests share one source call only when they checked the same account, version and scopes.
 func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, req ServiceAccountTokenRequest) (_ *ServiceAccountTokenResult, err error) {
@@ -130,14 +131,8 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 		span.End()
 	}()
 
-	account, err := s.accounts.Get(ctx, req.ServiceID, req.AccountID)
-	if errors.Is(err, ports.ErrNotFound) {
-		return nil, ErrServiceAccountGone
-	}
+	account, err := s.readLinkedAccount(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrServiceAccountUnavailable, err)
-	}
-	if err := s.requireLinked(ctx, req); err != nil {
 		return nil, err
 	}
 	missing, err := account.CeilingContains(req.EffectiveScopes)
@@ -275,6 +270,42 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 func newerAccountVersion(locked *storage.UserSession, account *model.ServiceAccount) bool {
 	return locked != nil && locked.ServiceAccountID != nil && *locked.ServiceAccountID == account.ID &&
 		locked.ServiceAccountVersion != nil && *locked.ServiceAccountVersion > account.Version
+}
+
+// readLinkedAccount reads the full account, re-reads the agent's link, and reads the account's
+// version once more. An unchanged version means the credential read first was current the whole
+// time, including while the link was checked, so it is never one that the agent was not linked to
+// or that was rotated meanwhile. A rotation in between restarts the reads once; an account that
+// keeps changing fails closed.
+func (s *ServiceAccountSessionService) readLinkedAccount(ctx context.Context, req ServiceAccountTokenRequest) (*model.ServiceAccount, error) {
+	for range 2 {
+		account, err := s.getAccount(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.requireLinked(ctx, req); err != nil {
+			return nil, err
+		}
+		current, err := s.getAccount(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if current.Version == account.Version {
+			return account, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: the account changed while it was read", ErrServiceAccountUnavailable)
+}
+
+func (s *ServiceAccountSessionService) getAccount(ctx context.Context, req ServiceAccountTokenRequest) (*model.ServiceAccount, error) {
+	account, err := s.accounts.Get(ctx, req.ServiceID, req.AccountID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return nil, ErrServiceAccountGone
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrServiceAccountUnavailable, err)
+	}
+	return account, nil
 }
 
 // requireLinked re-reads the agent's link after the full account was read, so the credential is

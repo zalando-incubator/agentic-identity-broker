@@ -112,6 +112,9 @@ type accountReaderDouble struct {
 	accounts map[id.ServiceAccountID]*model.ServiceAccount
 	err      error
 	reads    int
+	// afterRead runs after each read with the read count, under the lock, for example to rotate
+	// the account between the read of the credential and the version check.
+	afterRead func(reads int, account *model.ServiceAccount)
 }
 
 func (d *accountReaderDouble) Get(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
@@ -127,6 +130,9 @@ func (d *accountReaderDouble) Get(_ context.Context, serviceID id.ServiceID, acc
 	}
 	copied := *account
 	copied.Scopes = append([]string(nil), account.Scopes...)
+	if d.afterRead != nil {
+		d.afterRead(d.reads, account)
+	}
 	return &copied, nil
 }
 
@@ -598,6 +604,26 @@ func TestServiceAccountSession_SharedAcquisitionHasItsOwnLinkedRootSpan(t *testi
 	assert.False(t, acquisition.Parent().IsValid(), "a new root span")
 	require.Len(t, acquisition.Links(), 1)
 	assert.Equal(t, request.SpanContext().SpanID(), acquisition.Links()[0].SpanContext.SpanID(), "linked to the request that started it")
+}
+
+func TestServiceAccountSession_CredentialMustStayCurrentWhileTheLinkIsChecked(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	// The account rotates once, right after the first read of its credential.
+	f.accounts.afterRead = func(reads int, account *model.ServiceAccount) {
+		if reads == 1 {
+			account.Version++
+		}
+	}
+	_, token := f.token(t)
+	assert.Contains(t, token, "-v4-", "the credential read before the rotation is never handed out; the retry reads the current one")
+	assert.Equal(t, int64(4), *f.stored(t).ServiceAccountVersion)
+
+	unstable := newServiceAccountSessionFixture(t)
+	unstable.accounts.afterRead = func(_ int, account *model.ServiceAccount) { account.Version++ }
+	result, err := unstable.svc.ServiceAccountToken(context.Background(), unstable.request)
+	require.ErrorIs(t, err, ErrServiceAccountUnavailable, "an account that keeps changing fails closed")
+	assert.Nil(t, result)
+	assert.Zero(t, unstable.source.calls.Load(), "no credential is handed out")
 }
 
 func TestServiceAccountSession_StorageFailuresAreSessionErrors(t *testing.T) {

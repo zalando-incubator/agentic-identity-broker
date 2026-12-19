@@ -1087,7 +1087,7 @@ A configured detector fully replaces the default and must reference `subject_tok
 4. Account Links loaded for the agent: no link for the requested service `account_link_missing`; no other account is used.
 5. The linked account read through `ServiceAccountCeilingReader` (no credential column): kind without grammar `account_kind_unsupported`, effective scopes outside the Ceiling `account_ceiling_exceeded`.
 6. **Delegation check stops**: permit with `subject_category: agent`, no `subject`, the agent as `agent.id`, `grant.version`, freshness bounded by the grant expiry.
-7. **Exchange only**: `oauth2session.ServiceAccountSessionService` reads the full account, repeats step 5 on it, denies an account that is not `ready` (`account_not_ready`), reuses the Service Account Session or obtains a token from the Token Source of the account's kind, and records Excess Access.
+7. **Exchange only**: `oauth2session.ServiceAccountSessionService` reads the full account, re-reads the agent's link and checks that the account version is unchanged, repeats step 5 on it, denies an account that is not `ready` (`account_not_ready`), reuses the Service Account Session or obtains a token from the Token Source of the account's kind, and records Excess Access.
 
 Any read failure in steps 1–7 is a server error. An agent-subject denial is never retried as a human request.
 
