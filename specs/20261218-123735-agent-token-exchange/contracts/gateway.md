@@ -67,6 +67,7 @@ An agent-subject denial is not stored in the success cache. It follows the excha
 
 - Before a result is claimed, the exchange response's `agent_id` and `subject_category` must equal the permit's, and for a human also its `principal`. A mismatch fails closed with `503` (ADR `048-authzen-delegation-pip` §§ 9.1 and 10).
 - A result claimed under one binding is never reused under another. On a mismatch the gateway drops the cached result and exchanges once more, as today. A rewritten agent grant has a higher version, and a deleted and recreated one has a new ID, so neither can reuse the earlier result (FR-023, scenario 3.6).
+- The binding states which permit first claimed a result, not which Grant Revision the broker exchanged under (exchange provenance), as for a human under ADR `048-authzen-delegation-pip` § 10. If the grant changes while a body-path request runs, the first permit of the new revision can claim a result made under the previous one; it is the same stored JWT, since a rewrite changes no link or account, and the policy decides on the current permit (ADR decision 11).
 - The token cache key (subject token and resource) and its lifetimes do not change (ADR `012-extproc-in-memory-token-cache`).
 
 ## 5. Compatibility
