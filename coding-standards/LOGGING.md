@@ -221,9 +221,6 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 - Inject a `slog.NewJSONHandler(&buf, ...)` logger through the production constructor. Do not add test-only APIs.
 - For each path that handles a credential, assert that the buffer does not contain the credential under test. Examples: `internal/extproc/server/exchange_safety_test.go`, `internal/extproc/authorization/authorizer_safety_test.go`.
 - For each path that logs a principal, assert that the attribute value is the policy output.
-- `TestLoggedPrincipalsAreTyped` (`internal/adapters/telemetry`) type-checks every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It fails when a value under a reserved principal key is not an `id.Principal`. It checks key-value arguments, key-value pairs in `[]any` literals and in `append` calls on a `[]any` (lists spread with `args...`), and `slog.Attr` literals, where the value must be `slog.AnyValue` of an `id.Principal` (section 5.1, rules 2 and 5).
-- The guard test in `internal/adapters/telemetry/domain_event_logging_guard_test.go` type-checks every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It rejects a `domainevent.Definition` under a key other than `event`.
-  The guard treats reassigned variables that closures capture as unknown.
 - Assert `event` and the key attributes. Do not assert message text.
 
 ## 10. Review Checklist
@@ -246,12 +243,23 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 |---|---|---|
 | `*Context` method with the request `ctx` | `sloglint` `context: scope`. `sloglint` `no-global: all` and `forbidigo` reject the default and global loggers and `slog.Default()` (section 1). | — |
 | Constant lowercase message. `event` on audit and security records | `sloglint` `static-msg` and `msg-style: lowercased` | Presence and name of `event` |
+| A ledger domain event uses one package-level `domainevent.Definition` only under `event` | `telemetrylint` `event-key` rejects a `domainevent.Definition` that `log/slog` receives under a key other than the constant `event` (section 8). | One package-level definition for each event |
 | `snake_case`, canonical keys. The error key is `error` | `sloglint` `key-naming-case: snake` and `forbidden-keys: [err, cause, action]` | Canonical keys (section 2.3) |
 | Level. The failure is logged one time | — | All |
-| Principals as `id.Principal` under a reserved key | `gocritic` ruleguard (`tools/lintrules/ruleguard/rules.go`) rejects `slog.String` under a reserved key and a principal rendered with `String()` or `string(p)`. `telemetrylint` rejects a principal in `fmt.Errorf` (section 4). `TestLoggedPrincipalsAreTyped` checks every other `log/slog` call (section 9). | Where section 5 permits a principal |
+| Principals as `id.Principal` under a reserved key | `telemetrylint` `principal-log` rejects a value under a reserved key that is not an `id.Principal`, and a principal that a `log/slog` call receives as a string (section 5.1, rules 2 and 5). `telemetrylint` `principal-sink` rejects a principal in `fmt.Errorf` (section 4). | Where section 5 permits a principal |
 | No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`, `model.ContinuationParameter`), or a value derived from one, as a log attribute. | All other data classes |
 | Sensitive types implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer` | — | All. Add the type to `credential-types` in `.golangci.yml`. |
 | A test asserts that credentials are not in the logs | — | All |
+
+`principal-log` checks these places in the production code of `cmd/` and `internal/`:
+
+- The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
+- The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
+- Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
+
+`principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.
+
+`event-key` checks the same places. It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
 
 `forbidigo` also rejects `fmt.Print*`, the `log` package, and `*log.Logger` methods outside `cmd/` and `tools/` (section 7).
 

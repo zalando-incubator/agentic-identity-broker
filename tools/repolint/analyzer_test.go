@@ -17,6 +17,16 @@ const (
 	brokerInternal = brokerModule + "/internal"
 )
 
+func TestBuilderWiring(t *testing.T) {
+	for _, variant := range []string{"wired", "duplicate", "funcvalue", "absent", "factory", "declared", "nofactory", "otherfile"} {
+		t.Run(variant, func(t *testing.T) {
+			analysistest.Run(t, analysistest.TestData(), repolint.BuilderWiring, brokerModule+"/builderwiring/"+variant+"/internal/app")
+		})
+	}
+	// internal/app of the routing fixtures has no builder.go.
+	analysistest.Run(t, analysistest.TestData(), repolint.BuilderWiring, brokerInternal+"/app")
+}
+
 func TestErrorText(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.ErrorText, "errortext")
 }
@@ -153,7 +163,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] || !names["handlercomment"] || !names["idconversion"] || !names["mustparseid"] ||
+	if len(names) != len(analyzers) || !names["builderwiring"] || !names["errortext"] || !names["handlercomment"] || !names["idconversion"] || !names["mustparseid"] ||
 		!names["portbypass"] || !names["routingwiring"] || !names["sqlprojection"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}

@@ -1,0 +1,201 @@
+// Package eventkey holds the cases of the event-key rule. Each function is one case.
+package eventkey
+
+import (
+	"context"
+	"log/slog"
+	structured "log/slog"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
+)
+
+func keyValue(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "record", "action", definition) // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"; log it only as the value of "event" \(LOGGING.md section 8\)`
+}
+
+func correctKey(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "record", "event", definition)
+}
+
+func messageIsNotAKey(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "event", definition) // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+}
+
+func attributeValueIsNotAKey(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "record", "action", "event", definition) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func groupNameIsNotAKey(definition domainevent.Definition) {
+	_ = slog.Group("event", definition) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func constantKey(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	const key = "event"
+	logger.InfoContext(ctx, "record", key, definition)
+}
+
+func dynamicKey(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	key := "event"
+	logger.InfoContext(ctx, "record", key, definition) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func typedAttr(definition domainevent.Definition) {
+	_ = slog.Any("action", definition) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func correctAttr(definition domainevent.Definition) {
+	_ = slog.Any("event", definition)
+}
+
+func with(logger *slog.Logger, definition domainevent.Definition) {
+	_ = logger.With("action", definition) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func group(definition domainevent.Definition) {
+	_ = slog.Group("details", "action", definition) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func attrLiteral(definition domainevent.Definition) {
+	_ = slog.Attr{Key: "action", Value: slog.AnyValue(definition)} // want `event-key: a domainevent.Definition value is logged`
+}
+
+func positionalLiteral(definition domainevent.Definition) {
+	_ = slog.Attr{"action", slog.AnyValue(definition)} // want `event-key: a domainevent.Definition value is logged`
+}
+
+func localAttrValue(definition domainevent.Definition) {
+	value := slog.AnyValue(definition)
+	_ = slog.Attr{Key: "action", Value: value} // want `event-key: a domainevent.Definition value is logged`
+}
+
+func correctLocalAttrValue(definition domainevent.Definition) {
+	value := slog.AnyValue(definition)
+	_ = slog.Attr{Key: "event", Value: value}
+}
+
+func assignedLocalAttrValue(definition domainevent.Definition) {
+	var value slog.Value
+	value = slog.AnyValue(definition)
+	_ = slog.Attr{Key: "action", Value: value} // want `event-key: a domainevent.Definition value is logged`
+}
+
+func attrBeforeLocalAssignment(definition domainevent.Definition) {
+	var value slog.Value
+	_ = slog.Attr{Key: "action", Value: value}
+	value = slog.AnyValue(definition)
+	_ = value
+}
+
+func attrBeforeReassignment(definition domainevent.Definition) {
+	value := slog.AnyValue(definition)
+	_ = slog.Attr{Key: "action", Value: value} // want `event-key: a domainevent.Definition value is logged`
+	value = slog.StringValue("ordinary")
+	_ = value
+}
+
+func attrAfterReassignment(definition domainevent.Definition) {
+	value := slog.AnyValue(definition)
+	value = slog.StringValue("ordinary")
+	_ = slog.Attr{Key: "action", Value: value}
+}
+
+func capturedAttrAfterReassignment(definition domainevent.Definition) {
+	value := slog.AnyValue(definition)
+	attr := func() slog.Attr { return slog.Attr{Key: "action", Value: value} }
+	value = slog.StringValue("ordinary")
+	_ = attr()
+}
+
+func capturedAttrWithoutReassignment(definition domainevent.Definition) {
+	value := slog.AnyValue(definition)
+	attr := func() slog.Attr { return slog.Attr{Key: "action", Value: value} } // want `event-key: a domainevent.Definition value is logged`
+	_ = attr()
+}
+
+func closureLocalAttrBeforeReassignment(definition domainevent.Definition) {
+	func() {
+		value := slog.AnyValue(definition)
+		_ = slog.Attr{Key: "action", Value: value} // want `event-key: a domainevent.Definition value is logged`
+		value = slog.StringValue("ordinary")
+		_ = value
+	}()
+}
+
+func correctLiteral(definition domainevent.Definition) {
+	_ = slog.Attr{Key: "event", Value: slog.AnyValue(definition)}
+}
+
+func slice(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	args := []any{"action", definition} // want `event-key: a domainevent.Definition value is logged`
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func appended(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	args := []any{}
+	args = append(args, "action", definition) // want `event-key: a domainevent.Definition value is logged`
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func correctAppend(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	args := []any{}
+	args = append(args, "event", definition)
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func splitAppend(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	args := []any{"action"}
+	args = append(args, "a value", "event", definition)
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func operationalString(ctx context.Context, logger *slog.Logger) {
+	logger.InfoContext(ctx, "record", "action", "operational.event.recorded")
+}
+
+func appendedAttributeValueIsNotAKey(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	args := []any{}
+	args = append(args, "action", "event", definition) // want `event-key: a domainevent.Definition value is logged`
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func appendAfterVarDeclaration(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	var args = []any{"action"}
+	args = append(args, "event", definition) // want `event-key: a domainevent.Definition value is logged`
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func validAppendAfterVarDeclaration(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	var args = []any{"event"}
+	args = append(args, definition)
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func appendCompletesEventPair(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	args := []any{}
+	args = append(args, "event")
+	args = append(args, definition)
+	logger.InfoContext(ctx, "record", args...)
+}
+
+func nonlogDefinition(definition domainevent.Definition) {
+	_ = definition
+}
+
+func alias(ctx context.Context, logger *slog.Logger) {
+	type Alias = domainevent.Definition
+	var alias Alias
+	logger.InfoContext(ctx, "record", "action", alias) // want `event-key: a domainevent.Definition value is logged`
+}
+
+func differentTypedValue(ctx context.Context, logger *slog.Logger) {
+	logger.InfoContext(ctx, "record", "action", 42)
+}
+
+// resolved holds the cases that the guard test did not have: the rule resolves log/slog through
+// type information.
+func resolved(ctx context.Context, logger *structured.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "record", structured.Any("event", definition))
+	logger.InfoContext(ctx, "record", structured.Any("action", definition))    // want `event-key: a domainevent.Definition value is logged`
+	_ = structured.Attr{Key: "action", Value: structured.AnyValue(definition)} // want `event-key: a domainevent.Definition value is logged`
+	logger.LogAttrs(ctx, slog.LevelInfo, "record", slog.Attr{Key: "event", Value: slog.AnyValue(definition)})
+}
