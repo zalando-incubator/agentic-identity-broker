@@ -540,14 +540,21 @@ func TestServiceAccountSession_FlightKeyEncodesScopesUnambiguously(t *testing.T)
 
 func TestServiceAccountSession_CanceledCallerStopsWaitingForASharedFlight(t *testing.T) {
 	f := newServiceAccountSessionFixture(t)
-	f.source.delay = 2 * time.Second
+	f.source.delay = 500 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 	started := time.Now()
 	result, err := f.svc.ServiceAccountToken(ctx, f.request)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, result)
-	assert.Less(t, time.Since(started), time.Second, "the canceled caller returns without waiting for the source")
+	assert.Less(t, time.Since(started), 400*time.Millisecond, "the canceled caller returns without waiting for the source")
+
+	// Join the acquisition that continues for other callers, so its encryption ends inside this
+	// test and never overlaps another test's use of the encryption library.
+	shared, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), f.source.calls.Load(), "the canceled caller's acquisition went on and served the next caller")
+	assert.NotNil(t, shared)
 }
 
 func TestServiceAccountSession_StorageFailuresAreSessionErrors(t *testing.T) {
