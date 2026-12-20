@@ -206,3 +206,73 @@ func (r *GrantResolver) agentGrantStale(ctx context.Context, agent *storage.Agen
 	}
 	return capability.AgentGrantStale(agent, index, defs, grant.GrantedPermissionSets), nil
 }
+
+// recheckAgentAuthority runs rules 5–7 again on the current grant and the current agent
+// declaration after the session service checked the link and read the credential. The same
+// unexpired Grant Revision, a grant that is still not stale under the current declaration and the
+// same effective scopes for the service mean the authority that admitted the request held the
+// whole time, including while the link was checked. A credential is therefore never released on a
+// grant, a declaration and a link that did not hold together, even when one Admin write changes
+// the declaration and the links. A missing grant is a missing-grant denial and an expiry meanwhile
+// an expired-grant denial; any other change is a stale-grant denial that a new request resolves
+// against the current state.
+func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *ResolvedGrant) error {
+	deps := r.agentSubject
+	if deps.grants == nil || deps.now == nil || resolved == nil || resolved.Grant == nil || resolved.Agent == nil || resolved.Service == nil {
+		return NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("agent-subject recheck is not wired")).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailInternalUnclassified))
+	}
+	checked := resolved.Grant
+	current, err := deps.grants.Get(ctx, resolved.Agent.ID)
+	if errors.Is(err, ports.ErrNotFound) || (err == nil && current == nil) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantMissing, DetailGrantMissing)
+	}
+	if err != nil {
+		return NewServerErrorWithCause("failed to read the agent grant", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+	}
+	if current.PrincipalKind != id.PrincipalKindAgent || current.AgentID != resolved.Agent.ID ||
+		current.ID != checked.ID || current.Version != checked.Version {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+	}
+	if current.ExpiredAt(deps.now()) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
+	}
+
+	agent, err := r.agentRepository.Get(ctx, resolved.Agent.ID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return NewServerErrorWithCause("agent is not configured", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAgentMissing))
+	}
+	if err != nil {
+		return NewServerErrorWithCause("failed to lookup agent", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAgentRepositoryUnavailable))
+	}
+	stale, err := r.agentGrantStale(ctx, agent, current)
+	if err != nil {
+		return err
+	}
+	if stale {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+	}
+	effectiveScopes, _, _, coverageDetail, err := r.resolveGrantCoverage(ctx, current, agent, resolved.Service.ID)
+	if err != nil {
+		var tokenErr *TokenExchangeError
+		if errors.As(err, &tokenErr) && tokenErr.Code() == "access_denied" {
+			return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+		}
+		return err
+	}
+	if coverageDetail != DetailNone {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialNotCovered, coverageDetail)
+	}
+	if !sameScopes(effectiveScopes[resolved.Service.ID], resolved.EffectiveScopes) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+	}
+	return nil
+}
+
+func sameScopes(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
+}

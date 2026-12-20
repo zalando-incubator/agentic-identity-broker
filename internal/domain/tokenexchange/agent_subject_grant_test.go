@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -464,6 +465,24 @@ func agentResolvedGrant(f *agentSubjectFixture, t *testing.T) *ResolvedGrant {
 	return resolved
 }
 
+// exchangeService is a TokenExchangeService over the fixture's readers whose agent-subject
+// branch reads the grant through grants and uses now as its clock.
+func (f *agentSubjectFixture) exchangeService(t *testing.T, provider ServiceAccountTokenProvider, grants ports.AgentGrantReader, now func() time.Time) *TokenExchangeService {
+	t.Helper()
+	psService := permissionset.NewPermissionSetService(f.psRepo, f.grantRepo, slog.Default())
+	t.Cleanup(psService.Close)
+	if now == nil {
+		now = func() time.Time { return f.now }
+	}
+	return &TokenExchangeService{
+		serviceAccountTokens: provider,
+		permissionSetService: psService,
+		capabilities:         f.capabilities,
+		agentRepository:      f.agentRepo,
+		agentSubject:         agentSubjectReaders{grants: grants, links: f.links, ceilings: f.ceilings, now: now},
+	}
+}
+
 func TestAgentSubjectExchange_ResponseCarriesTheAccountTokenWithoutPrincipalOrScope(t *testing.T) {
 	f := newAgentSubjectFixture(t)
 	resolved := agentResolvedGrant(f, t)
@@ -474,7 +493,7 @@ func TestAgentSubjectExchange_ResponseCarriesTheAccountTokenWithoutPrincipalOrSc
 		AccountKind:  model.ServiceAccountKindJWTBearer,
 		ExcessScopes: []string{"write:repo"},
 	}}
-	svc := &TokenExchangeService{serviceAccountTokens: provider, agentSubject: agentSubjectReaders{grants: f.grants}}
+	svc := f.exchangeService(t, provider, f.grants, nil)
 	authRef := agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
 	authRef.SubjectCategory = id.SubjectCategoryAgent
 	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, authRef)
@@ -512,7 +531,7 @@ func TestAgentSubjectExchange_RefusesATokenThatExpiredBeforeTheResponse(t *testi
 	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
 		Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer", ExpiresAt: &now},
 	}}
-	svc := &TokenExchangeService{serviceAccountTokens: provider, agentSubject: agentSubjectReaders{grants: f.grants, now: func() time.Time { return now }}}
+	svc := f.exchangeService(t, provider, f.grants, func() time.Time { return now })
 	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
 	require.Nil(t, response)
 	var exchangeErr *TokenExchangeError
@@ -555,8 +574,7 @@ func TestAgentSubjectExchange_GrantMustStayUnchangedUntilTheTokenIsHandedOut(t *
 			provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
 				Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer"},
 			}}
-			svc := &TokenExchangeService{serviceAccountTokens: provider,
-				agentSubject: agentSubjectReaders{grants: tc.grants, now: func() time.Time { return f.now }}}
+			svc := f.exchangeService(t, provider, tc.grants, nil)
 			response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
 			require.Nil(t, response, "no credential is handed out")
 			var exchangeErr *TokenExchangeError
@@ -569,6 +587,47 @@ func TestAgentSubjectExchange_GrantMustStayUnchangedUntilTheTokenIsHandedOut(t *
 			}
 			assert.Len(t, provider.asked, 1, "the grant is read again after the link was checked")
 			assert.Equal(t, []id.AgentID{f.agent.ID}, tc.grants.asked)
+		})
+	}
+}
+
+func TestAgentSubjectExchange_DeclarationMustStillAdmitTheGrantWhenTheTokenIsHandedOut(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		declare func(agent *storagedomain.Agent)
+		detail  FailureDetail
+	}{
+		{"set no longer declared", func(agent *storagedomain.Agent) {
+			agent.PermissionSets = slices.DeleteFunc(agent.PermissionSets, func(entry storagedomain.AgentPermissionSetEntry) bool {
+				return entry.PermissionSetID != agent.PermissionSets[len(agent.PermissionSets)-1].PermissionSetID
+			})
+		}, DetailGrantStale},
+		{"service no longer required", func(agent *storagedomain.Agent) {
+			agent.ServiceRequirements = agent.ServiceRequirements[1:]
+		}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgentSubjectFixture(t)
+			resolved := agentResolvedGrant(f, t)
+			provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+				Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer"},
+			}}
+			// One Admin write replaced the declaration while the session service checked the link.
+			changed := f.agent.Copy()
+			tc.declare(changed)
+			f.agentRepo.agent = changed
+
+			response, err := f.exchangeService(t, provider, f.grants, nil).
+				exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+			require.Nil(t, response, "no credential is handed out")
+			var exchangeErr *TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, "access_denied", exchangeErr.Code())
+			assert.Empty(t, exchangeErr.ErrorURI())
+			if tc.detail != "" {
+				assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+			}
+			assert.Len(t, provider.asked, 1)
 		})
 	}
 }

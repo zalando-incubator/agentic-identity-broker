@@ -96,6 +96,7 @@ func TestServiceAccountSessionSweepRepository_DeleteWaitsForALockedReplacement(t
 		err     error
 	}
 	done := make(chan deletion, 1)
+	var early *deletion
 	_, err = f.repo.WithLockedServiceAccountSession(ctx, f.agent.ID, f.account.ServiceID,
 		func(_ context.Context, current *storage.UserSession) (*storage.UserSession, error) {
 			require.NotNil(t, current)
@@ -105,11 +106,12 @@ func TestServiceAccountSessionSweepRepository_DeleteWaitsForALockedReplacement(t
 			}()
 			select {
 			case result := <-done:
-				t.Errorf("the sweep removed the row the acquisition holds: %+v", result)
+				early = &result
 			case <-time.After(300 * time.Millisecond):
 			}
 			return f.newSession("token-new", []string{"read"}), nil
 		})
+	require.Nil(t, early, "the sweep finished while the acquisition held the row")
 	require.NoError(t, err, "the acquisition replaces the row it read")
 
 	result := <-done
