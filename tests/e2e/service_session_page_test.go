@@ -56,6 +56,8 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 		service.DisplayName = "GitHub Production"
 		service.Endpoints.AuthorizeEndpoint = provider.URL() + "/oauth/authorize"
 		service.Endpoints.TokenEndpoint = provider.URL() + "/oauth/token"
+		icon := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>`
+		service.IconSVG, service.IconSVGProvided = &icon, true
 		Expect(store.Services().Create(ctx, service)).To(Succeed())
 		Expect(fixtures.SeedPlaceholderGrantData(ctx, store, service.ID)).To(Succeed())
 		agent, otherAgent = fixtures.ValidAgent(), fixtures.AnotherAgent()
@@ -154,6 +156,7 @@ var _ = Describe("Incremental Authorization Service Session Page", func() {
 				Expect(data["session"]).To(HaveKeyWithValue("is_expired", false))
 				Expect(data["session"]).To(HaveKeyWithValue("has_refresh_token", true))
 				Expect(data["session"]).To(HaveKeyWithValue("scope", ContainElement("repo")))
+				Expect(data["session"]).To(HaveKeyWithValue("service_icon_svg", *service.IconSVG))
 
 				response, err := server.DirectRequest(http.MethodDelete, "/api/third-party/"+service.ID.String()+"/session", principal, nil, nil)
 				Expect(err).NotTo(HaveOccurred())

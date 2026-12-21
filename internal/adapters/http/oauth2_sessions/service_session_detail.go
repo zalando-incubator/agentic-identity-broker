@@ -46,6 +46,7 @@ func toServiceDetailData(detail *oauth2session.ServiceSessionDetail) serviceDeta
 	}
 	if detail.Session != nil {
 		data.Session = storage.NewUserSessionDetails(detail.Session, detail.Service.DisplayName, len(detail.DependentAgents))
+		data.Session.ServiceIconSVG = detail.Service.IconSVG
 		if data.Session.Scope == nil {
 			data.Session.Scope = []string{}
 		}
