@@ -96,16 +96,33 @@ func TestCreateGrant_RejectsMalformedCapabilitySelections(t *testing.T) {
 func TestCreateGrant_MapsInvalidCapabilitySelection(t *testing.T) {
 	t.Parallel()
 	setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440001")
-	missing := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
+	unoffered := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
 	service := &mockConsentService{grantConsentFunc: func(context.Context, *consent.GrantRequest) (*storage.UserGrant, error) {
 		return nil, fmt.Errorf("%w: permission set %s: %w", consent.ErrInvalidCapabilitySelection, setID,
+			&capability.SelectionError{CapabilityID: unoffered, Err: capability.ErrCapabilityNotOffered})
+	}}
+
+	rr := postGrant(t, service, id.NewAgentID(), fmt.Sprintf(`{"granted_permission_sets":{%q:{"granted_capability_ids":[%q]}}}`, setID, unoffered))
+
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.JSONEq(t, `{"error":"invalid capability selection","message":"permission set 770e8400-e29b-41d4-a716-446655440001: capability 9a7e0000-0000-4000-8000-000000000001 is not offered"}`, rr.Body.String())
+}
+
+// Review of PR #650: a selection without a capability that is mandatory for the agent is 409,
+// because the screen that sent it no longer matches the agent; the client reloads it.
+func TestCreateGrant_MapsCapabilitySelectionConflict(t *testing.T) {
+	t.Parallel()
+	setID := id.MustParsePermissionSetID("770e8400-e29b-41d4-a716-446655440001")
+	missing := id.MustParseCapabilityID("9a7e0000-0000-4000-8000-000000000001")
+	service := &mockConsentService{grantConsentFunc: func(context.Context, *consent.GrantRequest) (*storage.UserGrant, error) {
+		return nil, fmt.Errorf("%w: permission set %s: %w", consent.ErrCapabilitySelectionConflict, setID,
 			&capability.SelectionError{CapabilityID: missing, Err: capability.ErrMandatoryCapabilityNotSelected})
 	}}
 
 	rr := postGrant(t, service, id.NewAgentID(), fmt.Sprintf(`{"granted_permission_sets":{%q:{"granted_capability_ids":[%q]}}}`, setID, id.NewCapabilityID()))
 
-	require.Equal(t, http.StatusBadRequest, rr.Code)
-	assert.JSONEq(t, `{"error":"invalid capability selection","message":"permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"}`, rr.Body.String())
+	require.Equal(t, http.StatusConflict, rr.Code)
+	assert.JSONEq(t, `{"error":"capability selection conflict","message":"permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"}`, rr.Body.String())
 }
 
 // Review of PR #650: Read-only intent for a set with a mandatory write capability is 409, so

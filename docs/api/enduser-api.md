@@ -367,10 +367,12 @@ Content-Type: application/json
 | Condition | Status | `error` |
 |---|---|---|
 | The request mixes arrays and objects; an object has both, neither or an unknown member; `intent` is neither `full` nor `read_only` | `400` | `invalid request` |
-| A selection is empty, repeats a capability, contains a capability that is not offered, or omits a capability mandatory for the agent | `400` | `invalid capability selection` |
+| A selection is empty, repeats a capability, or contains a capability that is not offered | `400` | `invalid capability selection` |
 | A selection leaves out every capability of the set that needs a service the agent's service requirements make mandatory | `400` | `invalid capability selection` |
+| A selection omits a capability mandatory for the agent, for example because the consent screen was opened before the operator made it mandatory | `409` | `capability selection conflict` |
+| `{"intent": "read_only"}` for a set in which a write capability is mandatory for the agent | `409` | `read-only intent conflict` |
 
-The `invalid capability selection` message names the permission set and the capability, or the mandatory service. The grant is unchanged.
+The message names the permission set and the capability, or the mandatory service. The grant is unchanged. After a `409`, reload the agent detail and ask the user again.
 
 ```http
 HTTP/1.1 400 Bad Request
@@ -378,6 +380,18 @@ Content-Type: application/json
 
 {
   "error": "invalid capability selection",
+  "message": "permission set 770e8400-e29b-41d4-a716-446655440001: capability 9a7e0000-0000-4000-8000-000000000001 is not offered"
+}
+```
+
+A selection that omits a mandatory capability was usually built on a page opened before the operator made the capability mandatory:
+
+```http
+HTTP/1.1 409 Conflict
+Content-Type: application/json
+
+{
+  "error": "capability selection conflict",
   "message": "permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"
 }
 ```

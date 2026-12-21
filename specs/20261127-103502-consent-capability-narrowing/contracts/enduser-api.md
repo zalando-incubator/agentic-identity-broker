@@ -160,7 +160,8 @@ The empty-object and empty-array revoke semantics are unchanged.
 | Condition | Status | `error` | `message` names |
 |---|---|---|---|
 | Mixed forms; object with both, neither or an unknown member; `intent` other than `full` or `read_only` | 400 | `invalid request` | — |
-| Selection empty, duplicated, not offered, or missing a mandatory capability | 400 | `invalid capability selection` | permission set ID and capability ID |
+| Selection empty, duplicated, or not offered | 400 | `invalid capability selection` | permission set ID and capability ID |
+| Capability-form selection missing a capability mandatory for the agent, for example from a screen opened before the operator made it mandatory; the grant is unchanged | 409 | `capability selection conflict` | permission set ID and capability ID |
 | Selection without a capability for a mandatory service requirement the set can supply | 400 | `invalid capability selection` | permission set ID and service ID |
 | `{"intent": "read_only"}` for a set with a write capability mandatory for the agent; the grant is unchanged | 409 | `read-only intent conflict` | permission set ID and the mandatory write capability IDs |
 | Every existing condition | unchanged | unchanged | unchanged |
@@ -173,6 +174,18 @@ Content-Type: application/json
 
 {
   "error": "invalid capability selection",
+  "message": "permission set 770e8400-e29b-41d4-a716-446655440001: capability 9a7e0000-0000-4000-8000-000000000001 is not offered"
+}
+```
+
+A selection that omits a mandatory capability was usually built on a page opened before the operator made the capability mandatory:
+
+```http
+HTTP/1.1 409 Conflict
+Content-Type: application/json
+
+{
+  "error": "capability selection conflict",
   "message": "permission set 770e8400-e29b-41d4-a716-446655440001: mandatory capability 9a7e0000-0000-4000-8000-000000000001 is not selected"
 }
 ```

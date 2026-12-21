@@ -272,6 +272,15 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if errors.Is(err, consent.ErrCapabilitySelectionConflict) {
+			h.logger.WarnContext(r.Context(), "capability selection lacks a mandatory capability",
+				"agent_id", agentID,
+				"principal", principalValue)
+			h.writeError(r.Context(), w, http.StatusConflict, "capability selection conflict",
+				strings.TrimPrefix(err.Error(), consent.ErrCapabilitySelectionConflict.Error()+": "))
+			return
+		}
+
 		if errors.Is(err, consent.ErrReadOnlyIntentConflict) {
 			h.logger.WarnContext(r.Context(), "read-only intent conflicts with a mandatory write capability",
 				"agent_id", agentID,

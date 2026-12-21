@@ -713,6 +713,50 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 	})
 
+	Context("when the operator makes Delete events mandatory while Alice's custom selection is open", func() {
+		var agent *capabilityAgent
+
+		BeforeEach(func() {
+			agent = s.workspaceAssistant()
+			s.seedSession(s.google, fixtures.WorkspaceGoogleScopes...)
+			Expect(s.consent.NavigateToAgent(s.ctx, agent.ID)).To(Succeed())
+			Expect(s.consent.ExpandCapabilities(s.ctx, googleWorkspace)).To(Succeed())
+			for _, name := range []string{deleteEvents, shareFiles, sendMessages} {
+				Expect(s.consent.SetCapability(s.ctx, googleWorkspace, name, false)).To(Succeed())
+			}
+			s.expectSetState(googleWorkspace, "Custom")
+			for i, entry := range agent.Body.PermissionSets[0].Capabilities {
+				if entry.CapabilityID == fixtures.CapabilityGoogleCalendarDel {
+					agent.Body.PermissionSets[0].Capabilities[i] = fixtures.Mandatory(fixtures.CapabilityGoogleCalendarDel)
+				}
+			}
+			s.replaceAgent(agent)
+		})
+
+		// Scenario US2.5 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 2)
+		It("asks for a reload instead of saving, then stores the custom selection with the newly mandatory capability", func() {
+			Expect(s.consent.SubmitConsent(s.ctx)).To(Succeed())
+			Expect(s.consent.SaveConflictMessage(s.ctx)).To(Equal(
+				"This agent's permissions changed after you opened this page. Reload the page to review them, then save again."))
+			s.expectNoGrant(agent)
+
+			Expect(s.consent.ReloadAfterSaveConflict(s.ctx)).To(Succeed())
+			Expect(s.consent.ExpandCapabilities(s.ctx, googleWorkspace)).To(Succeed())
+			deleteBox, err := s.consent.Capability(s.ctx, googleWorkspace, deleteEvents)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(deleteBox.Locked).To(BeTrue(), "the newly mandatory capability is checked and locked")
+			for _, name := range []string{shareFiles, sendMessages} {
+				Expect(s.consent.SetCapability(s.ctx, googleWorkspace, name, false)).To(Succeed())
+			}
+			s.approveOnScreen()
+			Expect(s.selections(agent)).To(Equal(map[string]capabilityGrantSelection{s.workspace.ID: {
+				ResolvedCapabilityIDs: s.capabilityIDs(fixtures.CapabilityGoogleCalendarView, fixtures.CapabilityGoogleCalendarEdit,
+					fixtures.CapabilityGoogleCalendarDel, fixtures.CapabilityGoogleDriveView, fixtures.CapabilityGoogleDriveEdit,
+					fixtures.CapabilityGoogleChatRead),
+			}}))
+		})
+	})
+
 	Context("when Workspace Assistant's set also offers Join meetings on Zoom", func() {
 		var agent *capabilityAgent
 

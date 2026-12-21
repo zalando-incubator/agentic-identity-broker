@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -228,8 +229,6 @@ func TestService_GrantConsentRejectsInvalidCapabilitySelection(t *testing.T) {
 		cause   error
 		names   func(*capabilityConsentFixture) id.CapabilityID
 	}{
-		{"missing a mandatory capability", func(f *capabilityConsentFixture) *GrantRequest { return f.explicit(f.read) },
-			capability.ErrMandatoryCapabilityNotSelected, func(f *capabilityConsentFixture) id.CapabilityID { return f.audit }},
 		{"an unoffered capability", func(f *capabilityConsentFixture) *GrantRequest { return f.explicit(f.audit, f.unoffered) },
 			capability.ErrCapabilityNotOffered, func(f *capabilityConsentFixture) id.CapabilityID { return f.unoffered }},
 		{"a repeated capability", func(f *capabilityConsentFixture) *GrantRequest { return f.explicit(f.audit, f.audit) },
@@ -270,6 +269,30 @@ func TestService_GrantConsentRejectsInvalidCapabilitySelection(t *testing.T) {
 			assert.Zero(t, f.grants.createCalls+f.grants.updateCalls, "an invalid selection never changes the grant")
 		})
 	}
+}
+
+// Review of PR #650: a capability that became mandatory after the consent screen loaded is
+// missing from the selection the screen sends. The request conflicts with the agent's current
+// definition, so it is 409 and the stored grant stays unchanged until the user reviews the change.
+func TestService_GrantConsentRejectsSelectionWithoutMandatoryCapabilityAsConflict(t *testing.T) {
+	t.Parallel()
+	f := newCapabilityConsentFixture()
+	stored, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.read, f.audit))
+	require.NoError(t, err)
+	before := *stored
+	before.GrantedPermissionSets = slices.Clone(stored.GrantedPermissionSets)
+	f.set.Capabilities[1].RequirementType = storage.RequirementTypeMandatory
+
+	grant, _, err := f.service().GrantConsent(context.Background(), f.explicit(f.read, f.audit))
+
+	require.ErrorIs(t, err, ErrCapabilitySelectionConflict)
+	require.ErrorIs(t, err, capability.ErrMandatoryCapabilityNotSelected)
+	require.NotErrorIs(t, err, ErrInvalidCapabilitySelection)
+	assert.Contains(t, err.Error(), "permission set "+f.set.ID.String())
+	assert.Contains(t, err.Error(), f.write.String())
+	assert.Nil(t, grant)
+	assert.Zero(t, f.grants.updateCalls, "the stored grant stays as the user last approved it")
+	assert.Equal(t, before.GrantedPermissionSets, f.grants.grants[stored.ID].GrantedPermissionSets)
 }
 
 func TestService_GrantConsentAuditRecordsIntent(t *testing.T) {

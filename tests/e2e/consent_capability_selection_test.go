@@ -197,26 +197,30 @@ var _ = Describe("Capability selection on the consent screen", Label("capability
 		})
 
 		// Scenario US2.4 from specs/20261127-103502-consent-capability-narrowing/spec.md (User Story 2)
-		It("rejects a selection that omits a mandatory, adds an unoffered or repeats a capability with 400 and keeps the grant", func() {
+		It("rejects a selection that adds an unoffered or repeats a capability with 400, one that omits a mandatory capability with 409, and keeps the grant", func() {
 			before := j.storedGrant(j.agentID)
 			Expect(before).NotTo(BeNil())
 			view, edit := j.capabilityIDs(fixtures.CapabilityGoogleCalendarView)[0], j.capabilityIDs(fixtures.CapabilityGoogleCalendarEdit)[0]
 			unoffered := id.NewCapabilityID().String()
 
 			for name, case_ := range map[string]struct {
-				ids      []string
-				names    string
-				mentions string
+				ids    []string
+				status int
+				error  string
+				names  string
 			}{
-				"omits a mandatory capability": {ids: []string{edit}, names: "mandatory capability " + view + " is not selected"},
-				"adds an unoffered capability": {ids: []string{view, unoffered}, names: "capability " + unoffered + " is not offered"},
-				"repeats a capability":         {ids: []string{view, view}, names: "capability " + view + " is selected more than once"},
+				"omits a mandatory capability": {ids: []string{edit}, status: http.StatusConflict, error: "capability selection conflict",
+					names: "mandatory capability " + view + " is not selected"},
+				"adds an unoffered capability": {ids: []string{view, unoffered}, status: http.StatusBadRequest, error: "invalid capability selection",
+					names: "capability " + unoffered + " is not offered"},
+				"repeats a capability": {ids: []string{view, view}, status: http.StatusBadRequest, error: "invalid capability selection",
+					names: "capability " + view + " is selected more than once"},
 			} {
 				By(name)
 				resp := j.selectCapabilities(map[string]any{"granted_capability_ids": case_.ids})
-				Expect(resp.Status).To(Equal(http.StatusBadRequest), string(resp.Body))
+				Expect(resp.Status).To(Equal(case_.status), string(resp.Body))
 				body := capabilityDecode[map[string]string](resp)
-				Expect(body["error"]).To(Equal("invalid capability selection"))
+				Expect(body["error"]).To(Equal(case_.error))
 				Expect(body["message"]).To(Equal("permission set " + j.workspace.ID + ": " + case_.names))
 			}
 

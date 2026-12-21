@@ -72,7 +72,7 @@ human-readable strings. OAuth2 endpoints use RFC snake_case tokens.
 
 | Surface | Codes |
 |---|---|
-| End-user consent / session | `session_expired`, `invalid_permission_set`, `forbidden`, `invalid_state`, `service_id_mismatch`, `unauthorized`, `bad request`, `invalid request`, `invalid capability selection`, `invalid scopes`, `service not found` |
+| End-user consent / session | `session_expired`, `invalid_permission_set`, `forbidden`, `invalid_state`, `service_id_mismatch`, `unauthorized`, `bad request`, `invalid request`, `invalid capability selection`, `capability selection conflict`, `read-only intent conflict`, `invalid scopes`, `service not found` |
 | Admin | `invalid request body`, `validation failed`, `agent not found`, `service not found`, `conflict`, `last_key`, `current_key` |
 | OAuth2 (`/oauth2/token`) | `invalid_request`, `invalid_client`, `invalid_grant`, `invalid_target`, `access_denied`, `server_error` |
 | OAuth2 authorize | `invalid_client`, `invalid_redirect_uri` |
@@ -105,8 +105,10 @@ The full request and response schemas for every endpoint below are in the
 | DELETE | `/api/consent/agents/{agent-id}/grants` | Revoke all of the agent's permissions. |
 
 A grant request that selects capabilities returns `400 invalid capability selection` when a
-selection is empty, repeats a capability, contains one the agent cannot request, or omits one
-that is mandatory for the agent. The message names the permission set and the capability. See
+selection is empty, repeats a capability, or contains one the agent cannot request. It returns
+`409 capability selection conflict` when a selection omits a capability that is mandatory for
+the agent, and the client reloads the agent detail. The message names the permission set and
+the capability. See
 [Capability Selection](../api/enduser-api.md#capability-selection).
 
 ### Third-party sessions

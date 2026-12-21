@@ -99,7 +99,8 @@ stateDiagram-v2
 | Condition | Domain error | HTTP |
 |---|---|---|
 | Admin agent write with `consent_granularity` `null` or not `services`/`capabilities` | Admin validation error | `400`, `error: "validation failed"` |
-| Selection empty, duplicated, outside the offered capabilities, or missing a mandatory capability | `consent.ErrInvalidCapabilitySelection` | `400`, `error: "invalid capability selection"` |
+| Selection empty, duplicated, or outside the offered capabilities | `consent.ErrInvalidCapabilitySelection` | `400`, `error: "invalid capability selection"` |
+| Capability-form selection missing a capability mandatory for the agent | `consent.ErrCapabilitySelectionConflict` | `409`, `error: "capability selection conflict"` |
 | Request mixes the array and object forms, or an object has both or neither of `intent` and `granted_capability_ids`, or `intent` is neither `full` nor `read_only` | handler decode error | `400`, `error: "invalid request"` |
 | Explicit entry lacks a capability now mandatory for the agent (exchange, permit) | `access_denied`, detail `grant_permission_set_missing` | `403` or AuthZEN deny with consent URL |
 | Same (OAuth2 authorize, impersonation) | `ports.ConsentMandatoryCapabilityMissing` | consent required |

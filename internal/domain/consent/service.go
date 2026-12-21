@@ -39,8 +39,12 @@ var (
 	// ErrInvalidServiceInclusion is returned when included_service_ids contains invalid service IDs.
 	ErrInvalidServiceInclusion = errors.New("invalid service inclusion")
 	// ErrInvalidCapabilitySelection is returned when a capability selection is empty, repeats a
-	// capability, lists one the agent may not request, lacks a mandatory one, or mixes forms.
+	// capability, lists one the agent may not request, or mixes forms.
 	ErrInvalidCapabilitySelection = errors.New("invalid capability selection")
+	// ErrCapabilitySelectionConflict is returned when a capability selection lacks a capability
+	// that is mandatory for the agent. The selection was built for an earlier definition of the
+	// agent, so the caller must show the user the change. The handler maps it to 409.
+	ErrCapabilitySelectionConflict = errors.New("capability selection conflict")
 	// ErrReadOnlyIntentConflict is returned when a Read-only intent is requested for a set in
 	// which a write capability is mandatory for the agent; that intent would fail the grant
 	// closed, so the caller must send the capabilities explicitly. The handler maps it to 409.
@@ -977,6 +981,9 @@ func validateCapabilitySelections(agent *storage.Agent, entries []SetGrantReques
 			ids = capabilityIDs(preset)
 		}
 		if err := capability.ValidateSelection(offered, ids); err != nil {
+			if errors.Is(err, capability.ErrMandatoryCapabilityNotSelected) {
+				return fmt.Errorf("%w: permission set %s: %w", ErrCapabilitySelectionConflict, entry.PermissionSetID, err)
+			}
 			return fmt.Errorf("%w: permission set %s: %w", ErrInvalidCapabilitySelection, entry.PermissionSetID, err)
 		}
 		// The included-service form must include the set's mandatory services; a capability
