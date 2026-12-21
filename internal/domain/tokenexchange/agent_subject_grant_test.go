@@ -61,6 +61,25 @@ func (d *linkLoaderDouble) LoadServiceAccountLinks(_ context.Context, agents []*
 	return nil
 }
 
+// definitionsDouble reads the agent's declaration and fills its links; the doubles have no
+// concurrent writers, so the two reads stand for one snapshot.
+type definitionsDouble struct {
+	agents ports.AgentRepository
+	links  *linkLoaderDouble
+}
+
+func (d *definitionsDouble) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*storagedomain.Agent, error) {
+	agent, err := d.agents.Get(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	agent = agent.Copy()
+	if err := d.links.LoadServiceAccountLinks(ctx, []*storagedomain.Agent{agent}); err != nil {
+		return nil, err
+	}
+	return agent, nil
+}
+
 // ceilingReaderDouble returns the credential-free accounts it holds for the requested links.
 type ceilingReaderDouble struct {
 	accounts []model.ServiceAccount
@@ -134,7 +153,8 @@ func (f *agentSubjectFixture) resolver(t *testing.T) *GrantResolver {
 	resolver, err := NewGrantResolver(jwtValidator, celEvaluator, providerService, consentService, psService, f.agentRepo, "https://broker.example.com/")
 	require.NoError(t, err)
 	return resolver.WithCapabilities(f.capabilities).WithAgentSubject(AgentSubjectDependencies{
-		Grants: f.grants, Links: f.links, Ceilings: f.ceilings, Now: func() time.Time { return f.now },
+		Grants: f.grants, Definitions: &definitionsDouble{agents: f.agentRepo, links: f.links}, Ceilings: f.ceilings,
+		Now: func() time.Time { return f.now },
 	})
 }
 
@@ -212,7 +232,7 @@ func TestAgentSubjectResolve_ReadFailuresAreServerErrors(t *testing.T) {
 	}{
 		{"agent grant", func(f *agentSubjectFixture) { f.grants.err = failure }, DetailGrantRepositoryUnavailable},
 		{"permission sets", func(f *agentSubjectFixture) { f.psRepo.getByIDsErr = failure }, DetailGrantRepositoryUnavailable},
-		{"account links", func(f *agentSubjectFixture) { f.links.err = failure }, DetailAccountRepositoryUnavailable},
+		{"agent declaration and links", func(f *agentSubjectFixture) { f.links.err = failure }, DetailAgentRepositoryUnavailable},
 		{"account ceiling", func(f *agentSubjectFixture) { f.ceilings.err = failure }, DetailAccountRepositoryUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -358,7 +378,7 @@ func TestAgentSubjectEvaluation_DependencyFailureStaysAnError(t *testing.T) {
 	decision := f.evaluate(t, f.selfToken(t, nil))
 	require.Equal(t, DecisionRequestFailure, decision.Kind)
 	assert.Equal(t, 500, decision.Status, "an agent subject is never answered with 400")
-	assert.Equal(t, DetailAccountRepositoryUnavailable, decision.Diagnostic.Detail())
+	assert.Equal(t, DetailAgentRepositoryUnavailable, decision.Diagnostic.Detail())
 }
 
 func TestAgentSubjectResolve_EachRuleDeniesWithoutConsentLink(t *testing.T) {
@@ -377,22 +397,22 @@ func TestAgentSubjectResolve_EachRuleDeniesWithoutConsentLink(t *testing.T) {
 		}, DetailGrantExpired, agentDenialGrantExpired, false, false},
 		{"set no longer declared", func(f *agentSubjectFixture) {
 			f.agent.PermissionSets = f.agent.PermissionSets[1:]
-		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		}, DetailGrantStale, agentDenialGrantStale, true, false},
 		{"declared set made mandatory", func(f *agentSubjectFixture) {
 			f.agent.PermissionSets[1].RequirementType = storagedomain.RequirementTypeMandatory
-		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		}, DetailGrantStale, agentDenialGrantStale, true, false},
 		{"granted capability removed from its set", func(f *agentSubjectFixture) {
 			f.psRepo.psMap[f.readerPSID].Capabilities = nil
-		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		}, DetailGrantStale, agentDenialGrantStale, true, false},
 		{"empty grant", func(f *agentSubjectFixture) {
 			f.agentGrant.GrantedPermissionSets = nil
-		}, DetailGrantEmpty, agentDenialNotCovered, false, false},
+		}, DetailGrantEmpty, agentDenialNotCovered, true, false},
 		{"service dropped from the agent's requirements", func(f *agentSubjectFixture) {
 			f.agent.ServiceRequirements = f.agent.ServiceRequirements[1:]
-		}, DetailGrantStale, agentDenialGrantStale, false, false},
+		}, DetailGrantStale, agentDenialGrantStale, true, false},
 		{"scope cap without overlap", func(f *agentSubjectFixture) {
 			f.agent.ServiceRequirements[0].RequiredScopes = []string{"admin:repo"}
-		}, DetailGrantScopeIntersectionEmpty, agentDenialNotCovered, false, false},
+		}, DetailGrantScopeIntersectionEmpty, agentDenialNotCovered, true, false},
 		{"no link for the service", func(f *agentSubjectFixture) {
 			f.links.links = map[id.ServiceID]id.ServiceAccountID{f.otherSvcID: f.accountID}
 		}, DetailAccountLinkMissing, agentDenialLinkMissing, true, false},
@@ -421,7 +441,7 @@ func TestAgentSubjectResolve_EachRuleDeniesWithoutConsentLink(t *testing.T) {
 			assert.Empty(t, exchangeErr.Scope())
 			assert.Equal(t, id.SubjectCategoryAgent, exchangeErr.Authorization().SubjectCategory)
 			assert.True(t, exchangeErr.Authorization().Principal.IsZero())
-			assert.Equal(t, tc.linksRead, f.links.calls > 0, "links are read only after the grant rules pass")
+			assert.Equal(t, tc.linksRead, f.links.calls > 0, "the declaration and links are read together once the grant exists and has not expired")
 			assert.Equal(t, tc.ceilingRead, len(f.ceilings.asked) > 0, "the ceiling is read only after the link")
 			assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "a denial is never retried as a human request")
 		})
@@ -479,7 +499,8 @@ func (f *agentSubjectFixture) exchangeService(t *testing.T, provider ServiceAcco
 		permissionSetService: psService,
 		capabilities:         f.capabilities,
 		agentRepository:      f.agentRepo,
-		agentSubject:         agentSubjectReaders{grants: grants, links: f.links, ceilings: f.ceilings, now: now},
+		agentSubject: agentSubjectReaders{grants: grants, definitions: &definitionsDouble{agents: f.agentRepo, links: f.links},
+			ceilings: f.ceilings, now: now},
 	}
 }
 
@@ -686,7 +707,8 @@ func TestAgentSubjectExchange_GrantExpiringDuringTheFinalChecksIsDenied(t *testi
 	}}
 	now := f.now
 	svc := f.exchangeService(t, provider, f.grants, func() time.Time { return now })
-	svc.agentRepository = &agentRepoHook{singleAgentRepo: f.agentRepo, after: func() { now = f.agentGrant.ValidUntil.Add(time.Second) }}
+	svc.agentSubject.definitions = &definitionsDouble{links: f.links,
+		agents: &agentRepoHook{singleAgentRepo: f.agentRepo, after: func() { now = f.agentGrant.ValidUntil.Add(time.Second) }}}
 
 	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
 	require.Nil(t, response, "no credential is handed out")
@@ -694,6 +716,94 @@ func TestAgentSubjectExchange_GrantExpiringDuringTheFinalChecksIsDenied(t *testi
 	require.ErrorAs(t, err, &exchangeErr)
 	assert.Equal(t, "access_denied", exchangeErr.Code())
 	assert.Equal(t, DetailGrantExpired, exchangeErr.Diagnostic().Detail())
+}
+
+// alternatingDefinitions serves committed agent definitions in turn, one per read, like Admin
+// writes that alternate between them while an exchange runs.
+type alternatingDefinitions struct {
+	states []*storagedomain.Agent
+	reads  int
+}
+
+func (d *alternatingDefinitions) GetWithServiceAccountLinks(_ context.Context, _ id.AgentID) (*storagedomain.Agent, error) {
+	state := d.states[d.reads%len(d.states)].Copy()
+	d.reads++
+	return state, nil
+}
+
+func TestAgentSubjectExchange_DeclarationAndLinkComeFromOneCommittedState(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	successor := id.NewServiceAccountID()
+	f.ceilings.accounts = append(f.ceilings.accounts, model.ServiceAccount{
+		ID: successor, ServiceID: f.service.ID, Kind: model.ServiceAccountKindJWTBearer, Scopes: []string{"read:repo"},
+	})
+	// D0 declares the granted set and links the fixture's account; D1 omits the set and links the
+	// successor. Neither state lets the grant use the successor.
+	d0 := f.agent.Copy()
+	d0.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{f.service.ID: f.accountID}
+	d1 := f.agent.Copy()
+	d1.PermissionSets = slices.DeleteFunc(slices.Clone(d1.PermissionSets), func(entry storagedomain.AgentPermissionSetEntry) bool {
+		return entry.PermissionSetID == f.readerPSID
+	})
+	d1.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{f.service.ID: successor}
+	definitions := &alternatingDefinitions{states: []*storagedomain.Agent{d0, d1}}
+
+	resolver := f.resolver(t)
+	resolver.agentSubject.definitions = definitions
+	holder := security.NewCaptureHolder(security.TransportCapture{})
+	resolved, err := resolver.Resolve(security.WithCaptureHolder(context.Background(), holder), GrantResolutionRequest{
+		SubjectToken:       f.selfToken(t, nil),
+		ClientAssertion:    f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+		Resource:           evaluationResource,
+		GrantType:          "urn:ietf:params:oauth:grant-type:token-exchange",
+		RequireCallingPeer: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, f.accountID, resolved.Account.ID, "the link follows the declaration it was read with")
+	assert.Equal(t, 1, definitions.reads, "rules 6 to 8 read the declaration and the links once")
+
+	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+		Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer"},
+	}}
+	svc := f.exchangeService(t, provider, f.grants, nil)
+	svc.agentSubject.definitions = definitions
+	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+	require.Nil(t, response, "D1 no longer admits the grant, so no credential is handed out")
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "access_denied", exchangeErr.Code())
+	assert.Equal(t, DetailGrantStale, exchangeErr.Diagnostic().Detail())
+	assert.Equal(t, 2, definitions.reads, "the final check reads one committed state too")
+}
+
+func TestAgentSubjectResolve_RemovedAgentIsADenialNotAServerError(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.agentRepo.err = ports.ErrNotFound
+	resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+	require.Nil(t, resolved)
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "access_denied", exchangeErr.Code(), "a gateway must not take a removed agent for a transient failure")
+	assert.Equal(t, DetailAgentMissing, exchangeErr.Diagnostic().Detail())
+	assert.Equal(t, agentDenialGrantMissing, exchangeErr.Description())
+	assert.Empty(t, exchangeErr.ErrorURI())
+	assert.Empty(t, f.grants.asked, "no agent state is read for an unregistered agent")
+
+	// Removed between the identity lookup and the agent-subject rules.
+	f = newAgentSubjectFixture(t)
+	resolver := f.resolver(t)
+	resolver.agentSubject.definitions = &definitionsDouble{agents: &singleAgentRepo{}, links: f.links}
+	_, err = resolver.Resolve(security.WithCaptureHolder(context.Background(), security.NewCaptureHolder(security.TransportCapture{})),
+		GrantResolutionRequest{
+			SubjectToken:       f.selfToken(t, nil),
+			ClientAssertion:    f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+			Resource:           evaluationResource,
+			GrantType:          "urn:ietf:params:oauth:grant-type:token-exchange",
+			RequireCallingPeer: true,
+		})
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "access_denied", exchangeErr.Code())
+	assert.Equal(t, DetailAgentMissing, exchangeErr.Diagnostic().Detail())
 }
 
 func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {

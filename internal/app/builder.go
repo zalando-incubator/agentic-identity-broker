@@ -78,6 +78,7 @@ type Storage interface {
 	Agents() ports.AgentRepository
 	AgentGrantAgents() ports.AgentGrantAgentReader
 	AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
+	AgentDefinitions() ports.AgentDefinitionSnapshotReader
 	AgentGrants() ports.AgentGrantRepository
 	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
@@ -1535,11 +1536,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create service-account session service: %w", err)
 		}
 		tokenExchangeService.WithAgentSubject(tokenexchange.AgentSubjectDependencies{
-			Grants:   b.storage.AgentGrants(),
-			Links:    b.storage.AgentServiceAccountLinks(),
-			Ceilings: b.storage.ServiceAccountCeilings(),
-			Tokens:   serviceAccountSessions,
-			Now:      time.Now,
+			Grants:      b.storage.AgentGrants(),
+			Definitions: b.storage.AgentDefinitions(),
+			Ceilings:    b.storage.ServiceAccountCeilings(),
+			Tokens:      serviceAccountSessions,
+			Now:         time.Now,
 		})
 		app.TokenExchangeService = tokenExchangeService
 

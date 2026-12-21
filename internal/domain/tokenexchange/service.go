@@ -157,7 +157,7 @@ func (s *TokenExchangeService) WithCapabilities(capabilities capability.Resolver
 
 // WithAgentSubject wires the agent-subject branch.
 func (s *TokenExchangeService) WithAgentSubject(deps AgentSubjectDependencies) *TokenExchangeService {
-	s.agentSubject = agentSubjectReaders{grants: deps.Grants, links: deps.Links, ceilings: deps.Ceilings, now: deps.Now}
+	s.agentSubject = agentSubjectReaders{grants: deps.Grants, definitions: deps.Definitions, ceilings: deps.Ceilings, now: deps.Now}
 	s.serviceAccountTokens = deps.Tokens
 	return s
 }

@@ -150,6 +150,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_key_set_version.signing_key`](#storageget_key_set_versionsigning_key) | Client | `storage` | Yes | Reads the version of the signing key set, which changes with every committed key change. |
 | [`storage.get_references.domain_event`](#storageget_referencesdomain_event) | Client | `storage` | Yes | Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out. |
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
+| [`storage.get_with_links.agent`](#storageget_with_linksagent) | Client | `storage` | Yes | Reads one agent's definition and its service account links in one statement, so agent-subject token exchange checks a declaration and links committed together. |
 | [`storage.increment_version.approval_sync`](#storageincrement_versionapproval_sync) | Client | `storage` | Yes | Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent. |
 | [`storage.is_linked.service_account_link`](#storageis_linkedservice_account_link) | Client | `storage` | Yes | Checks whether any agent links a service account, independently of saved grants. |
 | [`storage.list.agent`](#storagelistagent) | Client | `storage` | Yes | Lists all agents with their client URIs. |
@@ -1792,6 +1793,19 @@ Started in `internal/adapters/storage/postgres/approval_sync_state_repository.go
 | Attribute | Values |
 |---|---|
 | `db.operation` | `GetApprovalSyncVersion` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.get_with_links.agent
+
+Reads one agent's definition and its service account links in one statement, so agent-subject token exchange checks a declaration and links committed together.
+
+Started in `internal/adapters/storage/postgres/agent_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetAgentWithServiceAccountLinks` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

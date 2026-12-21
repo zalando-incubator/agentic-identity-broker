@@ -66,6 +66,7 @@ type Adapter struct {
 	agentGrants                  ports.AgentGrantRepository
 	agentGrantAgents             ports.AgentGrantAgentReader
 	agentLinks                   ports.AgentServiceAccountLinkLoader
+	agentDefinitions             ports.AgentDefinitionSnapshotReader
 	serviceAccountLinks          ports.ServiceAccountLinkRepository
 	serviceAccounts              ports.ServiceAccountRepository
 	serviceAccountCeilings       ports.ServiceAccountCeilingReader
@@ -157,6 +158,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		agentGrants:                  postgres.NewAgentGrantRepository(pgAdapter),
 		agentGrantAgents:             postgres.NewAgentGrantAgentReader(agents),
 		agentLinks:                   agents,
+		agentDefinitions:             agents,
 		serviceAccountLinks:          postgres.NewServiceAccountLinkRepository(pgAdapter),
 		serviceAccounts:              serviceAccounts,
 		serviceAccountCeilings:       serviceAccounts,
@@ -244,6 +246,11 @@ func (a *Adapter) AgentGrantAgents() ports.AgentGrantAgentReader {
 // AgentServiceAccountLinks returns the loader for Agent account links.
 func (a *Adapter) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader {
 	return a.agentLinks
+}
+
+// AgentDefinitions returns the reader of Agent definitions with their account links in one snapshot.
+func (a *Adapter) AgentDefinitions() ports.AgentDefinitionSnapshotReader {
+	return a.agentDefinitions
 }
 
 // ServiceAccountLinks returns the Agent account-link query repository.

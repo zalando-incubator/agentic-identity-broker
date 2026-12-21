@@ -124,7 +124,7 @@ func (r *GrantResolver) WithCapabilities(capabilities capability.Resolver) *Gran
 
 // WithAgentSubject sets the readers of the agent-subject branch. The branch fails closed without them.
 func (r *GrantResolver) WithAgentSubject(deps AgentSubjectDependencies) *GrantResolver {
-	r.agentSubject = agentSubjectReaders{grants: deps.Grants, links: deps.Links, ceilings: deps.Ceilings, now: deps.Now}
+	r.agentSubject = agentSubjectReaders{grants: deps.Grants, definitions: deps.Definitions, ceilings: deps.Ceilings, now: deps.Now}
 	return r
 }
 
@@ -259,6 +259,11 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 	}
 	agent, err = r.agentRepository.Get(ctx, parsedAgentID)
 	if err != nil {
+		if errors.Is(err, ports.ErrNotFound) && subjectCategory == id.SubjectCategoryAgent {
+			// An agent subject naming no registered agent, for example one deleted meanwhile, is
+			// denied, so a gateway never takes the removal for a transient failure.
+			return nil, agentSubjectDenial(stage, agentDenialGrantMissing, DetailAgentMissing).WithCause(err)
+		}
 		if errors.Is(err, ports.ErrNotFound) {
 			return nil, NewServerErrorWithCause("agent is not configured", err).WithDiagnostic(NewDiagnostic(stage, DetailAgentMissing))
 		}

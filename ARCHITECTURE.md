@@ -1082,12 +1082,14 @@ A configured detector fully replaces the default and must reference `subject_tok
 **Decision order** (binding; each denial is `access_denied` with one reason and no `error_uri` or `scope`):
 
 1. Agent Grant read by Agent UUID: absent `grant_missing`, `valid_until` passed `grant_expired`.
+Steps 2–4 read the Agent's declaration and its Account Links in one statement (`AgentDefinitionSnapshotReader`), so they check a declaration and follow a link committed together; an agent subject whose Agent is not registered, or was removed meanwhile, is denied (`agent_missing`), never a server error.
+
 2. `capability.AgentGrantStale` over the cached permission-set and capability definitions: `grant_stale` for every service.
 3. Coverage with `servicescope.Cover` (agent cap included): the existing coverage details, or the effective scopes. An undeclared or missing set found here is `grant_stale`.
 4. Account Links loaded for the agent: no link for the requested service `account_link_missing`; no other account is used.
 5. The linked account read through `ServiceAccountCeilingReader` (no credential column): kind without grammar `account_kind_unsupported`, effective scopes outside the Ceiling `account_ceiling_exceeded`.
 6. **Delegation check stops**: permit with `subject_category: agent`, no `subject`, the agent as `agent.id`, `grant.version`, freshness bounded by the grant expiry.
-7. **Exchange only**: `oauth2session.ServiceAccountSessionService` reads the full account, re-reads the agent's link and checks that the account version is unchanged, repeats step 5 on it, denies an account that is not `ready` (`account_not_ready`), reuses the Service Account Session or obtains a token from the Token Source of the account's kind (re-reading the link under the session lock and never caching or handing out a version older than the cached one), and records Excess Access. The exchange then reads the agent grant, the agent declaration and the agent's links again and returns the token only for the same Grant Revision that steps 2–4 still admit with the same effective scopes and the same linked account, checking expiry last; otherwise it denies with `grant_missing`, `account_link_missing`, `grant_expired`, a coverage detail or `grant_stale`.
+7. **Exchange only**: `oauth2session.ServiceAccountSessionService` reads the full account, re-reads the agent's link and checks that the account version is unchanged, repeats step 5 on it, denies an account that is not `ready` (`account_not_ready`), reuses the Service Account Session or obtains a token from the Token Source of the account's kind (re-reading the link under the session lock and never caching or handing out a version older than the cached one), and records Excess Access. The exchange then reads the agent grant, and the agent declaration with its links in one statement, again and returns the token only for the same Grant Revision that steps 2–4 still admit with the same effective scopes and the same linked account, checking expiry last; otherwise it denies with `grant_missing`, `account_link_missing`, `grant_expired`, a coverage detail or `grant_stale`.
 
 Any read failure in steps 1–7 is a server error. An agent-subject denial is never retried as a human request.
 
@@ -1444,6 +1446,7 @@ roll ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-
 |---|---|
 | `AgentGrantRepository` | 3: Get, revision-checked Save and Delete; agent-kind only |
 | `AgentGrantAgentReader` | 2: Get/GetByCanonicalID; read-only Agent definitions |
+| `AgentDefinitionSnapshotReader` | 1: GetWithServiceAccountLinks; one Agent's definition and account links in one statement, no client URIs |
 | `ServiceAccountCeilingReader` | 1: common-snapshot GetCeilings; no credential columns |
 | `ServiceAccountLinkRepository` | 1: IsLinked; independent of grant existence/expiry |
 | `UserGrantRepository` / `UserGrantQueryRepository` | 6 lifecycle/ID / 5 principal-query methods; human-only |

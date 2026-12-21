@@ -322,6 +322,16 @@ type AgentServiceAccountLinkLoader interface {
 	LoadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) error
 }
 
+// AgentDefinitionSnapshotReader reads an Agent's definition together with its account links in
+// one statement, so the declaration and the links come from one committed state. Client URIs are
+// not read. Agent-subject authorization reads through it, so the declaration it checks and the
+// link it follows were never committed separately.
+//
+//repolint:drivenport
+type AgentDefinitionSnapshotReader interface {
+	GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
+}
+
 // ServiceAccountCeilingReader reads all linked ceilings in one database snapshot,
 // selecting only account ID, service ID, kind and scopes, without credentials.
 //

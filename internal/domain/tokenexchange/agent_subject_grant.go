@@ -27,19 +27,19 @@ type ServiceAccountTokenProvider interface {
 // agentSubjectReaders are the resolver's dependencies of the agent-subject branch. The branch
 // fails closed when any of them is missing.
 type agentSubjectReaders struct {
-	grants   ports.AgentGrantReader
-	links    ports.AgentServiceAccountLinkLoader
-	ceilings ports.ServiceAccountCeilingReader
-	now      func() time.Time
+	grants      ports.AgentGrantReader
+	definitions ports.AgentDefinitionSnapshotReader
+	ceilings    ports.ServiceAccountCeilingReader
+	now         func() time.Time
 }
 
 // AgentSubjectDependencies wires the agent-subject branch of token exchange and the delegation check.
 type AgentSubjectDependencies struct {
-	Grants   ports.AgentGrantReader
-	Links    ports.AgentServiceAccountLinkLoader
-	Ceilings ports.ServiceAccountCeilingReader
-	Tokens   ServiceAccountTokenProvider
-	Now      func() time.Time
+	Grants      ports.AgentGrantReader
+	Definitions ports.AgentDefinitionSnapshotReader
+	Ceilings    ports.ServiceAccountCeilingReader
+	Tokens      ServiceAccountTokenProvider
+	Now         func() time.Time
 }
 
 // Constant descriptions of agent-subject denials (End-User API 2.5.0). None carries a consent link.
@@ -83,7 +83,7 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 		span.End()
 	}()
 	deps := r.agentSubject
-	if deps.grants == nil || deps.links == nil || deps.ceilings == nil || deps.now == nil {
+	if deps.grants == nil || deps.definitions == nil || deps.ceilings == nil || deps.now == nil {
 		return nil, NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("agent-subject dependencies are not wired")).
 			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailInternalUnclassified))
 	}
@@ -106,8 +106,14 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
 	}
 
+	// Rules 6–8 read the declaration and the links from one committed state.
+	definition, err := r.agentDefinition(ctx, agent.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	// Rule 6: a stale grant is denied for every service.
-	stale, err := r.agentGrantStale(ctx, agent, grant)
+	stale, err := r.agentGrantStale(ctx, definition, grant)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +125,7 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 	if len(grant.GrantedPermissionSets) == 0 {
 		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialNotCovered, DetailGrantEmpty)
 	}
-	effectiveScopes, psIndex, defs, coverageDetail, err := r.resolveGrantCoverage(ctx, grant, agent, service.ID)
+	effectiveScopes, psIndex, defs, coverageDetail, err := r.resolveGrantCoverage(ctx, grant, definition, service.ID)
 	if err != nil {
 		var tokenErr *TokenExchangeError
 		if errors.As(err, &tokenErr) && tokenErr.Code() == "access_denied" {
@@ -134,11 +140,7 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 	scopes := effectiveScopes[service.ID]
 
 	// Rule 8: the account the agent links for this service, and no other.
-	if err := deps.links.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
-		return nil, NewServerErrorWithCause("failed to read the agent's account links", err).
-			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAccountRepositoryUnavailable))
-	}
-	accountID, linked := agent.LinkedAccount(service.ID)
+	accountID, linked := definition.LinkedAccount(service.ID)
 	if !linked {
 		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialLinkMissing, DetailAccountLinkMissing)
 	}
@@ -218,7 +220,7 @@ func (r *GrantResolver) agentGrantStale(ctx context.Context, agent *storage.Agen
 // stale-grant denial that a new request resolves against the current state.
 func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *ResolvedGrant) error {
 	deps := r.agentSubject
-	if deps.grants == nil || deps.links == nil || deps.now == nil || resolved == nil || resolved.Grant == nil || resolved.Agent == nil ||
+	if deps.grants == nil || deps.definitions == nil || deps.now == nil || resolved == nil || resolved.Grant == nil || resolved.Agent == nil ||
 		resolved.Service == nil || resolved.Account == nil {
 		return NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("agent-subject recheck is not wired")).
 			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailInternalUnclassified))
@@ -237,12 +239,9 @@ func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *Res
 		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
 	}
 
-	agent, err := r.agentRepository.Get(ctx, resolved.Agent.ID)
-	if errors.Is(err, ports.ErrNotFound) {
-		return NewServerErrorWithCause("agent is not configured", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAgentMissing))
-	}
+	agent, err := r.agentDefinition(ctx, resolved.Agent.ID)
 	if err != nil {
-		return NewServerErrorWithCause("failed to lookup agent", err).WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAgentRepositoryUnavailable))
+		return err
 	}
 	stale, err := r.agentGrantStale(ctx, agent, current)
 	if err != nil {
@@ -265,10 +264,6 @@ func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *Res
 	if !sameScopes(effectiveScopes[resolved.Service.ID], resolved.EffectiveScopes) {
 		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
 	}
-	if err := deps.links.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
-		return NewServerErrorWithCause("failed to read the agent's account links", err).
-			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAccountRepositoryUnavailable))
-	}
 	if !agent.LinksAccount(resolved.Service.ID, resolved.Account.ID) {
 		return agentSubjectDenial(StageGrantAuthorization, agentDenialLinkMissing, DetailAccountLinkMissing)
 	}
@@ -284,4 +279,23 @@ func sameScopes(a, b []string) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(slices.Compact(a), slices.Compact(b))
+}
+
+// agentDefinition reads the agent's declaration and account links from one committed state. An
+// agent removed meanwhile is an agent-subject denial, never a server error, so a gateway does not
+// treat the removal as a transient failure.
+func (r *GrantResolver) agentDefinition(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
+	definition, err := r.agentSubject.definitions.GetWithServiceAccountLinks(ctx, agentID)
+	if errors.Is(err, ports.ErrNotFound) || (err == nil && definition == nil) {
+		return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantMissing, DetailAgentMissing)
+	}
+	if err != nil {
+		return nil, NewServerErrorWithCause("failed to lookup agent", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAgentRepositoryUnavailable))
+	}
+	if definition.ID != agentID {
+		return nil, NewServerErrorWithCause("failed to lookup agent", errors.New("agent reader returned another agent")).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAgentRepositoryUnavailable))
+	}
+	return definition, nil
 }

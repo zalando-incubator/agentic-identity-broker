@@ -30,6 +30,7 @@ type Repositories struct {
 	AgentGrants                    ports.AgentGrantRepository
 	AgentGrantAgents               ports.AgentGrantAgentReader
 	AgentServiceAccountLinks       ports.AgentServiceAccountLinkLoader
+	AgentDefinitions               ports.AgentDefinitionSnapshotReader
 	ServiceAccountLinks            ports.ServiceAccountLinkRepository
 	UserGrants                     ports.UserGrantRepository
 	UserSessions                   ports.UserSessionRepository
@@ -142,6 +143,34 @@ func (s *Storage) AgentGrants() ports.AgentGrantRepository              { return
 func (s *Storage) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader {
 	return s.Repos.AgentServiceAccountLinks
 }
+
+// AgentDefinitions reads the agent and its links through the configured repositories, unless a
+// test sets its own reader.
+func (s *Storage) AgentDefinitions() ports.AgentDefinitionSnapshotReader {
+	if s.Repos.AgentDefinitions != nil {
+		return s.Repos.AgentDefinitions
+	}
+	return agentDefinitions{agents: s.Repos.Agents, links: s.Repos.AgentServiceAccountLinks}
+}
+
+// agentDefinitions composes the agent and link fakes; fakes have no concurrent writers, so two
+// reads stand for one snapshot.
+type agentDefinitions struct {
+	agents ports.AgentRepository
+	links  ports.AgentServiceAccountLinkLoader
+}
+
+func (d agentDefinitions) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*domstorage.Agent, error) {
+	agent, err := d.agents.Get(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.links.LoadServiceAccountLinks(ctx, []*domstorage.Agent{agent}); err != nil {
+		return nil, err
+	}
+	return agent, nil
+}
+
 func (s *Storage) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return s.Repos.ServiceAccountCeilings
 }
