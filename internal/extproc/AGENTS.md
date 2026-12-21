@@ -293,6 +293,7 @@ Read `internal/extproc/config/validate.go` for current validation rules rather t
 - Keep token-bound permission sets and broker identity in the same cache window.
 - Keep bounded stale-token fallback separate from approval freshness rules.
 - Do not extend the fixed `staleUntil` deadline after transient failures.
+- Remove the cached token on an authoritative broker denial without a recovery URL, so a later transient failure cannot fall back to refused access.
 
 - Only absent or null `expires_in` uses `cache.default_ttl`. Explicit nonpositive lifetime is not cached or available for outage fallback.
 - Positive lifetime uses a fresh-cache margin of `max(10s, 10% of lifetime)`, limited to half the lifetime. There is no one-second minimum. `cache.max_ttl` caps all cache use.

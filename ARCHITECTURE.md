@@ -1082,7 +1082,7 @@ A configured detector fully replaces the default and must reference `subject_tok
 **Decision order** (binding; each denial is `access_denied` with one reason and no `error_uri` or `scope`):
 
 1. Agent Grant read by Agent UUID: absent `grant_missing`, `valid_until` passed `grant_expired`.
-Steps 2–4 read the Agent's declaration and its Account Links in one statement (`AgentDefinitionSnapshotReader`), so they check a declaration and follow a link committed together; an agent subject whose Agent is not registered, or was removed meanwhile, is denied (`agent_missing`), never a server error.
+Steps 2–4 read the Agent's declaration and its Account Links in one statement (`AgentDefinitionSnapshotReader`), so they check a declaration and follow a link committed together; an agent subject whose Agent is not registered, was removed meanwhile or is not found by the configured agent resolver is denied (`agent_missing`; the delegation check states `grant_missing`), never a server error.
 
 2. `capability.AgentGrantStale` over the cached permission-set and capability definitions: `grant_stale` for every service.
 3. Coverage with `servicescope.Cover` (agent cap included): the existing coverage details, or the effective scopes. An undeclared or missing set found here is `grant_stale`.

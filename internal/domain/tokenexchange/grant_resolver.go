@@ -209,6 +209,12 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		_, _ = security.FinalizeCaptureHolder(ctx, principal, callingPeer)
 	}
 	if err != nil {
+		var tokenErr *TokenExchangeError
+		if subjectCategory == id.SubjectCategoryAgent && errors.As(err, &tokenErr) && tokenErr.Diagnostic().Detail() == DetailAgentMissing {
+			// The configured agent resolver found no registered agent, for example one removed
+			// meanwhile: the same denial as for an extracted UUID that names no agent.
+			return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantMissing, DetailAgentMissing).WithCause(err)
+		}
 		return nil, err
 	}
 
@@ -262,7 +268,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		if errors.Is(err, ports.ErrNotFound) && subjectCategory == id.SubjectCategoryAgent {
 			// An agent subject naming no registered agent, for example one deleted meanwhile, is
 			// denied, so a gateway never takes the removal for a transient failure.
-			return nil, agentSubjectDenial(stage, agentDenialGrantMissing, DetailAgentMissing).WithCause(err)
+			return nil, agentSubjectDenial(StageGrantAuthorization, agentDenialGrantMissing, DetailAgentMissing).WithCause(err)
 		}
 		if errors.Is(err, ports.ErrNotFound) {
 			return nil, NewServerErrorWithCause("agent is not configured", err).WithDiagnostic(NewDiagnostic(stage, DetailAgentMissing))

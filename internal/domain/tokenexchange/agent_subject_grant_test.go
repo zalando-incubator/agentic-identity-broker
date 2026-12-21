@@ -806,6 +806,60 @@ func TestAgentSubjectResolve_RemovedAgentIsADenialNotAServerError(t *testing.T) 
 	assert.Equal(t, DetailAgentMissing, exchangeErr.Diagnostic().Detail())
 }
 
+func TestAgentSubjectEvaluation_RemovedAgentIsADecision(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.agentRepo.err = ports.ErrNotFound
+	decision := f.evaluate(t, f.selfToken(t, nil))
+	require.Equal(t, DecisionDeny, decision.Kind, "an AuthZEN client gets decision false, not a server error: %+v", decision.Diagnostic)
+	assert.Equal(t, DetailGrantMissing, decision.Detail, "the wire code stays within the published enumeration")
+	assert.Equal(t, DetailAgentMissing, decision.Diagnostic.Detail(), "audit keeps the precise reason")
+	assert.Empty(t, decision.ConsentURL)
+}
+
+func TestAgentSubjectResolve_AgentResolverFindingNoAgentIsADenial(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.detector = "subject_token.sub.startsWith('workload-')"
+	missing := NewServerErrorWithCause("no agent configured for the subject identity", ports.ErrNotFound).
+		WithDiagnostic(NewDiagnostic(StageIdentityResolution, DetailAgentMissing))
+	for _, tc := range []struct {
+		name     string
+		detector string
+		claims   map[string]interface{}
+		code     string
+	}{
+		{"agent subject", f.detector, map[string]interface{}{"sub": "workload-1", "kind": "workload", "azp": "removed-client"}, "access_denied"},
+		{"human subject", f.detector, map[string]interface{}{"sub": "alice@example.com", "azp": "removed-client"}, "server_error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: f.keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
+			require.NoError(t, err)
+			celEvaluator, err := NewCELEvaluator(CELEvaluatorConfig{
+				PrincipalExpression:      "subject_token.sub",
+				AgentIDExpression:        "resolveAgentIdByClientId(subject_token.azp)",
+				AgentSubjectExpression:   tc.detector,
+				AuthorizationExpression:  "true",
+				EvaluationTimeout:        100 * time.Millisecond,
+				ResolveAgentIDByClientID: func(string) (string, error) { return "", missing },
+			})
+			require.NoError(t, err)
+			resolver := f.resolver(t)
+			resolver.jwtValidator, resolver.celEvaluator = jwtValidator, celEvaluator
+			_, err = resolver.Resolve(security.WithCaptureHolder(context.Background(), security.NewCaptureHolder(security.TransportCapture{})),
+				GrantResolutionRequest{
+					SubjectToken:       f.token(t, tc.claims),
+					ClientAssertion:    f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+					Resource:           evaluationResource,
+					GrantType:          "urn:ietf:params:oauth:grant-type:token-exchange",
+					RequireCallingPeer: true,
+				})
+			var exchangeErr *TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, tc.code, exchangeErr.Code())
+			assert.Equal(t, DetailAgentMissing, exchangeErr.Diagnostic().Detail())
+		})
+	}
+}
+
 func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {
 	f := newAgentSubjectFixture(t)
 	resolved := agentResolvedGrant(f, t)
