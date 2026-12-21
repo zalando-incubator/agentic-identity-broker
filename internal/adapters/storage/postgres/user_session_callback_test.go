@@ -28,7 +28,7 @@ func TestCreateIfAbsentKeepsConcurrentCallbackWinner(t *testing.T) {
 	results := make(chan result, 2)
 	for _, token := range []string{"first-account", "second-account"} {
 		now := time.Now().UTC()
-		candidate := &storage.UserSession{
+		candidate := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, CallbackID: token,
 			UpstreamClientID:     new(id.ClientID(token)),
 			EncryptedAccessToken: []byte(token), TokenType: "Bearer", Scope: []string{"repo"},

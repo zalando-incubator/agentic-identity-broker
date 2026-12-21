@@ -412,7 +412,7 @@ broker:
 
   # Domain event ledger and retention in each broker replica
   domainEvents:
-    # -- Enable ledger writes and retention. Disabling leaves existing rows unchanged.
+    # -- Enable ledger writes, retention, and the activity API (GET /api/me/activity). Disabling leaves existing rows unchanged.
     enabled: false
     # -- Append context deadline (Go duration, 100ms-10s inclusive), not total logging or request latency.
     writeTimeout: "1s"

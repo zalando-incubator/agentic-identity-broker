@@ -4,6 +4,7 @@ package app
 import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/activity"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/admin"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/consent"
@@ -16,6 +17,8 @@ import (
 type AdminHandlers struct {
 	// Agents handler for admin API - manages agent CRUD operations
 	Agents *admin.AgentsHandler
+
+	AgentSelfGrant *admin.AgentSelfGrantHandler
 
 	// Services handler for admin API - manages OAuth2 service CRUD operations
 	Services *admin.ServicesHandler
@@ -50,6 +53,9 @@ type AdminHandlers struct {
 type EnduserHandlers struct {
 	// UserInfo handler for GET /api/me - returns current user information
 	UserInfo *consent.UserInfoHandler
+
+	// Activity handler for GET /api/me/activity
+	Activity *activity.ListHandler
 
 	// Consent handlers for /api/consent routes
 	Agents      *consent.AgentsHandler

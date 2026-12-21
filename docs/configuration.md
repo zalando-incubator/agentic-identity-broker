@@ -358,7 +358,7 @@ Each successful confidential-provider secret decryption emits `event` `service.t
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `domain_events.enabled` | bool | `false` | `true`, `false` | No | `IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED` | `--domain_events.enabled` | Enable ledger writes and retention. Disabling leaves existing rows in place. |
+| `domain_events.enabled` | bool | `false` | `true`, `false` | No | `IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED` | `--domain_events.enabled` | Enable ledger writes, retention, and the activity API (`GET /api/me/activity`). Disabling leaves existing rows in place, and the activity API then returns `404`. |
 | `domain_events.write_timeout` | Go duration string | `1s` | `100ms`–`10s` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_WRITE_TIMEOUT` | `--domain_events.write_timeout` | Deadline for a ledger write, not for the request. A timed-out write can still commit. |
 | `domain_events.retention.period` | Go duration string | `2160h` (90 days) | `24h`–`8760h` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_PERIOD` | `--domain_events.retention.period` | Storage age after which a row is eligible for deletion. Maximum is 365 days. |
 | `domain_events.retention.interval` | Go duration string | `1h` | `1s`–`24h` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_INTERVAL` | `--domain_events.retention.interval` | Time between retention runs in each replica. The first run is immediate. |
@@ -573,6 +573,7 @@ Pre-authentication mode allows the Identity Broker to trust authenticated princi
 - Maximum principal length: 200 characters (longer principals are rejected with 400 Bad Request)
 - Empty/missing headers result in 401 Unauthorized on protected routes
 - Optional authentication routes allow missing principals
+- The broker stores grants, sessions, and activity under the principal value. A principal value must identify the same person while data is stored under it. Before you change the principal source (the header, the JWT issuer, or `claim_extraction.principal_expression`), make sure that each value still identifies the same person. If the new source can give a value to a different person, delete the data stored under that value first.
 
 **JWT pre-authentication (both servers):** Configure `server.enduser.authentication.jwt` and
 `server.admin.authentication.jwt` independently. For Helm, set the corresponding

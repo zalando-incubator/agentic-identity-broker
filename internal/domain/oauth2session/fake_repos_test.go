@@ -237,3 +237,15 @@ func (r *testSigningKeyRepository) KeySetVersion(context.Context) (int64, error)
 	}
 	return 0, nil
 }
+
+func (r *testGrantRepository) ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error) {
+	panic("unexpected ListByPrincipalAndAgent")
+}
+
+func (r *testGrantRepository) FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+	panic("unexpected FindByPrincipalAndAgent")
+}
+
+func (r *testGrantRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListByPrincipal")
+}

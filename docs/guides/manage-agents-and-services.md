@@ -874,6 +874,9 @@ curl -X DELETE http://localhost:14000/api/services/company-platform/service-acco
 ```
 
 The broker answers `204` and erases the stored token. `If-Match` works as for `PUT`.
+Deletion returns `409` while any agent links the account, even without an active self-grant.
+Remove that link from every agent first; revoking a self-grant does not remove links.
+Renaming the account does not break UUID-based links.
 
 A service that still holds a service account cannot be deleted: `DELETE /api/services/{service-id}`
 answers `409` with `cannot delete service: N service account(s) are attached to it`. Remove the
@@ -1072,6 +1075,10 @@ The fields:
   list to use every capability of the set as the set defines it; an empty list or `null` returns
   **400**. Every listed capability must be in the set, at most once, and an entry may not mark
   optional a capability the set marks mandatory; both return **400**.
+- `service_account_links` — Optional map of service UUID to service-account UUID. Each account
+  must belong to that service. Links choose accounts, not capabilities; there is no automatic
+  choice, even when a service holds just one account. See
+  [Grant an agent capabilities for its own use](#grant-an-agent-capabilities-for-its-own-use).
 - `client_id` — Optional. Use it only for an agent that uses an upstream OAuth2 client ID.
   Omit it for agents identified in another way.
 - `external_id` — Optional external governance identifier, such as a URN. In Admin API 3.0.0 a set value must be non-empty and unique across agents by exact, case-sensitive equality. Any number of agents may omit it or store null. Empty strings return `400 validation failed`; a value held by another agent returns `409 conflict`.
@@ -1170,6 +1177,7 @@ Collection PUT's replacement policy is not a general patch:
 | `external_id` | Take selector | `400 invalid external_id` | Must equal selector |
 | Three metadata URLs | Clear | Clear | Replace |
 | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | Empty | Empty | Replace whole collection |
+| `service_account_links` | Clear all links | Clear all links | Replace whole map; `{}` clears |
 | `display_name`, `description`, `permission_sets` | Reject | Reject | Replace; references must be valid |
 | `metadata` | Empty | `400 validation failed` | Replace both maps |
 | `metadata.labels`, `metadata.annotations` | Empty | Empty | Replace that map |
@@ -1221,6 +1229,176 @@ curl -X POST http://localhost:14000/api/agents \
 ```
 
 The fetched CIMD document must also list `github-app://oauth/callback`. Without the Agent entry, the broker rejects the whole document, including its web callbacks. The broker matches private-use callbacks character for character in both lists. Register the lowercase, unencoded URI shown in the document. Web callbacks for a CIMD client come from the document, not the Agent list.
+
+## Grant an agent capabilities for its own use
+
+Admin API **4.2.0** adds one self-grant per agent on the admin server. An administrator
+selects capabilities and, separately, links service accounts on the agent definition.
+These are saved administrative choices only: this release enables no machine token exchange,
+machine sessions, agent AuthZEN/OPA context or approval authentication. Future machine access
+belongs to issue #473. This resource is not Self-Agent Issuance (local impersonation), which
+continues independently. Human consent and the end-user API are unchanged, even for a human
+whose principal text equals the agent UUID.
+
+### Choose accounts with a complete agent definition
+
+Use the stable **agent UUID** for routing. Link keys and values must be service and account
+UUIDs, never canonical names; `Prefer: reference-id=canonical` does not change the link map.
+Agent POST, ID-addressed PUT and External ID reconciliation all accept it.
+
+**Every agent PUT is a full replacement, not a link patch.** Omitted or `null`
+`service_account_links` clears every link, just like `{}`. Repeat every link you intend to keep,
+along with the complete desired agent definition, including metadata and optional collections.
+Update registry-sync clients to preserve the member before setting links they should retain.
+Agent PUT has no `If-Match` protection; coordinate definition writers to avoid lost updates.
+
+For this example, first create a Platform service with scopes `read` and `write`, a
+`jwt_bearer` account with ceiling `[read, write]`, and two capabilities needing those scopes:
+Read and Write. Define a Reader set with mandatory Read and an Operator set with optional
+Write. Use the creation instructions above, with these names/scopes instead of the Google
+examples. Record the **returned UUIDs**, replacing the sample values below. The account must
+belong to Platform. Run the following in one Bash shell with `curl` and `jq` installed:
+
+```bash
+set -euo pipefail
+ADMIN=http://localhost:14000
+SERVICE_ID=880e8400-e29b-41d4-a716-446655440010
+ACCOUNT_ID=990e8400-e29b-41d4-a716-446655440020
+READER_SET_ID=770e8400-e29b-41d4-a716-446655440001
+OPERATOR_SET_ID=770e8400-e29b-41d4-a716-446655440002
+WRITE_CAPABILITY_ID=660e8400-e29b-41d4-a716-446655440002
+
+jq -n --arg reader "$READER_SET_ID" --arg operator "$OPERATOR_SET_ID" '{
+  canonical_id: "triage-bot",
+  display_name: "Triage Bot",
+  description: "Reads Platform data and optionally writes triage updates",
+  permission_sets: [
+    {permission_set_id: $reader, requirement_type: "mandatory"},
+    {permission_set_id: $operator, requirement_type: "optional"}
+  ],
+  service_requirements: [], redirect_uris: [], allowed_scopes: [], client_uris: [],
+  metadata: {}, service_account_links: {}
+}' > agent-definition.json
+curl --fail-with-body -sS -X POST "$ADMIN/api/agents" \
+  -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+  --data-binary @agent-definition.json > agent-created.json
+AGENT_ID=$(jq -er '.id' agent-created.json)
+
+jq --arg service "$SERVICE_ID" --arg account "$ACCOUNT_ID" \
+  '.service_account_links[$service] = $account' agent-definition.json > agent-linked.json
+curl --fail-with-body -sS -X PUT "$ADMIN/api/agents/$AGENT_ID" \
+  -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+  --data-binary @agent-linked.json
+```
+
+Creation returns `201`; the replacement returns `200` and echoes the link map. Keep
+`agent-linked.json` as this new agent's complete desired definition. For an existing agent,
+use its own complete definition instead; do not overwrite it with this minimal example or
+copy a GET response's read-only fields into a request. Preserve all unrelated fields and links
+when changing one account. Invalid/mismatched UUID links return `400` without a partial update.
+
+### Save explicit optional selections
+
+The broker adds all mandatory agent sets and all mandatory effective capabilities within each
+granted set. Optional sets stay ungranted unless named. Within a selected set, omitted or empty
+`granted_capability_ids` selects only mandatory capabilities, not all optional capabilities.
+Every resulting set must be nonempty: if a mandatory set contains only optional capabilities,
+explicitly select at least one, or the whole write returns `400` naming that set. The same rule
+applies to an explicitly selected optional set. Undeclared sets, ineligible capabilities and
+duplicate references also return `400` without changing the saved grant.
+
+Select optional Operator/Write explicitly; Reader/Read is added automatically in this fixture:
+
+```bash
+jq -n --arg set "$OPERATOR_SET_ID" --arg cap "$WRITE_CAPABILITY_ID" '{
+  granted_permission_sets: [{permission_set_id: $set, granted_capability_ids: [$cap]}]
+}' > grant-request.json
+curl --fail-with-body -sS -D grant-created.headers -o grant-created.json \
+  -X PUT "$ADMIN/api/agents/$AGENT_ID/self-grant" \
+  -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+  --data-binary @grant-request.json
+```
+
+The first PUT returns `201`, a UUID-addressed `Location` and a strong `ETag`.
+The body contains Reader/Read and Operator/Write as explicit saved UUID selections. Writes
+accept UUID or canonical set/capability references, but responses always use saved UUIDs in
+stored order. Later declaration expansion never adds capabilities to the saved grant.
+
+`valid_until` is optional and, when provided, must be a future RFC 3339 timestamp.
+Omission or `null` means indefinite and clears an earlier expiry on replacement. No-expiry
+reads omit the field. Expired grants remain readable with their saved selection and expiry,
+but an expired body cannot be resubmitted unchanged: choose a future expiry or remove it.
+
+### Read, replace and revoke with the returned ETag
+
+```bash
+curl --fail-with-body -sS -D grant-read.headers -o grant-saved.json \
+  -H 'X-Remote-User: admin@example.com' \
+  "$ADMIN/api/agents/$AGENT_ID/self-grant"
+ETAG=$(awk 'tolower($1) == "etag:" {sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); print}' grant-read.headers)
+test -n "$ETAG"
+curl --fail-with-body -sS -D grant-replaced.headers -o grant-replaced.json \
+  -X PUT "$ADMIN/api/agents/$AGENT_ID/self-grant" \
+  -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+  -H "If-Match: $ETAG" --data-binary @grant-saved.json
+cmp grant-saved.json grant-replaced.json
+REPLACED_ETAG=$(awk 'tolower($1) == "etag:" {sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); print}' grant-replaced.headers)
+test "$ETAG" = "$REPLACED_ETAG"
+```
+
+GET and replacement return `200`. While the definitions, links and ceilings still validate,
+this read-to-write no-op keeps the same bytes and ETag, even after declaration or capability
+ordering changes. Canonical-name renames do not change either. This resource ignores
+`Prefer: reference-id=canonical`, returning neither `Preference-Applied` nor preference-related
+`Vary`. Preserve the full opaque ETag, including quotes; never parse or construct it.
+
+`If-Match` is optional for PUT and DELETE. Stale validators return `412` with no mutation;
+weak or malformed validators return `400`. Supply one validator, not a list or `*`.
+A valid precondition cannot override invalid input.
+Without a precondition the last writer wins; contention can still return `412`, requiring a
+fresh read and validation. Delete/recreate always changes the ETag, even for an identical body:
+the old validator cannot replace or delete the new incarnation. Unknown agents and absent
+grants return `404` on read/delete.
+
+After the no-op above, revoke using the current validator:
+
+```bash
+curl --fail-with-body -sS -X DELETE "$ADMIN/api/agents/$AGENT_ID/self-grant" \
+  -H 'X-Remote-User: admin@example.com' -H "If-Match: $ETAG"
+```
+
+Deletion returns `204`. It leaves account links, service accounts and all human grants,
+sessions, refresh tokens and approvals untouched. To unlink Platform, remove only its entry
+from this agent's complete desired definition and resubmit it:
+
+```bash
+jq --arg service "$SERVICE_ID" 'del(.service_account_links[$service])' \
+  agent-linked.json > agent-unlinked.json
+curl --fail-with-body -sS -X PUT "$ADMIN/api/agents/$AGENT_ID" \
+  -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+  --data-binary @agent-unlinked.json
+```
+
+Account deletion remains `409` until every agent's link is removed, independently of grants.
+
+### Understand the limits of write-time feedback
+
+A mandatory capability within a granted set requires links for all of its services. An optional
+granted capability may use an unlinked service; a mandatory Agent ServiceRequirement alone
+does not require a link. For every linked service, the raw union of granted capability scopes
+must fit the account ceiling, even if the agent's required scopes are narrower. `jwt_bearer`
+uses literal scope containment: `drive` does not include `drive.readonly`, and colon-containing
+scopes have no hierarchy. An unsupported linked account kind rejects the whole write with
+`400` naming the service, even for an unused or scope-less service.
+
+These are **advisory checks at write time**, not runtime authorization or permanent validity.
+Valid declaration/link changes, link removal, ceiling tightening and permitted capability-scope
+changes remain possible even when they make a saved grant stale. Reads retain saved choices;
+rewrites revalidate them. No credential is decrypted or returned by self-grant/link management.
+Issue #473 must implement current-state, expiry and ceiling enforcement before machine access.
+
+A database rollback through migration **061 loses saved account choices**. Re-establish links
+explicitly after re-upgrade; the broker never reconstructs them or chooses a default account.
 
 ## Label and annotate admin objects
 

@@ -479,7 +479,7 @@ func init() {
 	rootCmd.PersistentFlags().Duration("token_refresh.health_metrics.query_timeout", 0, "session health count query timeout (default: 5s)")
 
 	// Domain event ledger configuration flags
-	rootCmd.PersistentFlags().Bool("domain_events.enabled", false, "store typed domain events and run retention (default: false)")
+	rootCmd.PersistentFlags().Bool("domain_events.enabled", false, "store typed domain events, run retention, and serve the activity API (default: false)")
 	rootCmd.PersistentFlags().Duration("domain_events.write_timeout", 0, "ledger append timeout, 100ms to 10s (default: 1s)")
 	rootCmd.PersistentFlags().Duration("domain_events.retention.period", 0, "ledger retention period, 24h to 8760h (default: 2160h)")
 	rootCmd.PersistentFlags().Duration("domain_events.retention.interval", 0, "ledger retention interval, 1s to 24h (default: 1h)")

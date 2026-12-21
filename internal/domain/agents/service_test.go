@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,151 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type linkAccountRepository struct {
+	get func(context.Context, id.ServiceID, id.ServiceAccountID) (*model.ServiceAccount, error)
+}
+
+var _ ServiceAccountReader = (*linkAccountRepository)(nil)
+
+func (r *linkAccountRepository) Get(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+	return r.get(ctx, serviceID, accountID)
+}
+
+func TestWritesRejectInvalidServiceAccountLinks(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		for _, failure := range []string{"missing repository", "missing account", "wrong service", "wrong account", "nil account", "read failure"} {
+			t.Run(operation+"/"+failure, func(t *testing.T) {
+				repo := newMockAgentRepo()
+				existing := desiredAgent()
+				existing.ID = id.NewAgentID()
+				repo.agents[existing.ID] = existing.Copy()
+				before := existing.Copy()
+				candidate := existing.Copy()
+				serviceID, accountID := id.NewServiceID(), id.NewServiceAccountID()
+				candidate.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}
+				var logs bytes.Buffer
+				svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+				cause := errors.New("account repository unavailable")
+				reads := 0
+				if failure != "missing repository" {
+					svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, gotService id.ServiceID, gotAccount id.ServiceAccountID) (*model.ServiceAccount, error) {
+						reads++
+						assert.Equal(t, serviceID, gotService)
+						assert.Equal(t, accountID, gotAccount)
+						switch failure {
+						case "missing account":
+							return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "account not found")
+						case "wrong service":
+							return &model.ServiceAccount{ID: accountID, ServiceID: id.NewServiceID()}, nil
+						case "wrong account":
+							return &model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: serviceID}, nil
+						case "nil account":
+							return nil, nil
+						default:
+							return nil, cause
+						}
+					}}
+				}
+				_, err := writeAgent(t, svc, repo, existing, candidate, operation)
+				assert.Equal(t, before, repo.agents[existing.ID])
+				assert.Len(t, repo.agents, 1)
+				assert.Empty(t, logs.String())
+				if failure != "missing repository" {
+					assert.Equal(t, 1, reads)
+				}
+				require.Error(t, err, "invalid links must fail closed before persistence")
+				switch failure {
+				case "missing account", "wrong service", "wrong account", "nil account":
+					requireValidationError(t, err, "service account "+accountID.String()+" is not an account of service "+serviceID.String())
+				case "read failure":
+					assert.ErrorIs(t, err, cause)
+				}
+			})
+		}
+	}
+}
+
+func TestWritesServiceAccountLinksDoNotValidateSavedGrantsOrCeilings(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		t.Run(operation, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			repo.agents[existing.ID] = existing.Copy()
+			candidate := existing.Copy()
+			serviceID, accountID := id.NewServiceID(), id.NewServiceAccountID()
+			candidate.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}
+			locked, reads := false, 0
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+			svc.WithWriteLock(beforeLock{commit: func() { locked = true }})
+			svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, gotService id.ServiceID, gotAccount id.ServiceAccountID) (*model.ServiceAccount, error) {
+				assert.True(t, locked, "account ownership must be read under the agent write lock")
+				assert.Equal(t, serviceID, gotService)
+				assert.Equal(t, accountID, gotAccount)
+				reads++
+				// Link writes check ownership only, not kind or grant ceiling eligibility.
+				return &model.ServiceAccount{ID: accountID, ServiceID: serviceID, Kind: "future-kind"}, nil
+			}})
+			_, err := writeAgent(t, svc, repo, existing, candidate, operation)
+			require.NoError(t, err)
+			assert.Equal(t, 1, reads)
+			linked := 0
+			for _, stored := range repo.agents {
+				if maps.Equal(candidate.ServiceAccountLinks, stored.ServiceAccountLinks) {
+					linked++
+				}
+			}
+			assert.Equal(t, 1, linked)
+		})
+	}
+}
+
+func TestUpdateServiceAccountLinksReplacesDesiredState(t *testing.T) {
+	serviceA, serviceB := id.NewServiceID(), id.NewServiceID()
+	accountA, accountB := id.NewServiceAccountID(), id.NewServiceAccountID()
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{"replace", map[id.ServiceID]id.ServiceAccountID{serviceB: accountB}},
+		{"nil clears", nil},
+		{"empty clears", map[id.ServiceID]id.ServiceAccountID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceA: accountA}
+			repo.agents[existing.ID] = existing.Copy()
+			desired := existing.Copy()
+			desired.ServiceAccountLinks = tc.links
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+			svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+				assert.Equal(t, serviceB, serviceID)
+				assert.Equal(t, accountB, accountID)
+				return &model.ServiceAccount{ID: accountID, ServiceID: serviceID}, nil
+			}}
+			if len(tc.links) == 0 {
+				svc.WithServiceAccounts(nil)
+			}
+			require.NoError(t, svc.Update(context.Background(), existing.ID, desired, UpdateInput{}))
+			assert.True(t, maps.Equal(tc.links, repo.agents[existing.ID].ServiceAccountLinks))
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &fields))
+			assert.Equal(t, "agents.agent.updated", fields["event"])
+			assert.Contains(t, fields, "service_account_links")
+			if len(tc.links) == 0 {
+				assert.Empty(t, fields["service_account_links"])
+			} else {
+				assert.Equal(t, map[string]any{serviceB.String(): accountB.String()}, fields["service_account_links"])
+			}
+			assert.Equal(t, map[string]any{serviceA.String(): accountA.String()}, fields["previous_observed_service_account_links"])
+		})
+	}
+}
 
 // --- hand-rolled mocks (domain convention) ---
 
@@ -524,7 +670,9 @@ func agentAuditFields(t *testing.T, record slog.Record) map[string]any {
 	assert.NotContains(t, fields, "trace_id", "direct domain calls must not invent a trace")
 	encoded, err := json.Marshal(fields)
 	require.NoError(t, err)
-	assert.NotContains(t, string(encoded), "PRIVATE_AGENT_METADATA")
+	for _, forbidden := range []string{"PRIVATE_AGENT_METADATA", "PRIVATE_ACCOUNT_CREDENTIAL", "PRIVATE_ACCOUNT_SUMMARY"} {
+		assert.NotContains(t, string(encoded), forbidden)
+	}
 	return fields
 }
 
@@ -546,6 +694,15 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 			{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeMandatory, RequireAllScopes: true},
 		},
 	}
+	serviceID := id.NewServiceID()
+	agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: id.NewServiceAccountID()}
+	svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+		return &model.ServiceAccount{
+			ID: accountID, ServiceID: serviceID,
+			Credential: model.NewEncryptedSecret([]byte("PRIVATE_ACCOUNT_CREDENTIAL")),
+			Summary:    model.CredentialSummary{Fingerprint: "PRIVATE_ACCOUNT_SUMMARY"},
+		}, nil
+	}})
 	want := agent.Copy()
 	coverRequirements(svc, agent.ServiceRequirements)
 	require.NoError(t, svc.Create(ctx, agent))
@@ -556,8 +713,10 @@ func TestCreateAuditContainsOnlyDefensiveTypedDefinitions(t *testing.T) {
 	agent.PermissionSets[0].PermissionSetID = id.NewPermissionSetID()
 	agent.ServiceRequirements[0].RequiredScopes[0] = "mutated"
 	agent.ServiceRequirements[1].RequireAllScopes = false
+	agent.ServiceAccountLinks[serviceID] = id.NewServiceAccountID()
 	fields := agentAuditFields(t, capture.records[0])
-	require.Len(t, fields, 4)
+	require.Len(t, fields, 5)
+	assert.Equal(t, want.ServiceAccountLinks, fields["service_account_links"])
 	assert.Equal(t, "agents.agent.created", fields["event"])
 	assert.Equal(t, want.ID, fields["agent_id"])
 	assert.Equal(t, want.PermissionSets, fields["permission_sets"])
@@ -573,6 +732,8 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 		},
 		UpdatedAt: time.Date(2026, 10, 8, 12, 3, 4, 123456789, time.FixedZone("offset", 2*60*60)),
 	}
+	serviceID := id.NewServiceID()
+	previous.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: id.NewServiceAccountID()}
 	wantPrevious := previous.Copy()
 	agent := &storage.Agent{
 		DisplayName: "PRIVATE_AGENT_METADATA", Description: "PRIVATE_AGENT_METADATA",
@@ -582,6 +743,7 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 			{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeMandatory, RequireAllScopes: true},
 		},
 	}
+	agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceID: id.NewServiceAccountID()}
 	wantNew := agent.Copy()
 	writes := 0
 	repo := newMockAgentRepo()
@@ -592,10 +754,18 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 		previous.PermissionSets[0].RequirementType = storage.RequirementTypeMandatory
 		previous.ServiceRequirements[0].RequiredScopes[0] = "overwritten"
 		previous.UpdatedAt = time.Now()
+		previous.ServiceAccountLinks[serviceID] = id.NewServiceAccountID()
 		return nil
 	}
 	capture := &agentAuditCapture{}
 	svc := NewService(repo, &mockServiceReqValidator{}, slog.New(capture), true, nil)
+	svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+		return &model.ServiceAccount{
+			ID: accountID, ServiceID: serviceID,
+			Credential: model.NewEncryptedSecret([]byte("PRIVATE_ACCOUNT_CREDENTIAL")),
+			Summary:    model.CredentialSummary{Fingerprint: "PRIVATE_ACCOUNT_SUMMARY"},
+		}, nil
+	}})
 	ctx := context.WithValue(context.Background(), agentAuditContextKey{}, "operation-context")
 	coverRequirements(svc, agent.ServiceRequirements)
 	require.NoError(t, svc.Update(ctx, previous.ID, agent, UpdateInput{}))
@@ -605,8 +775,11 @@ func TestUpdateAuditPreservesObservedBeforeAndNewDefinitions(t *testing.T) {
 	assert.Equal(t, "operation-context", capture.contexts[0].Value(agentAuditContextKey{}))
 	agent.PermissionSets[0].PermissionSetID = id.NewPermissionSetID()
 	agent.ServiceRequirements[0].RequiredScopes[0] = "mutated"
+	agent.ServiceAccountLinks[serviceID] = id.NewServiceAccountID()
 	fields := agentAuditFields(t, capture.records[0])
-	require.Len(t, fields, 7)
+	require.Len(t, fields, 9)
+	assert.Equal(t, wantNew.ServiceAccountLinks, fields["service_account_links"])
+	assert.Equal(t, wantPrevious.ServiceAccountLinks, fields["previous_observed_service_account_links"])
 	assert.Equal(t, "agents.agent.updated", fields["event"])
 	assert.Equal(t, previous.ID, fields["agent_id"])
 	assert.Equal(t, wantNew.PermissionSets, fields["permission_sets"])
@@ -945,7 +1118,87 @@ func TestWritesCoverServiceRequirementsThroughCapabilities(t *testing.T) {
 	missingDefinition.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: f.set.ID, RequirementType: storage.RequirementTypeOptional}}
 	missingDefinition.ServiceRequirements = both
 	svc = NewService(repo, &mockServiceReqValidator{}, slog.Default(), true, capabilitySets{f.set.ID: f.set}).WithCapabilities(definitionsResolver{})
-	requireValidationError(t, svc.Create(context.Background(), missingDefinition), "not covered by any permission set")
+	requireValidationError(t, svc.Create(context.Background(), missingDefinition), "capability "+f.capA.String()+" does not exist")
+}
+
+func cachedDefinitions(resolver capability.Resolver) *capability.Service {
+	return capability.NewService(
+		struct {
+			ports.CapabilityGroupRepository
+		}{},
+		definitionRepository{resolver: resolver},
+		struct {
+			ports.CapabilityGrantReferenceCounter
+		}{},
+		struct{ capability.ServiceLookup }{},
+		slog.Default(),
+	)
+}
+
+type definitionRepository struct {
+	ports.CapabilityRepository
+	resolver capability.Resolver
+}
+
+func (r definitionRepository) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storage.Capability, error) {
+	return r.resolver.GetByIDs(ctx, ids)
+}
+
+func TestWritesUseCurrentCapabilitiesDespiteAnotherInstancesCache(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		t.Run(operation, func(t *testing.T) {
+			f := newCapabilityFixture()
+			repo := newMockAgentRepo()
+			current := definitionsResolver(f.catalog.Definitions())
+			cached := cachedDefinitions(current)
+			before, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.capA})
+			require.NoError(t, err)
+			require.Len(t, before, 1)
+			definition := current[f.capA]
+			definition.ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: f.serviceB, Scopes: []string{"b"}}}
+			current[f.capA] = definition
+
+			svc := f.service(repo).WithCapabilities(current).WithWriteLock(beforeLock{commit: func() {}})
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			repo.agents[existing.ID] = existing.Copy()
+			candidate := desiredAgent()
+			candidate.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}
+			candidate.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: f.serviceA, RequirementType: storage.RequirementTypeMandatory}}
+			_, err = writeAgent(t, svc, repo, existing, candidate, operation)
+			requireValidationError(t, err, "not covered by any permission set")
+			after, err := cached.GetByIDs(context.Background(), []id.CapabilityID{f.capA})
+			require.NoError(t, err)
+			assert.Equal(t, before, after, "ordinary reads keep the other instance's TTL snapshot")
+		})
+	}
+}
+
+func TestWritesRejectMissingCapabilityDefinitions(t *testing.T) {
+	for _, operation := range agentWriteOperations {
+		for _, mode := range []string{"listed", "inherited", "missing set"} {
+			t.Run(operation+"/"+mode, func(t *testing.T) {
+				f := newCapabilityFixture()
+				repo := newMockAgentRepo()
+				svc := f.service(repo).WithCapabilities(definitionsResolver{})
+				existing := desiredAgent()
+				existing.ID = id.NewAgentID()
+				repo.agents[existing.ID] = existing.Copy()
+				candidate := desiredAgent()
+				entry := f.entry(listed(f.capA, storage.RequirementTypeMandatory))
+				if mode != "listed" {
+					entry.Capabilities = nil
+				}
+				if mode == "missing set" {
+					svc.permissionSets = capabilitySets{}
+				}
+				candidate.PermissionSets = []storage.AgentPermissionSetEntry{entry}
+				_, err := writeAgent(t, svc, repo, existing, candidate, operation)
+				requireValidationError(t, err, "does not exist")
+				assert.Equal(t, existing, repo.agents[existing.ID])
+			})
+		}
+	}
 }
 
 type definitionsResolver capability.Definitions

@@ -161,7 +161,7 @@ The stakeholder confirmed end-user version `1.1.0` under D-D on the same date. T
 
 ## 7. Increment 3 (issue #753): client name
 
-The canonical end-user OpenAPI `info.version` changes from `2.3.0` to `2.4.0` (API-015). The change is additive.
+The canonical end-user OpenAPI `info.version` changes from `2.4.0` to `2.5.0` (API-015). The change is additive.
 Both closed variants gain the optional, non-empty member `client_name`.
 The broker sets it from `third_party_oauth2.client_name` when that value is non-blank, and omits it otherwise (FR-050).
 The required members, status, headers, `404` responses and JWK Set are unchanged.

@@ -17,7 +17,7 @@ import (
 // It reads grant and session metadata without decrypting tokens or refreshing them.
 func CheckConsent(
 	ctx context.Context,
-	grants ports.UserGrantRepository,
+	grants ports.UserGrantQueryRepository,
 	sessions ports.UserSessionRepository,
 	permissionSets servicescope.PermissionSetLookup,
 	capabilities capability.Resolver,
@@ -141,7 +141,7 @@ func CheckConsent(
 
 // CheckConsent uses the consent service's repositories and the resolved agent.
 func (s *Service) CheckConsent(ctx context.Context, principal id.Principal, agent *storage.Agent) (ports.ConsentStatus, error) {
-	return CheckConsent(ctx, s.grantRepo, s.sessionRepo, s.psService, s.capabilities, principal, agent)
+	return CheckConsent(ctx, s.grantQueries, s.sessionRepo, s.psService, s.capabilities, principal, agent)
 }
 
 func resolvePermissionSets(ctx context.Context, lookup servicescope.PermissionSetLookup, setIDs []id.PermissionSetID) (map[id.PermissionSetID]*storage.PermissionSet, error) {

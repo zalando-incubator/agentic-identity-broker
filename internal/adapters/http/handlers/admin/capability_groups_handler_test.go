@@ -328,7 +328,8 @@ func TestCapabilityGroupsHandler_Update(t *testing.T) {
 		writeID, err := id.ParseCapabilityID(group.Capabilities[1].ID)
 		require.NoError(t, err)
 		require.NoError(t, h.grants.Create(context.Background(), &storage.UserGrant{
-			Principal: "user@example.com", AgentID: id.NewAgentID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     "user@example.com", AgentID: id.NewAgentID(),
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{writeID}}},
 		}))
 
@@ -377,7 +378,8 @@ func TestCapabilityGroupsHandler_Delete(t *testing.T) {
 		capabilityID, err := id.ParseCapabilityID(group.Capabilities[0].ID)
 		require.NoError(t, err)
 		grant := &storage.UserGrant{
-			Principal: "user@example.com", AgentID: id.NewAgentID(),
+			PrincipalKind: id.PrincipalKindHuman,
+			Principal:     "user@example.com", AgentID: id.NewAgentID(),
 			GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), GrantedCapabilityIDs: []id.CapabilityID{capabilityID}}},
 		}
 		require.NoError(t, h.grants.Create(context.Background(), grant))

@@ -47,6 +47,369 @@ func effective(capability storage.Capability, requirement storage.RequirementTyp
 	return EffectiveCapability{CapabilityID: capability.ID, RequirementType: requirement}
 }
 
+func TestAgentGrantSelection(t *testing.T) {
+	f := newFixture()
+	allOptional := set(entry(f.view, optional), entry(f.edit, optional), entry(f.post, optional))
+	withMandatory := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))
+	unknownSet, unknownCapability := id.NewPermissionSetID(), id.NewCapabilityID()
+	sets := map[id.PermissionSetID]*storage.PermissionSet{allOptional.ID: allOptional, withMandatory.ID: withMandatory}
+	grant := func(ps *storage.PermissionSet, capabilities ...id.CapabilityID) storage.GrantedPermissionSetEntry {
+		return storage.GrantedPermissionSetEntry{PermissionSetID: ps.ID, GrantedCapabilityIDs: capabilities}
+	}
+	declare := func(ps *storage.PermissionSet, requirement storage.RequirementType, capabilities ...storage.CapabilityEntry) storage.AgentPermissionSetEntry {
+		return storage.AgentPermissionSetEntry{PermissionSetID: ps.ID, RequirementType: requirement, Capabilities: capabilities}
+	}
+	tests := []struct {
+		name              string
+		declared          []storage.AgentPermissionSetEntry
+		requirements      []storage.ServiceRequirement
+		requested         []storage.GrantedPermissionSetEntry
+		want              []storage.GrantedPermissionSetEntry
+		errSet            id.PermissionSetID
+		errCapability     id.CapabilityID
+		missingDefinition bool
+	}{
+		{
+			name: "no declarations and no request selects nothing",
+		},
+		{
+			name:      "omitted agent capability list inherits eligibility but not optional selection",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.edit.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(allOptional, f.edit.ID)},
+		},
+		{
+			name:      "absent service requirements do not exclude multi-service capabilities",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.post.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(allOptional, f.post.ID)},
+		},
+		{
+			name:         "all services of a requested capability may be explicitly required",
+			declared:     []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requirements: []storage.ServiceRequirement{{ServiceID: f.google}, {ServiceID: f.slack}},
+			requested:    []storage.GrantedPermissionSetEntry{grant(allOptional, f.post.ID)},
+			want:         []storage.GrantedPermissionSetEntry{grant(allOptional, f.post.ID)},
+		},
+		{
+			name:         "one undeclared service excludes the entire requested capability",
+			declared:     []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requirements: []storage.ServiceRequirement{{ServiceID: f.google}},
+			requested:    []storage.GrantedPermissionSetEntry{grant(allOptional, f.post.ID)},
+			errSet:       allOptional.ID, errCapability: f.post.ID,
+		},
+		{
+			name:         "mandatory set with no service-eligible capabilities is rejected",
+			declared:     []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory)},
+			requirements: []storage.ServiceRequirement{{ServiceID: f.slack}},
+			errSet:       withMandatory.ID,
+		},
+		{
+			name:         "service exclusion is applied before mandatory filling",
+			declared:     []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory, entry(f.view, optional), entry(f.post, mandatory))},
+			requirements: []storage.ServiceRequirement{{ServiceID: f.google}},
+			want:         []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+		},
+		{
+			name:      "agent subset excludes a set capability",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional, entry(f.view, optional))},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.edit.ID)},
+			errSet:    allOptional.ID, errCapability: f.edit.ID,
+		},
+		{
+			name:      "agent tightening makes an optional capability mandatory",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional, entry(f.view, optional), entry(f.edit, mandatory))},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.view.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(allOptional, f.view.ID, f.edit.ID)},
+		},
+		{
+			name:      "agent cannot relax a mandatory set capability",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, optional, entry(f.view, optional), entry(f.edit, optional))},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory, f.edit.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID, f.edit.ID)},
+		},
+		{
+			name:     "omitted mandatory set and its mandatory capability are filled",
+			declared: []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory)},
+			want:     []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+		},
+		{
+			name:      "explicit empty mandatory set is filled",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory)},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory)},
+			want:      []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+		},
+		{
+			name:      "explicit optional set can be filled with its mandatory capability",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory)},
+			want:      []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+		},
+		{
+			name:      "already selected mandatory set and capability are not added twice",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory, entry(f.view, mandatory), entry(f.edit, optional))},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+		},
+		{
+			name:      "duplicate requested optional sets are rejected",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.view.ID), grant(allOptional, f.edit.ID)},
+			errSet:    allOptional.ID,
+		},
+		{
+			name:      "repeated mandatory set inputs are rejected rather than merged",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory)},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID), grant(withMandatory, f.view.ID)},
+			errSet:    withMandatory.ID,
+		},
+		{
+			name:      "duplicate optional capability inputs are rejected",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.edit.ID, f.edit.ID)},
+			errSet:    allOptional.ID, errCapability: f.edit.ID,
+		},
+		{
+			name:      "repeated mandatory capability inputs are rejected before filling",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, mandatory)},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID, f.view.ID)},
+			errSet:    withMandatory.ID, errCapability: f.view.ID,
+		},
+		{
+			name:      "unknown set is rejected when agent declarations are omitted",
+			requested: []storage.GrantedPermissionSetEntry{{PermissionSetID: unknownSet, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}},
+			errSet:    unknownSet,
+		},
+		{
+			name:      "known but undeclared set is rejected",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+			errSet:    withMandatory.ID,
+		},
+		{
+			name:      "unknown capability is rejected",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, unknownCapability)},
+			errSet:    allOptional.ID, errCapability: unknownCapability,
+		},
+		{
+			name:      "capability no longer in the set is ineligible even if agent lists it",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional, storage.CapabilityEntry{CapabilityID: unknownCapability, RequirementType: mandatory})},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, unknownCapability)},
+			errSet:    allOptional.ID, errCapability: unknownCapability,
+		},
+		{
+			name:      "missing selected capability definition fails closed",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.view.ID)},
+			errSet:    allOptional.ID, errCapability: f.view.ID, missingDefinition: true,
+		},
+		{
+			name:      "selected optional set must not remain empty",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional)},
+			errSet:    allOptional.ID,
+		},
+		{
+			name:     "mandatory set with only optional capabilities must not remain empty",
+			declared: []storage.AgentPermissionSetEntry{declare(allOptional, mandatory)},
+			errSet:   allOptional.ID,
+		},
+		{
+			name:      "mandatory set with an explicit optional selection is nonempty",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, mandatory)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.edit.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(allOptional, f.edit.ID)},
+		},
+		{
+			name:      "sets follow declaration order and capabilities follow set order not request order",
+			declared:  []storage.AgentPermissionSetEntry{declare(withMandatory, optional), declare(allOptional, optional)},
+			requested: []storage.GrantedPermissionSetEntry{grant(allOptional, f.post.ID, f.edit.ID, f.view.ID), grant(withMandatory, f.post.ID, f.edit.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID, f.edit.ID, f.post.ID), grant(allOptional, f.view.ID, f.edit.ID, f.post.ID)},
+		},
+		{
+			name:      "reversed declarations and agent capability order still use current declaration and set order",
+			declared:  []storage.AgentPermissionSetEntry{declare(allOptional, optional, entry(f.post, optional), entry(f.edit, optional), entry(f.view, optional)), declare(withMandatory, mandatory)},
+			requested: []storage.GrantedPermissionSetEntry{grant(withMandatory, f.edit.ID), grant(allOptional, f.post.ID, f.edit.ID, f.view.ID)},
+			want:      []storage.GrantedPermissionSetEntry{grant(allOptional, f.view.ID, f.edit.ID, f.post.ID), grant(withMandatory, f.view.ID, f.edit.ID)},
+		},
+		{
+			name:     "unselected optional set is not granted even when it contains mandatory capabilities",
+			declared: []storage.AgentPermissionSetEntry{declare(withMandatory, optional)},
+		},
+		{
+			name:     "mandatory filling does not select optional sets or optional capabilities",
+			declared: []storage.AgentPermissionSetEntry{declare(allOptional, optional), declare(withMandatory, mandatory)},
+			want:     []storage.GrantedPermissionSetEntry{grant(withMandatory, f.view.ID)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defs := NewDefinitions([]storage.Capability{f.view, f.edit, f.post})
+			if tt.missingDefinition {
+				delete(defs, f.view.ID)
+			}
+			agent := &storage.Agent{PermissionSets: tt.declared, ServiceRequirements: tt.requirements}
+			got, err := AgentGrantSelection(agent, sets, defs, tt.requested)
+			if tt.errSet != (id.PermissionSetID{}) {
+				var selectionErr *SelectionError
+				require.ErrorAs(t, err, &selectionErr)
+				assert.Equal(t, tt.errSet, selectionErr.PermissionSetID)
+				assert.Equal(t, tt.errCapability, selectionErr.CapabilityID)
+				require.ErrorContains(t, err, tt.errSet.String())
+				if tt.errCapability != (id.CapabilityID{}) {
+					require.ErrorContains(t, err, tt.errCapability.String())
+				}
+				assert.Empty(t, got, "invalid requests must not return a partial selection")
+				return
+			}
+			require.NoError(t, err)
+			if len(tt.want) == 0 {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestAgentGrantSavedMembershipSurvivesDefinitionChanges(t *testing.T) {
+	for _, change := range []string{"catalogue expansion", "scope widening", "declaration drop", "new mandatory capability", "broaden declaration"} {
+		t.Run(change, func(t *testing.T) {
+			f := newFixture()
+			ps := set(entry(f.view, optional), entry(f.edit, optional))
+			agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: ps.ID, RequirementType: optional}}}
+			if change == "broaden declaration" {
+				agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{entry(f.view, optional)}
+			}
+			saved := &storage.UserGrant{ID: id.NewGrantID(), Version: 4, PrincipalKind: id.PrincipalKindAgent,
+				Principal: id.NewPrincipal(agent.ID.String()), AgentID: agent.ID,
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: ps.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}}}}
+			before := saved.Copy()
+			switch change {
+			case "catalogue expansion":
+				ps.Capabilities = append(ps.Capabilities, entry(f.post, optional))
+			case "scope widening":
+				definition := f.defs[f.view.ID]
+				definition.ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: f.google, Scopes: []string{"calendar.readonly", "drive"}}}
+				f.defs[f.view.ID] = definition
+			case "declaration drop":
+				agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{entry(f.edit, optional)}
+			case "new mandatory capability":
+				ps.Capabilities = append(ps.Capabilities, entry(f.post, mandatory))
+			case "broaden declaration":
+				agent.PermissionSets[0].Capabilities = nil
+			}
+			effective := EffectiveForAgent(agent, ps, agent.PermissionSets[0], f.defs)
+			assert.NotEmpty(t, effective, "otherwise-valid current declarations are independent of stored grant membership")
+			selected, err := AgentGrantSelection(agent, map[id.PermissionSetID]*storage.PermissionSet{ps.ID: ps}, f.defs, saved.GrantedPermissionSets)
+			switch change {
+			case "declaration drop":
+				var invalid *SelectionError
+				require.ErrorAs(t, err, &invalid, "only the later grant rewrite rejects stale membership")
+				assert.Equal(t, f.view.ID, invalid.CapabilityID)
+			case "new mandatory capability":
+				require.NoError(t, err)
+				assert.Equal(t, []id.CapabilityID{f.view.ID, f.post.ID}, selected[0].GrantedCapabilityIDs)
+			default:
+				require.NoError(t, err)
+				assert.Equal(t, before.GrantedPermissionSets, selected, "an omitted agent list is not a live all-capabilities grant")
+			}
+			if change == "scope widening" {
+				view := ServiceView([]EffectiveCapability{effective[0]}, f.defs)
+				require.Len(t, view, 1)
+				assert.ElementsMatch(t, []string{"calendar.readonly", "drive"}, view[0].Scopes)
+			}
+			assert.Equal(t, before, saved, "definition changes and rewrite selection never mutate saved IDs or revisions")
+		})
+	}
+}
+
+func TestAgentGrantCatalogueEditsDoNotGateOnSavedGrantReferences(t *testing.T) {
+	for _, change := range []string{"catalogue expansion", "scope widening"} {
+		t.Run(change, func(t *testing.T) {
+			f := newServiceFixture()
+			original := f.created(t)
+			capabilityID := original.Capabilities[0].ID
+			f.grants.references[capabilityID] = 1
+			f.groups.setReferences[capabilityID] = 1
+			candidate := original.Copy()
+			if change == "catalogue expansion" {
+				candidate.Capabilities = append(candidate.Capabilities, capabilityOn("calendar-edit", on(f.calendar, "calendar.events")))
+			} else {
+				candidate.Capabilities[0].ServiceScopes[0].Scopes = []string{"calendar.readonly", "calendar.events"}
+			}
+			require.NoError(t, f.svc.Update(t.Context(), candidate), "grant references protect deletion, not otherwise-valid catalogue or scope edits")
+			stored, err := f.groups.Get(t.Context(), original.ID)
+			require.NoError(t, err)
+			assert.Equal(t, capabilityID, stored.Capabilities[0].ID)
+			assert.Equal(t, 1, f.grants.references[capabilityID])
+			assert.Equal(t, 1, f.groups.updates)
+			if change == "catalogue expansion" {
+				require.Len(t, stored.Capabilities, 3)
+				assert.NotEqual(t, capabilityID, stored.Capabilities[2].ID)
+			} else {
+				assert.Equal(t, []string{"calendar.readonly", "calendar.events"}, stored.Capabilities[0].ServiceScopes[0].Scopes)
+			}
+		})
+	}
+}
+
+func TestUndeclaredSets(t *testing.T) {
+	first, second, unknown := id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID()
+	declared := []storage.AgentPermissionSetEntry{
+		{PermissionSetID: first, RequirementType: mandatory},
+		{PermissionSetID: second, RequirementType: optional},
+	}
+	tests := []struct {
+		name     string
+		declared []storage.AgentPermissionSetEntry
+		selected []id.PermissionSetID
+		want     []id.PermissionSetID
+	}{
+		{"empty inputs", nil, nil, nil},
+		{"no selection", declared, nil, nil},
+		{"declared mandatory and optional", declared, []id.PermissionSetID{second, first}, nil},
+		{"no declarations", nil, []id.PermissionSetID{unknown}, []id.PermissionSetID{unknown}},
+		{"undeclared in selection order", declared, []id.PermissionSetID{unknown, first, unknown}, []id.PermissionSetID{unknown, unknown}},
+		{"duplicate declared selection remains valid", declared, []id.PermissionSetID{first, first}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, UndeclaredSets(tt.declared, tt.selected))
+		})
+	}
+}
+
+func TestMissingMandatorySets(t *testing.T) {
+	first, second, optionalID, unknown := id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID(), id.NewPermissionSetID()
+	declared := []storage.AgentPermissionSetEntry{
+		{PermissionSetID: first, RequirementType: mandatory},
+		{PermissionSetID: optionalID, RequirementType: optional},
+		{PermissionSetID: second, RequirementType: mandatory},
+	}
+	tests := []struct {
+		name     string
+		declared []storage.AgentPermissionSetEntry
+		selected []id.PermissionSetID
+		want     []id.PermissionSetID
+	}{
+		{"empty inputs", nil, nil, nil},
+		{"missing in declaration order", declared, nil, []id.PermissionSetID{first, second}},
+		{"one missing", declared, []id.PermissionSetID{second}, []id.PermissionSetID{first}},
+		{"optional omission allowed", declared, []id.PermissionSetID{second, first}, nil},
+		{"unknown selection cannot fill mandatory sets", declared, []id.PermissionSetID{unknown}, []id.PermissionSetID{first, second}},
+		{"duplicate selection does not change presence", declared, []id.PermissionSetID{first, first}, []id.PermissionSetID{second}},
+		{"optional only needs no selection", declared[1:2], nil, nil},
+		{"repeated mandatory declaration preserves order", append(declared, declared[0]), nil, []id.PermissionSetID{first, second, first}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, MissingMandatorySets(tt.declared, tt.selected))
+		})
+	}
+}
+
 func TestEffective(t *testing.T) {
 	f := newFixture()
 	ps := set(entry(f.view, mandatory), entry(f.edit, optional), entry(f.post, optional))

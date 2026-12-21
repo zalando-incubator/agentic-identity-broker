@@ -27,6 +27,12 @@ func TestResolveHumanSubject(t *testing.T) {
 	require.Equal(t, id.NewPrincipal("agent-1"), principal, "principal is returned for request security-context capture")
 	require.Empty(t, agentID)
 
+	sameText := id.NewAgentID().String()
+	principal, agentID, err = evaluator.ResolveHumanSubject(map[string]interface{}{"sub": sameText, "azp": "agent-1"})
+	require.NoError(t, err, "UUID-looking human subjects are not inferred to be agents")
+	require.Equal(t, id.NewPrincipal(sameText), principal)
+	require.Equal(t, "agent-1", agentID)
+
 	_, _, err = evaluator.ResolveHumanSubject(map[string]interface{}{"azp": "agent-1"})
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrAgentSubjectToken)

@@ -115,7 +115,6 @@ The full request and response schemas for every endpoint below are in the
 | GET | `/api/third-party/{serviceId}/oauth2/callback` | Complete the third-party flow and, on success, return the sealed selection ID for same-tab restoration. |
 | GET | `/api/third-party/{serviceId}/session` | Session detail and the agents that depend on it. |
 | DELETE | `/api/third-party/{serviceId}/session` | Terminate the session and delete its stored tokens. |
-| GET | `/api/third-party/{serviceId}/session/affected-agents` | Agents that lose access when the session ends. |
 
 ### OAuth2 server
 
