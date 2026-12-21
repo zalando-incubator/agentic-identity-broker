@@ -40,7 +40,7 @@ token_exchange:
 # (policy.config_file / policy.path are nested keys). An explicit 0s overrides a lower-priority
 # positive value, then selects the default. Unset bindings do not materialize inactive blocks.
 #
-# The local policy has a separate input.type == "approval" branch for create/sync, which have no
+# The local policy has a separate input.type == "tool_approval" branch for create/sync, which have no
 # Service/Agent/delegation. A token-exchange-only default-deny policy denies approval calls.
 # Decide on context for exchange/evaluation parity; actual endpoint envelopes can intentionally
 # differ. Each allow authorizes only its own operation, never overrides the other's deny/fault.

@@ -14,7 +14,7 @@ Built by `internal/domain/policyenvelope` from the actual HTTP request. Identica
 
 | Member | Value |
 | --- | --- |
-| `type` | `token_exchange` for `POST /oauth2/token` and `POST /access/v1/evaluation`; `approval` for the approval endpoints (§ 5) |
+| `type` | `token_exchange` for `POST /oauth2/token` and `POST /access/v1/evaluation`; `tool_approval` for the approval endpoints (§ 5) |
 | `operation` | Broker-set `exchange` for `POST /oauth2/token`, `evaluation` for `POST /access/v1/evaluation`; present only for `type: token_exchange`, never copied from caller data; absent for approval and impersonation |
 | `version` | `{"ext_authz": "v3", "encoding": "protojson"}` |
 | `attributes.request.http` | `method`, `path`, `protocol`, `headers` (lower-cased, repeated values joined with `", "`, without `authorization`, `proxy-authorization`, `cookie` and pseudo-headers); `host` and `scheme` from `server.enduser.public_url` |
@@ -111,12 +111,13 @@ provider credentials before an allow. Unregistered-resource responses intentiona
 registration to credential-validated callers before policy (Proposed D-ORDER); only post-Service
 agent/delegation failures are hidden, not resource existence.
 
-## 5. `type: approval` (approval endpoints, Proposed D-APPROVAL)
+## 5. `type: tool_approval` (approval endpoints, Proposed D-APPROVAL)
 
 Envelope as in § 1 for the approval request, additionally excluding `x-client-assertion`
 case-insensitively before projection: approval create carries its gateway JWT there. Perform this
 in the token-exchange domain projection, preserving the shared impersonation builder's behavior.
-Neither credential header nor the JSON body reaches policy. `operation` is absent. `context` holds exactly:
+Neither credential header nor the JSON body reaches policy. The broker sets `operation` to `create` or `sync`,
+independent of caller input. `context` holds exactly:
 
 | Member | Value |
 | --- | --- |
@@ -129,7 +130,7 @@ authorized"); invalid and failure are the existing `503 service_unavailable`. No
 delegation member is resolved for this type. A domain approval authorizer owns validation,
 security identity finalization, human/agent-ID extraction and the selected-policy call; HTTP
 middleware only parses headers/transport facts, installs the returned identity and maps errors.
-Approval consume is not `type: approval` policy input: the same domain authorizer handles
+Approval consume is not `type: tool_approval` policy input: the same domain authorizer handles
 `approval_consume` using subject-token-only human authentication, with no client assertion,
 CallerPolicy call or new resolution. Existing principal ownership enforcement and 401/403/503
 outcomes are unchanged (`018-approval-endpoint-auth-boundaries` decision 3).
@@ -146,7 +147,7 @@ default result := {"action": "deny"}
 trusted_gateway if input.context.client_assertion.sub == "system:serviceaccount:gateway:agentgateway"
 
 result := {"action": "allow"} if {
-    input.type == "approval"
+    input.type == "tool_approval"
     trusted_gateway
 }
 

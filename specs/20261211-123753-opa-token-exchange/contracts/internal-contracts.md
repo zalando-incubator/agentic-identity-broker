@@ -68,8 +68,8 @@ type CallerPolicy interface {
 }
 
 type CallerPolicyInput struct {
-    Type            string // "token_exchange" | "approval"
-    Operation       string // "exchange" | "evaluation" for token_exchange; empty for approval
+    Type            string // "token_exchange" | "tool_approval"
+    Operation       string // "exchange" | "evaluation" for token_exchange; "create" | "sync" for tool_approval
     HTTP            policyenvelope.RequestAttributes
     ClientClaims    map[string]any
     SubjectClaims   map[string]any
@@ -129,7 +129,7 @@ principal/agent ID → authorize once for create/sync. Sync has no subject token
 only its subject token using create's human-subject validation/extraction path, returns the existing
 principal identity, and never requires a client assertion or calls CallerPolicy. Ownership checks
 remain in the approval mutation service. All validation/identity failures precede policy. For
-create/sync it builds `Type: "approval"` itself. No operation performs a Service/Agent/grant lookup;
+create/sync it builds `Type: "tool_approval"` with `Operation` `create` or `sync` itself. No operation performs a Service/Agent/grant lookup;
 typed authentication, agent-subject denial and unavailability errors preserve existing 401/403/503
 outcomes for both engines. Reject an unknown internal operation rather than defaulting to consume.
 The HTTP-facing interface has no engine/lifecycle methods.

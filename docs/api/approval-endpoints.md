@@ -23,7 +23,8 @@ decision with `token_exchange.authorization.type: opa`. CEL does not verify sign
 requires the human subject bearer plus `X-Client-Assertion`; sync uses only the client assertion
 bearer. Authentication/authorization precede state access and the long-poll wait.
 
-OPA receives `input.type: approval` and `request.grant_type: approval_create` or `approval_sync`.
+OPA receives `input.type: tool_approval` with `operation` `create` or `sync`, and
+`request.grant_type: approval_create` or `approval_sync`.
 Sync has empty `subject_token` claims; neither operation loads Service, Agent or delegation for
 policy input. A default-deny policy needs an explicit approval branch (see the
 [example policy](../../examples/config/opa/token-exchange/local/governance.rego)). Deny preserves
@@ -38,7 +39,8 @@ For example, after validating a sync assertion, a representative sanitized polic
 
 ```json
 {
-  "type": "approval",
+  "type": "tool_approval",
+  "operation": "sync",
   "version": {"ext_authz": "v3", "encoding": "protojson"},
   "attributes": {"request": {"http": {
     "method": "GET", "path": "/api/approvals",
@@ -57,8 +59,8 @@ For example, after validating a sync assertion, a representative sanitized polic
 }
 ```
 
-Claims are abbreviated for readability. There is no `operation` or token-exchange Service/Agent/
-delegation projection. Sync's `request.principal` is the query filter, not an authenticated user.
+Claims are abbreviated for readability. Create sends `operation: create`. There is no token-exchange
+Service/Agent/delegation projection. Sync's `request.principal` is the query filter, not an authenticated user.
 Create instead
 uses `request.grant_type: approval_create` and verified subject claims/extracted identity.
 Both `Authorization` and `X-Client-Assertion` are excluded case-insensitively, and JSON request

@@ -56,7 +56,7 @@ consumers; `just telemetry-doc` regenerates `docs/reference/telemetry.md`.
 unsupported/malformed results (including `approval_required`), `error` covers conversion/evaluation
 errors and evaluation deadlines, and `canceled` means the caller context ended. Only `invalid`
 and `error` set `error.type` and `codes.Error`; caller cancellation sets neither. Both exchange
-and AuthZEN evaluation use input type `token_exchange`; only approval create/sync use `approval`.
+and AuthZEN evaluation use input type `token_exchange`; only approval create/sync use `tool_approval`.
 Use typed string constants with value doc comments for both bounded sets.
 
 No decision-name, operation, rule, claim, principal, policy-label or admission-ID attribute is

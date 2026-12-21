@@ -167,7 +167,7 @@ not with the requested resolution semantics); `3.0.0` versioning (overstates an 
 
 **Decision**: The approval endpoints currently authorize the gateway with the token-exchange CEL
 predicate (`approval_create`, `approval_sync` grant types in `internal/adapters/http/middleware/approval_auth.go`).
-Under OPA they evaluate the same token-exchange decision with `input.type: "approval"`, the
+Under OPA they evaluate the same token-exchange decision with `input.type: "tool_approval"`, the
 approval request's envelope, and `context` = `client_assertion`, `subject_token` (`{}` for sync),
 `request` (the existing CEL request map). A deny keeps the existing `401 unauthorized`
 ("client assertion not authorized"); a fault keeps the existing `503` approval error. The

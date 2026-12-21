@@ -244,7 +244,7 @@ default result := {"action": "deny"}
 trusted_gateway if input.context.client_assertion.sub == "system:serviceaccount:gateway:agentgateway"
 
 result := {"action": "allow"} if {
-    input.type == "approval"
+    input.type == "tool_approval"
     trusted_gateway
 }
 
@@ -263,7 +263,7 @@ result := {"action": "allow"} if {
 }
 ```
 
-**Approval branch:** Create and sync use `type: approval`, with no top-level `operation`.
+**Approval branch:** Create and sync use `type: tool_approval`, with top-level `operation` `create` or `sync`.
 Their `context` contains exactly `client_assertion`, `subject_token` and `request`.
 Create has validated human subject claims; sync has `subject_token: {}`. The request map has
 `grant_type: approval_create` or `approval_sync`, empty `resource`/`scope`, and extracted

@@ -7,7 +7,7 @@ default result := {"action": "deny"}
 trusted_gateway if input.context.client_assertion.sub == "system:serviceaccount:gateway:agentgateway"
 
 result := {"action": "allow"} if {
-    input.type == "approval"
+    input.type == "tool_approval"
     trusted_gateway
 }
 

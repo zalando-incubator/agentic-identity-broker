@@ -158,8 +158,8 @@ func TestApprovalAuthorizer_CreateAndSyncSelectedPolicy(t *testing.T) {
 				assert.Equal(t, expected, f.events)
 				assert.Equal(t, 1, f.policyCalls)
 				assert.Equal(t, "gateway", identity.GatewayClientID)
-				assert.Equal(t, "approval", f.input.Type)
-				assert.Empty(t, f.input.Operation)
+				assert.Equal(t, "tool_approval", f.input.Type)
+				assert.Equal(t, strings.TrimPrefix(operation, "approval_"), f.input.Operation)
 				assert.Equal(t, operation, f.input.Request.GrantType)
 				assert.Empty(t, f.input.Request.Resource)
 				assert.Empty(t, f.input.Request.Scope)
@@ -349,7 +349,7 @@ func TestApprovalAuthorizer_PolicyOutcomes(t *testing.T) {
 						f.policyCalls++
 						_, ok := security.FromContext(ctx)
 						assert.True(t, ok)
-						assert.Equal(t, "approval", in.Type)
+						assert.Equal(t, "tool_approval", in.Type)
 						if outcome != "deny" {
 							detail := DetailOPAEvaluationFailed
 							if outcome == "invalid decision" {
@@ -384,13 +384,14 @@ func TestApprovalPolicyInput_CredentialExclusions(t *testing.T) {
 	authorizationNames := []string{"Authorization", "authorization", "AUTHORIZATION", "aUtHoRiZaTiOn"}
 	for i, name := range []string{"X-Client-Assertion", "x-client-assertion", "X-CLIENT-ASSERTION", "x-ClIeNt-AsSeRtIoN"} {
 		t.Run(name, func(t *testing.T) {
-			in := CallerPolicyInput{Type: "approval", ClientClaims: map[string]any{"sub": "gateway", "trusted": true}, SubjectClaims: map[string]any{"sub": "alice", "groups": []string{"staff"}}, Request: CELRequestContext{GrantType: "approval_create", Principal: "alice", AgentID: id.NewAgentID().String()}, HTTP: policyenvelope.RequestAttributes{Method: "POST", Path: "/api/approvals", Protocol: "HTTP/2.0", ContentType: "application/json", Headers: map[string][]string{name: {"client-assertion-marker"}, authorizationNames[i]: {"Bearer subject-token-marker"}, "X-Policy-Hint": {"retain"}}, Form: map[string][]string{"subject_token": {"json-credential-marker"}, "tool": {"must-not-project-json"}}}}
+			in := CallerPolicyInput{Type: "tool_approval", Operation: "create", ClientClaims: map[string]any{"sub": "gateway", "trusted": true}, SubjectClaims: map[string]any{"sub": "alice", "groups": []string{"staff"}}, Request: CELRequestContext{GrantType: "approval_create", Principal: "alice", AgentID: id.NewAgentID().String()}, HTTP: policyenvelope.RequestAttributes{Method: "POST", Path: "/api/approvals", Protocol: "HTTP/2.0", ContentType: "application/json", Headers: map[string][]string{name: {"client-assertion-marker"}, authorizationNames[i]: {"Bearer subject-token-marker"}, "X-Policy-Hint": {"retain"}}, Form: map[string][]string{"subject_token": {"json-credential-marker"}, "tool": {"must-not-project-json"}}}}
 			out, err := buildPolicyInput(in, base)
 			require.NoError(t, err)
 			httpFacts := out["attributes"].(map[string]any)["request"].(map[string]any)["http"].(map[string]any)
 			assert.Equal(t, map[string]any{"x-policy-hint": "retain"}, httpFacts["headers"])
 			assert.Nil(t, out["parsed_body"])
-			assert.NotContains(t, out, "operation")
+			assert.Equal(t, "tool_approval", out["type"])
+			assert.Equal(t, "create", out["operation"])
 			projected := out["context"].(map[string]any)
 			assert.Equal(t, map[string]any{"client_assertion": in.ClientClaims, "subject_token": in.SubjectClaims, "request": in.Request.ToMap()}, projected)
 			raw, err := json.Marshal(map[string]any(out))

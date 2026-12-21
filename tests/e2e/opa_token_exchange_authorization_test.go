@@ -1146,8 +1146,9 @@ result := {"action":"allow"} if { ` + predicate + ` }`
 }
 
 func opaApprovalPolicy() string {
-	return opaOperationPolicy(`input.type == "approval"
- not input.operation
+	return opaOperationPolicy(`input.type == "tool_approval"
+ input.operation in {"create", "sync"}
+ input.context.request.grant_type == concat("", ["approval_", input.operation])
  object.keys(input.context) == {"client_assertion", "subject_token", "request"}
  input.context.client_assertion.sub == "system:serviceaccount:gateway:agentgateway"
  not input.attributes.request.http.headers.authorization

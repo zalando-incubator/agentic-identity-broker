@@ -31,7 +31,7 @@ func TestCELCallerPolicyCompatibility(t *testing.T) {
 			assert.Equal(t, "cel", policy.Engine())
 			assert.False(t, policy.PostResolution())
 			for _, kind := range []struct{ typ, operation string }{
-				{"token_exchange", "exchange"}, {"token_exchange", "evaluation"}, {"approval", ""},
+				{"token_exchange", "exchange"}, {"token_exchange", "evaluation"}, {"tool_approval", "create"}, {"tool_approval", "sync"},
 			} {
 				in := CallerPolicyInput{
 					Type: kind.typ, Operation: kind.operation,

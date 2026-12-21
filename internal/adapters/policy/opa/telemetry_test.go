@@ -373,7 +373,8 @@ func TestEvaluationSpanInputTypeAllowlist(t *testing.T) {
 				want  string
 			}{
 				{"exchange", ports.PolicyInput{"type": "token_exchange"}, "token_exchange"},
-				{"approval", ports.PolicyInput{"type": "approval"}, "approval"},
+				{"tool approval", ports.PolicyInput{"type": "tool_approval"}, "tool_approval"},
+				{"former approval type", ports.PolicyInput{"type": "approval"}, ""},
 				{"absent", nil, ""},
 				{"unknown", ports.PolicyInput{"type": telemetryMarker}, ""},
 				{"non-string", ports.PolicyInput{"type": []any{telemetryMarker}}, ""},

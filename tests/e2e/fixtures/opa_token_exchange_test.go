@@ -58,8 +58,8 @@ func TestOPATokenExchangePolicy(t *testing.T) {
 		{name: "approved application", inputType: "token_exchange", status: "approved", gateway: OPACallerPolicyGateway, action: "allow"},
 		{name: "blocked application", inputType: "token_exchange", status: "blocked", gateway: OPACallerPolicyGateway, action: "deny"},
 		{name: "untrusted gateway", inputType: "token_exchange", status: "approved", gateway: "untrusted", action: "deny"},
-		{name: "approval branch enabled", inputType: "approval", gateway: OPACallerPolicyGateway, action: "allow", approvals: true},
-		{name: "approval branch removed", inputType: "approval", gateway: OPACallerPolicyGateway, action: "deny"},
+		{name: "approval branch enabled", inputType: "tool_approval", gateway: OPACallerPolicyGateway, action: "allow", approvals: true},
+		{name: "approval branch removed", inputType: "tool_approval", gateway: OPACallerPolicyGateway, action: "deny"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := map[string]any{"type": test.inputType, "context": map[string]any{

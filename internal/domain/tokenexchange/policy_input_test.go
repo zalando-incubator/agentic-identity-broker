@@ -164,18 +164,22 @@ func TestPolicyInputRejectsInvalidDomainFacts(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
-	for _, typ := range []string{"approval", "impersonation"} {
-		t.Run(typ, func(t *testing.T) {
+	for _, kind := range []struct{ typ, operation string }{
+		{"tool_approval", "create"}, {"tool_approval", "sync"},
+		{"tool_approval", ""}, {"tool_approval", "consume"}, {"tool_approval", "exchange"},
+		{"approval", "create"}, {"impersonation", "create"},
+	} {
+		t.Run(kind.typ+"/"+kind.operation, func(t *testing.T) {
 			in := projectionInput()
-			in.Type = typ
+			in.Type, in.Operation = kind.typ, kind.operation
 			out, err := buildPolicyInput(in, nil)
-			if typ == "impersonation" {
+			if kind.typ != "tool_approval" || (kind.operation != "create" && kind.operation != "sync") {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			require.NotNil(t, out)
-			assert.NotContains(t, out, "operation")
+			assert.Equal(t, "tool_approval", out["type"])
+			assert.Equal(t, kind.operation, out["operation"])
 			ctx := out["context"].(map[string]any)
 			assert.ElementsMatch(t, []string{"client_assertion", "subject_token", "request"}, mapKeys(ctx))
 		})

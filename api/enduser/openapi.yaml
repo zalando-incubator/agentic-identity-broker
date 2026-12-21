@@ -2692,7 +2692,7 @@ paths:
         Dual-auth required: subject token + client assertion. The subject token binds the request to user/agent context, while the client assertion proves the trusted gateway caller that is allowed to mint approval prompts.
         Both credentials are signature-verified before the selected token-exchange caller policy
         (CEL by default, OPA with `token_exchange.authorization.type: opa`). OPA receives
-        `input.type: approval`, `request.grant_type: approval_create`, verified subject claims,
+        `input.type: tool_approval`, `request.grant_type: approval_create`, verified subject claims,
         and no Service, Agent or delegation. Authorization precedes state access; policy denial
         keeps 401 `unauthorized` ("client assertion not authorized"), policy faults keep 503.
         Consume remains subject-token-only with no caller-policy call.
@@ -2759,7 +2759,7 @@ paths:
         Auth: client assertion only, signature-verified with the token-exchange client-assertion
         trust anchor, then authorized by the selected token-exchange caller policy (CEL expression
         by default, or the OPA decision when `token_exchange.authorization.type: opa`).
-        Under OPA the domain authorizer uses `input.type: approval` and `request.grant_type:
+        Under OPA the domain authorizer uses `input.type: tool_approval` and `request.grant_type:
         approval_sync`, with empty `subject_token` claims and no Service, Agent or delegation.
         No subject token is required because this is a gateway control-plane sync channel rather
         than a user-facing operation. Caller-policy denial keeps the existing 401 `unauthorized`
@@ -3954,7 +3954,7 @@ components:
         Gateway client assertion signature-verified with the token-exchange client-assertion
         trust anchor, then authorized by the token-exchange caller policy: the CEL expression,
         or with `token_exchange.authorization.type: opa` the OPA decision (`input.type`
-        `token_exchange` for AuthZEN Access Evaluation, `approval` for machine-facing approval
+        `token_exchange` for AuthZEN Access Evaluation, `tool_approval` for machine-facing approval
         create/sync). Policy authorization never replaces credential validation.
     PrincipalHeader:
       type: apiKey

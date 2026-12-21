@@ -52,8 +52,8 @@ type evaluationInputType string
 const (
 	// inputTypeTokenExchange is set for token exchange and AuthZEN evaluation decisions.
 	inputTypeTokenExchange evaluationInputType = "token_exchange"
-	// inputTypeApproval is set for approval create and sync caller authorization.
-	inputTypeApproval evaluationInputType = "approval"
+	// inputTypeToolApproval is set for tool-approval create and sync caller authorization.
+	inputTypeToolApproval evaluationInputType = "tool_approval"
 )
 
 // evaluationErrorType is the error.type attribute of a failed OPA evaluation.

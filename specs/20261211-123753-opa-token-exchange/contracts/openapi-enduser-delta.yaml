@@ -97,7 +97,7 @@ components:
         Gateway client assertion validated with the token-exchange client-assertion trust anchor
         and authorized by the token-exchange caller policy: the CEL expression, or with
         `token_exchange.authorization.type: opa` the OPA decision (`input.type` `token_exchange`
-        for AuthZEN Access Evaluation, `approval` for the machine-facing approval endpoints).
+        for AuthZEN Access Evaluation, `tool_approval` for the machine-facing approval endpoints).
   schemas:
     AccessEvaluationPolicyDenial:
       type: object

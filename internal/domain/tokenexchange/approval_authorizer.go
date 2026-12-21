@@ -98,7 +98,7 @@ func (s *ApprovalAuthorizationService) Authorize(ctx context.Context, req Approv
 		request.AgentID = identity.AgentID.String()
 	}
 	_, err = s.policy.Authorize(ctx, CallerPolicyInput{
-		Type: "approval", HTTP: req.HTTP, ClientClaims: clientClaims,
+		Type: "tool_approval", Operation: strings.TrimPrefix(req.Operation, "approval_"), HTTP: req.HTTP, ClientClaims: clientClaims,
 		SubjectClaims: subjectClaims, Request: request,
 	})
 	if err != nil {

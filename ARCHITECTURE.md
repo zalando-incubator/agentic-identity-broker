@@ -1062,7 +1062,7 @@ in-flight freshness guarantee. Existing ExtProc permits keep their original expi
 after policy admission or label writes. Cache keys and ExchangeResultBinding do not gain admission
 IDs, and issued tokens are not revoked.
 
-Approval create/sync use the selected caller policy with `input.type: approval` and no Service,
+Approval create/sync use the selected caller policy with `input.type: tool_approval` and no Service,
 Agent or delegation; sync has empty subject claims. Verified authentication precedes authorization,
 state access and long-poll waiting. Deny stays 401 and faults stay 503. Consume remains human
 subject-token-only with no caller-policy evaluation; ownership checks remain in the mutation service.

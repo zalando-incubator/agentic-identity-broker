@@ -10,19 +10,23 @@ import (
 )
 
 func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInput, error) {
-	if in.Type != "token_exchange" && in.Type != "approval" {
-		return nil, errors.New("unsupported caller policy input type")
-	}
-	if in.Type == "token_exchange" {
+	switch in.Type {
+	case "token_exchange":
 		if in.Operation != "exchange" && in.Operation != "evaluation" {
 			return nil, errors.New("unsupported token exchange policy operation")
 		}
 		if in.Service == nil {
 			return nil, errors.New("token exchange policy requires a resolved service")
 		}
+	case "tool_approval":
+		if in.Operation != "create" && in.Operation != "sync" {
+			return nil, errors.New("unsupported tool approval policy operation")
+		}
+	default:
+		return nil, errors.New("unsupported caller policy input type")
 	}
 	httpFacts := in.HTTP
-	if in.Type == "approval" {
+	if in.Type == "tool_approval" {
 		httpFacts.Headers = make(map[string][]string, len(in.HTTP.Headers))
 		for name, values := range in.HTTP.Headers {
 			if !strings.EqualFold(name, "x-client-assertion") {
@@ -39,8 +43,8 @@ func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInp
 		"subject_token":    copyPolicyClaims(in.SubjectClaims),
 		"request":          in.Request.ToMap(),
 	}
+	envelope["operation"] = in.Operation
 	if in.Type == "token_exchange" {
-		envelope["operation"] = in.Operation
 		projection["subject_category"] = "human"
 		labels := make(map[string]any)
 		for key, value := range in.Service.ObjectMetadata.Labels() {

@@ -80,8 +80,8 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Policy
 		switch input["type"] {
 		case string(inputTypeTokenExchange):
 			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeTokenExchange)))
-		case string(inputTypeApproval):
-			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeApproval)))
+		case string(inputTypeToolApproval):
+			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeToolApproval)))
 		}
 		return evaluateQuery(ctx, q, input, func(action evaluationAction, errorType evaluationErrorType) {
 			span.SetAttributes(attribute.String(attrTokenExchangeAction, string(action)))

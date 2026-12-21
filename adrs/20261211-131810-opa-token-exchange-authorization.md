@@ -91,7 +91,8 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    (Envoy `version`, HTTP metadata of the actual endpoint, `parsed_path`, `parsed_query`, form-only
    `parsed_body` without credential fields, `truncated_body: false`, no credential headers).
    A broker-set top-level `operation` is `exchange` or `evaluation`, never sourced from caller
-   headers, query, form or JSON; approval and impersonation inputs do not gain it.
+   headers, query, form or JSON. Tool-approval input sets it to `create` or `sync` (decision 7);
+   impersonation input does not gain it.
    `context` holds the CEL-equivalent `client_assertion`, `subject_token` and `request` maps,
    `subject_category: "human"`, the always-present resolved `service` (`id`, optional
    `canonical_id`, normalized `resource_uri`, `labels`), the `agent` when loaded (`id`, optional `canonical_id` and
@@ -141,7 +142,8 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    denial validation, permit caching/freshness/binding and disabled mode stay unchanged.
 7. **Approval endpoints follow the selected engine.** With `opa`, the caller authorization of the
    approval endpoints (`approval_create`, `approval_sync`) evaluates the same token-exchange decision
-   instead of the CEL predicate, with `input.type: "approval"`, the approval request's envelope and
+   instead of the CEL predicate, with `input.type: "tool_approval"`, a broker-set `operation` of
+   `create` or `sync`, the approval request's envelope and
    a `context` of `client_assertion`, `subject_token` (empty for sync) and the existing CEL `request`
    map. No Service, Agent or delegation member is added. `deny` keeps the existing 401 and a fault
    keeps the existing 503. Policies must decide on `input.type`. A domain approval authorizer
@@ -189,7 +191,7 @@ state to a policy, however, must not let a denied caller learn whether a grant e
   data. Sharing is deliberately not offered.
 - Deployments that set the ignored placeholders `policy_url` or `policy_path` stop starting until
   the keys are removed.
-- Approval-endpoint policies need an explicit `input.type == "approval"` branch; a token-exchange-only
+- Approval-endpoint policies need an explicit `input.type == "tool_approval"` branch; a token-exchange-only
   policy with a default deny denies approval calls.
 
 ### Risks

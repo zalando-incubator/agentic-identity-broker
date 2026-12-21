@@ -106,7 +106,7 @@ result := {"action": "allow"} if {
 `
 	if allowApprovals {
 		policy += `result := {"action": "allow"} if {
- input.type == "approval"
+ input.type == "tool_approval"
  trusted_gateway
 }
 `
