@@ -148,7 +148,6 @@ var consentDenialDetails = map[FailureDetail]bool{
 // agentSubjectDenialDetails are the details an agent-subject denial can carry. They are reported
 // as decisions without a consent URL.
 var agentSubjectDenialDetails = map[FailureDetail]bool{
-	DetailAgentMissing:                    true,
 	DetailGrantMissing:                    true,
 	DetailGrantExpired:                    true,
 	DetailGrantStale:                      true,
@@ -301,13 +300,13 @@ func (s *AccessEvaluationService) classify(err error) GrantDecision {
 	}
 	diagnostic := tokenErr.Diagnostic()
 	if tokenErr.Authorization().SubjectCategory == id.SubjectCategoryAgent {
-		// The allowlist holds only agent-subject denials; agent_missing reports the identity stage.
-		if tokenErr.Code() == "access_denied" && IsAgentSubjectDenialDetail(diagnostic.Detail()) {
-			detail := diagnostic.Detail()
-			if detail == DetailAgentMissing {
-				// A removed agent has no grant either; the wire code stays within End-User API 2.5.0.
-				detail = DetailGrantMissing
-			}
+		detail := diagnostic.Detail()
+		if detail == DetailAgentMissing {
+			// A removed agent has no grant either; the wire code stays within End-User API 2.5.0.
+			// agent_missing reports the identity stage, so the stage is not checked here.
+			detail = DetailGrantMissing
+		}
+		if tokenErr.Code() == "access_denied" && IsAgentSubjectDenialDetail(detail) {
 			return GrantDecision{
 				Kind:          DecisionDeny,
 				Detail:        detail,
