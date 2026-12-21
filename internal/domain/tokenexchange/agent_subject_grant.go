@@ -207,18 +207,19 @@ func (r *GrantResolver) agentGrantStale(ctx context.Context, agent *storage.Agen
 	return capability.AgentGrantStale(agent, index, defs, grant.GrantedPermissionSets), nil
 }
 
-// recheckAgentAuthority runs rules 5–7 again on the current grant and the current agent
-// declaration after the session service checked the link and read the credential. The same
-// unexpired Grant Revision, a grant that is still not stale under the current declaration and the
-// same effective scopes for the service mean the authority that admitted the request held the
-// whole time, including while the link was checked. A credential is therefore never released on a
+// recheckAgentAuthority runs rules 5–8 again on the current grant, agent declaration and account
+// links after the session service checked the link and read the credential. The same unexpired
+// Grant Revision, a grant that is still not stale under the current declaration, the same effective
+// scopes for the service and a link to the same account mean the authority that admitted the
+// request held the whole time, including while the credential was read. A credential is therefore never released on a
 // grant, a declaration and a link that did not hold together, even when one Admin write changes
-// the declaration and the links. A missing grant is a missing-grant denial and an expiry meanwhile
-// an expired-grant denial; any other change is a stale-grant denial that a new request resolves
-// against the current state.
+// the declaration and the links. A missing grant is a missing-grant denial, a removed link a
+// missing-link denial and an expiry meanwhile an expired-grant denial; any other change is a
+// stale-grant denial that a new request resolves against the current state.
 func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *ResolvedGrant) error {
 	deps := r.agentSubject
-	if deps.grants == nil || deps.now == nil || resolved == nil || resolved.Grant == nil || resolved.Agent == nil || resolved.Service == nil {
+	if deps.grants == nil || deps.links == nil || deps.now == nil || resolved == nil || resolved.Grant == nil || resolved.Agent == nil ||
+		resolved.Service == nil || resolved.Account == nil {
 		return NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("agent-subject recheck is not wired")).
 			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailInternalUnclassified))
 	}
@@ -234,9 +235,6 @@ func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *Res
 	if current.PrincipalKind != id.PrincipalKindAgent || current.AgentID != resolved.Agent.ID ||
 		current.ID != checked.ID || current.Version != checked.Version {
 		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
-	}
-	if current.ExpiredAt(deps.now()) {
-		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
 	}
 
 	agent, err := r.agentRepository.Get(ctx, resolved.Agent.ID)
@@ -266,6 +264,17 @@ func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *Res
 	}
 	if !sameScopes(effectiveScopes[resolved.Service.ID], resolved.EffectiveScopes) {
 		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantStale, DetailGrantStale)
+	}
+	if err := deps.links.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
+		return NewServerErrorWithCause("failed to read the agent's account links", err).
+			WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailAccountRepositoryUnavailable))
+	}
+	if !agent.LinksAccount(resolved.Service.ID, resolved.Account.ID) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialLinkMissing, DetailAccountLinkMissing)
+	}
+	// Expiry is checked last, so it covers the time spent on every read above.
+	if current.ExpiredAt(deps.now()) {
+		return agentSubjectDenial(StageGrantAuthorization, agentDenialGrantExpired, DetailGrantExpired)
 	}
 	return nil
 }

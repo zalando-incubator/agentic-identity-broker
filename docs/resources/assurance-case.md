@@ -148,7 +148,7 @@ This argument depends on operator conditions that the broker cannot enforce:
 - PostgreSQL storage backs every deployment, including multi-replica topologies.
 - TLS protects every connection, including PostgreSQL. The validator accepts `sslmode=disable`.
 - Production does not use the `memory` encryption backend, `security.skip_thirdparty_https_validation`, or JWT `verification: none`. The broker logs a warning for some of these but still starts. Production never sets `GO_ENV=development`. The configuration loader rejects `security.skip_cimd_ssrf_validation: true` unless `GO_ENV` is explicitly `development`.
-- `token_exchange.agent_subject_expression` and `agent_id_expression` match only tokens of an agent acting as itself. With the default detector, a trusted human token whose `sub` equals its `agent_id` is treated as an agent subject; operators that accept legacy, mapped or external human tokens check that population against both expressions before rollout.
+- `token_exchange.claim_extraction.agent_subject_expression` and `token_exchange.claim_extraction.agent_id_expression` match only tokens of an agent acting as itself. With the default detector, a trusted human token whose `sub` equals its `agent_id` is treated as an agent subject; operators that accept legacy, mapped or external human tokens check that population against both expressions before rollout.
 - The gateway runs with `preserveToken: false`. Thus, the agent's original token never reaches the upstream resource.
 
 We accept these risks:

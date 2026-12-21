@@ -632,6 +632,70 @@ func TestAgentSubjectExchange_DeclarationMustStillAdmitTheGrantWhenTheTokenIsHan
 	}
 }
 
+// agentRepoHook runs after each agent read, for example to let time pass during the final checks.
+type agentRepoHook struct {
+	*singleAgentRepo
+	after func()
+}
+
+func (r *agentRepoHook) Get(ctx context.Context, agentID id.AgentID) (*storagedomain.Agent, error) {
+	agent, err := r.singleAgentRepo.Get(ctx, agentID)
+	r.after()
+	return agent, err
+}
+
+func TestAgentSubjectExchange_LinkMustStillHoldWhenTheTokenIsHandedOut(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{"link removed", map[id.ServiceID]id.ServiceAccountID{}},
+		{"relinked to another account", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgentSubjectFixture(t)
+			resolved := agentResolvedGrant(f, t)
+			provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+				Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer"},
+			}}
+			// The link changed after the session service checked it.
+			links := tc.links
+			if links == nil {
+				links = map[id.ServiceID]id.ServiceAccountID{f.service.ID: id.NewServiceAccountID()}
+			}
+			f.links.links = links
+
+			response, err := f.exchangeService(t, provider, f.grants, nil).
+				exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+			require.Nil(t, response, "no credential is handed out")
+			var exchangeErr *TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, "access_denied", exchangeErr.Code())
+			assert.Equal(t, DetailAccountLinkMissing, exchangeErr.Diagnostic().Detail())
+			assert.Equal(t, agentDenialLinkMissing, exchangeErr.Description())
+			assert.Empty(t, exchangeErr.ErrorURI())
+		})
+	}
+}
+
+func TestAgentSubjectExchange_GrantExpiringDuringTheFinalChecksIsDenied(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	resolved := agentResolvedGrant(f, t)
+	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
+		Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer"},
+	}}
+	now := f.now
+	svc := f.exchangeService(t, provider, f.grants, func() time.Time { return now })
+	svc.agentRepository = &agentRepoHook{singleAgentRepo: f.agentRepo, after: func() { now = f.agentGrant.ValidUntil.Add(time.Second) }}
+
+	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+	require.Nil(t, response, "no credential is handed out")
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "access_denied", exchangeErr.Code())
+	assert.Equal(t, DetailGrantExpired, exchangeErr.Diagnostic().Detail())
+}
+
 func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {
 	f := newAgentSubjectFixture(t)
 	resolved := agentResolvedGrant(f, t)

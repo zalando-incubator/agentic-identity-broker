@@ -91,12 +91,9 @@ func TestServiceAccountSessionSweepRepository_DeleteWaitsForALockedReplacement(t
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 
-	type deletion struct {
-		removed bool
-		err     error
-	}
 	done := make(chan deletion, 1)
 	var early *deletion
+	waited := false
 	_, err = f.repo.WithLockedServiceAccountSession(ctx, f.agent.ID, f.account.ServiceID,
 		func(_ context.Context, current *storage.UserSession) (*storage.UserSession, error) {
 			require.NotNil(t, current)
@@ -104,14 +101,11 @@ func TestServiceAccountSessionSweepRepository_DeleteWaitsForALockedReplacement(t
 				removed, err := f.repo.DeleteUnchanged(ctx, session.ID, listed[0].UpdatedAt)
 				done <- deletion{removed, err}
 			}()
-			select {
-			case result := <-done:
-				early = &result
-			case <-time.After(300 * time.Millisecond):
-			}
+			early, waited = waitForSweepLockWait(t, f.adapter, done)
 			return f.newSession("token-new", []string{"read"}), nil
 		})
 	require.Nil(t, early, "the sweep finished while the acquisition held the row")
+	require.True(t, waited, "the sweep's DELETE never waited on the row lock")
 	require.NoError(t, err, "the acquisition replaces the row it read")
 
 	result := <-done
@@ -120,4 +114,34 @@ func TestServiceAccountSessionSweepRepository_DeleteWaitsForALockedReplacement(t
 	found, err := f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
 	require.NoError(t, err)
 	assert.Equal(t, []byte("token-new"), found.EncryptedAccessToken)
+}
+
+// waitForSweepLockWait polls until the sweep's DELETE waits on a lock, or reports the result the
+// DELETE returned without waiting. It gives up after five seconds.
+func waitForSweepLockWait(t *testing.T, adapter *Adapter, done <-chan deletion) (*deletion, bool) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waiting int
+		err := adapter.db.GetContext(context.Background(), &waiting, `SELECT COUNT(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'DELETE FROM user_sessions%'`)
+		require.NoError(t, err)
+		if waiting > 0 {
+			return nil, true
+		}
+		select {
+		case result := <-done:
+			return &result, false
+		case <-deadline:
+			return nil, false
+		case <-ticker.C:
+		}
+	}
+}
+
+type deletion struct {
+	removed bool
+	err     error
 }
