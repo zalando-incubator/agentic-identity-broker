@@ -68,6 +68,7 @@ Content-Type: application/json
       "requirement_type": "mandatory"
     }
   ],
+  "service_account_links": {},
   "created_at": "2026-10-30T09:00:00Z",
   "updated_at": "2026-10-30T09:00:00Z"
 }
@@ -104,6 +105,7 @@ HTTP/1.1 200 OK
         "requirement_type": "mandatory"
       }
     ],
+    "service_account_links": {},
     "created_at": "2026-10-30T09:00:00Z",
     "updated_at": "2026-10-30T09:00:00Z"
   }
@@ -165,6 +167,7 @@ HTTP/1.1 200 OK
       "requirement_type": "mandatory"
     }
   ],
+  "service_account_links": {},
   "created_at": "2026-10-30T09:00:00Z",
   "updated_at": "2026-10-31T14:00:00Z"
 }
@@ -298,6 +301,7 @@ HTTP/1.1 201 Created
       "requirement_type": "mandatory"
     }
   ],
+  "service_account_links": {},
   "created_at": "2026-10-30T09:00:00Z",
   "updated_at": "2026-10-30T09:00:00Z"
 }
@@ -350,6 +354,7 @@ HTTP/1.1 200 OK
       "requirement_type": "mandatory"
     }
   ],
+  "service_account_links": {},
   "created_at": "2026-10-30T09:00:00Z",
   "updated_at": "2026-10-31T14:00:00Z"
 }
@@ -489,6 +494,270 @@ HTTP/1.1 400 Bad Request
 
 A later update of the permission set must keep such an entry valid; see
 [Changing a permission set that agents declare](permission-sets.md#changing-a-permission-set-that-agents-declare).
+
+## An agent that acts for itself
+
+The agents above act for a user. An agent can also be set up to act for itself, with a
+**Service Account** in place of a user's session; see [Service accounts](service-accounts.md).
+The administrator records two things, and both are on this page. The agent's definition names
+the service account that the agent uses at each service. The agent's **self-grant** names the
+capabilities that the administrator grants the agent for its own use.
+
+The company's *Triage bot* sorts the issues on a third-party service, the *Platform*. The broker
+holds one service account for the Platform, `platform-triage`, with the **Ceiling** `read`,
+`write`, and `drive`. Two permission sets exist. "Reader" has the mandatory capability
+`platform-read`, with the scope `read`. "Operator" has `platform-read` as a mandatory capability
+and `platform-write`, with the scope `write`, as an optional one. The Triage bot declares
+"Reader" as mandatory and "Operator" as optional.
+
+### Choosing the service account
+
+The member `service_account_links` of an agent's definition is a map. Each key is the UUID of a
+service, and the value is the UUID of one service account of that service. The administrator
+creates a second Triage bot with a link. The blocks in this section show only the members that
+matter here: `example:agent-registration.account-links.replace`
+
+```http example="agent-registration.account-links.replace"
+POST /api/agents HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Triage bot",
+  "external_id": "platform/linked-triage",
+  "service_account_links": {
+    "880e8400-e29b-41d4-a716-446655440020": "aa0e8400-e29b-41d4-a716-446655440020"
+  },
+  "…": "…"
+}
+
+HTTP/1.1 201 Created
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440020",
+  "external_id": "platform/linked-triage",
+  "service_account_links": {
+    "880e8400-e29b-41d4-a716-446655440020": "aa0e8400-e29b-41d4-a716-446655440020"
+  },
+  "…": "…"
+}
+```
+
+A read by UUID, a lookup by External ID, and the list return the same map. The map is part of
+the definition, so a `PUT` to the UUID and a reconciliation call each replace it whole. A
+definition that names another account of the Platform moves the link to that account. A
+definition without the member
+[removes every link](assert:agent-registration.account-links.replace "response.body.service_account_links.size() == 0 where request.method == 'PUT' && !('service_account_links' in request.body)"),
+and so does `null` or an empty map. A reconciliation call that repeats the stored definition and
+the stored links changes nothing: `updated_at` stays, and the broker writes no audit record.
+`example:agent-registration.account-links.replace`
+
+The broker never chooses an account. The Platform holds exactly one account, and an agent that
+is created without links still has
+[none](assert:agent-registration.account-links.explicit-only "response.body.service_account_links.size() == 0 where request.method == 'POST' && request.path == '/api/agents' && response.status == 201"). `example:agent-registration.account-links.explicit-only`
+A link names UUIDs only, because the name of an account can change. The broker refuses these
+maps with
+[`400`](assert:agent-registration.account-links.explicit-only "response.status where request.method != 'GET' && response.body.error == 'validation failed'") Bad Request
+and the error
+[`validation failed`](assert:agent-registration.account-links.explicit-only "response.body.error where response.status == 400"):
+
+- A key or a value is not a UUID. This includes the canonical ID of the service or of the
+  account. The message is
+  [`service_account_links keys and values must be UUIDs`](assert:agent-registration.account-links.explicit-only "response.body.message where response.status == 400 && 'platform' in request.body.service_account_links").
+- The value is the UUID of no account, or of an account that belongs to another service. The
+  message [names the account and the service](assert:agent-registration.account-links.explicit-only "response.body.message.startsWith('service account ') && response.body.message.contains(' is not an account of service ') where response.status == 400 && !response.body.message.endsWith('UUIDs')").
+
+The create call, the `PUT` to the UUID, and reconciliation give the same answers. A refused
+write changes nothing, also when only one entry of the map is wrong: the agent keeps its
+definition, its links, and its `updated_at`. `example:agent-registration.account-links.explicit-only`
+
+What a link means for the account, such as when the account can be deleted, is on
+[Service accounts](service-accounts.md#an-agent-links-an-account).
+
+### Granting capabilities to the agent itself
+
+The Triage bot is now linked to `platform-triage`. It has no self-grant yet, so a read of
+`/api/agents/…/self-grant` answers
+[`404`](assert:agent-registration.self-grant.create "response.status where request.method == 'GET' && request.path.endsWith('/self-grant') && response.body.error == 'not found'") Not Found
+with the message
+[`agent has no self-grant`](assert:agent-registration.self-grant.create "response.body.message where response.status == 404").
+The administrator grants the optional capability `platform-write` of "Operator" for one hour: `example:agent-registration.self-grant.create`
+
+```http example="agent-registration.self-grant.create"
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440021/self-grant HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "granted_permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440022",
+      "granted_capability_ids": ["990e8400-e29b-41d4-a716-446655440022"]
+    }
+  ],
+  "valid_until": "2026-12-18T10:00:00Z"
+}
+
+HTTP/1.1 201 Created
+Location: /api/agents/550e8400-e29b-41d4-a716-446655440021/self-grant
+ETag: "bb0e8400-e29b-41d4-a716-446655440020:1"
+
+{
+  "granted_permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440021",
+      "granted_capability_ids": ["990e8400-e29b-41d4-a716-446655440021"]
+    },
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440022",
+      "granted_capability_ids": [
+        "990e8400-e29b-41d4-a716-446655440021",
+        "990e8400-e29b-41d4-a716-446655440022"
+      ]
+    }
+  ],
+  "valid_until": "2026-12-18T10:00:00Z"
+}
+```
+
+The request asked for one capability, and the saved self-grant has more. The broker added the
+agent's mandatory permission set, "Reader", and the mandatory capability `platform-read` of each
+granted set. It adds nothing that is optional. A read returns the saved self-grant with the same
+`ETag`. The broker writes one audit record,
+[`consent.agent_grant.created`](assert:agent-registration.self-grant.create "facts.audit_event"),
+which names the agent and the administrator. `example:agent-registration.self-grant.create`
+
+An agent has at most one self-grant, and each `PUT` replaces it whole. An empty body, `{}`, asks
+for the mandatory entries only. `example:agent-registration.self-grant.link-required`
+The body of a read can go back unchanged. The answer is then
+[`200`](assert:agent-registration.self-grant.replay "response.status where request.method == 'PUT' && request.path.endsWith('/self-grant') && 'if-match' in request.headers") OK
+with the same body and the same `ETag`, and the broker writes nothing: the only audit record of
+the scenario is the
+[`consent.agent_grant.created`](assert:agent-registration.self-grant.replay "facts.audit_event")
+of the first write. The order of the sets and of the capabilities in a request does not matter.
+The self-grant holds UUIDs only, so it also stays the same when an administrator renames a
+permission set, or changes the order of the agent's declarations. `example:agent-registration.self-grant.replay`
+
+#### What the administrator can select
+
+The selection follows the agent's definition. The broker refuses a write with
+[`400`](assert:agent-registration.self-grant.not-eligible "response.status where request.method == 'PUT' && request.path.endsWith('/self-grant') && 'if-match' in request.headers") Bad Request
+and the error
+[`validation failed`](assert:agent-registration.self-grant.not-eligible "response.body.error where response.status == 400"),
+and keeps the saved self-grant, in these cases:
+
+- The request selects a permission set that the agent does not declare. The message
+  [ends with `is not declared by the agent`](assert:agent-registration.self-grant.not-eligible "response.body.message.endsWith(' is not declared by the agent') where response.status == 400 && response.body.message.startsWith('permission set')"). `example:agent-registration.self-grant.not-eligible`
+- The request selects a capability that the agent's entry for the set leaves out; see
+  [Capabilities in a permission set entry](#capabilities-in-a-permission-set-entry). The message
+  [names the capability and the set](assert:agent-registration.self-grant.not-eligible "response.body.message.contains(' is not effective for the agent in permission set ') where response.status == 400 && response.body.message.startsWith('capability')"). `example:agent-registration.self-grant.not-eligible`
+- The request selects an optional set and no capability of it, and the set has no mandatory
+  capability. The message
+  [starts with `select at least one capability for permission set`](assert:agent-registration.self-grant.empty-selection "response.body.message.startsWith('select at least one capability for permission set ') where response.status == 400 && !response.body.message.startsWith('unknown')"). `example:agent-registration.self-grant.empty-selection`
+- A mandatory set of the agent has no mandatory capability, and the request selects none. The
+  broker does not select an optional capability by itself. The message is the same, and the
+  administrator must name a capability. `example:agent-registration.self-grant.mandatory-set-choice`
+- The request names a permission set or a capability that does not exist, for example
+  [`unknown or invalid capability reference no-such-capability`](assert:agent-registration.self-grant.empty-selection "response.body.message where response.status == 400 && response.body.message.contains('capability reference')"). `example:agent-registration.self-grant.empty-selection`
+
+An optional set that the request does not select stays ungranted. When the administrator later
+adds one optional capability to a saved self-grant, the broker writes one
+[`consent.agent_grant.updated`](assert:agent-registration.self-grant.empty-selection "facts.audit_event")
+audit record. `example:agent-registration.self-grant.empty-selection`
+
+#### The selection must fit the links and the Ceilings
+
+A self-grant is of no use without an account, so the broker compares each write with the
+agent's links. Suppose the Triage bot has no link yet. Its mandatory capability `platform-read`
+needs the Platform, and the broker refuses the self-grant: `example:agent-registration.self-grant.link-required`
+
+```http example="agent-registration.self-grant.link-required"
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440021/self-grant HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "mandatory capability requires an account link for service 880e8400-e29b-41d4-a716-446655440020"
+}
+```
+
+Nothing is saved, and the broker does not link the Platform's only account by itself: the
+agent's map is still
+[empty](assert:agent-registration.self-grant.link-required "response.body.service_account_links.size() == 0 where request.method == 'GET' && !request.path.endsWith('/self-grant')").
+After the administrator adds the link, the same request gets
+[`201`](assert:agent-registration.self-grant.link-required "response.status where request.method == 'PUT' && request.path.endsWith('/self-grant') && response.status != 400") Created. `example:agent-registration.self-grant.link-required`
+Only a mandatory capability needs a link. A self-grant whose only capability at the Platform is
+optional is saved without a link, also when the agent has a mandatory service requirement for
+the Platform, and the broker
+[creates no link](assert:agent-registration.self-grant.optional-unlinked "response.body.service_account_links.size() == 0 where last"). `example:agent-registration.self-grant.optional-unlinked`
+
+For each linked service, the scopes of the granted capabilities must be in the Ceiling of the
+linked account. The broker compares the scope names literally. A capability with the scope
+`drive.readonly` does not fit the Ceiling `read`, `write`, `drive`, and the answer is
+[`400`](assert:agent-registration.self-grant.ceiling "response.status where request.method == 'PUT' && request.path.endsWith('/self-grant') && response.body.error == 'validation failed'") Bad Request
+with a message that
+[starts with `granted scopes exceed account ceiling for service`](assert:agent-registration.self-grant.ceiling "response.body.message.startsWith('granted scopes exceed account ceiling for service ') where response.status == 400").
+After the administrator adds `drive.readonly` to the Ceiling, the broker saves the same request.
+The comparison uses every scope of the granted capabilities. The required scopes of an agent's
+service requirement do not reduce them. `example:agent-registration.self-grant.ceiling`
+
+#### Later changes are never blocked
+
+The broker makes these comparisons when a self-grant is written, and at no other time. They are
+feedback for the administrator. A later change to the agent, to a permission set, to a
+capability, or to an account is never refused because of a saved self-grant, so an administrator
+can always reduce access during an incident.
+
+- A change to a link, or its removal, leaves the saved self-grant as it is. This also holds for
+  a link to an account with a smaller Ceiling. `example:agent-registration.account-links.grant-independent`
+- A saved self-grant holds the capability UUIDs from the time of the write. When a permission
+  set or the agent's entry later includes more capabilities, a read still returns the saved
+  UUIDs and no others. `example:agent-registration.self-grant.saved-selection`
+- The administrator can remove `platform-write` from the agent's entry while the self-grant
+  holds it. A read still returns the saved self-grant. A write of that body is now refused with
+  a message that
+  [names the capability and the set](assert:agent-registration.self-grant.stale-declaration "response.body.message.contains(' is not effective for the agent in permission set ') where response.status == 400"),
+  until the administrator sends a selection that fits. A capability that becomes mandatory
+  later enters the self-grant only with the next write. `example:agent-registration.self-grant.stale-declaration`
+- The administrator can reduce the Ceiling of the linked account to `read`, or add a scope to
+  a granted capability. A read still returns the saved self-grant. A write of that body gets
+  [`400`](assert:agent-registration.self-grant.stale-ceiling "response.status where request.method == 'PUT' && request.path.endsWith('/self-grant') && response.body.error == 'validation failed'") Bad Request
+  until the Ceiling covers the scopes again. `example:agent-registration.self-grant.stale-ceiling`
+
+#### Expiry, concurrent changes, and removal
+
+`valid_until` is optional. A self-grant without it, or with `null`, has no expiry. A write with
+a `valid_until` that is not in the future is refused with the message
+[`valid_until must be in the future`](assert:agent-registration.self-grant.expiry "response.body.message where response.status == 400").
+The broker does not delete a self-grant at its expiry. A read still returns it, with its
+`valid_until`, until an administrator replaces or deletes it. `example:agent-registration.self-grant.expiry`
+
+The `ETag` changes with each change of the self-grant. A `PUT` or a `DELETE` can carry it in
+`If-Match`. When another administrator changed the self-grant in the meantime, the answer is
+[`412`](assert:agent-registration.self-grant.stale-if-match "response.status where response.body.error == 'precondition failed'") Precondition Failed
+with the message
+[`self-grant version does not match`](assert:agent-registration.self-grant.stale-if-match "response.body.message where response.status == 412"),
+and nothing changes. Without `If-Match`, the last write wins. `DELETE` answers
+[`204`](assert:agent-registration.self-grant.stale-if-match "response.status where request.method == 'DELETE' && response.status != 412") No Content,
+and the agent has no self-grant afterwards. A self-grant that is created again has a new
+`ETag`, also when its content is the same, so an `ETag` of the deleted self-grant gets `412`
+too. `example:agent-registration.self-grant.stale-if-match`
+
+#### Who can manage a self-grant
+
+The self-grant exists only on the admin API. On the end-user API the path does not exist, and a
+user gets
+[`404`](assert:agent-registration.self-grant.admin-only "response.status where request.headers['x-remote-user'] == 'user@example.com'") Not Found
+for a read, a write, and a deletion. On the admin API, a request without an administrator gets
+[`401`](assert:agent-registration.self-grant.admin-only "response.status where !('x-remote-user' in request.headers)") Unauthorized.
+Neither answer shows a self-grant or changes one, and the only audit record of the scenario is
+the [`consent.agent_grant.created`](assert:agent-registration.self-grant.admin-only "facts.audit_event")
+of the administrator's own write. `example:agent-registration.self-grant.admin-only`
 
 ## Labels and annotations
 
@@ -685,6 +954,17 @@ full procedure.
 - The page gives examples of refused keys and values, not the full grammar. Rules such as the
   length of a key prefix, or that an annotation value cannot hold a NUL character, are not stated
   here because no scenario on a running broker proves them.
+- No test shows an agent that obtains a token with its self-grant and its service-account
+  links. The broker stores both, and the decision
+  `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` leaves their use at
+  request time to a later step. A token exchange still rejects an agent subject; see
+  [Impersonation](impersonation.md).
+- The page does not show that a user with the same principal text as an agent's UUID keeps
+  separate grants and sessions. The scenarios for that rule are in
+  `tests/e2e/principal_kind_isolation_test.go`.
+- No scenario shows a self-grant write that is refused because the linked account has a Kind
+  without a scope grammar, or two administrators who write a self-grant at the same moment.
+  Unit and integration tests cover these cases.
 - No scenario on this page shows which capabilities an agent asks for when its entry has no
   `capabilities` list, or how the list changes the consent screen. See
   [Consent and delegation](consent-and-delegation.md).
@@ -697,10 +977,15 @@ The behavior on this page was decided in `specs/054-agent-external-id-filter/spe
 `specs/055-agent-external-id-upsert/spec.md`,
 `specs/20261127-093439-object-labels-annotations/spec.md`,
 `specs/20261127-140720-capability-model/spec.md`,
+`specs/20261211-122920-agent-grants-account-links/spec.md`,
 `adrs/047-unique-agent-external-id-reconcile.md`,
-`adrs/20261127-130441-object-labels-annotations.md`, and
-`adrs/20261127-190555-capability-model.md`. The contract is `api/admin/openapi.yaml`.
+`adrs/20261127-130441-object-labels-annotations.md`,
+`adrs/20261127-190555-capability-model.md`, and
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The contract is
+`api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/agent_external_id_upsert_test.go`,
 `tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/refresh_consent_e2e_test.go`,
-`tests/e2e/object_metadata_test.go`, and `tests/e2e/agent_permission_requirements_test.go`. The decoder test is
+`tests/e2e/object_metadata_test.go`, `tests/e2e/agent_permission_requirements_test.go`,
+`tests/e2e/agent_service_account_links_test.go`, `tests/e2e/agent_self_grant_test.go`, and
+`tests/e2e/agent_self_grant_validation_test.go`. The decoder test is
 `internal/adapters/http/handlers/admin/object_metadata_test.go`.

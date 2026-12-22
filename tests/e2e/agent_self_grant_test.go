@@ -141,7 +141,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 	expectAudit := func(event string) {
 		records := audits()
 		Expect(records).To(HaveLen(1))
-		Expect(records[0]).To(HaveKeyWithValue("event", event))
+		Expect(fact("audit_event", records[0]["event"])).To(Equal(event))
 		Expect(records[0]).To(HaveKeyWithValue("agent_id", cast.AgentID.String()))
 		Expect(records[0]).To(HaveKeyWithValue("operator_principal", operator))
 		Expect(records[0]).NotTo(HaveKey("principal"))
@@ -214,7 +214,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 
 	Context("when an operator manages saved capability selections", func() {
 		// Scenario 1.1 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("adds the mandatory set and capabilities to a requested optional selection", func() {
+		It("adds the mandatory set and capabilities to a requested optional selection", example("agent-registration.self-grant.create"), func() {
 			adminCall(http.MethodGet, path, nil, nil, http.StatusNotFound)
 			requested := optionalRequest()
 			expiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
@@ -229,7 +229,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.2 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("accepts a read body back unchanged with the same selections and ETag", func() {
+		It("accepts a read body back unchanged with the same selections and ETag", example("agent-registration.self-grant.replay"), func() {
 			requested := optionalRequest()
 			expiry := time.Now().UTC().Add(time.Hour).Truncate(time.Second).Add(123456789 * time.Nanosecond)
 			requested.ValidUntil = &expiry
@@ -294,7 +294,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.3 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("refuses an undeclared set or an ineligible capability and keeps the previous grant", func() {
+		It("refuses an undeclared set or an ineligible capability and keeps the previous grant", example("agent-registration.self-grant.not-eligible"), func() {
 			definition := cast.AgentDefinition(links)
 			declarations := definition["permission_sets"].([]fixtures.AgentPermissionSetBody)
 			declarations[1].Capabilities = []fixtures.CapabilityEntryBody{fixtures.Mandatory(cast.ReadID.String())}
@@ -324,7 +324,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.4 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("refuses stale replacements and deletions including a recreated grant and lets unconditional writes win", func() {
+		It("refuses stale replacements and deletions including a recreated grant and lets unconditional writes win", example("agent-registration.self-grant.stale-if-match"), func() {
 			original := put(optionalRequest(), "", http.StatusCreated)
 			changed := put(map[string]any{}, original.Header.Get("ETag"), http.StatusOK)
 			Expect(decode(changed).GrantedPermissionSets).To(Equal([]selfGrantEntry{mandatory()}))
@@ -372,7 +372,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.5 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("keeps an expired grant readable until deletion and treats an omitted expiry as indefinite", func() {
+		It("keeps an expired grant readable until deletion and treats an omitted expiry as indefinite", example("agent-registration.self-grant.expiry"), func() {
 			adminCall(http.MethodGet, path, nil, nil, http.StatusNotFound)
 			expiry := time.Now().UTC().Add(3 * time.Second).Truncate(time.Second)
 			created := put(selfGrantBody{ValidUntil: &expiry}, "", http.StatusCreated)
@@ -404,7 +404,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.6 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("exposes no self-grant operation to a caller without operator access or on the end-user server", func() {
+		It("exposes no self-grant operation to a caller without operator access or on the end-user server", example("agent-registration.self-grant.admin-only"), func() {
 			attempt := func() {
 				for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 					var body any
@@ -437,7 +437,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.7 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("requires an explicit capability for a mandatory set without mandatory capabilities", func() {
+		It("requires an explicit capability for a mandatory set without mandatory capabilities", example("agent-registration.self-grant.mandatory-set-choice"), func() {
 			updateSet(cast.ReaderID.String(), "reader", fixtures.Optional(cast.ReadID.String()))
 			expectValidation(put(map[string]any{}, "", http.StatusBadRequest), cast.ReaderID.String())
 			adminCall(http.MethodGet, path, nil, nil, http.StatusNotFound)
@@ -457,7 +457,7 @@ var _ = Describe("Agent self-grant lifecycle", func() {
 		})
 
 		// Scenario 1.8 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 1)
-		It("refuses an explicitly selected optional set that would be empty and stores an explicit choice", func() {
+		It("refuses an explicitly selected optional set that would be empty and stores an explicit choice", example("agent-registration.self-grant.empty-selection"), func() {
 			updateSet(cast.OperatorID.String(), "operator", fixtures.Optional(cast.WriteID.String()))
 			for _, selection := range []map[string]any{
 				{"permission_set_id": cast.OperatorID.String()},

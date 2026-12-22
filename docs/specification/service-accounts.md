@@ -1,6 +1,6 @@
 ---
 title: "Service accounts"
-description: Living specification of how an administrator attaches a ready-signed JWT to a third-party service as a service account, recognises it, replaces it, and removes it. Every example on this page is checked against tests.
+description: Living specification of how an administrator attaches a ready-signed JWT to a third-party service as a service account, recognises it, replaces it, lets an agent link it, and removes it. Every example on this page is checked against tests.
 ---
 
 # Service accounts
@@ -340,6 +340,30 @@ and the account still exists at
 An update with a stale `If-Match` gets the same answer. `If-Match` is optional: with the current
 ETag, or without the header, the broker carries out the update. `example:service-accounts.change.if-match`
 
+## An agent links an account
+
+An account does nothing by itself. An administrator chooses it for an agent in the agent's
+definition: the member `service_account_links` names, for a service, the UUID of one account of
+that service. [Agent registration](agent-registration.md#choosing-the-service-account) shows
+this member and the checks on it. The broker never links an account by itself, also when a
+service holds only one.
+
+The scenarios of this section use another cast. The service is the *Platform*, its account is
+`platform-triage`, and the agent *Triage bot* links that account.
+
+A link holds the UUID of the account, not its name. The administrator renames the account to
+[`platform-incident-triage`](assert:service-accounts.change.rename-linked "response.body.canonical_id where request.method == 'PUT' && request.path.contains('/service-accounts/')").
+The old name gets
+[`404`](assert:service-accounts.change.rename-linked "response.status where request.path.endsWith('/platform-triage')") Not Found,
+and the agent's definition is the same as before: it shows the same link, and its `updated_at`
+did not change. The broker writes no audit record for the agent. `example:service-accounts.change.rename-linked`
+
+A link does not limit what the administrator can do with the account, with one exception:
+a linked account cannot be deleted; see [Removing an account](#removing-an-account). A change
+to the Ceiling of a linked account is always accepted. What that means for the capabilities
+that the agent holds for itself is on
+[Agent registration](agent-registration.md#later-changes-are-never-blocked).
+
 ## Removing an account
 
 The administrator deletes the account by its name or its UUID: `example:service-accounts.remove.delete`
@@ -357,6 +381,29 @@ The service's list is
 also answers
 [`404`](assert:service-accounts.remove.unknown "response.status where request.method == 'DELETE' && !request.path.endsWith('-bot')") Not Found. `example:service-accounts.remove.unknown`
 
+An account that an agent links cannot be deleted. Two agents link the Platform's account
+`platform-triage`, and the administrator tries to delete it: `example:service-accounts.remove.linked`
+
+```http example="service-accounts.remove.linked"
+DELETE /api/services/880e8400-e29b-41d4-a716-446655440020/service-accounts/990e8400-e29b-41d4-a716-446655440021 HTTP/1.1
+X-Remote-User: admin@example.com
+
+HTTP/1.1 409 Conflict
+
+{
+  "error": "conflict",
+  "message": "service account is linked by an agent"
+}
+```
+
+The account stays. The link alone protects it: neither agent in this example has a self-grant.
+After the administrator removes the link from one agent, the answer is still
+[`409`](assert:service-accounts.remove.linked "response.status where request.method == 'DELETE' && response.body != ''") Conflict.
+After the last link is gone, the deletion answers
+[`204`](assert:service-accounts.remove.linked "response.status where request.method == 'DELETE' && response.body == ''") No Content,
+and the service's list is
+[empty](assert:service-accounts.remove.linked "response.body.size() == 0 where last"). `example:service-accounts.remove.linked`
+
 The broker never erases a machine credential as a side effect. A service that holds an account
 cannot be deleted. The answer is `409 Conflict` with the message
 `cannot delete service: 1 service account(s) are attached to it`, and the service and its account
@@ -365,10 +412,13 @@ stay. After the administrator removes the last account, the service can be delet
 ## Not yet on this page
 
 - No test shows a token exchange, or any other request of an agent or a user, that uses a
-  service account. The tests cover the inventory only: registering, reading, changing, and
-  removing an account. The page therefore does not say how an agent obtains the stored JWT.
-- No test shows that deleting an account is refused while an agent is bound to it. The admin API
-  contract defines that conflict.
+  service account. The tests cover the inventory and the links: registering, reading, changing,
+  and removing an account, and an agent's link to it. The page therefore does not say how an
+  agent obtains the stored JWT. The decision
+  `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` leaves that to a later
+  step.
+- No scenario on a running broker shows a deletion of an account at the same moment as a write
+  of a link to it.
 - The audit record for each change to an account, the rule that the JWT never appears in a log,
   a span, or a metric, and the merging of concurrent updates without `If-Match` are covered by
   unit tests only and are not shown here.
@@ -381,8 +431,11 @@ stay. After the administrator removes the last account, the service can be delet
 
 The behavior on this page was decided in
 `specs/20261125-152113-service-accounts-stored-jwt/spec.md`,
-`specs/20261127-093439-object-labels-annotations/spec.md`, and
-`adrs/20261125-154231-service-accounts-stored-jwt.md`. The contract is `api/admin/openapi.yaml`.
-The scenarios are in `tests/e2e/service_accounts_register_test.go`,
-`tests/e2e/service_accounts_lifecycle_test.go`, and `tests/e2e/object_metadata_test.go`. The
+`specs/20261127-093439-object-labels-annotations/spec.md`,
+`specs/20261211-122920-agent-grants-account-links/spec.md`,
+`adrs/20261125-154231-service-accounts-stored-jwt.md`, and
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The contract is
+`api/admin/openapi.yaml`. The scenarios are in `tests/e2e/service_accounts_register_test.go`,
+`tests/e2e/service_accounts_lifecycle_test.go`, `tests/e2e/object_metadata_test.go`, and
+`tests/e2e/agent_service_account_links_test.go`. The
 storage claims are proven by `tests/integration/service_account_encryption_test.go`.

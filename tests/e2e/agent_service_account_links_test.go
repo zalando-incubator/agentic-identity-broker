@@ -180,7 +180,7 @@ var _ = Describe("Agent service account links", func() {
 
 	Context("when an operator explicitly chooses accounts independently of grants", func() {
 		// Scenario 2.1 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 2)
-		It("keeps the agent UUID and the exact links across create, read, update and reconciliation", func() {
+		It("keeps the agent UUID and the exact links across create, read, update and reconciliation", example("agent-registration.account-links.replace"), func() {
 			secondID := account(cast.PlatformID.String(), "platform-reader", []string{"read"})
 			definition := cast.AgentDefinition(links)
 			definition["external_id"] = "platform/linked-triage"
@@ -245,7 +245,7 @@ var _ = Describe("Agent service account links", func() {
 		})
 
 		// Scenario 2.2 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 2)
-		It("selects no account by itself and refuses missing or foreign accounts without a partial write", func() {
+		It("selects no account by itself and refuses missing or foreign accounts without a partial write", example("agent-registration.account-links.explicit-only"), func() {
 			accounts := call(http.MethodGet, helpers.ServiceAccountsPath(cast.PlatformID.String()), nil, http.StatusOK)
 			Expect(accounts.ServiceAccounts()).To(HaveLen(1))
 			for index, clearing := range []string{"omitted", "null", "empty"} {
@@ -310,7 +310,7 @@ var _ = Describe("Agent service account links", func() {
 		})
 
 		// Scenario 2.3 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 2)
-		It("allows changing or removing a link without changing the saved grant", func() {
+		It("allows changing or removing a link without changing the saved grant", example("agent-registration.account-links.grant-independent"), func() {
 			smallerAccount := account(cast.PlatformID.String(), "platform-read-only", []string{"read"})
 			call(http.MethodPut, path, cast.AgentDefinition(links), http.StatusOK)
 			expiry := time.Now().UTC().Add(3 * time.Second).Truncate(time.Second)
@@ -359,7 +359,7 @@ var _ = Describe("Agent service account links", func() {
 		})
 
 		// Scenario 2.4 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 2)
-		It("refuses to delete a linked account with 409 until every link is removed", func() {
+		It("refuses to delete a linked account with 409 until every link is removed", example("service-accounts.remove.linked"), func() {
 			call(http.MethodPut, path, cast.AgentDefinition(links), http.StatusOK)
 			definition := cast.AgentDefinition(links)
 			definition["external_id"] = "platform/second-linked-agent"
@@ -391,7 +391,7 @@ var _ = Describe("Agent service account links", func() {
 		})
 
 		// Scenario 2.5 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 2)
-		It("keeps the link to the same account UUID after a rename", func() {
+		It("keeps the link to the same account UUID after a rename", example("service-accounts.change.rename-linked"), func() {
 			call(http.MethodPut, path, cast.AgentDefinition(links), http.StatusOK)
 			agent := readAgent(cast.AgentID.String(), "platform/triage-bot", links)
 			times := agentTimes(cast.AgentID.String())
