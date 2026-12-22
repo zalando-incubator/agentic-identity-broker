@@ -17,9 +17,9 @@ const eventKey = "event"
 // []any literal and in an append to a []any, which a call spreads later with args..., and
 // slog.Attr literals. A reserved key can be the last element of a []any and its value the first
 // argument of the append that directly follows. In a []any, it reports a principal as a string only
-// when a log/slog call of the file spreads that slice: a different []any is not a log argument. The
-// LogValue method of the principal type renders the principal as a string: that is its
-// slog.LogValuer form.
+// when a log/slog call of the file spreads that slice: a different []any is not a log argument. It
+// follows a variable to its initializer. The LogValue method of the principal type renders the
+// principal as a string: that is its slog.LogValuer form.
 func (c *checker) checkPrincipalLogs(file *ast.File) {
 	for _, re := range c.cfg.logExempt {
 		if re.MatchString(c.pass.Pkg.Path()) {
@@ -44,22 +44,22 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 			check(exprs[i], exprs[i+1])
 		}
 	}
+	initializers, appendArgs := c.bindings(file)
 	var logValue *ast.BlockStmt
-	rendered := func(exprs []ast.Expr) {
+	rendered := func(exprs []ast.Expr, stack []ast.Node) {
 		for _, expr := range exprs {
 			if logValue != nil && logValue.Pos() <= expr.Pos() && expr.End() <= logValue.End() {
 				continue
 			}
 			within := func(value ast.Expr) bool { return value.Pos() <= expr.Pos() && expr.End() <= value.End() }
-			if !slices.ContainsFunc(reported, within) && c.rendersPrincipal(expr) {
+			if !slices.ContainsFunc(reported, within) && c.rendersPrincipal(expr, initializers, stack) {
 				c.reportf(expr, "principal-log: a principal is logged as a string; log the id.Principal value under a reserved key (LOGGING.md section 5.1)")
 			}
 		}
 	}
 	spread := c.spreadSlices(file)
-	appendArgs := c.consecutiveAppends(file)
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
+	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+		switch n := node.(type) {
 		case *ast.FuncDecl:
 			if fn, ok := c.info.Defs[n.Name].(*types.Func); ok && c.isPrincipalMethod(fn, "LogValue") {
 				logValue = n.Body
@@ -74,8 +74,8 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 				}
 			case isAnySlice(typ):
 				adjacent(n.Elts)
-				if spread.exprs[n] {
-					rendered(n.Elts)
+				if spread[n] {
+					rendered(n.Elts, stack)
 				}
 			}
 		case *ast.CallExpr:
@@ -85,8 +85,8 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 					check(args[len(args)-len(n.Args)], n.Args[1])
 				}
 				adjacent(n.Args[1:])
-				if spread.exprs[n] {
-					rendered(n.Args[1:])
+				if spread[n] {
+					rendered(n.Args[1:], stack)
 				}
 			case c.callsSlog(n):
 				if !n.Ellipsis.IsValid() {
@@ -97,64 +97,83 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 						adjacent(args)
 					}
 				}
-				rendered(n.Args)
+				rendered(n.Args, stack)
 			}
 		}
 		return true
 	})
 }
 
-// spreadSlices holds the []any slices that the log/slog calls of one file spread with args...:
-// the variables with the position of their last use as a log argument, and the literals and the
-// append calls that supply their elements.
-type spreadSlices struct {
-	vars  map[types.Object]token.Pos
-	exprs map[ast.Expr]bool
+// spreadUses holds the uses of one []any variable as a spread log argument, or as the input of one.
+type spreadUses struct {
+	// late is true for a use in a loop or a closure, and for a package-level variable: the use can
+	// run after each assignment of the file.
+	late bool
+	at   []token.Pos
 }
 
-// spreadSlices follows each spread argument to the variable, and each assignment to such a
-// variable to its value. It does not follow a function result, a field, or a parameter. In
-// straight-line code of a function, it ignores an assignment after the last use of the variable.
-func (c *checker) spreadSlices(file *ast.File) spreadSlices {
-	found := spreadSlices{vars: make(map[types.Object]token.Pos), exprs: make(map[ast.Expr]bool)}
-	// late is true while add follows a use in a closure or a loop: the use can run after each
-	// assignment of the file.
+// sliceAssignment is one assignment of a value to a []any variable.
+type sliceAssignment struct {
+	obj   types.Object
+	value ast.Expr
+	// ordered is true when source order is execution order for the assignment: it is in a function
+	// and not in a loop or a closure.
+	ordered bool
+	// list is the statement list that holds an assignment of a new literal as a statement, and end
+	// is the end of that statement. After end, the variable does not hold an earlier value in list.
+	list ast.Node
+	end  token.Pos
+}
+
+// spreadSlices returns the []any literals and the append calls whose elements the log/slog calls
+// of one file spread with args.... It follows each spread argument to the variable, and each
+// assignment to such a variable to its value. It does not follow a function result, a field, or a
+// parameter. In straight-line code of a function, it ignores an assignment after the last use of
+// the variable, and an assignment that a new literal replaces before the use.
+func (c *checker) spreadSlices(file *ast.File) map[ast.Expr]bool {
+	exprs := make(map[ast.Expr]bool)
+	vars := make(map[types.Object]*spreadUses)
+	// late is true while add follows a use in a closure or a loop.
 	late, changed := false, false
 	var add func(expr ast.Expr)
 	add = func(expr ast.Expr) {
 		switch expr := ast.Unparen(expr).(type) {
 		case *ast.Ident:
-			if obj := c.info.ObjectOf(expr); obj != nil {
-				use := expr.Pos()
-				if late {
-					use = file.End()
+			obj := c.info.ObjectOf(expr)
+			if obj == nil {
+				return
+			}
+			uses := vars[obj]
+			if uses == nil {
+				uses = &spreadUses{}
+				vars[obj] = uses
+			}
+			switch {
+			case late || obj.Parent() == c.pass.Pkg.Scope():
+				if !uses.late {
+					uses.late, changed = true, true
 				}
-				if known, seen := found.vars[obj]; !seen || use > known {
-					found.vars[obj], changed = use, true
-				}
+			case !slices.Contains(uses.at, expr.Pos()):
+				uses.at, changed = append(uses.at, expr.Pos()), true
 			}
 		case *ast.SliceExpr:
 			add(expr.X)
 		case *ast.CompositeLit:
-			found.exprs[expr] = true
+			exprs[expr] = true
 		case *ast.CallExpr:
 			if !c.isAppendToAnySlice(expr) {
 				return
 			}
-			found.exprs[expr] = true
+			exprs[expr] = true
 			add(expr.Args[0])
 			if expr.Ellipsis.IsValid() {
 				add(expr.Args[len(expr.Args)-1])
 			}
 		}
 	}
-	// ordered is true when source order is execution order for the assignment: it is in a function
-	// and not in a loop or a closure.
-	type assignment struct {
-		name, value ast.Expr
-		ordered     bool
-	}
-	var assignments []assignment
+	var assignments []sliceAssignment
+	// A goto can jump over a statement, so no assignment replaces a value in a file with one.
+	jumps := false
 	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
 		ordered := func() bool {
 			inFunc := false
@@ -168,7 +187,24 @@ func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 			}
 			return inFunc
 		}
+		assign := func(name *ast.Ident, value ast.Expr, stmt ast.Stmt) {
+			obj := c.info.ObjectOf(name)
+			if obj == nil || !isAnySlice(obj.Type()) {
+				return
+			}
+			a := sliceAssignment{obj: obj, value: value, ordered: ordered()}
+			_, literal := ast.Unparen(value).(*ast.CompositeLit)
+			if stmt != nil && literal {
+				switch list := stack[len(stack)-1].(type) {
+				case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+					a.list, a.end = list, stmt.End()
+				}
+			}
+			assignments = append(assignments, a)
+		}
 		switch n := node.(type) {
+		case *ast.BranchStmt:
+			jumps = jumps || n.Tok == token.GOTO
 		case *ast.CallExpr:
 			if n.Ellipsis.IsValid() && c.callsSlog(n) {
 				late = !ordered()
@@ -176,37 +212,52 @@ func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 			}
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {
-				for i, name := range n.Lhs {
-					assignments = append(assignments, assignment{name, n.Rhs[i], ordered()})
+				for i, lhs := range n.Lhs {
+					if name, ok := ast.Unparen(lhs).(*ast.Ident); ok {
+						assign(name, n.Rhs[i], n)
+					}
 				}
 			}
 		case *ast.ValueSpec:
 			if len(n.Names) == len(n.Values) {
 				for i, name := range n.Names {
-					assignments = append(assignments, assignment{name, n.Values[i], ordered()})
+					assign(name, n.Values[i], nil)
 				}
 			}
 		}
 		return true
 	})
+	// replaced reports whether a new literal replaces the value of a before the use.
+	replaced := func(a sliceAssignment, use token.Pos) bool {
+		return !jumps && slices.ContainsFunc(assignments, func(next sliceAssignment) bool {
+			return next.obj == a.obj && next.ordered && next.list != nil &&
+				a.value.Pos() < next.value.Pos() && next.end <= use && use < next.list.End()
+		})
+	}
+	reaches := func(a sliceAssignment) bool {
+		uses := vars[a.obj]
+		if uses == nil {
+			return false
+		}
+		if uses.late || !a.ordered {
+			return true
+		}
+		return slices.ContainsFunc(uses.at, func(use token.Pos) bool {
+			return a.value.Pos() < use && !replaced(a, use)
+		})
+	}
 	// A value comes before its use, so the reverse order follows a slice built from a different
 	// one. A closure can use a value that is assigned after it, so repeat until nothing changes.
 	for changed {
 		changed = false
 		for _, a := range slices.Backward(assignments) {
-			name, ok := ast.Unparen(a.name).(*ast.Ident)
-			if !ok || !isAnySlice(c.info.TypeOf(name)) {
-				continue
+			if reaches(a) {
+				late = !a.ordered
+				add(a.value)
 			}
-			lastUse, spread := found.vars[c.info.ObjectOf(name)]
-			if !spread || a.ordered && a.value.Pos() > lastUse {
-				continue
-			}
-			late = !a.ordered
-			add(a.value)
 		}
 	}
-	return found
+	return exprs
 }
 
 // keyValueArgs returns the arguments of a log/slog call that hold keys, values, and attributes:
@@ -271,8 +322,22 @@ func (c *checker) untypedPrincipalAttr(lit *ast.CompositeLit) (ast.Expr, bool) {
 	return value, true
 }
 
-// rendersPrincipal reports whether expr is a string that derives from a principal.
-func (c *checker) rendersPrincipal(expr ast.Expr) bool {
+// rendersPrincipal reports whether expr is a string that derives from a principal, or the result
+// of the LogValue method of the principal type, which holds that string. It reads a variable as its
+// known value.
+func (c *checker) rendersPrincipal(expr ast.Expr, initializers map[types.Object]binding, stack []ast.Node) bool {
+	expr = ast.Unparen(expr)
+	if name, ok := expr.(*ast.Ident); ok {
+		obj := c.info.ObjectOf(name)
+		if value := initializers[obj].valueAt(obj, name.Pos(), stack); value != nil {
+			expr = ast.Unparen(value)
+		}
+	}
+	if call, ok := expr.(*ast.CallExpr); ok {
+		if fn, _ := typeutil.Callee(c.info, call).(*types.Func); fn != nil && c.isPrincipalMethod(fn, "LogValue") {
+			return true
+		}
+	}
 	typ := c.info.TypeOf(expr)
 	if typ == nil || isNamed(typ, c.cfg.principal.path, c.cfg.principal.name) {
 		return false
@@ -286,7 +351,7 @@ func (c *checker) rendersPrincipal(expr ast.Expr) bool {
 // the same places as checkPrincipalLogs. It also follows a slog.Value variable to its initializer,
 // and a key in a []any to the append that supplies its value.
 func (c *checker) checkEventKeys(file *ast.File) {
-	initializers, appendArgs := c.eventBindings(file)
+	initializers, appendArgs := c.bindings(file)
 	report := func(node ast.Node) {
 		c.reportf(node, "event-key: a %s value is logged under a key that is not the constant %q; log it only as the value of %q (LOGGING.md section 8)",
 			c.cfg.event.short(), eventKey, eventKey)
@@ -321,9 +386,9 @@ func (c *checker) checkEventKeys(file *ast.File) {
 			exprs = exprs[1:]
 		}
 	}
-	// groupArgs returns the arguments of a slog.Group call after its name. For a spread argument,
-	// it returns the elements of the []any literal, or of the known literal of a variable, and the
-	// call as the place of a finding in that variable.
+	// groupArgs returns the arguments of a slog.Group or slog.GroupAttrs call after its name. For
+	// a spread argument, it returns the elements of the slice literal, or of the known literal of
+	// a variable, and the call as the place of a finding in that variable.
 	groupArgs := func(call *ast.CallExpr, stack []ast.Node) ([]ast.Expr, ast.Node) {
 		if !call.Ellipsis.IsValid() {
 			return c.keyValueArgs(call), nil
@@ -334,7 +399,7 @@ func (c *checker) checkEventKeys(file *ast.File) {
 			obj := c.info.ObjectOf(name)
 			spread, site = ast.Unparen(initializers[obj].valueAt(obj, name.Pos(), stack)), call
 		}
-		if lit, ok := spread.(*ast.CompositeLit); ok && isAnySlice(c.info.TypeOf(lit)) {
+		if lit, ok := spread.(*ast.CompositeLit); ok && (isAnySlice(c.info.TypeOf(lit)) || isAttrSlice(c.info.TypeOf(lit))) {
 			return lit.Elts, site
 		}
 		return nil, nil
@@ -430,14 +495,14 @@ func (c *checker) checkEventKeys(file *ast.File) {
 	})
 }
 
-// eventBinding is the first value assigned to a variable, and the end of the first reassignment.
-type eventBinding struct {
+// binding is the first value assigned to a variable, and the end of the first reassignment.
+type binding struct {
 	value        ast.Expr
 	reassignedAt token.Pos
 }
 
 // valueAt returns the known value of the variable obj at pos, or nil when it is not known.
-func (b eventBinding) valueAt(obj types.Object, pos token.Pos, stack []ast.Node) ast.Expr {
+func (b binding) valueAt(obj types.Object, pos token.Pos, stack []ast.Node) ast.Expr {
 	if b.value == nil || b.value.End() > pos {
 		return nil
 	}
@@ -472,33 +537,35 @@ func (c *checker) consecutiveAppends(file *ast.File) map[*ast.CallExpr][]ast.Exp
 	return appendArgs
 }
 
-// groupName returns the name of a slog.Group call with a constant name. A group with an empty
-// name puts its attributes at the level of the group.
+// groupName returns the name of a slog.Group or slog.GroupAttrs call with a constant name. A
+// group with an empty name puts its attributes at the level of the group.
 func (c *checker) groupName(call *ast.CallExpr) (name string, known bool) {
 	fn, _ := typeutil.Callee(c.info, call).(*types.Func)
-	if fn == nil || !isFunc(fn, pkgSlog, "Group") || len(call.Args) == 0 {
+	if fn == nil || !isFunc(fn, pkgSlog, "Group") && !isFunc(fn, pkgSlog, "GroupAttrs") || len(call.Args) == 0 {
 		return "", false
 	}
 	return c.constString(call.Args[0])
 }
 
-// eventBindings returns the binding of each variable of file, and the result of
-// consecutiveAppends.
-func (c *checker) eventBindings(file *ast.File) (map[types.Object]eventBinding, map[*ast.CallExpr][]ast.Expr) {
-	initializers := make(map[types.Object]eventBinding)
+// bindings returns the binding of each variable of file, and the result of consecutiveAppends.
+func (c *checker) bindings(file *ast.File) (map[types.Object]binding, map[*ast.CallExpr][]ast.Expr) {
+	initializers := make(map[types.Object]binding)
 	bind := func(name ast.Expr, value ast.Expr, end token.Pos) {
 		ident, ok := name.(*ast.Ident)
 		if !ok {
 			return
 		}
 		obj := c.info.ObjectOf(ident)
-		binding, assigned := initializers[obj]
+		if obj == nil {
+			return
+		}
+		known, assigned := initializers[obj]
 		if !assigned {
-			initializers[obj] = eventBinding{value: value}
-		} else if !binding.reassignedAt.IsValid() {
+			initializers[obj] = binding{value: value}
+		} else if !known.reassignedAt.IsValid() {
 			// A reassignment ends the known binding after its RHS has been evaluated.
-			binding.reassignedAt = end
-			initializers[obj] = binding
+			known.reassignedAt = end
+			initializers[obj] = known
 		}
 	}
 	for node := range ast.Preorder(file) {
@@ -647,6 +714,14 @@ func isAnySlice(typ types.Type) bool {
 	}
 	elem, ok := slice.Elem().Underlying().(*types.Interface)
 	return ok && elem.Empty()
+}
+
+func isAttrSlice(typ types.Type) bool {
+	if typ == nil {
+		return false
+	}
+	slice, ok := typ.Underlying().(*types.Slice)
+	return ok && isExactNamed(slice.Elem(), qualifiedType{path: pkgSlog, name: "Attr"})
 }
 
 // isExactNamed reports whether typ is the type q, or an alias of it. A pointer to q is not q.

@@ -84,9 +84,33 @@ func rendered(ctx context.Context, logger *slog.Logger, p id.Principal, raw stri
 	logger.InfoContext(ctx, "owner", "owner", fmt.Sprintf("user:%s", p))      // want `principal-log: a principal is logged as a string`
 	logger.InfoContext(ctx, "owner", slog.Group("grant", "owner", string(p))) // want `principal-log: a principal is logged as a string`
 	logger.InfoContext(ctx, "owner", "owner", slog.StringValue(p.String()))   // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", p.LogValue())                   // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", slog.Any("owner", (&p).LogValue()))      // want `principal-log: a principal is logged as a string`
 	logger.InfoContext(ctx, "owner", "owner", p)
+	logger.InfoContext(ctx, "owner", "owner", slog.AnyValue(p))
 	logger.InfoContext(ctx, "owner", "has_owner", p.IsZero())
 	logger.InfoContext(ctx, "owner", "owner", raw)
+}
+
+// assigned holds a principal string that a variable carries to the log/slog call.
+func assigned(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
+	owner := p.String()
+	logger.InfoContext(ctx, "record", "owner", owner)              // want `principal-log: a principal is logged as a string; log the id.Principal value under a reserved key \(LOGGING.md section 5.1\)`
+	logger.InfoContext(ctx, "record", slog.String("owner", owner)) // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "record", "principal", owner)          // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not owner`
+	value := p.LogValue()
+	logger.InfoContext(ctx, "record", "owner", value) // want `principal-log: a principal is logged as a string`
+	args := []any{"owner", owner}                     // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "record", args...)
+	name := raw
+	logger.InfoContext(ctx, "record", "owner", name)
+	typed := p
+	logger.InfoContext(ctx, "record", "owner", typed)
+	empty := p.IsZero()
+	logger.InfoContext(ctx, "record", "has_owner", empty)
+	// A []any that no log/slog call spreads is not a log argument.
+	query := []any{owner}
+	_ = query
 }
 
 // spreadRendered holds a principal that is a string in a []any that a log/slog call spreads.
@@ -142,6 +166,56 @@ func spreadRendered(ctx context.Context, logger *slog.Logger, p id.Principal, ra
 	}
 	source = []any{"owner", string(p)} // want `principal-log: a principal is logged as a string`
 	build()
+}
+
+func runQuery(args ...any) {}
+
+// replacedSlice holds a []any variable that gets a new literal between two uses.
+func replacedSlice(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
+	// The new literal replaces the slice before the only log/slog call that spreads it.
+	replaced := []any{p.String()}
+	runQuery(replaced...)
+	replaced = []any{"agent_id", raw}
+	logger.InfoContext(ctx, "replaced", replaced...)
+	if raw != "" {
+		logger.InfoContext(ctx, "replaced in a branch", replaced...)
+	}
+	// A log/slog call spreads the slice before the replacement.
+	early := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "early", early...)
+	early = []any{"agent_id", raw}
+	logger.InfoContext(ctx, "early again", early...)
+	// A replacement in a branch does not always run.
+	branched := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	if raw != "" {
+		branched = []any{"agent_id", raw}
+	}
+	logger.InfoContext(ctx, "branched", branched...)
+	// An append keeps the elements of its input.
+	extended := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	extended = append(extended, "agent_id", raw)
+	logger.InfoContext(ctx, "extended", extended...)
+	// A closure can run before the replacement.
+	captured := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	record := func() {
+		logger.InfoContext(ctx, "captured", captured...)
+	}
+	record()
+	captured = []any{"agent_id", raw}
+	record()
+}
+
+var shared []any
+
+// logShared spreads a package-level slice: a different function can assign it at each time.
+func logShared(ctx context.Context, logger *slog.Logger, raw string) {
+	shared = []any{"agent_id", raw}
+	runQuery(raw)
+	logger.InfoContext(ctx, "shared", shared...)
+}
+
+func setShared(p id.Principal) {
+	shared = []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
 }
 
 // splitPair holds a reserved key and its value in two consecutive statements.

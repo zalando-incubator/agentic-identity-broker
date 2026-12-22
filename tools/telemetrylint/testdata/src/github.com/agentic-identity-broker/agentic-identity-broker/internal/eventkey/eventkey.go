@@ -231,6 +231,18 @@ func inlineGroup(ctx context.Context, logger *slog.Logger, definition domaineven
 	logger.InfoContext(ctx, "record", slog.Group("", slog.Any("event", definition)))
 }
 
+func groupAttrs(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", slog.Any("event", definition)))                             // want `event-key: a domainevent.Definition value is logged in the group "details"; log it at the top level of the record, as the value of "event" \(LOGGING.md section 8\)`
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", slog.Attr{Key: "event", Value: slog.AnyValue(definition)})) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", slog.GroupAttrs("", slog.Any("event", definition))))        // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("details", slog.GroupAttrs("", slog.Any("event", definition))))             // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", []slog.Attr{slog.Any("event", definition)}...))             // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", slog.Any("action", definition)))                            // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("", slog.Any("event", definition)))
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("", []slog.Attr{slog.Any("event", definition)}...))
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", slog.Any("event", "operational.event.recorded")))
+}
+
 func nonlogDefinition(definition domainevent.Definition) {
 	_ = definition
 }
