@@ -111,6 +111,13 @@ func assigned(ctx context.Context, logger *slog.Logger, p id.Principal, raw stri
 	// A []any that no log/slog call spreads is not a log argument.
 	query := []any{owner}
 	_ = query
+	// The value of a variable is not known after a second assignment.
+	replaced := p.String()
+	replaced = raw
+	logger.InfoContext(ctx, "record", "owner", replaced)
+	parenthesized := p.String()
+	(parenthesized) = raw
+	logger.InfoContext(ctx, "record", "owner", parenthesized)
 }
 
 // spreadRendered holds a principal that is a string in a []any that a log/slog call spreads.
@@ -203,6 +210,27 @@ func replacedSlice(ctx context.Context, logger *slog.Logger, p id.Principal, raw
 	record()
 	captured = []any{"agent_id", raw}
 	record()
+}
+
+// jumped holds a goto that repeats the log/slog call after a later assignment.
+func jumped(ctx context.Context, logger *slog.Logger, p id.Principal) {
+	retry := true
+	var args []any
+again:
+	logger.InfoContext(ctx, "record", args...)
+	args = []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	if retry {
+		retry = false
+		goto again
+	}
+	// A goto can also jump over a replacement.
+	skipped := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	if retry {
+		goto log
+	}
+	skipped = []any{"retry", retry}
+log:
+	logger.InfoContext(ctx, "record", skipped...)
 }
 
 var shared []any

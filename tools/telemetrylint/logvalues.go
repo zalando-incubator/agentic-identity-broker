@@ -117,7 +117,7 @@ type sliceAssignment struct {
 	obj   types.Object
 	value ast.Expr
 	// ordered is true when source order is execution order for the assignment: it is in a function
-	// and not in a loop or a closure.
+	// without a goto, and not in a loop or a closure.
 	ordered bool
 	// list is the statement list that holds an assignment of a new literal as a statement, and end
 	// is the end of that statement. After end, the variable does not hold an earlier value in list.
@@ -128,8 +128,8 @@ type sliceAssignment struct {
 // spreadSlices returns the []any literals and the append calls whose elements the log/slog calls
 // of one file spread with args.... It follows each spread argument to the variable, and each
 // assignment to such a variable to its value. It does not follow a function result, a field, or a
-// parameter. In straight-line code of a function, it ignores an assignment after the last use of
-// the variable, and an assignment that a new literal replaces before the use.
+// parameter. In straight-line code of a function without a goto, it ignores an assignment after
+// the last use of the variable, and an assignment that a new literal replaces before the use.
 func (c *checker) spreadSlices(file *ast.File) map[ast.Expr]bool {
 	exprs := make(map[ast.Expr]bool)
 	vars := make(map[types.Object]*spreadUses)
@@ -172,15 +172,25 @@ func (c *checker) spreadSlices(file *ast.File) map[ast.Expr]bool {
 		}
 	}
 	var assignments []sliceAssignment
-	// A goto can jump over a statement, so no assignment replaces a value in a file with one.
-	jumps := false
+	// A goto can repeat a statement or jump over one.
+	jumps := make(map[*ast.FuncDecl]bool)
+	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+		if branch, ok := node.(*ast.BranchStmt); ok && branch.Tok == token.GOTO {
+			for _, parent := range stack {
+				if decl, ok := parent.(*ast.FuncDecl); ok {
+					jumps[decl] = true
+				}
+			}
+		}
+		return true
+	})
 	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
 		ordered := func() bool {
 			inFunc := false
 			for _, parent := range stack {
-				switch parent.(type) {
+				switch parent := parent.(type) {
 				case *ast.FuncDecl:
-					inFunc = true
+					inFunc = !jumps[parent]
 				case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
 					return false
 				}
@@ -203,8 +213,6 @@ func (c *checker) spreadSlices(file *ast.File) map[ast.Expr]bool {
 			assignments = append(assignments, a)
 		}
 		switch n := node.(type) {
-		case *ast.BranchStmt:
-			jumps = jumps || n.Tok == token.GOTO
 		case *ast.CallExpr:
 			if n.Ellipsis.IsValid() && c.callsSlog(n) {
 				late = !ordered()
@@ -229,7 +237,7 @@ func (c *checker) spreadSlices(file *ast.File) map[ast.Expr]bool {
 	})
 	// replaced reports whether a new literal replaces the value of a before the use.
 	replaced := func(a sliceAssignment, use token.Pos) bool {
-		return !jumps && slices.ContainsFunc(assignments, func(next sliceAssignment) bool {
+		return slices.ContainsFunc(assignments, func(next sliceAssignment) bool {
 			return next.obj == a.obj && next.ordered && next.list != nil &&
 				a.value.Pos() < next.value.Pos() && next.end <= use && use < next.list.End()
 		})
@@ -405,18 +413,29 @@ func (c *checker) checkEventKeys(file *ast.File) {
 		return nil, nil
 	}
 	// checkGroup reports a definition under the event key in the arguments of a group with a name,
-	// and in a group with an empty name in those arguments. The ledger reads the event only at the
-	// top level of a record. A finding is at site, or at the value when site is nil.
+	// and in a group with an empty name in those arguments. It reads a variable as its known
+	// value. The ledger reads the event only at the top level of a record. A finding is at site, at
+	// the variable, or at the value.
 	var checkGroup func(name string, args []ast.Expr, site ast.Node, stack []ast.Node)
 	checkGroup = func(name string, args []ast.Expr, site ast.Node, stack []ast.Node) {
 		for len(args) > 0 {
 			var value ast.Expr
-			switch arg := ast.Unparen(args[0]).(type) {
+			arg, at := ast.Unparen(args[0]), site
+			if ident, ok := arg.(*ast.Ident); ok {
+				obj := c.info.ObjectOf(ident)
+				if known := initializers[obj].valueAt(obj, ident.Pos(), stack); known != nil {
+					arg = ast.Unparen(known)
+					if at == nil {
+						at = ident
+					}
+				}
+			}
+			switch arg := arg.(type) {
 			case *ast.CallExpr:
 				if inner, known := c.groupName(arg); known && inner == "" {
 					innerArgs, innerSite := groupArgs(arg, stack)
-					if site != nil {
-						innerSite = site
+					if at != nil {
+						innerSite = at
 					}
 					checkGroup(name, innerArgs, innerSite, stack)
 					break
@@ -438,15 +457,15 @@ func (c *checker) checkEventKeys(file *ast.File) {
 			if len(args) > 1 && c.isStringKey(args[0]) {
 				next = 2
 				if c.isEventKey(args[0]) && holdsEvent(args[1], stack) {
-					value = args[1]
+					value, at = args[1], site
 				}
 			}
 			if value != nil {
-				var at ast.Node = value
-				if site != nil {
-					at = site
+				var node ast.Node = value
+				if at != nil {
+					node = at
 				}
-				c.reportf(at, "event-key: a %s value is logged in the group %q; log it at the top level of the record, as the value of %q (LOGGING.md section 8)",
+				c.reportf(node, "event-key: a %s value is logged in the group %q; log it at the top level of the record, as the value of %q (LOGGING.md section 8)",
 					c.cfg.event.short(), name, eventKey)
 			}
 			args = args[next:]
@@ -551,7 +570,7 @@ func (c *checker) groupName(call *ast.CallExpr) (name string, known bool) {
 func (c *checker) bindings(file *ast.File) (map[types.Object]binding, map[*ast.CallExpr][]ast.Expr) {
 	initializers := make(map[types.Object]binding)
 	bind := func(name ast.Expr, value ast.Expr, end token.Pos) {
-		ident, ok := name.(*ast.Ident)
+		ident, ok := ast.Unparen(name).(*ast.Ident)
 		if !ok {
 			return
 		}

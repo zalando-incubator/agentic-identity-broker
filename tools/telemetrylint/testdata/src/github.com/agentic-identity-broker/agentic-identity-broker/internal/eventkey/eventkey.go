@@ -243,6 +243,19 @@ func groupAttrs(ctx context.Context, logger *slog.Logger, definition domainevent
 	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", slog.Any("event", "operational.event.recorded")))
 }
 
+func groupedVariable(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	attr := slog.Any("event", definition)
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", attr)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("details", (attr)))    // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	inline := slog.GroupAttrs("", attr)
+	logger.InfoContext(ctx, "record", slog.Group("details", inline)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("", attr))
+	logger.InfoContext(ctx, "record", inline)
+	logger.InfoContext(ctx, "record", attr)
+	other := slog.Any("event", "operational.event.recorded")
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", other))
+}
+
 func nonlogDefinition(definition domainevent.Definition) {
 	_ = definition
 }
