@@ -513,6 +513,178 @@ An expired grant does not keep a capability. After Alice's grant has expired, th
 [`204`](assert:permission-sets.capability-groups.delete-referenced "response.status where request.method == 'DELETE' && !(response.status == 409)") No Content, and a read of the group answers
 [`404`](assert:permission-sets.capability-groups.delete-referenced "response.status where last") Not Found.
 
+### Labels and annotations on a group and its capabilities
+
+A capability group and each of its capabilities can carry **Object Metadata**: a `metadata`
+member with a `labels` map and an `annotations` map. An administrator who keeps the catalogue in
+a repository can label a group with its domain and a capability with its owner, and does not
+have to put that information into a name or a description. The broker stores the maps and
+returns them. It does nothing else with them.
+
+The administrator creates the group "Calendar" again, now with metadata on the group and on
+"View events", and none on "Create and edit events". The block shows only some members of each
+capability and only some of the labels and annotations of "View events": `example:permission-sets.capability-groups.metadata`
+
+```http example="permission-sets.capability-groups.metadata"
+POST /api/capability-groups HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "google-calendar",
+  "name": "Calendar",
+  "description": "Your Google calendars and events",
+  "metadata": {
+    "labels": { "catalogue.example.com/domain": "productivity" },
+    "annotations": { "gitops.example.com/source": "catalogue/google-calendar.yaml" }
+  },
+  "capabilities": [
+    {
+      "canonical_id": "google-calendar-view",
+      "metadata": {
+        "labels": { "deployment": "local", "team.example.com/owner": "platform", "…": "…" },
+        "annotations": { "gitops.example.com/revision": "4f2c9e1", "…": "…" }
+      },
+      "…": "…"
+    },
+    {
+      "canonical_id": "google-calendar-edit",
+      "…": "…"
+    }
+  ]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "id": "660e8400-e29b-41d4-a716-446655440011",
+  "canonical_id": "google-calendar",
+  "metadata": {
+    "labels": { "catalogue.example.com/domain": "productivity" },
+    "annotations": { "gitops.example.com/source": "catalogue/google-calendar.yaml" }
+  },
+  "capabilities": [
+    {
+      "id": "990e8400-e29b-41d4-a716-446655440011",
+      "canonical_id": "google-calendar-view",
+      "metadata": {
+        "labels": { "deployment": "local", "team.example.com/owner": "platform", "…": "…" },
+        "annotations": { "gitops.example.com/revision": "4f2c9e1", "…": "…" }
+      },
+      "…": "…"
+    },
+    {
+      "id": "990e8400-e29b-41d4-a716-446655440012",
+      "canonical_id": "google-calendar-edit",
+      "…": "…"
+    }
+  ],
+  "…": "…"
+}
+```
+
+The response returns the maps of the group and of "View events" as sent. "Create and edit
+events" has
+[no `metadata` member](assert:permission-sets.capability-groups.metadata "!('metadata' in response.body.capabilities[1]) where request.method == 'POST'"), because the broker omits empty metadata. The read by UUID, the read by the canonical ID
+[`google-calendar`](assert:permission-sets.capability-groups.metadata "response.body.canonical_id where request.method == 'GET' && request.path.endsWith('/google-calendar')"), and the list of capability groups return the same representation. In the list, the group has the label value
+[`productivity`](assert:permission-sets.capability-groups.metadata "response.body.items[0].metadata.labels['catalogue.example.com/domain'] where request.method == 'GET' && request.path == '/api/capability-groups'").
+
+An update of a group replaces all metadata in the request, as it replaces every other member.
+The broker does not merge keys. The administrator sends the group back with a `PUT`. The request
+has no `metadata` for the group, the metadata of "View events" as it was, and the label `risk`
+for "Create and edit events". After the update:
+
+- The group has
+  [no metadata](assert:permission-sets.capability-groups.metadata "!('metadata' in response.body) where request.method == 'PUT' && !('metadata' in request.body)").
+- "View events"
+  [keeps the metadata that the request sent back](assert:permission-sets.capability-groups.metadata "response.body.capabilities[0].metadata == request.body.capabilities[0].metadata where request.method == 'PUT' && 'metadata' in request.body.capabilities[0]"), under
+  [the same UUID](assert:permission-sets.capability-groups.metadata "response.body.capabilities[0].id == request.body.capabilities[0].id where request.method == 'PUT' && 'metadata' in request.body.capabilities[0]").
+- "Create and edit events" has the label `risk` with the value
+  [`write`](assert:permission-sets.capability-groups.metadata "response.body.capabilities[1].metadata.labels.risk where request.method == 'PUT'").
+
+The same rule holds for a capability that the update keeps. A second `PUT` names "View events"
+by its `id` and has no `metadata` for it. The capability then has
+[no metadata](assert:permission-sets.capability-groups.metadata "!('metadata' in response.body.capabilities[0]) where request.method == 'PUT' && !('metadata' in request.body.capabilities[0])"). A client that reads a group and sends the answer back unchanged loses nothing. A client that
+leaves `metadata` out clears it.
+
+#### Metadata that the broker refuses
+
+The rules for keys, values, and sizes are those of agent metadata; see
+[Metadata that the broker refuses](agent-registration.md#metadata-that-the-broker-refuses). The
+broker checks the metadata of the group and of each capability. The stored group "Calendar" has
+the metadata of the example above. The administrator sends it back with a label key in the
+reserved prefix `agenticidentitybroker.dev`: `example:permission-sets.capability-groups.metadata-invalid`
+
+```http example="permission-sets.capability-groups.metadata-invalid"
+PUT /api/capability-groups/660e8400-e29b-41d4-a716-446655440011 HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "google-calendar",
+  "name": "Calendar",
+  "description": "Your Google calendars and events",
+  "metadata": {
+    "labels": { "agenticidentitybroker.dev/tier": "gold" }
+  },
+  "capabilities": [
+    { "canonical_id": "google-calendar-view", "…": "…" },
+    { "canonical_id": "google-calendar-edit", "…": "…" }
+  ]
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "metadata.labels contains a reserved key"
+}
+```
+
+When the fault is in the metadata of a capability, the message starts with the position of that
+capability in the request. It names the map and the rule, not the key or the value. In the
+same scenario:
+
+- An update with 65 labels on the second capability gets a message that starts with
+  [`capabilities`](assert:permission-sets.capability-groups.metadata-invalid "response.body.message.split('[')[0] where request.method == 'PUT' && response.status == 400 && !('agenticidentitybroker.dev/tier' in request.body.metadata.labels)")`[1]: ` and continues with
+  [`metadata.labels contains more than 64 entries`](assert:permission-sets.capability-groups.metadata-invalid "response.body.message.split('[1]: ')[1] where request.method == 'PUT' && response.status == 400 && !('agenticidentitybroker.dev/tier' in request.body.metadata.labels)").
+- A new group whose first capability has annotations of 65,537 bytes gets a message that starts
+  with [`capabilities`](assert:permission-sets.capability-groups.metadata-invalid "response.body.message.split('[')[0] where request.method == 'POST' && response.status == 400")`[0]: ` and continues with
+  [`metadata.annotations exceeds 65536 bytes`](assert:permission-sets.capability-groups.metadata-invalid "response.body.message.split('[0]: ')[1] where request.method == 'POST' && response.status == 400").
+
+Each of the three requests gets
+[`400`](assert:permission-sets.capability-groups.metadata-invalid "response.status where request.method != 'GET' && 'message' in response.body") Bad Request with the error
+[`validation failed`](assert:permission-sets.capability-groups.metadata-invalid "response.body.error where response.status == 400") and changes nothing: after each one, the list of capability groups has
+[1](assert:permission-sets.capability-groups.metadata-invalid "response.body.items.size() where request.method == 'GET'") group, and it is as it was.
+
+The scenarios that prove the shared rules for agents send the same faulty metadata for a
+capability group. A group whose label key has a leading space, an upper-case prefix, or two `/`
+separators is refused with
+[`400`](assert:permission-sets.capability-groups.metadata-shared-rules "response.status where request.path == '/api/capability-groups'") Bad Request and the error
+[`validation failed`](assert:permission-sets.capability-groups.metadata-shared-rules "response.body.error where request.path == '/api/capability-groups'"). So is a group whose label value has a trailing space or 64 characters, and a group whose
+`labels` map has one key twice. No group is stored. `example:permission-sets.capability-groups.metadata-shared-rules`
+The broker reads keys literally. A group keeps the labels
+[`exposure`](assert:permission-sets.capability-groups.metadata-literal "'exposure' in response.body.metadata.labels where request.path == '/api/capability-groups' && response.status == 201") and
+[`Exposure`](assert:permission-sets.capability-groups.metadata-literal "'Exposure' in response.body.metadata.labels where request.path == '/api/capability-groups' && response.status == 201") side by side and returns the keys of each map in ascending order. A label key with the
+upper-case prefix `Example.com` gets
+[`400`](assert:permission-sets.capability-groups.metadata-literal "response.status where request.path == '/api/capability-groups' && 'Example.com/owner' in request.body.metadata.labels"). `example:permission-sets.capability-groups.metadata-literal`
+
+#### Only capability groups show this metadata
+
+The metadata of a capability appears only in the representation of its capability group. In this
+scenario "View events" has metadata. The permission set "Google Calendar" includes the
+capability, and an agent declares the set. A read of the permission set in the admin API
+contains no key and no value of that metadata. Neither do the consent details of the agent that
+Alice reads in the end-user API. `example:permission-sets.capability-groups.metadata-admin-only`
+
+The audit records do not contain metadata either. An administrator creates a group with metadata
+on the group and on its capability, sends it again with a `PUT`, and deletes it. The broker writes
+[one](assert:permission-sets.capability-groups.metadata-audit "facts.created_audit_records == 1") `capability.capability_group.created` record,
+[one](assert:permission-sets.capability-groups.metadata-audit "facts.updated_audit_records == 1") `capability.capability_group.updated` record, and
+[one](assert:permission-sets.capability-groups.metadata-audit "facts.deleted_audit_records == 1") `capability.capability_group.deleted` record. No log record, span, or metric
+contains a key or a value of either object. `example:permission-sets.capability-groups.metadata-audit`
+
 ## An agent declares the permission sets it needs
 
 An agent carries a `permission_sets` list. Each entry names one permission set and says whether it is
@@ -550,6 +722,7 @@ Content-Type: application/json
   "client_id": "agent-ordered-ps",
   "display_name": "Ordered PS Agent",
   "description": "Agent with ordered PSets",
+  "service_account_links": {},
   "permission_sets": [
     { "permission_set_id": "770e8400-e29b-41d4-a716-446655440001", "requirement_type": "mandatory" },
     { "permission_set_id": "770e8400-e29b-41d4-a716-446655440002", "requirement_type": "optional" }
@@ -561,6 +734,9 @@ Content-Type: application/json
 
 The consent screen shows the permission sets to the user in this order; the "Consent and
 delegation" page describes that screen.
+The response also has the member `service_account_links`. It is empty here: the request names
+no service account. See
+[An agent that acts for itself](agent-registration.md#an-agent-that-acts-for-itself).
 
 ### Every agent declares at least one permission set
 
@@ -820,7 +996,15 @@ here:
   service, and a service at most once; a third-party service that a capability names cannot be
   deleted; a permission set that an active user grant refers to cannot be deleted; the coverage
   rule and the other agent rules also hold when an agent is updated.
-- A successful update of a capability group, and a capability group without a capability.
+- An update of a capability group that changes a name, a description, or scopes, and a
+  capability group without a capability. The page shows a successful update only for metadata.
+- For the metadata of a capability group or capability: the limit of 512 KiB for the request
+  body, `"metadata": null`, a repeated or misspelled `metadata` member, and the rule that an
+  unknown canonical ID in the path of a `PUT` gets `404` before the body is checked. No scenario
+  on a running broker shows them. The reserved prefix, the label count, and the annotation size
+  are shown for one object each, not for both the group and a capability.
+- The metadata of a permission set is on the "Agent registration" page: see
+  [Who sees metadata, and where else it applies](agent-registration.md#who-sees-metadata-and-where-else-it-applies).
 - What a user grant gives after an update removed one of its capabilities from the permission
   set.
 - The optional `capabilities` list in an agent's `permission_sets` entry is on the "Agent
@@ -838,8 +1022,12 @@ here:
 The behavior on this page was decided in `specs/019-permission-sets/spec.md`,
 `specs/011-agent-permission-requirements/spec.md`, and
 `specs/20261127-140720-capability-model/spec.md` with
-`adrs/20261127-190555-capability-model.md`. The contract is `api/admin/openapi.yaml`.
+`adrs/20261127-190555-capability-model.md`. Metadata on capability groups and capabilities is
+User Story 4 of that spec, with `adrs/20261211-142229-capability-object-metadata.md` and the
+shared rules of `specs/20261127-093439-object-labels-annotations/spec.md`. The contract is
+`api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/permission_sets_test.go`,
-`tests/e2e/capability_groups_test.go`,
+`tests/e2e/capability_groups_test.go`, `tests/e2e/capability_metadata_test.go`,
+`tests/e2e/object_metadata_test.go`,
 `tests/e2e/agent_permission_requirements_test.go`, and
 `tests/e2e/canonical_resource_ids_test.go`.

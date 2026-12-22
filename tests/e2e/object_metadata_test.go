@@ -360,7 +360,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 		Context("when an operator submits invalid metadata", func() {
 			// Scenario US2.1 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should reject invalid label keys and values on every resource and store nothing", example("agent-registration.metadata.invalid-label"), func() {
+			It("should reject invalid label keys and values on every resource and store nothing", example("agent-registration.metadata.invalid-label"), example("permission-sets.capability-groups.metadata-shared-rules"), func() {
 				before := broker.resourceCounts()
 				invalid := map[string]string{
 					`{"labels":{" deployment":"local"}}`:                          "metadata.labels contains an invalid key",
@@ -443,7 +443,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 			})
 
 			// Scenario US2.5 from specs/20261127-093439-object-labels-annotations/spec.md
-			It("should keep keys that differ only in case distinct and exactly as sent", example("agent-registration.metadata.literal"), func() {
+			It("should keep keys that differ only in case distinct and exactly as sent", example("agent-registration.metadata.literal"), example("permission-sets.capability-groups.metadata-literal"), func() {
 				for resource, create := range broker.metadataCreators() {
 					reply := create(`{"labels":{"exposure":"internal","Exposure":"public"},"annotations":{"Example.com/Owner":"x","example.com/owner":"y"}}`)
 					Expect(reply.status).To(Equal(http.StatusCreated), resource+" "+reply.raw)

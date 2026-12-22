@@ -916,8 +916,9 @@ metadata. `example:agent-registration.metadata.admin-only`
 A token claims policy can select Agent labels on purpose; see
 [Token issuance and refresh](token-issuance-and-refresh.md).
 
-Permission sets, third-party services, and service accounts take the same `metadata` member
-under the same rules. `example:agent-registration.metadata.permission-set`
+Permission sets, third-party services, service accounts, capability groups, and capabilities take
+the same `metadata` member under the same rules. For capability groups and capabilities, see
+[Labels and annotations on a group and its capabilities](permission-sets.md#labels-and-annotations-on-a-group-and-its-capabilities). `example:agent-registration.metadata.permission-set`
 One difference matters: an update of
 [a service](assert:agent-registration.metadata.service "!('metadata' in request.body) && 'labels' in response.body.metadata && 'annotations' in response.body.metadata where request.method == 'PUT'") or of
 [a service account](assert:agent-registration.metadata.service-account "!('metadata' in request.body) && 'labels' in response.body.metadata && 'annotations' in response.body.metadata where request.method == 'PUT'")
