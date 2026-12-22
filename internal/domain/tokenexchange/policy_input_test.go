@@ -17,7 +17,7 @@ import (
 
 func projectionInput() CallerPolicyInput {
 	return CallerPolicyInput{
-		Type: "token_exchange", Operation: "exchange",
+		Type: "token_exchange", Operation: "exchange", SubjectCategory: id.SubjectCategoryHuman,
 		HTTP:          policyenvelope.RequestAttributes{Method: "POST", Path: "/oauth2/token", Protocol: "HTTP/1.1", RawQuery: "operation=forged", ContentType: "application/x-www-form-urlencoded", Headers: map[string][]string{"Authorization": {"secret"}, "Operation": {"forged"}}, Form: map[string][]string{"operation": {"forged"}, "subject_token": {"secret"}}},
 		ClientClaims:  map[string]any{"exp": int64(123), "aud": []string{"one", "two"}, "nested": map[string]any{"groups": []any{"staff"}}},
 		SubjectClaims: map[string]any{"sub": "alice", "custom": float64(2)},
@@ -71,7 +71,7 @@ func TestPolicyInputProjection(t *testing.T) {
 func TestPolicyInputDelegationAndOptionalMembers(t *testing.T) {
 	in := projectionInput()
 	in.Agent = &storage.Agent{ID: id.NewAgentID(), ExternalID: ptr.To(id.ExternalID("governed")), ObjectMetadata: model.RestoreObjectMetadata(nil, map[string]string{"private": "agent-annotation"})}
-	in.GrantContext = &GrantContext{Subject: &GrantSubject{ID: "alice"}, Resource: GrantResource{ServiceID: in.Service.ID.String(), ResourceURI: Normalize(in.Request.Resource), Scopes: []string{}}, Grant: GrantDetails{ID: id.NewGrantID().String(), UpdatedAt: "2026-12-11T00:00:00Z"}, PermissionSets: []GrantPermissionSet{}, GrantedCapabilities: []GrantEntityRef{}}
+	in.GrantContext = &GrantContext{SubjectCategory: id.SubjectCategoryHuman, Subject: &GrantSubject{ID: "alice"}, Resource: GrantResource{ServiceID: in.Service.ID.String(), ResourceURI: Normalize(in.Request.Resource), Scopes: []string{}}, Grant: GrantDetails{ID: id.NewGrantID().String(), UpdatedAt: "2026-12-11T00:00:00Z"}, PermissionSets: []GrantPermissionSet{}, GrantedCapabilities: []GrantEntityRef{}}
 	out, err := buildPolicyInput(in, nil)
 	require.NoError(t, err)
 	require.NotNil(t, out)
@@ -94,6 +94,56 @@ func TestPolicyInputDelegationAndOptionalMembers(t *testing.T) {
 	out, err = buildPolicyInput(in, nil)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{}, out["context"].(map[string]any)["service"].(map[string]any)["labels"])
+}
+
+func TestPolicyInputAgentSubjectDelegation(t *testing.T) {
+	in := projectionInput()
+	in.SubjectCategory = id.SubjectCategoryAgent
+	in.Agent = &storage.Agent{ID: id.NewAgentID()}
+	version := int64(3)
+	in.GrantContext = &GrantContext{SubjectCategory: id.SubjectCategoryAgent, Agent: GrantEntityRef{ID: in.Agent.ID.String()}, Resource: GrantResource{ServiceID: in.Service.ID.String(), ResourceURI: Normalize(in.Request.Resource), Scopes: []string{"read"}}, Grant: GrantDetails{ID: id.NewGrantID().String(), Version: &version, UpdatedAt: "2026-12-11T00:00:00Z"}, PermissionSets: []GrantPermissionSet{}, GrantedCapabilities: []GrantEntityRef{}}
+	out, err := buildPolicyInput(in, nil)
+	require.NoError(t, err)
+	require.NotNil(t, out)
+	ctx := out["context"].(map[string]any)
+	assert.Equal(t, "agent", ctx["subject_category"])
+	assert.NotContains(t, ctx, "principal", "an agent subject has no human principal")
+	assert.Equal(t, map[string]any{"id": in.GrantContext.Grant.ID, "version": int64(3), "updated_at": "2026-12-11T00:00:00Z"}, ctx["grant"])
+	assert.Equal(t, []any{"read"}, ctx["resource"].(map[string]any)["scopes"])
+
+	in.GrantContext = nil
+	out, err = buildPolicyInput(in, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "agent", out["context"].(map[string]any)["subject_category"], "a held agent-subject failure still states the category")
+}
+
+func TestPolicyInputRejectsInconsistentSubjectCategory(t *testing.T) {
+	version := int64(1)
+	for name, mutate := range map[string]func(*CallerPolicyInput){
+		"unset category":   func(in *CallerPolicyInput) { in.SubjectCategory = "" },
+		"unknown category": func(in *CallerPolicyInput) { in.SubjectCategory = "robot" },
+		"human input with agent delegation": func(in *CallerPolicyInput) {
+			in.GrantContext.SubjectCategory, in.GrantContext.Subject, in.GrantContext.Grant.Version = id.SubjectCategoryAgent, nil, &version
+		},
+		"agent input with human delegation":  func(in *CallerPolicyInput) { in.SubjectCategory = id.SubjectCategoryAgent },
+		"human delegation without principal": func(in *CallerPolicyInput) { in.GrantContext.Subject = nil },
+		"agent delegation with principal": func(in *CallerPolicyInput) {
+			in.SubjectCategory, in.GrantContext.SubjectCategory, in.GrantContext.Grant.Version = id.SubjectCategoryAgent, id.SubjectCategoryAgent, &version
+		},
+		"agent delegation without version": func(in *CallerPolicyInput) {
+			in.SubjectCategory, in.GrantContext.SubjectCategory, in.GrantContext.Subject = id.SubjectCategoryAgent, id.SubjectCategoryAgent, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := projectionInput()
+			in.Agent = &storage.Agent{ID: id.NewAgentID()}
+			in.GrantContext = &GrantContext{SubjectCategory: id.SubjectCategoryHuman, Subject: &GrantSubject{ID: "alice"}, Resource: GrantResource{ServiceID: in.Service.ID.String(), ResourceURI: Normalize(in.Request.Resource), Scopes: []string{}}, Grant: GrantDetails{ID: id.NewGrantID().String(), UpdatedAt: "2026-12-11T00:00:00Z"}, PermissionSets: []GrantPermissionSet{}, GrantedCapabilities: []GrantEntityRef{}}
+			mutate(&in)
+			out, err := buildPolicyInput(in, nil)
+			require.Error(t, err)
+			assert.Nil(t, out)
+		})
+	}
 }
 
 func TestPolicyInputClosedGrantProjection(t *testing.T) {

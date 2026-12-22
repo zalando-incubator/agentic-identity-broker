@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -45,7 +46,10 @@ func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInp
 	}
 	envelope["operation"] = in.Operation
 	if in.Type == "token_exchange" {
-		projection["subject_category"] = "human"
+		if in.SubjectCategory != id.SubjectCategoryHuman && in.SubjectCategory != id.SubjectCategoryAgent {
+			return nil, errors.New("policy subject category is not resolved")
+		}
+		projection["subject_category"] = string(in.SubjectCategory)
 		labels := make(map[string]any)
 		for key, value := range in.Service.ObjectMetadata.Labels() {
 			labels[key] = value
@@ -60,6 +64,9 @@ func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInp
 			if in.Agent == nil || grant.Resource.ServiceID != in.Service.ID.String() || grant.Resource.ResourceURI != service["resource_uri"] {
 				return nil, errors.New("policy delegation does not match the resolved target")
 			}
+			if !delegationMatchesCategory(grant, in.SubjectCategory) {
+				return nil, errors.New("policy delegation does not match the subject category")
+			}
 			projectPolicyDelegation(projection, grant)
 		}
 	}
@@ -68,12 +75,29 @@ func buildPolicyInput(in CallerPolicyInput, publicURL *url.URL) (ports.PolicyInp
 	return ports.PolicyInput(envelope), nil
 }
 
+// delegationMatchesCategory requires a human delegation to name its principal and an agent
+// delegation to carry its Grant Revision version instead.
+func delegationMatchesCategory(grant *GrantContext, category id.SubjectCategory) bool {
+	if grant.SubjectCategory != category {
+		return false
+	}
+	if category == id.SubjectCategoryAgent {
+		return grant.Subject == nil && grant.Grant.Version != nil
+	}
+	return grant.Subject != nil && grant.Grant.Version == nil
+}
+
 func projectPolicyDelegation(out map[string]any, grant *GrantContext) {
-	out["principal"] = grant.Subject.ID
+	if grant.Subject != nil {
+		out["principal"] = grant.Subject.ID
+	}
 	resource := map[string]any{"service_id": grant.Resource.ServiceID, "resource_uri": grant.Resource.ResourceURI, "scopes": policyStrings(grant.Resource.Scopes)}
 	optionalPolicyString(resource, "canonical_id", grant.Resource.CanonicalID)
 	out["resource"] = resource
 	details := map[string]any{"id": grant.Grant.ID, "updated_at": grant.Grant.UpdatedAt}
+	if grant.Grant.Version != nil {
+		details["version"] = *grant.Grant.Version
+	}
 	optionalPolicyString(details, "valid_until", grant.Grant.ValidUntil)
 	out["grant"] = details
 	sets := make([]any, 0, len(grant.PermissionSets))

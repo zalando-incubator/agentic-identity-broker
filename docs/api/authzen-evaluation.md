@@ -205,7 +205,7 @@ administrator can repair it.
 matches the agent's declaration), the coverage codes `grant_empty`, `grant_service_omitted`,
 `grant_service_requirement_excluded` and `grant_scope_intersection_empty`, `account_link_missing`,
 `account_ceiling_exceeded` or `account_kind_unsupported`.
-### OPA caller-policy denial (End-User API 2.4.0)
+### OPA caller-policy denial (End-User API 2.7.0)
 
 OPA denial is a third decision variant, separate from consent denial. It carries no grant details,
 consent URL, permit context or `reason_user`, even when delegation resolution failed:
@@ -257,7 +257,7 @@ Errors are never decisions. Every error is `Cache-Control: no-store` and uses th
 
 ### Terminal caller-policy denial
 
-**Coordinated compatibility:** use an ExtProc version that understands the End-User API 2.4.0
+**Coordinated compatibility:** use an ExtProc version that understands the End-User API 2.7.0
 no-consent `client_policy_denied` variant when enabling broker OPA authorization with grant context.
 Older consumers may reject it as `invalid_response`/503 rather than return the intended terminal
 403. This is not a consent problem; opening a consent screen cannot override caller policy.

@@ -150,7 +150,7 @@ domain package keeps both consumers identical.
 no `reason_user`), `Cache-Control: no-store`. An `opa_decision_invalid` or `opa_evaluation_failed`
 result is HTTP 503 with the existing `ErrorResponse` body `{"error":"server_error","message":"access evaluation failed"}`,
 `Cache-Control: no-store`, the echoed `X-Request-ID`, and no `Retry-After`. Every other status,
-including the CEL-path 403 caller denial, is unchanged. End-User API version `2.3.0` → `2.4.0`:
+including the CEL-path 403 caller denial, is unchanged. End-User API version `2.6.0` → `2.7.0`:
 both responses appear only when an operator selects OPA, and the existing denial schema is not
 modified ([contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml)).
 

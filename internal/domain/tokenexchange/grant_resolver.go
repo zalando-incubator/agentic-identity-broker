@@ -182,7 +182,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 			}
 			var policyErr error
 			decision, policyErr = policy.Authorize(ctx, CallerPolicyInput{
-				Type: "token_exchange", Operation: req.Operation, HTTP: req.HTTP,
+				Type: "token_exchange", Operation: req.Operation, SubjectCategory: subjectCategory, HTTP: req.HTTP,
 				ClientClaims: clientAssertionClaims, SubjectClaims: subjectTokenClaims, Request: *requestContext,
 				Service: service, Agent: agent, GrantContext: projection,
 			})

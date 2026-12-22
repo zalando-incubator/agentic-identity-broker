@@ -40,19 +40,21 @@ permit is not proof that exchange will allow, and a successful exchange is not a
 | --- | --- | --- |
 | `client_assertion` | always | Validated client-assertion claim map, CEL-equivalent types (`jwtclaims.FromToken`) |
 | `subject_token` | always | Validated subject-token claim map, CEL-equivalent types |
-| `subject_category` | always | `"human"` (agent-subject tokens are rejected before policy) |
+| `subject_category` | always | `"human"`, or `"agent"` when `agent_subject_expression` detects an agent subject (`20261218-132438-agent-subject-token-exchange`) |
 | `request` | always | CEL request map: `resource` (raw), `grant_type`, `scope` (`""` for evaluation), `principal` and `agent_id` as extracted |
 | `service` | always | `{id, canonical_id?, resource_uri, labels}` of the Service resolved from the resource; `resource_uri` is the normalized, successfully resolved protected-resource URI; `labels` is `{}` when empty; no annotations |
 | `agent` | when the Agent loaded | `{id, canonical_id?, external_id?, labels}`; same projection as impersonation `context.agent` |
-| `principal` | delegation resolved | Grant Context `subject.id` (string) |
+| `principal` | delegation resolved, human subject | Grant Context `subject.id` (string); absent for an agent subject, which has no principal |
 | `resource` | delegation resolved | `{service_id, canonical_id?, resource_uri, scopes[]}`; `resource_uri` is the normalized resource; `scopes` the effective scopes, always an array |
-| `grant` | delegation resolved | `{id, updated_at, valid_until?}`, RFC 3339 UTC |
+| `grant` | delegation resolved | `{id, version?, updated_at, valid_until?}`, RFC 3339 UTC; `version` is the Grant Revision version, present for an agent subject only |
 | `permission_sets` | delegation resolved | `[{id, canonical_id?, services: [{id, canonical_id?, scopes[]}]}]` |
 | `granted_capabilities` | delegation resolved | `[{id, canonical_id}]`, de-duplicated, sorted by canonical ID, always an array |
 
 "Delegation resolved" means the Agent loaded, the agent anchor matched (AuthZEN), the grant was
-found and unexpired, coverage was satisfied and the canonical service IDs were read. Otherwise all
-five members are absent together, even if part of the grant was loaded. Optional members are
+found and unexpired, coverage was satisfied and the canonical service IDs were read; for an agent
+subject, also the Account Link and Ceiling checks passed. Otherwise all delegation members are
+absent together, even if part of the grant was loaded. The broker refuses to build input whose
+delegation does not match `subject_category` and treats that as a fault. Optional members are
 omitted when unset, never `null` or `""`. Every evaluation receives freshly built maps.
 
 **Freshness (Proposed D-FRESHNESS)**: Use each request's existing Service/Agent lookup snapshot:
@@ -97,7 +99,7 @@ failure held) → one decision → held failure or success.
 
 | Situation | `POST /oauth2/token` | `POST /access/v1/evaluation` |
 | --- | --- | --- |
-| Credential, identity or agent-subject failure | Existing error, no policy | Existing error, no policy |
+| Credential, identity or agent-subject detection failure | Existing error, no policy | Existing error, no policy |
 | Unregistered resource | `400 invalid_target`, no policy | `400`, no policy |
 | Resource repository failure | `500 server_error`, no policy | `500`, no policy |
 | Deny (any held state) | `403 access_denied`, "privileged client authorization failed", no `error_uri`; diagnostic `client_authorization/client_policy_denied` | `200 {"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}`, `no-store` |

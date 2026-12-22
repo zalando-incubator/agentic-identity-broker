@@ -227,7 +227,7 @@ result := {"action":"allow"} if { input.type == "token_exchange"; input.context 
 			response := j.Evaluate(ctx)
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(response.Header.Get("Cache-Control")).To(Equal("no-store"))
-			Expect(response.Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"reason_admin": map[string]any{"code": "grant_missing"}, "reason_user": map[string]any{"consent_url": opaConsentURL()}}}))
+			Expect(response.Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"subject_category": "human", "reason_admin": map[string]any{"code": "grant_missing"}, "reason_user": map[string]any{"consent_url": opaConsentURL()}}}))
 			j.expectPolicyCalls(1)
 			Expect(j.upstream.GetTokenRequests()).To(BeEmpty())
 		})
@@ -1239,5 +1239,5 @@ func (j *OPATokenExchangeHarness) expectedPolicyContext() map[string]any {
 }
 
 func (j *OPATokenExchangeHarness) expectedPermitContext(policy map[string]any) map[string]any {
-	return map[string]any{"subject": map[string]any{"id": fixtures.OPACallerPolicyPrincipal}, "agent": map[string]any{"id": j.agent.ID.String(), "canonical_id": *j.agent.CanonicalID}, "resource": policy["resource"], "grant": policy["grant"], "permission_sets": policy["permission_sets"], "granted_capabilities": policy["granted_capabilities"]}
+	return map[string]any{"subject_category": "human", "subject": map[string]any{"id": fixtures.OPACallerPolicyPrincipal}, "agent": map[string]any{"id": j.agent.ID.String(), "canonical_id": *j.agent.CanonicalID}, "resource": policy["resource"], "grant": policy["grant"], "permission_sets": policy["permission_sets"], "granted_capabilities": policy["granted_capabilities"]}
 }

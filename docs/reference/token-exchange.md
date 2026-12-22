@@ -140,19 +140,20 @@ secrets through other request fields or put them in labels.
 | --- | --- |
 | `client_assertion` | Always: validated assertion claim map, with existing CEL-equivalent types and missing-claim semantics. |
 | `subject_token` | Always: validated subject claim map, with the same type semantics. |
-| `subject_category` | Always `human`; agent-subject tokens are rejected before this policy. |
+| `subject_category` | Always: `human`, or `agent` when the agent-subject detector matches; see [agent-subject token exchange](../api/enduser-api.md#agent-subject-token-exchange). |
 | `request` | Always: `{resource, grant_type, scope, principal, agent_id}`; resource is the raw caller value, identity is extracted, and evaluation scope is `""`. |
 | `service` | Always: `{id, canonical_id?, resource_uri, labels}` from the resource-resolved Service; URI is normalized, empty labels are `{}`. |
 | `agent` | Only if loaded: `{id, canonical_id?, external_id?, labels}` from the resolved Agent; external ID is literal and empty labels are `{}`. |
-| `principal` | Delegation resolved: string equal to the permit's `subject.id`. |
+| `principal` | Delegation resolved, human subject only: string equal to the permit's `subject.id`. An agent subject has no principal. |
 | `resource` | Delegation resolved: `{service_id, canonical_id?, resource_uri, scopes[]}`. |
-| `grant` | Delegation resolved: `{id, updated_at, valid_until?}`; times are RFC 3339 UTC. |
+| `grant` | Delegation resolved: `{id, version?, updated_at, valid_until?}`; times are RFC 3339 UTC. `version` is the agent grant version, present for an agent subject only. |
 | `permission_sets` | Delegation resolved: `[{id, canonical_id?, services:[{id, canonical_id?, scopes[]}]}]`. |
 | `granted_capabilities` | Delegation resolved: `[{id, canonical_id}]`, de-duplicated and sorted by canonical ID. |
 
-The five delegation members (`principal`, `resource`, `grant`, `permission_sets`,
+The delegation members (`principal` for a human subject, `resource`, `grant`, `permission_sets`,
 `granted_capabilities`) appear **together or not at all**, only after Agent lookup, the optional
-AuthZEN Agent anchor match, unexpired grant, coverage and canonical service IDs resolve.
+AuthZEN Agent anchor match, unexpired grant, coverage and canonical service IDs resolve. For an
+agent subject, the agent's own grant, its account link and the account ceiling must also pass.
 A partially loaded grant never produces a partial delegation context. Optional unset members
 are omitted, not `null` or empty strings; scope and capability lists remain arrays, even empty.
 No annotations, Capability Group/Capability Object Metadata, `service_account`, `actor_token`,
@@ -301,7 +302,7 @@ holds the first failure unchanged, skips subsequent resolution steps, and evalua
 
 Deny/fault hides post-Service failures regardless of whether a grant exists; this is response-content
 non-disclosure, not a constant-time guarantee. No provider credentials are accessed before allow.
-CEL-only ordering is unchanged. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-250).
+CEL-only ordering is unchanged. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-270).
 
 ### Exchange/evaluation authority and parity
 
@@ -326,8 +327,9 @@ which ExtProc cannot tell apart from a broker outage. With an unexpired permit, 
 serve its cached token for the same request identity, issued by an earlier allowed exchange, until
 the stale window of that cached result ends (the token lifetime plus a short cooldown, capped by
 the exchange cache's maximum TTL). This is the existing stale fallback, unchanged by OPA. An
-explicit deny is `403 access_denied`, which is authoritative: ExtProc never serves a cached token
-after it.
+explicit deny is `403 access_denied`, which is authoritative: ExtProc removes the cached token, so
+a later fault cannot fall back to it. Only a request that was already waiting on an earlier failed
+exchange can still forward the token that exchange captured, until its fallback deadline.
 
 ExtProc still requires an unexpired permit, successful identity-compatible exchange and all
 remaining local policy/approval controls. An allow at either broker endpoint is not a promise
@@ -360,7 +362,7 @@ automatically revoke issued tokens, including provider credentials already deliv
 
 ### Coordinated ExtProc compatibility
 
-Use an ExtProc version that recognizes the End-User API 2.4.0 caller-policy-denial variant when
+Use an ExtProc version that recognizes the End-User API 2.7.0 caller-policy-denial variant when
 enabling this broker OPA policy with grant context. Older consumers may treat its no-consent
 denial as an invalid response/503 rather than the intended terminal 403; it is not consent recovery.
 On both header-only and body-bearing paths, updated ExtProc recognizes exactly

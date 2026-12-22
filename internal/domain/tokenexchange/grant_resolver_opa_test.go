@@ -514,3 +514,26 @@ func TestOPAResolverCancellationIsPolicyFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestOPAResolverAgentSubjectPolicyInput(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.celExpr = "false"
+	rev := &callerRevision{action: ports.PolicyAllow}
+	r := f.resolver(t).WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: rev}}, f.canonical)
+	resolved, err := r.Resolve(t.Context(), GrantResolutionRequest{
+		SubjectToken: f.selfToken(t, nil), ClientAssertion: f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+		Resource: evaluationResource, GrantType: TokenExchangeGrantType, Operation: "exchange", RequireCallingPeer: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, id.SubjectCategoryAgent, resolved.SubjectCategory)
+	require.Len(t, rev.inputs, 1)
+	ctx := rev.inputs[0]["context"].(map[string]any)
+	assert.Equal(t, "agent", ctx["subject_category"])
+	assert.NotContains(t, ctx, "principal")
+	assert.Equal(t, f.agent.ID.String(), ctx["agent"].(map[string]any)["id"])
+	grant := ctx["grant"].(map[string]any)
+	assert.Equal(t, f.agentGrant.ID.String(), grant["id"])
+	assert.Equal(t, int64(2), grant["version"])
+	assert.Equal(t, []any{"read:repo"}, ctx["resource"].(map[string]any)["scopes"])
+	assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "an agent subject reads no human grant")
+}

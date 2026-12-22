@@ -109,7 +109,7 @@ Each numbered scenario must map 1:1 to a complete E2E scenario in `tests/e2e/`. 
 
 ### Edge Cases
 
-- Failed credential validation or identity extraction ends the request before policy. This feature does not admit agent-subject requests.
+- Failed credential validation, identity extraction or agent-subject detection ends the request before policy. A detected agent subject reaches the policy with `subject_category: agent` under `20261218-132438-agent-subject-token-exchange`: its agent-grant, account-link and ceiling failures are held like human grant failures, and its delegation members carry no `principal` and add `grant.version`.
 - A service is always present at decision time; an unavailable or missing agent is not fabricated. Agent failures after service resolution are held back.
 - When grant or coverage fails, the five delegation-dependent context members are all absent, even if a partial grant was loaded. The extracted identity is still available in `context.request` and validated claims.
 - Empty labels are `{}`. Missing optional identifiers and grant expiry are omitted rather than null or empty strings. Empty scopes and a resolved capability list are arrays, including `[]` where applicable.
@@ -566,7 +566,7 @@ All new keys are below `token_exchange.authorization`; configuration MUST use th
 
 - **API-001**: Keep the existing `POST /oauth2/token` and `POST /access/v1/evaluation` request formats and verification boundaries. No new endpoint, Admin API operation, permit metadata field, exchange response extension or database migration is required.
 - **API-002**: Update `api/enduser/openapi.yaml` and rendered end-user API guidance before implementing the OPA denial/fault responses. The policy-denial example in Journey 2 deliberately extends the current denial enum and permits absence of consent recovery; it is not the existing CEL caller-denial 403 behavior.
-- **API-003**: The requested OPA AuthZEN 503 fault mapping is an explicit contract addition: the current broker OpenAPI describes dependency/configuration errors as 500, while the existing gateway resolution failure is 503. Planning proposes the existing generic `ErrorResponse` body with status 503, `no-store`, the echoed `X-Request-ID` and End-User API `2.4.0`, preserving non-OPA behavior (`contracts/openapi-enduser-delta.yaml`, Approval Item API-EVAL-FAULT).
+- **API-003**: The requested OPA AuthZEN 503 fault mapping is an explicit contract addition: the current broker OpenAPI describes dependency/configuration errors as 500, while the existing gateway resolution failure is 503. Planning proposes the existing generic `ErrorResponse` body with status 503, `no-store`, the echoed `X-Request-ID` and End-User API `2.7.0`, preserving non-OPA behavior (`contracts/openapi-enduser-delta.yaml`, Approval Item API-EVAL-FAULT).
 - **API-004**: Preserve existing permit shapes, grant-denial reasons, cache-control freshness and error behavior outside the OPA-specific changes. AuthZEN policy denial and faults MUST be `no-store`. No policy output other than the allowed action influences public responses.
 - **API-006**: ExtProc's immediate policy-denial 403, body, omitted consent/challenge and cache behavior MUST match `contracts/openapi-enduser-delta.yaml` `x-extproc-policy-denial` before implementation; this is Proposed API-EXTPROC, not an already approved scope expansion.
 - **API-005**: Consequential API/ADR changes require the pipeline's later maintainer approval before implementation. This specification records requested behavior, not an approval.

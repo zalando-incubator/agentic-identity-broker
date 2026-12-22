@@ -72,9 +72,13 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    bundle is admitted while the application is built and a failure fails startup.
 4. **One decision after resolution, failures held back.** `tokenexchange.GrantResolver` owns the
    decision for exchange and AuthZEN evaluation alike. For `opa` it validates the subject token and
-   client assertion, resolves the human principal and agent ID, resolves the resource to a Service,
-   then loads the Agent and attempts grant and coverage resolution, and evaluates the decision once,
-   on one revision. Credential, identity-extraction and agent-subject failures, an unknown resource
+   client assertion, classifies the subject and extracts the principal and agent ID, resolves the
+   resource to a Service, then loads the Agent and attempts grant and coverage resolution, and
+   evaluates the decision once, on one revision. A detected agent subject takes the agent-subject
+   branch of [`20261218-132438-agent-subject-token-exchange`](20261218-132438-agent-subject-token-exchange.md):
+   its Agent Grant, Account Link and Ceiling checks are resolution steps like the human grant and
+   coverage steps, so their failures are held back the same way. Credential, identity-extraction
+   and agent-subject detection failures, an unknown resource
    (`invalid_target`) and a resource-repository failure end the request before policy. Every failure
    after the Service is resolved (agent, agent anchor, grant, coverage, capability and canonical-ID
    lookups) is held back: `deny` returns the policy denial, a fault returns the fault, and only
@@ -96,10 +100,11 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    headers, query, form or JSON. Tool-approval input sets it to `create` or `sync` (decision 7);
    impersonation input does not gain it.
    `context` holds the CEL-equivalent `client_assertion`, `subject_token` and `request` maps,
-   `subject_category: "human"`, the always-present resolved `service` (`id`, optional
+   `subject_category` (`human`, or `agent` for a detected agent subject), the always-present resolved `service` (`id`, optional
    `canonical_id`, normalized `resource_uri`, `labels`), the `agent` when loaded (`id`, optional `canonical_id` and
-   `external_id`, `labels`), and — only when grant and coverage resolved — `principal`, `resource`,
-   `grant`, `permission_sets` and `granted_capabilities` in the Grant Context vocabulary of ADR
+   `external_id`, `labels`), and — only when grant and coverage resolved — `principal` (human
+   subjects only), `resource`, `grant` (with the Grant Revision `version` for an agent subject),
+   `permission_sets` and `granted_capabilities` in the Grant Context vocabulary of ADR
    `048-authzen-delegation-pip` and ADR `20261127-190555-capability-model`. No annotation, service
    account, actor token, compatibility member or Capability Group/Capability Object Metadata is
    added; capability metadata keeps `20261211-142229-capability-object-metadata` § 7. Labels come from the resolved broker
@@ -127,7 +132,11 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    An exchange fault (`500 server_error`, decision 6) is indistinguishable from a broker outage to
    ExtProc, so ADR 048's stale fallback may still serve a cached token previously issued under an
    allow, within that result's existing stale window and with an unexpired permit. An explicit
-   deny is a `403` and never permits stale fallback. No new fault signal is added for ExtProc.
+   deny is a `403` without `error_uri`; ExtProc removes the cached token on it, as on every
+   authoritative broker denial under `20261218-132438-agent-subject-token-exchange`, so a later
+   fault cannot fall back to it. Only a request already waiting on an earlier failed exchange keeps
+   that fallback's fixed deadline, the in-flight cache limit that ADR accepts. No new fault signal
+   is added for ExtProc.
 6. **Outcomes.** A valid decision is exactly one object whose `action` is `allow` or `deny`; other
    members are ignored and never exported. Exchange: `deny` is `403 access_denied` with diagnostic
    `client_authorization/client_policy_denied` and no `error_uri`; an undefined, malformed or

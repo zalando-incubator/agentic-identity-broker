@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -24,15 +25,17 @@ type CallerPolicy interface {
 // CallerPolicyInput carries validated claims and domain-selected operation facts.
 // Resolved objects are available only to post-resolution policies.
 type CallerPolicyInput struct {
-	Type          string
-	Operation     string
-	HTTP          policyenvelope.RequestAttributes
-	ClientClaims  map[string]any
-	SubjectClaims map[string]any
-	Request       CELRequestContext
-	Service       *model.ThirdpartyOAuth2ProviderEntity
-	Agent         *storage.Agent
-	GrantContext  *GrantContext
+	Type      string
+	Operation string
+	// SubjectCategory is the resolved category of a token-exchange subject; unset for approvals.
+	SubjectCategory id.SubjectCategory
+	HTTP            policyenvelope.RequestAttributes
+	ClientClaims    map[string]any
+	SubjectClaims   map[string]any
+	Request         CELRequestContext
+	Service         *model.ThirdpartyOAuth2ProviderEntity
+	Agent           *storage.Agent
+	GrantContext    *GrantContext
 }
 
 // PolicyDecisionRecord contains credential-free audit metadata, never a public response.
