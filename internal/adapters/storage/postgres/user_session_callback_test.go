@@ -75,3 +75,59 @@ func TestCreateIfAbsentKeepsConcurrentCallbackWinner(t *testing.T) {
 	assert.Equal(t, "reconnect-generation", persisted.CallbackID)
 	assert.Equal(t, []byte("refreshed-access"), persisted.EncryptedAccessToken)
 }
+
+func TestWithLockedSessionNewCallbackGenerationReplacesClientIdentityStateTogether(t *testing.T) {
+	adapter, cleanup := setupUserSessionTestDB(t)
+	defer cleanup()
+	repo := NewUserSessionRepository(adapter)
+	ctx := context.Background()
+	principal, serviceID := id.Principal("reconnect@example.com"), id.NewServiceID()
+	insertTestService(t, adapter, serviceID)
+	now := time.Now().UTC()
+	created, err := repo.CreateIfAbsent(ctx, &storage.UserSession{
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, CallbackID: "first-generation",
+		UpstreamClientID:     new(id.ClientID("first-client")),
+		EncryptedAccessToken: []byte("first-access"), TokenType: "Bearer", Scope: []string{"repo"},
+		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
+		InitiatedAt:       now, CreatedAt: now, UpdatedAt: now,
+	})
+	require.NoError(t, err)
+	marked := now.Add(-time.Minute).Truncate(time.Microsecond)
+	_, err = repo.WithLockedSession(ctx, principal, serviceID, func(_ context.Context, session *storage.UserSession) (bool, error) {
+		session.ClientIDInvalidatedAt = &marked
+		session.RefreshRejectedAt = &marked
+		return true, nil
+	})
+	require.NoError(t, err)
+
+	_, err = repo.WithLockedSession(ctx, principal, serviceID, func(_ context.Context, session *storage.UserSession) (bool, error) {
+		session.ClientIDInvalidatedAt = nil
+		session.ClientIdentityEpoch = 7
+		return true, nil
+	})
+	require.NoError(t, err)
+	kept, err := repo.Get(ctx, created.ID)
+	require.NoError(t, err)
+	require.NotNil(t, kept.ClientIDInvalidatedAt, "the same callback generation cannot clear an invalidation")
+	assert.True(t, marked.Equal(*kept.ClientIDInvalidatedAt))
+	assert.Zero(t, kept.ClientIdentityEpoch, "the same callback generation cannot change the epoch")
+
+	_, err = repo.WithLockedSession(ctx, principal, serviceID, func(_ context.Context, session *storage.UserSession) (bool, error) {
+		session.CallbackID = "second-generation"
+		session.UpstreamClientID = new(id.ClientID("second-client"))
+		session.ClientIdentityEpoch = 2
+		session.ClientIDInvalidatedAt = nil
+		session.RefreshRejectedAt = nil
+		session.EncryptedAccessToken = []byte("second-access")
+		return true, nil
+	})
+	require.NoError(t, err)
+	reconnected, err := repo.Get(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "second-generation", reconnected.CallbackID)
+	assert.Equal(t, new(id.ClientID("second-client")), reconnected.UpstreamClientID)
+	assert.Equal(t, int64(2), reconnected.ClientIdentityEpoch)
+	assert.Nil(t, reconnected.ClientIDInvalidatedAt)
+	assert.Nil(t, reconnected.RefreshRejectedAt)
+	assert.Equal(t, []byte("second-access"), reconnected.EncryptedAccessToken)
+}

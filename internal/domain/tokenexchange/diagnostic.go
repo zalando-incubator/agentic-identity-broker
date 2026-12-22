@@ -41,7 +41,8 @@ const (
 	// exchange, so a retry fails the same way until an operator fixes it.
 	OutcomeConfigurationError Outcome = "configuration_error"
 	// OutcomeInfrastructureError means storage, the signing key set, encryption, the provider, a CEL evaluation or
-	// the response write failed, or the failure is unclassified.
+	// the response write failed, the user reconnected the service during the exchange, or the failure is
+	// unclassified.
 	OutcomeInfrastructureError Outcome = "infrastructure_error"
 	// OutcomeCanceled means the request was canceled or its deadline passed before the broker finished it, usually
 	// because the caller disconnected.
@@ -215,6 +216,14 @@ const (
 	// DetailSessionRepositoryUnavailable means the broker could not read or lock the stored session, or read the
 	// service registration for a refresh.
 	DetailSessionRepositoryUnavailable FailureDetail = "session_repository_unavailable"
+	// DetailSessionChanged means the user reconnected the service while the broker refreshed or checked the stored
+	// session, twice for a token release, so the broker returned no token from either session. A retry uses the new
+	// session. It is not a storage failure.
+	DetailSessionChanged FailureDetail = "session_changed"
+	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
+	// released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or
+	// slow refreshes, not to a reconnect. A retry renews the token.
+	DetailRefreshedTokenExpired FailureDetail = "refreshed_token_expired"
 	// DetailSessionDecryptionFailed means the broker could not decrypt the session's stored tokens or the service's
 	// client secret, so check the encryption keys.
 	DetailSessionDecryptionFailed FailureDetail = "session_decryption_failed"
@@ -231,7 +240,8 @@ const (
 	// not read them during refresh.
 	DetailCredentialSourceUnavailable FailureDetail = "credential_source_unavailable" // #nosec G101 -- diagnostic detail code, not a credential.
 	// DetailCredentialIdentityChanged means the service's configured client ID differs from the one that the session
-	// recorded, or the session recorded none, so the user must reconnect.
+	// recorded, or the session recorded none, or an Admin update changed the service's client ID after the session was
+	// established (a Client-ID Invalidation, which a later change back does not undo), so the user must reconnect.
 	DetailCredentialIdentityChanged FailureDetail = "credential_identity_changed" // #nosec G101 -- diagnostic detail code, not a credential.
 	// DetailSessionScopeInsufficient means the user's stored session lacks scopes that the grant gives the agent for
 	// the service, so the user must reconnect the service, which helps only if the service registration requests those
@@ -347,9 +357,9 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageRefresh, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailProviderClientRejected, DetailSessionConfiguration:
 		d.outcome, d.action, d.target = OutcomeConfigurationError, RecoveryFixConfiguration, TargetBrokerConfiguration
-	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid:
+	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailRefreshedTokenExpired:
 		d.stage = StageRefresh
-	case DetailSessionRepositoryUnavailable, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
+	case DetailSessionRepositoryUnavailable, DetailSessionChanged, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
 		DetailCredentialSourceUnavailable, DetailJWKSUnavailable, DetailCELEvaluationFailed, DetailInternalUnclassified:
 		// These failures can occur at more than one stage; retain the origin's stage.
 	case DetailSessionScopeInsufficient:
