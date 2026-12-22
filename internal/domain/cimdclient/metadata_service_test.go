@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const cimdMetadataTestPublicURL = "https://broker.example.test"
@@ -115,6 +116,7 @@ func TestMetadataService_MetadataContainsExactCIMDConfidentialFields(t *testing.
 }
 
 func TestMetadataService_MetadataCarriesConfiguredClientName(t *testing.T) {
+	evidence.ForTest(t, "broker-credentials-at-third-party-services.cimd.client-name-blank")
 	serviceID := id.MustParseServiceID("00000000-0000-0000-0000-000000000108")
 	publicKeys := &cimdMetadataPublicKeyProvider{publicJWKSetFn: func(context.Context) (jwk.Set, error) {
 		return cimdMetadataJWKSet(t, cimdMetadataPublicJWK(t, elliptic.P256(), "cimd-current", jwa.ES256())), nil

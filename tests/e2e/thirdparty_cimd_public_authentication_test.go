@@ -170,7 +170,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 		})
 
 		// US8-S9 from specs/046-cimd-upstream-client/spec.md
-		It("should publish the configured broker client name as a sixth member", Label("cimd-upstream-client", "cimd-client-name"), func() {
+		It("should publish the configured broker client name as a sixth member", Label("cimd-upstream-client", "cimd-client-name"), example("broker-credentials-at-third-party-services.cimd-public.client-name"), func() {
 			response, err := j.enduser.PublicGET("/.well-known/oauth-client/" + j.service.ID.String())
 			Expect(err).NotTo(HaveOccurred())
 			Expect(response.StatusCode).To(Equal(http.StatusOK))

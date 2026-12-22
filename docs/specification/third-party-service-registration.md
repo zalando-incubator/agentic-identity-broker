@@ -106,6 +106,67 @@ the issuer's metadata at `/.well-known/oauth-authorization-server`. `example:thi
 If the request names a `discovery.metadata_url`, the broker reads that address instead. The
 service keeps the client ID and the secret that the administrator sent. `example:third-party-service-registration.discovery.manual-metadata-url`
 
+## Changing the client ID
+
+`PUT /api/services/…` replaces the whole description of a service. Most changes do not reach the
+users. A new client ID does, because the provider issued the tokens of every **UserSession** of
+the service to the previous client.
+
+Here the service `acme-crm` has the client ID `synthetic-client-A`, and one user has a session
+with an access token that is valid for one more hour. The administrator sends the description
+again with another client ID and the secret of that client: `example:third-party-service-registration.client-id.change`
+
+```http example="third-party-service-registration.client-id.change"
+PUT /api/services/660e8400-e29b-41d4-a716-446655440030 HTTP/1.1
+Content-Type: application/json
+
+{
+  "canonical_id": "acme-crm",
+  "client_id": "synthetic-client-B",
+  "client_secret": "…",
+  "…": "…"
+}
+
+HTTP/1.1 200 OK
+ETag: "2"
+Content-Type: application/json
+
+{
+  "id": "660e8400-e29b-41d4-a716-446655440030",
+  "canonical_id": "acme-crm",
+  "client_id": "synthetic-client-B",
+  "client_secret": "REDACTED",
+  "…": "…"
+}
+```
+
+The answer is the answer of any other update. From this moment the broker releases no token from
+a session that the previous client ID established. The next token exchange for the user gets
+[`400`](assert:third-party-service-registration.client-id.change "response.status where last") [`invalid_grant`](assert:third-party-service-registration.client-id.change "response.body.error where last") and
+[an `error_uri`](assert:third-party-service-registration.client-id.change "'error_uri' in response.body where last") for a new login, although the stored access token has not expired. The broker
+does not ask the provider. The page "Third-party sessions" shows what the user sees, how the
+user reconnects, and that a change back to the old client ID does not restore the session.
+
+- **Every kind of service.** The rule also holds for a public client that gets a new client ID,
+  for a `google` service that gets a credential document with another client ID, and for a
+  static service that changes to `client_registration: "cimd"`, where the broker replaces the
+  client ID with its hosted address. `example:third-party-service-registration.client-id.every-kind`
+- **Sessions without a recorded client ID.** A session can come from a release that did not
+  record the client ID. A change of the client ID invalidates such a session too. `example:third-party-service-registration.client-id.unrecorded`
+- **The same client ID.** An update that keeps the client ID keeps the sessions. The examples are
+  a new secret for the same client, an icon, other scopes, labels and annotations, another
+  display name, the same client ID sent again, and other protected resources. After each update
+  the token exchange returns the stored token, and the provider is not asked. The session still has
+  [`requires_reauthentication: false`](assert:third-party-service-registration.client-id.same-client-id "response.body.data.sessions[0].requires_reauthentication == false where request.path == '/api/third-party/sessions'"). `example:third-party-service-registration.client-id.same-client-id`
+- **A refused update.** An update that the broker refuses changes no session. A new client ID
+  together with an invalid icon gets
+  [`400`](assert:third-party-service-registration.client-id.failed-update "response.status where request.method == 'PUT' && response.body.error == 'validation failed'") Bad Request. A new client ID with an `If-Match` header of an older version is
+  refused too. The service keeps
+  [`synthetic-client-A`](assert:third-party-service-registration.client-id.failed-update "response.body.client_id where request.method == 'GET' && request.path.startsWith('/api/services/')"), and the token exchange still returns the stored token. `example:third-party-service-registration.client-id.failed-update`
+
+A service can also read its client ID from a mounted file. The page "Broker credentials at a
+third-party service" describes a change of that file.
+
 ## The flavor says which dialect the provider speaks
 
 Providers differ in details, for example in the form of the credential. The field `oauth2_flavor`
@@ -560,6 +621,8 @@ work. `example:third-party-service-registration.icons.broken-image`
   document, dynamic registration, and mounted files. See "Broker credentials at a third-party
   service".
 - Canonical IDs of services. See "Resource identifiers".
+- A client ID change that commits while a refresh or a login for a session of the service is in
+  progress. Only unit and storage tests cover it.
 - The guarantee that parallel changes to different protected resources of one service do not
   overwrite each other. No test makes such changes in parallel.
 - The refusal to delete a service in use, seen through the admin API on a running broker. Only
@@ -576,9 +639,11 @@ The behavior on this page was decided in `specs/006-domain-model-apis/spec.md`,
 `specs/034-provider-auth-params/spec.md`, `specs/035-protected-resource-subresources/spec.md`,
 `specs/050-oauth2-protected-resource-discovery/spec.md`,
 `specs/20261118-224349-configure-service-icons/spec.md`,
+`specs/20261202-140239-client-id-session-invalidation/spec.md`,
 `adrs/030-normalize-protected-resources.md`,
-`adrs/040-protected-resource-discovery-and-dcr.md`, and
-`adrs/20261119-211813-service-icons-image-mode.md`. The contract is `api/admin/openapi.yaml`.
+`adrs/040-protected-resource-discovery-and-dcr.md`,
+`adrs/20261119-211813-service-icons-image-mode.md`, and
+`adrs/20261212-221836-client-id-session-invalidation.md`. The contract is `api/admin/openapi.yaml`.
 The scenarios are in `tests/e2e/oauth2_provider_flavor_test.go`,
 `tests/e2e/oauth2_provider_github_flavor_test.go`,
 `tests/e2e/provider_authorization_params_test.go`,
@@ -587,7 +652,8 @@ The scenarios are in `tests/e2e/oauth2_provider_flavor_test.go`,
 `tests/e2e/thirdparty_protected_resource_dcr_test.go`,
 `tests/e2e/thirdparty_protected_resource_rejection_test.go`,
 `tests/e2e/thirdparty_protected_resource_status_test.go`,
-`tests/e2e/service_icons_test.go`, `tests/e2e/frontend/service_icons_test.go`, and
+`tests/e2e/service_icons_test.go`, `tests/e2e/client_id_session_invalidation_test.go`,
+`tests/e2e/frontend/service_icons_test.go`, and
 `tests/integration/service_credential_source_api_test.go`. Unit tests under
 `internal/adapters/http/handlers/admin/`, `internal/adapters/storage/`,
 `internal/domain/model/`, and `internal/domain/storage/` prove the claims that no scenario covers.

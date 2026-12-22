@@ -1,13 +1,14 @@
 ---
 title: "Third-party sessions"
-description: Living specification of how a user connects an account at a provider through the broker, how the broker keeps that connection usable, and how the user reconnects when the provider rejects it. Every example on this page is checked against tests.
+description: Living specification of how a user connects an account at a provider through the broker, how the broker keeps that connection usable, and how the user reconnects when the provider rejects it or when the operator changes the client ID of the service. Every example on this page is checked against tests.
 ---
 
 # Third-party sessions
 
 An agent can act for Alice at a provider such as GitHub only while the broker holds working GitHub
 tokens for her. This page describes how Alice connects her account, what she sees afterwards, how
-the broker keeps the tokens fresh, and what happens when GitHub stops accepting them.
+the broker keeps the tokens fresh, and what happens when GitHub stops accepting them or when the
+operator gives the service another client ID.
 
 :::note How to read this page
 This is a living specification. A badge after a sentence links to the test that proves it and
@@ -158,8 +159,8 @@ HTTP/1.1 200 OK
 
 The entry never contains a token. It says three things about the session's health:
 
-- `requires_reauthentication`: Alice must log in again before the session is usable.
-  `is_expired` is an older name for the same value.
+- `requires_reauthentication`: Alice must log in again before the session is usable. The sections
+  below give the causes. `is_expired` is an older name for the same value.
 - `access_token_expired`: the stored access token is past its expiry.
 - `has_refresh_token`: the provider issued a refresh token and the broker stores it.
 
@@ -250,7 +251,7 @@ starts the login with this page as the return address, and the callback sends he
 with
 [`success=true`](assert:third-party-sessions.service-page.connect "response.headers.location.endsWith('success=true') where request.path.endsWith('/oauth2/callback')").
 The answer then contains her session, until she
-terminates it. `example:third-party-sessions.service-page.connect`
+terminates it. The session in that answer [also carries the icon](assert:third-party-sessions.service-page.connect "'service_icon_svg' in response.body.data.session where request.method == 'GET' && response.body.data.session != null") of the service, in `service_icon_svg`. `example:third-party-sessions.service-page.connect`
 A request without a Principal gets [`401`](assert:third-party-sessions.service-page.unknown "response.status where response.body.error == 'missing or empty principal'") Unauthorized.
 For a service that does not exist, Alice gets [`404`](assert:third-party-sessions.service-page.unknown "response.status where response.body.error == 'not_found'") Not Found
 with the error [`not_found`](assert:third-party-sessions.service-page.unknown "response.body.error where response.status == 404"). `example:third-party-sessions.service-page.unknown`
@@ -347,6 +348,81 @@ A token exchange is refused with the same kind of link when Alice has no session
 follows the link, logs in at the provider, and lands on the page of the service. The next token
 exchange returns her new token, and her **UserGrant** is unchanged. `example:third-party-sessions.service-page.recovery-link`
 
+## When the operator changes the client ID
+
+The provider issued Alice's tokens to one OAuth2 client, the client ID that the service had when
+she connected. An administrator can give the service another client ID; the page "Third-party
+service registration" shows that update. From then on the broker does not use a token that the
+previous client obtained. Alice's session stays in her list, and it requires reauthentication.
+
+In these examples the service has the canonical ID `acme-crm`, and the broker runs at
+`http://127.0.0.1:8000`. Alice connected while the client ID was `synthetic-client-A`. Her access
+token is valid for one more hour. The administrator changes the client ID to
+`synthetic-client-B`. The next token exchange for Alice gets no token: `example:third-party-sessions.client-id.changed`
+
+```http example="third-party-sessions.client-id.changed"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&resource=http%3A%2F%2F127.0.0.1%3A…%2Fresource%2Facme-crm
+
+HTTP/1.1 400 Bad Request
+Cache-Control: no-store
+
+{
+  "error": "invalid_grant",
+  "error_description": "User session is unavailable. Please re-authenticate.",
+  "error_uri": "http://127.0.0.1:8000/api/third-party/660e8400-e29b-41d4-a716-446655440030/oauth2/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A8000%2Fsessions%2Facme-crm",
+  "scope": "http://127.0.0.1:8000/sessions/acme-crm"
+}
+```
+
+The answer has the form of the answer after a Refresh Rejection. The `error_uri` is the login
+address of the service, with the page of that service as the place to return to. `scope` is the
+**Virtual Service Scope** of the service. The broker does not ask the provider, and the answer
+names neither client ID.
+
+The same rule covers every later use of the session:
+
+- **No refresh.** When the access token has expired, the token exchange gets the same answer, and
+  the broker does not send the stored refresh token to the provider. A manual refresh is answered
+  with [`409`](assert:third-party-sessions.client-id.no-refresh "response.status where request.path.endsWith('/session/refresh')") Conflict and the error
+  [`refresh_unavailable`](assert:third-party-sessions.client-id.no-refresh "response.body.error where request.path.endsWith('/session/refresh')"). `example:third-party-sessions.client-id.no-refresh`
+- **No way back.** The administrator sets the client ID to `synthetic-client-A` again. The token
+  exchange is still refused, and Alice's list still shows the session with
+  [`requires_reauthentication: true`](assert:third-party-sessions.client-id.revert "response.body.data.sessions[0].requires_reauthentication where request.path == '/api/third-party/sessions'"). Its `access_token_expired` is
+  [`false`](assert:third-party-sessions.client-id.revert "response.body.data.sessions[0].access_token_expired where request.path == '/api/third-party/sessions'"), because the stored token itself has not expired. `example:third-party-sessions.client-id.revert`
+- **Nothing else changes.** Alice's session with another service still gives its token, and her
+  **UserGrant** is the same as before. `example:third-party-sessions.client-id.other-services`
+- **Impersonation.** An agent needs the service, and a gateway asks for an impersonation token
+  for Alice. The broker answers
+  [`400`](assert:third-party-sessions.client-id.impersonation "response.status where request.path == '/oauth2/token'") [`invalid_grant`](assert:third-party-sessions.client-id.impersonation "response.body.error where request.path == '/oauth2/token'") with the consent page of the agent as `error_uri`.
+  The consent data of the agent lists the service as
+  [`not_connected`](assert:third-party-sessions.client-id.impersonation "response.body.data.services[0].connectionStatus where last"). `example:third-party-sessions.client-id.impersonation`
+
+The sessions page shows such a session as it shows a session with a Refresh Rejection: "Login
+required" with the hint "Log in to reconnect", Login and Terminate, and no Refresh. `example:third-party-sessions.page.client-id-login-required`
+
+![Sessions page with a session that requires login after a client ID change](../../tests/e2e/screenshots/sessions_client_id_invalidated_login_required.png)
+
+Alice repairs the session in one step. She opens the `error_uri` or clicks Login. The broker
+sends her to the provider with the client ID
+[`synthetic-client-B`](assert:third-party-sessions.client-id.reconnect "response.headers.location.split('client_id=')[1].split('&')[0] where request.path.endsWith('/oauth2/authorize') && request.target.contains('%2Fsessions%2Facme-crm')"),
+and the callback sends her to the page of the service with
+[`success=true`](assert:third-party-sessions.client-id.reconnect "response.headers.location.endsWith('success=true') where request.path.endsWith('/oauth2/callback') && response.headers.location.contains('/sessions/acme-crm')").
+The broker replaces the tokens of the session. The next token exchange returns the new access
+token, and the session no longer requires reauthentication. `example:third-party-sessions.client-id.reconnect`
+Alice can also terminate the session, as she can terminate any other session. `example:third-party-sessions.client-id.terminate`
+
+A service can read its client ID from a mounted file. The broker then finds a changed client ID
+when it next uses the session, and the result for Alice is the same. The page "Broker credentials
+at a third-party service" describes that case.
+
 ## The operator's session sweep
 
 The broker refreshes a session on its own only when someone uses it. A session that no agent uses
@@ -430,10 +506,43 @@ A sweep needs an operator identity. A request that reaches the sweep without a P
 - **Refresh Rejection.** A session whose refresh token the provider rejected is not a candidate.
   It appears in [no count](assert:third-party-sessions.sweep.rejected-skipped "response.body.total_evaluated == 1 && response.body.failed == 0 && response.body.skipped == 0"),
   and the provider is not asked. `example:third-party-sessions.sweep.rejected-skipped`
+- **Changed client ID.** A session that a client ID change invalidated is not a candidate. The
+  example after this list shows the counts. `example:third-party-sessions.sweep.client-id-invalidated`
 - **Changed during the sweep.** A session can change after the sweep listed it. When it was
   refreshed elsewhere or terminated in the meantime, the sweep counts it under
   [`skipped`](assert:third-party-sessions.sweep.skipped "facts.sweep_answer.skipped == 2") and does
   not ask the provider for it. `example:third-party-sessions.sweep.skipped`
+
+In the example for a changed client ID, three sessions are due. The administrator changed the
+client ID of the service of the first one, so that session is not a candidate. The second belongs
+to a service with mounted credential files, and its file now holds another client ID. The third
+was established with the current client ID. A dry run counts the second and the third session,
+with a `total_evaluated` of
+[2](assert:third-party-sessions.sweep.client-id-invalidated "response.body.total_evaluated where request.path == '/api/sessions/sweep' && 'dry_run' in request.body"), asks no provider, and changes no session. The sweep then refreshes the third
+session and finds the changed file for the second one:
+
+```http example="third-party-sessions.sweep.client-id-invalidated"
+POST /api/sessions/sweep HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{"lookahead_duration":"PT10M"}
+
+HTTP/1.1 200 OK
+
+{
+  "refreshed": 1,
+  "skipped": 0,
+  "failed": 1,
+  "total_evaluated": 2,
+  "dry_run": false
+}
+```
+
+The second session counts under `failed` this one time. The broker records the changed client ID
+on the session, and the next sweep evaluates
+[0](assert:third-party-sessions.sweep.client-id-invalidated "response.body.total_evaluated where last") sessions. The provider
+is asked once, for the third session. `example:third-party-sessions.sweep.client-id-invalidated`
 
 Two broker replicas can receive a sweep at the same moment. A session that both find is refreshed
 [once](assert:third-party-sessions.sweep.two-replicas "facts.refreshed_by_both_replicas == 1"), and the provider sees one request. `example:third-party-sessions.sweep.two-replicas`
@@ -513,6 +622,15 @@ exchange is answered with
 - What the browser receives for a callback with an expired `state`. A test proves only that the
   broker refuses the callback.
 - A short provider outage during a refresh. The page "Token exchange" has that example.
+- A client ID change while a refresh or a login for the same session is in progress. Only unit
+  tests cover these cases.
+- The session-health gauge for a session that a client ID change invalidated. Only unit and
+  storage tests cover it.
+- The sessions that the upgrade to this behavior invalidates. A migration test covers them.
+- A provider token that an ExtProc gateway cached before the client ID changed. No scenario
+  covers it.
+- The consent screen in a browser for a service whose session a client ID change invalidated.
+  The scenario reads the consent data through the API only.
 - A scheduled run with a target URL of its own or with TLS client files. No test renders such a
   job.
 
@@ -522,13 +640,17 @@ The behavior on this page was decided in `specs/008-thirdparty-oauth2-sessions/s
 `specs/029-proactive-token-refresh/spec.md`, `specs/053-session-auto-refresh/spec.md`,
 `specs/023-extproc-mcp-elicitation/spec.md`, `specs/034-provider-auth-params/spec.md`,
 `specs/042-thirdparty-public-pkce/spec.md`, `specs/055-incremental-service-authorization/spec.md`,
+`specs/20261202-140239-client-id-session-invalidation/spec.md`,
 `adrs/038-proactive-token-refresh.md`, `adrs/046-observed-refresh-token-rejection.md`,
-`adrs/20261106-141214-service-session-recovery-return.md`, and
-`adrs/20261106-141214-virtual-service-scopes.md`. The contracts are `api/enduser/openapi.yaml` and
+`adrs/20261106-141214-service-session-recovery-return.md`,
+`adrs/20261106-141214-virtual-service-scopes.md`, and
+`adrs/20261212-221836-client-id-session-invalidation.md`. The contracts are `api/enduser/openapi.yaml` and
 `api/admin/openapi.yaml`. The scenarios are in `tests/e2e/session_reliability_test.go`,
 `tests/e2e/proactive_token_refresh_test.go`, `tests/e2e/third_party_session_tenant_isolation_test.go`,
 `tests/e2e/session_metrics_test.go`, `tests/e2e/provider_authorization_params_test.go`,
 `tests/e2e/thirdparty_public_client_test.go`, `tests/e2e/service_session_page_test.go`,
+`tests/e2e/client_id_session_invalidation_test.go`,
+`tests/e2e/frontend/client_id_invalidation_test.go`,
 `tests/e2e/frontend/session_refresh_button_test.go`, `tests/e2e/frontend/incremental_authorization_test.go`,
 `tests/e2e/frontend/selection_preservation_test.go`, `tests/integration/oauth2_sessions_api_test.go`,
 `tests/integration/user_sessions_test.go`, and `tests/integration/helm_chart_test.go`. Unit tests

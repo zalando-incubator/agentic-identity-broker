@@ -113,7 +113,7 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 		})
 
 		// US2-S8 from specs/046-cimd-upstream-client/spec.md
-		It("should publish the configured broker client name", Label("cimd-upstream-client", "cimd-client-name"), func() {
+		It("should publish the configured broker client name", Label("cimd-upstream-client", "cimd-client-name"), example("broker-credentials-at-third-party-services.cimd.client-name"), func() {
 			config := fixtures.CIMDLocalConfig()
 			config.ThirdPartyOAuth2.ClientName = "Example Platform"
 			namedServer, namedHTTPClient, err := bootstrap.NewCIMDClientEndUserTestServer(
@@ -128,7 +128,7 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 			response, err := namedHTTPClient.Get(fixtures.CIMDClientIDURL(cimdService.ID))
 			Expect(err).NotTo(HaveOccurred())
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
-			Expect(decodeJSON[map[string]any](response)).To(Equal(map[string]any{
+			Expect(fact("named_document", decodeJSON[map[string]any](response))).To(Equal(map[string]any{
 				"client_id":                       fixtures.CIMDClientIDURL(cimdService.ID),
 				"client_name":                     "Example Platform",
 				"redirect_uris":                   []any{fixtures.CIMDCallbackURL(cimdService.ID)},

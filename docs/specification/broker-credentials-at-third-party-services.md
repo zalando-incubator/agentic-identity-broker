@@ -238,7 +238,8 @@ Content-Type: application/json
 }
 ```
 
-The document has [exactly these seven members](assert:broker-credentials-at-third-party-services.cimd.document "facts.document.size() == 7"). `example:broker-credentials-at-third-party-services.cimd.document`
+Without a configured client name, the document has [exactly these seven members](assert:broker-credentials-at-third-party-services.cimd.document "facts.document.size() == 7"). `example:broker-credentials-at-third-party-services.cimd.document`
+The section "A name for the client" below describes the eighth.
 Its `client_id` [equals the URL it was fetched from](assert:broker-credentials-at-third-party-services.cimd-public.switch-method "response.body.client_id.endsWith(request.path)"), which is how the provider knows the document
 belongs to the client. The `jwks_uri` leads to the public halves of the signing keys. Each entry is an
 [ES256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.key_algorithm") key on the [P-256](assert:broker-credentials-at-third-party-services.cimd.key-set "facts.key_curve") curve with a `kid`,
@@ -319,9 +320,42 @@ A refresh is equally free of credentials. `example:broker-credentials-at-third-p
 Both work in `proxy`, `local`, and `hybrid` mode. `example:broker-credentials-at-third-party-services.cimd-public.all-modes`
 A broker whose only CIMD services are public starts without a key and creates none. `example:broker-credentials-at-third-party-services.cimd-public.startup`
 
-Both documents on this page come from one service. An administrator can move a CIMD service
+The two documents above come from one service. An administrator can move a CIMD service
 between `none` and `private_key_jwt`, and its client ID URL stays the same. The move to
 `private_key_jwt` is refused while no usable key exists. `example:broker-credentials-at-third-party-services.cimd-public.switch-method`
+
+## A name for the client
+
+Some providers accept a Client ID Metadata Document only when it names the client. The operator
+sets one name for the whole broker in the configuration, as `third_party_oauth2.client_name`.
+Both hosted documents then carry it as `client_name`. Here the name is `Example Platform`, and
+the service is a keyless public client: `example:broker-credentials-at-third-party-services.cimd-public.client-name`
+
+```http example="broker-credentials-at-third-party-services.cimd-public.client-name"
+GET /.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440004 HTTP/1.1
+
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=300
+Content-Type: application/json
+
+{
+  "client_id": "https://broker.e2e.test/.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440004",
+  "client_name": "Example Platform",
+  "redirect_uris": [
+    "https://broker.e2e.test/api/third-party/550e8400-e29b-41d4-a716-446655440004/oauth2/callback"
+  ],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+
+The other members are the same as without a name. The document of a `private_key_jwt` service
+gets the same member,
+[`Example Platform`](assert:broker-credentials-at-third-party-services.cimd.client-name "facts.named_document.client_name"), and then has
+[eight members](assert:broker-credentials-at-third-party-services.cimd.client-name "facts.named_document.size() == 8"). `example:broker-credentials-at-third-party-services.cimd.client-name`
+A name that is only spaces or tabs counts as no name: both documents then have their members
+without `client_name`. `example:broker-credentials-at-third-party-services.cimd.client-name-blank`
 
 ## Combinations the broker rejects
 
@@ -363,8 +397,8 @@ completely. Three rules follow from that.
 The way back needs a secret in the same request. Without one the broker answers
 [`client_secret is required`](assert:broker-credentials-at-third-party-services.switch.secret-required "response.body.message where request.method == 'PUT'") and the service [stays public](assert:broker-credentials-at-third-party-services.switch.secret-required "response.body.token_endpoint_auth_method == 'none' where request.method == 'GET'"). `example:broker-credentials-at-third-party-services.switch.secret-required`
 
-**Alice's session survives.** A switch does not touch stored sessions. Her encrypted tokens are
-the same before and after. The next refresh uses the mode in force at that moment: no secret
+**Alice's session survives a switch that keeps the client ID.** Such a switch does not touch
+stored sessions. Her encrypted tokens are the same before and after. The next refresh uses the mode in force at that moment: no secret
 after the switch to public, the new secret after the switch back. `example:broker-credentials-at-third-party-services.switch.sessions-kept`
 
 **The client ID changes only when the new mode is valid.** Moving a static confidential service to
@@ -372,6 +406,11 @@ CIMD replaces the administrator's client ID with the hosted URL and removes the 
 that still carries the old secret is refused, and the service keeps its client ID and its secret.
 Moving back to static needs a client ID from the administrator. After that the hosted document
 answers [`404`](assert:broker-credentials-at-third-party-services.switch.registration "response.status where last") Not Found. `example:broker-credentials-at-third-party-services.switch.registration`
+
+A new client ID ends the sessions of the old one. After a static service changes to CIMD, the
+broker releases no token from a session that the administrator's client ID established, and the
+user logs in again. `example:broker-credentials-at-third-party-services.switch.registration-sessions`
+The page "Third-party service registration" has this rule for every update of a service.
 
 ## Credentials from mounted files
 
@@ -435,14 +474,70 @@ character inside it. `example:broker-credentials-at-third-party-services.files.t
 The code exchange and every refresh read both files again. When the secret manager publishes a
 new secret for the same client ID, the next connection and the next refresh of Alice's existing
 session use it. Nobody restarts the broker or updates the service. `example:broker-credentials-at-third-party-services.files.rotation.secret`
+A stored access token of Alice's session stays usable through such a rotation: a token exchange
+returns it, and the provider is asked only when the token needs a refresh. `example:broker-credentials-at-third-party-services.files.client-id.same-identity`
 A Kubernetes projected volume replaces both files at once by moving one symbolic link. The broker
 follows the move: the provider receives the old pair before it and the new pair after it. `example:broker-credentials-at-third-party-services.files.rotation.generation-swap`
 
+### A new client ID in the file
+
 A new client ID is a different matter, because Alice's tokens were issued to the old client. Each
-session remembers the client ID it was established with. After the files change to another client
-ID, the broker refuses to refresh the old session and to exchange a code that was requested under
-the old client ID. It refuses before it sends anything to the provider. Alice connects again and
-receives a session under the new client ID. `example:broker-credentials-at-third-party-services.files.rotation.client-id`
+session records the client ID that established it. The broker does not watch the files. It reads
+the client ID file again when it is about to use a session, before it releases or refreshes a
+token.
+
+Alice connected while the file held `synthetic-client-A`, and her access token has not expired.
+The secret manager publishes a new pair with the client ID `synthetic-client-B`. The next token
+exchange for Alice gets no token: `example:broker-credentials-at-third-party-services.files.client-id.detected`
+
+```http example="broker-credentials-at-third-party-services.files.client-id.detected"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&resource=http%3A%2F%2F127.0.0.1%3A…%2Fresource%2Ffile-crm
+
+HTTP/1.1 400 Bad Request
+Cache-Control: no-store
+
+{
+  "error": "invalid_grant",
+  "error_description": "User session is unavailable. Please re-authenticate.",
+  "error_uri": "http://127.0.0.1:8000/api/third-party/550e8400-e29b-41d4-a716-446655440008/oauth2/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A8000%2Fsessions%2Ffile-crm",
+  "scope": "http://127.0.0.1:8000/sessions/file-crm"
+}
+```
+
+The broker sends nothing to the provider. It keeps the session and records on it that the client
+ID changed. The log has the event `session.oauth2.credential_source_failed` with the operation
+`token_release` and the reason `identity_mismatch`. The answer and the log name neither client ID
+and no file path. `example:broker-credentials-at-third-party-services.files.client-id.detected`
+
+The answer is the one that follows a client ID change through the admin API. The page
+"Third-party sessions" describes it from Alice's side. These rules are particular to files:
+
+- **The record stays.** The secret manager puts `synthetic-client-A` back. Alice's session still
+  has [`requires_reauthentication: true`](assert:broker-credentials-at-third-party-services.files.client-id.recorded "response.body.data.sessions[0].requires_reauthentication where request.path == '/api/third-party/sessions'"), and the next token exchange is refused again. `example:broker-credentials-at-third-party-services.files.client-id.recorded`
+- **A refresh finds the change too.** A manual refresh of the old session is answered with
+  [`409`](assert:broker-credentials-at-third-party-services.files.rotation.client-id "response.status where request.path.endsWith('/session/refresh') && 'error' in response.body") Conflict and the error
+  [`refresh_unavailable`](assert:broker-credentials-at-third-party-services.files.rotation.client-id "response.body.error where request.path.endsWith('/session/refresh') && 'error' in response.body"). A code that was requested under the old client ID is refused as well. The
+  broker refuses both before it sends anything to the provider. `example:broker-credentials-at-third-party-services.files.rotation.client-id`
+- **Alice connects again.** She follows the `error_uri`. The redirect to the provider carries
+  [`synthetic-client-B`](assert:broker-credentials-at-third-party-services.files.client-id.reconnect "response.headers.location.split('client_id=')[1].split('&')[0] where request.path.endsWith('/oauth2/authorize') && request.target.contains('%2Fsessions%2Ffile-crm')"), the code exchange uses the new pair, and the next token exchange returns
+  her new token. `example:broker-credentials-at-third-party-services.files.client-id.reconnect`
+- **A file that the broker cannot read proves nothing.** When the client ID file is missing, the
+  token exchange is answered with
+  [`500`](assert:broker-credentials-at-third-party-services.files.client-id.unreadable "response.status where request.path == '/oauth2/token'") Internal Server Error, the error
+  [`server_error`](assert:broker-credentials-at-third-party-services.files.client-id.unreadable "response.body.error where request.path == '/oauth2/token'"), and
+  [no `error_uri`](assert:broker-credentials-at-third-party-services.files.client-id.unreadable "!('error_uri' in response.body) where request.path == '/oauth2/token'"). The broker releases no token, and it does not invalidate the session:
+  Alice's list still shows
+  [`requires_reauthentication: false`](assert:broker-credentials-at-third-party-services.files.client-id.unreadable "response.body.data.sessions[0].requires_reauthentication == false where request.path == '/api/third-party/sessions'"). `example:broker-credentials-at-third-party-services.files.client-id.unreadable`
+- **A session without a recorded client ID.** The broker cannot compare such a session with the
+  file. It treats the session as one of another client and invalidates it at its first use. `example:broker-credentials-at-third-party-services.files.client-id.unrecorded`
 
 ### No file, no fallback
 
@@ -503,6 +598,13 @@ HTTP/1.1 400 Bad Request
 In both directions, existing sessions follow the client ID rule from the rotation section: a
 session continues only if the newly selected client ID equals the one it was established with. `example:broker-credentials-at-third-party-services.files.switch-to-files` `example:broker-credentials-at-third-party-services.files.switch-to-stored`
 
+The update to `stored` applies the rule at once and for each session. Two users connected while
+the file held `synthetic-client-A`. Carol connected after the file changed to
+`synthetic-client-B`. The administrator then stores `synthetic-client-B`. The token exchanges
+for the two users are refused with the link to log in again. Carol's token exchange still returns
+her token, and her session has
+[`requires_reauthentication: false`](assert:broker-credentials-at-third-party-services.files.switch-to-stored-sessions "response.body.data.sessions[0].requires_reauthentication == false where request.path == '/api/third-party/sessions'"). `example:broker-credentials-at-third-party-services.files.switch-to-stored-sessions`
+
 ## When discovery chooses
 
 An administrator who registers a service from a protected-resource URL does not choose any of
@@ -523,18 +625,27 @@ nothing else. `example:broker-credentials-at-third-party-services.discovery.publ
 ## Not yet on this page
 
 - A confidential CIMD connection in `hybrid` mode. No scenario covers it.
+- A client ID file that changes and changes back before the broker uses the session. No
+  scenario covers it.
+- Replicas whose mounted files differ for a time. No scenario covers it.
+- A switch to `filesystem` and the moment at which the broker first compares a session with the
+  file. The scenario proves only the later refusal.
 - The administration screens for these settings. No scenario covers them.
 
 ## Sources
 
 The behavior on this page was decided in `specs/042-thirdparty-public-pkce/spec.md`,
-`specs/046-cimd-upstream-client/spec.md`, `specs/051-oauth2-secret-file-overrides/spec.md`, and
-`specs/050-oauth2-protected-resource-discovery/spec.md`, and in
+`specs/046-cimd-upstream-client/spec.md`, `specs/051-oauth2-secret-file-overrides/spec.md`,
+`specs/050-oauth2-protected-resource-discovery/spec.md`, and
+`specs/20261202-140239-client-id-session-invalidation/spec.md`, and in
 `adrs/036-public-client-token-endpoint-auth.md`,
 `adrs/037-cimd-client-authentication-key-domain.md`,
-`adrs/041-oauth2-client-secret-file-overrides.md`, and
-`adrs/044-client-registration-independent-of-authentication.md`. The contracts are
+`adrs/041-oauth2-client-secret-file-overrides.md`,
+`adrs/044-client-registration-independent-of-authentication.md`,
+`adrs/20261212-221836-client-id-session-invalidation.md`, and
+`adrs/20261217-082004-cimd-document-client-name.md`. The contracts are
 `api/admin/openapi.yaml` and `api/enduser/openapi.yaml`. The scenarios are in
 `tests/e2e/thirdparty_public_client_test.go`, `tests/e2e/thirdparty_client_registration_test.go`,
-the `tests/e2e/thirdparty_cimd_*_test.go` files, and the `tests/e2e/oauth2_secret_file_*_test.go`
-files.
+the `tests/e2e/thirdparty_cimd_*_test.go` files, the `tests/e2e/oauth2_secret_file_*_test.go`
+files, and `tests/e2e/client_id_session_invalidation_test.go`. Unit tests under
+`internal/domain/cimdclient/` prove the claims with a "unit test" badge.
