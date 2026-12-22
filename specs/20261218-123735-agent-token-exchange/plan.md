@@ -12,15 +12,15 @@ An agent that holds a broker token for itself can exchange it for the token of t
 - **Request-time checks**: grant present and not expired, grant not stale (one pure rule in `capability/rules.go`), coverage with `servicescope.Cover`, link for the requested service, effective scopes within the linked account's ceiling. Each denial has one reason code and no consent link.
 - **Delegation check**: stops after the ceiling check and reads the account through the credential-free ceiling reader. A permit carries `subject_category: agent`, no `subject`, the agent as `agent.id` and the grant version.
 - **Exchange**: a new `oauth2session.ServiceAccountSessionService` reads the full account, repeats the ceiling check on it, refuses an account that is not ready, reuses or replaces the service-account session, and obtains the token from a Token Source. The stored-JWT source returns the stored JWT unchanged.
-- **Service-account session**: an agent-kind `user_sessions` row with the account, the account version and the scopes it was obtained for (migration `062`). The operator's session sweep removes service-account sessions whose grant or link is gone.
+- **Service-account session**: an agent-kind `user_sessions` row with the account, the account version and the scopes it was obtained for (migration `064`). The operator's session sweep removes service-account sessions whose grant or link is gone.
 - **Gateway**: `subject_category` reaches the policy input in both modes; agent-subject denials become `403 access_denied`; for agents, result reuse is bound to the Grant Revision; the approval gate denies an agent for lack of a principal.
-- **Contracts**: End-User API `2.6.0`, Admin API `4.3.0`, no configuration key, one new ADR that supersedes ADR `045-agent-subject-impersonation` decision 6 in part.
+- **Contracts**: End-User API `3.1.0`, Admin API `4.3.0`, no configuration key, one new ADR that supersedes ADR `045-agent-subject-impersonation` decision 6 in part.
 
 ## Technical Context
 
 - **Language/Version**: Go (version from `go.mod`).
 - **Primary Dependencies**: chi v5, sqlx and pgx v5, `golang.org/x/sync/singleflight`, jwx, cel-go, `log/slog`, OpenTelemetry, Envoy ExtProc with the embedded OPA SDK. No new dependency.
-- **Storage**: PostgreSQL. Migration `062_service_account_sessions` adds three nullable columns, two check constraints, one composite foreign key and one partial index to `user_sessions`. No new table.
+- **Storage**: PostgreSQL. Migration `064_service_account_sessions` adds three nullable columns, two check constraints, one composite foreign key and one partial index to `user_sessions`. No new table.
 - **Testing**: Go `testing` with testify; PostgreSQL repository and migration tests on embedded PostgreSQL (`tests/postgrestest`); the Ginkgo backend E2E suite (`tests/e2e/`); the ExtProc E2E suite (`tests/e2e/extproc/`, agentgateway scenarios need Docker).
 - **Target Platform**: Linux containers: broker, migration image and the standalone ExtProc binary.
 - **Project Type**: Go monorepo service. The React SPA is unchanged.
@@ -43,9 +43,9 @@ An agent that holds a broker token for itself can exchange it for the token of t
 - [x] **Config Examples**: The comments on `agent_subject_expression` in `examples/config/` and the descriptions in `docs/configuration.md` change (CFG-002, CFG-003).
 - [x] **Helm Deployment Contract**: No parameter of a chart-managed workload changes. ExtProc keeps its own configuration path under ADR `011-extproc-standalone-binary`; none of its keys change.
 - [x] **API Design First**: [contracts/enduser-api.md](contracts/enduser-api.md) and [contracts/admin-api.md](contracts/admin-api.md) go into the OpenAPI documents in Phase 2c, before handlers. [contracts/gateway.md](contracts/gateway.md) is the gateway's contract.
-- [x] **API Documentation**: `api/enduser/openapi.yaml` (`2.6.0`) and `api/admin/openapi.yaml` (`4.3.0`); rendered reference regenerated.
+- [x] **API Documentation**: `api/enduser/openapi.yaml` (`3.1.0`) and `api/admin/openapi.yaml` (`4.3.0`); rendered reference regenerated.
 - [ ] **API Changes**: Need maintainer approval of A1–A3 (§ Approval Items) before implementation.
-- [x] **Database Design**: [contracts/migration-062.md](contracts/migration-062.md), go-migrate naming, atomic. Needs approval item D1.
+- [x] **Database Design**: [contracts/migration-064.md](contracts/migration-064.md), go-migrate naming, atomic. Needs approval item D1.
 - [x] **E2E Acceptance Tests**: Every scenario 1.1–5.4 is written in Phase 2f, before implementation.
 - [x] **E2E Test Mapping**: The table in § Testing Strategy maps one `It()` to each of the 29 scenarios.
 - [x] **E2E Red Phase**: Assertions target real status codes, bodies, tokens, policy inputs and sweep counts. No `Skip`, `XIt` or `PIt`, and no red-phase comments. The Docker-backed gateway specs may have their first run in CI (Principle VIII).
@@ -79,15 +79,15 @@ An agent that holds a broker token for itself can exchange it for the token of t
 
 | ID | Type | Decision | Details |
 |---|---|---|---|
-| A1 | API | End-User API `2.6.0` as a minor version: `subject_category` on permits, denials and third-party exchange responses; `grant.version` on agent permits; no `subject` on agent permits and no `principal` on agent-subject exchange responses; `reason_user` optional and absent for agents; reason codes `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`, `account_kind_unsupported`; agent subjects answered with a decision instead of `400`; agent-subject exchange without `scope`; the `403` examples | [contracts/enduser-api.md](contracts/enduser-api.md) |
+| A1 | API | End-User API `3.1.0` as a minor version: `subject_category` on permits, denials and third-party exchange responses; `grant.version` on agent permits; no `subject` on agent permits and no `principal` on agent-subject exchange responses; `reason_user` optional and absent for agents; reason codes `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`, `account_kind_unsupported`; agent subjects answered with a decision instead of `400`; agent-subject exchange without `scope`; the `403` examples | [contracts/enduser-api.md](contracts/enduser-api.md) |
 | A2 | API | The OAuth error body of an agent-subject denial carries `subject_category: agent`, so that the gateway can answer `403` for it and keep `500` for other denials without `error_uri`. Alternative: the gateway maps every such `access_denied` to `403`, which changes the answer for human caller-policy denials | [contracts/enduser-api.md](contracts/enduser-api.md) § 2.2, [research.md](research.md) R17 |
 | A3 | API | Admin API `4.3.0`: `service_account_sessions_removed` on the session sweep result | [contracts/admin-api.md](contracts/admin-api.md) |
-| D1 | Schema | Migration `062`: `service_account_id`, `service_account_version`, `requested_scopes` on `user_sessions`; required on agent rows, forbidden on human rows; no refresh token on agent rows; composite foreign key with cascade; up and down both delete agent-kind sessions | [contracts/migration-062.md](contracts/migration-062.md) |
+| D1 | Schema | Migration `064`: `service_account_id`, `service_account_version`, `requested_scopes` on `user_sessions`; required on agent rows, forbidden on human rows; no refresh token on agent rows; composite foreign key with cascade; up and down both delete agent-kind sessions | [contracts/migration-064.md](contracts/migration-064.md) |
 | D2 | Decision | A service-account session records the account **version** as its credential revision, not the credential fingerprint. A ceiling change or rename then also replaces the session | [research.md](research.md) R9 |
 | D3 | Decision | For an agent subject the audit records carry `agent_id` and no `principal`, and the request's `actor` is anonymous. This changes today's record of a rejected agent-subject request and amends LOGGING.md § 8 | [research.md](research.md) R15, [contracts/observability.md](contracts/observability.md) § 6 |
 | ADR1 | ADR | New ADR `20261218-132438-agent-subject-token-exchange` (Status: Accepted; merging the PR accepts it) | [adrs/20261218-132438-agent-subject-token-exchange.md](../../adrs/20261218-132438-agent-subject-token-exchange.md) |
 
-The migration number `062`, the two API versions and the member names of API-002 to API-004 are the approval items the spec's Assumptions name; they are covered by A1, A3 and D1.
+The migration number `064`, the two API versions and the member names of API-002 to API-004 are the approval items the spec's Assumptions name; they are covered by A1, A3 and D1.
 
 ## Project Structure
 
@@ -104,7 +104,7 @@ specs/20261218-123735-agent-token-exchange/
 │   ├── enduser-api.md
 │   ├── admin-api.md
 │   ├── gateway.md
-│   ├── migration-062.md
+│   ├── migration-064.md
 │   └── observability.md
 ├── checklists/
 └── tasks.md             # created by /speckit-tasks
@@ -116,9 +116,9 @@ specs/20261218-123735-agent-token-exchange/
 adrs/20261218-132438-agent-subject-token-exchange.md       # moved from the feature directory
 ARCHITECTURE.md, AGENTS.md                                 # flow, inventory, glossary, ADR index, API versions
 coding-standards/LOGGING.md                                # § 8 amendment
-api/enduser/openapi.yaml                                   # 2.6.0
+api/enduser/openapi.yaml                                   # 3.1.0
 api/admin/openapi.yaml                                     # 4.3.0
-migrations/062_service_account_sessions.{up,down}.sql
+migrations/064_service_account_sessions.{up,down}.sql
 
 internal/domain/id/subject_category.go (new), AGENTS.md    # id.SubjectCategory
 internal/domain/impersonation/subject_category.go          # alias of id.SubjectCategory
@@ -173,7 +173,7 @@ tests/e2e/fixtures/agent_subject_exchange.go (new), agent_self_grant.go, service
 2. **Refactoring without behaviour change (Phase 0)**, each in its own commit with the existing tests unchanged:
    - `id.SubjectCategory` with `impersonation.SubjectCategory` as an alias.
    - `CELEvaluator.ResolveSubject` extracted; `ResolveHumanSubject` delegates to it and keeps its rejection.
-3. **Contracts (Phase 2)**: OpenAPI `2.6.0` and `4.3.0`, the migration with its tests, the observability contract entries and the LOGGING.md amendment, then the E2E specs for all 29 scenarios.
+3. **Contracts (Phase 2)**: OpenAPI `3.1.0` and `4.3.0`, the migration with its tests, the observability contract entries and the LOGGING.md amendment, then the E2E specs for all 29 scenarios.
 4. **Scaffold (Phase 2.7)**: the two ports with adapter methods that return an unimplemented storage error, the `ServiceAccountSessionService` and `TokenSource` types, the new response and input members, and the wiring. The E2E specs compile and fail on their assertions.
 5. **Foundation (Phase 2.5)**: session fields and validation, repositories with the isolation inventory, `AgentGrantStale`, the diagnostic vocabulary.
 6. **User Story 1 and 2 (broker decision and exchange)**: decision rules 5–9 in the resolver with one test per rule; agent-subject denial classification and permit projection in the delegation check; `StoredJWTSource`; `ServiceAccountSessionService`; the agent-subject route in `TokenExchangeService`; handler rendering and audit keys. The two stories are implemented together, because the refusals are the same code as the permit.
@@ -279,7 +279,7 @@ Order of delivery follows the dependencies, not the priorities alone: User Story
 
 **Integration tests**:
 
-- Migration `062` per its contract, in `tests/integration/migrations/`.
+- Migration `064` per its contract, in `tests/integration/migrations/`.
 - `ServiceAccountSessionRepository` and `ServiceAccountSessionSweepRepository` on embedded PostgreSQL: find, locked replace with insert and update, serialization of two concurrent replacements, listing order and paging without token columns, conditional delete, constraint violations mapped to `StorageError`.
 - `principal_kind_test.go`: the reflection inventory includes both new ports; every method has an executed same-text human-row case; every human session method still ignores agent rows that now carry the new columns.
 

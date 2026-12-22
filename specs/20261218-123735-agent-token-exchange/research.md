@@ -65,7 +65,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R9 — Service-account session record and reuse
 
-- **Decision**: A service-account session is a `user_sessions` row with `principal_kind = 'agent'` and the agent UUID as principal (Step 2 ownership shape). Migration `062` adds three nullable columns, set exactly on agent rows: `service_account_id`, `service_account_version` and `requested_scopes`. The existing `scope` column holds the scopes the token carries. A session is reusable when its account ID equals the linked account, its account version equals the account's current version, its requested scopes equal the effective scopes of the request as a set, and its token has not expired.
+- **Decision**: A service-account session is a `user_sessions` row with `principal_kind = 'agent'` and the agent UUID as principal (Step 2 ownership shape). Migration `064` adds three nullable columns, set exactly on agent rows: `service_account_id`, `service_account_version` and `requested_scopes`. The existing `scope` column holds the scopes the token carries. A session is reusable when its account ID equals the linked account, its account version equals the account's current version, its requested scopes equal the effective scopes of the request as a set, and its token has not expired.
 - **Credential revision = account version**: `service_accounts.version` increases on every committed change, so a rotation always changes it. A ceiling change or rename also changes it and causes one more read from the source; for a stored JWT that is the same token.
 - **Rationale**: FR-016, FR-026, DB-002. The version exists for every kind, including later keyless accounts, and is already the account's concurrency token.
 - **Alternatives considered**: The credential fingerprint (rejected: it is a digest of a bearer credential, exists only for `signed_jwt`, and FR-029 keeps it out of everything except service-account administration records). A separate `service_account_sessions` table (rejected: DB-001 and Step 2 fix the shared record).
@@ -132,9 +132,9 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R20 — Versions and upgrade
 
-- **End-User API**: `2.5.0` → `2.6.0`. Every change adds a member or an enumeration value, or changes the answer for agent-subject tokens, which received `400` or `403` before and no token. `reason_user` becoming optional affects only responses with `subject_category: agent` (API-006; approval item).
+- **End-User API**: `3.0.0` → `3.1.0`. Every change adds a member or an enumeration value, or changes the answer for agent-subject tokens, which received `400` or `403` before and no token. `reason_user` becoming optional affects only responses with `subject_category: agent` (API-006; approval item).
 - **Admin API**: `4.2.0` → `4.3.0` for `service_account_sessions_removed`.
-- **Upgrade**: Migration `062` adds nullable columns, so a kind-aware broker of the previous release keeps running on the new schema. A rolling upgrade is safe: an old broker still rejects agent subjects, and an old gateway treats a denial without a consent URL as an invalid response and fails closed (spec edge case). No drain is required.
+- **Upgrade**: Migration `064` adds nullable columns, so a kind-aware broker of the previous release keeps running on the new schema. A rolling upgrade is safe: an old broker still rejects agent subjects, and an old gateway treats a denial without a consent URL as an invalid response and fails closed (spec edge case). No drain is required.
 
 ## R21 — Configuration
 

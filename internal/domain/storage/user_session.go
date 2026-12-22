@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 )
 
 // SessionExpiryCursor locates the last (expiry, ID) pair returned by a sweep page.
@@ -97,6 +98,46 @@ type UserSession struct {
 	ServiceAccountID      *id.ServiceAccountID `json:"-" db:"service_account_id"`
 	ServiceAccountVersion *int64               `json:"-" db:"service_account_version"`
 	RequestedScopes       []string             `json:"-" db:"requested_scopes"`
+	// ClientIdentityEpoch is the service's Client Identity Epoch when the session was established.
+	ClientIdentityEpoch int64 `json:"-" db:"client_identity_epoch"`
+	// ClientIDInvalidatedAt records when the broker read a different client ID from the service's
+	// credential file at use. Only a new callback generation clears it.
+	ClientIDInvalidatedAt *time.Time `json:"-" db:"client_id_invalidated_at"`
+	// ClientIdentitySuperseded is the derived rule ClientIdentitySuperseded as the repository read
+	// it. It is never persisted.
+	ClientIdentitySuperseded bool `json:"-" db:"-"`
+	// LockedService is the service state that the post-lock read of WithLockedSession saw; nil on
+	// every other read. It is never persisted.
+	LockedService *LockedServiceState `json:"-" db:"-"`
+}
+
+// LockedServiceState is the part of a service that a file-detected client-ID comparison is
+// bound to.
+type LockedServiceState struct {
+	Version          int64
+	CredentialSource model.CredentialSource
+	CanonicalID      *string
+}
+
+// ServiceClientIdentity is the part of a service that decides whether a session is superseded.
+type ServiceClientIdentity struct {
+	CredentialSource model.CredentialSource
+	ClientID         id.ClientID
+}
+
+// ClientIdentitySuperseded reports whether a session's Established Client ID is no longer
+// current for its service. changes holds the service's history rows with Epoch > sessionEpoch.
+// The PostgreSQL adapter projects the same rule into SQL.
+func ClientIdentitySuperseded(established *id.ClientID, sessionEpoch int64, service ServiceClientIdentity, changes []model.ClientIdentityChange) bool {
+	if service.CredentialSource == model.CredentialSourceStored && established != nil && *established != service.ClientID {
+		return true
+	}
+	for _, change := range changes {
+		if change.Epoch > sessionEpoch && (established == nil || change.ClientID != *established) {
+			return true
+		}
+	}
+	return false
 }
 
 // EncryptionContext holds metadata for token encryption/decryption.
@@ -215,16 +256,23 @@ func (s *UserSession) RefreshRejected() bool {
 	return s.RefreshRejectedAt != nil
 }
 
+// ClientIDInvalidated reports that the session's Established Client ID is no longer current,
+// derived from the service's client-identity history or recorded at use.
+func (s *UserSession) ClientIDInvalidated() bool {
+	return s.ClientIdentitySuperseded || s.ClientIDInvalidatedAt != nil
+}
+
 // RequiresReauthentication reports that the broker cannot obtain another access token for this
-// session: the provider rejected the refresh token, or the access token expired and no refresh
-// token is stored. A still-valid access token does not override a recorded rejection.
+// session: the client ID was invalidated, the provider rejected the refresh token, or the access
+// token expired and no refresh token is stored. A still-valid access token does not override a
+// recorded rejection or an invalidation.
 func (s *UserSession) RequiresReauthentication() bool {
-	return RequiresReauthentication(s.AccessTokenExpiresAt, s.RefreshRejected(), len(s.EncryptedRefreshToken) > 0)
+	return RequiresReauthentication(s.AccessTokenExpiresAt, s.RefreshRejected(), s.ClientIDInvalidated(), len(s.EncryptedRefreshToken) > 0)
 }
 
 // RequiresReauthentication also evaluates metadata projections without loading encrypted token blobs.
-func RequiresReauthentication(accessExpiry *time.Time, refreshRejected, hasRefreshToken bool) bool {
-	if refreshRejected {
+func RequiresReauthentication(accessExpiry *time.Time, refreshRejected, clientIDInvalidated, hasRefreshToken bool) bool {
+	if refreshRejected || clientIDInvalidated {
 		return true
 	}
 	accessExpired := accessExpiry != nil && !accessExpiry.After(time.Now())
@@ -245,9 +293,10 @@ func (s *UserSession) AccessTokenExpiresBy(t time.Time) bool {
 	return s.AccessTokenExpiresAt != nil && !s.AccessTokenExpiresAt.After(t)
 }
 
-// CanRefresh reports a stored refresh token that the provider has not rejected.
+// CanRefresh reports a stored refresh token that the provider has not rejected, on a session
+// whose client ID is still current.
 func (s *UserSession) CanRefresh() bool {
-	return len(s.EncryptedRefreshToken) > 0 && !s.RefreshRejected()
+	return len(s.EncryptedRefreshToken) > 0 && !s.RefreshRejected() && !s.ClientIDInvalidated()
 }
 
 // UserSessionSummary is a read model for displaying session information.

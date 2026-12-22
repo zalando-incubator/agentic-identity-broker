@@ -42,7 +42,7 @@ type AgentSubjectDependencies struct {
 	Now         func() time.Time
 }
 
-// Constant descriptions of agent-subject denials (End-User API 2.6.0). None carries a consent link.
+// Constant descriptions of agent-subject denials (End-User API 3.1.0). None carries a consent link.
 const (
 	agentDenialGrantMissing     = "the agent holds no grant for its own use"
 	agentDenialGrantExpired     = "the agent's grant has expired"

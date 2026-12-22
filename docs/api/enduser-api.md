@@ -250,7 +250,7 @@ Content-Type: application/json
 
 ### Agent-subject token exchange
 
-API version 2.6.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
 
 ```http
 HTTP/1.1 200 OK
@@ -309,6 +309,16 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 - `POST /oauth2/token`: recoverable token-exchange errors include `scope` when the agent may request the service. Local responses and JWT `scope` claims include granted virtual scopes. Refresh never widens: adding a scope returns `invalid_scope`. Narrowing applies to the access token only; the refresh token keeps its original scope. A virtual scope the refresh names is checked again: one that is no longer satisfied returns `invalid_scope`, and unverifiable usability of a selected service returns `server_error`. A named service the grant no longer selects returns `invalid_scope` even when its usability is unverifiable. None of these rotate the refresh token. Proxy refresh validates broker-prefixed syntax, current service existence and agent eligibility before forwarding: `400 invalid_scope` (`requested service scope is not permitted`) or lookup-failure `500 server_error` makes no upstream call. Valid virtual scopes are removed; ordinary-only requests add no lookup, and upstream response/rotation remain unchanged. No session-usability or grant-coverage check runs.
 - `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
 - `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
+
+## Client-ID Invalidation (End-User API 3.0.0)
+
+End-User API `3.0.0` is a breaking change. A user session stops working when the client ID that obtained its tokens is no longer current for its service. This happens after an Admin API change of the service's client ID, or when a filesystem service's client-ID file holds a different value. A revert does not restore the session.
+
+- `POST /oauth2/token`: an exchange for such a session returns `400 invalid_grant` with the service-specific reconnection `error_uri` and, when the agent may request the service, `scope`, even when the access token has not expired. These fields are the client contract. Earlier versions released the unexpired access token. The diagnostic `credential_identity_changed` is in broker logs and traces only, not in the response body.
+- `POST /api/third-party/{serviceId}/session/refresh`: returns `409 refresh_unavailable` and sends no provider request, even when a refresh token is stored. For a changed client-ID file, earlier versions returned `500 internal_error`.
+- Session listings report `requires_reauthentication: true` for such a session. The user reconnects the service to restore access.
+
+Response shapes do not change. Clients that already treat `invalid_grant` with an `error_uri` as a request for browser action need no change.
 
 ## Service Icons
 

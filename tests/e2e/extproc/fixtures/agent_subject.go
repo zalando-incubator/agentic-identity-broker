@@ -6,7 +6,7 @@ import (
 )
 
 // Shared cast of specs/20261218-123735-agent-token-exchange/spec.md, as the broker states it in
-// permits and exchange responses (api/enduser/openapi.yaml 2.6.0). All values are synthetic;
+// permits and exchange responses (api/enduser/openapi.yaml 3.1.0). All values are synthetic;
 // ExtProc forwards subject tokens and exchanged tokens without parsing them.
 const (
 	AgentSubjectResource          = "https://mcp.platform.example.com/issues"

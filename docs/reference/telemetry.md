@@ -2906,6 +2906,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `access_token_expired` | The access token has expired and the session has no refresh token, so the user must reconnect to the service. |
 | `caller_canceled` | The request was canceled, or its deadline passed, before the session operation finished. A refresh that other requests share keeps running and reports its own result. |
+| `client_id_invalidated` | The service's client ID no longer matches the one that established the session, so the user must reconnect to the service. The session stays unusable even if the client ID changes back. |
 | `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. |
 | `credential_source_unavailable` | No credential files are configured for the service, the broker could not read them, or the recorded client ID is missing or differs from the configured one. A token exchange reports the client ID cases as `credential_identity_changed`. |
 | `decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
@@ -2918,7 +2919,9 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx, or signing the client assertion failed. The dependency is `signing` for the signing case. |
 | `refresh_rejected` | The provider answered a refresh with a 4xx `invalid_grant` error, now or earlier, so the user must reconnect to the service. The broker records the rejection and stops refreshing the session until the user reconnects. |
 | `refresh_unavailable` | A refresh was due or requested but the session has no refresh token, so the user must reconnect to the service; if the access token has already expired when a refresh is due, the detail is `access_token_expired` instead. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `repository_unavailable` | The broker could not read or lock the stored session, or read the service registration, so check the storage backend. The session sweep stops at this failure instead of counting it. |
+| `session_changed` | The user reconnected to the service while the broker refreshed or checked the session, twice for a token release, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
 | `session_missing` | No session is stored for the user and the service, so the user must connect to the service. The background refresh and the session sweep skip such sessions instead of counting a failure. |
 
 ### internal/domain/oauth2session.ErrorKind
@@ -2930,7 +2933,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `infrastructure` | A dependency failed: the provider was unavailable, or storage, encryption, signing or the credential files failed. |
 | `internal` | The broker could not classify the failure. |
 | `provider` | The provider rejected the request, including a rejected refresh token, or answered a refresh with an invalid response. |
-| `session` | No session is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service. |
+| `session` | The stored session prevented the operation: none is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service; or the user reconnected during the operation, or the session's access token expired before release, so a retry can succeed. |
 
 ### internal/domain/oauth2session.Operation
 
@@ -3010,7 +3013,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `consent_mandatory_scope_insufficient` | An agent-required service's session lacks a required scope. |
 | `consent_mandatory_session_missing` | An agent-required service has no stored session, even when the grant did not select that service. |
 | `consent_mandatory_session_unusable` | An agent-required service's session needs reconnection. |
-| `credential_identity_changed` | The service's configured client ID differs from the one that the session recorded, or the session recorded none, so the user must reconnect. |
+| `credential_identity_changed` | The service's configured client ID differs from the one that the session recorded, or the session recorded none, or an Admin update changed the service's client ID after the session was established (a Client-ID Invalidation, which a later change back does not undo), so the user must reconnect. |
 | `credential_source_unavailable` | No credential files are configured for the service, or the broker could not read them during refresh. |
 | `grant_empty` | The user's grant for the agent has no permission set entries. |
 | `grant_expired` | The user's grant for the agent has passed its expiry time, so the user must renew it on the agent's consent page. |
@@ -3035,12 +3038,14 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx during refresh, or signing the client assertion failed. |
 | `refresh_rejected` | The provider rejected the session's refresh token with `invalid_grant`, now or on an earlier refresh, so the user must reconnect the service. |
 | `refresh_unavailable` | The broker had to renew the access token but found no usable refresh token, so the user must reconnect the service. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `request_malformed` | A parameter or the request body was missing, repeated or invalid, repeated `resource` values differ, an impersonation asked for a scope that the target agent does not allow, or the `context.agent` of an access evaluation does not match the subject token. |
 | `resource_ambiguous` | More than one registered service claims the requested resource; storage keeps each resource unique to one service, so the broker does not currently set it. |
 | `resource_missing` | The third-party exchange request had no `resource` parameter. |
 | `resource_repository_unavailable` | Looking up the service for the resource failed in storage, or an access evaluation could not load canonical service IDs. |
 | `resource_unregistered` | No registered service lists the requested resource among its protected resources. |
 | `response_write_failed` | The broker could not encode or fully write its response to the client. |
+| `session_changed` | The user reconnected the service while the broker refreshed or checked the stored session, twice for a token release, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
 | `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. |
 | `session_decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `session_encryption_failed` | The broker could not encrypt the tokens from a refresh before storing them, so check the encryption keys. |
@@ -3079,7 +3084,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `authorization_denied` | The credentials were valid, but the authorization policy, the subject category or the user's grant did not allow the exchange. |
 | `canceled` | The request was canceled or its deadline passed before the broker finished it, usually because the caller disconnected. |
 | `configuration_error` | The broker configuration or an agent or service registration prevents the exchange, so a retry fails the same way until an operator fixes it. |
-| `infrastructure_error` | Storage, the signing key set, encryption, the provider, a CEL evaluation or the response write failed, or the failure is unclassified. |
+| `infrastructure_error` | Storage, the signing key set, encryption, the provider, a CEL evaluation or the response write failed, the user reconnected the service during the exchange, or the failure is unclassified. |
 | `invalid_request` | The request was malformed, had no resource, or named a resource that no service registers. |
 | `reauth_required` | The user's stored session with the service is missing or unusable, so the broker answered `invalid_grant` with an `error_uri` to reconnect it. |
 | `success` | The broker issued the requested token, or an access evaluation permitted the request. |

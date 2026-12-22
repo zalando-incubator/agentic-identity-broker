@@ -243,7 +243,7 @@ func (s *SessionSweepService) sweepHumanSessions(ctx context.Context, req SweepR
 	}
 
 	threshold := time.Now().Add(req.Lookahead)
-	sweepDue := func() time.Time { return threshold }
+	sweepDue := func(*storage.UserSession) time.Time { return threshold }
 	var cursor storage.SessionExpiryCursor
 	seen := make(map[id.SessionID]struct{})
 	// One canonical ID lookup per service and run.
@@ -286,7 +286,7 @@ func (s *SessionSweepService) sweepHumanSessions(ctx context.Context, req SweepR
 			seen[candidate.ID] = struct{}{}
 			if req.DryRun {
 				switch {
-				case candidate.RefreshRejected() || !candidate.AccessTokenExpiresBy(threshold):
+				case candidate.ClientIDInvalidated() || candidate.RefreshRejected() || !candidate.AccessTokenExpiresBy(threshold):
 					result.Skipped++
 				case !candidate.CanRefresh():
 					result.Failed++
@@ -300,12 +300,12 @@ func (s *SessionSweepService) sweepHumanSessions(ctx context.Context, req SweepR
 				var refreshErr error
 				if !candidate.CanRefresh() {
 					var needsRefresh bool
-					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, candidate.Principal, candidate.ServiceID, threshold)
+					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, threshold)
 					if refreshErr == nil && needsRefresh {
-						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
+						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 					}
 				} else {
-					_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
+					_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 				}
 				cancel()
 				if refreshErr != nil {
@@ -324,6 +324,10 @@ func (s *SessionSweepService) sweepHumanSessions(ctx context.Context, req SweepR
 						result.Failed++
 						s.failedCounter.Add(ctx, 1, metric.WithAttributes(sweepTrigger, serviceAttr(candidate.ServiceID),
 							attribute.String("failure_detail", string(metadata.Detail()))))
+						if errors.Is(refreshErr, errClientIDInvalidationAudited) {
+							// The credential_source_failed record reports this failure.
+							break
+						}
 						level := slog.LevelWarn
 						if metadata.Kind() == KindInternal || (metadata.Kind() == KindInfrastructure && metadata.Dependency() != DependencyProvider) {
 							level = slog.LevelError

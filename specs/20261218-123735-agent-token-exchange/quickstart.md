@@ -1,6 +1,6 @@
 # Quickstart: Validate token exchange for agent-subject tokens
 
-**Feature**: `specs/20261218-123735-agent-token-exchange` | **Spec**: [spec.md](spec.md) | **Contracts**: [enduser-api.md](contracts/enduser-api.md), [admin-api.md](contracts/admin-api.md), [gateway.md](contracts/gateway.md), [migration-062.md](contracts/migration-062.md), [observability.md](contracts/observability.md)
+**Feature**: `specs/20261218-123735-agent-token-exchange` | **Spec**: [spec.md](spec.md) | **Contracts**: [enduser-api.md](contracts/enduser-api.md), [admin-api.md](contracts/admin-api.md), [gateway.md](contracts/gateway.md), [migration-064.md](contracts/migration-064.md), [observability.md](contracts/observability.md)
 
 This guide says how to validate the feature. Sections 1–3 use embedded PostgreSQL and need no Docker. Section 4 needs Docker for the gateway container.
 
@@ -21,7 +21,7 @@ just test
 
 Expected:
 
-- Both OpenAPI documents validate at End-User API `2.6.0` and Admin API `4.3.0`, including the new examples.
+- Both OpenAPI documents validate at End-User API `3.1.0` and Admin API `4.3.0`, including the new examples.
 - `capability.AgentGrantStale` table tests pass for each of the four stale conditions, for a missing definition, and for a grant that matches the declaration.
 - `tokenexchange` resolver tests pass: one test per decision rule 5–9 of [data-model.md](data-model.md), each asserting the failure detail, the absence of `error_uri` and `scope`, and that no later dependency was called. A detection failure reads no grant, link, account or session.
 - Human resolver, exchange and evaluation tests pass without a changed assertion other than the added `subject_category: human`.
@@ -39,7 +39,7 @@ just test-integration-postgres
 
 Expected:
 
-- The tests of [contracts/migration-062.md](contracts/migration-062.md) § Tests pass in both directions.
+- The tests of [contracts/migration-064.md](contracts/migration-064.md) § Tests pass in both directions.
 - `ServiceAccountSessionRepository` and `ServiceAccountSessionSweepRepository` tests pass, including two concurrent `WithLockedServiceAccountSession` calls that run their callbacks one after the other.
 - The reflection inventory in `principal_kind_test.go` lists every method of the two new ports, and each has an executed case in which a human session with the same principal text is neither returned nor changed.
 

@@ -304,7 +304,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	stage = StageSessionLookup
 	sessionCtx, sessionSpan := otel.Tracer("tokenexchange").Start(ctx, "tokenexchange.get_valid_access_token",
 		trace.WithSpanKind(trace.SpanKindInternal))
-	sessionObj, accessToken, err := s.oauth2SessionService.GetValidAccessToken(sessionCtx, principal, service.ID)
+	sessionObj, accessToken, err := s.oauth2SessionService.GetValidAccessTokenForService(sessionCtx, principal, service)
 	sessionSpan.End()
 	if err != nil {
 		diagnostic := sessionDiagnostic(err)

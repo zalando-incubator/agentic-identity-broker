@@ -1,6 +1,6 @@
-# Contract: Migration 062
+# Contract: Migration 064
 
-**Files**: `migrations/062_service_account_sessions.up.sql`, `migrations/062_service_account_sessions.down.sql`. It needs approval item D1 of [plan.md](../plan.md).
+**Files**: `migrations/064_service_account_sessions.up.sql`, `migrations/064_service_account_sessions.down.sql`. It needs approval item D1 of [plan.md](../plan.md).
 
 The pair is atomic: one transaction per direction, no `-- migrate:no-transaction` marker. Every query lists its columns. Tests are in `tests/integration/migrations/service_account_sessions_migration_test.go` on embedded PostgreSQL (`tests/postgrestest`).
 
@@ -72,9 +72,9 @@ The down direction removes service-account sessions (DB-002). It never changes a
 
 ## Upgrade and rollback
 
-- The new columns are nullable and the constraints hold for every human row, so a kind-aware broker of the previous release keeps working on schema `062`. A rolling upgrade is supported.
+- The new columns are nullable and the constraints hold for every human row, so a kind-aware broker of the previous release keeps working on schema `064`. A rolling upgrade is supported.
 - A previous-release broker never reads an agent-kind session and rejects agent subjects, so service-account sessions written by new brokers are inert for it.
-- Binary rollback at schema `062` needs no schema change. Schema rollback applies `062` down first.
+- Binary rollback at schema `064` needs no schema change. Schema rollback applies `064` down first.
 
 ## Tests
 

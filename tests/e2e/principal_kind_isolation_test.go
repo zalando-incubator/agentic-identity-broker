@@ -98,13 +98,13 @@ func NewPrincipalKindUpgradeFixture() *PrincipalKindUpgradeFixture {
   FROM user_sessions WHERE id=$1`, f.HumanSessionID).Scan(&f.HumanSessionBefore)).To(Succeed())
 
 	// No broker or job runs during this stop-the-world transition (research R18).
-	Expect(f.Postgres.MigrateTo(61)).To(Succeed())
+	Expect(f.Postgres.MigrateTo(63)).To(Succeed())
 	version, dirty, err = f.Postgres.MigrationVersion()
 	Expect(err).NotTo(HaveOccurred())
-	Expect(version).To(Equal(uint(61)))
+	Expect(version).To(Equal(uint(63)))
 	Expect(dirty).To(BeFalse())
-	// Migration 062 adds the service-account session columns that the current broker needs.
-	Expect(f.Postgres.MigrateTo(62)).To(Succeed())
+	// Migration 064 adds the service-account session columns that the current broker needs.
+	Expect(f.Postgres.MigrateTo(64)).To(Succeed())
 	logger := bootstrap.TestLogger(slog.LevelWarn)
 	config := fixtures.LocalConfig()
 	config.DomainEvents = fixtures.DomainEventConfig(f.Postgres.ConnectionURL, true).DomainEvents

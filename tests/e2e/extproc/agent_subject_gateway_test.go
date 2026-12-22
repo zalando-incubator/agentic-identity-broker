@@ -1,7 +1,7 @@
 // This file covers User Story 3 (Scenarios 3.1–3.7) of
 // specs/20261218-123735-agent-token-exchange/spec.md. The production ExtProc composition runs
 // in-process with the policy bundle of the spec's shared setup. A broker double answers the
-// exchange, the delegation check and the approval API with the bodies of the End-User API 2.6.0
+// exchange, the delegation check and the approval API with the bodies of the End-User API 3.1.0
 // contract; the broker's own answers are covered by the broker suite's Scenarios 1.x and 2.x.
 package extproc_test
 

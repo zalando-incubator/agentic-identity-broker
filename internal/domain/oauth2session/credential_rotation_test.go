@@ -88,7 +88,7 @@ func TestCredentialRotation_BrokerRetriesAndActualRefreshesAcquireFreshPairs(t *
 	assert.Equal(t, "automatic-refresh-secret", requests[len(requests)-1].secret)
 	assert.Equal(t, "refresh_token", requests[len(requests)-1].form.Get("grant_type"))
 	ids, pairs = h.reader.counts()
-	assert.Equal(t, 1, ids)
+	assert.Equal(t, 4, ids, "each refresh and each release also reads the client-ID file (FR-005)")
 	assert.Equal(t, 4, pairs)
 	cachedCount := len(requests)
 	_, _, err = h.service.GetValidAccessToken(context.Background(), principal, provider.ID)
@@ -178,7 +178,7 @@ func TestCredentialRotation_IndependentServicesUseCurrentProjectedGenerationsWit
 	assert.Equal(t, firstBefore, firstAfter)
 	assert.Equal(t, secondBefore, secondAfter)
 	ids, pairs := h.reader.counts()
-	assert.Equal(t, 4, ids)
+	assert.Equal(t, 6, ids, "each refresh also reads the client-ID file (FR-005)")
 	assert.Equal(t, 6, pairs)
 }
 
@@ -256,10 +256,15 @@ func TestCredentialRotation_SourceLossAfterSuccessfulUseNeverUsesLastKnownPair(t
 					_, _, err := h.service.GetValidAccessToken(context.Background(), principal, provider.ID)
 					return err
 				}
+				// At refresh, a missing client-ID file fails at the client-ID read, before the pair read (FR-005).
+				pairsBefore := 1
+				if file == "client ID" && operation != "callback" {
+					pairsBefore = 0
+				}
 				assertCredentialSourceReason(t, attemptOperation(), model.CredentialSourceReasonNotFound)
 				assert.Len(t, h.endpoint.captured(t), 1)
 				_, pairs := h.reader.counts()
-				assert.Equal(t, 2, pairs)
+				assert.Equal(t, pairsBefore+1, pairs)
 				require.NoError(t, publishCredential(binding.ClientIDFile, "recovery-client"))
 				require.NoError(t, publishCredential(binding.ClientSecretFile, "restored-secret"))
 				require.NoError(t, attemptOperation())
@@ -267,7 +272,7 @@ func TestCredentialRotation_SourceLossAfterSuccessfulUseNeverUsesLastKnownPair(t
 				require.Len(t, requests, 2)
 				assert.Equal(t, "restored-secret", requests[1].secret)
 				_, pairs = h.reader.counts()
-				assert.Equal(t, 3, pairs)
+				assert.Equal(t, pairsBefore+2, pairs)
 			})
 		}
 	}
@@ -344,9 +349,13 @@ func TestCredentialRotation_PublicationAfterValidationUsesOnlyAcquiredPairAndChe
 					if operation == "automatic refresh" {
 						h.expire(t, principal, provider.ID)
 					}
-					assertCredentialSourceReason(t, attemptOperation(), model.CredentialSourceReasonIdentityMismatch)
+					if operation == "callback" {
+						assertCredentialSourceReason(t, attemptOperation(), model.CredentialSourceReasonIdentityMismatch)
+					} else {
+						assertClientIDInvalidated(t, attemptOperation())
+					}
 					assert.Len(t, h.endpoint.captured(t), 1)
-				} else {
+				} else if operation == "callback" {
 					assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
 					assert.Empty(t, h.endpoint.captured(t), "a newly matching publication cannot rescue a mismatched acquired pair")
 					require.NoError(t, attemptOperation())
@@ -354,9 +363,21 @@ func TestCredentialRotation_PublicationAfterValidationUsesOnlyAcquiredPairAndChe
 					require.Len(t, requests, 1)
 					assert.Equal(t, "client-A", requests[0].clientID)
 					assert.Equal(t, "published-secret", requests[0].secret)
+				} else {
+					// At refresh, the client-ID read detects the difference before the pair read and
+					// persists it, so a later matching publication cannot rescue the session (FR-005).
+					assertClientIDInvalidated(t, err)
+					assert.Empty(t, h.endpoint.captured(t))
+					require.NoError(t, publishCredentialGeneration(binding, "client-A", "published-secret"))
+					assertClientIDInvalidated(t, attemptOperation())
+					assert.Empty(t, h.endpoint.captured(t))
+				}
+				wantPairs := 2
+				if operation != "callback" {
+					wantPairs = map[bool]int{true: 1, false: 0}[acquiredMatches]
 				}
 				_, pairs := h.reader.counts()
-				assert.Equal(t, 2, pairs)
+				assert.Equal(t, wantPairs, pairs)
 			})
 		}
 	}

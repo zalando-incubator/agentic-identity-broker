@@ -67,7 +67,7 @@
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [X] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.6.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
+- [X] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `3.1.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
 - [X] T015 [P] Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.3.0`: `service_account_sessions_removed` on `SessionSweepResult`, the operation description and the example (API-007)
 - [X] T016 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
 - [X] T017 [P] Update the API version statements in `ARCHITECTURE.md` and regenerate the rendered reference under `docs/reference/api.md` and `docs/api/` (Principle IV)
@@ -76,8 +76,8 @@
 
 ### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
-- [X] T018 Write the migration tests of contracts/migration-062.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` (DB-004)
-- [X] T019 Create `migrations/062_service_account_sessions.up.sql` and `migrations/062_service_account_sessions.down.sql` exactly as contracts/migration-062.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken`, and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-001, DB-002; Principle IX)
+- [X] T018 Write the migration tests of contracts/migration-064.md § Tests in `tests/integration/migrations/service_account_sessions_migration_test.go` (DB-004)
+- [X] T019 Create `migrations/064_service_account_sessions.up.sql` and `migrations/064_service_account_sessions.down.sql` exactly as contracts/migration-064.md states, for the fields data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes` and `Service Account Session.EncryptedRefreshToken`, and document the `user_sessions` changes in the storage section of `ARCHITECTURE.md` (DB-001, DB-002; Principle IX)
 
 **Checkpoint**: Migration and its tests exist. Existing tests that seed an agent-kind session fail from here until the seed repairs in Phase 2.7 and Phase 2.5; T054 is the first full PostgreSQL run.
 
@@ -119,7 +119,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 **Purpose**: Compiling structure without rules, in its own commit(s), so that the E2E specs compile and fail on their assertions. No new typed ID, handler or route.
 
 - [X] T034 Add `ServiceAccountID`, `ServiceAccountVersion` and `RequestedScopes` to `storage.UserSession` in `internal/domain/storage/user_session.go` (data-model.md `Service Account Session.ServiceAccountID`, `Service Account Session.ServiceAccountVersion`, `Service Account Session.RequestedScopes`)
-- [X] T035 Make `SeedAgentKindSession` in `tests/e2e/fixtures/sessions.go` write `service_account_id`, `service_account_version` and `requested_scopes` from the session and `NULL` for the refresh token, and repair its callers: `tests/e2e/principal_kind_isolation_test.go` creates the service account before it seeds the session and seeds no refresh token; `tests/e2e/fixtures/agent_self_grant_test.go` asserts the new columns (DB-002; contracts/migration-062.md, Up)
+- [X] T035 Make `SeedAgentKindSession` in `tests/e2e/fixtures/sessions.go` write `service_account_id`, `service_account_version` and `requested_scopes` from the session and `NULL` for the refresh token, and repair its callers: `tests/e2e/principal_kind_isolation_test.go` creates the service account before it seeds the session and seeds no refresh token; `tests/e2e/fixtures/agent_self_grant_test.go` asserts the new columns (DB-002; contracts/migration-064.md, Up)
 - [X] T036 Define `ServiceAccountSessionRepository` and `ServiceAccountSessionSweepRepository` with `//repolint:drivenport` in `internal/ports/storage.go` as data-model.md, Ports, states (DB-003; Principle IX)
 - [X] T037 [P] Add both repositories to the PostgreSQL adapter in `internal/adapters/storage/postgres/service_account_session_repository.go` with methods that return an unimplemented `StorageError`, and expose accessors in `internal/adapters/storage/postgres/adapter.go` and `internal/adapters/storage/factory.go` (Principle IX)
 - [X] T038 [P] Define `TokenSource`, `ServiceAccountToken` and the empty `StoredJWTSource` in `internal/domain/oauth2session/token_source.go` and `internal/domain/oauth2session/stored_jwt_source.go` (FR-017; R8)
@@ -144,7 +144,7 @@ Not applicable: the feature changes no UI (spec, Concrete Example Journeys).
 - [X] T048 Implement `AgentGrantStale` in `internal/domain/capability/rules.go`, reusing `EffectiveForAgent` (FR-007)
 - [X] T049 [P] Write integration tests for `ServiceAccountSessionRepository` in `internal/adapters/storage/postgres/service_account_session_repository_test.go`: find, locked replace with insert and with update keeping the ID, two concurrent replacements run one after the other, a scope-less session round-trips with an empty, non-nil `RequestedScopes`, constraint violations as `StorageError` (FR-026, FR-027, DB-004; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
 - [X] T050 [P] Write integration tests for `ServiceAccountSessionSweepRepository` in `internal/adapters/storage/postgres/service_account_session_sweep_repository_test.go`: order and paging, no token column selected, conditional delete won and lost (FR-028, DB-004)
-- [X] T051 Implement both repositories in `internal/adapters/storage/postgres/service_account_session_repository.go` with sqlx, explicit columns, its own column list and row scanner, so that `user_session.go` and `userSessionColumns` stay unchanged, the advisory lock over kind, agent and service, and storage spans named as the neighbouring repository spans (R10; contracts/migration-062.md, Queries; contracts/observability.md § 5; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
+- [X] T051 Implement both repositories in `internal/adapters/storage/postgres/service_account_session_repository.go` with sqlx, explicit columns, its own column list and row scanner, so that `user_session.go` and `userSessionColumns` stay unchanged, the advisory lock over kind, agent and service, and storage spans named as the neighbouring repository spans (R10; contracts/migration-064.md, Queries; contracts/observability.md § 5; data-model.md `Service Account Session.ID`, `Service Account Session.Principal`, `Service Account Session.ServiceID`)
 - [X] T052 Repair the agent-kind seed in `internal/adapters/storage/postgres/principal_kind_test.go` (a service account of the session's service, the three new columns, no refresh token), then extend the reflection inventory and the same-text matrix in `internal/adapters/storage/postgres/principal_kind_test.go` to every method of the two new ports, and confirm that every human session method still ignores agent rows that carry the new columns (DB-003, FR-005, SR-007; R16)
 - [X] T053 [P] Add the failure details, the two recovery targets and the category-dependent classification of contracts/observability.md § 3 to `internal/domain/tokenexchange/diagnostic.go`, with table tests in `internal/domain/tokenexchange/diagnostic_test.go` (FR-014, FR-015; R19)
 - [X] T054 Run `just test-integration-postgres` and confirm that the migration tests of T018 and the repository tests pass (DB-004)
@@ -298,9 +298,9 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 - [X] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and twelve revised terms (Principle V)
 - [X] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
 - [X] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
-- [X] T109 Verify that both OpenAPI documents hold the design at `2.6.0` and `4.3.0` (Principles IV, X)
+- [X] T109 Verify that both OpenAPI documents hold the design at `3.1.0` and `4.3.0` (Principles IV, X)
 - [X] T110 Verify that the PR description references the maintainer's confirmation of A1–A3 (Principle X)
-- [X] T111 Verify that migration `062` is the only schema change and is documented (Principle IX)
+- [X] T111 Verify that migration `064` is the only schema change and is documented (Principle IX)
 - [X] T112 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded JWT claims (Principle XIV)
 - [X] T113 Verify that all 29 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
 - [X] T114 Verify that every new log event, span, span attribute and the new instrument is in contracts/observability.md (Principle XV)

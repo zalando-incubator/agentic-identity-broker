@@ -582,7 +582,7 @@ func tokenExchangeErrorDescription(err *tokenexchange.TokenExchangeError) string
 		return "impersonation not permitted"
 	}
 	if err.Code() == tokenexchange.AccessDeniedError && err.Authorization().SubjectCategory == id.SubjectCategoryAgent {
-		// Agent-subject denials carry constant descriptions (End-User API 2.6.0).
+		// Agent-subject denials carry constant descriptions (End-User API 3.1.0).
 		return err.Description()
 	}
 	if diagnostic.Detail() == tokenexchange.DetailResourceMissing {

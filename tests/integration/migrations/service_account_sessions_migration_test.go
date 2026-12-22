@@ -28,8 +28,8 @@ const (
 func serviceAccountSessionsMigrationFixture(t *testing.T) *MigrationTestFramework {
 	t.Helper()
 	pg := bootstrap.RequireSharedPostgres(t)
-	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "service_account_sessions_61", func(t *testing.T, name string) {
-		pg.ApplyMigrationsUpTo(t, name, 61)
+	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "service_account_sessions_63", func(t *testing.T, name string) {
+		pg.ApplyMigrationsUpTo(t, name, 63)
 	})
 	db, err := sql.Open("pgx", url)
 	require.NoError(t, err)
@@ -96,7 +96,7 @@ func assertSQLConstraint(t *testing.T, err error, code, constraint string) {
 func TestServiceAccountSessionsMigrationKeepsHumanRows(t *testing.T) {
 	f := serviceAccountSessionsMigrationFixture(t)
 	before := serviceAccountSessionsHumanRows(t, f)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f))
 	nulls, err := f.QuerySQL(t, `SELECT bool_and(service_account_id IS NULL AND service_account_version IS NULL AND requested_scopes IS NULL)
 		FROM user_sessions WHERE principal_kind = 'human'`)
@@ -110,7 +110,7 @@ func TestServiceAccountSessionsMigrationKeepsHumanRows(t *testing.T) {
 	indexed, err := f.IndexExists(t, "idx_user_sessions_service_account")
 	require.NoError(t, err)
 	assert.True(t, indexed)
-	assertGrantMigrationVersion(t, f, 62)
+	assertGrantMigrationVersion(t, f, 64)
 }
 
 func TestServiceAccountSessionsMigrationRemovesSourcelessAgentSessions(t *testing.T) {
@@ -118,17 +118,17 @@ func TestServiceAccountSessionsMigrationRemovesSourcelessAgentSessions(t *testin
 	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO user_sessions (principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token, encryption_context)
 		VALUES ('agent', '`+sasMigrationAgent+`', '`+sasMigrationService+`', decode('99','hex'), decode('88','hex'), '{"service_id":"`+sasMigrationService+`"}')`))
 	before := serviceAccountSessionsHumanRows(t, f)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
 	assert.Zero(t, count)
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f))
-	assertGrantMigrationVersion(t, f, 62)
+	assertGrantMigrationVersion(t, f, 64)
 }
 
 func TestServiceAccountSessionsMigrationConstraintMatrix(t *testing.T) {
 	f := serviceAccountSessionsMigrationFixture(t)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	const source = "chk_user_sessions_service_account_source"
 	for _, tc := range []struct {
 		name, insert, code, constraint string
@@ -164,7 +164,7 @@ func TestServiceAccountSessionsMigrationConstraintMatrix(t *testing.T) {
 
 func TestServiceAccountSessionsCascadeWithTheirAccount(t *testing.T) {
 	f := serviceAccountSessionsMigrationFixture(t)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	before := serviceAccountSessionsHumanRows(t, f)
 	require.NoError(t, f.ExecuteSQL(t, validServiceAccountSessionInsertSQL()))
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM service_accounts WHERE id = '`+sasMigrationAccount+`'`))
@@ -176,7 +176,7 @@ func TestServiceAccountSessionsCascadeWithTheirAccount(t *testing.T) {
 
 func TestServiceAccountSessionsCascadeWithTheirAgent(t *testing.T) {
 	f := serviceAccountSessionsMigrationFixture(t)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	before := serviceAccountSessionsHumanRows(t, f)
 	require.NoError(t, f.ExecuteSQL(t, validServiceAccountSessionInsertSQL()))
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM agents WHERE id = '`+sasMigrationAgent+`'`))
@@ -188,29 +188,29 @@ func TestServiceAccountSessionsCascadeWithTheirAgent(t *testing.T) {
 
 func TestServiceAccountSessionsMigrationDown(t *testing.T) {
 	f := serviceAccountSessionsMigrationFixture(t)
-	schemaAt61 := agentGrantsOwnershipSchema(t, f)
+	schemaAt63 := agentGrantsOwnershipSchema(t, f)
 	before := serviceAccountSessionsHumanRows(t, f)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	require.NoError(t, f.ExecuteSQL(t, validServiceAccountSessionInsertSQL()))
-	require.NoError(t, f.Down(t, 61))
+	require.NoError(t, f.Down(t, 63))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
 	assert.Zero(t, count, "down removes service-account sessions instead of changing their kind")
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f))
-	assert.Equal(t, schemaAt61, agentGrantsOwnershipSchema(t, f))
+	assert.Equal(t, schemaAt63, agentGrantsOwnershipSchema(t, f))
 	for _, column := range []string{"service_account_id", "service_account_version", "requested_scopes"} {
 		exists, err := f.ColumnExists(t, "user_sessions", column)
 		require.NoError(t, err)
 		assert.False(t, exists, column)
 	}
-	assertGrantMigrationVersion(t, f, 61)
+	assertGrantMigrationVersion(t, f, 63)
 }
 
 func TestServiceAccountSessionsMigrationRepeats(t *testing.T) {
 	f := serviceAccountSessionsMigrationFixture(t)
-	require.NoError(t, f.Up(t, 62))
-	require.NoError(t, f.Down(t, 61))
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
+	require.NoError(t, f.Down(t, 63))
+	require.NoError(t, f.Up(t, 64))
 	require.NoError(t, f.ExecuteSQL(t, validServiceAccountSessionInsertSQL()))
-	assertGrantMigrationVersion(t, f, 62)
+	assertGrantMigrationVersion(t, f, 64)
 }
