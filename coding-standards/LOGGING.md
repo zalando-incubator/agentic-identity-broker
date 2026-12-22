@@ -239,6 +239,8 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 
 `just check` runs `golangci-lint` with `.golangci.yml` and the `telemetrylint` module plugin (`tools/telemetrylint`, built from `.custom-gcl.yml` by `scripts/golangci-lint-custom.sh`). `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when a rule does not report its violation. The lint rules apply to `cmd/` and `internal/`. Test code and `tests/` may use the default logger and capitalized messages.
 
+The lint rules do not check a generated file, which has a `// Code generated ... DO NOT EDIT.` comment. If a generator writes a `log/slog` call, review the call in the generator template against this standard.
+
 | Checklist item (section 10) | Lint | Still needs review |
 |---|---|---|
 | `*Context` method with the request `ctx` | `sloglint` `context: scope`. `sloglint` `no-global: all` and `forbidigo` reject the default and global loggers and `slog.Default()` (section 1). | — |
