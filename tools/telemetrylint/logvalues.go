@@ -105,27 +105,24 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 }
 
 // spreadSlices holds the []any slices that the log/slog calls of one file spread with args...:
-// the variables, and the literals and the append calls that supply their elements.
+// the variables with the position of their last use as a log argument, and the literals and the
+// append calls that supply their elements.
 type spreadSlices struct {
-	vars  map[types.Object]bool
+	vars  map[types.Object]token.Pos
 	exprs map[ast.Expr]bool
 }
 
-func (s spreadSlices) holds(c *checker, expr ast.Expr) bool {
-	ident, ok := ast.Unparen(expr).(*ast.Ident)
-	return ok && s.vars[c.info.ObjectOf(ident)]
-}
-
 // spreadSlices follows each spread argument to the variable, and each assignment to such a
-// variable to its value. It does not follow a function result, a field, or a parameter.
+// variable to its value. It does not follow a function result, a field, or a parameter. In
+// straight-line code of a function, it ignores an assignment after the last use of the variable.
 func (c *checker) spreadSlices(file *ast.File) spreadSlices {
-	found := spreadSlices{vars: make(map[types.Object]bool), exprs: make(map[ast.Expr]bool)}
+	found := spreadSlices{vars: make(map[types.Object]token.Pos), exprs: make(map[ast.Expr]bool)}
 	var add func(expr ast.Expr)
 	add = func(expr ast.Expr) {
 		switch expr := ast.Unparen(expr).(type) {
 		case *ast.Ident:
 			if obj := c.info.ObjectOf(expr); obj != nil {
-				found.vars[obj] = true
+				found.vars[obj] = max(found.vars[obj], expr.Pos())
 			}
 		case *ast.SliceExpr:
 			add(expr.X)
@@ -142,9 +139,26 @@ func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 			}
 		}
 	}
-	type assignment struct{ name, value ast.Expr }
+	// ordered is true when source order is execution order for the assignment: it is in a function
+	// and not in a loop or a closure.
+	type assignment struct {
+		name, value ast.Expr
+		ordered     bool
+	}
 	var assignments []assignment
-	for node := range ast.Preorder(file) {
+	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+		ordered := func() bool {
+			inFunc := false
+			for _, parent := range stack {
+				switch parent.(type) {
+				case *ast.FuncDecl:
+					inFunc = true
+				case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
+					return false
+				}
+			}
+			return inFunc
+		}
 		switch n := node.(type) {
 		case *ast.CallExpr:
 			if n.Ellipsis.IsValid() && c.callsSlog(n) {
@@ -153,22 +167,29 @@ func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {
 				for i, name := range n.Lhs {
-					assignments = append(assignments, assignment{name, n.Rhs[i]})
+					assignments = append(assignments, assignment{name, n.Rhs[i], ordered()})
 				}
 			}
 		case *ast.ValueSpec:
 			if len(n.Names) == len(n.Values) {
 				for i, name := range n.Names {
-					assignments = append(assignments, assignment{name, n.Values[i]})
+					assignments = append(assignments, assignment{name, n.Values[i], ordered()})
 				}
 			}
 		}
-	}
+		return true
+	})
 	// A value comes before its use, so the reverse order follows a slice built from a different one.
 	for _, a := range slices.Backward(assignments) {
-		if found.holds(c, a.name) && isAnySlice(c.info.TypeOf(a.name)) {
-			add(a.value)
+		name, ok := ast.Unparen(a.name).(*ast.Ident)
+		if !ok || !isAnySlice(c.info.TypeOf(name)) {
+			continue
 		}
+		lastUse, spread := found.vars[c.info.ObjectOf(name)]
+		if !spread || a.ordered && a.value.Pos() > lastUse {
+			continue
+		}
+		add(a.value)
 	}
 	return found
 }
@@ -258,9 +279,10 @@ func (c *checker) checkEventKeys(file *ast.File) {
 	// wrapsEvent reports whether value is slog.AnyValue of a definition, or a variable with that
 	// known value.
 	wrapsEvent := func(value ast.Expr, stack []ast.Node) bool {
+		value = ast.Unparen(value)
 		if name, ok := value.(*ast.Ident); ok {
 			obj := c.info.ObjectOf(name)
-			value = initializers[obj].valueAt(obj, name.Pos(), stack)
+			value = ast.Unparen(initializers[obj].valueAt(obj, name.Pos(), stack))
 		}
 		call, ok := value.(*ast.CallExpr)
 		return ok && len(call.Args) == 1 && c.callsSlog(call) && c.isEvent(call.Args[0])
@@ -284,13 +306,41 @@ func (c *checker) checkEventKeys(file *ast.File) {
 			exprs = exprs[1:]
 		}
 	}
-	// checkGroup reports a definition under the event key in the arguments of a group with a name.
-	// The ledger reads the event only at the top level of a record.
-	checkGroup := func(name string, args []ast.Expr, stack []ast.Node) {
+	// groupArgs returns the arguments of a slog.Group call after its name. For a spread argument,
+	// it returns the elements of the []any literal, or of the known literal of a variable, and the
+	// call as the place of a finding in that variable.
+	groupArgs := func(call *ast.CallExpr, stack []ast.Node) ([]ast.Expr, ast.Node) {
+		if !call.Ellipsis.IsValid() {
+			return c.keyValueArgs(call), nil
+		}
+		var site ast.Node
+		spread := ast.Unparen(call.Args[len(call.Args)-1])
+		if name, ok := spread.(*ast.Ident); ok {
+			obj := c.info.ObjectOf(name)
+			spread, site = ast.Unparen(initializers[obj].valueAt(obj, name.Pos(), stack)), call
+		}
+		if lit, ok := spread.(*ast.CompositeLit); ok && isAnySlice(c.info.TypeOf(lit)) {
+			return lit.Elts, site
+		}
+		return nil, nil
+	}
+	// checkGroup reports a definition under the event key in the arguments of a group with a name,
+	// and in a group with an empty name in those arguments. The ledger reads the event only at the
+	// top level of a record. A finding is at site, or at the value when site is nil.
+	var checkGroup func(name string, args []ast.Expr, site ast.Node, stack []ast.Node)
+	checkGroup = func(name string, args []ast.Expr, site ast.Node, stack []ast.Node) {
 		for len(args) > 0 {
 			var value ast.Expr
 			switch arg := ast.Unparen(args[0]).(type) {
 			case *ast.CallExpr:
+				if inner, known := c.groupName(arg); known && inner == "" {
+					innerArgs, innerSite := groupArgs(arg, stack)
+					if site != nil {
+						innerSite = site
+					}
+					checkGroup(name, innerArgs, innerSite, stack)
+					break
+				}
 				// A function that is not variadic, such as slog.Any, makes one attribute.
 				sig, _ := c.info.TypeOf(arg.Fun).(*types.Signature)
 				if sig != nil && !sig.Variadic() && len(arg.Args) == 2 && c.callsSlog(arg) &&
@@ -312,7 +362,11 @@ func (c *checker) checkEventKeys(file *ast.File) {
 				}
 			}
 			if value != nil {
-				c.reportf(value, "event-key: a %s value is logged in the group %q; log it at the top level of the record, as the value of %q (LOGGING.md section 8)",
+				var at ast.Node = value
+				if site != nil {
+					at = site
+				}
+				c.reportf(at, "event-key: a %s value is logged in the group %q; log it at the top level of the record, as the value of %q (LOGGING.md section 8)",
 					c.cfg.event.short(), name, eventKey)
 			}
 			args = args[next:]
@@ -333,14 +387,16 @@ func (c *checker) checkEventKeys(file *ast.File) {
 						report(arg)
 					}
 				}
-			case c.callsSlog(n) && !n.Ellipsis.IsValid():
+			case c.callsSlog(n):
 				if c.callsAnyValue(n) {
 					break
 				}
-				args := c.keyValueArgs(n)
-				checkPairs(args, token.NoPos, stack)
-				if name, named := c.groupName(n); named {
-					checkGroup(name, args, stack)
+				if !n.Ellipsis.IsValid() {
+					checkPairs(c.keyValueArgs(n), token.NoPos, stack)
+				}
+				if name, known := c.groupName(n); known && name != "" {
+					args, site := groupArgs(n, stack)
+					checkGroup(name, args, site, stack)
 				}
 			}
 		case *ast.CompositeLit:
@@ -401,15 +457,14 @@ func (c *checker) consecutiveAppends(file *ast.File) map[*ast.CallExpr][]ast.Exp
 	return appendArgs
 }
 
-// groupName returns the name of a slog.Group call with a constant name that is not empty. A group
-// with an empty name puts its attributes at the level of the group.
-func (c *checker) groupName(call *ast.CallExpr) (string, bool) {
+// groupName returns the name of a slog.Group call with a constant name. A group with an empty
+// name puts its attributes at the level of the group.
+func (c *checker) groupName(call *ast.CallExpr) (name string, known bool) {
 	fn, _ := typeutil.Callee(c.info, call).(*types.Func)
 	if fn == nil || !isFunc(fn, pkgSlog, "Group") || len(call.Args) == 0 {
 		return "", false
 	}
-	name, ok := c.constString(call.Args[0])
-	return name, ok && name != ""
+	return c.constString(call.Args[0])
 }
 
 // eventBindings returns the binding of each variable of file, and the result of

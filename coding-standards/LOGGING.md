@@ -260,6 +260,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
   The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
   It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
   It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
+  It ignores an assignment after the last call that spreads the variable, but not in a loop or a closure.
 - Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
 
 `principal-log` does not check test files. The ruleguard rule `principalLogString` checks `slog.String` calls there, in ExtProc also. The tests of the principal policy handler are exempt, because they log a plain string under a reserved key on purpose.
@@ -268,7 +269,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 
 `event-key` checks the same places. It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
 A definition in `slog.AnyValue` is a definition: the rule rejects it under a different key.
-The rule also rejects a definition under `event` in a `slog.Group` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted.
+The rule also rejects a definition under `event` in a `slog.Group` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted at the top level, but not in a group with a name. The rule also reads a `[]any` literal that the `slog.Group` call spreads.
 
 `forbidigo` also rejects `fmt.Print*`, the `log` package, and `*log.Logger` methods outside `cmd/` and `tools/` (section 7).
 

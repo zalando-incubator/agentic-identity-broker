@@ -116,6 +116,17 @@ func spreadRendered(ctx context.Context, logger *slog.Logger, p id.Principal, ra
 	logger.InfoContext(ctx, "logged before the append", logged...)
 	queryArgs := append(logged, p.String())
 	_ = queryArgs
+	// This value is assigned after the last log/slog call that spreads the variable.
+	reused := []any{"agent_id", raw}
+	logger.InfoContext(ctx, "logged before the assignment", reused...)
+	reused = []any{"owner", p.String()}
+	_ = reused
+	// In a loop, a value assigned after the call goes to the call of the next pass.
+	var looped []any
+	for i := 0; i < 2; i++ {
+		logger.InfoContext(ctx, "looped", looped...)
+		looped = []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	}
 }
 
 // splitPair holds a reserved key and its value in two consecutive statements.
