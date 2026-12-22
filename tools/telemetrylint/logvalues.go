@@ -15,8 +15,9 @@ const eventKey = "event"
 // principal type, and a principal that a log/slog call receives as a string (LOGGING.md section
 // 5.1, rules 2 and 5). It checks the key-value arguments of each log/slog call, the pairs in a
 // []any literal and in an append to a []any, which a call spreads later with args..., and
-// slog.Attr literals. The LogValue method of the principal type renders the principal as a string:
-// that is its slog.LogValuer form.
+// slog.Attr literals. In a []any, it reports a principal as a string only when a log/slog call of
+// the file spreads that slice: a different []any is not a log argument. The LogValue method of the
+// principal type renders the principal as a string: that is its slog.LogValuer form.
 func (c *checker) checkPrincipalLogs(file *ast.File) {
 	for _, re := range c.cfg.logExempt {
 		if re.MatchString(c.pass.Pkg.Path()) {
@@ -42,6 +43,18 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 		}
 	}
 	var logValue *ast.BlockStmt
+	rendered := func(exprs []ast.Expr) {
+		for _, expr := range exprs {
+			if logValue != nil && logValue.Pos() <= expr.Pos() && expr.End() <= logValue.End() {
+				continue
+			}
+			within := func(value ast.Expr) bool { return value.Pos() <= expr.Pos() && expr.End() <= value.End() }
+			if !slices.ContainsFunc(reported, within) && c.rendersPrincipal(expr) {
+				c.reportf(expr, "principal-log: a principal is logged as a string; log the id.Principal value under a reserved key (LOGGING.md section 5.1)")
+			}
+		}
+	}
+	spread := c.spreadSlices(file)
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
@@ -58,11 +71,17 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 				}
 			case isAnySlice(typ):
 				adjacent(n.Elts)
+				if spread.exprs[n] {
+					rendered(n.Elts)
+				}
 			}
 		case *ast.CallExpr:
 			switch {
 			case c.isAppendToAnySlice(n):
 				adjacent(n.Args[1:])
+				if spread.exprs[n] || spread.holds(c, n.Args[0]) {
+					rendered(n.Args[1:])
+				}
 			case c.callsSlog(n):
 				if !n.Ellipsis.IsValid() {
 					args := c.keyValueArgs(n)
@@ -72,19 +91,80 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 						adjacent(args)
 					}
 				}
-				if logValue != nil && logValue.Pos() <= n.Pos() && n.End() <= logValue.End() {
-					break
-				}
-				for _, arg := range n.Args {
-					within := func(value ast.Expr) bool { return value.Pos() <= arg.Pos() && arg.End() <= value.End() }
-					if !slices.ContainsFunc(reported, within) && c.rendersPrincipal(arg) {
-						c.reportf(arg, "principal-log: a principal is logged as a string; log the id.Principal value under a reserved key (LOGGING.md section 5.1)")
-					}
-				}
+				rendered(n.Args)
 			}
 		}
 		return true
 	})
+}
+
+// spreadSlices holds the []any slices that the log/slog calls of one file spread with args...:
+// the variables, and the literals and the append calls that supply their elements.
+type spreadSlices struct {
+	vars  map[types.Object]bool
+	exprs map[ast.Expr]bool
+}
+
+func (s spreadSlices) holds(c *checker, expr ast.Expr) bool {
+	ident, ok := ast.Unparen(expr).(*ast.Ident)
+	return ok && s.vars[c.info.ObjectOf(ident)]
+}
+
+// spreadSlices follows each spread argument to the variable, and each assignment to such a
+// variable to its value. It does not follow a function result, a field, or a parameter.
+func (c *checker) spreadSlices(file *ast.File) spreadSlices {
+	found := spreadSlices{vars: make(map[types.Object]bool), exprs: make(map[ast.Expr]bool)}
+	var add func(expr ast.Expr)
+	add = func(expr ast.Expr) {
+		switch expr := ast.Unparen(expr).(type) {
+		case *ast.Ident:
+			if obj := c.info.ObjectOf(expr); obj != nil {
+				found.vars[obj] = true
+			}
+		case *ast.SliceExpr:
+			add(expr.X)
+		case *ast.CompositeLit:
+			found.exprs[expr] = true
+		case *ast.CallExpr:
+			if !c.isAppendToAnySlice(expr) {
+				return
+			}
+			found.exprs[expr] = true
+			add(expr.Args[0])
+			if expr.Ellipsis.IsValid() {
+				add(expr.Args[len(expr.Args)-1])
+			}
+		}
+	}
+	type assignment struct{ name, value ast.Expr }
+	var assignments []assignment
+	for node := range ast.Preorder(file) {
+		switch n := node.(type) {
+		case *ast.CallExpr:
+			if n.Ellipsis.IsValid() && c.callsSlog(n) {
+				add(n.Args[len(n.Args)-1])
+			}
+		case *ast.AssignStmt:
+			if len(n.Lhs) == len(n.Rhs) {
+				for i, name := range n.Lhs {
+					assignments = append(assignments, assignment{name, n.Rhs[i]})
+				}
+			}
+		case *ast.ValueSpec:
+			if len(n.Names) == len(n.Values) {
+				for i, name := range n.Names {
+					assignments = append(assignments, assignment{name, n.Values[i]})
+				}
+			}
+		}
+	}
+	// A value comes before its use, so the reverse order follows a slice built from a different one.
+	for _, a := range slices.Backward(assignments) {
+		if found.holds(c, a.name) && isAnySlice(c.info.TypeOf(a.name)) {
+			add(a.value)
+		}
+	}
+	return found
 }
 
 // keyValueArgs returns the arguments of a log/slog call that hold keys, values, and attributes:

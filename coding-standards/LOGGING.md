@@ -255,6 +255,8 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 
 - The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
 - The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
+  The rule checks each reserved key in all such lists. It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
+  It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
 - Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
 
 `principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.

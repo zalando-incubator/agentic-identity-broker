@@ -87,5 +87,28 @@ func rendered(ctx context.Context, logger *slog.Logger, p id.Principal, raw stri
 	logger.InfoContext(ctx, "owner", "owner", p)
 	logger.InfoContext(ctx, "owner", "has_owner", p.IsZero())
 	logger.InfoContext(ctx, "owner", "owner", raw)
-	_ = []any{"owner", p.String()}
+}
+
+// spreadRendered holds a principal that is a string in a []any that a log/slog call spreads.
+func spreadRendered(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
+	args := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string; log the id.Principal value under a reserved key \(LOGGING.md section 5.1\)`
+	logger.InfoContext(ctx, "literal", args...)
+	fields := []any{"agent_id", raw}
+	fields = append(fields, "owner", string(p)) // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "append", fields...)
+	var declared = []any{"owner", fmt.Sprintf("user:%s", p)} // want `principal-log: a principal is logged as a string`
+	logger.With(declared...).InfoContext(ctx, "declaration")
+	logger.InfoContext(ctx, "direct literal", []any{"owner", label(p)}...)            // want `principal-log: a principal is logged as a string`
+	base := []any{"owner", "user:" + string(p)}                                       // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "direct append", append(base, "delegate", p.String())...) // want `principal-log: a principal is logged as a string`
+	derived := append(base, "agent_id", raw)
+	logger.InfoContext(ctx, "derived", derived[:2]...)
+	reserved := []any{"principal", p.String()} // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not p.String\(\)`
+	logger.InfoContext(ctx, "reserved", reserved...)
+	typed := []any{"owner", p, "has_owner", p.IsZero(), "label", raw}
+	logger.InfoContext(ctx, "typed", typed...)
+	// A []any that no log/slog call spreads is not a log argument.
+	query := []any{p.String()}
+	query = append(query, string(p))
+	_ = query
 }
