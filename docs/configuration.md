@@ -148,6 +148,10 @@ export IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CREDENTIAL_FILES='{"corporate-api":{"c
 ```
 
 Configuration validates types, canonical IDs, and paths without opening files. Unavailable files do not prevent startup or metadata operations.
+
+Before the broker releases or refreshes a token of a filesystem-sourced service, it reads the client-ID file and compares it with the client ID that obtained the session's tokens.
+If the values differ, or the session has no recorded client ID, the session stops working. The user must reconnect the service. A later revert of the file does not restore the session.
+If the client-ID file cannot be read, the request fails with a server error, and the session stays unchanged.
 Unknown-ID bindings create no services. Each filesystem service uses only its own exact canonical-ID binding.
 The broker infers no binding from a service UUID, display name, client ID, or filename.
 
@@ -319,7 +323,7 @@ Flags:
   -c, --config string       config file path (overrides IDENTITY_BROKER_CONFIG_PATH)
       --log-level string    log level: debug, info, warn, error
       --log-format string   log format: text, json
-      --third_party_oauth2.client_name string   broker/platform name for DCR only
+      --third_party_oauth2.client_name string   broker/platform name for DCR and hosted CIMD documents
   -h, --help               help for agentic-identity-broker
 ```
 
@@ -358,7 +362,7 @@ Each successful confidential-provider secret decryption emits `event` `service.t
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `domain_events.enabled` | bool | `false` | `true`, `false` | No | `IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED` | `--domain_events.enabled` | Enable ledger writes and retention. Disabling leaves existing rows in place. |
+| `domain_events.enabled` | bool | `false` | `true`, `false` | No | `IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED` | `--domain_events.enabled` | Enable ledger writes, retention, and the activity API (`GET /api/me/activity`). Disabling leaves existing rows in place, and the activity API then returns `404`. |
 | `domain_events.write_timeout` | Go duration string | `1s` | `100ms`–`10s` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_WRITE_TIMEOUT` | `--domain_events.write_timeout` | Deadline for a ledger write, not for the request. A timed-out write can still commit. |
 | `domain_events.retention.period` | Go duration string | `2160h` (90 days) | `24h`–`8760h` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_PERIOD` | `--domain_events.retention.period` | Storage age after which a row is eligible for deletion. Maximum is 365 days. |
 | `domain_events.retention.interval` | Go duration string | `1h` | `1s`–`24h` inclusive | No | `IDENTITY_BROKER_DOMAIN_EVENTS_RETENTION_INTERVAL` | `--domain_events.retention.interval` | Time between retention runs in each replica. The first run is immediate. |
@@ -462,13 +466,15 @@ approved migration flow.
 
 #### Protected-Resource Discovery Configuration
 
-`third_party_oauth2.client_name` identifies the broker or its platform for dynamic client registration (DCR). It does not identify a third-party service.
+`third_party_oauth2.client_name` identifies the broker or its platform for dynamic client registration (DCR) and in hosted CIMD documents. It does not identify a third-party service.
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `third_party_oauth2.client_name` | string | Unset | Non-blank name for DCR | For DCR only | `IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CLIENT_NAME` | `--third_party_oauth2.client_name` | Broker-wide `client_name` sent in DCR requests, never the service `display_name`. |
+| `third_party_oauth2.client_name` | string | Unset | Non-blank name | For DCR; recommended for hosted CIMD | `IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CLIENT_NAME` | `--third_party_oauth2.client_name` | Broker-wide `client_name` sent in DCR requests and published in hosted CIMD documents, never the service `display_name`. |
 
 If DCR is selected, an absent or whitespace-only name stops the attempt before registration. Startup, manual services, and hosted CIMD do not require this name. A service's `display_name` cannot replace it.
+
+Hosted CIMD documents carry the name as `client_name` when it is non-blank and omit it otherwise. The MCP authorization specification requires `client_name` in a client metadata document, and authorization servers that enforce it reject a document without one. Set the name if you use CIMD services. The broker allows providers to cache the document for five minutes, but each provider applies its own caching rules, so a changed name can take longer to reach it.
 
 The YAML key, environment variable, and CLI flag supply the same client name. The CLI flag overrides the environment variable, which overrides YAML. The example uses YAML.
 
@@ -571,6 +577,7 @@ Pre-authentication mode allows the Identity Broker to trust authenticated princi
 - Maximum principal length: 200 characters (longer principals are rejected with 400 Bad Request)
 - Empty/missing headers result in 401 Unauthorized on protected routes
 - Optional authentication routes allow missing principals
+- The broker stores grants, sessions, and activity under the principal value. A principal value must identify the same person while data is stored under it. Before you change the principal source (the header, the JWT issuer, or `claim_extraction.principal_expression`), make sure that each value still identifies the same person. If the new source can give a value to a different person, delete the data stored under that value first.
 
 **JWT pre-authentication (both servers):** Configure `server.enduser.authentication.jwt` and
 `server.admin.authentication.jwt` independently. For Helm, set the corresponding

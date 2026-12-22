@@ -1318,7 +1318,7 @@ func newSecurityTestOAuth2SessionServiceWithSessions(
 
 	return oauth2session.NewOAuth2SessionService(
 		providerService,
-		sessionRepo,
+		sessionRepo, sessionRepo,
 		sessionRepo,
 		&testGrantRepository{},
 		&testAgentRepository{},
@@ -1519,7 +1519,7 @@ func newDiscoveredSecurityTestService(t *testing.T, logger *slog.Logger, client 
 	config.MaxRetries = 2
 	config.RetryBaseDelay = time.Millisecond
 	service := oauth2session.NewOAuth2SessionService(
-		providerService, sessions, sessions, &testGrantRepository{}, &testAgentRepository{},
+		providerService, sessions, sessions, sessions, &testGrantRepository{}, &testAgentRepository{},
 		encryption, rejectingTokenHTTPClient(), domjwe.New(key), config, logger,
 	).WithDiscoveryTokenHTTPClient(client)
 	return service, providers, sessions

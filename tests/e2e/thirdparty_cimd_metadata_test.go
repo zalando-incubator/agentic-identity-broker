@@ -112,6 +112,34 @@ var _ = Describe("Third-Party CIMD Metadata", func() {
 			Expect(document).To(HaveKeyWithValue("jwks_uri", fixtures.CIMDJWKSURL(cimdService.ID)))
 		})
 
+		// US2-S8 from specs/046-cimd-upstream-client/spec.md
+		It("should publish the configured broker client name", Label("cimd-upstream-client", "cimd-client-name"), func() {
+			config := fixtures.CIMDLocalConfig()
+			config.ThirdPartyOAuth2.ClientName = "Example Platform"
+			namedServer, namedHTTPClient, err := bootstrap.NewCIMDClientEndUserTestServer(
+				testStorage,
+				bootstrap.NewServerFactory(config, logger),
+				fixtures.CIMDEndUserPublicURL,
+				logger,
+			)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(namedServer.Close)
+
+			response, err := namedHTTPClient.Get(fixtures.CIMDClientIDURL(cimdService.ID))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.StatusCode).To(Equal(http.StatusOK))
+			Expect(decodeJSON[map[string]any](response)).To(Equal(map[string]any{
+				"client_id":                       fixtures.CIMDClientIDURL(cimdService.ID),
+				"client_name":                     "Example Platform",
+				"redirect_uris":                   []any{fixtures.CIMDCallbackURL(cimdService.ID)},
+				"grant_types":                     []any{"authorization_code", "refresh_token"},
+				"response_types":                  []any{"code"},
+				"token_endpoint_auth_method":      "private_key_jwt",
+				"token_endpoint_auth_signing_alg": "ES256",
+				"jwks_uri":                        fixtures.CIMDJWKSURL(cimdService.ID),
+			}))
+		})
+
 		// US2-S3 from specs/046-cimd-upstream-client/spec.md
 		It("should expose only public metadata and JWK material", Label("cimd-upstream-client"), example("broker-credentials-at-third-party-services.cimd.key-set"), func() {
 			metadataResponse := getBrokerDocument(fixtures.CIMDClientIDURL(cimdService.ID))

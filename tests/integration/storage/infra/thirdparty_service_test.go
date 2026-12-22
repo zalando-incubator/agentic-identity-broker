@@ -1026,7 +1026,8 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 	refreshCiphertext, err := encryption.Encrypt(ctx, []byte("existing-refresh-token"), map[string]string{"service_id": entity.ID.String()})
 	require.NoError(t, err)
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: entity.ID,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewSessionID(), Principal: principal, ServiceID: entity.ID,
 		ExpectedIssuerURI:    entity.IssuerURI,
 		ExpectedResource:     entity.AuthorizationParams["resource"],
 		EncryptedAccessToken: accessCiphertext, EncryptedRefreshToken: refreshCiphertext,
@@ -1247,7 +1248,8 @@ func TestDCRIssuerChangeRejectsStaleAndActiveSessions(t *testing.T) {
 	require.NoError(t, repo.Update(ctx, changed, &discovered.Version))
 
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: id.Principal("issuer-race@example.test"), ServiceID: discovered.ID,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewSessionID(), Principal: id.Principal("issuer-race@example.test"), ServiceID: discovered.ID,
 		EncryptedAccessToken: []byte("encrypted-token"), TokenType: "Bearer", Scope: []string{"files.read"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: discovered.ID},
 		InitiatedAt:       committedAt, CreatedAt: committedAt, UpdatedAt: committedAt,

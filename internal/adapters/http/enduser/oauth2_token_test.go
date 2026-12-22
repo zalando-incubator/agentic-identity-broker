@@ -2273,6 +2273,10 @@ func (r *oauth2TokenProviderRepo) Update(context.Context, *model.ThirdpartyOAuth
 	return nil
 }
 
+func (r *oauth2TokenProviderRepo) UpdateWithClientIdentityChange(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error {
+	return nil
+}
+
 func (r *oauth2TokenProviderRepo) Delete(context.Context, id.ServiceID) error {
 	return nil
 }

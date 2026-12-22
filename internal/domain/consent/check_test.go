@@ -15,7 +15,7 @@ import (
 )
 
 type consentGrantStore struct {
-	ports.UserGrantRepository
+	ports.UserGrantQueryRepository
 	grant *storage.UserGrant
 	err   error
 }
@@ -84,6 +84,10 @@ func TestCheckConsent(t *testing.T) {
 		{name: "selected service needs a connection", declared: true, included: true, want: ports.ConsentIncludedSessionMissing, calls: 1},
 		{name: "selected service has no usable token", declared: true, included: true, session: &storage.UserSession{AccessTokenExpiresAt: &past}, want: ports.ConsentIncludedSessionUnusable, calls: 1},
 		{name: "provider rejected refresh while access token still valid", declared: true, included: true, session: &storage.UserSession{AccessTokenExpiresAt: &future, EncryptedRefreshToken: []byte("encrypted"), RefreshRejectedAt: &past}, want: ports.ConsentIncludedSessionUnusable, calls: 1},
+		{name: "selected service session superseded by a client-ID change", declared: true, included: true, session: &storage.UserSession{AccessTokenExpiresAt: &future, EncryptedRefreshToken: []byte("encrypted"), ClientIdentitySuperseded: true}, want: ports.ConsentIncludedSessionUnusable, calls: 1},
+		{name: "selected service session with a file-detected client-ID invalidation", declared: true, included: true, session: &storage.UserSession{AccessTokenExpiresAt: &future, EncryptedRefreshToken: []byte("encrypted"), ClientIDInvalidatedAt: &past}, want: ports.ConsentIncludedSessionUnusable, calls: 1},
+		{name: "mandatory session superseded by a client-ID change", mandatory: true, session: &storage.UserSession{Scope: []string{"write"}, AccessTokenExpiresAt: &future, ClientIdentitySuperseded: true}, want: ports.ConsentMandatorySessionUnusable, calls: 1},
+		{name: "mandatory session with a file-detected client-ID invalidation", mandatory: true, session: &storage.UserSession{Scope: []string{"write"}, AccessTokenExpiresAt: &future, ClientIDInvalidatedAt: &past}, want: ports.ConsentMandatorySessionUnusable, calls: 1},
 		{name: "mandatory service needs a connection", mandatory: true, want: ports.ConsentMandatorySessionMissing, calls: 1},
 		{name: "mandatory session needs reauthentication", mandatory: true, session: &storage.UserSession{AccessTokenExpiresAt: &past}, want: ports.ConsentMandatorySessionUnusable, calls: 1},
 		{name: "mandatory service lacks required scope", mandatory: true, session: &storage.UserSession{Scope: []string{"read"}}, want: ports.ConsentMandatoryScopeInsufficient, calls: 1},
@@ -112,7 +116,7 @@ func TestCheckConsent(t *testing.T) {
 			if tc.optional {
 				agent.ServiceRequirements = append(agent.ServiceRequirements, storage.ServiceRequirement{ServiceID: optionalID, RequirementType: storage.RequirementTypeOptional})
 			}
-			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal}
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, PrincipalKind: id.PrincipalKindHuman, Principal: principal}
 			if tc.grantExpiry != nil {
 				grant.ValidUntil = tc.grantExpiry
 			}
@@ -180,7 +184,7 @@ func TestCheckConsentRequiresConsentForNewlyMandatoryCapability(t *testing.T) {
 				capabilitytest.ServiceScope{ServiceID: google, RequirementType: storage.RequirementTypeOptional},
 				capabilitytest.ServiceScope{ServiceID: slack, RequirementType: tc.slack})
 			agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID}}, ServiceRequirements: tc.requirements}
-			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, Principal: principal,
+			grant := &storage.UserGrant{ID: id.NewGrantID(), AgentID: agent.ID, PrincipalKind: id.PrincipalKindHuman, Principal: principal,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{catalog.Grant(setID, google)}}
 			store := &consentSessionStore{sessions: map[id.ServiceID]*storage.UserSession{google: {AccessTokenExpiresAt: &future}}, calls: make(map[id.ServiceID]int)}
 

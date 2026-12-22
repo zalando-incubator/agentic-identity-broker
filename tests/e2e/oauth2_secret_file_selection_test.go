@@ -328,7 +328,7 @@ var _ = Describe("Explicit OAuth2 credential-source selection", Label("oauth2-se
 					}
 					Expect(j.Start(bindings)).To(Succeed())
 					serviceID := register(j, "filesystem-unbound", "filesystem")
-					stored := fixtures.SessionForServiceWithScopes(j.Principal, serviceID.String(), []string{"profile"})
+					stored := fixtures.SessionForServiceWithScopes(j.Principal, serviceID, []string{"profile"})
 					clientID := id.ClientID(fixtures.CredentialClientID)
 					stored.UpstreamClientID = &clientID
 					Expect(j.Storage.UserSessions().Create(context.Background(), stored)).To(Succeed())

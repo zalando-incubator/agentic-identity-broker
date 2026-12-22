@@ -279,7 +279,7 @@ var _ = Describe("Third-party client registration compatibility", func() {
 				entity := service()
 				Expect(storage.Services().Create(context.Background(), entity)).To(Succeed())
 				legacy = append(legacy, entity.ID.String())
-				session := fixtures.SessionForService(principal, entity.ID.String())
+				session := fixtures.SessionForService(principal, entity.ID)
 				Expect(storage.UserSessions().Create(context.Background(), session)).To(Succeed())
 				sessions[entity.ID.String()] = sessionSnapshot{
 					id:      session.ID.String(),

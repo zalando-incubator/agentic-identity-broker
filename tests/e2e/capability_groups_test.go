@@ -155,7 +155,7 @@ func (e *capabilityEnv) createAgent(body fixtures.AgentBody) id.AgentID {
 
 // seedSession stores a usable session of the user for service with scopes.
 func (e *capabilityEnv) seedSession(service *model.ThirdpartyOAuth2ProviderEntity, scopes ...string) {
-	session := fixtures.SessionForServiceWithScopes(e.user.String(), service.ID.String(), scopes)
+	session := fixtures.SessionForServiceWithScopes(e.user.String(), service.ID, scopes)
 	Expect(e.store.UserSessions().Create(context.Background(), session)).To(Succeed())
 }
 
@@ -167,7 +167,7 @@ func (e *capabilityEnv) consent(agentID id.AgentID, included map[string][]string
 
 // storedGrant returns the user's stored grant for the agent, or nil when there is none.
 func (e *capabilityEnv) storedGrant(agentID id.AgentID) *storage.UserGrant {
-	grant, err := e.store.UserGrants().FindByPrincipalAndAgent(context.Background(), e.user, agentID)
+	grant, err := e.store.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), e.user, agentID)
 	if err != nil {
 		return nil
 	}
@@ -311,7 +311,8 @@ var _ = Describe("Capability Groups", func() {
 			})
 			validUntil := time.Now().Add(time.Hour)
 			grant = &storage.UserGrant{
-				ID: id.NewGrantID(), Principal: env.user, AgentID: agentID, ValidUntil: &validUntil,
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            id.NewGrantID(), Principal: env.user, AgentID: agentID, ValidUntil: &validUntil,
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{
 					PermissionSetID:      id.MustParsePermissionSetID(reader.ID),
 					GrantedCapabilityIDs: []id.CapabilityID{id.MustParseCapabilityID(drive.CapabilityID(fixtures.CapabilityGoogleDriveView))},

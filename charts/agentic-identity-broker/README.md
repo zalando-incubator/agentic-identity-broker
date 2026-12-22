@@ -171,6 +171,8 @@ Publish each replacement pair together through fresh immutable targets. Never mo
 
 Authorization initiation reads only the client-ID file. Metadata reads resolve neither file. Same-client secret rotation requires no restart or registration update. A changed client ID requires new connections for old codes or sessions. Provider validity overlap remains an operator responsibility, not an uninterrupted-rotation guarantee.
 
+Each replica reads its own mount. Before a replica releases or refreshes a token, it compares the client-ID file with the client ID that obtained the session. A different value stops the session until the user reconnects. To publish a new client ID, publish the pair with a rolling restart, and keep the session sweep off until every replica shows the new pair. While mounts disagree, the result depends on the replica that serves a request: a user who reconnects during that time can need to reconnect once more.
+
 ### OPA Impersonation Policies
 
 Impersonation rules can select `authorization.type: opa` instead of `cel`. Every OPA rule shares the one engine under `broker.oauth2AuthorizationServer.impersonation.opa`, which the chart copies verbatim (snake_case) like the rest of the `impersonation` block. Its `policy` sets exactly one of `config_file` (an OPA bootstrap file for managed bundles) and `path` (a local bundle directory read once at startup); The engine block is optional while no rule selects OPA, so it can be rolled out before any rule uses it. The readiness probe (`/ready`) fails until the engine admits its first policy revision; `startup_timeout` (default `30s`) bounds that wait, after which the broker exits. Each OPA rule sets only `authorization.opa.{package,decision,evaluation_timeout}`. The schema rejects a rule that mixes `cel` and `opa` blocks. See `examples/config/impersonation-opa.yaml`.
@@ -301,7 +303,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `broker.domainEvents.enabled` | `boolean` | `false` | Enable ledger writes and retention in each broker replica. |
+| `broker.domainEvents.enabled` | `boolean` | `false` | Enable ledger writes and retention in each broker replica, and the activity API (`GET /api/me/activity`). |
 | `broker.domainEvents.writeTimeout` | `string` (Go duration) | `"1s"` | Append context deadline, `100ms`–`10s` inclusive. Not total logging or request latency. |
 | `broker.domainEvents.retention.period` | `string` (Go duration) | `"2160h"` | Retention age by storage time, `24h`–`8760h` inclusive. Default is 90 days, maximum is 365 days. |
 | `broker.domainEvents.retention.interval` | `string` (Go duration) | `"1h"` | Time between runs, `1s`–`24h` inclusive. Startup and re-enable trigger immediate cleanup. |
@@ -325,7 +327,7 @@ broker:
 Retention runs inside the broker Deployment. It needs no new workload or retention switch.
 Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
 Writes have an accepted post-commit loss window, and a timed-out write can still commit.
-There is no principal-erasure operation or ledger-read API.
+There is no principal-erasure operation. The only read of the ledger is the activity API (`GET /api/me/activity`). It returns to each signed-in user their own events while the ledger is enabled, and `404` while the ledger is disabled.
 
 During healthy continuous operation, retention deletes an expired row within one interval plus the duration of its deleting run.
 This requires every run to succeed, finish before the next scheduled start, and start no more than one interval apart.
@@ -336,7 +338,7 @@ See the [ledger configuration contract](../../specs/20261118-125900-domain-event
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `broker.thirdPartyOauth2.clientName` | `string` | `""` | Optional broker or platform name. The chart maps it to `third_party_oauth2.client_name`. DCR requires a non-blank value. Startup, manual services, and hosted CIMD do not. |
+| `broker.thirdPartyOauth2.clientName` | `string` | `""` | Optional broker or platform name. The chart maps it to `third_party_oauth2.client_name`. DCR requires a non-blank value. Startup, manual services, and hosted CIMD do not. Hosted CIMD documents publish it as `client_name`; set it for CIMD services. |
 | `broker.server.enduser.publicUrl` | `string` | `""` | The chart maps it to `server.enduser.public_url`. Hosted CIMD and DCR require a stable, public HTTPS URL. DCR uses it for the OAuth2 callback. |
 
 The chart does not configure a service's `discovery.resource_url`. Send that public HTTPS URL in the service's Admin API create or update request.
@@ -520,6 +522,7 @@ On failure, leave the old Deployment running and inspect migration logs and actu
 |---|---|---|
 | 040 UP: contention or timeout | Intact 039 columns, constraints, and data | `migrate force 39`, then retry the upgrade separately |
 | 041 UP: contention or invalid legacy data | Intact 040 columns and all three CHECKs still `NOT VALID`; data unchanged | Resolve contention or repair invalid data explicitly, `migrate force 40`, then rerun validation |
+| 062 UP: contention or timeout | Intact 061 schema; no client-identity columns or change-history table | `migrate force 61`, then retry the upgrade outside a session sweep |
 
 The migration Job defaults to `backoffLimit: 0`. A failed migration can leave dirty metadata, so automatic Job retries cannot recover it. If inspection finds a different schema, stop and reconcile it before forcing any version. Never force 41 after failed validation.
 
@@ -532,6 +535,19 @@ The migration Job defaults to `backoffLimit: 0`. A failed migration can leave di
 5. Retain schema 040 and the transition evidence. Returning to stored does not permit a database downgrade: migration 040 DOWN still rejects transitioned rows.
 
 An earlier compatibility release can instead exclude NULL-client-ID rows from every provider lookup and listing query. Those services must return not-found and fail closed. Converting NULL to an empty string is not sufficient. This branch does not change already-released binaries.
+
+### Client-ID invalidation migrations 062 and 063
+
+Migration 062 adds the client-identity columns and the change-history table. It is metadata-only DDL. It takes exclusive locks on the service and session tables with `NOWAIT` and retries for about 10 seconds. A session sweep or a proactive refresh holds session row locks during provider calls, so run the upgrade outside a session sweep. If 062 fails, use the `062 UP` row of the recovery table above.
+
+Migration 063 runs after 062 releases its exclusive locks. It marks existing sessions of stored services whose recorded client ID already differs from the service's client ID. It also marks existing sessions without a recorded client ID on stored services that previously used file-based credentials. The `UPDATE` takes row locks on those sessions only and scans the session table once. When every pod runs the new release, those sessions release no token, and their users must reconnect.
+
+During the rollout:
+
+- Do not change a service's client ID until every pod runs the new release. An old pod records no client-ID change and continues to release tokens of the old client.
+- A user who reconnects through an old pod keeps a recorded client-ID invalidation and must reconnect once more after the rollout. Finish the rollout promptly.
+
+The supported rollback is quiesced: scale every broker replica to zero, run 063 DOWN and 062 DOWN, then start the previous image. 062 DOWN deletes every invalidated session, because the previous release cannot see the invalidation and would release its token. Affected users connect the service again. A Helm rollback or an image-only rollback that keeps the new schema is not supported, because the migration Job runs only on install and upgrade.
 
 ### Security: Separate Migration Image
 

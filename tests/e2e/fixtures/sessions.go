@@ -1,11 +1,43 @@
 package fixtures
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 )
+
+// SessionSQLExecutor permits seeding through a test database or transaction.
+type SessionSQLExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// SeedAgentKindSession inserts only an agent-kind session; production constraints remain enabled.
+func SeedAgentKindSession(ctx context.Context, db SessionSQLExecutor, owner id.AgentID, session *storage.UserSession) error {
+	if owner.IsZero() || session == nil || session.Principal.String() != owner.String() {
+		return fmt.Errorf("agent session principal must equal its canonical Agent owner UUID")
+	}
+	if err := session.Validate(); err != nil {
+		return err
+	}
+	if session.EncryptionContext.ServiceID != session.ServiceID {
+		return fmt.Errorf("agent session encryption context must name its service")
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO user_sessions (
+  id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token,
+  token_type, access_token_expires_at, refresh_token_expires_at, scope, encryption_context,
+  initiated_at, created_at, updated_at, callback_id, upstream_client_id
+ ) VALUES ($1, 'agent', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		session.ID, owner.String(), session.ServiceID, session.EncryptedAccessToken, session.EncryptedRefreshToken,
+		session.TokenType, session.AccessTokenExpiresAt, session.RefreshRejectedAt, pq.Array(session.Scope), session.EncryptionContext,
+		session.InitiatedAt, session.CreatedAt, session.UpdatedAt, session.CallbackID, session.UpstreamClientID)
+	return err
+}
 
 // GitHubSessionForPrincipal returns a fixture for an active GitHub OAuth2 session.
 func GitHubSessionForPrincipal(principal string) *storage.UserSession {
@@ -15,6 +47,7 @@ func GitHubSessionForPrincipal(principal string) *storage.UserSession {
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             ghServiceID,
 		EncryptedAccessToken:  EncryptedToken(ghServiceID.String(), "github-token-xyz"),
@@ -39,6 +72,7 @@ func ExpiredGitHubSessionForPrincipal(principal string) *storage.UserSession {
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
 		ServiceID:             ghServiceID,
 		EncryptedAccessToken:  EncryptedToken(ghServiceID.String(), "expired-github-token"),
@@ -57,24 +91,24 @@ func ExpiredGitHubSessionForPrincipal(principal string) *storage.UserSession {
 
 // FullyExpiredSessionForPrincipal returns a session whose access token is expired and whose
 // refresh token the provider has rejected, so it requires reauthentication.
-func FullyExpiredSessionForPrincipal(principal, serviceID string) *storage.UserSession {
+func FullyExpiredSessionForPrincipal(principal string, serviceID id.ServiceID) *storage.UserSession {
 	now := time.Now()
 	accessTokenExpired := now.Add(-2 * time.Hour)
 	refreshTokenRejected := now.Add(-1 * time.Hour)
-	svcID := id.MustParseServiceID(serviceID)
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
-		ServiceID:             svcID,
-		EncryptedAccessToken:  EncryptedToken(serviceID, "fully-expired-access-token"),
-		EncryptedRefreshToken: EncryptedToken(serviceID, "fully-expired-refresh-token"),
+		ServiceID:             serviceID,
+		EncryptedAccessToken:  EncryptedToken(serviceID.String(), "fully-expired-access-token"),
+		EncryptedRefreshToken: EncryptedToken(serviceID.String(), "fully-expired-refresh-token"),
 		TokenType:             "Bearer",
 		AccessTokenExpiresAt:  &accessTokenExpired,
 		RefreshRejectedAt:     &refreshTokenRejected,
 		Scope:                 []string{"read", "write"},
 		EncryptionContext: storage.EncryptionContext{
-			ServiceID: svcID,
+			ServiceID: serviceID,
 		},
 		InitiatedAt: now.Add(-7 * 24 * time.Hour),
 		CreatedAt:   now.Add(-7 * 24 * time.Hour),
@@ -83,22 +117,22 @@ func FullyExpiredSessionForPrincipal(principal, serviceID string) *storage.UserS
 }
 
 // SessionForService returns a generic active session for the given principal and service.
-func SessionForService(principal, serviceID string) *storage.UserSession {
+func SessionForService(principal string, serviceID id.ServiceID) *storage.UserSession {
 	now := time.Now()
 	accessTokenExpires := now.Add(1 * time.Hour)
-	svcID := id.MustParseServiceID(serviceID)
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
-		ServiceID:             svcID,
-		EncryptedAccessToken:  EncryptedToken(serviceID, "token-"+serviceID),
-		EncryptedRefreshToken: EncryptedToken(serviceID, "refresh-"+serviceID),
+		ServiceID:             serviceID,
+		EncryptedAccessToken:  EncryptedToken(serviceID.String(), "token-"+serviceID.String()),
+		EncryptedRefreshToken: EncryptedToken(serviceID.String(), "refresh-"+serviceID.String()),
 		TokenType:             "Bearer",
 		AccessTokenExpiresAt:  &accessTokenExpires,
 		Scope:                 []string{"read", "write"},
 		EncryptionContext: storage.EncryptionContext{
-			ServiceID: svcID,
+			ServiceID: serviceID,
 		},
 		InitiatedAt: now,
 		CreatedAt:   now,
@@ -108,29 +142,29 @@ func SessionForService(principal, serviceID string) *storage.UserSession {
 
 // SessionForServiceWithScopes returns an active session for the given principal, service, and
 // explicit scope list. Use this when the session must satisfy specific scope requirements.
-func SessionForServiceWithScopes(principal, serviceID string, scopes []string) *storage.UserSession {
+func SessionForServiceWithScopes(principal string, serviceID id.ServiceID, scopes []string) *storage.UserSession {
 	s := SessionForService(principal, serviceID)
 	s.Scope = scopes
 	return s
 }
 
 // SessionWithoutRefreshToken returns an active session that does NOT have a refresh token.
-func SessionWithoutRefreshToken(principal, serviceID string) *storage.UserSession {
+func SessionWithoutRefreshToken(principal string, serviceID id.ServiceID) *storage.UserSession {
 	now := time.Now()
 	accessTokenExpires := now.Add(1 * time.Hour)
-	svcID := id.MustParseServiceID(serviceID)
 
 	return &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             id.Principal(principal),
-		ServiceID:             svcID,
-		EncryptedAccessToken:  EncryptedToken(serviceID, "access-token-only"),
+		ServiceID:             serviceID,
+		EncryptedAccessToken:  EncryptedToken(serviceID.String(), "access-token-only"),
 		EncryptedRefreshToken: nil,
 		TokenType:             "Bearer",
 		AccessTokenExpiresAt:  &accessTokenExpires,
 		Scope:                 []string{"read"},
 		EncryptionContext: storage.EncryptionContext{
-			ServiceID: svcID,
+			ServiceID: serviceID,
 		},
 		InitiatedAt: now,
 		CreatedAt:   now,
@@ -140,7 +174,7 @@ func SessionWithoutRefreshToken(principal, serviceID string) *storage.UserSessio
 
 // ExpiredAccessWithRefresh returns a session whose access token expired while its stored
 // refresh token is still considered refreshable, so usability depends on the provider refresh.
-func ExpiredAccessWithRefresh(principal, serviceID string, scopes []string) *storage.UserSession {
+func ExpiredAccessWithRefresh(principal string, serviceID id.ServiceID, scopes []string) *storage.UserSession {
 	session := SessionForServiceWithScopes(principal, serviceID, scopes)
 	expired := time.Now().Add(-time.Minute)
 	session.AccessTokenExpiresAt = &expired
@@ -149,7 +183,7 @@ func ExpiredAccessWithRefresh(principal, serviceID string, scopes []string) *sto
 
 // RejectedRefreshSession returns a session carrying the persisted provider-rejection marker:
 // expired access and an observed refresh rejection.
-func RejectedRefreshSession(principal, serviceID string, scopes []string) *storage.UserSession {
+func RejectedRefreshSession(principal string, serviceID id.ServiceID, scopes []string) *storage.UserSession {
 	session := ExpiredAccessWithRefresh(principal, serviceID, scopes)
 	rejectedAt := time.Now().Add(-time.Second)
 	session.RefreshRejectedAt = &rejectedAt

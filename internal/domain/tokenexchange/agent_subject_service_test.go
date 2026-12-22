@@ -36,7 +36,14 @@ func TestExchangeAgentSubjectRejection(t *testing.T) {
 				AgentSubjectExpression: tc.expression, AgentIDExpression: "subject_token.no_agent_id", AuthorizationExpression: "subject_token.no_policy == true",
 			})
 			require.NoError(t, err)
-			claims := map[string]interface{}{"iss": tc.issuer, "aud": "broker", "sub": "same-text-human", "agent_id": "same-text-human", "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()}
+			principal := id.NewPrincipal(grants.grant.AgentID.String())
+			grants.grant.Principal = principal
+			sessions.session.Principal = principal
+			humanGrant := grants.grant.Copy()
+			humanSession := *sessions.session
+			// These dependencies must remain unreachable even with same-text human state.
+			svc.providerService, svc.agentRepository = nil, nil
+			claims := map[string]interface{}{"iss": tc.issuer, "aud": "broker", "sub": principal.String(), "agent_id": principal.String(), "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()}
 			req.SubjectToken = signServiceTestJWT(t, key, claims)
 			claims["sub"] = "gateway"
 			req.ClientAssertion = signServiceTestJWT(t, key, claims)
@@ -52,7 +59,9 @@ func TestExchangeAgentSubjectRejection(t *testing.T) {
 			require.Zero(t, sessions.findByPrincipalAndServiceCalls)
 			capture, ok := holder.Finalized()
 			require.True(t, ok)
-			require.Equal(t, id.NewPrincipal("same-text-human"), capture.Actor)
+			require.Equal(t, principal, capture.Actor)
+			require.Equal(t, humanGrant, grants.grant)
+			require.Equal(t, humanSession, *sessions.session)
 			require.Equal(t, "gateway", capture.CallingPeer)
 		})
 	}

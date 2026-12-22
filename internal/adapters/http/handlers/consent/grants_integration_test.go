@@ -59,6 +59,7 @@ func seedActiveSession(t *testing.T, repo ports.UserSessionRepository, principal
 	t.Helper()
 	require.NoError(t, repo.Create(context.Background(), &storage.UserSession{
 		ID:                   id.NewSessionID(),
+		PrincipalKind:        id.PrincipalKindHuman,
 		Principal:            principal,
 		ServiceID:            serviceID,
 		EncryptedAccessToken: []byte("encrypted-token"),
@@ -156,7 +157,7 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 	seedActiveSession(t, sessionRepo, id.Principal("alice@example.com"), googleServiceID)
 
 	// Create consent service
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, emptyConsentRefreshSessions{}, psService, slog.Default()).WithCapabilities(testCapabilities)
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionRepo, sessionRepo, emptyConsentRefreshSessions{}, psService, slog.Default()).WithCapabilities(testCapabilities)
 
 	// Create handler
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
@@ -365,7 +366,7 @@ func TestGrantsIntegration_SessionToken_CreateGrantWithRedirect(t *testing.T) {
 	sessionRepo := &consentSessionRepository{}
 	seedActiveSession(t, sessionRepo, principalValue, serviceID)
 
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, emptyConsentRefreshSessions{}, newPermissivePermissionSetQuerier(serviceID), slog.Default()).WithCapabilities(testCapabilities)
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionRepo, sessionRepo, emptyConsentRefreshSessions{}, newPermissivePermissionSetQuerier(serviceID), slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	validUntil := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
@@ -456,7 +457,7 @@ func TestGrantsIntegration_OptionalOnlyAgent(t *testing.T) {
 	sessionRepo := &consentSessionRepository{}
 	seedActiveSession(t, sessionRepo, id.Principal("bob@example.com"), optionalServiceID)
 
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, emptyConsentRefreshSessions{}, newPermissivePermissionSetQuerier(optionalServiceID), slog.Default()).WithCapabilities(testCapabilities)
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionRepo, sessionRepo, emptyConsentRefreshSessions{}, newPermissivePermissionSetQuerier(optionalServiceID), slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	t.Run("approve_optional_service", func(t *testing.T) {
@@ -562,7 +563,7 @@ func TestGrantsIntegration_Validation(t *testing.T) {
 	psService := newPermissivePermissionSetQuerier(service.ID)
 	seedActiveSession(t, sessionRepo, id.Principal("test@example.com"), service.ID)
 
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, emptyConsentRefreshSessions{}, psService, slog.Default()).WithCapabilities(testCapabilities)
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionRepo, sessionRepo, emptyConsentRefreshSessions{}, psService, slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	tests := []struct {
@@ -654,7 +655,7 @@ func TestGrantsIntegration_FR020_UnconnectedServices(t *testing.T) {
 	require.NoError(t, agentRepo.Create(ctx, agent))
 
 	// Wire session repo so FR-020 validation is active; no sessions are seeded.
-	consentService := consent.NewService(agentRepo, providerService, grantRepo, sessionRepo, emptyConsentRefreshSessions{}, newPermissivePermissionSetQuerier(unconnectedServiceID), slog.Default()).WithCapabilities(testCapabilities)
+	consentService := consent.NewService(agentRepo, providerService, grantRepo, grantRepo, sessionRepo, sessionRepo, emptyConsentRefreshSessions{}, newPermissivePermissionSetQuerier(unconnectedServiceID), slog.Default()).WithCapabilities(testCapabilities)
 	handler := NewGrantsHandler(consentService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	t.Run("returns_400_when_included_service_has_no_active_session", func(t *testing.T) {

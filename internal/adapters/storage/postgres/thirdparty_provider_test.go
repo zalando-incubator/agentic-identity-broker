@@ -354,7 +354,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_DeleteProviderWithSessionRet
 	require.NoError(t, repo.Create(ctx, provider))
 
 	now := time.Now().UTC()
-	session := &storage.UserSession{
+	session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID:                   id.NewSessionID(),
 		Principal:            id.Principal("session-user@example.com"),
 		ServiceID:            provider.ID,
@@ -902,7 +902,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_ResourceChangeRequiresNoSess
 			}
 			require.NoError(t, repo.Create(ctx, provider))
 			principal := id.Principal("resource-change-" + provider.ID.String() + "@example.test")
-			session := &storage.UserSession{
+			session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 				ID: id.NewSessionID(), Principal: principal, ServiceID: provider.ID,
 				EncryptedAccessToken: []byte("sealed-access"), EncryptedRefreshToken: []byte("sealed-refresh"),
 				TokenType: "Bearer", Scope: []string{"read"},
@@ -964,7 +964,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_PinnedAudienceSurvivesDiscov
 	provider.AuthorizationParams["resource"] = audience
 	provider.ResourceExplicit = true
 	require.NoError(t, repo.Create(ctx, provider))
-	session := &storage.UserSession{
+	session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID: id.NewSessionID(), Principal: id.Principal("pinned@example.test"), ServiceID: provider.ID,
 		EncryptedAccessToken: []byte("sealed-access"), TokenType: "Bearer", Scope: []string{"read"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: provider.ID},
@@ -1031,7 +1031,7 @@ func TestPostgresUserSessionRepository_StaleAudienceCannotInsertOrReplaceSession
 	provider := discoveredCIMDProvider(id.NewServiceID(), audienceA, initialAt)
 	require.NoError(t, repo.Create(ctx, provider))
 	principal := id.Principal("callback@example.test")
-	stale := &storage.UserSession{
+	stale := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID: id.NewSessionID(), Principal: principal, ServiceID: provider.ID,
 		EncryptedAccessToken: []byte("stale-access"), EncryptedRefreshToken: []byte("stale-refresh"),
 		TokenType: "Bearer", Scope: []string{"read"},

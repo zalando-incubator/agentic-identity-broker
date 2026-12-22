@@ -58,7 +58,7 @@ func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
 	encryption := testutil.NewTestEncryptionAdapter(t)
 	sessionRepo := &callbackSessionRepository{}
 	service := oauth2session.NewOAuth2SessionService(
-		nil, sessionRepo, sessionRepo, nil, nil,
+		nil, sessionRepo, sessionRepo, sessionRepo, nil, nil,
 		encryption, &http.Client{}, domjwe.New(key), oauth2session.DefaultConfig(), logger,
 	)
 	handler := NewHandler(service, slog.Default())
@@ -67,7 +67,7 @@ func TestHandleCallback_RejectsStateFromOtherPrincipalOrService(t *testing.T) {
 	router.Use(middleware.OptionalPrincipalMiddleware(ports.AuthenticationConfig{
 		Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"},
 	}, nil, logger))
-	router.Route("/api", handler.RegisterRoutes)
+	router.Get("/api/third-party/{serviceId}/oauth2/callback", handler.HandleCallback)
 
 	owner := id.Principal("owner@example.com")
 	serviceID := id.NewServiceID()
@@ -122,7 +122,7 @@ func TestHandleCallback_ProviderErrorsRequireValidStateAndNeverReflectRemoteText
 	encryption := testutil.NewTestEncryptionAdapter(t)
 	sessions := &callbackSessionRepository{}
 	service := oauth2session.NewOAuth2SessionService(
-		nil, sessions, sessions, nil, nil,
+		nil, sessions, sessions, sessions, nil, nil,
 		encryption, &http.Client{}, domjwe.New(key), oauth2session.DefaultConfig(), logger,
 	)
 	handler := NewHandler(service, slog.Default())
@@ -131,7 +131,7 @@ func TestHandleCallback_ProviderErrorsRequireValidStateAndNeverReflectRemoteText
 	router.Use(middleware.OptionalPrincipalMiddleware(ports.AuthenticationConfig{
 		Preauth: ports.PreauthConfig{PrincipalHeaderName: "X-Remote-User"},
 	}, nil, logger))
-	router.Route("/api", handler.RegisterRoutes)
+	router.Get("/api/third-party/{serviceId}/oauth2/callback", handler.HandleCallback)
 
 	serviceID := id.NewServiceID()
 	owner := id.Principal("owner@example.com")
@@ -191,4 +191,20 @@ func TestHandleCallback_ProviderErrorsRequireValidStateAndNeverReflectRemoteText
 			assert.Nil(t, stored, "provider error must never establish a session")
 		})
 	}
+}
+
+func (r *callbackSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *callbackSessionRepository) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}
+
+func (r *callbackSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
+}
+
+func (r *callbackSessionRepository) ListActiveByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListActiveByPrincipal")
 }

@@ -139,7 +139,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		return resp.StatusCode, body
 	}
 	seedGrant := func(principal string, expired bool) *storage.UserGrant {
-		grant := fixtures.ActiveGrant(principal, target.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+		grant := fixtures.ActiveGrant(principal, target.ID, fixtures.PlaceholderServiceID, []string{"read"})
 		Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 		if expired {
 			Expect(bootstrap.SetGrantValidUntil(ctx, store, grant.ID, time.Now().UTC().Add(-time.Hour))).To(Succeed())
@@ -149,7 +149,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		return persisted
 	}
 	seedHumanSession := func(principal string) *storage.UserSession {
-		session := fixtures.SessionForServiceWithScopes(principal, fixtures.PlaceholderServiceID.String(), []string{"read"})
+		session := fixtures.SessionForServiceWithScopes(principal, fixtures.PlaceholderServiceID, []string{"read"})
 		Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
 		persisted, err := store.UserSessions().Get(ctx, session.ID)
 		Expect(err).NotTo(HaveOccurred())
@@ -167,10 +167,10 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 		return token
 	}
 	assertNoState := func(principal string) {
-		grants, err := store.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), target.ID)
+		grants, err := store.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), target.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(grants).To(BeEmpty())
-		sessions, err := store.UserSessions().ListByPrincipal(ctx, id.Principal(principal))
+		sessions, err := store.UserSessionQueries().ListByPrincipal(ctx, id.Principal(principal))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(sessions).To(BeEmpty())
 	}
@@ -407,7 +407,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 				seedGrant(other.ID.String(), false)
 				assertDenied(requestFor(other.ID.String()), false)
 				assertNoState(target.ID.String())
-				grants, err := store.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(other.ID.String()), target.ID)
+				grants, err := store.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(other.ID.String()), target.ID)
 				Expect(err).NotTo(HaveOccurred())
 				for _, grant := range grants {
 					Expect(store.UserGrants().Delete(ctx, grant.ID)).To(Succeed())
@@ -586,7 +586,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 			Expect(body["error_uri"]).To(ContainSubstring("/agents/"))
 			Expect(spans["tokenexchange.verify_agent_access"]).To(Equal(1))
 			Expect(spans["tokenexchange.get_valid_access_token"]).To(BeZero())
-			grant = fixtures.ActiveGrant("observation-control", target.ID.String(), service.ID.String(), []string{"repo", "user"})
+			grant = fixtures.ActiveGrant("observation-control", target.ID, service.ID, []string{"repo", "user"})
 			Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 			session := fixtures.GitHubSessionForPrincipal("observation-control")
 			Expect(store.UserSessions().Create(ctx, session)).To(Succeed())
@@ -612,7 +612,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 				var grant *storage.UserGrant
 				var session *storage.UserSession
 				if sameTextHuman {
-					grant = fixtures.ActiveGrant(target.ID.String(), target.ID.String(), service.ID.String(), []string{"repo", "user"})
+					grant = fixtures.ActiveGrant(target.ID.String(), target.ID, service.ID, []string{"repo", "user"})
 					session = fixtures.GitHubSessionForPrincipal(target.ID.String())
 					Expect(store.UserGrants().Create(ctx, grant)).To(Succeed())
 					Expect(store.UserSessions().Create(ctx, session)).To(Succeed())

@@ -275,16 +275,20 @@ var _ = Describe("Filesystem OAuth2 credential rotation", Label("oauth2-secret-f
 				Expect(journey.Upstream.GetAuthorizationRequestCount()).To(Equal(authorizationsBefore))
 				Expect(readSession(serviceID)).To(Equal(sourceASession))
 
-				By("refusing to renew source A's established session as B")
+				By("refusing to renew source A's established session as B and recording its Client-ID Invalidation")
 				response, err = journey.Refresh(serviceID)
 				Expect(err).NotTo(HaveOccurred())
-				Expect(response.StatusCode).To(Equal(http.StatusInternalServerError))
+				Expect(response.StatusCode).To(Equal(http.StatusConflict))
 				body, err := helpers.CredentialResponseObject(response)
 				Expect(err).NotTo(HaveOccurred())
-				Expect(body["error"]).To(Equal("internal_error"))
+				Expect(body["error"]).To(Equal("refresh_unavailable"))
 				Expect(journey.Upstream.GetTokenRequests()).To(HaveLen(tokenRequestsBefore))
 				Expect(journey.Upstream.GetAuthorizationRequestCount()).To(Equal(authorizationsBefore))
-				Expect(readSession(serviceID)).To(Equal(sourceASession))
+				invalidated := readSession(serviceID)
+				Expect(invalidated.ClientIDInvalidatedAt).NotTo(BeNil())
+				invalidated.ClientIDInvalidatedAt = nil
+				invalidated.UpdatedAt = sourceASession.UpdatedAt
+				Expect(invalidated).To(Equal(sourceASession), "only the invalidation is recorded; tokens and identity are kept")
 
 				By("establishing a new B session only through B's new connection")
 				journey.Upstream.WithAccessToken("identity-B-access").WithRefreshToken("identity-B-refresh")

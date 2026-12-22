@@ -1,12 +1,17 @@
 package model
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/canonical"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
+
+// ErrServiceAccountKindUnsupported identifies a kind without a supported ceiling grammar.
+var ErrServiceAccountKindUnsupported = errors.New("service account kind is unsupported")
 
 // ServiceAccountKind states how a service account obtains tokens. It never changes after
 // creation.
@@ -80,6 +85,20 @@ func (a *ServiceAccount) StatusAt(now time.Time) (ServiceAccountStatus, *Service
 // A stored signed JWT is handed out as it is, so it cannot be narrowed.
 func (a *ServiceAccount) Narrowing() Narrowing {
 	return NarrowingNone
+}
+
+// CeilingContains reports required scopes absent from the account ceiling.
+func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {
+	if a.Kind != ServiceAccountKindJWTBearer {
+		return nil, fmt.Errorf("ceiling containment: %w", ErrServiceAccountKindUnsupported)
+	}
+	var missing []string
+	for _, scope := range required {
+		if !slices.Contains(a.Scopes, scope) && !slices.Contains(missing, scope) {
+			missing = append(missing, scope)
+		}
+	}
+	return missing, nil
 }
 
 // ValidateServiceAccountKind accepts the kinds this release offers.

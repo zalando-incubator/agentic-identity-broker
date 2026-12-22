@@ -23,7 +23,7 @@ const statusMarker = "<!-- speckit-status -->";
 const commitNotice = /^Commit pushed: \[`([0-9a-f]{7,40})`\]\((https:\/\/github\.com\/\S+?\/commit\/[0-9a-f]{40})\)/;
 const blocking = ["CRITICAL", "HIGH"];
 const pipeline = ["route", "specify", "clarify", "clarified", "plan", "tasks", "planreview", "analyze", "remediate", "reanalyze",
-  "implement", "verify", "approvals", "review", "reviewed", "fix", "verified", "apply", "rereview", "proposals", "tests"];
+  "implement", "verify", "approvals", "review", "reviewed", "fix", "verified", "apply", "rereview", "proposals", "tests", "continue"];
 const reviewJobs = ["planreview", "review", "reviewed", "fix", "verified", "apply", "rereview", "proposals"];
 // The pipeline owns this block of the PR description. The markers keep their first name for existing PRs.
 const sectionMarkers = ["<!-- speckit-stage -->", "<!-- /speckit-stage -->"];
@@ -44,7 +44,13 @@ const reviewRecommendations = { APPROVE: "✅", DISCUSS: "🟡", "REQUEST CHANGE
 const reviewBuckets = ["auto", "proposed", "question", "note"];
 const maxReviewItems = 7;
 const maxRepairs = 3;
+// An implementation runs in chunks of tasks.md phases, each pushed on its own, so a late failure loses one chunk.
+const maxChunks = 15;
+const maxChunkTasks = 20;
+const chunkMinutes = 120;
+const taskLine = /^\s*-\s+\[([ xX])\]\s+([A-Z]{1,2}\d+[a-z]?)\b/;
 const testsWorkflow = ".github/workflows/container-tests.yml";
+const pipelineWorkflow = ".github/workflows/speckit-assisted.yml";
 // The phase workflows push only to pull requests whose title starts with titlePrefix.
 const titlePrefix = "[spec-driven] ";
 const legacyTitlePrefix = "[Spec Kit] ";
@@ -81,6 +87,53 @@ function artifactHashes(files) {
   ]));
 }
 
+function taskStates(text) {
+  const states = new Map();
+  for (const line of (text || "").split("\n")) {
+    const match = line.match(taskLine);
+    if (match) states.set(match[2], match[1] !== " ");
+  }
+  return states;
+}
+
+// A chunk takes the open tasks of the first sections in file order: whole `##` phases, or the `###` sub-phases of a
+// phase that has them. It adds sections while they fit within maxChunkTasks and splits a larger first section.
+function nextChunk(text) {
+  const sections = [];
+  let phase = null;
+  let section = null;
+  for (const line of (text || "").split("\n")) {
+    const heading = line.match(/^(##|###)\s+(.+?)\s*$/);
+    if (heading) {
+      if (heading[1] === "##") phase = heading[2];
+      section = { title: heading[1] === "##" ? phase : `${phase} › ${heading[2]}`, open: [], all: 0 };
+      sections.push(section);
+      continue;
+    }
+    const task = line.match(taskLine);
+    if (!task) continue;
+    if (!section) {
+      section = { title: "Tasks", open: [], all: 0 };
+      sections.push(section);
+    }
+    section.all++;
+    if (task[1] === " ") section.open.push(task[2]);
+  }
+  if (!sections.some((entry) => entry.all)) return null;
+  const pending = sections.filter((entry) => entry.open.length);
+  const phases = [];
+  const tasks = [];
+  for (const entry of pending) {
+    if (tasks.length && tasks.length + entry.open.length > maxChunkTasks) break;
+    phases.push(entry.title);
+    tasks.push(...entry.open.slice(0, maxChunkTasks));
+    if (tasks.length >= maxChunkTasks) break;
+  }
+  const chosen = new Set(tasks);
+  const later = pending.flatMap((entry) => entry.open).filter((id) => !chosen.has(id));
+  return { phases, tasks, later };
+}
+
 function featurePath(value) {
   if (typeof value !== "string" || !/^specs\/[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(value)) {
     throw new Error("Invalid Spec Kit feature directory");
@@ -90,10 +143,15 @@ function featurePath(value) {
 
 function validateResult(result) {
   featurePath(result.feature);
-  if (!phases.includes(result.phase) || !["complete", "waiting", "blocked"].includes(result.status) ||
+  if (!phases.includes(result.phase) || !["complete", "waiting", "blocked", "partial"].includes(result.status) ||
       !/^\d+\/\d+$/.test(result.run) || !result.files || typeof result.files !== "object") {
     throw new Error("Invalid Spec Kit result");
   }
+  if (result.chunk !== undefined && (result.phase !== "implement" || result.repair !== undefined ||
+      !Number.isSafeInteger(result.chunk) || result.chunk < 1 || result.chunk > maxChunks)) {
+    throw new Error("Invalid implementation chunk");
+  }
+  if (result.status === "partial" && result.chunk === undefined) throw new Error("Only an implementation chunk is partial");
   for (const [name, hash] of Object.entries(result.files)) {
     if (!documents.some((doc) => name === `${result.feature}/${doc}`) || !/^[a-f0-9]{64}$/.test(hash)) {
       throw new Error("Invalid result file hash");
@@ -146,6 +204,10 @@ function validateResult(result) {
   if (result.repair !== undefined && (result.phase !== "implement" || !Number.isSafeInteger(result.repair) ||
       result.repair < 1 || result.repair > maxRepairs)) {
     throw new Error("Invalid repair round");
+  }
+  if (result.review !== undefined && (result.phase !== "remediate" || !Number.isSafeInteger(result.review) ||
+      result.review <= 0)) {
+    throw new Error("Invalid remediated review ID");
   }
   if (result.next_step !== undefined &&
       (typeof result.next_step !== "string" || !result.next_step.trim() || result.next_step.length > 1500)) {
@@ -200,6 +262,23 @@ function parseCommand(body) {
 
 function commandName(phase) {
   return phase === "architecture-review" ? "/architecture-review" : `/speckit-${phase}`;
+}
+
+// A misspelled command is usually a supported one with a suffix or one or two typos, such as /speckit-planned.
+function closestCommand(name) {
+  const distance = (a, b) => {
+    let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) {
+        row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      previous = row;
+    }
+    return previous[b.length];
+  };
+  return commands.find((candidate) => name.startsWith(candidate)) ??
+    commands.find((candidate) => distance(name, candidate) <= 2);
 }
 
 function parseResult(comment) {
@@ -424,15 +503,74 @@ async function markReady(github, pr) {
 async function repairs(github, repo, pr, entries, comments) {
   const runs = entries.filter(({ result }) => result.phase === "implement").sort((a, b) => b.comment.id - a.comment.id);
   const last = latest(entries, phases);
-  const base = runs.find(({ result }) => !result.repair);
+  const base = startedImplementation(entries);
   if (!base || !codePhases.includes(last.result.phase) || last.result.status !== "complete") return null;
-  const pushed = agentComments(comments, repo, runOf(last.result))
-    .filter((entry) => entry.id < last.comment.id).sort((a, b) => b.id - a.id)
-    .map((entry) => (entry.body || "").match(commitNotice)).find(Boolean);
-  if (!pushed || pushed[2] !== `https://github.com/${repo.owner}/${repo.repo}/commit/${pr.head.sha}`) return null;
-  const { data: started } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(runOf(base.result)) });
-  if (!started.triggering_actor?.login || !await maintainer(github, repo, started.triggering_actor.login)) return null;
+  if (!pushedHead(comments, repo, pr, last) || !await startedByMaintainer(github, repo, base)) return null;
   return { round: runs.filter(({ result, comment }) => result.repair && comment.id > base.comment.id).length + 1 };
+}
+
+// The latest implementation that a maintainer's command started, rather than a repair or a later chunk.
+function startedImplementation(entries) {
+  return entries.filter(({ result }) => result.phase === "implement" && !result.repair && !(result.chunk > 1))
+    .sort((a, b) => b.comment.id - a.comment.id)[0];
+}
+
+// The run of the entry pushed the commit that the pull request ends at.
+function pushedHead(comments, repo, pr, entry) {
+  const pushed = agentComments(comments, repo, runOf(entry.result))
+    .filter((notice) => notice.id < entry.comment.id).sort((a, b) => b.id - a.id)
+    .map((notice) => (notice.body || "").match(commitNotice)).find(Boolean);
+  return pushed?.[2] === `https://github.com/${repo.owner}/${repo.repo}/commit/${pr.head.sha}`;
+}
+
+async function startedByMaintainer(github, repo, base) {
+  const { data: started } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(runOf(base.result)) });
+  return Boolean(started.triggering_actor?.login) && await maintainer(github, repo, started.triggering_actor.login);
+}
+
+// The next chunk continues only the latest result, a pushed partial implementation, for the maintainer who started it.
+async function continuation(github, repo, pr, entries, comments) {
+  const last = latest(entries, phases);
+  if (last?.result.phase !== "implement" || last.result.status !== "partial" || last.result.chunk >= maxChunks) return null;
+  if (!pushedHead(comments, repo, pr, last)) return null;
+  const base = startedImplementation(entries);
+  if (!base || !await startedByMaintainer(github, repo, base)) return null;
+  return { after: last.comment.id, chunk: last.result.chunk + 1 };
+}
+
+// The next chunk starts as a new pipeline run that waits in this pull request's queue until this run ends.
+async function chunkTarget({ github, context, pr: number }) {
+  retryReads(github);
+  const state = await pullRequestState(github, context.repo, Number(number));
+  const next = state && await continuation(github, context.repo, state.pr, state.entries, state.comments);
+  return next ? { pr: state.pr.number, ...next } : null;
+}
+
+async function dispatchChunk({ github, context, target }) {
+  retryReads(github);
+  await github.rest.actions.createWorkflowDispatch({
+    ...context.repo, workflow_id: path.posix.basename(pipelineWorkflow), ref: context.payload.repository.default_branch,
+    inputs: { pr: String(target.pr), after: String(target.after) },
+  });
+}
+
+async function routeChunk(github, repo, inputs) {
+  const number = Number(inputs?.pr);
+  if (!Number.isSafeInteger(number) || number <= 0) return { action: "noop" };
+  const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+  const issue = managedPR(pr, repo);
+  if (!issue) return { action: "noop" };
+  const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+  const entries = comments.map((comment) => ({ comment, result: parseResult(comment) })).filter((entry) => entry.result);
+  const next = await continuation(github, repo, pr, entries, comments);
+  if (!next || next.after !== Number(inputs.after)) return { action: "noop" };
+  try {
+    await implementationGate(github, repo, pr, entries);
+  } catch (error) {
+    error.pr = number;
+    throw error;
+  }
+  return { action: "implement", issue, pr: number, comment: 0, continuation: next.after, chunk: next.chunk };
 }
 
 // The container tests validate exactly the commits a repair could answer, so they start under the same rule.
@@ -529,6 +667,11 @@ async function route({ github, context }) {
   const { payload, repo, eventName } = context;
   // The test run's actor is the App that dispatched it; a repair acts for the maintainer who started the implementation.
   if (eventName === "workflow_run") return routeRepair(github, repo, payload);
+  // The previous chunk's run dispatches the next one with the App's token; the chunk acts for the maintainer who started it.
+  if (eventName === "workflow_dispatch") {
+    if (context.actor !== pipelineApp() && !await maintainer(github, repo, context.actor)) return { action: "noop" };
+    return routeChunk(github, repo, payload.inputs);
+  }
   const label = payload.label?.name;
   const isIssue = eventName === "issues" && payload.action === "labeled" &&
     label === "speckit:specify" && !payload.issue?.pull_request;
@@ -547,7 +690,11 @@ async function route({ github, context }) {
   if (isIssue) return routeIssue(github, repo, payload.issue, 0);
   if (isEdit) return routeProposal(github, repo, payload);
   if (command) {
-    if (!commands.includes(command.phase)) throw new Error(`Unsupported Spec Kit command: ${commandName(command.phase)}`);
+    if (!commands.includes(command.phase)) {
+      const meant = closestCommand(command.phase);
+      throw new Error(`Unsupported Spec Kit command: ${commandName(command.phase)}` +
+        (meant ? `. Did you mean \`${commandName(meant)}\`?` : ""));
+    }
     if (isReview && !reviewCommands.includes(command.phase)) {
       throw new Error(`${commandName(command.phase)} runs in a pull request comment, not a review`);
     }
@@ -589,9 +736,13 @@ async function route({ github, context }) {
 async function prepare({ github, context, inputs }) {
   retryReads(github);
   const repairing = Number(inputs.validation) > 0;
+  const continuing = Number(inputs.continuation) > 0;
   if (repairing && inputs.phase !== "implement") throw new Error("Only implementation repairs container test failures");
-  // A repair is re-authorized below from the maintainer's implementation run, not from the test run's actor.
-  if (!repairing && !await maintainer(github, context.repo, context.actor)) throw new Error("Maintainer permission is required");
+  if (continuing && (inputs.phase !== "implement" || repairing)) throw new Error("Only an implementation continues in chunks");
+  // A repair or a later chunk is re-authorized below from the maintainer's implementation run, not from its actor.
+  if (!repairing && !continuing && !await maintainer(github, context.repo, context.actor)) {
+    throw new Error("Maintainer permission is required");
+  }
   const run = `${context.runId}/${process.env.GITHUB_RUN_ATTEMPT}`;
   const data = { phase: inputs.phase, run, repository: `${context.repo.owner}/${context.repo.repo}` };
   if (inputs.phase === "specify") {
@@ -646,6 +797,18 @@ async function prepare({ github, context, inputs }) {
       if (inputs.phase === "remediate") {
         const review = await planReviewContext(github, context, pr);
         if (review) data.review = review;
+      }
+      let chunk = 1;
+      if (continuing) {
+        const comments = await github.paginate(github.rest.issues.listComments,
+          { ...context.repo, issue_number: pr.number, per_page: 100 });
+        const next = await continuation(github, context.repo, pr, entries, comments);
+        if (!next || next.after !== Number(inputs.continuation)) throw new Error("This implementation chunk is not eligible to continue");
+        chunk = next.chunk;
+      }
+      const tasks = inputs.phase === "implement" && !repairing && nextChunk(current.files[`${current.feature}/tasks.md`]);
+      if (tasks) {
+        data.chunk = { index: chunk, max: maxChunks, started: new Date().toISOString(), minutes: chunkMinutes, ...tasks };
       }
       if (repairing) {
         const comments = await github.paginate(github.rest.issues.listComments,
@@ -708,8 +871,13 @@ async function verify({ github, context, comment, phase }) {
   }
   // Blocking reanalysis findings are not a verification failure: the approvals job withdraws the approval
   // comment, the report lists the findings, and routing to implementation still requires a clean reanalysis.
+  // A chunk leaves later tasks open for the next one, which writeResult held to this chunk's tasks.
+  if (phase === "implement" && result.status === "partial") {
+    requireUnchanged(result, documents, current.hashes);
+    return result;
+  }
   requireResult(result, phase === "clarify" ? ["spec.md"] : documents, current.hashes);
-  if (codePhases.includes(phase) && /^\s*-\s+\[ \]\s+T\d+/m.test(current.files[`${current.feature}/tasks.md`])) {
+  if (codePhases.includes(phase) && [...taskStates(current.files[`${current.feature}/tasks.md`]).values()].includes(false)) {
     throw new Error("Implementation left unfinished tasks");
   }
   return result;
@@ -1073,7 +1241,7 @@ async function planReviewContext(github, context, pr) {
   const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pr.number, per_page: 100 });
   const entry = latestReview(comments, pr.head.sha);
   if (!entry || entry.review.run.split("/")[0] !== String(context.runId)) return undefined;
-  return { url: entry.comment.html_url, recommendation: entry.review.recommendation, items: entry.review.items };
+  return { id: entry.comment.id, url: entry.comment.html_url, recommendation: entry.review.recommendation, items: entry.review.items };
 }
 
 // Remediation changes code, so it needs a completed implementation, remediation, or apply phase on the PR.
@@ -1085,7 +1253,9 @@ async function remediable({ github, context, pr }) {
 
 // The proposal lists what the latest review leaves to the maintainer; a later review replaces it.
 // Before implementation there is nothing to apply yet, so the review's findings wait for the next review.
-async function publishProposals({ github, context, review, remediable = true }) {
+// In a planning run, remediation applies the plan review and may push on top of the reviewed commit (or leave
+// the head unchanged when no edits are needed); its findings are applied, and it proposes nothing.
+async function publishProposals({ github, context, review, remediable = true, remediation = null }) {
   retryReads(github);
   const { repo } = context;
   if (!Number.isSafeInteger(Number(review)) || Number(review) <= 0) throw new Error("Worker did not publish a review comment");
@@ -1094,14 +1264,35 @@ async function publishProposals({ github, context, review, remediable = true }) 
   if (!state || state.run.split("/")[0] !== String(context.runId)) throw new Error("Review provenance does not match this run");
   const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: state.pr });
   if (!managedPR(pr, repo)) throw new Error("Review is not on a managed draft PR");
-  if (pr.head.sha !== state.head) throw new Error("The pull request changed while it was reviewed");
+  let expectedHead = state.head;
+  if (remediation) {
+    const id = Number(remediation.comment);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Remediation did not publish a result comment");
+    const { data: comment } = await github.rest.issues.getComment({ ...repo, comment_id: id });
+    const applied = parseResult(comment);
+    if (!applied || applied.phase !== "remediate" || runOf(applied) !== String(context.runId) ||
+        Number(comment.issue_url.split("/").pop()) !== state.pr) {
+      throw new Error("Remediation provenance does not match this run");
+    }
+    if (applied.review !== posted.id) throw new Error("The pull request changed while it was reviewed");
+    if (remediation.commit) {
+      if (typeof remediation.commit !== "string" || !/^[0-9a-f]{40}$/.test(remediation.commit)) {
+        throw new Error("Invalid remediation commit");
+      }
+      expectedHead = remediation.commit;
+    }
+  }
+  if (pr.head.sha !== expectedHead) throw new Error("The pull request changed while it was reviewed");
   for (const stale of await botComments(github, repo, pr.number, (body) => proposalMarker.test(body))) {
     await github.rest.issues.deleteComment({ ...repo, comment_id: stale.id });
   }
   const actionable = state.items.filter((item) => ["auto", "proposed"].includes(item.bucket));
   const questions = state.items.filter((item) => item.bucket === "question");
-  const result = { comment_id: "", recommendation: state.recommendation, questions: questions.length, remediable: Boolean(remediable) };
-  if (!remediable || (!actionable.length && !questions.length)) return result;
+  const result = {
+    comment_id: "", recommendation: state.recommendation, questions: questions.length,
+    remediable: Boolean(remediable) && !remediation,
+  };
+  if (!result.remediable || (!actionable.length && !questions.length)) return result;
   const items = {};
   const lines = actionable.map((item, index) => {
     const id = `P${index + 1}`;
@@ -1129,12 +1320,12 @@ function runOf(result) {
 }
 
 function phaseLabel(result) {
-  return result.repair ? `Repair ${result.repair}` : labels[result.phase];
+  return result.repair ? `Repair ${result.repair}` : result.chunk ? `${labels[result.phase]} chunk ${result.chunk}` : labels[result.phase];
 }
 
-// A repair has no maintainer actor; the route job authorized it and names the PR only when it did.
+// A repair or a later chunk has no maintainer actor; the route job authorized it and names the PR only when it did.
 async function authorized(github, context, route) {
-  if (context.eventName === "workflow_run") return Number(route?.outputs?.pr) > 0;
+  if (context.eventName === "workflow_run" || context.eventName === "workflow_dispatch") return Number(route?.outputs?.pr) > 0;
   return maintainer(github, context.repo, context.actor);
 }
 
@@ -1150,6 +1341,7 @@ function linkLabel(text) {
 function outcome(result) {
   if (result.status === "blocked") return "⛔";
   if (result.status === "waiting") return "⏸";
+  if (result.status === "partial") return "⏩";
   if (["analyze", "reanalyze"].includes(result.phase) &&
       result.findings.some((finding) => blocking.includes(finding.severity))) return "⚠️";
   return "✅";
@@ -1287,6 +1479,18 @@ async function pullRequestState(github, repo, number) {
   return { pr, comments, entries, stages: current(entries) };
 }
 
+// A code phase hashes its worktree's documents into its result. The push step can skip the patch after the session
+// ended, so a result that the branch does not match, from a run that pushed no commit, never reached the pull request.
+async function lostPush(github, repo, pr, result, needs) {
+  if (!pr || !codePhases.includes(result.phase)) return false;
+  const job = { "remediate-review": "fix", "apply-review": "apply" }[result.phase] ?? result.phase;
+  if (needs[job]?.outputs?.push_commit_sha) return false;
+  // Unticked tasks do not change the document hashes, so a chunk that pushed nothing lost its work.
+  if (result.status === "partial") return true;
+  const { hashes } = await artifacts(github, repo, pr);
+  return Object.entries(result.files).some(([name, hash]) => hashes[name] !== hash);
+}
+
 async function publishStatus(github, repo, number, title, sections) {
   for (const stale of await botComments(github, repo, number, (body) => body.includes(statusMarker))) {
     await github.rest.issues.deleteComment({ ...repo, comment_id: stale.id });
@@ -1332,6 +1536,8 @@ function maintainerCommands() {
       "analyzes, and remediates the review and analysis findings on its own, then posts one approval comment " +
       "listing the API changes, ADRs, and consequential decisions with links to them.",
     "- React with 👍 to the approval comment to approve it, then comment `/speckit-implement [guidance]`. " +
+      "The implementation runs in chunks of the phases in `tasks.md`, at most " + `${maxChunkTasks} tasks each. ` +
+      `Each chunk pushes its commits, and the next one starts automatically, up to ${maxChunks} chunks per command. ` +
       "If the container tests then fail on the implementation's commit, a repair run starts automatically, " +
       `up to ${maxRepairs} times per command. Once they pass after the architecture review and its fixes, ` +
       "the pipeline marks the pull request ready for review and stops acting on it until it is a draft again.",
@@ -1400,6 +1606,14 @@ async function announce({ github, context, needs }) {
           `Follow the [workflow run](${runURL(repo, context.runId)}).`,
       ]]);
   }
+  const chunk = Number(needs.route?.outputs?.chunk);
+  if (chunk) {
+    return publishStatus(github, repo, number, `⏳ Implementing chunk ${chunk} of up to ${maxChunks}`, [
+      state ? [progress(state.stages, { active, approve, review: reviewIcon(state) })] : [], [
+        "Started automatically after the previous chunk pushed its commits. " +
+          `Follow the [workflow run](${runURL(repo, context.runId)}). Commands posted now wait until this run finishes.`,
+      ]]);
+  }
   // Runs queue per triggering issue or PR number, so only a run started on this PR holds back its later commands.
   const queued = [context.payload.pull_request?.number, context.payload.issue?.number].includes(number);
   return publishStatus(github, repo, number, `⏳ ${running[action]}`, [
@@ -1461,6 +1675,15 @@ async function report({ github, context, needs }) {
   const tip = stages[phases.filter((phase) => stages[phase]).at(-1)];
   // A failed job without its own result must not be explained by a blocker from an earlier run.
   const stopped = [last, failed || silent ? null : tip].find((entry) => entry?.result.status === "blocked");
+  // An unreadable branch must not hide the outcome this run already has, so the check only adds a note.
+  let unpushed = false, unchecked;
+  try {
+    unpushed = last && await lostPush(github, repo, state.pr, last.result, needs);
+  } catch (lookup) {
+    unchecked = lookup.message;
+  }
+  const rejected = failed && ["implement", "fix", "apply"].includes(failed[0]) &&
+    (await failedJobs(github, repo, run)).find((job) => job.name === `${failed[0]} / detection`);
   const reanalysis = stages.reanalyze && !stages.implement ? stages.reanalyze : null;
   const findings = reanalysis ? reanalysis.result.findings.filter((finding) => blocking.includes(finding.severity)) : [];
   const details = (entry) => `Details: [${entry.result.phase} report](${entry.comment.html_url})`;
@@ -1477,6 +1700,28 @@ async function report({ github, context, needs }) {
       `The [container test run](${runURL(repo, tests)}) on the last repair's commit failed in:`, "",
       ...(await failedJobs(github, repo, tests)).map((job) => `- [${cell(job.name)}](${job.url})`), "",
       `Fix the failures, or comment \`/speckit-implement\` to allow up to ${maxRepairs} more repair runs.`,
+    ];
+  } else if (rejected) {
+    title = `⛔ Threat detection rejected ${labels[jobPhase(failed[0])]}`;
+    lines = [
+      `The [threat detection job](${rejected.url}) flagged this run's changes, so none of them reached the pull request, ` +
+        "including the phase report. The job's log gives the reasons. Commits that earlier runs pushed stay on the branch.",
+      "", `Review the flagged change in the [workflow run](${runURL(repo, run)}). ` +
+        (failed[0] === "implement" ? "Then comment `/speckit-implement` to run it again from the current commit." :
+          "Then comment `/architecture-review` to review the current commit again."),
+    ];
+  } else if (unpushed) {
+    title = `⛔ ${phaseLabel(last.result)} pushed nothing`;
+    lines = [
+      "Its work is not on the pull request: the branch does not match the documents in its result, " +
+        "and the run pushed no commit. The push step rejects the whole patch when one commit touches a file " +
+        "outside the phase's allowed files, for example after a merge of the default branch brings in its `.github/` changes.",
+      "", `Check the \`safe_outputs\` job of the [workflow run](${runURL(repo, run)}) for the reason. ` +
+        "If the branch is behind the default branch, update it.", "",
+      reviewPhases.includes(last.result.phase) ?
+        "Then comment `/architecture-review` to review the current commit again." :
+        "Then comment `/speckit-implement` to run the phase again from the current commit.", "",
+      details(last),
     ];
   } else if (stopped) {
     title = `⛔ ${phaseLabel(stopped.result)} is blocked`;
@@ -1517,6 +1762,25 @@ async function report({ github, context, needs }) {
       title = "⛔ Could not mark the pull request ready for review";
       lines = [quoted(error.message), "", `The [container tests](${tests}) passed. Mark the pull request ready for review yourself.`];
     }
+  } else if (stages.implement?.result.status === "partial") {
+    const done = stages.implement.result.chunk;
+    const next = Number(needs.continue?.outputs?.chunk);
+    const { feature, files } = await artifacts(github, repo, state.pr);
+    const tasks = [...taskStates(files[`${feature}/tasks.md`]).values()];
+    const count = `${tasks.filter(Boolean).length} of ${tasks.length} tasks are done`;
+    if (needs.continue?.result === "success" && next) {
+      title = `⏩ Implementing, chunk ${next} is queued`;
+      lines = [`Chunk ${done} is on the pull request, and ${count}. Chunk ${next} starts automatically in a new workflow run.`];
+    } else if (done >= maxChunks) {
+      title = `⏸ Implementation paused after ${maxChunks} chunks`;
+      lines = [`Chunk ${done} is on the pull request, and ${count}.`, "",
+        `Comment \`/speckit-implement\` to continue from the current commit with up to ${maxChunks} more chunks.`];
+    } else {
+      title = `⏸ Implementation paused after chunk ${done}`;
+      lines = [`Chunk ${done} is on the pull request, and ${count}, but the next chunk did not start.`, "",
+        "Comment `/speckit-implement` to continue from the current commit."];
+    }
+    lines.push("", details(stages.implement));
   } else if (findings.length) {
     title = `⚠️ ${findings.length} blocking finding${findings.length === 1 ? "" : "s"}`;
     lines = [
@@ -1559,7 +1823,11 @@ async function report({ github, context, needs }) {
     title = "Waiting for a command";
     lines = ["Comment `/speckit-plan [guidance]` to continue the pipeline."];
   }
-  if (!error && !failed && !stopped) lines.push(...reviewLines(needs, repo, number));
+  if (!error && !failed && !stopped && !unpushed && !rejected) lines.push(...reviewLines(needs, repo, number));
+  if (unchecked) {
+    lines.push("", `Could not check whether this run's work reached the pull request: ${unchecked}. ` +
+      "Compare the pull request's commits with the phase report.");
+  }
   const data = await publishStatus(github, repo, number, title, [
     state ? [progress(stages, { approve, review: reviewIcon(state) })] : [],
     ["### Next step", "", ...lines],
@@ -1604,13 +1872,32 @@ function writeResult() {
     if (fs.existsSync(file)) files[file] = localFile(file);
   }
   if (!files[`${feature}/spec.md`]) throw new Error("Feature specification is missing");
-  if (codePhases.includes(context.phase) && draft.status === "complete") {
+  const chunk = context.phase === "implement" && !context.validation ? context.chunk : undefined;
+  if (draft.status === "partial" && !chunk) throw new Error("Only an implementation chunk reports partial");
+  const states = taskStates(files[`${feature}/tasks.md`]);
+  if (chunk && ["complete", "partial"].includes(draft.status)) {
+    const beyond = chunk.later.filter((id) => states.get(id));
+    if (beyond.length) throw new Error(`Tasks outside this chunk are ticked: ${beyond.join(", ")}. Leave them to the next chunk`);
+  }
+  if (draft.status === "partial") {
+    if (!chunk.later.length) throw new Error("The last chunk reports complete or blocked, not partial");
+    const done = chunk.tasks.filter((id) => states.get(id));
+    const overtime = Date.now() - Date.parse(chunk.started) >= chunkMinutes * 60000;
+    if (!done.length || (done.length < chunk.tasks.length && !overtime)) {
+      throw new Error(`A partial chunk completes all of its tasks, or at least one after ${chunkMinutes} minutes`);
+    }
+    if (!/^[0-9a-f]{40}$/.test(context.head)) throw new Error("Invalid chunk head");
+    if (execFileSync("git", ["rev-list", "--count", `${context.head}..HEAD`], { encoding: "utf8" }).trim() === "0") {
+      throw new Error("A partial chunk commits its work");
+    }
+  }
+  if (codePhases.includes(context.phase) && ["complete", "partial"].includes(draft.status)) {
     if (context.validation && !/^[0-9a-f]{40}$/.test(context.head)) throw new Error("Invalid repair head");
     // CI only reruns on a new commit, so a repair that changes nothing must hand the failure to the maintainer.
     if (context.validation && execFileSync("git", ["rev-list", "--count", `${context.head}..HEAD`], { encoding: "utf8" }).trim() === "0") {
       throw new Error("A repair that commits nothing must report blocked with the failure it could not fix");
     }
-    if (/^\s*-\s+\[ \]\s+T\d+/m.test(files[`${feature}/tasks.md`] || "") ||
+    if ((draft.status === "complete" && [...states.values()].includes(false)) ||
         !draft.checks?.includes("just check") ||
         !draft.checks.some((command) => /^just (test[\w-]*|web-test|cdk-test|verify)(\s|$)/.test(command))) {
       throw new Error("Implementation requires completed tasks, just check, and matching test suites");
@@ -1660,7 +1947,9 @@ function writeResult() {
     status: draft.status, findings: draft.findings, questions: draft.questions,
     answer_id: context.answer?.id || context.previous?.answer_id || 0,
     summary: draft.summary.trim(),
+    ...(context.phase === "remediate" && context.review?.id ? { review: context.review.id } : {}),
     ...(context.validation ? { repair: context.validation.round } : {}),
+    ...(chunk ? { chunk: chunk.index } : {}),
     ...(analysis ? { approvals } : {}),
     ...(context.phase === "clarify" ? { clarifications } : {}),
     ...(draft.status === "blocked" ? { next_step: draft.next_step } : {}),
@@ -1705,7 +1994,7 @@ module.exports = {
   artifactHashes, parseCommand, parseResult, route, requireResult, prepare, verify, publishApprovals, publishClarifications,
   announce, report,
   continuesToPlan, managedPR, validateReviewState, parseReview, latestReview, parseProposal, publishProposals,
-  remediable, reviewDimensions, testTarget, dispatchTests, retryReads, pipelineBot,
+  remediable, reviewDimensions, testTarget, dispatchTests, retryReads, pipelineBot, nextChunk, chunkTarget, dispatchChunk,
 };
 
 if (require.main === module) {

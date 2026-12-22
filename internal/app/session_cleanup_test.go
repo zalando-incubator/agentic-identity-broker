@@ -164,7 +164,7 @@ func TestBuilder_ShutdownDrainsTokenCommitAndRejectsBackgroundWork(t *testing.T)
 		// Replace only the session service to gate its commit; retain the builder's shutdown chain.
 		require.NoError(t, application.OAuth2SessionService.Close(context.Background()))
 		application.OAuth2SessionService = oauth2session.NewOAuth2SessionService(
-			application.ProviderService, adapter.UserSessions(), refreshRepo, nil, nil, encryption,
+			application.ProviderService, adapter.UserSessions(), adapter.UserSessionQueries(), refreshRepo, nil, nil, encryption,
 			&http.Client{Transport: shutdownTokenTransport(func(*http.Request) (*http.Response, error) {
 				requests.Add(1)
 				return &http.Response{
@@ -188,7 +188,7 @@ func TestBuilder_ShutdownDrainsTokenCommitAndRejectsBackgroundWork(t *testing.T)
 			require.NoError(t, err)
 			expiry := time.Now().Add(2 * time.Minute)
 			session := &domstorage.UserSession{
-				ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, TokenType: "Bearer",
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID, TokenType: "Bearer",
 				EncryptedAccessToken: access, EncryptedRefreshToken: refresh, AccessTokenExpiresAt: &expiry,
 				EncryptionContext: domstorage.EncryptionContext{ServiceID: serviceID},
 			}

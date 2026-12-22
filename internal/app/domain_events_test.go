@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
+	domainstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/storagefake"
@@ -59,6 +61,52 @@ func TestBuilderDomainEventPipeline(t *testing.T) {
 			assert.Empty(t, output.String())
 		})
 	}
+}
+
+type ledgerIsolationAgentGrant struct {
+	ports.AgentGrantRepository
+	row *domainstorage.UserGrant
+}
+
+func (r *ledgerIsolationAgentGrant) Delete(context.Context, id.AgentID, *domainstorage.GrantRevision) (*domainstorage.UserGrant, error) {
+	row := r.row
+	r.row = nil
+	return row, nil
+}
+
+type ledgerIsolationAgentReader struct {
+	ports.AgentGrantAgentReader
+	agent *domainstorage.Agent
+}
+
+func (r ledgerIsolationAgentReader) Get(context.Context, id.AgentID) (*domainstorage.Agent, error) {
+	return r.agent, nil
+}
+
+func TestBuilderAgentGrantDeleteDoesNotEnterHumanLedger(t *testing.T) {
+	store := storagefake.New()
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
+	var output bytes.Buffer
+	application, err := NewBuilder().WithConfig(domainEventsBuilderConfig(true)).WithStorage(store).
+		WithLogger(slog.New(slog.NewJSONHandler(&output, nil))).WithJWKSPublisher(&mockJWKSPublisher{}).Build()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, application.Shutdown(context.Background())) })
+	agentID := id.NewAgentID()
+	principal := id.NewPrincipal(agentID.String())
+	repo := &ledgerIsolationAgentGrant{row: &domainstorage.UserGrant{ID: id.NewGrantID(), Version: 1,
+		PrincipalKind: id.PrincipalKindAgent, Principal: principal, AgentID: agentID}}
+	service := consent.NewAgentGrantService(repo, ledgerIsolationAgentReader{agent: &domainstorage.Agent{ID: agentID}}, application.Logger)
+	require.NoError(t, service.Delete(t.Context(), agentID.String(), nil))
+	assert.Nil(t, repo.row)
+	assert.Contains(t, output.String(), `"event":"consent.agent_grant.revoked"`)
+	assert.NotContains(t, output.String(), `"event":"consent.grant.revoked"`)
+	count, err := store.DomainEventRetention().DeleteRecordedBefore(t.Context(), time.Now().Add(time.Hour), 100)
+	require.NoError(t, err)
+	assert.Zero(t, count, "operational self-grant audit must not create any owner-visible ledger row")
+	application.Logger.InfoContext(t.Context(), "human event", "event", builderDomainEvent, "principal", principal)
+	count, err = store.DomainEventRetention().DeleteRecordedBefore(t.Context(), time.Now().Add(time.Hour), 100)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count, "the enabled ledger still accepts typed same-text human records")
 }
 
 func TestBuilderDomainEventsRequiresAppender(t *testing.T) {

@@ -36,6 +36,35 @@ func (r observedSessionReads) FindByPrincipalAndService(ctx context.Context, pri
 	return session, err
 }
 
+func TestHandleCallback_WritesExplicitHumanKindForUUIDPrincipal(t *testing.T) {
+	ctx := context.Background()
+	service, _, sessions, _, _, providers := setupServiceWithConfig(t, nil)
+	principal := id.Principal(id.NewAgentID().String())
+	serviceID := id.NewServiceID()
+	provider := createTestService(serviceID)
+	endpoint := createMockOAuth2TokenEndpoint(t, mockTokenConfig{
+		accessToken: "human-access", tokenType: "Bearer", expiresIn: 3600,
+		refreshToken: "human-refresh", scope: "repo",
+	})
+	defer endpoint.Close()
+	provider.Endpoints.TokenEndpoint = endpoint.URL
+	require.NoError(t, providers.Create(ctx, provider))
+	flow, err := service.InitiateOAuth2Flow(ctx, principal, serviceID, "https://example.com/sessions")
+	require.NoError(t, err)
+	result, err := service.HandleCallback(ctx, principal, &oauth2session.HandleCallbackRequest{
+		ServiceID: serviceID, Code: "authorization-code", State: flow.StateToken,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Session)
+	assert.Equal(t, id.PrincipalKindHuman, result.Session.PrincipalKind)
+	assert.Equal(t, principal, result.Session.Principal)
+	stored, err := sessions.FindByPrincipalAndService(ctx, principal, serviceID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Equal(t, id.PrincipalKindHuman, stored.PrincipalKind)
+	assert.Equal(t, principal, stored.Principal)
+}
+
 func TestGetValidAccessToken_ConcurrentJoinersDecryptRotatingRefresh(t *testing.T) {
 	ctx := context.Background()
 	_, _, sessions, _, _, providers := setupServiceWithConfig(t, nil)
@@ -80,6 +109,7 @@ func TestGetValidAccessToken_ConcurrentJoinersDecryptRotatingRefresh(t *testing.
 	expired := time.Now().Add(-time.Hour)
 	session := &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             principal,
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  encryptedAccess,
@@ -96,8 +126,8 @@ func TestGetValidAccessToken_ConcurrentJoinersDecryptRotatingRefresh(t *testing.
 	const callers = 8
 	reads := make(chan struct{}, callers)
 	service := oauth2session.NewOAuth2SessionService(
-		providers, observedSessionReads{UserSessionRepository: sessions, reads: reads},
-		sessions.(ports.UserSessionRefreshRepository), nil, nil, enc, &http.Client{}, nil,
+		providers, observedSessionReads{UserSessionRepository: sessions, reads: reads}, sessions,
+		sessions, nil, nil, enc, &http.Client{}, nil,
 		oauth2session.DefaultConfig(), slog.Default(),
 	)
 	type result struct {
@@ -204,6 +234,7 @@ func TestForceRefreshSession_ConcurrentRotatingRefresh(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
 		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
 		Principal:             principal,
 		ServiceID:             serviceID,
 		EncryptedAccessToken:  encryptedAccess,
@@ -391,7 +422,7 @@ func (s *refreshLogSink) waitForEvent(t *testing.T, event string) {
 
 type loggedRefreshFixture struct {
 	service   *oauth2session.OAuth2SessionService
-	sessions  ports.UserSessionRepository
+	sessions  *testSessionRepository
 	session   *storage.UserSession
 	principal id.Principal
 	serviceID id.ServiceID
@@ -415,14 +446,14 @@ func newLoggedRefreshFixture(t *testing.T, endpoint string, accessExpiry time.Ti
 	refresh, err := encryption.Encrypt(ctx, []byte("old-refresh"), encryptionContext)
 	require.NoError(t, err)
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: &accessExpiry, RefreshRejectedAt: refreshRejectedAt,
 		Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 		InitiatedAt: time.Now(), CreatedAt: time.Now(),
 	}
 	require.NoError(t, sessions.Create(ctx, session))
-	refreshRepo := sessions.(ports.UserSessionRefreshRepository)
+	var refreshRepo ports.UserSessionRefreshRepository = sessions
 	if len(wrap) > 0 {
 		refreshRepo = wrap[0](refreshRepo)
 	}
@@ -432,7 +463,7 @@ func newLoggedRefreshFixture(t *testing.T, endpoint string, accessExpiry time.Ti
 	if configure != nil {
 		configure(&config)
 	}
-	service := oauth2session.NewOAuth2SessionService(providers, sessions, witness, grants, agents, encryption,
+	service := oauth2session.NewOAuth2SessionService(providers, sessions, sessions, witness, grants, agents, encryption,
 		&http.Client{}, nil, config, slog.New(slog.NewJSONHandler(logs, nil)))
 	return loggedRefreshFixture{service: service, sessions: sessions, session: session, principal: principal, serviceID: serviceID, logs: logs}
 }
@@ -654,7 +685,7 @@ func TestSweepRefreshSuccessEvent_FollowsCommittedUpdate(t *testing.T) {
 	}))
 	defer upstream.Close()
 	fixture := newLoggedRefreshFixture(t, upstream.URL, time.Now().Add(time.Minute), nil, nil)
-	sweeper := oauth2session.NewSessionSweepService(fixture.sessions.(ports.UserSessionExpiryRepository), fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
+	sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
 	result, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 	require.NoError(t, err)
 	assertSweepCounts(t, result, 1, 0, 0, false)
@@ -687,7 +718,7 @@ func TestSweepRefreshFailureEvent_ClassifiesEachFailedCandidate(t *testing.T) {
 			}))
 			defer upstream.Close()
 			fixture := newLoggedRefreshFixture(t, upstream.URL, time.Now().Add(time.Minute), nil, nil)
-			sweeper := oauth2session.NewSessionSweepService(fixture.sessions.(ports.UserSessionExpiryRepository), fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
+			sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
 			result, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 			require.NoError(t, err)
 			assertSweepCounts(t, result, 0, 0, 1, false)
@@ -740,7 +771,7 @@ func TestRefreshFailureEvent_CommitFailureNeverReportsSuccess(t *testing.T) {
 				assert.Equal(t, "old-access", token)
 				fixture.logs.waitForEvent(t, "session.oauth2.refresh_failed")
 			case oauth2session.RefreshTriggerSweep:
-				sweeper := oauth2session.NewSessionSweepService(fixture.sessions.(ports.UserSessionExpiryRepository), fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
+				sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))
 				_, err := sweeper.Sweep(ctx, oauth2session.SweepRequest{Lookahead: 5 * time.Minute, PageSize: 2})
 				assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailPersistenceFailed)
 			}

@@ -124,7 +124,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		// NOTE: Grant must use agent.ID (internal UUID) because token exchange service
 		// resolves agent client_id (from JWT "azp" claim) to agent UUID via AgentRepository,
 		// then looks up grants by principal + agent.ID.
-		grant := fixtures.ActiveGrant(principal, agent.ID.String(), githubService.ID.String(), []string{"repo", "user"})
+		grant := fixtures.ActiveGrant(principal, agent.ID, githubService.ID, []string{"repo", "user"})
 		err = testStorage.UserGrants().Create(ctx, grant)
 		Expect(err).NotTo(HaveOccurred())
 
@@ -530,7 +530,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Delete the grant that was created in BeforeEach so this principal has no grant
 			ctx := context.Background()
 			// Get the active grant first to delete it
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			// Delete each active grant for this principal+agent combination
 			for _, g := range activeGrants {
@@ -568,14 +568,14 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Replace the active grant with a revoked one (ValidUntil set to past)
 			ctx := context.Background()
 			// First delete the active grant created in BeforeEach
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			for _, g := range activeGrants {
 				err := testStorage.UserGrants().Delete(ctx, g.ID)
 				Expect(err).NotTo(HaveOccurred())
 			}
 			// Seed an active grant via production storage, then backdate valid_until in PostgreSQL.
-			revokedGrant := fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"repo", "user"})
+			revokedGrant := fixtures.ActiveGrant(principal, agent.ID, fixtures.GitHubService().ID, []string{"repo", "user"})
 			err = testStorage.UserGrants().Create(ctx, revokedGrant)
 			Expect(err).NotTo(HaveOccurred())
 			err = bootstrap.SetGrantValidUntil(ctx, testStorage, revokedGrant.ID, time.Now().Add(-time.Hour))
@@ -609,12 +609,12 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: The user's only grant for the agent covers a different service, and the
 			// stored GitHub session would need a refresh if it were ever read.
 			ctx := context.Background()
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			for _, g := range activeGrants {
 				Expect(testStorage.UserGrants().Delete(ctx, g.ID)).To(Succeed())
 			}
-			otherServiceGrant := fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"})
+			otherServiceGrant := fixtures.ActiveGrant(principal, agent.ID, fixtures.PlaceholderServiceID, []string{"read"})
 			Expect(testStorage.UserGrants().Create(ctx, otherServiceGrant)).To(Succeed())
 			Expect(testStorage.UserSessions().Create(ctx, fixtures.ExpiredGitHubSessionForPrincipal(principal))).To(Succeed())
 			mockUpstream.WithSuccessfulTokenResponse().WithAccessToken("must-not-be-issued")
@@ -648,14 +648,14 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: User with expired grant
 			ctx := context.Background()
 			// First delete the active grant created in BeforeEach
-			activeGrants, err := testStorage.UserGrants().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
+			activeGrants, err := testStorage.UserGrantQueries().ListByPrincipalAndAgent(ctx, id.Principal(principal), agent.ID)
 			Expect(err).NotTo(HaveOccurred())
 			for _, g := range activeGrants {
 				err := testStorage.UserGrants().Delete(ctx, g.ID)
 				Expect(err).NotTo(HaveOccurred())
 			}
 			// Seed an active grant via production storage, then backdate valid_until in PostgreSQL.
-			expiredGrant := fixtures.ActiveGrant(principal, agent.ID.String(), fixtures.GitHubService().ID.String(), []string{"repo", "user"})
+			expiredGrant := fixtures.ActiveGrant(principal, agent.ID, fixtures.GitHubService().ID, []string{"repo", "user"})
 			err = testStorage.UserGrants().Create(ctx, expiredGrant)
 			Expect(err).NotTo(HaveOccurred())
 			err = bootstrap.SetGrantValidUntil(ctx, testStorage, expiredGrant.ID, time.Now().Add(-time.Hour))
@@ -877,7 +877,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Also create grant for the other principal so the error is about session, not grant
-			grantForOther := fixtures.ActiveGrant(anotherPrincipal, agent.ID.String(), githubID.String(), []string{"repo", "user"})
+			grantForOther := fixtures.ActiveGrant(anotherPrincipal, agent.ID, githubID, []string{"repo", "user"})
 			err = testStorage.UserGrants().Create(ctx, grantForOther)
 			Expect(err).NotTo(HaveOccurred())
 
@@ -909,7 +909,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		It("[US5-S2] should return 400 invalid_grant when tokens fully expired", func() {
 			// Given: Both access and refresh tokens expired
 			ctx := context.Background()
-			fullyExpiredSession := fixtures.FullyExpiredSessionForPrincipal(principal, githubID.String())
+			fullyExpiredSession := fixtures.FullyExpiredSessionForPrincipal(principal, githubID)
 			err := testStorage.UserSessions().Create(ctx, fullyExpiredSession)
 			Expect(err).NotTo(HaveOccurred())
 
@@ -963,7 +963,7 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			// Create grant for admin so error is specifically about session
-			grantForAdmin := fixtures.ActiveGrant(anotherPrincipal, agent.ID.String(), githubID.String(), []string{"repo", "user"})
+			grantForAdmin := fixtures.ActiveGrant(anotherPrincipal, agent.ID, githubID, []string{"repo", "user"})
 			err = testStorage.UserGrants().Create(ctx, grantForAdmin)
 			Expect(err).NotTo(HaveOccurred())
 
@@ -1454,8 +1454,8 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 				// Grant the resolve agent access to the GitHub service
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					resolveAgent.ID.String(),
-					githubService.ID.String(),
+					resolveAgent.ID,
+					githubService.ID,
 					[]string{"repo", "user"},
 				)
 				Expect(resolveStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())
@@ -1592,8 +1592,8 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
-					resolveAgent.ID.String(),
-					githubService.ID.String(),
+					resolveAgent.ID,
+					githubService.ID,
 					[]string{"repo", "user"},
 				)
 				Expect(resolveStorage.UserGrants().Create(ctx, grant)).ToNot(HaveOccurred())

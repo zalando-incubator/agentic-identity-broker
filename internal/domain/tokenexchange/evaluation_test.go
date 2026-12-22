@@ -100,9 +100,10 @@ func newEvaluationFixture(t *testing.T) *evaluationFixture {
 		},
 	}
 	grant := &storagedomain.UserGrant{
-		ID:        id.NewGrantID(),
-		AgentID:   agentID,
-		Principal: id.Principal("alice@example.com"),
+		ID:            id.NewGrantID(),
+		AgentID:       agentID,
+		PrincipalKind: id.PrincipalKindHuman,
+		Principal:     id.Principal("alice@example.com"),
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			testCapabilities.Grant(writerPSID, otherSvcID, serviceID),
 			testCapabilities.Grant(readerPSID, serviceID),
@@ -157,7 +158,7 @@ func (f *evaluationFixture) newService(t *testing.T) *AccessEvaluationService {
 	providerService := newTestProviderService(f.serviceRepo)
 	psService := permissionset.NewPermissionSetService(f.psRepo, f.grantRepo, slog.Default())
 	t.Cleanup(psService.Close)
-	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, nil, nil, nil, slog.Default())
+	consentService := consent.NewService(f.agentRepo, providerService, f.grantRepo, f.grantRepo, nil, nil, nil, nil, slog.Default())
 	resolver, err := NewGrantResolver(jwtValidator, celEvaluator, providerService, consentService, psService, f.agentRepo, "https://broker.example.com/")
 	require.NoError(t, err)
 	svc, err := NewAccessEvaluationService(resolver.WithCapabilities(f.capabilities), f.canonical)

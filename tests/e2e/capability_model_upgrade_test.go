@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -57,7 +58,7 @@ const journey2LegacyGrants = `
 		 '2026-11-27 09:00:00', '2026-11-27 09:30:00');
 `
 
-func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
+func journey2Service(serviceID id.ServiceID, canonicalID, name, resource, providerURL, scope string) *model.ThirdpartyOAuth2ProviderEntity {
 	service := fixtures.ServiceWithID(serviceID)
 	service.CanonicalID = ptr.To(canonicalID)
 	service.DisplayName = name
@@ -68,7 +69,7 @@ func journey2Service(serviceID, canonicalID, name, resource, providerURL, scope 
 	return service
 }
 
-// upgradeBroker is the production broker started on a database migrated from 053 to 057.
+// upgradeBroker starts only after the historical schema has all production migrations applied.
 type upgradeBroker struct {
 	*capabilityEnv
 	clientAssertion string
@@ -135,12 +136,27 @@ var _ = Describe("Capability Model Upgrade", func() {
 			Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 10 * time.Second}}
 
 		By("seeding Journey 2 before the upgrade, at migration 053")
-		legacy, err := storageadapter.NewAdapter(&config.Storage, logger)
+		db, err := sql.Open("pgx", postgres.ConnectionURL)
 		Expect(err).NotTo(HaveOccurred())
-		github := journey2Service(journey2GitHubID, "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
-		slack := journey2Service(journey2SlackID, "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		github := journey2Service(id.MustParseServiceID(journey2GitHubID), "github-production", "GitHub Production", journey2GitHubURI, env.upstream.URL(), journey2GitHubScope)
+		slack := journey2Service(id.MustParseServiceID(journey2SlackID), "slack", "Slack", journey2SlackURI, env.upstream.URL(), journey2SlackScope)
 		for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
-			Expect(legacy.Services().Create(ctx, service)).To(Succeed())
+			scopes, err := json.Marshal([]map[string]string{{"scope_value": service.Scopes[0].ScopeValue, "description": service.Scopes[0].Description}})
+			Expect(err).NotTo(HaveOccurred())
+			secret, err := service.Secret.GetCiphertext()
+			Expect(err).NotTo(HaveOccurred())
+			_, err = db.ExecContext(ctx, `INSERT INTO thirdparty_oauth2_services
+  (id, canonical_id, display_name, client_id, client_secret_encrypted, issuer_uri, enable_discovery,
+   token_endpoint, authorize_endpoint, scopes, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+				service.ID, service.CanonicalID, service.DisplayName, service.ClientID, secret, service.IssuerURI,
+				service.Discovery.EnableDiscovery, service.Endpoints.TokenEndpoint, service.Endpoints.AuthorizeEndpoint,
+				scopes, service.CreatedAt, service.UpdatedAt)
+			Expect(err).NotTo(HaveOccurred())
+			_, err = db.ExecContext(ctx, `INSERT INTO service_protected_resources (resource_uri, service_id) VALUES ($1,$2)`,
+				service.ProtectedResources[0], service.ID)
+			Expect(err).NotTo(HaveOccurred())
 		}
 		agent := fixtures.ValidAgent()
 		agent.ID = id.MustParseAgentID(journey2AgentID)
@@ -150,25 +166,38 @@ var _ = Describe("Capability Model Upgrade", func() {
 			{ServiceID: github.ID, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{journey2GitHubScope}},
 			{ServiceID: slack.ID, RequirementType: storage.RequirementTypeOptional, RequiredScopes: []string{journey2SlackScope}},
 		}
-		db, err := sql.Open("pgx", postgres.ConnectionURL)
-		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 		_, err = db.ExecContext(ctx, journey2LegacySet)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(legacy.Agents().Create(ctx, agent)).To(Succeed())
+		permissionSets, err := json.Marshal(agent.PermissionSets)
+		Expect(err).NotTo(HaveOccurred())
+		serviceRequirements, err := json.Marshal(agent.ServiceRequirements)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = db.ExecContext(ctx, `INSERT INTO agents
+  (id, client_id, display_name, description, permission_sets, service_requirements, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, agent.ID, agent.ClientID, agent.DisplayName, agent.Description,
+			permissionSets, serviceRequirements, agent.CreatedAt, agent.UpdatedAt)
+		Expect(err).NotTo(HaveOccurred())
 		for _, principal := range []string{"alice@example.com", "bob@example.com"} {
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2GitHubID, []string{journey2GitHubScope}))).To(Succeed())
-			Expect(legacy.UserSessions().Create(ctx, fixtures.SessionForServiceWithScopes(principal, journey2SlackID, []string{journey2SlackScope}))).To(Succeed())
+			for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{github, slack} {
+				session := fixtures.SessionForServiceWithScopes(principal, service.ID, []string{service.Scopes[0].ScopeValue})
+				_, err = db.ExecContext(ctx, `INSERT INTO user_sessions
+  (id, principal, service_id, encrypted_access_token, encrypted_refresh_token, token_type,
+   access_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, session.ID, session.Principal, session.ServiceID,
+					session.EncryptedAccessToken, session.EncryptedRefreshToken, session.TokenType, session.AccessTokenExpiresAt,
+					pq.Array(session.Scope), session.EncryptionContext, session.InitiatedAt, session.CreatedAt, session.UpdatedAt)
+				Expect(err).NotTo(HaveOccurred())
+			}
 		}
-		Expect(legacy.Close(ctx)).To(Succeed())
 		_, err = db.ExecContext(ctx, journey2LegacyGrants, id.NewGrantID().String(), id.NewGrantID().String())
 		Expect(err).NotTo(HaveOccurred())
 
-		By("applying the production migrations up to 057")
-		Expect(postgres.MigrateTo(57)).To(Succeed())
+		By("closing historical writers before applying all production migrations")
+		Expect(db.Close()).To(Succeed())
+		Expect(postgres.MigrateTo(0)).To(Succeed())
 		version, dirty, err := postgres.MigrationVersion()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(version).To(Equal(uint(57)))
+		Expect(version).To(Equal(uint(63)))
 		Expect(dirty).To(BeFalse())
 
 		By("starting the dual servers on the migrated store")

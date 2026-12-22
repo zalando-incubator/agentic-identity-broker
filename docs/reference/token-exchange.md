@@ -359,6 +359,7 @@ Provider client-authentication rejection instead indicates broker configuration 
 Credential-file availability failures use `credential_source_unavailable` with outcome `infrastructure_error` at the affected session stage.
 They return `server_error` without a recovery URI. Missing or mismatched established client identity instead uses `credential_identity_changed`, `reauth_required`, and `reauthenticate` targeting `provider_session`.
 Identity failures return `invalid_grant` with the same service-specific `error_uri` before provider authentication.
+A Client-ID Invalidation also uses `credential_identity_changed`: the session's established client ID is no longer current after an Admin API change of the service's client ID, or because the service's client-ID file holds a different value. The response is `400 invalid_grant` with the same recovery `error_uri`, even when the access token has not expired. The broker releases no token and sends no provider request until the user reconnects. A revert of the client ID does not restore the session.
 
 Session `OperationError` carries immutable operation/detail/kind/dependency/status/allowlisted-code metadata.
 Origin metadata maps to exchange diagnostics without inspecting error text.

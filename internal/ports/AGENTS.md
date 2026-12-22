@@ -35,15 +35,23 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 | `internal/ports/oauth2_mode_config.go` | `OAuth2ModeConfig` | Resolved proxy, local, and hybrid configuration |
 | `internal/ports/oauth2_token_proxy.go` | `OAuth2TokenProxy`, `TokenProxyResponse`, `TokenOutcomeService` | Transport ownership and token-response policy |
 | `internal/ports/oauth2server.go` | `SigningKeyManager`, `SigningKeyBootstrapCoordinator`, credential interfaces | Signing-key lifecycle, coordinated bootstrap, and broker credentials |
+| `internal/ports/principal_policy.go` | `PrincipalPolicy` | How the broker renders a principal into log records and the ledger (`Render`), and whether that rendering is declared deterministic and one-to-one (`OwnerMatchable`). `internal/adapters/telemetry` implements it. The activity service serves a user their ledger rows only while `OwnerMatchable` is true. |
 | `internal/ports/server.go` | `HealthState`, `ComponentHealth` | Server lifecycle: starting, healthy, shutting down, unhealthy. Component health: healthy or degraded |
 | `internal/ports/storage.go` | Repository and transaction interfaces, including `ClientAssertionReplayRepository` | Entity persistence, approval sync, and session refresh. The replay repository atomically consumes `(client_id, jti)` and removes expired records. `ServiceAccountRepository` holds service-scoped service accounts with version preconditions. Sentinels: `ErrNotFound`, `ErrServiceAccountCanonicalIDConflict`, `ErrServiceAccountVersionMismatch` |
+| `internal/ports/storage.go` | `AgentGrantRepository`, `AgentGrantAgentReader` | Agent-kind grant lifecycle with `(GrantID, Version)` preconditions and read-only Agent definition resolution. Revision conflicts return `ErrAgentGrantVersionMismatch` |
+| `internal/ports/storage.go` | `ServiceAccountCeilingReader`, `ServiceAccountLinkRepository` | Read credential-free linked account ceilings in one snapshot and check whether any Agent links an account |
+| `internal/ports/storage.go` | `AgentServiceAccountLinkLoader` | Fill Agent account links in one query. `AgentRepository` reads leave links unloaded; admin reads, agent updates and reconciliation, and the `AgentGrantAgentReader` adapter load them |
+| `internal/ports/storage.go` | `PermissionSetGrantReferenceCounter`, `CapabilityGrantReferenceCounter`, `ServiceSessionReferenceCounter` | Count active grants or sessions of every principal kind to protect permission-set, capability, and service deletion or identity changes |
 | `internal/ports/storage.go` | `CapabilityModelWriteLock`, `WithCapabilityModelWriteLock` | Cross-replica lock for capability-model writes whose checks read other entities (agents, permission sets, capability groups, grants). A nil lock runs the write directly |
-| `internal/ports/storage.go` | `DomainEventAppender`, `DomainEventRetention`, `DomainEventReferenceReader` | Append immutable domain events, delete expired rows, and read operator-defined display names for event references in one read. No ledger read or update port. |
+| `internal/ports/storage.go` | `DomainEventAppender`, `DomainEventRetention`, `DomainEventReferenceReader`, `DomainEventOwnerReader` | Append immutable domain events, delete expired rows, read operator-defined display names for event references in one read, and read the occurrences of one owner in ledger order (`ListByPrincipal`). `DomainEventOwnerReader` is the only ledger read port. No port updates an occurrence. |
 | `internal/ports/thirdparty_provider.go` | Provider and canonical-ID repositories | Provider storage and protected-resource mutation results |
 
 ## Rules
 
 - **Interface scope**: Expose only operations that consumers need. Justify each new operation.
+- **Driven ports**: Mark each driven port interface, such as a repository or the transaction manager, with the line `//repolint:drivenport` at the end of its doc comment.
+  Each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go` has the mark. Service contracts, such as `SigningKeyManager` or `OAuth2Service`, do not.
+  The `portbypass` analyzer in `tools/repolint/portbypass.go` rejects a use of a marked interface's methods in `internal/adapters/http/`. It also rejects an unknown or misplaced `//repolint:` directive.
 - **Business logic**: Keep workflows in domain services. Read existing DTO helpers before adding boundary validation or constructors.
 - **New boundaries**: Record architectural decisions in an ADR, as required by Constitution Principle II.
 - **DTOs**: Reuse the owning domain type unless the boundary needs a separate representation.

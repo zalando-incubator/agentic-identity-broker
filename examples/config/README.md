@@ -224,7 +224,7 @@ This [broker configuration example](protected-resource-discovery.yaml) uses Post
 ./agentic-identity-broker --config ./examples/config/protected-resource-discovery.yaml
 ```
 
-The optional `third_party_oauth2.client_name` names the broker or its platform. DCR requires a non-blank value. Startup, manual services, and hosted CIMD do not require it. A service's `display_name` does not supply the DCR name.
+The optional `third_party_oauth2.client_name` names the broker or its platform. DCR requires a non-blank value. Startup, manual services, and hosted CIMD do not require it, but hosted CIMD documents publish it as `client_name`, and authorization servers that follow the MCP authorization specification reject a document without one. A service's `display_name` does not supply the name.
 
 Hosted CIMD and DCR require a stable, public HTTPS `server.enduser.public_url`. DCR uses this URL for its OAuth2 callback. If no usable CIMD key exists, generate an ES256 client-authentication key with `POST /api/cimd-client-keys` on the Admin API. This key is separate from the JWE key for OAuth2 state.
 
@@ -685,7 +685,7 @@ Configuration Summary:
 ### Docker Container
 
 ```dockerfile
-FROM golang:1.27.4-alpine as builder
+FROM golang:1.27.5-alpine as builder
 WORKDIR /app
 COPY . .
 RUN go build -o agentic-identity-broker ./cmd/agentic-identity-broker

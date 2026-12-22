@@ -125,15 +125,15 @@ func (j *incrementalJourney) putSession(session *storagedomain.UserSession) {
 }
 
 func (j *incrementalJourney) usableGitHub() {
-	j.putSession(fixtures.SessionForServiceWithScopes(j.principal, j.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+	j.putSession(fixtures.SessionForServiceWithScopes(j.principal, j.cast.GitHub.ID, []string{"repo", "user:email"}))
 }
 
 func (j *incrementalJourney) rejectedGitHub() {
-	j.putSession(fixtures.RejectedRefreshSession(j.principal, j.cast.GitHub.ID.String(), []string{"repo", "user:email"}))
+	j.putSession(fixtures.RejectedRefreshSession(j.principal, j.cast.GitHub.ID, []string{"repo", "user:email"}))
 }
 
 func (j *incrementalJourney) currentGrant() *storagedomain.UserGrant {
-	grant, err := j.store.UserGrants().FindByPrincipalAndAgent(context.Background(), id.Principal(j.principal), j.cast.Agent.ID)
+	grant, err := j.store.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), id.Principal(j.principal), j.cast.Agent.ID)
 	Expect(err).NotTo(HaveOccurred())
 	return grant
 }

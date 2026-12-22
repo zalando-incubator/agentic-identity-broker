@@ -67,13 +67,13 @@ func TestGetValidAccessToken_LeaderCancellationDoesNotLoseRotatedToken(t *testin
 	require.NoError(t, err)
 	expired := time.Now().Add(-time.Hour)
 	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: &expired, Scope: []string{"repo"},
 		EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 		InitiatedAt:       time.Now(), CreatedAt: time.Now(),
 	}))
-	paused := pausedCommitRefreshRepo{underlying: sessions.(ports.UserSessionRefreshRepository), refreshed: make(chan struct{}), release: make(chan struct{})}
+	paused := pausedCommitRefreshRepo{underlying: sessions, refreshed: make(chan struct{}), release: make(chan struct{})}
 	defer func() {
 		select {
 		case <-paused.release:
@@ -82,7 +82,7 @@ func TestGetValidAccessToken_LeaderCancellationDoesNotLoseRotatedToken(t *testin
 		}
 	}()
 	service := oauth2session.NewOAuth2SessionService(
-		providers, sessions, paused, nil, nil, encryption, &http.Client{Timeout: time.Second}, nil, oauth2session.DefaultConfig(), slog.Default(),
+		providers, sessions, sessions, paused, nil, nil, encryption, &http.Client{Timeout: time.Second}, nil, oauth2session.DefaultConfig(), slog.Default(),
 	)
 	leaderCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

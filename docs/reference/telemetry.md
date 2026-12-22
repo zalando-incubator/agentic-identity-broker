@@ -88,6 +88,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.create_successor.refresh_token_session`](#storagecreate_successorrefresh_token_session) | Client | `storage` | Yes | Inserts the refresh token session that replaces a used one, in a `storage.create.refresh_token_session` child span. It requires the token rotation transaction. |
 | [`storage.current_time.domain_event`](#storagecurrent_timedomain_event) | Client | `storage` | Yes | Reads the PostgreSQL clock to compute a fixed cutoff for a retention run. |
 | [`storage.delete.agent`](#storagedeleteagent) | Client | `storage` | Yes | Deletes an agent with its grants and client URIs. Deleting a missing agent succeeds. |
+| [`storage.delete.agent_grant`](#storagedeleteagent_grant) | Client | `storage` | Yes | Deletes an agent self-grant, optionally matching its incarnation and version, and returns the erased state. |
 | [`storage.delete.capability_group`](#storagedeletecapability_group) | Client | `storage` | Yes | Deletes a capability group with its capabilities unless a permission set includes or an active user grant holds one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds. |
 | [`storage.delete.client_credential`](#storagedeleteclient_credential) | Client | `storage` | Yes | Deletes the client credential of an agent. |
 | [`storage.delete.permission_set`](#storagedeletepermission_set) | Client | `storage` | Yes | Deletes a permission set that no agent and no active user grant references, in a serializable transaction that it tries up to three times. Deleting a missing permission set succeeds. |
@@ -115,6 +116,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.find_by_protected_resource.thirdparty_provider`](#storagefind_by_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Retrieves the third-party service that lists a protected resource. An unregistered resource is `not_found`. |
 | [`storage.find_pending.tool_approval`](#storagefind_pendingtool_approval) | Client | `storage` | Yes | Retrieves the pending approval that is not expired for a principal, agent, tool and arguments hash. |
 | [`storage.get.agent`](#storagegetagent) | Client | `storage` | Yes | Retrieves an agent by ID from PostgreSQL. |
+| [`storage.get.agent_grant`](#storagegetagent_grant) | Client | `storage` | Yes | Reads the saved agent self-grant, including expired grants, without accessing same-text human grants. |
 | [`storage.get.capability_group`](#storagegetcapability_group) | Client | `storage` | Yes | Retrieves a capability group by ID, with its capabilities and their service scopes. |
 | [`storage.get.client_credential`](#storagegetclient_credential) | Client | `storage` | Yes | Retrieves the client credential of an agent. |
 | [`storage.get.permission_set`](#storagegetpermission_set) | Client | `storage` | Yes | Retrieves a permission set by ID, with its capability entries. |
@@ -138,11 +140,13 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_by_ids.thirdparty_provider`](#storageget_by_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the third-party services with the given IDs. A missing ID is left out. |
 | [`storage.get_canonical_ids.permission_set`](#storageget_canonical_idspermission_set) | Client | `storage` | Yes | Retrieves the canonical IDs of the given permission sets. |
 | [`storage.get_canonical_ids.thirdparty_provider`](#storageget_canonical_idsthirdparty_provider) | Client | `storage` | Yes | Retrieves the canonical IDs of the given third-party services. The session health gauge calls it at each metric export after `storage.count_by_expiry.user_session`, in a separate trace. |
+| [`storage.get_ceilings.service_account`](#storageget_ceilingsservice_account) | Client | `storage` | Yes | Reads only linked account identities, kinds and scope ceilings in one credential-free database snapshot. |
 | [`storage.get_current.signing_key`](#storageget_currentsigning_key) | Client | `storage` | Yes | Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that. |
 | [`storage.get_key_set_version.signing_key`](#storageget_key_set_versionsigning_key) | Client | `storage` | Yes | Reads the version of the signing key set, which changes with every committed key change. |
 | [`storage.get_references.domain_event`](#storageget_referencesdomain_event) | Client | `storage` | Yes | Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out. |
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
 | [`storage.increment_version.approval_sync`](#storageincrement_versionapproval_sync) | Client | `storage` | Yes | Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent. |
+| [`storage.is_linked.service_account_link`](#storageis_linkedservice_account_link) | Client | `storage` | Yes | Checks whether any agent links a service account, independently of saved grants. |
 | [`storage.list.agent`](#storagelistagent) | Client | `storage` | Yes | Lists all agents with their client URIs. |
 | [`storage.list.capability_group`](#storagelistcapability_group) | Client | `storage` | Yes | Lists all capability groups by name, with their capabilities and their service scopes. |
 | [`storage.list.permission_set`](#storagelistpermission_set) | Client | `storage` | Yes | Lists all permission sets, or those that include a capability that needs one service. |
@@ -155,12 +159,14 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list_active_services_by_principal.user_session`](#storagelist_active_services_by_principaluser_session) | Client | `storage` | Yes | Lists the services of the sessions of a principal that do not require reauthentication. |
 | [`storage.list_agents_by_principal_and_service.user_grant`](#storagelist_agents_by_principal_and_serviceuser_grant) | Client | `storage` | Yes | Lists the agents whose grants from a principal include a service, including expired grants. |
 | [`storage.list_by_permission_set.agent`](#storagelist_by_permission_setagent) | Client | `storage` | Yes | Lists the agents that declare a permission set, for the check before a permission set update. |
+| [`storage.list_by_principal.domain_event`](#storagelist_by_principaldomain_event) | Client | `storage` | Yes | Reads one page of the ledger rows of one principal for the listed event identifiers, newest first, through the connection pool. It serves the activity API. |
 | [`storage.list_by_principal.user_session`](#storagelist_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal, including those that require reauthentication. |
 | [`storage.list_by_principal_and_agent.user_grant`](#storagelist_by_principal_and_agentuser_grant) | Client | `storage` | Yes | Lists the grants of a principal and agent pair, including expired ones. |
 | [`storage.list_expiring.user_session`](#storagelist_expiringuser_session) | Client | `storage` | Yes | Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected. |
 | [`storage.list_permanent.tool_approval`](#storagelist_permanenttool_approval) | Client | `storage` | Yes | Lists the permanent approvals and denials of a principal. |
 | [`storage.list_protected_resources.thirdparty_provider`](#storagelist_protected_resourcesthirdparty_provider) | Client | `storage` | Yes | Lists the protected resources of a third-party service, with the service version. |
 | [`storage.list_summaries_by_principal.user_session`](#storagelist_summaries_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal without their tokens. |
+| [`storage.load_links.agent`](#storageload_linksagent) | Client | `storage` | Yes | Loads the service account links of the given agents in one query. Admin agent reads, agent updates and reconciliation, and Agent Grant writes call it; OAuth2 client lookups and other agent reads do not. |
 | [`storage.lock.capability_model`](#storagelockcapability_model) | Client | `storage` | Yes | Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends. |
 | [`storage.lock.user_session`](#storagelockuser_session) | Client | `storage` | Yes | Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends. |
 | [`storage.lock_bootstrap.signing_key`](#storagelock_bootstrapsigning_key) | Client | `storage` | Yes | Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends. |
@@ -176,6 +182,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.revoke_by_request.refresh_token_session`](#storagerevoke_by_requestrefresh_token_session) | Client | `storage` | Yes | Revokes the unused refresh token sessions of a token request. |
 | [`storage.revoke_permanent.tool_approval`](#storagerevoke_permanenttool_approval) | Client | `storage` | Yes | Revokes a permanent approval or a permanent denial in PostgreSQL. It becomes denied, with no persistence. |
 | [`storage.rotate.client_credential`](#storagerotateclient_credential) | Client | `storage` | Yes | Replaces the client credential of an agent in one transaction. |
+| [`storage.save.agent_grant`](#storagesaveagent_grant) | Client | `storage` | Yes | Inserts an absent self-grant with a fresh identity or replaces the exact saved grant incarnation and version. |
 | [`storage.set_current.signing_key`](#storageset_currentsigning_key) | Client | `storage` | Yes | Makes a signing key the current key of its domain from an activation time, and demotes the previous current key. |
 | [`storage.set_public_jwk.signing_key`](#storageset_public_jwksigning_key) | Client | `storage` | Yes | Stores the public JWK of a signing key that has none. |
 | [`storage.update.agent`](#storageupdateagent) | Client | `storage` | Yes | Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist. |
@@ -980,6 +987,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.delete.agent_grant
+
+Deletes an agent self-grant, optionally matching its incarnation and version, and returns the erased state.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `Delete` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.delete.capability_group
 
 Deletes a capability group with its capabilities unless a permission set includes or an active user grant holds one of them, in a serializable transaction that it tries up to three times. Deleting a missing group succeeds.
@@ -1331,6 +1351,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.get.agent_grant
+
+Reads the saved agent self-grant, including expired grants, without accessing same-text human grants.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `Get` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.get.capability_group
 
 Retrieves a capability group by ID, with its capabilities and their service scopes.
@@ -1630,6 +1663,19 @@ Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.get_ceilings.service_account
+
+Reads only linked account identities, kinds and scope ceilings in one credential-free database snapshot.
+
+Started in `internal/adapters/storage/postgres/service_account_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetCeilings` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.get_current.signing_key
 
 Retrieves the key of a domain to sign with. It is the current key once it activates, and the most recently activated key before that.
@@ -1691,6 +1737,19 @@ Started in `internal/adapters/storage/postgres/approval_sync_state_repository.go
 | Attribute | Values |
 |---|---|
 | `db.operation` | `IncrementApprovalSyncVersion` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.is_linked.service_account_link
+
+Checks whether any agent links a service account, independently of saved grants.
+
+Started in `internal/adapters/storage/postgres/service_account_link_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `IsLinked` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -1851,6 +1910,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.list_by_principal.domain_event
+
+Reads one page of the ledger rows of one principal for the listed event identifiers, newest first, through the connection pool. It serves the activity API.
+
+Started in `internal/adapters/storage/postgres/domain_event.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ListByPrincipal` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.list_by_principal.user_session
 
 Lists the sessions of a principal, including those that require reauthentication.
@@ -1925,6 +1997,19 @@ Started in `internal/adapters/storage/postgres/user_session.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ListSummariesByPrincipal` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.load_links.agent
+
+Loads the service account links of the given agents in one query. Admin agent reads, agent updates and reconciliation, and Agent Grant writes call it; OAuth2 client lookups and other agent reads do not.
+
+Started in `internal/adapters/storage/postgres/agent_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `LoadAgentServiceAccountLinks` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -2120,6 +2205,19 @@ Started in `internal/adapters/storage/postgres/client_credential_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ClientCredentialRepo.Rotate` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.save.agent_grant
+
+Inserts an absent self-grant with a fresh identity or replaces the exact saved grant incarnation and version.
+
+Started in `internal/adapters/storage/postgres/agent_grant_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `Save` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -2663,6 +2761,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `access_token_expired` | The access token has expired and the session has no refresh token, so the user must reconnect to the service. |
 | `caller_canceled` | The request was canceled, or its deadline passed, before the session operation finished. A refresh that other requests share keeps running and reports its own result. |
+| `client_id_invalidated` | The service's client ID no longer matches the one that established the session, so the user must reconnect to the service. The session stays unusable even if the client ID changes back. |
 | `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. |
 | `credential_source_unavailable` | No credential files are configured for the service, the broker could not read them, or the recorded client ID is missing or differs from the configured one. A token exchange reports the client ID cases as `credential_identity_changed`. |
 | `decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
@@ -2675,7 +2774,9 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx, or signing the client assertion failed. The dependency is `signing` for the signing case. |
 | `refresh_rejected` | The provider answered a refresh with a 4xx `invalid_grant` error, now or earlier, so the user must reconnect to the service. The broker records the rejection and stops refreshing the session until the user reconnects. |
 | `refresh_unavailable` | A refresh was due or requested but the session has no refresh token, so the user must reconnect to the service; if the access token has already expired when a refresh is due, the detail is `access_token_expired` instead. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `repository_unavailable` | The broker could not read or lock the stored session, or read the service registration, so check the storage backend. The session sweep stops at this failure instead of counting it. |
+| `session_changed` | The user reconnected to the service while the broker refreshed or checked the session, twice for a token release, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
 | `session_missing` | No session is stored for the user and the service, so the user must connect to the service. The background refresh and the session sweep skip such sessions instead of counting a failure. |
 
 ### internal/domain/oauth2session.ErrorKind
@@ -2687,7 +2788,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `infrastructure` | A dependency failed: the provider was unavailable, or storage, encryption, signing or the credential files failed. |
 | `internal` | The broker could not classify the failure. |
 | `provider` | The provider rejected the request, including a rejected refresh token, or answered a refresh with an invalid response. |
-| `session` | No session is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service. |
+| `session` | The stored session prevented the operation: none is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service; or the user reconnected during the operation, or the session's access token expired before release, so a retry can succeed. |
 
 ### internal/domain/oauth2session.Operation
 
@@ -2761,7 +2862,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `consent_mandatory_scope_insufficient` | An agent-required service's session lacks a required scope. |
 | `consent_mandatory_session_missing` | An agent-required service has no stored session, even when the grant did not select that service. |
 | `consent_mandatory_session_unusable` | An agent-required service's session needs reconnection. |
-| `credential_identity_changed` | The service's configured client ID differs from the one that the session recorded, or the session recorded none, so the user must reconnect. |
+| `credential_identity_changed` | The service's configured client ID differs from the one that the session recorded, or the session recorded none, or an Admin update changed the service's client ID after the session was established (a Client-ID Invalidation, which a later change back does not undo), so the user must reconnect. |
 | `credential_source_unavailable` | No credential files are configured for the service, or the broker could not read them during refresh. |
 | `grant_empty` | The user's grant for the agent has no permission set entries. |
 | `grant_expired` | The user's grant for the agent has passed its expiry time, so the user must renew it on the agent's consent page. |
@@ -2785,12 +2886,14 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx during refresh, or signing the client assertion failed. |
 | `refresh_rejected` | The provider rejected the session's refresh token with `invalid_grant`, now or on an earlier refresh, so the user must reconnect the service. |
 | `refresh_unavailable` | The broker had to renew the access token but found no usable refresh token, so the user must reconnect the service. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `request_malformed` | A parameter or the request body was missing, repeated or invalid, repeated `resource` values differ, an impersonation asked for a scope that the target agent does not allow, or the `context.agent` of an access evaluation does not match the subject token. |
 | `resource_ambiguous` | More than one registered service claims the requested resource; storage keeps each resource unique to one service, so the broker does not currently set it. |
 | `resource_missing` | The third-party exchange request had no `resource` parameter. |
 | `resource_repository_unavailable` | Looking up the service for the resource failed in storage, or an access evaluation could not load canonical service IDs. |
 | `resource_unregistered` | No registered service lists the requested resource among its protected resources. |
 | `response_write_failed` | The broker could not encode or fully write its response to the client. |
+| `session_changed` | The user reconnected the service while the broker refreshed or checked the stored session, twice for a token release, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
 | `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. |
 | `session_decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `session_encryption_failed` | The broker could not encrypt the tokens from a refresh before storing them, so check the encryption keys. |
@@ -2829,7 +2932,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `authorization_denied` | The credentials were valid, but the authorization policy, the subject category or the user's grant did not allow the exchange. |
 | `canceled` | The request was canceled or its deadline passed before the broker finished it, usually because the caller disconnected. |
 | `configuration_error` | The broker configuration or an agent or service registration prevents the exchange, so a retry fails the same way until an operator fixes it. |
-| `infrastructure_error` | Storage, the signing key set, encryption, the provider, a CEL evaluation or the response write failed, or the failure is unclassified. |
+| `infrastructure_error` | Storage, the signing key set, encryption, the provider, a CEL evaluation or the response write failed, the user reconnected the service during the exchange, or the failure is unclassified. |
 | `invalid_request` | The request was malformed, had no resource, or named a resource that no service registers. |
 | `reauth_required` | The user's stored session with the service is missing or unusable, so the broker answered `invalid_grant` with an `error_uri` to reconnect it. |
 | `success` | The broker issued the requested token, or an access evaluation permitted the request. |

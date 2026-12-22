@@ -50,7 +50,8 @@ func transitionCredentialSourcePostgres(t *testing.T, h *credentialSourcePostgre
 func credentialSourcePostgresSession(principal id.Principal, serviceID id.ServiceID, identity *id.ClientID) *storage.UserSession {
 	now := time.Now().UTC()
 	return &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID, UpstreamClientID: identity,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewSessionID(), Principal: principal, ServiceID: serviceID, UpstreamClientID: identity,
 		EncryptedAccessToken: []byte("opaque-access-ciphertext"), EncryptedRefreshToken: []byte("opaque-refresh-ciphertext"),
 		TokenType: "Bearer", Scope: []string{"read"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 		InitiatedAt: now, CreatedAt: now, UpdatedAt: now,
@@ -309,8 +310,17 @@ func TestCredentialSourcePostgresTransitionsAndSessionIdentity(t *testing.T) {
 				require.Len(t, listed, 1)
 				active, err := h.sessions.ListActiveByPrincipal(h.ctx, session.Principal)
 				require.NoError(t, err)
-				require.Len(t, active, 1)
-				for _, projection := range []*storage.UserSession{get, find, listed[0], active[0]} {
+				projections := []*storage.UserSession{get, find, listed[0]}
+				if source == model.CredentialSourceStored {
+					// The recorded client ID differs from the stored one, so rule (a) of the
+					// Client-ID Invalidation makes the session unusable.
+					assert.Empty(t, active)
+					assert.True(t, find.ClientIdentitySuperseded)
+				} else {
+					require.Len(t, active, 1)
+					projections = append(projections, active[0])
+				}
+				for _, projection := range projections {
 					require.NotNil(t, projection.UpstreamClientID)
 					assert.Equal(t, identity, *projection.UpstreamClientID)
 					*projection.UpstreamClientID = "caller-mutation"

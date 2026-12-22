@@ -87,7 +87,8 @@ var _ = Describe("AuthZEN evaluation request failures", Label("authzen-delegatio
 		It("returns 400 for a mismatched context.agent anchor", example("delegation-lookup.failure.agent-mismatch"), func() {
 			now := time.Now().UTC()
 			otherGrant := &storagedomain.UserGrant{
-				ID: id.NewGrantID(), Principal: f.Principal, AgentID: f.OtherAgent.ID,
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            id.NewGrantID(), Principal: f.Principal, AgentID: f.OtherAgent.ID,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 					fixtures.GrantEntry(f.Reader.ID, f.Repo.ID),
 				},

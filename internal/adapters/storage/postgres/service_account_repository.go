@@ -18,6 +18,50 @@ import (
 )
 
 var _ ports.ServiceAccountRepository = (*ServiceAccountRepository)(nil)
+var _ ports.ServiceAccountCeilingReader = (*ServiceAccountRepository)(nil)
+
+// GetCeilings reads only linked account identities, kinds and ceilings in one statement snapshot.
+func (r *ServiceAccountRepository) GetCeilings(ctx context.Context, links map[id.ServiceID]id.ServiceAccountID) (_ []model.ServiceAccount, err error) {
+	const operation = "ServiceAccountRepository.GetCeilings"
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_ceilings.service_account", "GetCeilings")
+	defer func() { endSpan(err) }()
+	if err := r.requireDB(operation); err != nil {
+		return nil, err
+	}
+	if len(links) == 0 {
+		return nil, nil
+	}
+	type linkedAccount struct {
+		ServiceID id.ServiceID        `json:"service_id"`
+		AccountID id.ServiceAccountID `json:"account_id"`
+	}
+	pairs := make([]linkedAccount, 0, len(links))
+	for serviceID, accountID := range links {
+		pairs = append(pairs, linkedAccount{ServiceID: serviceID, AccountID: accountID})
+	}
+	encoded, err := json.Marshal(pairs)
+	if err != nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, err, "invalid service account links")
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+	var records []serviceAccountRecord
+	if err := r.adapter.db.SelectContext(queryCtx, &records, `SELECT a.id, a.service_id, a.kind, a.scopes
+		FROM service_accounts a
+		JOIN jsonb_to_recordset($1::jsonb) AS linked(service_id uuid, account_id uuid)
+		ON a.service_id = linked.service_id AND a.id = linked.account_id`, encoded); err != nil {
+		return nil, classifyServiceAccountError(operation, err)
+	}
+	accounts := make([]model.ServiceAccount, 0, len(records))
+	for _, record := range records {
+		account := model.ServiceAccount{ID: record.ID, ServiceID: record.ServiceID, Kind: model.ServiceAccountKind(record.Kind)}
+		if err := json.Unmarshal(record.Scopes, &account.Scopes); err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "stored service account scopes are invalid")
+		}
+		accounts = append(accounts, account)
+	}
+	return accounts, nil
+}
 
 const serviceAccountColumns = `id, service_id, canonical_id, kind, scopes, credential_encrypted, credential_summary,
 	credential_expires_at, labels, annotations, version, created_at, updated_at`
@@ -121,6 +165,10 @@ func classifyServiceAccountError(operation string, err error) error {
 			}
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, err, "service account already exists")
 		case "23503":
+			if operation == "ServiceAccountRepository.Delete" && pgErr.ConstraintName == "fk_agent_service_account_links_account" {
+				return storage.NewStorageError(operation, storage.ErrorKindConflict,
+					fmt.Errorf("%w: %w", ports.ErrServiceAccountLinked, err), ports.ErrServiceAccountLinked.Error())
+			}
 			return storage.NewStorageError(operation, storage.ErrorKindNotFound, fmt.Errorf("%w: %w", ports.ErrNotFound, err), "service not found")
 		case "23514":
 			return storage.NewStorageError(operation, storage.ErrorKindValidation, err, "service account violates a table constraint")

@@ -104,8 +104,8 @@ Consumers include `internal/config/validator.go` for load-time rules and `intern
 | Type | Key Invariants |
 |---|---|
 | `storage.Agent` | `ClientID` can be absent, but not empty when supplied. `DisplayName` and `Description` are required. A set `ExternalID` is nonempty and globally unique (`adrs/047-unique-agent-external-id-reconcile.md`). |
-| `storage.UserGrant` | One per `(principal, agent)` pair. It records granted permission sets and optional validity. |
-| `storage.UserSession` | One per `(principal, service_id)` pair. Tokens are encrypted with a service-scoped context. |
+| `storage.UserGrant` | One per `(principal_kind, principal, agent_id)` tuple. It records granted permission sets and optional validity. |
+| `storage.UserSession` | One per `(principal_kind, principal, service_id)` tuple. Tokens are encrypted with a service-scoped context. |
 | `ports.User` | ID, email, and timestamps. Its current declaration is in `internal/ports/storage.go`. |
 
 ### Value Objects
