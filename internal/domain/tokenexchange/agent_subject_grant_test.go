@@ -785,6 +785,8 @@ func TestAgentSubjectResolve_RemovedAgentIsADenialNotAServerError(t *testing.T) 
 	require.ErrorAs(t, err, &exchangeErr)
 	assert.Equal(t, "access_denied", exchangeErr.Code(), "a gateway must not take a removed agent for a transient failure")
 	assert.Equal(t, DetailAgentMissing, exchangeErr.Diagnostic().Detail())
+	assert.Equal(t, OutcomeAuthorizationDenied, exchangeErr.Diagnostic().Outcome(), "logged as a refusal at WARN, not a broker misconfiguration")
+	assert.Equal(t, TargetAgentDelegation, exchangeErr.Diagnostic().RecoveryTarget())
 	assert.Equal(t, agentDenialGrantMissing, exchangeErr.Description())
 	assert.Empty(t, exchangeErr.ErrorURI())
 	assert.Empty(t, f.grants.asked, "no agent state is read for an unregistered agent")
@@ -858,6 +860,34 @@ func TestAgentSubjectResolve_AgentResolverFindingNoAgentIsADenial(t *testing.T) 
 			assert.Equal(t, DetailAgentMissing, exchangeErr.Diagnostic().Detail())
 		})
 	}
+}
+
+func TestAgentSubjectResolve_CachedDefinitionDoesNotMakeAFreshGrantStale(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	resolver := f.resolver(t)
+	resolve := func() error {
+		_, err := resolver.Resolve(security.WithCaptureHolder(context.Background(), security.NewCaptureHolder(security.TransportCapture{})),
+			GrantResolutionRequest{
+				SubjectToken:       f.selfToken(t, nil),
+				ClientAssertion:    f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+				Resource:           evaluationResource,
+				GrantType:          "urn:ietf:params:oauth:grant-type:token-exchange",
+				RequireCallingPeer: true,
+			})
+		return err
+	}
+	// This replica cached the set before the administrator added the granted capability to it.
+	current := f.psRepo.psMap[f.readerPSID]
+	older := current.Copy()
+	older.Capabilities = nil
+	f.psRepo.psMap[f.readerPSID] = older
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, resolve(), &exchangeErr)
+	require.Equal(t, DetailGrantStale, exchangeErr.Diagnostic().Detail(), "a grant that the stored set does not cover is stale")
+
+	f.psRepo.psMap[f.readerPSID] = current
+	require.NoError(t, resolve(), "the stored definitions admit the grant, so the cached ones must not deny it")
+	require.NoError(t, resolve(), "the refreshed definitions stay cached")
 }
 
 func TestAgentSubjectExchange_FailsClosedWithoutTokenProvider(t *testing.T) {

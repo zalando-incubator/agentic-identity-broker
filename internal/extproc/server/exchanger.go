@@ -286,15 +286,17 @@ func (te *TokenExchanger) exchange(ctx context.Context, subjectToken, resourceUR
 			if err != nil {
 				var brokerErr *BrokerExchangeError
 				if errors.As(err, &brokerErr) && !isTransientBrokerError(err) {
-					// An authoritative broker answer replaces the cached token, so a later
-					// transient failure can never fall back to access the broker has refused.
 					te.cacheMu.Lock()
-					if brokerErr.ErrorURI != "" {
+					switch {
+					case brokerErr.ErrorURI != "":
 						te.cache[key] = &cachedToken{
 							reAuthErr: err,
 							expiresAt: time.Now().Add(reAuthCooldownTTL),
 						}
-					} else {
+					case brokerErr.Code == "access_denied":
+						// The broker refused this access, so a later transient failure must not
+						// fall back to the cached token. Other rejections, such as a refused
+						// gateway assertion, keep the entry.
 						delete(te.cache, key)
 					}
 					te.cacheMu.Unlock()

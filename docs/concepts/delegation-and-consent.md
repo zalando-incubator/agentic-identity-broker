@@ -169,8 +169,10 @@ Users stay in control through two independent levers:
   each agent that uses the session. The broker lists these agents before it proceeds.
 
 Administrators withdraw an agent's own access by deleting or rewriting its agent grant or
-removing its account link; the next request is refused. A session sweep removes the stored
-service-account tokens that no longer have a grant or a link behind them.
+removing its account link; the broker refuses the next exchange. A gateway can keep using its
+[cached token](/docs/reference/extproc-token-cache#agent-subjects) until that lapses. A session
+sweep removes the stored service-account tokens that no longer have a grant or a link behind
+them.
 
 Administrators can delete an agent. This removes its grants. Administrators can also delete
 a service when no grant references it. This prevents delegations that point to a missing

@@ -46,8 +46,9 @@ Fallback can return a cached token within its stale window if the assertion rema
 Sources: [fallback and circuit breaker in `TokenExchanger.Exchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go), [classifier `isTransientBrokerError`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go), and [response errors in `TokenExchanger.doExchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go).
 
 A non-transient broker error with `error_uri` replaces the entry with a five-second re-authentication error.
-Other exchange errors do not delete the previous entry.
-A rejection represented by `BrokerExchangeError` returns an error for that call, but does not generally erase the old token.
+A non-transient `access_denied` without `error_uri` deletes the entry, so a later transient failure cannot fall back to access the broker refused.
+A request that was already waiting on an earlier failed exchange can still use the fallback that exchange captured, until its fixed deadline.
+Other exchange errors do not delete the previous entry; for example, a rejected gateway assertion (`401`) keeps it.
 Source: [error population and propagation in `TokenExchanger.Exchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go).
 
 ## Retention, capacity, and cleanup
@@ -83,7 +84,8 @@ agent grant follows the same cache rules with grant context disabled. With grant
 the gateway resolves a permit before it uses a cached token, so it refuses such a grant once the
 permit's freshness of at most 60 seconds has lapsed, even while the cached token is fresh.
 The broker's agent-subject refusals carry no `error_uri`, so they never become five-second
-re-authentication entries; agents never obtain human approval.
+re-authentication entries; as `access_denied` they delete the entry instead. Agents never obtain
+human approval.
 
 With grant context enabled, a reused result for an agent is bound to the permit's subject
 category, agent UUID, scope set and grant revision `(grant ID, version)` instead of a principal.

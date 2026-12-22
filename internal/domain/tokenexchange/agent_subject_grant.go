@@ -113,7 +113,7 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 	}
 
 	// Rule 6: a stale grant is denied for every service.
-	stale, err := r.agentGrantStale(ctx, definition, grant)
+	stale, err := r.agentGrantStaleConfirmed(ctx, definition, grant)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +183,38 @@ func (r *GrantResolver) resolveAgentSubject(ctx context.Context, agent *storage.
 }
 
 // agentGrantStale reads the definitions the grant references and applies capability.AgentGrantStale.
+// capabilityCacheForgetter is the capability resolver's way to drop cached definitions.
+type capabilityCacheForgetter interface {
+	Forget(ids []id.CapabilityID)
+}
+
+// agentGrantStaleConfirmed reports a grant as stale only when the definitions read from the
+// repository confirm it. Each replica caches permission sets and capabilities for up to a
+// minute, so a grant saved against a definition changed moments ago can look stale on a replica
+// that still holds the older one; a stale grant blocks every service, so the cached answer is not
+// enough to deny. The refreshed definitions stay cached, so the coverage rule that follows reads
+// them too.
+func (r *GrantResolver) agentGrantStaleConfirmed(ctx context.Context, agent *storage.Agent, grant *storage.UserGrant) (bool, error) {
+	stale, err := r.agentGrantStale(ctx, agent, grant)
+	if err != nil || !stale {
+		return stale, err
+	}
+	setIDs := make([]id.PermissionSetID, 0, len(grant.GrantedPermissionSets))
+	for _, entry := range grant.GrantedPermissionSets {
+		setIDs = append(setIDs, entry.PermissionSetID)
+	}
+	r.permissionSetService.Forget(setIDs)
+	if forgetter, ok := r.capabilities.(capabilityCacheForgetter); ok {
+		sets, err := r.permissionSetService.GetByIDs(ctx, setIDs)
+		if err != nil {
+			return false, NewServerErrorWithCause("failed to resolve permission sets", err).
+				WithDiagnostic(NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable))
+		}
+		forgetter.Forget(capability.ReferencedIDs(sets, grant.GrantedPermissionSets))
+	}
+	return r.agentGrantStale(ctx, agent, grant)
+}
+
 func (r *GrantResolver) agentGrantStale(ctx context.Context, agent *storage.Agent, grant *storage.UserGrant) (bool, error) {
 	setIDs := make([]id.PermissionSetID, 0, len(grant.GrantedPermissionSets))
 	for _, entry := range grant.GrantedPermissionSets {
@@ -243,7 +275,7 @@ func (r *GrantResolver) recheckAgentAuthority(ctx context.Context, resolved *Res
 	if err != nil {
 		return err
 	}
-	stale, err := r.agentGrantStale(ctx, agent, current)
+	stale, err := r.agentGrantStaleConfirmed(ctx, agent, current)
 	if err != nil {
 		return err
 	}

@@ -334,6 +334,11 @@ func NewDiagnosticFor(category id.SubjectCategory, stage FailureStage, detail Fa
 	if category == id.SubjectCategoryAgent && d.action == RecoveryReconsent {
 		d.action, d.target = RecoveryFixConfiguration, TargetAgentDelegation
 	}
+	if category == id.SubjectCategoryAgent && detail == DetailAgentMissing {
+		// An agent subject naming an agent that is not registered, for example one an
+		// administrator removed, is a refusal like a missing grant, not a broker misconfiguration.
+		d.stage, d.outcome, d.action, d.target = StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation
+	}
 	return d
 }
 

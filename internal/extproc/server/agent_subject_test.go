@@ -33,6 +33,55 @@ func TestAgentBindingIsBoundToTheGrantRevision(t *testing.T) {
 	assert.False(t, handle.bindOnce(human), "a result bound to an agent is never reused for a human")
 }
 
+func TestAgentBindingIsBoundToTheScopeSet(t *testing.T) {
+	handle := &tokenResultHandle{}
+	require.True(t, handle.bindOnce(agentBinding("grant-1", 1)))
+	widened := agentBinding("grant-1", 1)
+	widened.Scopes = []string{"read", "write"}
+	assert.False(t, handle.bindOnce(widened), "a permit for other scopes under the same revision never reuses the result")
+}
+
+// bindingRecorder records the binding the server derives from a permit.
+type bindingRecorder struct {
+	binding ExchangeResultBinding
+}
+
+func (r *bindingRecorder) Exchange(context.Context, string, string) (ExchangeResult, error) {
+	return ExchangeResult{}, nil
+}
+
+func (r *bindingRecorder) ExchangeBound(_ context.Context, _, _ string, _ *ExchangeResult, binding ExchangeResultBinding) (ExchangeResult, error) {
+	r.binding = binding
+	return ExchangeResult{}, nil
+}
+
+func (r *bindingRecorder) Shutdown() {}
+
+func TestAgentPermitBindsTheGrantRevisionAndScopes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		grant grantcontext.Grant
+		scope []string
+	}{
+		{"first grant", grantcontext.Grant{ID: "grant-1", Version: 1}, []string{"read"}},
+		{"recreated grant restarts at version 1", grantcontext.Grant{ID: "grant-2", Version: 1}, []string{"read"}},
+		{"same revision, other scopes", grantcontext.Grant{ID: "grant-1", Version: 1}, []string{"read", "write"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := &bindingRecorder{}
+			s := &Server{exchanger: recorder}
+			state := &requestState{subjectToken: "subject", resourceURI: "https://mcp.example.com",
+				grantContext: &grantcontext.Result{Context: grantcontext.Context{SubjectCategory: agentSubjectCategory,
+					Agent: grantcontext.EntityRef{ID: "agent-uuid"}, Resource: grantcontext.Resource{Scopes: tc.scope}, Grant: tc.grant}}}
+			_, err := s.exchangeWithGrantContext(context.Background(), state, nil)
+			require.NoError(t, err)
+			assert.Equal(t, ExchangeResultBinding{SubjectCategory: agentSubjectCategory, AgentID: "agent-uuid", Scopes: tc.scope,
+				GrantID: tc.grant.ID, GrantVersion: tc.grant.Version}, recorder.binding,
+				"the permit's grant ID, version and scopes all reach the binding")
+		})
+	}
+}
+
 func TestAgentExchangeIdentityMustMatchThePermit(t *testing.T) {
 	binding := agentBinding("grant-1", 1)
 	assert.True(t, ExchangeResult{AgentID: "agent-uuid", SubjectCategory: agentSubjectCategory}.matchesIdentity(binding))
