@@ -3606,9 +3606,9 @@ paths:
           `Cache-Control: private, max-age=<0..60>`, bounded by the grant expiry.
         - A grant denial returns `decision: false` with the diagnostic code and, for a human
           subject, the consent URL. An agent-subject denial carries no consent URL.
-        - OPA caller-policy denial returns `decision: false` with
-          `context.reason_admin.code: client_policy_denied`, no `reason_user` and no delegation
-          information, hiding any Agent, grant or coverage failure.
+        - OPA caller-policy denial returns `decision: false` with the detected
+          `context.subject_category` and `context.reason_admin.code: client_policy_denied`, no
+          `reason_user` and no delegation information, hiding any Agent, grant or coverage failure.
         - Request, authentication, CEL caller-policy and dependency failures return an
           `ErrorResponse` and never a decision. Invalid OPA decisions and failed, timed-out or
           canceled OPA evaluations return 503, never a decision.
@@ -3669,6 +3669,7 @@ paths:
                   value:
                     decision: false
                     context:
+                      subject_category: human
                       reason_admin:
                         code: client_policy_denied
                 permit:
@@ -4143,6 +4144,8 @@ components:
       type: object
       description: |
         OPA caller-policy denial. Carries no consent URL and no delegation information.
+        `subject_category` states whose request was refused, as on every other denial; it is
+        never a sign of which check refused it.
         Returned only when `token_exchange.authorization.type` is `opa`. `Cache-Control: no-store`.
       required: [decision, context]
       additionalProperties: false
@@ -4152,9 +4155,13 @@ components:
           enum: [false]
         context:
           type: object
-          required: [reason_admin]
+          required: [subject_category, reason_admin]
           additionalProperties: false
           properties:
+            subject_category:
+              type: string
+              enum: [human, agent]
+              description: Outcome of agent-subject detection for the refused request.
             reason_admin:
               type: object
               required: [code]

@@ -63,6 +63,19 @@ func newOPAEvaluationService(t *testing.T, f *evaluationFixture, policy CallerPo
 	return svc
 }
 
+func TestAccessEvaluationOPA_PolicyDenialWithoutSubjectCategoryIsAFault(t *testing.T) {
+	denied := NewAccessDeniedError("caller denied").WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailClientPolicyDenied)).
+		WithPolicyDecision(PolicyDecisionRecord{Engine: "opa"})
+	decision := (&AccessEvaluationService{}).classify(denied)
+	assert.Equal(t, DecisionRequestFailure, decision.Kind)
+	assert.Equal(t, 503, decision.Status)
+
+	agent := denied.WithObservation(denied.Diagnostic(), ServiceRef{}, AuthorizationRef{SubjectCategory: id.SubjectCategoryAgent})
+	decision = (&AccessEvaluationService{}).classify(agent)
+	assert.Equal(t, DecisionPolicyDeny, decision.Kind)
+	assert.Equal(t, id.SubjectCategoryAgent, decision.Authorization.SubjectCategory)
+}
+
 func TestAccessEvaluationOPA_ResponseClassification(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -93,6 +106,7 @@ func TestAccessEvaluationOPA_ResponseClassification(t *testing.T) {
 			assert.Empty(t, decision.ConsentURL)
 			if tc.kind == DecisionPolicyDeny {
 				assert.Equal(t, DetailClientPolicyDenied, decision.Detail)
+				assert.Equal(t, id.SubjectCategoryHuman, decision.Authorization.SubjectCategory)
 			}
 			require.Len(t, policy.inputs, 1, "OPA is selected without CEL fallback")
 		})

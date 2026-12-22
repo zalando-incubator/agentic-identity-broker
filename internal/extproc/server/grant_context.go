@@ -80,7 +80,7 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 		var denied *grantcontext.DeniedError
 		var policyDenied *grantcontext.PolicyDeniedError
 		if errors.As(err, &policyDenied) {
-			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", "client_policy_denied"), slog.LevelInfo, "caller policy denied", policyDenialDiagnostic())
+			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", "client_policy_denied", "subject_category", policyDenied.SubjectCategory), slog.LevelInfo, "caller policy denied", policyDenialDiagnostic())
 		} else if errors.As(err, &denied) {
 			deniedLogger := logger.With("event", "extproc.grant_context.denied", "grant_context.code", denied.Code)
 			if denied.SubjectCategory != "" {

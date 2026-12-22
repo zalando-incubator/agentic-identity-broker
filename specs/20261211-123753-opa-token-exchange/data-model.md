@@ -20,7 +20,7 @@ authoritative and are only read.
 | `HeldFailure` | `domain/tokenexchange` (unexported) | The first `*TokenExchangeError` after service resolution | Released unchanged only on allow |
 | `GrantContext` | `domain/tokenexchange` (existing) | Unchanged | One shared projector; eager before OPA, lazy after CEL resolution; reused for the OPA permit |
 | `ApprovalAuthorizationRequest`, `ApprovalIdentity` | `domain/tokenexchange` | Operation, sensitive credential strings and HTTP facts / existing authenticated identities | Domain validates and resolves identity before authorizing create/sync; consume validates only the human subject and makes no policy call; middleware only parses/maps |
-| `PolicyDeniedError` | `extproc/grantcontext` | No credential, consent URL or permit | Exact broker `client_policy_denied`; terminal, not cached, distinct from consent `DeniedError` |
+| `PolicyDeniedError` | `extproc/grantcontext` | Subject category only; no credential, consent URL or permit | Exact broker `client_policy_denied` with `subject_category` `human` or `agent`; terminal, not cached, distinct from consent `DeniedError` |
 
 ## Field constraint index
 

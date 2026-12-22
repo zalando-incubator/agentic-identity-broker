@@ -294,7 +294,7 @@ holds the first failure unchanged, skips subsequent resolution steps, and evalua
 
 | Policy result | Token exchange | AuthZEN evaluation |
 | --- | --- | --- |
-| Deny, with or without held failure | `403 access_denied`, `privileged client authorization failed`, no `error_uri`; diagnostic `client_authorization/client_policy_denied`. | `200 {"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}`, `Cache-Control: no-store`; no consent URL or grant details. |
+| Deny, with or without held failure | `403 access_denied`, `privileged client authorization failed`, no `error_uri`; an agent subject's body adds `"subject_category":"agent"`, as for every agent-subject denial. Diagnostic `client_authorization/client_policy_denied`. | `200 {"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"}}}` (or `agent`), `Cache-Control: no-store`; no consent URL or grant details. |
 | Invalid decision, with or without held failure | `500 server_error`; diagnostic `client_authorization/opa_decision_invalid`. | `503` error response, `Cache-Control: no-store`, not a decision. |
 | Evaluation failure, timeout or cancellation | `500 server_error`; diagnostic `client_authorization/opa_evaluation_failed`. | Same 503 error response, not a decision. |
 | Allow with held failure | Original error unchanged, including any existing recovery URI (for example missing grant). | Original consent denial or 400/500 failure classification. |
@@ -366,12 +366,13 @@ Use an ExtProc version that recognizes the End-User API 2.7.0 caller-policy-deni
 enabling this broker OPA policy with grant context. Older consumers may treat its no-consent
 denial as an invalid response/503 rather than the intended terminal 403; it is not consent recovery.
 On both header-only and body-bearing paths, updated ExtProc recognizes exactly
-`client_policy_denied` without `reason_user` and returns `403 access_denied`, description
+`client_policy_denied` with a `subject_category` and without `reason_user` and returns `403 access_denied`, description
 `privileged client authorization failed`, `Cache-Control: no-store`, no `error_uri` and no
 `WWW-Authenticate`. It takes precedence over concurrent resolution/exchange errors, adds no
 consent link, caches no denial, and performs no local OPA, approval lookup/consume, upstream
-forwarding or stale fallback after denial. Unknown/malformed no-consent denials remain
-`invalid_response`/503; disabled mode and ordinary consent-denial behavior are unchanged.
+forwarding or stale fallback after denial. Agent denials keep their own handling; any other denial
+without consent recovery remains `invalid_response`/503. Disabled mode and ordinary consent-denial
+behavior are unchanged.
 See [AuthZEN consumer examples](../api/authzen-evaluation.md#terminal-caller-policy-denial).
 
 ## Third-party token exchange request

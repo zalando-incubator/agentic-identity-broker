@@ -97,18 +97,19 @@ func TestAuthZENEvaluation_PolicyDecisionContract(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{"policy denial ignores consent diagnostic", tokenexchange.DecisionPolicyDeny, 500, tokenexchange.DetailGrantMissing, 200, `{"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}`},
+		{"policy denial ignores consent diagnostic", tokenexchange.DecisionPolicyDeny, 500, tokenexchange.DetailGrantMissing, 200, `{"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"}}}`},
 		{"invalid decision", tokenexchange.DecisionRequestFailure, 503, tokenexchange.DetailOPADecisionInvalid, 503, `{"error":"server_error","message":"access evaluation failed"}`},
 		{"evaluation failure", tokenexchange.DecisionRequestFailure, 503, tokenexchange.DetailOPAEvaluationFailed, 503, `{"error":"server_error","message":"access evaluation failed"}`},
 		{"status not diagnostic controls fault", tokenexchange.DecisionRequestFailure, 503, tokenexchange.DetailGrantMissing, 503, `{"error":"server_error","message":"access evaluation failed"}`},
 		{"diagnostic cannot upgrade legacy CEL denial", tokenexchange.DecisionRequestFailure, 403, tokenexchange.DetailOPAEvaluationFailed, 403, `{"error":"forbidden","message":"caller is not authorized for access evaluation"}`},
-		{"consent kind ignores policy diagnostic", tokenexchange.DecisionDeny, 503, tokenexchange.DetailClientPolicyDenied, 200, `{"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"},"reason_user":{"consent_url":"https://broker.example.com/consent"}}}`},
+		{"consent kind ignores policy diagnostic", tokenexchange.DecisionDeny, 503, tokenexchange.DetailClientPolicyDenied, 200, `{"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"},"reason_user":{"consent_url":"https://broker.example.com/consent"}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			evaluator := &stubEvaluator{decision: tokenexchange.GrantDecision{
 				Kind: tc.kind, Status: tc.status, Detail: tc.detail,
 				Diagnostic: tokenexchange.NewDiagnostic(tokenexchange.StageClientAuthorization, tc.detail),
 				ConsentURL: "https://broker.example.com/consent", Context: permitDecision().Context,
+				Authorization: tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryHuman},
 			}}
 			rec, logs := serveEvaluation(t, evaluator, newEvaluationRequest(validEvaluationBody()))
 			assert.Equal(t, tc.wantStatus, rec.Code)
@@ -125,6 +126,18 @@ func TestAuthZENEvaluation_PolicyDecisionContract(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAuthZENEvaluation_PolicyDenialStatesAgentSubjectCategory(t *testing.T) {
+	t.Parallel()
+	evaluator := &stubEvaluator{decision: tokenexchange.GrantDecision{
+		Kind: tokenexchange.DecisionPolicyDeny, Detail: tokenexchange.DetailClientPolicyDenied,
+		Diagnostic:    tokenexchange.NewDiagnostic(tokenexchange.StageClientAuthorization, tokenexchange.DetailClientPolicyDenied),
+		Authorization: tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryAgent},
+	}}
+	rec, _ := serveEvaluation(t, evaluator, newEvaluationRequest(validEvaluationBody()))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"decision":false,"context":{"subject_category":"agent","reason_admin":{"code":"client_policy_denied"}}}`, rec.Body.String())
 }
 
 func TestAuthZENEvaluation_ActualJSONTransportFacts(t *testing.T) {

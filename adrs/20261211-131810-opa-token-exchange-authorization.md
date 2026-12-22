@@ -6,7 +6,8 @@
 **Supersedes (in part)**:
 - [`009-cel-for-authorization-policies`](009-cel-for-authorization-policies.md): the reservation of `opa` for broker token-exchange authorization. CEL stays the default and the only engine for claim extraction and `agent_subject_expression`.
 - [`20261121-061324-opa-impersonation-authorization`](20261121-061324-opa-impersonation-authorization.md), decision 1: "OPA is not available for third-party exchange" and the startup rejection of `token_exchange.authorization.type: opa`; decision 1's statement that reserved OPA declarations are retained (the two `token_exchange.authorization.opa` placeholders now fail startup). Its engine, revision, built-in, input-envelope and fail-closed decisions are reused unchanged.
-- [`048-authzen-delegation-pip`](048-authzen-delegation-pip.md), §§ 1–2: for OPA deployments, replace the shared resolver's caller-before-resource steps with decision 4's service-first/held-failure order and replace the CEL-only caller authorization. The § 2 invariant that evaluation is “never more permissive” than exchange becomes context-only parity for equivalent empty-scope requests; actual endpoint envelopes can diverge (decision 5). Caller-policy denial becomes a decision, not a 403 request failure. § 4: ExtProc additionally recognizes that denial without consent recovery and returns decision 6's terminal 403; existing consent-denial/error precedence extends to this variant. CEL ordering and responses, permit freshness, token binding, stale-fallback and disabled-mode semantics are unchanged.
+- [`048-authzen-delegation-pip`](048-authzen-delegation-pip.md), §§ 1–2: for OPA deployments, replace the shared resolver's caller-before-resource steps with decision 4's service-first/held-failure order and replace the CEL-only caller authorization. The § 2 invariant that evaluation is “never more permissive” than exchange becomes context-only parity for equivalent empty-scope requests; actual endpoint envelopes can diverge (decision 5). Caller-policy denial becomes a decision, not a 403 request failure. § 4: ExtProc additionally recognizes that denial without consent recovery and returns decision 6's terminal 403; existing consent-denial/error precedence extends to this variant. CEL ordering and responses, permit freshness, token binding, stale-fallback and disabled-mode semantics are unchanged. The agent-subject changes that [`20261218-132438-agent-subject-token-exchange`](20261218-132438-agent-subject-token-exchange.md) makes to §§ 1 and 4 apply alongside these: an agent subject passes through the same service-first order and the same caller-policy denial.
+- [`20261218-132438-agent-subject-token-exchange`](20261218-132438-agent-subject-token-exchange.md), decision 10, for OPA deployments only: an agent subject's caller-policy denial at the delegation check is the decision 6 variant with `subject_category: agent`, and ExtProc with grant context enabled answers it with the terminal 403, not `503`. Its exchange-body marker `subject_category: agent` and its CEL behaviour are unchanged.
 - [`20261127-130441-object-labels-annotations`](20261127-130441-object-labels-annotations.md), "No runtime effect and no telemetry": for Service and Agent labels in the token-exchange OPA input only.
 - [`20261204-153127-agent-label-token-claims`](20261204-153127-agent-label-token-claims.md), decision 3: the exclusion of Service labels and the unchanged third-party exchange/AuthZEN OPA behavior, for Service and Agent labels in this token-exchange OPA input only. Annotations, other entities' labels, claims/extraction CEL and unrelated consumers remain unchanged.
 - [`20261208-173703-agent-label-opa-impersonation`](20261208-173703-agent-label-opa-impersonation.md), decision 1: "AuthZEN ... and approvals remain unchanged", for the token-exchange OPA input only.
@@ -142,19 +143,27 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    `client_authorization/client_policy_denied` and no `error_uri`; an undefined, malformed or
    unknown decision is `500 server_error` (`opa_decision_invalid`); an evaluation error, timeout or
    cancellation is `500 server_error` (`opa_evaluation_failed`). AuthZEN evaluation: `deny` is HTTP
-   200 `decision: false` with `context.reason_admin.code: client_policy_denied` and no
-   `reason_user`; both fault categories are HTTP 503 with the existing `ErrorResponse`
+   200 `decision: false` with the detected `context.subject_category` and
+   `context.reason_admin.code: client_policy_denied`, and no `reason_user`; both fault categories are HTTP 503 with the existing `ErrorResponse`
    (`server_error`, `access evaluation failed`). Every non-permit is `Cache-Control: no-store`.
    Grant Decision has three outcomes: permit, consent denial and caller-policy denial; request
-   failures remain non-decisions. ExtProc recognizes the exact no-`reason_user`
-   `client_policy_denied` variant as a distinct, uncached `PolicyDeniedError`. On header-only and
+   failures remain non-decisions. ExtProc recognizes the exact `client_policy_denied` variant,
+   with a `subject_category` and without `reason_user`, as a distinct, uncached
+   `PolicyDeniedError`. On header-only and
    body-bearing paths it returns terminal HTTP 403
    `{"error":"access_denied","error_description":"privileged client authorization failed"}`
    with `Cache-Control: no-store`, no `error_uri` or `WWW-Authenticate`. This denial takes the
    existing delegation-denial precedence over resolution/exchange errors, never borrows a
    concurrent exchange consent link, and stops local OPA, approval access and forwarding.
-   Unknown/malformed no-consent variants still yield `invalid_response`/503; ordinary consent
-   denial validation, permit caching/freshness/binding and disabled mode stay unchanged.
+   An agent denial of `20261218-132438-agent-subject-token-exchange` keeps its own handling;
+   every other variant without consent recovery still yields `invalid_response`/503. Ordinary
+   consent-denial validation, permit caching/freshness/binding and disabled mode stay unchanged.
+   **Agent subjects.** Under `opa`, an agent subject's caller-policy denial follows this decision
+   and the response shapes above, not the CEL path described in decision 10 of
+   `20261218-132438-agent-subject-token-exchange`: the delegation check answers `200 decision:
+   false` with `subject_category: agent`, and ExtProc with grant context enabled answers it with
+   the terminal 403 above instead of `503`. The exchange body keeps that ADR's
+   `subject_category: agent` marker. With `cel` that ADR applies unchanged.
 7. **Approval endpoints follow the selected engine.** With `opa`, the caller authorization of the
    approval endpoints (`approval_create`, `approval_sync`) evaluates the same token-exchange decision
    instead of the CEL predicate, with `input.type: "tool_approval"`, a broker-set `operation` of

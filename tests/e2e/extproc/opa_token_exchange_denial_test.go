@@ -100,7 +100,7 @@ result := {"action":"approval_required"}
 					evaluations := broker.Responses("/access/v1/evaluation")
 					Expect(evaluations).To(HaveLen(attempt))
 					Expect(evaluations[attempt-1].StatusCode).To(Equal(http.StatusOK))
-					Expect(evaluations[attempt-1].Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"reason_admin": map[string]any{"code": "client_policy_denied"}}}))
+					Expect(evaluations[attempt-1].Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"subject_category": "human", "reason_admin": map[string]any{"code": "client_policy_denied"}}}))
 					Expect(environment.PolicyCallCount()).To(BeZero())
 					Expect(environment.MockApprovalBroker.TargetedReadCount()).To(BeZero())
 					Expect(environment.MockApprovalBroker.CreateCount()).To(BeZero())

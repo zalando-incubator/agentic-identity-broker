@@ -316,6 +316,12 @@ func (s *AccessEvaluationService) classify(err error) GrantDecision {
 	if tokenErr.PolicyDecision().Engine == "opa" && diagnostic.Stage() == StageClientAuthorization {
 		switch diagnostic.Detail() {
 		case DetailClientPolicyDenied:
+			if category := tokenErr.Authorization().SubjectCategory; category != id.SubjectCategoryHuman && category != id.SubjectCategoryAgent {
+				// The denial states whose request was refused; without a detected category it cannot.
+				decision := requestFailure(tokenErr)
+				decision.Status = 503
+				return decision
+			}
 			return GrantDecision{
 				Kind:          DecisionPolicyDeny,
 				Detail:        DetailClientPolicyDenied,

@@ -1135,7 +1135,7 @@ func expectOPAEvaluationDenied(response *helpers.AuthZENResponse) {
 	Expect(response.Header.Get("Content-Type")).To(Equal("application/json"))
 	Expect(response.Header.Get("X-Request-ID")).NotTo(BeEmpty())
 	Expect(response.Header.Get("Cache-Control")).To(Equal("no-store"))
-	Expect(response.Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"reason_admin": map[string]any{"code": "client_policy_denied"}}}))
+	Expect(response.Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"subject_category": "human", "reason_admin": map[string]any{"code": "client_policy_denied"}}}))
 }
 
 func opaOperationPolicy(predicate string) string {

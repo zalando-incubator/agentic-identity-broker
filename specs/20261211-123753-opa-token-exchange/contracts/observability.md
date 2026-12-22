@@ -181,7 +181,8 @@ Reuse existing denial signals and bounded values; no new instrument/span/event n
 - Server diagnostic: `client_authorization` / `grant_context_denied`, with the existing
   authorization-denied classification; the detail now includes caller-policy denials as well as
   consent denials. Existing `extproc.grant_context.denied` at Info can carry the allowlisted
-  `grant_context.code: client_policy_denied`; this is the only additional code value.
+  `grant_context.code: client_policy_denied` and the denial's `subject_category`; this is the
+  only additional code value.
 - Keep existing span/status and metric attribute sets; no new principal, credentials, labels,
   consent URL, response body or policy-input attributes. Ordinary consent denials and malformed
   response diagnostics remain unchanged. Update diagnostic descriptions and telemetry reference.

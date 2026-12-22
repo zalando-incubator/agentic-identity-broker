@@ -144,7 +144,7 @@ func TestPolicyDenialSpansLogsAndMetrics(t *testing.T) {
 			cfg.Telemetry.Traces.Enabled = true
 			cfg.Telemetry.Metrics.Enabled = true
 			s := NewServerWithAuthorizer(cfg, &permitBindingExchanger{}, permitAuthorizer{}, logger).
-				WithPermitResolver(observedGrantResolver{err: &grantcontext.PolicyDeniedError{}})
+				WithPermitResolver(observedGrantResolver{err: &grantcontext.PolicyDeniedError{SubjectCategory: grantcontext.SubjectCategoryAgent}})
 			method := "POST"
 			if headerOnly {
 				method = "GET"
@@ -175,6 +175,7 @@ func TestPolicyDenialSpansLogsAndMetrics(t *testing.T) {
 			assert.Equal(t, "INFO", record["level"])
 			assert.Equal(t, "extproc.grant_context.denied", record["event"])
 			assert.Equal(t, "client_policy_denied", record["grant_context.code"])
+			assert.Equal(t, "agent", record["subject_category"])
 			assert.Equal(t, "none", record["token_exchange.recovery_action"])
 			assertSafetyTelemetry(t, recorder, reader, logs.String(), "subject-token-marker", "assertion-marker", "exchanged-token-secret-sentinel", "context-principal-marker", "label-marker")
 			var metrics metricdata.ResourceMetrics

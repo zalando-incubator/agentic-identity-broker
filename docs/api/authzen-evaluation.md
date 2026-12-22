@@ -208,7 +208,8 @@ matches the agent's declaration), the coverage codes `grant_empty`, `grant_servi
 ### OPA caller-policy denial (End-User API 2.7.0)
 
 OPA denial is a third decision variant, separate from consent denial. It carries no grant details,
-consent URL, permit context or `reason_user`, even when delegation resolution failed:
+consent URL, permit context or `reason_user`, even when delegation resolution failed. Like every
+denial it states `subject_category`, whose request was refused, but not which check refused it:
 
 ```http
 HTTP/1.1 200 OK
@@ -216,11 +217,12 @@ Content-Type: application/json
 Cache-Control: no-store
 X-Request-ID: delegation-001
 
-{"decision":false,"context":{"reason_admin":{"code":"client_policy_denied"}}}
+{"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"}}}
 ```
 
-Only this exact variant permits absent consent recovery. Unknown or malformed no-consent responses
-remain invalid responses, not denials that consumers may silently accept.
+A denial without consent recovery is valid only in two shapes: this variant, for either subject
+category, and an [agent denial](#agent-denial). Other responses without consent recovery remain
+invalid responses, not denials that consumers may silently accept.
 
 An undefined/malformed decision (`opa_decision_invalid`), failed evaluation, timeout or cancellation
 (`opa_evaluation_failed`) returns 503, not a decision or consent recovery:
@@ -277,8 +279,9 @@ Cache-Control: no-store
 It has no `error_uri`, `WWW-Authenticate`, consent URL or permit context. Denial takes precedence
 over resolution/exchange errors and concurrent exchange success. It never borrows a concurrent
 exchange consent link. There is no caching, local OPA evaluation, approval lookup/consume,
-Authorization-header mutation, upstream forwarding or stale fallback after denial. Other malformed
-no-consent responses still fail closed with 503. Consent-denial URL validation, permit freshness,
+Authorization-header mutation, upstream forwarding or stale fallback after denial. The response is
+the same for both subject categories; ExtProc logs the category. Other responses without consent
+recovery, apart from an agent denial, still fail closed with 503. Consent-denial URL validation, permit freshness,
 result binding and grant-context-disabled behavior remain unchanged.
 
 ### Permit and consent-denial handling

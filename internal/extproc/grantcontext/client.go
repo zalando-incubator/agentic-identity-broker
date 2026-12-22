@@ -45,7 +45,10 @@ func (e *Error) Unwrap() error { return e.cause }
 func newError(category string, cause error) *Error { return &Error{Category: category, cause: cause} }
 
 // PolicyDeniedError is a terminal caller-policy denial with no recovery or permit data.
-type PolicyDeniedError struct{}
+// SubjectCategory states whose request the broker refused.
+type PolicyDeniedError struct {
+	SubjectCategory string
+}
 
 func (*PolicyDeniedError) Error() string { return "privileged client authorization failed" }
 
@@ -335,10 +338,12 @@ func parseDenial(raw json.RawMessage) error {
 		if json.Unmarshal(members["reason_admin"], &admin) == nil {
 			var code string
 			if json.Unmarshal(admin["code"], &code) == nil && code == "client_policy_denied" {
-				if len(members) != 1 || len(admin) != 1 {
+				var category string
+				if len(members) != 2 || len(admin) != 1 || json.Unmarshal(members["subject_category"], &category) != nil ||
+					(category != SubjectCategoryHuman && category != SubjectCategoryAgent) {
 					return newError(CategoryInvalidResponse, nil)
 				}
-				return &PolicyDeniedError{}
+				return &PolicyDeniedError{SubjectCategory: category}
 			}
 		}
 	}

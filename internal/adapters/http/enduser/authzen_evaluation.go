@@ -57,7 +57,8 @@ type evaluationDenialBody struct {
 type evaluationPolicyDenialBody struct {
 	Decision bool `json:"decision"`
 	Context  struct {
-		ReasonAdmin struct {
+		SubjectCategory string `json:"subject_category"`
+		ReasonAdmin     struct {
 			Code string `json:"code"`
 		} `json:"reason_admin"`
 	} `json:"context"`
@@ -118,6 +119,7 @@ func (h *AuthZENEvaluationHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		writeEvaluationJSON(w, http.StatusOK, body)
 	case tokenexchange.DecisionPolicyDeny:
 		body := evaluationPolicyDenialBody{}
+		body.Context.SubjectCategory = string(decision.Authorization.SubjectCategory)
 		body.Context.ReasonAdmin.Code = string(tokenexchange.DetailClientPolicyDenied)
 		w.Header().Set("Cache-Control", "no-store")
 		writeEvaluationJSON(w, http.StatusOK, body)
