@@ -15,9 +15,11 @@ const eventKey = "event"
 // principal type, and a principal that a log/slog call receives as a string (LOGGING.md section
 // 5.1, rules 2 and 5). It checks the key-value arguments of each log/slog call, the pairs in a
 // []any literal and in an append to a []any, which a call spreads later with args..., and
-// slog.Attr literals. In a []any, it reports a principal as a string only when a log/slog call of
-// the file spreads that slice: a different []any is not a log argument. The LogValue method of the
-// principal type renders the principal as a string: that is its slog.LogValuer form.
+// slog.Attr literals. A reserved key can be the last element of a []any and its value the first
+// argument of the append that directly follows. In a []any, it reports a principal as a string only
+// when a log/slog call of the file spreads that slice: a different []any is not a log argument. The
+// LogValue method of the principal type renders the principal as a string: that is its
+// slog.LogValuer form.
 func (c *checker) checkPrincipalLogs(file *ast.File) {
 	for _, re := range c.cfg.logExempt {
 		if re.MatchString(c.pass.Pkg.Path()) {
@@ -55,6 +57,7 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 		}
 	}
 	spread := c.spreadSlices(file)
+	appendArgs := c.consecutiveAppends(file)
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
@@ -78,8 +81,11 @@ func (c *checker) checkPrincipalLogs(file *ast.File) {
 		case *ast.CallExpr:
 			switch {
 			case c.isAppendToAnySlice(n):
+				if args := appendArgs[n]; len(args) > len(n.Args)-1 && len(n.Args) > 1 {
+					check(args[len(args)-len(n.Args)], n.Args[1])
+				}
 				adjacent(n.Args[1:])
-				if spread.exprs[n] || spread.holds(c, n.Args[0]) {
+				if spread.exprs[n] {
 					rendered(n.Args[1:])
 				}
 			case c.callsSlog(n):
@@ -240,20 +246,33 @@ func (c *checker) rendersPrincipal(expr ast.Expr) bool {
 }
 
 // checkEventKeys reports, in one file, a domain event definition that log/slog receives under a
-// key other than the constant event (LOGGING.md section 8). It checks the same places as
-// checkPrincipalLogs. It also follows a slog.Value variable to its initializer, and a key in a
-// []any to the append that supplies its value.
+// key other than the constant event, or in a group with a name (LOGGING.md section 8). It checks
+// the same places as checkPrincipalLogs. It also follows a slog.Value variable to its initializer,
+// and a key in a []any to the append that supplies its value.
 func (c *checker) checkEventKeys(file *ast.File) {
 	initializers, appendArgs := c.eventBindings(file)
 	report := func(node ast.Node) {
 		c.reportf(node, "event-key: a %s value is logged under a key that is not the constant %q; log it only as the value of %q (LOGGING.md section 8)",
 			c.cfg.event.short(), eventKey, eventKey)
 	}
-	checkPairs := func(exprs []ast.Expr, after token.Pos) {
+	// wrapsEvent reports whether value is slog.AnyValue of a definition, or a variable with that
+	// known value.
+	wrapsEvent := func(value ast.Expr, stack []ast.Node) bool {
+		if name, ok := value.(*ast.Ident); ok {
+			obj := c.info.ObjectOf(name)
+			value = initializers[obj].valueAt(obj, name.Pos(), stack)
+		}
+		call, ok := value.(*ast.CallExpr)
+		return ok && len(call.Args) == 1 && c.callsSlog(call) && c.isEvent(call.Args[0])
+	}
+	holdsEvent := func(value ast.Expr, stack []ast.Node) bool {
+		return c.isEvent(value) || wrapsEvent(value, stack)
+	}
+	checkPairs := func(exprs []ast.Expr, after token.Pos, stack []ast.Node) {
 		for len(exprs) > 0 {
 			key := exprs[0]
 			if len(exprs) > 1 && c.isStringKey(key) {
-				if exprs[1].Pos() > after && c.isEvent(exprs[1]) && !c.isEventKey(key) {
+				if exprs[1].Pos() > after && holdsEvent(exprs[1], stack) && !c.isEventKey(key) {
 					report(exprs[1])
 				}
 				exprs = exprs[2:]
@@ -265,18 +284,52 @@ func (c *checker) checkEventKeys(file *ast.File) {
 			exprs = exprs[1:]
 		}
 	}
+	// checkGroup reports a definition under the event key in the arguments of a group with a name.
+	// The ledger reads the event only at the top level of a record.
+	checkGroup := func(name string, args []ast.Expr, stack []ast.Node) {
+		for len(args) > 0 {
+			var value ast.Expr
+			switch arg := ast.Unparen(args[0]).(type) {
+			case *ast.CallExpr:
+				// A function that is not variadic, such as slog.Any, makes one attribute.
+				sig, _ := c.info.TypeOf(arg.Fun).(*types.Signature)
+				if sig != nil && !sig.Variadic() && len(arg.Args) == 2 && c.callsSlog(arg) &&
+					c.isEventKey(arg.Args[0]) && holdsEvent(arg.Args[1], stack) {
+					value = arg.Args[1]
+				}
+			case *ast.CompositeLit:
+				if isNamed(c.info.TypeOf(arg), pkgSlog, "Attr") {
+					if key, attrValue := attrFields(arg); key != nil && attrValue != nil && c.isEventKey(key) && wrapsEvent(attrValue, stack) {
+						value = attrValue
+					}
+				}
+			}
+			next := 1
+			if len(args) > 1 && c.isStringKey(args[0]) {
+				next = 2
+				if c.isEventKey(args[0]) && holdsEvent(args[1], stack) {
+					value = args[1]
+				}
+			}
+			if value != nil {
+				c.reportf(value, "event-key: a %s value is logged in the group %q; log it at the top level of the record, as the value of %q (LOGGING.md section 8)",
+					c.cfg.event.short(), name, eventKey)
+			}
+			args = args[next:]
+		}
+	}
 	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.CallExpr:
 			switch {
 			case c.isAppendToAnySlice(n):
 				if args, known := appendArgs[n]; known {
-					checkPairs(args, n.Args[0].End())
+					checkPairs(args, n.Args[0].End(), stack)
 					break
 				}
 				// An append can start with the value of a key in the destination slice.
 				for i, arg := range n.Args[1:] {
-					if c.isEvent(arg) && (i == 0 || !c.isEventKey(n.Args[i])) {
+					if holdsEvent(arg, stack) && (i == 0 || !c.isEventKey(n.Args[i])) {
 						report(arg)
 					}
 				}
@@ -284,22 +337,20 @@ func (c *checker) checkEventKeys(file *ast.File) {
 				if c.callsAnyValue(n) {
 					break
 				}
-				checkPairs(c.keyValueArgs(n), token.NoPos)
+				args := c.keyValueArgs(n)
+				checkPairs(args, token.NoPos, stack)
+				if name, named := c.groupName(n); named {
+					checkGroup(name, args, stack)
+				}
 			}
 		case *ast.CompositeLit:
 			typ := c.info.TypeOf(n)
 			switch {
 			case typ == nil:
 			case isAnySlice(typ):
-				checkPairs(n.Elts, token.NoPos)
+				checkPairs(n.Elts, token.NoPos, stack)
 			case isNamed(typ, pkgSlog, "Attr"):
-				key, value := attrFields(n)
-				if name, ok := value.(*ast.Ident); ok {
-					obj := c.info.ObjectOf(name)
-					value = initializers[obj].valueAt(obj, name.Pos(), stack)
-				}
-				call, ok := value.(*ast.CallExpr)
-				if ok && len(call.Args) == 1 && c.callsSlog(call) && c.isEvent(call.Args[0]) && !c.isEventKey(key) {
+				if key, value := attrFields(n); wrapsEvent(value, stack) && !c.isEventKey(key) {
 					report(n)
 				}
 			}
@@ -338,12 +389,33 @@ func (b eventBinding) valueAt(obj types.Object, pos token.Pos, stack []ast.Node)
 	return nil
 }
 
-// eventBindings returns the binding of each variable of file, and for each append to a []any that
-// directly follows the declaration of its destination, the arguments of the slice up to that
-// append.
+// consecutiveAppends returns, for each append to a []any that directly follows the declaration of
+// its destination, the elements of the slice up to that append.
+func (c *checker) consecutiveAppends(file *ast.File) map[*ast.CallExpr][]ast.Expr {
+	appendArgs := make(map[*ast.CallExpr][]ast.Expr)
+	for node := range ast.Preorder(file) {
+		if block, ok := node.(*ast.BlockStmt); ok {
+			c.collectAppendArgs(block, appendArgs)
+		}
+	}
+	return appendArgs
+}
+
+// groupName returns the name of a slog.Group call with a constant name that is not empty. A group
+// with an empty name puts its attributes at the level of the group.
+func (c *checker) groupName(call *ast.CallExpr) (string, bool) {
+	fn, _ := typeutil.Callee(c.info, call).(*types.Func)
+	if fn == nil || !isFunc(fn, pkgSlog, "Group") || len(call.Args) == 0 {
+		return "", false
+	}
+	name, ok := c.constString(call.Args[0])
+	return name, ok && name != ""
+}
+
+// eventBindings returns the binding of each variable of file, and the result of
+// consecutiveAppends.
 func (c *checker) eventBindings(file *ast.File) (map[types.Object]eventBinding, map[*ast.CallExpr][]ast.Expr) {
 	initializers := make(map[types.Object]eventBinding)
-	appendArgs := make(map[*ast.CallExpr][]ast.Expr)
 	bind := func(name ast.Expr, value ast.Expr, end token.Pos) {
 		ident, ok := name.(*ast.Ident)
 		if !ok {
@@ -375,11 +447,9 @@ func (c *checker) eventBindings(file *ast.File) (map[types.Object]eventBinding, 
 					bind(n.Names[i], value, n.End())
 				}
 			}
-		case *ast.BlockStmt:
-			c.collectAppendArgs(n, appendArgs)
 		}
 	}
-	return initializers, appendArgs
+	return initializers, c.consecutiveAppends(file)
 }
 
 // collectAppendArgs tracks consecutive assignments to a fresh []any in block, not aliases or

@@ -111,4 +111,21 @@ func spreadRendered(ctx context.Context, logger *slog.Logger, p id.Principal, ra
 	query := []any{p.String()}
 	query = append(query, string(p))
 	_ = query
+	// The result of this append does not go to a log/slog call.
+	logged := []any{"agent_id", raw}
+	logger.InfoContext(ctx, "logged before the append", logged...)
+	queryArgs := append(logged, p.String())
+	_ = queryArgs
+}
+
+// splitPair holds a reserved key and its value in two consecutive statements.
+func splitPair(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
+	args := []any{"principal"}
+	args = append(args, raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	logger.InfoContext(ctx, "split pair", args...)
+	typed := []any{"agent_id", raw}
+	typed = append(typed, "principal")
+	typed = append(typed, p, "actor")
+	typed = append(typed, p)
+	logger.InfoContext(ctx, "typed split pair", typed...)
 }

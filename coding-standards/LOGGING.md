@@ -243,7 +243,7 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 |---|---|---|
 | `*Context` method with the request `ctx` | `sloglint` `context: scope`. `sloglint` `no-global: all` and `forbidigo` reject the default and global loggers and `slog.Default()` (section 1). | — |
 | Constant lowercase message. `event` on audit and security records | `sloglint` `static-msg` and `msg-style: lowercased` | Presence and name of `event` |
-| A ledger domain event uses one package-level `domainevent.Definition` only under `event` | `telemetrylint` `event-key` rejects a `domainevent.Definition` that `log/slog` receives under a key other than the constant `event` (section 8). | One package-level definition for each event |
+| A ledger domain event uses one package-level `domainevent.Definition` only under `event` | `telemetrylint` `event-key` rejects a `domainevent.Definition` that `log/slog` receives under a key other than the constant `event`, or in a group with a name (section 8). | One package-level definition for each event |
 | `snake_case`, canonical keys. The error key is `error` | `sloglint` `key-naming-case: snake` and `forbidden-keys: [err, cause, action]` | Canonical keys (section 2.3) |
 | Level. The failure is logged one time | — | All |
 | Principals as `id.Principal` under a reserved key | `telemetrylint` `principal-log` rejects a value under a reserved key that is not an `id.Principal`, and a principal that a `log/slog` call receives as a string (section 5.1, rules 2 and 5). `telemetrylint` `principal-sink` rejects a principal in `fmt.Errorf` (section 4). | Where section 5 permits a principal |
@@ -255,13 +255,16 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 
 - The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
 - The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
-  The rule checks each reserved key in all such lists. It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
+  The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
+  It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
   It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
 - Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
 
 `principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.
 
 `event-key` checks the same places. It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
+A definition in `slog.AnyValue` is a definition: the rule rejects it under a different key.
+The rule also rejects a definition under `event` in a `slog.Group` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted.
 
 `forbidigo` also rejects `fmt.Print*`, the `log` package, and `*log.Logger` methods outside `cmd/` and `tools/` (section 7).
 
