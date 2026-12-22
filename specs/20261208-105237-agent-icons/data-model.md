@@ -39,7 +39,7 @@ Reconciliation no-op: if the effective candidate equals the stored Agent, includ
 
 ## PostgreSQL
 
-Migration `062_agent_icon_svg`:
+Migration `064_agent_icon_svg`:
 
 ```sql
 -- up

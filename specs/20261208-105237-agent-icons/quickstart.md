@@ -40,8 +40,8 @@ just telemetry-doc            # expect no telemetry change
 
 ## Contract regression expectations
 
-- End-User API 2.6.0 has its own Agent icon changelog; retain the 2.3.0 capability entry. Both API documents use neutral `IconSvg`, preserve compatible service schemas/constraints, and the three end-user Agent members reference that base.
-- Both unpopulated `logoUrl` members remain deprecated in 2.x, with removal targeted at 3.0.0, not this feature. With conflicting legacy/CIMD logo values, verify only operator SVG or an initial appears on the three identity blocks; the separate CIMD section retains its non-artwork information and makes no logo request.
+- End-User API 3.1.0 has its own Agent icon changelog; retain the 2.3.0 capability entry. Both API documents use neutral `IconSvg`, preserve compatible service schemas/constraints, and the three end-user Agent members reference that base.
+- Both unpopulated `logoUrl` members remain deprecated in 3.x, with removal targeted at 4.0.0, not this feature. With conflicting legacy/CIMD logo values, verify only operator SVG or an initial appears on the three identity blocks; the separate CIMD section retains its non-artwork information and makes no logo request.
 - Agent PUT bodies decode at exactly 1 MiB and fail one byte above; Capability Group writes independently decode at 512 KiB and fail one byte above without a body-error contract change.
 
 ## Expected acceptance evidence

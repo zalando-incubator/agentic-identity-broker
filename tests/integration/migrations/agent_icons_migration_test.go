@@ -18,8 +18,8 @@ import (
 func agentIconMigrationFixture(t *testing.T) *MigrationTestFramework {
 	t.Helper()
 	pg := bootstrap.RequireSharedPostgres(t)
-	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "agent_icons_61", func(t *testing.T, name string) {
-		pg.ApplyMigrationsUpTo(t, name, 61)
+	name, url, cleanup := pg.SetupDatabaseFromTemplate(t, "agent_icons_63", func(t *testing.T, name string) {
+		pg.ApplyMigrationsUpTo(t, name, 63)
 	})
 	db, err := sql.Open("pgx", url)
 	require.NoError(t, err)
@@ -58,7 +58,7 @@ func agentIconMigrationData(t *testing.T, f *MigrationTestFramework) string {
 func TestAgentIconsMigrationUpDownUpPreservesExistingData(t *testing.T) {
 	f := agentIconMigrationFixture(t)
 	before := agentIconMigrationData(t, f)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	assert.Equal(t, before, agentIconMigrationData(t, f))
 	columnType, err := f.GetColumnType(t, "agents", "icon_svg")
 	require.NoError(t, err)
@@ -78,25 +78,25 @@ func TestAgentIconsMigrationUpDownUpPreservesExistingData(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte(source), []byte(stored))
 	assert.Equal(t, before, agentIconMigrationData(t, f))
-	require.NoError(t, f.Down(t, 61))
+	require.NoError(t, f.Down(t, 63))
 	exists, err := f.ColumnExists(t, "agents", "icon_svg")
 	require.NoError(t, err)
 	assert.False(t, exists)
 	assert.Equal(t, before, agentIconMigrationData(t, f), "rollback loses only icon metadata")
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	assert.Equal(t, before, agentIconMigrationData(t, f))
 	absent, err = f.QuerySQL(t, `SELECT icon_svg IS NULL FROM agents`)
 	require.NoError(t, err)
 	assert.Equal(t, "true", absent)
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(62), version)
+	assert.Equal(t, uint(64), version)
 	assert.False(t, dirty)
 }
 
 func TestAgentIconsMigrationEnforcesDecodedByteShapeOnly(t *testing.T) {
 	f := agentIconMigrationFixture(t)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	for _, tc := range []struct {
 		name  string
 		value any
@@ -142,16 +142,16 @@ func TestAgentIconsMigrationDDLFailureIsAtomic(t *testing.T) {
 	f := agentIconMigrationFixture(t)
 	before := agentIconMigrationData(t, f)
 	require.NoError(t, f.ExecuteSQL(t, `ALTER TABLE agents ADD CONSTRAINT chk_agents_icon_svg CHECK (true)`))
-	require.Error(t, f.Up(t, 62), "a conflicting constraint must roll back the added column")
+	require.Error(t, f.Up(t, 64), "a conflicting constraint must roll back the added column")
 	exists, err := f.ColumnExists(t, "agents", "icon_svg")
 	require.NoError(t, err)
 	assert.False(t, exists)
 	assert.Equal(t, before, agentIconMigrationData(t, f))
-	require.NoError(t, f.Force(t, 61))
+	require.NoError(t, f.Force(t, 63))
 	require.NoError(t, f.ExecuteSQL(t, `ALTER TABLE agents DROP CONSTRAINT chk_agents_icon_svg`))
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	require.NoError(t, f.ExecuteSQL(t, `CREATE VIEW icon_migration_dependency AS SELECT icon_svg FROM agents`))
-	require.Error(t, f.Down(t, 61), "a dependent view must roll back constraint removal with the column drop")
+	require.Error(t, f.Down(t, 63), "a dependent view must roll back constraint removal with the column drop")
 	exists, err = f.ColumnExists(t, "agents", "icon_svg")
 	require.NoError(t, err)
 	assert.True(t, exists)
@@ -160,9 +160,9 @@ func TestAgentIconsMigrationDDLFailureIsAtomic(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "true", constraint)
 	assert.Equal(t, before, agentIconMigrationData(t, f))
-	require.NoError(t, f.Force(t, 62))
+	require.NoError(t, f.Force(t, 64))
 	require.NoError(t, f.ExecuteSQL(t, `DROP VIEW icon_migration_dependency`))
-	require.NoError(t, f.Down(t, 61))
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Down(t, 63))
+	require.NoError(t, f.Up(t, 64))
 	assert.Equal(t, before, agentIconMigrationData(t, f))
 }

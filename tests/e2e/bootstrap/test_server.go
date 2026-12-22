@@ -136,6 +136,11 @@ func (r *observingThirdpartyOAuth2ProviderRepository) Update(ctx context.Context
 	return r.next.Update(ctx, entity, expectedVersion)
 }
 
+func (r *observingThirdpartyOAuth2ProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	recordObservedSecurityContext(r.observer, r.layer, ctx)
+	return r.next.UpdateWithClientIdentityChange(ctx, entity, expectedVersion, current, changedAt)
+}
+
 func (r *observingThirdpartyOAuth2ProviderRepository) Delete(ctx context.Context, serviceID id.ServiceID) error {
 	recordObservedSecurityContext(r.observer, r.layer, ctx)
 	return r.next.Delete(ctx, serviceID)

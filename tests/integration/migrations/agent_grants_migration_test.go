@@ -584,7 +584,7 @@ func assertGrantFixtureStopped(t *testing.T, url string) {
 
 func startKindAwareGrantBroker(t *testing.T, f *MigrationTestFramework) (*e2ebootstrap.TestServer, func()) {
 	t.Helper()
-	assertGrantMigrationVersion(t, f, 62)
+	assertGrantMigrationVersion(t, f, 64)
 	cfg := fixtures.LocalConfig()
 	cfg.Storage.Postgres.ConnectionURL = f.connStr
 	logger := e2ebootstrap.TestLogger(slog.LevelError)
@@ -644,7 +644,7 @@ func TestPrincipalKindStoppedBrokerTransition(t *testing.T) {
 	assertGrantFixtureStopped(t, legacyURL)
 
 	// The operator owns this drain: migration SQL cannot stop old brokers or their jobs.
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	broker, stop := startKindAwareGrantBroker(t, f)
 	assertKindAwareHumanGrant(t, broker)
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
@@ -663,7 +663,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	assertHistoricalGrantFixture(t, legacyURL)
 	stopLegacy()
 	assertGrantFixtureStopped(t, legacyURL)
-	require.NoError(t, f.Up(t, 62))
+	require.NoError(t, f.Up(t, 64))
 	broker, stop := startKindAwareGrantBroker(t, f)
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
 	require.NoError(t, f.ExecuteSQL(t, agentSessionInsertSQL(grantMigrationAgent)))
@@ -689,7 +689,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	require.Equal(t, "false", preflight, "preflight refuses before any down migration, including link loss")
 	conn, _ := grantMigrationConnection(t, f)
 	require.ErrorContains(t, principalKindGuardAttempt(context.Background(), conn, principalKindDownSQL(t, f)), "migration 059 down aborted")
-	assertGrantMigrationVersion(t, f, 62)
+	assertGrantMigrationVersion(t, f, 64)
 	count, err := f.CountRows(t, "agent_service_account_links")
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), count, "preflight refusal must not discard account choices")
@@ -700,7 +700,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 		AND NOT EXISTS (SELECT 1 FROM user_sessions WHERE principal_kind = 'agent')`)
 	require.NoError(t, err)
 	require.Equal(t, "true", preflight)
-	for _, version := range []uint{61, 60, 59, 58} {
+	for _, version := range []uint{63, 62, 61, 60, 59, 58} {
 		require.NoError(t, f.Down(t, version))
 		assertGrantMigrationVersion(t, f, version)
 	}

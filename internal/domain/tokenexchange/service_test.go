@@ -288,6 +288,10 @@ func (m *MockServiceRepository) Update(ctx context.Context, entity *model.Thirdp
 	return nil
 }
 
+func (m *MockServiceRepository) UpdateWithClientIdentityChange(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error {
+	return nil
+}
+
 func (m *MockServiceRepository) Delete(ctx context.Context, serviceID id.ServiceID) error {
 	return nil
 }
@@ -416,6 +420,7 @@ func (m *MockGrantRepository) CountGrantsReferencingPermissionSet(_ context.Cont
 type MockSessionRepository struct {
 	ports.UserSessionRepository
 	session                        *storagedomain.UserSession
+	binding                        *storagedomain.LockedServiceState
 	err                            error
 	findByPrincipalAndServiceCalls int
 	findByPrincipalAndServiceFunc  func(context.Context, id.Principal, id.ServiceID) (*storagedomain.UserSession, error)
@@ -446,6 +451,7 @@ func (m *MockSessionRepository) WithLockedSession(ctx context.Context, _ id.Prin
 		return nil, nil
 	}
 	working := *m.session
+	working.LockedService = m.binding
 	changed, err := refresh(ctx, &working)
 	if err != nil {
 		return nil, err
