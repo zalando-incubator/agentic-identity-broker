@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { DelegationList } from './DelegationList';
 import type { AgentDelegation } from '../../types/consent';
 
@@ -25,7 +25,7 @@ describe('DelegationList', () => {
     },
   ];
 
-  it('propagates iconSvg replacement and removal when agentId order is unchanged', async () => {
+  it('propagates iconSvg replacement and removal when agentId order is unchanged', () => {
     const onDelegationClick = vi.fn();
     const onRevoke = vi.fn();
     const { rerender } = render(
@@ -69,9 +69,11 @@ describe('DelegationList', () => {
       'src',
       `data:image/svg+xml;charset=utf-8,${encodeURIComponent(peerIcon)}`,
     );
+    expect(replacedImages[0]).toHaveAttribute('hidden');
+    expect(screen.getByText('A')).toBeInTheDocument();
     fireEvent.load(replacedImages[0]);
     expect(replacedImages[0]).not.toHaveAttribute('hidden');
-    await waitFor(() => expect(replacedImages[0]).toBeVisible());
+    expect(screen.queryByText('A')).not.toBeInTheDocument();
 
     rerender(
       <DelegationList
@@ -90,6 +92,7 @@ describe('DelegationList', () => {
       'src',
       `data:image/svg+xml;charset=utf-8,${encodeURIComponent(peerIcon)}`,
     );
-    await waitFor(() => expect(screen.getByText('A')).toBeVisible());
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.queryByText('B')).not.toBeInTheDocument();
   });
 });
