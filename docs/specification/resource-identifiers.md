@@ -84,6 +84,7 @@ HTTP/1.1 201 Created
       "requirement_type": "mandatory"
     }
   ],
+  "service_account_links": {},
   "created_at": "2026-10-30T09:00:00Z",
   "updated_at": "2026-10-30T09:00:00Z"
 }
@@ -91,7 +92,8 @@ HTTP/1.1 201 Created
 
 The agent now has two identifiers. `id` is the UUID that the broker generated. `canonical_id` is
 the name that the administrator chose. The response shows the two references as UUIDs, although
-the request named them by canonical ID.
+the request named them by canonical ID. `service_account_links` is empty here; the
+[Agent registration](agent-registration.md#an-agent-that-acts-for-itself) page describes it.
 
 A canonical ID is never required. An agent that is created without one has `canonical_id`
 [`null`](assert:resource-identifiers.assign.uuid-only "response.body.canonical_id == null where request.method == 'POST' && request.path == '/api/agents/'"), receives no generated name, and is managed by UUID as before. `example:resource-identifiers.assign.uuid-only`
