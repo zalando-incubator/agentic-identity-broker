@@ -4,7 +4,7 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
-## Third-party caller policy (End-User API 2.7.0)
+## Third-party caller policy (End-User API 3.2.0)
 
 Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
 policy with `token_exchange.authorization.type`: CEL by default, or a dedicated OPA engine.
@@ -29,7 +29,7 @@ never bypasses delegation, session usability or later exchange checks. Undefined
 evaluation failures, timeouts and cancellation return `500 server_error`, with no policy-produced
 text or consent recovery. CEL ordering and non-OPA statuses remain unchanged.
 
-[AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-270) describes the
+[AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-320) describes the
 OPA-only HTTP 200 denial variant and HTTP 503 faults. Evaluation and exchange can intentionally
 differ when policies use their actual endpoint envelopes. Each decision authorizes only its own
 operation; ExtProc requires both a valid permit and successful compatible exchange. Its terminal
@@ -70,7 +70,7 @@ and [coordinated ExtProc compatibility](../reference/token-exchange.md#coordinat
 A permit may remain reusable until its original expiry (at most 60 seconds) after a denying
 policy/label change; neither update automatically revokes issued tokens. Existing
 permit/consent-denial schemas and request shapes are preserved in
-[the canonical OpenAPI 2.7.0](../../api/enduser/openapi.yaml).
+[the canonical OpenAPI 3.2.0](../../api/enduser/openapi.yaml).
 
 ## Activity
 

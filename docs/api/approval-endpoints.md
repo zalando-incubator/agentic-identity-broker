@@ -32,7 +32,7 @@ policy input. A default-deny policy needs an explicit approval branch (see the
 Consume remains human subject-token-only with no client assertion or caller-policy evaluation;
 ownership checks and existing 401/403/503 outcomes are unchanged.
 
-This caller-policy selection is available in End-User API 2.7.0, with no approval
+This caller-policy selection is available in End-User API 3.2.0, with no approval
 request/response wire change. See the [complete policy input and governance example](../reference/token-exchange.md#opa-third-party-caller-policy).
 
 For example, after validating a sync assertion, a representative sanitized policy input contains:

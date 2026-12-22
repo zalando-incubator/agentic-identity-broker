@@ -1,12 +1,12 @@
 # End-User API delta for OPA token-exchange authorization
 # Feature: specs/20261211-123753-opa-token-exchange | Sign-off: plan.md API-EVAL-DENY, API-EVAL-FAULT, API-TOKEN-DOC
-# Research: R6, R7 | Target: api/enduser/openapi.yaml, info.version 2.6.0 -> 2.7.0
+# Research: R6, R7 | Target: api/enduser/openapi.yaml, info.version 3.1.0 -> 3.2.0
 #
 # Only the members shown change. Every other path, status, header and schema is unchanged.
 # Both new responses appear only when token_exchange.authorization.type is "opa".
 
 info:
-  version: 2.7.0
+  version: 3.2.0
 
 paths:
   /access/v1/evaluation:

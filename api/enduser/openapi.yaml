@@ -154,7 +154,7 @@ info:
     removal targets 4.0.0, not 3.2.0. `AgentDetail` retains its mixed-casing compatibility fields.
     Approval lists are unchanged.
 
-    ## Token-Exchange Caller Policy (End-User API 2.7.0)
+        ## Token-Exchange Caller Policy (End-User API 3.2.0)
 
     Opt-in token-exchange OPA adds an AuthZEN caller-policy denial decision and HTTP 503 policy
     faults. Existing permit and consent-denial schemas, CEL statuses, token wire format, approval
