@@ -246,7 +246,7 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 | A ledger domain event uses one package-level `domainevent.Definition` only under `event` | `telemetrylint` `event-key` rejects a `domainevent.Definition` that `log/slog` receives under a key other than the constant `event`, or in a group with a name (section 8). | One package-level definition for each event |
 | `snake_case`, canonical keys. The error key is `error` | `sloglint` `key-naming-case: snake` and `forbidden-keys: [err, cause, action]` | Canonical keys (section 2.3) |
 | Level. The failure is logged one time | — | All |
-| Principals as `id.Principal` under a reserved key | `telemetrylint` `principal-log` rejects a value under a reserved key that is not an `id.Principal`, and a principal that a `log/slog` call receives as a string (section 5.1, rules 2 and 5). `telemetrylint` `principal-sink` rejects a principal in `fmt.Errorf` (section 4). | Where section 5 permits a principal |
+| Principals as `id.Principal` under a reserved key | `telemetrylint` `principal-log` rejects a value under a reserved key that is not an `id.Principal`, and a principal that a `log/slog` call receives as a string (section 5.1, rules 2 and 5). `telemetrylint` `principal-sink` rejects a principal in `fmt.Errorf` (section 4). In test files, `gocritic` ruleguard (`tools/lintrules/ruleguard/rules.go`) rejects `slog.String` under a reserved key and a principal rendered with `String()` or `string(p)`. | Where section 5 permits a principal |
 | No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`, `model.ContinuationParameter`), or a value derived from one, as a log attribute. | All other data classes |
 | Sensitive types implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer` | — | All. Add the type to `credential-types` in `.golangci.yml`. |
 | A test asserts that credentials are not in the logs | — | All |
@@ -259,6 +259,8 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
   It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
   It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
 - Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
+
+`principal-log` does not check test files. The ruleguard rule `principalLogString` checks `slog.String` calls there, in ExtProc also. The tests of the principal policy handler are exempt, because they log a plain string under a reserved key on purpose.
 
 `principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.
 
