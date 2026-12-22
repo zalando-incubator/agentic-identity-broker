@@ -293,7 +293,7 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 
 ## Agent Icons
 
-Agent artwork is optional display data added in the End-User API `2.5.0` contract.
+Agent artwork is optional display data added in the End-User API `2.6.0` contract.
 The existing `2.3.0` granted-capabilities contract remains unchanged.
 Operators manage exact SVG source through the existing Admin Agent definition writes;
 clients do not fetch an image URL or a separate asset endpoint.
@@ -306,7 +306,7 @@ clients do not fetch an image URL or a separate asset endpoint.
 
 ### Canonical concept and wire aliases
 
-| Canonical domain concept | End-User 2.5.0 wire alias | Read model |
+| Canonical domain concept | End-User 2.6.0 wire alias | Read model |
 | --- | --- | --- |
 | Agent Icon (`Agent.IconSVG`) | `iconSvg` | `AgentDelegation` |
 | Agent Icon (`Agent.IconSVG`) | `icon_svg` | `AgentDetail` |
@@ -315,7 +315,7 @@ clients do not fetch an image URL or a separate asset endpoint.
 These are projections of one current Agent Icon, not three artwork sources. The
 compatibility target is to align all three projections on `agent_icon_svg` as part
 of the End-User API `3.0.0` `logoUrl` removal. No member is renamed or removed in
-`2.5.0`; clients continue to use the wire aliases above.
+`2.6.0`; clients continue to use the wire aliases above.
 
 All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
 publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
@@ -408,7 +408,7 @@ the existing initial while absent, loading, or failed. Preserve the existing siz
 (`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
 Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
 are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
-throughout 2.x; removal targets End-User API `3.0.0`, not `2.5.0`. They are neither
+throughout 2.x; removal targets End-User API `3.0.0`, not `2.6.0`. They are neither
 SVG-source aliases nor browser fallbacks.
 
 `CIMDMetadata.logo_uri` (`cimd_metadata.logo_uri`) remains optional, client-asserted

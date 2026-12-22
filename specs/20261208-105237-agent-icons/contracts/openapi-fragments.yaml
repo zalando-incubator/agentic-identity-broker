@@ -98,15 +98,15 @@ admin:
 
 enduser:
   info:
-    version: 2.5.0
+    version: 2.6.0
     description-additions: |
-      ## Agent Icons (End-User API 2.5.0)
+      ## Agent Icons (End-User API 2.6.0)
       Adds current Agent icon source to delegation entries, Agent detail, and single-approval detail.
       Introduces owner-neutral IconSvg; ServiceIconSvg remains a compatible wrapper.
       Deprecates unpopulated logoUrl members in favor of iconSvg/icon_svg; removal targets 3.0.0.
       AgentDetail retains its mixed-casing compatibility fields. Approval lists are unchanged.
       Agent Icon has three 2.x wire aliases: iconSvg, icon_svg, and agent_icon_svg.
-      Align these on agent_icon_svg with the 3.0.0 logoUrl removal target; no rename in 2.5.0.
+      Align these on agent_icon_svg with the 3.0.0 logoUrl removal target; no rename in 2.6.0.
       CIMDMetadata.logo_uri is retained client-asserted informational metadata, never Agent identity artwork.
   components:
     schemas:
@@ -160,7 +160,7 @@ enduser:
         properties:
           logoUrl:
             deprecated: true
-            description: Legacy URL kept unpopulated in 2.x; use iconSvg. Removal targets 3.0.0, not 2.5.0. Not an SVG-source alias or a browser fallback.
+            description: Legacy URL kept unpopulated in 2.x; use iconSvg. Removal targets 3.0.0, not 2.6.0. Not an SVG-source alias or a browser fallback.
           iconSvg:
             allOf:
               - $ref: '#/components/schemas/IconSvg'
@@ -174,7 +174,7 @@ enduser:
         properties:
           logoUrl:
             deprecated: true
-            description: Legacy URL kept unpopulated in 2.x; use icon_svg. Removal targets 3.0.0, not 2.5.0. Historical camelCase compatibility member; not a fallback.
+            description: Legacy URL kept unpopulated in 2.x; use icon_svg. Removal targets 3.0.0, not 2.6.0. Historical camelCase compatibility member; not a fallback.
           icon_svg:
             allOf:
               - $ref: '#/components/schemas/IconSvg'

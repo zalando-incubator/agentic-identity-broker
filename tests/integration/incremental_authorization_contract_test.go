@@ -62,7 +62,7 @@ func incrementalAuthorizationSchema(t *testing.T, compiler *jsonschema.Compiler,
 
 func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
-	assert.Equal(t, "2.5.0", document["info"].(map[string]any)["version"])
+	assert.Equal(t, "2.6.0", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")
@@ -90,8 +90,8 @@ func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 func TestAgentIconsRevisionContract(t *testing.T) {
 	document, _ := incrementalAuthorizationContract(t)
 	info := document["info"].(map[string]any)
-	assert.Equal(t, "2.5.0", info["version"])
-	assert.Contains(t, info["description"], "Agent Icons (End-User API 2.5.0)")
+	assert.Equal(t, "2.6.0", info["version"])
+	assert.Contains(t, info["description"], "Agent Icons (End-User API 2.6.0)")
 	assert.Contains(t, info["description"], "Granted Capabilities (End-User API 2.3.0)")
 	assert.Contains(t, info["description"], "context.granted_capabilities")
 	schemas := document["components"].(map[string]any)["schemas"].(map[string]any)
@@ -137,7 +137,7 @@ func TestAgentIconsRevisionContract(t *testing.T) {
 			assert.Equal(t, "uri", logo["format"])
 			assert.Equal(t, true, logo["nullable"])
 			assert.NotContains(t, owner["required"], "logoUrl")
-			for _, phrase := range []string{member.replacement, "unpopulated", "2.x", "3.0.0", "not 2.5.0"} {
+			for _, phrase := range []string{member.replacement, "unpopulated", "2.x", "3.0.0", "not 2.6.0"} {
 				assert.Contains(t, logo["description"], phrase)
 			}
 		})
