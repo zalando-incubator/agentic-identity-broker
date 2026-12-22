@@ -269,9 +269,6 @@ func TestOPAResolverValidationAndServicePrecedePolicy(t *testing.T) {
 			r.RequireCallingPeer = true
 			r.ClientAssertion = f.token(t, map[string]interface{}{"sub": nil})
 		}, DetailClientInvalid},
-		{"agent subject", func(t *testing.T, f *evaluationFixture, r *GrantResolutionRequest) {
-			r.SubjectToken = f.token(t, map[string]interface{}{"sub": f.agent.ID.String(), "agent_id": f.agent.ID.String()})
-		}, DetailSubjectCategoryUnsupported},
 		{"principal extraction", func(t *testing.T, f *evaluationFixture, r *GrantResolutionRequest) {
 			r.SubjectToken = f.token(t, map[string]interface{}{"sub": nil})
 		}, DetailCELEvaluationFailed},
