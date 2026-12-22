@@ -486,7 +486,7 @@ func init() {
 	rootCmd.PersistentFlags().Int("domain_events.retention.batch_size", 0, "ledger retention batch size, 1 to 10000 (default: 1000)")
 
 	// Third-party OAuth2 client registration configuration
-	rootCmd.PersistentFlags().String("third_party_oauth2.client_name", "", "broker or platform name for dynamic client registration")
+	rootCmd.PersistentFlags().String("third_party_oauth2.client_name", "", "broker or platform name for dynamic client registration and hosted CIMD documents")
 	rootCmd.PersistentFlags().String("token_exchange.claim_extraction.agent_subject_expression", "", "replacing CEL agent-subject detector; must reference subject_token.sub (empty uses guarded sub == agent_id)")
 
 	// Request security-context configuration flags

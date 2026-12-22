@@ -5,6 +5,8 @@
 **Feature**: 046-cimd-upstream-client, Increment 2 (issue #264)
 **Supersedes**: None
 
+> **Superseded in part by [20261217-082004-cimd-document-client-name](./20261217-082004-cimd-document-client-name.md)**: both hosted documents also carry the deployment-wide `client_name` when it is set; the rest of D-C stands.
+
 ## Context
 
 Feature 046 pairs a broker-hosted Client ID Metadata Document (CIMD) with `private_key_jwt`. Some authorization servers accept CIMD but cannot verify client assertions. ServiceNow requires `none`, and the MCP authorization specification shows a CIMD example with `none`.

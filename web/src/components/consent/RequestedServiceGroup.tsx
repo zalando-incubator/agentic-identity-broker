@@ -100,8 +100,8 @@ export const RequestedServiceGroup: React.FC<RequestedServiceGroupProps> = ({
   const ready = hasCoveringSets && connected && selected;
 
   const tone = ready
-    ? { rail: 'border-success-primary', header: 'bg-success-light', arrow: 'text-success-primary' }
-    : { rail: 'border-warning-primary', header: 'bg-warning-light', arrow: 'text-warning-primary' };
+    ? { rail: 'border-success-primary', header: 'bg-success-light' }
+    : { rail: 'border-warning-primary', header: 'bg-warning-light' };
 
   return (
     <div
@@ -164,20 +164,10 @@ export const RequestedServiceGroup: React.FC<RequestedServiceGroupProps> = ({
       </div>
 
       {rows.length > 0 && (
-        <div className={['ml-8 border-l-2', tone.rail].join(' ')}>
+        <div className="ml-4">
           {rows.map((row, index) => (
-            <div key={index} data-testid="requested-service-row" className="relative">
+            <div key={index} data-testid="requested-service-row">
               {index > 0 && <hr className="border-neutral-200" />}
-              <svg
-                className={['absolute left-0 top-10 h-3 w-5', tone.arrow].join(' ')}
-                viewBox="0 0 20 12"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                aria-hidden="true"
-              >
-                <path d="M0 6h17M12 1l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
               {row}
             </div>
           ))}
