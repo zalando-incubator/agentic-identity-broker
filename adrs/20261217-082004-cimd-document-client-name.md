@@ -24,7 +24,7 @@ The rest of D-C stands: the client identifier URL, status, headers, keyless avai
 ## Consequences
 
 - Authorization servers that require `client_name` accept the documents once the name is set. Providers see the same name for DCR and CIMD.
-- The End-User API moves to 2.5.0. The change is additive: both closed variants gain one optional member.
+- The End-User API moves to 2.5.0. The change is additive: both closed variants gain `client_name`. The schema marks it optional because the broker omits it when the name is blank.
 - Client identifiers, callbacks, and authentication methods stay the same, so existing sessions remain valid. The broker keeps `Cache-Control: public, max-age=300`, but each provider applies its own caching rules.
 - A deployment without the name keeps documents that such servers reject. The configuration guide tells operators to set the name for CIMD services.
 - No migration, chart template, or CIMD key change is required.

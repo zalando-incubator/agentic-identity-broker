@@ -656,7 +656,7 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 
 **Increment 3 (issue #753): API requirements**
 
-- **API-015**: The end-user OpenAPI contract MUST add optional, non-empty `client_name` to both closed CIMD metadata variants and show it in their examples. Its version MUST become 2.5.0.
+- **API-015**: The end-user OpenAPI contract MUST add non-empty `client_name` to both closed CIMD metadata variants, outside their required members because FR-050 omits it for a blank name, and show it in their examples. Its version MUST become 2.5.0.
 
 
 ### Persistence Requirements

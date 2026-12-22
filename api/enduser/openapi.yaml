@@ -117,10 +117,11 @@ info:
 
     ## CIMD Client Name (End-User API 2.5.0)
 
-    Both hosted Client ID Metadata Document variants carry the optional member `client_name`
-    when the deployment sets `third_party_oauth2.client_name`. It identifies the broker or its
-    platform, never a service. Without that setting the documents are unchanged. The change is
-    additive.
+    Both hosted Client ID Metadata Document variants carry `client_name` when the deployment
+    sets `third_party_oauth2.client_name`, and omit it otherwise, so the schema marks it optional.
+    The MCP authorization specification requires `client_name`, and authorization servers that
+    follow it reject a document without one. It identifies the broker or its platform, never a
+    service. The change is additive.
 
   version: 2.5.0
   contact:
@@ -4988,7 +4989,8 @@ components:
           minLength: 1
           description: |
             Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
-            Present only when that setting is non-blank.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
           example: Example Platform
         redirect_uris:
           type: array
@@ -5052,7 +5054,8 @@ components:
           minLength: 1
           description: |
             Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
-            Present only when that setting is non-blank.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
           example: Example Platform
         redirect_uris:
           type: array
