@@ -4,7 +4,7 @@
 
 No schema, parameter, or response shape changes.
 
-- **End-User API (`2.4.0 → 3.0.0`, breaking major bump)**: Following the End-User 2.0.0 precedent
+- **End-User API (`2.5.0 → 3.0.0`, breaking major bump)**: Following the End-User 2.0.0 precedent
   (`ARCHITECTURE.md` §5, "End-User API 2.0.0") and Constitution Principle X, this feature changes
   two released behaviors on existing routes:
   1. `POST /oauth2/token` (third-party token exchange) for a session with an unexpired, unrejected
@@ -19,14 +19,14 @@ No schema, parameter, or response shape changes.
   `POST /api/sessions/sweep` keep their existing request, response, status, and conflict contracts
   while documenting their operational effect on third-party sessions.
 
-## 1. End-User API (`api/enduser/openapi.yaml`, 2.4.0 → 3.0.0)
+## 1. End-User API (`api/enduser/openapi.yaml`, 2.5.0 → 3.0.0)
 
 Append a version note to `info.description`:
 
 ```yaml
   ### Client-ID Session Invalidation (End-User API 3.0.0)
 
-  Replaces `2.4.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
+  Replaces `2.5.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
   established with another client ID: third-party token exchange returns `400 invalid_grant` with
   the service-specific recovery `error_uri` even when the stored access token has not expired, and
   `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable` (including

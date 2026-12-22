@@ -5,7 +5,7 @@
 This contract defines the observable behavior. It is the source for the OpenAPI description
 changes ([openapi-descriptions.md](openapi-descriptions.md)), the ADR, and the E2E assertions.
 The HTTP shapes of every response in this contract already exist. No new field, response shape, or
-error code is added, while End-User API bumps its major version (`2.4.0 → 3.0.0`) because previously
+error code is added, while End-User API bumps its major version (`2.5.0 → 3.0.0`) because previously
 successful token releases after an Admin client-ID change now return `400 invalid_grant` and forced
 refresh on a filesystem client-ID mismatch changes from `500 internal_error` to `409 refresh_unavailable`
 (API-001–API-003; [openapi-descriptions.md](openapi-descriptions.md)).

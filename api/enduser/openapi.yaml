@@ -115,9 +115,17 @@ info:
     operation returns `404` when the deployment does not offer activity. The change is additive.
     Existing operations and schemas are unchanged.
 
+    ## CIMD Client Name (End-User API 2.5.0)
+
+    Both hosted Client ID Metadata Document variants carry `client_name` when the deployment
+    sets `third_party_oauth2.client_name`, and omit it otherwise, so the schema marks it optional.
+    The MCP authorization specification requires `client_name`, and authorization servers that
+    follow it reject a document without one. It identifies the broker or its platform, never a
+    service. The change is additive.
+
     ## Client-ID Session Invalidation (End-User API 3.0.0)
 
-    Replaces `2.4.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
+    Replaces `2.5.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
     established with another client ID: third-party token exchange returns `400 invalid_grant` with
     the service-specific recovery `error_uri` even when the stored access token has not expired, and
     `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. On first
@@ -3193,6 +3201,8 @@ paths:
         the end-user public URL as its base and contains no private key material or secrets.
         A CIMD public service returns the document without a CIMD client-authentication key.
         Its document has no `jwks_uri` or `token_endpoint_auth_signing_alg`.
+        Both documents include `client_name` when the deployment-wide `third_party_oauth2.client_name`
+        is set, and omit it otherwise.
       operationId: getCIMDClientMetadata
       tags:
         - OAuth2 Discovery
@@ -3223,6 +3233,7 @@ paths:
                   summary: CIMD confidential service
                   value:
                     client_id: https://broker.example.com/.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440000
+                    client_name: Example Platform
                     redirect_uris:
                       - https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/callback
                     grant_types:
@@ -3237,6 +3248,7 @@ paths:
                   summary: CIMD public service without a client-authentication key
                   value:
                     client_id: https://broker.example.com/.well-known/oauth-client/770e8400-e29b-41d4-a716-446655440002
+                    client_name: Example Platform
                     redirect_uris:
                       - https://broker.example.com/api/third-party/770e8400-e29b-41d4-a716-446655440002/oauth2/callback
                     grant_types:
@@ -4983,6 +4995,14 @@ components:
           type: string
           format: uri
           description: Retrieval URL for this Client ID Metadata Document.
+        client_name:
+          type: string
+          minLength: 1
+          description: |
+            Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
+          example: Example Platform
         redirect_uris:
           type: array
           minItems: 1
@@ -5040,6 +5060,14 @@ components:
           type: string
           format: uri
           description: Retrieval URL for this Client ID Metadata Document.
+        client_name:
+          type: string
+          minLength: 1
+          description: |
+            Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
+          example: Example Platform
         redirect_uris:
           type: array
           minItems: 1

@@ -102,6 +102,7 @@ metadata document itself is the deployment's responsibility. The full route is
    returns to the service page, which shows the session, its scopes and dependent agents and offers
    refresh and termination. This repairs the session but never changes the agent's grant; a grant
    denial still needs consent.
+   The breadcrumb links back to the full sessions list.
 
 ## Client retries
 

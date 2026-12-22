@@ -6,6 +6,8 @@
 **Supersedes**: None
 **Superseded in part**: [20261212-221836-client-id-session-invalidation](20261212-221836-client-id-session-invalidation.md) applies established-identity checks to every service kind, so a client-ID switch invalidates sessions of the previous client ID. The registration, authentication and migration rules stay in force.
 
+> **Superseded in part by [20261217-082004-cimd-document-client-name](./20261217-082004-cimd-document-client-name.md)**: both hosted documents also carry the deployment-wide `client_name` when it is set; the rest of D-C stands.
+
 ## Context
 
 Feature 046 pairs a broker-hosted Client ID Metadata Document (CIMD) with `private_key_jwt`. Some authorization servers accept CIMD but cannot verify client assertions. ServiceNow requires `none`, and the MCP authorization specification shows a CIMD example with `none`.

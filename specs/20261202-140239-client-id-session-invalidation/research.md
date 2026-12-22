@@ -441,7 +441,7 @@ amending `041-oauth2-client-secret-file-overrides` in place, Principle II) and s
 
 **Decision**: Response shapes do not change (API-001, API-002).
 
-- **End-User API (`2.4.0 → 3.0.0`, major bump)**: Following the End-User 2.0.0 precedent
+- **End-User API (`2.5.0 → 3.0.0`, major bump)**: Following the End-User 2.0.0 precedent
   (`ARCHITECTURE.md` §5, "End-User API 2.0.0") and Constitution Principle X, two released behaviors
   change on existing routes: third-party token exchange returns `400 invalid_grant` with the
   service-specific recovery `error_uri` and `scope` for an unexpired, unrejected session after an
