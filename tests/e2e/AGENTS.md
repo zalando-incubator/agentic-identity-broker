@@ -57,6 +57,7 @@ tests/e2e/
     page.go                        Base navigation and screenshot methods
     approval_page.go               Tool-approval review interactions
     consent_page.go                Consent interactions
+    delegation_detail_page.go      Delegation detail interactions
     sessions_page.go               Third-party session interactions
     tool_authorizations_page.go    Tool-authorization interactions
   extproc/                        Separate ExtProc Ginkgo suite

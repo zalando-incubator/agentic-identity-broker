@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.2.0
+  version: 4.3.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -11,6 +11,33 @@ info:
     - **AI Agents**: Registry of agents that can request delegated user permissions
     - **Third-Party OAuth2 Services**: External OAuth2 providers (GitHub, Google, Databricks, etc.)
     - **System Health**: Monitoring and health check endpoints
+
+    ### Consent Granularity (Admin API 4.3.0)
+
+    Admin API 4.3.0 is additive. Agents gain `consent_granularity`, `services` or
+    `capabilities`, which selects the consent screen users see for the agent. It is optional on
+    agent writes and required on agent responses. A 4.2.0 client that never sends it keeps
+    working, and its agents get the derived value.
+
+    - **Derived when omitted**: on `POST /api/agents`, `PUT /api/agents/{agent-id}` and the
+      external-ID reconcile `PUT /api/agents`, an omitted value is `capabilities` when any
+      `permission_sets` entry lists `capabilities`, and `services` otherwise. A replace that
+      omits it derives it again, even if it was set explicitly before.
+    - **Rejected values**: `null` and any other value return `400 validation failed`.
+    - **No grant effect**: the value never changes what a stored grant means, token exchange or
+      policy input. Switching an agent back to `services` is allowed without a warning; users who
+      approve again on the per-service screen can receive capabilities they withheld on the
+      capability screen.
+
+    - **Mandatory service requirements need a mandatory set**: an agent write returns
+      `400 validation failed` when a mandatory service requirement is covered only by
+      capabilities of optional permission sets, because consent can switch those sets off while
+      authorization still requires the service's session. A permission-set update returns `409`
+      when it newly leaves an agent in that state. An agent already in that state keeps working
+      until it is next written.
+
+    Upgrading the broker runs migration `063`, which sets every existing agent with the same
+    derivation rule.
 
     ### Stored Client Secret Retention (Admin API 3.2.0)
 
@@ -440,6 +467,7 @@ paths:
                       permission_sets:
                         - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                           requirement_type: mandatory
+                      consent_granularity: services
                       service_account_links: {}
                       created_at: '2025-12-01T10:00:00Z'
                       updated_at: '2025-12-01T10:00:00Z'
@@ -451,6 +479,7 @@ paths:
                       permission_sets:
                         - permission_set_id: b2c3d4e5-f6a7-8901-bcde-f12345678901
                           requirement_type: mandatory
+                      consent_granularity: services
                       service_account_links: {}
                       created_at: '2025-12-05T14:30:00Z'
                       updated_at: '2025-12-10T09:15:00Z'
@@ -510,6 +539,10 @@ paths:
         returns `409 conflict` with message `external_id is already held by another agent`.
         Omit `external_id` or send `null` for agents without one; any number of agents may omit it.
 
+        **consent_granularity**: Optional. Omitted, it is `capabilities` when any `permission_sets`
+        entry lists `capabilities`, and `services` otherwise. `null` or another value returns
+        `400 validation failed`.
+
         **ID Generation**: System generates a UUID for the agent ID. `client_id` is not auto-generated — omit it for agents that do not need one.
       operationId: createAgent
       tags:
@@ -560,6 +593,25 @@ paths:
                       team.example.com/owner: platform
                     annotations:
                       gitops.example.com/revision: 4f2c9e1
+              derived_services_granularity:
+                summary: No capability lists, so consent_granularity is derived as services
+                value:
+                  display_name: Docs Helper
+                  description: Summarises documents in your Drive
+                  canonical_id: docs-helper
+                  permission_sets:
+                    - permission_set_id: google-workspace
+                      requirement_type: optional
+              explicit_capabilities_granularity:
+                summary: Explicit consent_granularity capabilities
+                value:
+                  display_name: Docs Helper
+                  description: Summarises documents in your Drive
+                  canonical_id: docs-helper
+                  permission_sets:
+                    - permission_set_id: google-workspace
+                      requirement_type: optional
+                  consent_granularity: capabilities
       responses:
         '201':
           description: Agent created successfully
@@ -567,24 +619,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Agent'
-              example:
-                id: 550e8400-e29b-41d4-a716-446655440000
-                client_id: agent-research-assistant
-                external_id: gov-sys-12345
-                display_name: Research Assistant
-                description: AI assistant that helps with academic research
-                governance_url: https://example.com/governance/research-assistant
-                user_documentation_url: https://example.com/docs/research-assistant
-                agent_interface_url: https://example.com/agent/research-assistant
-                permission_sets:
-                  - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-                    requirement_type: mandatory
-                metadata:
-                  labels:
-                    deployment: local
-                service_account_links: {}
-                created_at: '2025-12-19T10:30:00Z'
-                updated_at: '2025-12-19T10:30:00Z'
+              examples:
+                full:
+                  summary: Agent with all fields
+                  value:
+                    id: 550e8400-e29b-41d4-a716-446655440000
+                    client_id: agent-research-assistant
+                    external_id: gov-sys-12345
+                    display_name: Research Assistant
+                    description: AI assistant that helps with academic research
+                    governance_url: https://example.com/governance/research-assistant
+                    user_documentation_url: https://example.com/docs/research-assistant
+                    agent_interface_url: https://example.com/agent/research-assistant
+                    permission_sets:
+                      - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                        requirement_type: mandatory
+                    consent_granularity: services
+                    metadata:
+                      labels:
+                        deployment: local
+                    service_account_links: {}
+                    created_at: '2025-12-19T10:30:00Z'
+                    updated_at: '2025-12-19T10:30:00Z'
+                derived_services_granularity:
+                  summary: Derived services granularity for an agent without capability lists
+                  value:
+                    id: 550e8400-e29b-41d4-a716-446655440002
+                    canonical_id: docs-helper
+                    display_name: Docs Helper
+                    description: Summarises documents in your Drive
+                    permission_sets:
+                      - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                        requirement_type: optional
+                    consent_granularity: services
+                    service_account_links: {}
+                    created_at: '2026-11-28T12:00:00Z'
+                    updated_at: '2026-11-28T12:00:00Z'
+                explicit_capabilities_granularity:
+                  summary: Explicit capabilities granularity
+                  value:
+                    id: 550e8400-e29b-41d4-a716-446655440002
+                    canonical_id: docs-helper
+                    display_name: Docs Helper
+                    description: Summarises documents in your Drive
+                    permission_sets:
+                      - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                        requirement_type: optional
+                    consent_granularity: capabilities
+                    service_account_links: {}
+                    created_at: '2026-11-28T12:00:00Z'
+                    updated_at: '2026-11-28T12:00:00Z'
         '400':
           $ref: '#/components/responses/BadRequestError'
         '409':
@@ -630,6 +714,11 @@ paths:
         | `service_account_links` | emptied | emptied | replaced |
         | `metadata` | emptied | `400 validation failed` | replaced |
         | `metadata.labels`, `metadata.annotations` | emptied | emptied | replaced |
+        | `consent_granularity` | derived again from the request's `permission_sets` | `400 validation failed` | replaced |
+
+        The no-op comparison includes the resulting `consent_granularity`. A replay that derives
+        the same value writes nothing; one that changes it is an update with an
+        `agents.agent.updated` record.
 
         The no-op comparison treats `metadata.labels` and `metadata.annotations` as maps, so a
         replay that only reorders their keys writes nothing and emits no audit record.
@@ -688,6 +777,7 @@ paths:
                 permission_sets:
                   - permission_set_id: github-read
                     requirement_type: mandatory
+                consent_granularity: services
                 service_account_links: {}
                 created_at: '2026-10-30T08:00:00Z'
                 updated_at: '2026-10-30T09:00:00Z'
@@ -716,6 +806,7 @@ paths:
                 permission_sets:
                   - permission_set_id: github-read
                     requirement_type: mandatory
+                consent_granularity: services
                 service_account_links: {}
                 created_at: '2026-10-30T08:00:00Z'
                 updated_at: '2026-10-30T08:00:00Z'
@@ -968,6 +1059,7 @@ paths:
                 permission_sets:
                   - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                     requirement_type: mandatory
+                consent_granularity: services
                 service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T10:30:00Z'
@@ -999,6 +1091,7 @@ paths:
         - PUT is a full replacement, not PATCH. Send every field you want to keep
         - Omitted or null `external_id`, `governance_url`, `user_documentation_url`, `agent_interface_url`, `service_requirements`, `redirect_uris`, `allowed_scopes`, and `client_uris` are cleared
         - `canonical_id` and `client_id` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - Omitted `consent_granularity` is derived again from the request's `permission_sets`: `capabilities` when any entry lists `capabilities`, `services` otherwise. A value is stored as given; `null` or another value returns `400 validation failed`
         - `created_at` timestamp is preserved
         - `updated_at` timestamp is set to current time
 
@@ -1059,6 +1152,7 @@ paths:
                 permission_sets:
                   - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                     requirement_type: mandatory
+                consent_granularity: services
                 service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T15:45:00Z'
@@ -2014,9 +2108,11 @@ paths:
         Remove an OAuth2 service from the system.
 
         **Referential Integrity Check**:
-        - Operation fails with 409 Conflict if user grants reference this service
+        - Operation fails with 409 Conflict while a permission set includes a capability that
+          needs this service, or while any capability is scoped to it
         - Operation fails with 409 Conflict while the service holds a service account
-        - Administrators must revoke or modify grants before deletion
+        - Administrators remove the service from those capabilities, or delete the capabilities,
+          before deletion; revoking user grants does not clear the conflict
         - This prevents breaking active user permissions
 
         **Irreversible**: This operation cannot be undone
@@ -2048,11 +2144,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               examples:
-                grants_exist:
-                  summary: Service has active grants
+                capabilities_exist:
+                  summary: Capabilities are scoped to the service
                   value:
                     error: conflict
-                    message: Cannot delete service 'GitHub Production' - 15 user grants reference it. Revoke grants first.
+                    message: 'cannot delete provider: capabilities reference it'
                 service_accounts_attached:
                   summary: Service holds service accounts
                   value:
@@ -2991,7 +3087,8 @@ paths:
         **Rejected with 409 Conflict** when the update would invalidate an agent that declares
         the set: it drops a capability that an agent entry lists, makes mandatory a capability
         that an agent entry marks optional, newly leaves an agent's service requirement without a
-        covering capability, or newly leaves a set the agent declares as mandatory without a
+        covering capability (a mandatory requirement needs one in a mandatory set), or newly
+        leaves a set the agent declares as mandatory without a
         capability that consent can grant the agent. A requirement or set that was already in
         that state before the update does not block it. It also returns `409` when the agents
         that declare the set change while the update runs.
@@ -3952,6 +4049,7 @@ components:
         - id
         - display_name
         - description
+        - consent_granularity
         - created_at
         - updated_at
         - service_account_links
@@ -4118,6 +4216,17 @@ components:
           readOnly: true
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
+        consent_granularity:
+          $ref: '#/components/schemas/ConsentGranularity'
+
+    ConsentGranularity:
+      type: string
+      enum: [services, capabilities]
+      description: >
+        Which consent screen users see for this agent. services: the per-service screen.
+        capabilities: Read-only mode, presets and capability checkboxes. It does not change what
+        a grant means. When omitted on create or replace, it is capabilities if any
+        permission_sets entry lists capabilities, and services otherwise.
 
     AgentCreateRequest:
       type: object
@@ -4276,6 +4385,8 @@ components:
             - https://chatgpt.com/oauth/codex/*/client.json
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
+        consent_granularity:
+          $ref: '#/components/schemas/ConsentGranularity'
 
     AgentUpdateRequest:
       type: object
@@ -4442,6 +4553,8 @@ components:
             - https://chatgpt.com/oauth/codex/*/client.json
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
+        consent_granularity:
+          $ref: '#/components/schemas/ConsentGranularity'
 
     ServiceRequirement:
       type: object

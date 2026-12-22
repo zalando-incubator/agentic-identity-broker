@@ -60,7 +60,8 @@ Its proxy injects `dev@example.com`, while the default fixture principal is `use
 | File | Type | Responsibilities |
 |---|---|---|
 | `tests/e2e/pages/page.go` | `Page` | Navigation, waits, screenshots |
-| `tests/e2e/pages/consent_page.go` | `ConsentPage` | Consent interactions |
+| `tests/e2e/pages/consent_page.go` | `ConsentPage` | Consent interactions, including the capability screen |
+| `tests/e2e/pages/delegation_detail_page.go` | `DelegationDetailPage` | Delegation detail of a `capabilities` agent |
 | `tests/e2e/pages/approval_page.go` | `ApprovalPage` | Tool-approval review interactions |
 | `tests/e2e/pages/sessions_page.go` | `SessionsPage` | Third-party session interactions |
 | `tests/e2e/pages/tool_authorizations_page.go` | `ToolAuthorizationsPage` | Tool authorization list interactions |

@@ -62,11 +62,12 @@ func setupTestCredentials(t *testing.T, provider *Provider, agentRepo ports.Agen
 
 	// Create agent
 	agent := &dstorage.Agent{
-		ID:             id.NewAgentID(),
-		ClientID:       ptr.To(id.ClientID("test-oauth2-client")),
-		DisplayName:    "Test OAuth2 Agent",
-		Description:    "Agent for provider test",
-		PermissionSets: testAgentPermissionSets(),
+		ConsentGranularity: dstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientID:           ptr.To(id.ClientID("test-oauth2-client")),
+		DisplayName:        "Test OAuth2 Agent",
+		Description:        "Agent for provider test",
+		PermissionSets:     testAgentPermissionSets(),
 	}
 	err := agentRepo.Create(ctx, agent)
 	require.NoError(t, err)
@@ -167,11 +168,12 @@ func newCIMDProviderForAssertionTest(t *testing.T, authMethod string, verifier *
 	provider, agentRepo, _ := newTestProvider(t)
 	clientID := "https://client.example/metadata.json"
 	agent := &dstorage.Agent{
-		ID:             id.NewAgentID(),
-		ClientURIs:     []string{clientID},
-		DisplayName:    "CIMD Provider Test Agent",
-		Description:    "Agent fixture for private_key_jwt provider tests",
-		PermissionSets: testAgentPermissionSets(),
+		ConsentGranularity: dstorage.ConsentGranularityServices,
+		ID:                 id.NewAgentID(),
+		ClientURIs:         []string{clientID},
+		DisplayName:        "CIMD Provider Test Agent",
+		Description:        "Agent fixture for private_key_jwt provider tests",
+		PermissionSets:     testAgentPermissionSets(),
 	}
 	require.NoError(t, agentRepo.Create(context.Background(), agent))
 	seedTestGrant(t, provider.fositeStorage.verifier, agent.ID, id.Principal("user@example.com"))
@@ -637,11 +639,12 @@ func TestProvider_RefreshTokens(t *testing.T) {
 		signingKeySvc, _ := newStrategyTestSigningKeyService()
 		logger := testSlogger()
 		agent := &dstorage.Agent{
-			ID:             id.NewAgentID(),
-			ClientID:       nil,
-			DisplayName:    "CIMD Agent",
-			Description:    "CIMD agent without refresh grant",
-			PermissionSets: testAgentPermissionSets(),
+			ConsentGranularity: dstorage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientID:           nil,
+			DisplayName:        "CIMD Agent",
+			Description:        "CIMD agent without refresh grant",
+			PermissionSets:     testAgentPermissionSets(),
 		}
 		resolver := &mockClientResolver{resolveFunc: func(_ context.Context, clientID id.ClientID) (*ports.ClientResolution, error) {
 			return &ports.ClientResolution{
@@ -944,7 +947,8 @@ func TestProvider_HandleAuthorizationCodeExchange(t *testing.T) {
 		const redirectURI = "github-app://oauth/callback"
 		const clientID = "https://client.example.com/metadata.json"
 		agent := &dstorage.Agent{
-			ID: id.NewAgentID(), DisplayName: "CIMD Agent", Description: "Native public client",
+			ConsentGranularity: dstorage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(), DisplayName: "CIMD Agent", Description: "Native public client",
 			PermissionSets: testAgentPermissionSets(), RedirectURIs: []string{redirectURI},
 		}
 		resolver := &mockClientResolver{resolveFunc: func(_ context.Context, requestedID id.ClientID) (*ports.ClientResolution, error) {

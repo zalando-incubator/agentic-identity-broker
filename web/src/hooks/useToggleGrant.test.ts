@@ -111,6 +111,46 @@ describe('useToggleGrant', () => {
     expect(result.current.isSubmitting).toBe(false);
   });
 
+  // The server answers 409 when the page's permissions are stale, for example a write capability
+  // that became mandatory after the page loaded. The interceptor rejects with an ApiError.
+  it('asks to reload the page when the grant save conflicts', async () => {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 409,
+      code: 'CONFLICT',
+      message: 'permission set ps-1: mandatory write capabilities [cap-1]',
+    });
+
+    const { result } = renderHook(() => useToggleGrant(agentId));
+
+    await act(async () => {
+      await expect(result.current.submit()).rejects.toThrow();
+    });
+
+    expect(result.current.isConflict).toBe(true);
+    expect(result.current.error).toBe(
+      "This agent's permissions changed after you opened this page. Reload the page to review them, then save again.",
+    );
+
+    act(() => {
+      result.current.clearError();
+    });
+    expect(result.current.isConflict).toBe(false);
+  });
+
+  it('does not ask to reload for other errors', async () => {
+    const errorResponse = new axios.AxiosError('Bad Request');
+    errorResponse.response = { status: 400, data: { message: 'Invalid request' } } as never;
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue(errorResponse);
+
+    const { result } = renderHook(() => useToggleGrant(agentId));
+
+    await act(async () => {
+      await expect(result.current.submit()).rejects.toThrow();
+    });
+
+    expect(result.current.isConflict).toBe(false);
+  });
+
   it('should handle validation errors', async () => {
     const errorResponse = new axios.AxiosError('Unprocessable Entity');
     errorResponse.response = {

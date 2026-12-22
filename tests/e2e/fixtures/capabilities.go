@@ -207,9 +207,11 @@ type AgentServiceRequirementBody struct {
 	RequiredScopes  []string `json:"required_scopes,omitempty"`
 }
 
-// AgentBody is an Admin API agent POST or PUT body.
+// AgentBody is an Admin API agent POST or PUT body. ConsentGranularity is omitted when empty,
+// so the broker derives it.
 type AgentBody struct {
 	ClientID            string                        `json:"client_id,omitempty"`
+	ConsentGranularity  string                        `json:"consent_granularity,omitempty"`
 	DisplayName         string                        `json:"display_name"`
 	Description         string                        `json:"description"`
 	PermissionSets      []AgentPermissionSetBody      `json:"permission_sets"`
@@ -299,4 +301,168 @@ type PermissionSetResponseBody struct {
 	Name         string                        `json:"name"`
 	Description  string                        `json:"description"`
 	Capabilities []PermissionSetCapabilityBody `json:"capabilities"`
+}
+
+// Cast of specs/20261127-103502-consent-capability-narrowing/spec.md § Concrete Example Journeys:
+// the Workspace Assistant's eight Google capabilities in three groups, Manage spaces and Join
+// meetings for User Story 5, and the Ops Copilot's GitHub, PagerDuty and Slack sets.
+const (
+	GoogleDriveFileScope        = "https://www.googleapis.com/auth/drive.file"
+	GoogleChatReadonlyScope     = "https://www.googleapis.com/auth/chat.messages.readonly"
+	GoogleChatCreateScope       = "https://www.googleapis.com/auth/chat.messages.create"
+	GoogleChatSpacesScope       = "https://www.googleapis.com/auth/chat.spaces"
+	CapabilityGoogleCalendarDel = "google-calendar-delete"
+	CapabilityGoogleDriveEdit   = "google-drive-edit"
+	CapabilityGoogleChatRead    = "google-chat-read"
+	CapabilityGoogleChatSend    = "google-chat-send"
+	CapabilityGoogleChatSpaces  = "google-chat-spaces"
+	CapabilityZoomMeetingsJoin  = "zoom-meetings-join"
+
+	CapabilityGitHubRepoRead       = "github-repo-read"
+	CapabilityGitHubRepoWrite      = "github-repo-write"
+	CapabilityPagerDutyView        = "pagerduty-incidents-view"
+	CapabilityPagerDutyAcknowledge = "pagerduty-incidents-ack"
+	CapabilitySlackChannelsPost    = "slack-channels-post"
+
+	ZoomMeetingReadScope = "meeting:read"
+	GitHubRepoScope      = "repo"
+	GitHubReadScope      = "repo:read"
+	PagerDutyReadScope   = "incidents.read"
+	PagerDutyWriteScope  = "incidents.write"
+	SlackChatWriteScope  = "chat:write"
+	PagerDutyMCPResource = "https://mcp.example.com/pagerduty"
+	ZoomMCPResource      = "https://mcp.example.com/zoom"
+)
+
+// WorkspaceGoogleScopes lists every Google scope of the Workspace Assistant cast, including
+// chat.spaces for Manage spaces.
+var WorkspaceGoogleScopes = []string{
+	GoogleCalendarReadonlyScope, GoogleCalendarEventsScope, GoogleDriveReadonlyScope, GoogleDriveFileScope, GoogleDriveScope,
+	GoogleChatReadonlyScope, GoogleChatCreateScope, GoogleChatSpacesScope,
+}
+
+// WorkspaceCalendarGroupBody returns the Calendar group of the Workspace Assistant cast.
+func WorkspaceCalendarGroupBody(googleServiceID string) CapabilityGroupBody {
+	group := CalendarGroupBody(googleServiceID)
+	group.Capabilities = append(group.Capabilities, NewCapabilityBody(CapabilityGoogleCalendarDel, "Delete events", "Remove events from your calendars", false,
+		googleServiceID, GoogleCalendarEventsScope))
+	return group
+}
+
+// WorkspaceDriveGroupBody returns the Drive group of the Workspace Assistant cast.
+func WorkspaceDriveGroupBody(googleServiceID string) CapabilityGroupBody {
+	return CapabilityGroupBody{
+		CanonicalID: "google-drive",
+		Name:        "Drive",
+		Description: "Your Google Drive files",
+		Capabilities: []CapabilityBody{
+			NewCapabilityBody(CapabilityGoogleDriveView, "View and download files", "Open and download your files", true, googleServiceID, GoogleDriveReadonlyScope),
+			NewCapabilityBody(CapabilityGoogleDriveEdit, "Create and edit files", "Add files and change the files it created", false, googleServiceID, GoogleDriveFileScope),
+			NewCapabilityBody(CapabilityGoogleDriveShare, "Share files", "Change who can access your files", false, googleServiceID, GoogleDriveScope),
+		},
+	}
+}
+
+// WorkspaceChatGroupBody returns the Chat group of the Workspace Assistant cast.
+func WorkspaceChatGroupBody(googleServiceID string) CapabilityGroupBody {
+	return CapabilityGroupBody{
+		CanonicalID: "google-chat",
+		Name:        "Chat",
+		Description: "Your Google Chat messages",
+		Capabilities: []CapabilityBody{
+			NewCapabilityBody(CapabilityGoogleChatRead, "Read messages", "Read your chat messages", true, googleServiceID, GoogleChatReadonlyScope),
+			NewCapabilityBody(CapabilityGoogleChatSend, "Send messages", "Send messages for you", false, googleServiceID, GoogleChatCreateScope),
+		},
+	}
+}
+
+// ManageSpacesCapabilityBody returns Manage spaces, added to the Chat group in User Story 5.
+func ManageSpacesCapabilityBody(googleServiceID string) CapabilityBody {
+	return NewCapabilityBody(CapabilityGoogleChatSpaces, "Manage spaces", "Create and change chat spaces", false, googleServiceID, GoogleChatSpacesScope)
+}
+
+// MeetingsGroupBody returns the Meetings group with Join meetings on Zoom (US5.4).
+func MeetingsGroupBody(zoomServiceID string) CapabilityGroupBody {
+	return CapabilityGroupBody{
+		CanonicalID:  "zoom-meetings",
+		Name:         "Meetings",
+		Description:  "Your Zoom meetings",
+		Capabilities: []CapabilityBody{NewCapabilityBody(CapabilityZoomMeetingsJoin, "Join meetings", "Join meetings for you", false, zoomServiceID, ZoomMeetingReadScope)},
+	}
+}
+
+// WorkspaceCanonicalIDs lists the Workspace Assistant's eight capabilities in set order.
+var WorkspaceCanonicalIDs = []string{
+	CapabilityGoogleCalendarView, CapabilityGoogleCalendarEdit, CapabilityGoogleCalendarDel,
+	CapabilityGoogleDriveView, CapabilityGoogleDriveEdit, CapabilityGoogleDriveShare,
+	CapabilityGoogleChatRead, CapabilityGoogleChatSend,
+}
+
+// GoogleWorkspaceSetBody returns the Google Workspace set with the eight capabilities optional.
+func GoogleWorkspaceSetBody() PermissionSetBody {
+	body := PermissionSetBody{CanonicalID: "google-workspace", Name: "Google Workspace", Description: "Calendar, Drive and Chat"}
+	for _, canonicalID := range WorkspaceCanonicalIDs {
+		body.Capabilities = append(body.Capabilities, Optional(canonicalID))
+	}
+	return body
+}
+
+// WorkspaceAssistantEntry returns the Workspace Assistant's mandatory Google Workspace entry: all
+// eight capabilities, with View events tightened to mandatory.
+func WorkspaceAssistantEntry(setID string) AgentPermissionSetBody {
+	entry := AgentPermissionSetBody{PermissionSetID: setID, RequirementType: "mandatory"}
+	for _, canonicalID := range WorkspaceCanonicalIDs {
+		if canonicalID == CapabilityGoogleCalendarView {
+			entry.Capabilities = append(entry.Capabilities, Mandatory(canonicalID))
+			continue
+		}
+		entry.Capabilities = append(entry.Capabilities, Optional(canonicalID))
+	}
+	return entry
+}
+
+// ZoomService returns the Zoom service with a fresh ID, scope meeting:read and the Zoom MCP
+// protected resource.
+func ZoomService(providerURL string) *model.ThirdpartyOAuth2ProviderEntity {
+	return scopedService("zoom", "Zoom", providerURL, ZoomMCPResource, ZoomMeetingReadScope)
+}
+
+// OpsGitHubService returns the Ops Copilot's GitHub service.
+func OpsGitHubService(providerURL string) *model.ThirdpartyOAuth2ProviderEntity {
+	return scopedService("github-production", "GitHub Production", providerURL, "https://mcp.example.com/github", GitHubReadScope, GitHubRepoScope)
+}
+
+// PagerDutyService returns the Ops Copilot's PagerDuty service.
+func PagerDutyService(providerURL string) *model.ThirdpartyOAuth2ProviderEntity {
+	return scopedService("pagerduty", "PagerDuty", providerURL, PagerDutyMCPResource, PagerDutyReadScope, PagerDutyWriteScope)
+}
+
+// OpsGroupBodies returns the Ops Copilot's groups: GitHub repositories, incidents and Slack.
+func OpsGroupBodies(githubID, pagerDutyID, slackID string) []CapabilityGroupBody {
+	return []CapabilityGroupBody{
+		{CanonicalID: "github-repositories", Name: "Repositories", Description: "Your GitHub repositories", Capabilities: []CapabilityBody{
+			NewCapabilityBody(CapabilityGitHubRepoRead, "Read repositories", "Read code and issues", true, githubID, GitHubReadScope),
+			NewCapabilityBody(CapabilityGitHubRepoWrite, "Write repositories", "Push code and edit issues", false, githubID, GitHubRepoScope),
+		}},
+		{CanonicalID: "pagerduty-incidents", Name: "Incidents", Description: "Your PagerDuty incidents", Capabilities: []CapabilityBody{
+			NewCapabilityBody(CapabilityPagerDutyView, "View incidents", "See incidents and their timelines", true, pagerDutyID, PagerDutyReadScope),
+			NewCapabilityBody(CapabilityPagerDutyAcknowledge, "Acknowledge incidents", "Acknowledge incidents for you", false, pagerDutyID, PagerDutyWriteScope),
+		}},
+		{CanonicalID: "slack-notifications", Name: "Notifications", Description: "Slack channel updates", Capabilities: []CapabilityBody{
+			NewCapabilityBody(CapabilitySlackChannelsPost, "Post updates", "Post incident updates to channels", false, slackID, SlackChatWriteScope),
+		}},
+	}
+}
+
+// OpsSetBodies returns GitHub Repositories, Incident Timeline (View incidents only, so US5.5 can
+// add Acknowledge incidents) and Slack Notifications with its mandatory write capability.
+func OpsSetBodies() []PermissionSetBody {
+	return []PermissionSetBody{
+		{CanonicalID: "github-repositories", Name: "GitHub Repositories", Description: "Code and issues",
+			Capabilities: []CapabilityEntryBody{Optional(CapabilityGitHubRepoRead), Optional(CapabilityGitHubRepoWrite)}},
+		{CanonicalID: "incident-timeline", Name: "Incident Timeline", Description: "Incidents",
+			Capabilities: []CapabilityEntryBody{Optional(CapabilityPagerDutyView)}},
+		{CanonicalID: "slack-notifications", Name: "Slack Notifications", Description: "Channel updates",
+			Capabilities: []CapabilityEntryBody{Mandatory(CapabilitySlackChannelsPost)}},
+	}
 }

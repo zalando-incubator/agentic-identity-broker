@@ -402,15 +402,10 @@ type UserGrantQueryRepository interface {
 	// Returns StorageError for connection/timeout issues.
 	ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error)
 
-	// CountAgentsByPrincipalAndServiceID counts distinct agents for the exact principal whose GrantedPermissionSets include the service ID.
-	// It includes expired grants for session dependency warnings.
-	CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error)
-
-	// ListByPrincipalAndServiceID returns distinct agent IDs for the exact principal whose GrantedPermissionSets include the service ID.
-	// It includes expired grants for session dependency warnings.
-	// Returns empty slice if no matching grants exist.
+	// ListIncludingExpiredByPrincipal retrieves every grant of a principal, expired ones included,
+	// for session dependency warnings. Returns empty slice if the principal has no grant.
 	// Returns StorageError for connection/timeout issues.
-	ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error)
+	ListIncludingExpiredByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error)
 }
 
 // PermissionSetGrantReferenceCounter counts active grants of every principal kind protecting permission-set deletion.
@@ -428,8 +423,11 @@ type PermissionSetGrantReferenceCounter interface {
 //
 //repolint:drivenport
 type CapabilityGrantReferenceCounter interface {
-	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability
-	// in any granted permission-set entry. Used for capability deletion protection.
+	// CountActiveGrantsReferencingCapability counts active user grants that hold the capability as
+	// explicit granted capability IDs. Intent entries store no IDs and are not counted: an intent
+	// resolves only to capabilities its set includes, and capability removal is refused first while
+	// any permission set includes the capability, so no intent grant can resolve to it by then.
+	// Used for capability deletion protection after CountPermissionSetsReferencingCapability.
 	CountActiveGrantsReferencingCapability(ctx context.Context, capabilityID id.CapabilityID) (int, error)
 }
 

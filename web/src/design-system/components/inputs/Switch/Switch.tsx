@@ -28,15 +28,24 @@ const switchContainerVariants = cva(
         lg: 'h-7 w-14 focus:ring-offset-2',
       },
       variant: {
-        primary:
-          'focus:ring-trust-deep data-[checked=true]:bg-trust-deep data-[checked=false]:bg-neutral-300',
-        success:
-          'focus:ring-success-primary data-[checked=true]:bg-success-primary data-[checked=false]:bg-neutral-300',
+        primary: 'focus:ring-trust-deep',
+        success: 'focus:ring-success-primary',
+      },
+      // Headless UI replaces a data-checked prop with its own empty attribute, so the track
+      // colour follows the checked prop instead of a data selector.
+      checked: {
+        true: '',
+        false: 'bg-neutral-300',
       },
     },
+    compoundVariants: [
+      { variant: 'primary', checked: true, class: 'bg-trust-deep' },
+      { variant: 'success', checked: true, class: 'bg-success-primary' },
+    ],
     defaultVariants: {
       size: 'md',
       variant: 'primary',
+      checked: false,
     },
   },
 );
@@ -59,7 +68,10 @@ const switchThumbVariants = cva(
 
 export interface SwitchProps
   extends
-    Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'>,
+    Omit<
+      React.HTMLAttributes<HTMLDivElement>,
+      'onChange' | 'aria-label'
+    >,
     VariantProps<typeof switchContainerVariants> {
   /** Whether the switch is checked */
   checked: boolean;
@@ -73,6 +85,13 @@ export interface SwitchProps
   disabled?: boolean;
   /** Unique identifier for form association */
   id?: string;
+  /** Accessible name of the switch control when there is no visible label */
+  'aria-label'?: string;
+  /**
+   * Status shown before the control and announced as its description, such as a "Partly"
+   * badge for a state the boolean switch cannot express (ARIA switches have no mixed state)
+   */
+  status?: React.ReactNode;
 }
 
 /**
@@ -108,6 +127,8 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
       disabled = false,
       id,
       className,
+      'aria-label': ariaLabel,
+      status,
       ...props
     },
     ref,
@@ -119,6 +140,12 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
           className={cn('flex items-start gap-3', className)}
           {...props}
         >
+          {status && (
+            <HeadlessSwitch.Description as="span" className="flex items-center pt-0.5">
+              {status}
+            </HeadlessSwitch.Description>
+          )}
+
           {/* Switch control */}
           <div className="flex items-center pt-0.5">
             <HeadlessSwitch
@@ -126,9 +153,9 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
               onChange={onChange}
               disabled={disabled}
               id={id}
-              data-checked={checked}
+              aria-label={ariaLabel}
               className={cn(
-                switchContainerVariants({ size, variant }),
+                switchContainerVariants({ size, variant, checked }),
                 disabled && 'opacity-50 cursor-not-allowed',
               )}
             >
@@ -156,7 +183,9 @@ export const Switch = React.forwardRef<HTMLDivElement, SwitchProps>(
               )}
 
               {description && (
-                <p className="text-xs text-neutral-600">{description}</p>
+                <HeadlessSwitch.Description as="p" className="text-xs text-neutral-600">
+                  {description}
+                </HeadlessSwitch.Description>
               )}
             </div>
           )}

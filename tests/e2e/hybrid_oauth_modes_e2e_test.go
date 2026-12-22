@@ -80,14 +80,15 @@ var _ = Describe("US2: Hybrid Mode Agent Coexistence", func() {
 	It("accepts proxy agent requests (proxy path) in hybrid mode", func() {
 		now := time.Now()
 		proxyAgent := &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientID:       ptr.To(id.ClientID("upstream-client-abc")),
-			DisplayName:    "Proxy Agent",
-			Description:    "Agent with upstream ClientID — proxy path",
-			RedirectURIs:   []string{"https://example.com/cb"},
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientID:           ptr.To(id.ClientID("upstream-client-abc")),
+			DisplayName:        "Proxy Agent",
+			Description:        "Agent with upstream ClientID — proxy path",
+			RedirectURIs:       []string{"https://example.com/cb"},
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), proxyAgent)).To(Succeed())
 
@@ -235,13 +236,14 @@ var _ = Describe("US2+US3: Hybrid Mode with CIMD", func() {
 	It("resolves CIMD agent via URL-format client_id in hybrid mode", func() {
 		now := time.Now()
 		cimdAgent := &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{clientURL},
-			DisplayName:    "CIMD Agent",
-			Description:    "CIMD agent in hybrid mode",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{clientURL},
+			DisplayName:        "CIMD Agent",
+			Description:        "CIMD agent in hybrid mode",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), cimdAgent)).To(Succeed())
 
@@ -264,14 +266,15 @@ var _ = Describe("US2+US3: Hybrid Mode with CIMD", func() {
 	It("proxy agent bypasses CIMD in hybrid mode — resolved by UUID without CIMD lookup", func() {
 		now := time.Now()
 		proxyAgent := &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientID:       ptr.To(id.ClientID("upstream-client-xyz")),
-			DisplayName:    "Proxy Agent",
-			Description:    "Proxy agent in hybrid+CIMD mode — resolved by UUID",
-			RedirectURIs:   []string{"https://example.com/cb"},
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientID:           ptr.To(id.ClientID("upstream-client-xyz")),
+			DisplayName:        "Proxy Agent",
+			Description:        "Proxy agent in hybrid+CIMD mode — resolved by UUID",
+			RedirectURIs:       []string{"https://example.com/cb"},
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), proxyAgent)).To(Succeed())
 
@@ -298,13 +301,14 @@ var _ = Describe("US2+US3: Hybrid Mode with CIMD", func() {
 
 		now := time.Now()
 		cimdAgent := &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientURIs:     []string{clientURL},
-			DisplayName:    "CIMD Auth Code Agent",
-			Description:    "CIMD agent for full auth code flow test",
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientURIs:         []string{clientURL},
+			DisplayName:        "CIMD Auth Code Agent",
+			Description:        "CIMD agent for full auth code flow test",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(ctx, cimdAgent)).To(Succeed())
 		Expect(fixtures.SeedDefaultConsentData(ctx, testStorage, id.Principal(principal))).To(Succeed())
@@ -604,14 +608,15 @@ var _ = Describe("US2: Hybrid Mode — Proxy Agent Full Authorization Code Journ
 
 		now := time.Now()
 		proxyAgent = &storage.Agent{
-			ID:             id.NewAgentID(),
-			ClientID:       ptr.To(id.ClientID("upstream-client-abc")),
-			DisplayName:    "Proxy Journey Agent",
-			Description:    "Proxy agent for full authorization code journey test",
-			RedirectURIs:   []string{proxyRedirectURI},
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			PermissionSets: fixtures.DefaultPermissionSets(),
+			ConsentGranularity: storage.ConsentGranularityServices,
+			ID:                 id.NewAgentID(),
+			ClientID:           ptr.To(id.ClientID("upstream-client-abc")),
+			DisplayName:        "Proxy Journey Agent",
+			Description:        "Proxy agent for full authorization code journey test",
+			RedirectURIs:       []string{proxyRedirectURI},
+			CreatedAt:          now,
+			UpdatedAt:          now,
+			PermissionSets:     fixtures.DefaultPermissionSets(),
 		}
 		Expect(testStorage.Agents().Create(context.Background(), proxyAgent)).To(Succeed())
 

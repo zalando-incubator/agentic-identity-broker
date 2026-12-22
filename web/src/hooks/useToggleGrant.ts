@@ -12,10 +12,21 @@ import { useState, useCallback } from 'react';
 import { isAxiosError } from 'axios';
 import type {
   CreateOrUpdateGrantRequest,
+  GrantedPermissionSetsRequest,
   GrantResult,
 } from '../types/consent';
 import { consentApi } from '../services/api/consent';
 import { extractApiError } from '../utils/api';
+import { isApiError } from '../services/api/client';
+
+/** Shown when the server answers 409: the permissions on the page are out of date. */
+export const GRANT_CONFLICT_MESSAGE =
+  "This agent's permissions changed after you opened this page. Reload the page to review them, then save again.";
+
+function errorStatus(err: unknown): number | undefined {
+  if (isAxiosError(err)) return err.response?.status;
+  return isApiError(err) ? err.status : undefined;
+}
 
 interface UseToggleGrantState {
   /** Granted permission sets: map of PS ID → included service IDs */
@@ -24,6 +35,8 @@ interface UseToggleGrantState {
   isSubmitting: boolean;
   /** Error message if submission failed */
   error: string | null;
+  /** The server rejected the save as out of date (409); the page must be reloaded */
+  isConflict: boolean;
   /** Success state after submission */
   isSuccess: boolean;
 }
@@ -35,7 +48,7 @@ interface UseToggleGrantReturn extends UseToggleGrantState {
   submit: (
     validUntil?: string | null,
     submitOptions?: { sessionToken?: string },
-    grantedPermissionSets?: Record<string, string[]>,
+    grantedPermissionSets?: GrantedPermissionSetsRequest,
   ) => Promise<GrantResult | undefined>;
   /** Reset state */
   reset: () => void;
@@ -55,6 +68,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
     grantedPermissionSets: {},
     isSubmitting: false,
     error: null,
+    isConflict: false,
     isSuccess: false,
   });
 
@@ -67,6 +81,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
       grantedPermissionSets: ps,
       isSuccess: false,
       error: null,
+      isConflict: false,
     }));
   }, []);
 
@@ -78,13 +93,14 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
     async (
       validUntil?: string | null,
       submitOptions?: { sessionToken?: string },
-      grantedPermissionSets?: Record<string, string[]>,
+      grantedPermissionSets?: GrantedPermissionSetsRequest,
     ): Promise<GrantResult | undefined> => {
       // Set submitting state
       setState((prev) => ({
         ...prev,
         isSubmitting: true,
         error: null,
+        isConflict: false,
         isSuccess: false,
       }));
 
@@ -111,7 +127,10 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
 
         return result;
       } catch (err: unknown) {
-        let errorMessage = extractApiError(err, 'Failed to update grant');
+        const isConflict = errorStatus(err) === 409;
+        let errorMessage = isConflict
+          ? GRANT_CONFLICT_MESSAGE
+          : extractApiError(err, 'Failed to update grant');
 
         if (isAxiosError(err) && err.response?.data?.details) {
           const details = Object.entries(
@@ -128,6 +147,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
           ...prev,
           isSubmitting: false,
           error: errorMessage,
+          isConflict,
           isSuccess: false,
         }));
 
@@ -145,6 +165,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
       grantedPermissionSets: {},
       isSubmitting: false,
       error: null,
+      isConflict: false,
       isSuccess: false,
     });
   }, []);
@@ -156,6 +177,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
     setState((prev) => ({
       ...prev,
       error: null,
+      isConflict: false,
     }));
   }, []);
 

@@ -140,12 +140,8 @@ func (r *routingGrantRepository) ListByPrincipal(ctx context.Context, principal 
 	panic("unexpected ListByPrincipal")
 }
 
-func (r *routingGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	panic("unexpected CountAgentsByPrincipalAndServiceID")
-}
-
-func (r *routingGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	panic("unexpected ListByPrincipalAndServiceID")
+func (r *routingGrantRepository) ListIncludingExpiredByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListIncludingExpiredByPrincipal")
 }
 
 func (r *routingSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {

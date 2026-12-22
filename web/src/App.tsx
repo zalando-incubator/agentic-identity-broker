@@ -4,6 +4,7 @@
  * Configures routes for the consent management application:
  * - / -> Redirect to the consent overview
  * - /delegations -> Consent overview (list of agent delegations)
+ * - /delegations/:agentId -> Delegation detail of a capabilities agent
  * - /agents/:agentId -> Agent grant detail page
  * - /sessions -> Third-party OAuth2 sessions management
  * - /sessions/:service -> One service's session page (Virtual Service Scope URL)
@@ -25,6 +26,7 @@ import { ToastProvider } from '@components/ui/Toast';
 // This creates separate bundles for each route, reducing initial load time
 const ConsentOverviewPage = lazy(() => import('./pages/ConsentOverviewPage'));
 const AgentGrantDetailPage = lazy(() => import('./pages/AgentGrantDetailPage'));
+const DelegationDetailPage = lazy(() => import('./pages/DelegationDetailPage'));
 const ThirdPartySessionsPage = lazy(
   () => import('./pages/ThirdPartySessionsPage'),
 );
@@ -58,6 +60,10 @@ function App() {
             <Routes>
               <Route path="/" element={<Navigate to="/delegations" replace />} />
               <Route path="/delegations" element={<ConsentOverviewPage />} />
+              <Route
+                path="/delegations/:agentId"
+                element={<DelegationDetailPage />}
+              />
               <Route
                 path="/agents/:agentId"
                 element={<AgentGrantDetailPage />}

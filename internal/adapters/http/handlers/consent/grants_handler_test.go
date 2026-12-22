@@ -97,7 +97,7 @@ func TestCreateGrant_NoPrincipal(t *testing.T) {
 	testAgentID := id.NewAgentID()
 
 	reqBody := GrantRequest{
-		GrantedPermissionSets: map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}},
+		GrantedPermissionSets: serviceSelections(map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}}),
 	}
 
 	jsonBody, _ := json.Marshal(reqBody)
@@ -155,7 +155,7 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 	pastTime := time.Now().Add(-1 * time.Hour)
 	reqBody := GrantRequest{
 		ValidUntil:            &pastTime,
-		GrantedPermissionSets: map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}},
+		GrantedPermissionSets: serviceSelections(map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}}),
 	}
 
 	jsonBody, _ := json.Marshal(reqBody)
@@ -212,7 +212,7 @@ func TestToGrantResponse(t *testing.T) {
 		UpdatedAt:             updatedAt,
 	}
 
-	response := toGrantResponse(grant, includedServices(grant))
+	response := toGrantResponse(grant, grantView(grant))
 
 	// Verify basic fields
 	if response.ID != testGrantID.String() {
@@ -309,7 +309,7 @@ func TestCreateGrant_ServiceErrors(t *testing.T) {
 
 			// Create valid request
 			reqBody := GrantRequest{
-				GrantedPermissionSets: map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}},
+				GrantedPermissionSets: serviceSelections(map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}}),
 			}
 
 			req := newRequestWithPrincipal("POST", "/api/consent/agent/"+testAgentID.String()+"/grants", "user@example.com", reqBody)
@@ -370,7 +370,7 @@ func TestCreateGrant_Success(t *testing.T) {
 	// Create request
 	reqBody := GrantRequest{
 		ValidUntil:            &futureTime,
-		GrantedPermissionSets: map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}},
+		GrantedPermissionSets: serviceSelections(map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}}),
 	}
 
 	req := newRequestWithPrincipal("POST", "/api/consent/agent/"+testAgentID.String()+"/grants", "user@example.com", reqBody)
@@ -446,7 +446,7 @@ func TestCreateGrant_WithoutRedirectURI(t *testing.T) {
 	handler := NewGrantsHandler(mockService, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 
 	reqBody := GrantRequest{
-		GrantedPermissionSets: map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}},
+		GrantedPermissionSets: serviceSelections(map[string][]string{id.NewPermissionSetID().String(): {id.NewServiceID().String()}}),
 	}
 
 	req := newRequestWithPrincipal("POST", "/api/consent/agent/"+testAgentID.String()+"/grants", "user@example.com", reqBody)
@@ -509,7 +509,7 @@ func TestCreateGrant_SessionToken_ValidFlow(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+testAgentID.String()+"/grants?session_token="+sessionToken,
 		principalVal,
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -538,7 +538,7 @@ func TestCreateGrant_SessionToken_InvalidToken(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+testAgentID.String()+"/grants?session_token=notavalidjwetoken",
 		principalVal,
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -567,7 +567,7 @@ func TestCreateGrant_SessionToken_Expired(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+testAgentID.String()+"/grants?session_token="+expiredToken,
 		principalVal,
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -600,7 +600,7 @@ func TestCreateGrant_SessionToken_AgentMismatch(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+agentB.String()+"/grants?session_token="+tokenForAgentA,
 		principalVal,
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", agentB.String())
@@ -628,7 +628,7 @@ func TestCreateGrant_SessionToken_PrincipalMismatch(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+testAgentID.String()+"/grants?session_token="+tokenForUserA,
 		"userB@example.com",
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -683,7 +683,7 @@ func TestCreateGrant_RedirectURIWithoutSessionTokenIsIgnored(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+testAgentID.String()+"/grants?redirect_uri=https://evil.example.com",
 		"user@example.com",
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", testAgentID.String())
@@ -717,7 +717,7 @@ func TestCreateGrant_ValidTokenWithEmptyOriginalURLReturns500(t *testing.T) {
 		"POST",
 		"/api/consent/agent/"+testAgentID.String()+"/grants?session_token=dummy",
 		"user@example.com",
-		GrantRequest{GrantedPermissionSets: map[string][]string{}},
+		GrantRequest{GrantedPermissionSets: serviceSelections(map[string][]string{})},
 	)
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("agent-id", testAgentID.String())

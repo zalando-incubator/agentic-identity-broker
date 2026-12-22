@@ -1,4 +1,7 @@
+/** Per-service screen: included service IDs per permission set */
 export type ConsentSelections = Record<string, string[]>;
+/** Capability screen: checked capability IDs per included permission set */
+export type CapabilityConsentSelections = Record<string, string[]>;
 
 const consentStatePrefix = 'agentic-identity-broker:consent-state:';
 const consentStateLifetimeMilliseconds = 15 * 60 * 1000;
@@ -9,6 +12,9 @@ interface StoredConsentSelections {
   expiresAt: number;
   // Absent when the user had not changed the selection; an empty map is an explicit choice.
   selections?: ConsentSelections;
+  capabilitySelections?: CapabilityConsentSelections;
+  // Read-only Mode as the user left it; absent when the user had not chosen.
+  capabilityReadOnly?: boolean;
   serviceID: string;
   returnURL: string;
 }
@@ -45,7 +51,11 @@ function isStoredConsentSelections(
     Number.isFinite(record.expiresAt) &&
     typeof record.serviceID === 'string' &&
     typeof record.returnURL === 'string' &&
-    (record.selections === undefined || isConsentSelections(record.selections))
+    (record.selections === undefined || isConsentSelections(record.selections)) &&
+    (record.capabilitySelections === undefined ||
+      isConsentSelections(record.capabilitySelections)) &&
+    (record.capabilityReadOnly === undefined ||
+      typeof record.capabilityReadOnly === 'boolean')
   );
 }
 
@@ -85,6 +95,8 @@ export function saveConsentSelections(
   selections: ConsentSelections | undefined,
   serviceID: string,
   returnURL: string,
+  capabilitySelections?: CapabilityConsentSelections,
+  capabilityReadOnly?: boolean,
 ): string | undefined {
   const storage = getSessionStorage();
   if (!storage) {
@@ -101,6 +113,8 @@ export function saveConsentSelections(
       JSON.stringify({
         expiresAt: now + consentStateLifetimeMilliseconds,
         selections,
+        capabilitySelections,
+        capabilityReadOnly,
         serviceID,
         returnURL,
       }),

@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ConsentOverviewPage } from './ConsentOverviewPage';
 import { ToastProvider } from '@components/ui/Toast';
 import * as useConsentModule from '@hooks/useConsent';
@@ -23,6 +23,7 @@ vi.mock('@hooks/useConsent');
 vi.mock('@services/api/consent', () => ({
   consentApi: {
     deleteGrant: vi.fn(),
+    getAgentDetail: vi.fn(),
   },
   ConsentApiService: vi.fn(),
 }));
@@ -209,5 +210,39 @@ describe('ConsentOverviewPage — revoke flow', () => {
     });
 
     expect(mockRefetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConsentOverviewPage — card link target', () => {
+  const renderOverview = () =>
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/delegations']}>
+          <Routes>
+            <Route path="/delegations" element={<ConsentOverviewPage />} />
+            <Route path="/delegations/:agentId" element={<p>Delegation detail</p>} />
+            <Route path="/agents/:agentId" element={<p>Consent screen</p>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(useConsentModule, 'useConsent').mockReturnValue({
+      delegations: [makeDelegation()],
+      userInfo: null,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+  });
+
+  it('opens the delegation detail without loading the agent first', async () => {
+    const user = userEvent.setup();
+    renderOverview();
+    await user.click(screen.getByRole('heading', { name: 'Research Assistant' }));
+    expect(await screen.findByText('Delegation detail')).toBeInTheDocument();
+    expect(consentApiModule.consentApi.getAgentDetail).not.toHaveBeenCalled();
   });
 });

@@ -169,3 +169,21 @@ func TestRefreshScopeSecurityRecordClassifications(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshScopeNarrowingResolvesFullIntent(t *testing.T) {
+	f := newServiceScopeFixture(t, slog.New(slog.DiscardHandler))
+	code, err := f.authorize(t, "read offline_access "+githubScope)
+	require.NoError(t, err)
+	issued, err := f.exchange(code)
+	require.NoError(t, err)
+	grants := f.provider.fositeStorage.verifier.(*testConsentVerifier).grants
+	grant, err := grants.FindByPrincipalAndAgent(context.Background(), id.Principal("user@example.com"), f.agent.ID)
+	require.NoError(t, err)
+	grant.GrantedPermissionSets[0] = storage.GrantedPermissionSetEntry{PermissionSetID: grant.GrantedPermissionSets[0].PermissionSetID, Intent: storage.GrantIntentFull}
+	require.NoError(t, grants.Update(context.Background(), grant))
+
+	refreshed, err := f.refresh(issued.RefreshToken, "read offline_access "+githubScope)
+
+	require.NoError(t, err, "a Full entry covers the service its resolved capabilities need")
+	require.NotNil(t, refreshed)
+}

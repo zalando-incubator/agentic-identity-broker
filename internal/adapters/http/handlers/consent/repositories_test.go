@@ -142,12 +142,8 @@ func (r *consentGrantRepository) ListByPrincipal(ctx context.Context, principal 
 	panic("unexpected ListByPrincipal")
 }
 
-func (r *consentGrantRepository) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
-	panic("unexpected CountAgentsByPrincipalAndServiceID")
-}
-
-func (r *consentGrantRepository) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
-	panic("unexpected ListByPrincipalAndServiceID")
+func (r *consentGrantRepository) ListIncludingExpiredByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListIncludingExpiredByPrincipal")
 }
 
 func (r *consentSessionRepository) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {

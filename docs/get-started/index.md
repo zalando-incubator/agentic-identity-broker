@@ -116,17 +116,29 @@ curl --fail-with-body http://localhost:14000/api/agents
 The response is a JSON array. Wait until it includes **Local Research Agent**.
 If startup fails, inspect `docker compose --env-file .env.compose -f docker-compose.yml logs`.
 
+The **Local Client** flow uses **Local Research Agent**. Get its consent page URL:
+
+```bash
+LOCAL_AGENT_ID=$(curl --fail --silent http://localhost:14000/api/agents \
+  | jq -er '.[] | select(.display_name == "Local Research Agent") | .id')
+printf 'http://aib.localhost:3000/agents/%s\n' "$LOCAL_AGENT_ID"
+```
+
+Open the URL. If **Research Data** is off, turn it on. Expand it to see both capabilities.
+Turn on **Read-only mode** to uncheck **Write research data**.
+An existing Compose database keeps its grants and sessions when the unchanged seeded agent gains this screen.
+
 ## Step 3: Start the sample agent's authorization request
 
 Open `http://localhost:9002/` in your browser. Select **Login as Local Client**.
 This flow returns a broker-issued token. **Proxy Client** instead returns a token from the mock upstream authorization server.
 
 The sample client redirects you to the broker's consent interface at `http://aib.localhost:3000`.
-The interface shows **Local Research Agent** and its requested permission sets.
+The interface shows **Local Research Agent** with optional **Identity Access** and **Research Data** permission sets.
 
 ## Step 4: Review and grant consent
 
-Select the optional **Identity Access** permission set.
+Keep **Identity Access** selected. For the basic `whoami` journey, leave **Research Data** off.
 Connect **Mock OAuth2 Service (Dev)** before you submit consent.
 The service shows the Zalando icon in the consent interface.
 Complete the mock provider authorization in the browser. This stores the provider token in the broker, not the agent.

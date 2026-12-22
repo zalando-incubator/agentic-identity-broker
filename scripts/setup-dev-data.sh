@@ -1,6 +1,6 @@
 #!/bin/bash
 # Combined setup script: Register mock OAuth2 service AND seed sample data
-# Creates agents, third-party services, and permission sets for testing optional service toggles
+# Creates sample agents, services, capabilities and permission sets for the consent UI
 
 set -e
 
@@ -71,14 +71,6 @@ sys.exit(1)
 	printf '%s\n' "$found"
 }
 
-# Compose keeps PostgreSQL data across restarts, so the broker wrapper re-runs this
-# script against an already seeded database. Seed records have no reconcile key
-# (agents may lack client_id, display names are not unique), so seed only once.
-# Run `just compose-clean` to drop the database and seed again.
-if lookup_id_by_field "services" "client_id" "weather-api-client" >/dev/null 2>&1; then
-	echo -e "${YELLOW}✓ Development data already present; skipping seed${NC}"
-	exit 0
-fi
 
 # Helper: create a capability group unless one with the canonical ID already exists.
 # Capability canonical IDs are globally unique, so a rerun must not post the group again.
@@ -108,6 +100,163 @@ ensure_capability_group() {
 		return 1
 	fi
 }
+
+ensure_local_research_data() {
+	ensure_capability_group "compose-local-research" "Local Research" "{
+    \"canonical_id\": \"compose-local-research\",
+    \"name\": \"Local Research\",
+    \"description\": \"Mock provider data access for the local client\",
+    \"capabilities\": [
+      {
+        \"canonical_id\": \"compose-local-research-read\",
+        \"name\": \"Read research data\",
+        \"description\": \"Read data from the mock provider\",
+        \"read_only\": true,
+        \"service_scopes\": [{\"service_id\": \"${MOCK_SERVICE_ID}\", \"scopes\": [\"read\"]}]
+      },
+      {
+        \"canonical_id\": \"compose-local-research-write\",
+        \"name\": \"Write research data\",
+        \"description\": \"Change data at the mock provider\",
+        \"read_only\": false,
+        \"service_scopes\": [{\"service_id\": \"${MOCK_SERVICE_ID}\", \"scopes\": [\"write\"]}]
+      }
+    ]
+  }"
+
+	local response code body
+	response=$(curl -s -X POST "${ADMIN_API}/permission-sets" \
+		-H "Content-Type: application/json" -w "\n%{http_code}" -d '{
+    "canonical_id": "compose-local-research-data",
+    "name": "Research Data",
+    "description": "Read and optionally change data at the mock provider",
+    "capabilities": [
+      {"capability_id": "compose-local-research-read", "requirement_type": "optional"},
+      {"capability_id": "compose-local-research-write", "requirement_type": "optional"}
+    ]
+  }')
+	code=$(echo "$response" | tail -n1)
+	body=$(echo "$response" | sed '$d')
+	if [ "$code" = "201" ]; then
+		PS_RESEARCH_ID=$(printf '%s' "$body" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+		echo -e "${GREEN}✓ 'Research Data' permission set created (ID: $PS_RESEARCH_ID)${NC}"
+	elif [ "$code" = "409" ]; then
+		PS_RESEARCH_ID=$(lookup_id_by_field "permission-sets" "canonical_id" "compose-local-research-data")
+		echo -e "${YELLOW}✓ 'Research Data' permission set already exists (ID: $PS_RESEARCH_ID)${NC}"
+	else
+		echo -e "${RED}✗ Failed to create 'Research Data' permission set (HTTP $code): $body${NC}" >&2
+		return 1
+	fi
+}
+
+seed_local_research_agent() {
+	local agent_body existing ids current state method url response code body action
+	agent_body="{
+    \"display_name\": \"Local Research Agent\",
+    \"description\": \"Agent issued local tokens (no upstream client_id)\",
+    \"governance_url\": \"https://example.com/local-agent/governance\",
+    \"user_documentation_url\": \"https://example.com/local-agent/docs\",
+    \"redirect_uris\": [\"http://localhost:9002/oauth2/callback\"],
+    \"consent_granularity\": \"capabilities\",
+    \"service_requirements\": [{\"service_id\": \"${MOCK_SERVICE_ID}\", \"requirement_type\": \"optional\", \"require_all_scopes\": true}],
+    \"permission_sets\": [
+      {\"permission_set_id\": \"${PS_IDENTITY_ID}\", \"requirement_type\": \"optional\"},
+      {\"permission_set_id\": \"${PS_RESEARCH_ID}\", \"requirement_type\": \"optional\", \"capabilities\": [
+        {\"capability_id\": \"compose-local-research-read\", \"requirement_type\": \"optional\"},
+        {\"capability_id\": \"compose-local-research-write\", \"requirement_type\": \"optional\"}
+      ]}
+    ]
+  }"
+	existing=$(curl -fsS "${ADMIN_API}/agents") || return 1
+	if command -v jq >/dev/null 2>&1; then
+		ids=$(printf '%s' "$existing" | jq -r '.[] | select(.display_name == "Local Research Agent" and .governance_url == "https://example.com/local-agent/governance" and .client_id == null) | .id') || return 1
+	else
+		ids=$(printf '%s' "$existing" | python3 -c '
+import json, sys
+for agent in json.load(sys.stdin):
+    if agent.get("display_name") == "Local Research Agent" and agent.get("governance_url") == "https://example.com/local-agent/governance" and agent.get("client_id") is None:
+        print(agent["id"])
+') || return 1
+	fi
+	if [[ "$ids" == *$'\n'* ]]; then
+		echo -e "${RED}✗ More than one seeded Local Research Agent; cannot update unambiguously${NC}" >&2
+		return 1
+	fi
+	method=POST
+	url="${ADMIN_API}/agents"
+	if [ -n "$ids" ]; then
+		LOCAL_AGENT_ID="$ids"
+		current=$(curl -fsS "${ADMIN_API}/agents/${LOCAL_AGENT_ID}") || return 1
+		if command -v jq >/dev/null 2>&1; then
+			state=$(printf '%s' "$current" | jq -r --arg identity "$PS_IDENTITY_ID" --arg research "$PS_RESEARCH_ID" --arg mock "$MOCK_SERVICE_ID" '
+  if .consent_granularity == "capabilities" and any(.permission_sets[]; .permission_set_id == $research) then "ready"
+  elif .consent_granularity == "services"
+    and .description == "Agent issued local tokens (no upstream client_id)"
+    and .user_documentation_url == "https://example.com/local-agent/docs"
+    and .redirect_uris == ["http://localhost:9002/oauth2/callback"]
+    and .permission_sets == [{"permission_set_id": $identity, "requirement_type": "optional"}]
+    and (.service_requirements | map(del(.service_name))) == [{"service_id": $mock, "requirement_type": "optional", "required_scopes": ["profile", "email"]}]
+    and .canonical_id == null and .external_id == null and .agent_interface_url == null
+    and ((.allowed_scopes // []) | length == 0) and ((.client_uris // []) | length == 0)
+    and ((.metadata // {}) | length == 0)
+  then "legacy" else "custom" end
+') || return 1
+		else
+			state=$(printf '%s' "$current" | python3 -c '
+import json, sys
+agent = json.load(sys.stdin)
+identity, research, mock = sys.argv[1:]
+if agent.get("consent_granularity") == "capabilities" and any(entry.get("permission_set_id") == research for entry in agent["permission_sets"]):
+    print("ready")
+elif (agent.get("consent_granularity") == "services"
+      and agent.get("description") == "Agent issued local tokens (no upstream client_id)"
+      and agent.get("user_documentation_url") == "https://example.com/local-agent/docs"
+      and agent.get("redirect_uris") == ["http://localhost:9002/oauth2/callback"]
+      and agent.get("permission_sets") == [{"permission_set_id": identity, "requirement_type": "optional"}]
+      and [{k: v for k, v in item.items() if k != "service_name"} for item in agent.get("service_requirements", [])] == [{"service_id": mock, "requirement_type": "optional", "required_scopes": ["profile", "email"]}]
+      and all(agent.get(key) is None for key in ("canonical_id", "external_id", "agent_interface_url"))
+      and not agent.get("allowed_scopes") and not agent.get("client_uris") and not agent.get("metadata")):
+    print("legacy")
+else:
+    print("custom")
+' "$PS_IDENTITY_ID" "$PS_RESEARCH_ID" "$MOCK_SERVICE_ID") || return 1
+		fi
+		if [ "$state" = "ready" ]; then
+			echo -e "${YELLOW}✓ Local Research Agent already uses capabilities (ID: $LOCAL_AGENT_ID)${NC}"
+			return 0
+		fi
+		if [ "$state" != "legacy" ]; then
+			echo -e "${RED}✗ Local Research Agent differs from the original seed; leaving it unchanged (ID: $LOCAL_AGENT_ID)${NC}" >&2
+			return 1
+		fi
+		method=PUT
+		url="${ADMIN_API}/agents/${LOCAL_AGENT_ID}"
+	fi
+	response=$(curl -s -X "$method" "$url" -H "Content-Type: application/json" -w "\n%{http_code}" -d "$agent_body")
+	code=$(echo "$response" | tail -n1)
+	body=$(echo "$response" | sed '$d')
+	if { [ "$method" = "POST" ] && [ "$code" = "201" ]; } || { [ "$method" = "PUT" ] && [ "$code" = "200" ]; }; then
+		LOCAL_AGENT_ID=$(printf '%s' "$body" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+		if [ "$method" = "PUT" ]; then action=updated; else action=created; fi
+		echo -e "${GREEN}✓ Local Research Agent $action (ID: $LOCAL_AGENT_ID)${NC}"
+	else
+		echo -e "${RED}✗ Failed to save Local Research Agent (HTTP $code): $body${NC}" >&2
+		return 1
+	fi
+}
+
+# Compose keeps PostgreSQL records across restarts. Update only the unchanged local
+# sample in place; leave other persisted agents and their grants untouched.
+if lookup_id_by_field "services" "client_id" "weather-api-client" >/dev/null 2>&1; then
+	MOCK_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "mock-oauth2-client-dev")
+	PS_IDENTITY_ID=$(lookup_id_by_field "permission-sets" "name" "Identity Access")
+	ensure_local_research_data
+	seed_local_research_agent
+	echo -e "${YELLOW}✓ Existing development data retained${NC}"
+	exit 0
+fi
+
+
 
 # ==========================================
 # Step 1: Register Mock OAuth2 Service
@@ -283,8 +432,7 @@ echo ""
 
 # ==========================================
 # Step 3: Create Capability Groups and Permission Sets
-# Used by simple agents (Step 4) and the permission-set test agent (Step 5).
-# Services must exist (Step 2) before the capabilities that reference them, and
+# Services must exist before the capabilities that reference them, and
 # capabilities must exist before the permission sets that compose them.
 # ==========================================
 echo "========================================="
@@ -324,6 +472,15 @@ ensure_capability_group "weather" "Weather" "{
         \"service_scopes\": [
           {\"service_id\": \"${WEATHER_SERVICE_ID}\", \"scopes\": [\"weather.read\", \"weather.forecast\"]}
         ]
+      },
+      {
+        \"canonical_id\": \"weather-alerts-read\",
+        \"name\": \"Read weather alerts\",
+        \"description\": \"Read weather alerts for your area\",
+        \"read_only\": true,
+        \"service_scopes\": [
+          {\"service_id\": \"${WEATHER_SERVICE_ID}\", \"scopes\": [\"weather.alerts\"]}
+        ]
       }
     ]
   }"
@@ -341,6 +498,15 @@ ensure_capability_group "calendar" "Calendar" "{
         \"read_only\": false,
         \"service_scopes\": [
           {\"service_id\": \"${CALENDAR_SERVICE_ID}\", \"scopes\": [\"calendar.read\", \"calendar.write\"]}
+        ]
+      },
+      {
+        \"canonical_id\": \"calendar-view\",
+        \"name\": \"View calendar events\",
+        \"description\": \"Read calendar events without changing them\",
+        \"read_only\": true,
+        \"service_scopes\": [
+          {\"service_id\": \"${CALENDAR_SERVICE_ID}\", \"scopes\": [\"calendar.read\"]}
         ]
       }
     ]
@@ -370,23 +536,23 @@ elif [ "$PS_HTTP" = "409" ]; then
 	PS_IDENTITY_ID=$(lookup_id_by_field "permission-sets" "name" "Identity Access")
 	echo -e "${YELLOW}✓ 'Identity Access' permission set already exists (ID: $PS_IDENTITY_ID)${NC}"
 else
-	echo -e "${RED}✗ Failed to create 'Identity Access' permission set (HTTP $PS_HTTP)${NC}"
-	echo "  Response: $PS_BODY"
-	echo "  Note: permission-sets endpoint may not be implemented yet"
-	PS_IDENTITY_ID=""
+	echo -e "${RED}✗ Failed to create 'Identity Access' permission set (HTTP $PS_HTTP): $PS_BODY${NC}" >&2
+	exit 1
 fi
+ensure_local_research_data
 
-# PS2: "Weather Access" (optional) — covers weather.read + weather.forecast from Weather API
-# The capability is mandatory in the set: when this PS is selected, Weather API is always included.
+# PS2: "Weather Access" (optional) — always reads conditions and forecasts when selected;
+# weather alerts can be selected separately.
 echo "Creating 'Weather Access' permission set (optional, capability: mandatory)..."
 PS_RESPONSE=$(curl -s -X POST "${ADMIN_API}/permission-sets" \
 	-H "Content-Type: application/json" \
 	-w "\n%{http_code}" \
 	-d "{
     \"name\": \"Weather Access\",
-    \"description\": \"Read current weather conditions and forecasts\",
+    \"description\": \"Read weather conditions, forecasts, and optionally alerts\",
     \"capabilities\": [
-      {\"capability_id\": \"weather-read\", \"requirement_type\": \"mandatory\"}
+      {\"capability_id\": \"weather-read\", \"requirement_type\": \"mandatory\"},
+      {\"capability_id\": \"weather-alerts-read\", \"requirement_type\": \"optional\"}
     ]
   }")
 
@@ -405,15 +571,16 @@ else
 	PS_WEATHER_ID=""
 fi
 
-# PS3: "Calendar Sync" (optional) — covers calendar.read + calendar.write from Calendar API
+# PS3: "Calendar Sync" (optional) — viewing is read-only; syncing can write events.
 echo "Creating 'Calendar Sync' permission set (optional)..."
 PS_RESPONSE=$(curl -s -X POST "${ADMIN_API}/permission-sets" \
 	-H "Content-Type: application/json" \
 	-w "\n%{http_code}" \
 	-d "{
     \"name\": \"Calendar Sync\",
-    \"description\": \"Read and write calendar events for scheduling assistance\",
+    \"description\": \"View calendar events and optionally sync changes\",
     \"capabilities\": [
+      {\"capability_id\": \"calendar-view\", \"requirement_type\": \"optional\"},
       {\"capability_id\": \"calendar-sync\", \"requirement_type\": \"optional\"}
     ]
   }")
@@ -520,32 +687,26 @@ else
 fi # end PS_IDENTITY_ID guard
 
 # ==========================================
-# Step 5: Create Permission-Set Test Agent
-# This agent has:
-#   - Mock OAuth2 Service: MANDATORY service requirement
-#   - Weather API:         OPTIONAL service requirement  (toggle-off hides it)
-#   - Calendar API:        OPTIONAL service requirement  (toggle-off hides it)
-#
-# Permission sets (only created when the PS endpoint is available):
-#   - "Identity Access" PS: mandatory — always shown, user cannot opt out
-#   - "Weather Access" PS:  optional  — user can toggle off to exclude Weather API
-#   - "Calendar Sync" PS:   optional  — user can toggle off to exclude Calendar API
+# Step 5: Create Capability Consent Sample Agent
 # ==========================================
 echo "========================================="
-echo "Step 5: Creating Permission-Set Test Agent"
+echo "Step 5: Creating Capability Consent Sample Agent"
 echo "========================================="
 echo ""
 
-if [ -n "$PS_IDENTITY_ID" ] && [ -n "$PS_WEATHER_ID" ] && [ -n "$PS_CALENDAR_ID" ]; then
-	# Full PS-based agent — all three permission sets available
-	AGENT_BODY="{
+if [ -z "$PS_IDENTITY_ID" ] || [ -z "$PS_WEATHER_ID" ] || [ -z "$PS_CALENDAR_ID" ]; then
+	echo -e "${RED}✗ Cannot create Sample Agent without all three permission sets${NC}"
+	exit 1
+fi
+AGENT_BODY="{
     \"client_id\": \"upstream-oauth2-client\",
     \"display_name\": \"Sample Agent\",
-    \"description\": \"Demo agent with one mandatory and two optional service requirements for permission-set toggle testing\",
+    \"description\": \"Demo agent for read-only mode and capability-level consent\",
     \"governance_url\": \"https://example.com/sample-agent/governance\",
     \"user_documentation_url\": \"https://example.com/sample-agent/docs\",
     \"agent_interface_url\": \"http://localhost:3000\",
     \"redirect_uris\": [\"http://localhost:9002/oauth2/callback\"],
+    \"consent_granularity\": \"capabilities\",
     \"service_requirements\": [
       {
         \"service_id\": \"${MOCK_SERVICE_ID}\",
@@ -555,42 +716,41 @@ if [ -n "$PS_IDENTITY_ID" ] && [ -n "$PS_WEATHER_ID" ] && [ -n "$PS_CALENDAR_ID"
       {
         \"service_id\": \"${WEATHER_SERVICE_ID}\",
         \"requirement_type\": \"optional\",
-        \"required_scopes\": [\"weather.read\", \"weather.forecast\"]
+        \"require_all_scopes\": true
       },
       {
         \"service_id\": \"${CALENDAR_SERVICE_ID}\",
         \"requirement_type\": \"optional\",
-        \"required_scopes\": [\"calendar.read\", \"calendar.write\"]
+        \"require_all_scopes\": true
       }
     ],
     \"permission_sets\": [
       {
         \"permission_set_id\": \"${PS_IDENTITY_ID}\",
-        \"requirement_type\": \"mandatory\"
+        \"requirement_type\": \"mandatory\",
+        \"capabilities\": [
+          {\"capability_id\": \"identity-profile-read\", \"requirement_type\": \"mandatory\"}
+        ]
       },
       {
         \"permission_set_id\": \"${PS_WEATHER_ID}\",
-        \"requirement_type\": \"optional\"
+        \"requirement_type\": \"optional\",
+        \"capabilities\": [
+          {\"capability_id\": \"weather-read\", \"requirement_type\": \"mandatory\"},
+          {\"capability_id\": \"weather-alerts-read\", \"requirement_type\": \"optional\"}
+        ]
       },
       {
         \"permission_set_id\": \"${PS_CALENDAR_ID}\",
-        \"requirement_type\": \"optional\"
+        \"requirement_type\": \"optional\",
+        \"capabilities\": [
+          {\"capability_id\": \"calendar-view\", \"requirement_type\": \"optional\"},
+          {\"capability_id\": \"calendar-sync\", \"requirement_type\": \"optional\"}
+        ]
       }
     ]
   }"
-	echo "Creating Sample Agent with permission sets and optional service requirements..."
-else
-	# Fallback: no permission sets yet (endpoint not implemented)
-	AGENT_BODY="{
-    \"client_id\": \"upstream-oauth2-client\",
-    \"display_name\": \"Sample Agent\",
-    \"description\": \"Demo agent (permission-sets endpoint not yet available)\",
-    \"governance_url\": \"https://example.com/sample-agent/governance\",
-    \"user_documentation_url\": \"https://example.com/sample-agent/docs\",
-    \"agent_interface_url\": \"http://localhost:3000\"
-  }"
-	echo -e "${YELLOW}Creating Sample Agent without permission sets (PS endpoint not available)${NC}"
-fi
+	echo "Creating Sample Agent with capability-level consent..."
 
 AGENT_RESPONSE=$(curl -s -X POST "${ADMIN_API}/agents" \
 	-H "Content-Type: application/json" \
@@ -603,16 +763,12 @@ RESPONSE_BODY=$(echo "$AGENT_RESPONSE" | sed '$d')
 if [ "$HTTP_CODE" = "201" ]; then
 	AGENT_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 	echo -e "${GREEN}✓ Sample Agent created (ID: $AGENT_ID)${NC}"
-	if [ -n "$PS_IDENTITY_ID" ]; then
-		echo "  Service requirements:"
-		echo "    - Mock OAuth2 Service (mandatory)"
-		echo "    - Weather API         (optional — 'Weather Access' PS toggles this)"
-		echo "    - Calendar API        (optional — 'Calendar Sync' PS toggles this)"
-		echo "  Permission sets:"
-		echo "    - Identity Access (mandatory)"
-		echo "    - Weather Access  (optional)"
-		echo "    - Calendar Sync   (optional)"
-	fi
+	echo "  Service requirements:"
+	echo "    - Mock OAuth2 Service (mandatory)"
+	echo "    - Weather API         (optional)"
+	echo "    - Calendar API        (optional)"
+	echo "  Permission sets: Identity Access (mandatory), Weather Access and Calendar Sync (optional)"
+	echo "  Capability screen: Read-only mode, optional weather alerts and calendar sync"
 elif [ "$HTTP_CODE" = "409" ]; then
 	echo -e "${YELLOW}✓ Sample Agent already exists${NC}"
 	AGENT_IDS=$(curl -s "${ADMIN_API}/agents" -H "X-Remote-User: admin@example.com" | grep -o '"id":"[^"]*","client_id":"upstream-oauth2-client"' | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
@@ -642,41 +798,7 @@ echo "Step 6: Creating Local and CIMD Agents"
 echo "========================================="
 echo ""
 
-echo "Creating Local Research Agent (no client_id — local token issuance)..."
-if [ -n "$PS_IDENTITY_ID" ]; then
-	LOCAL_PS_FIELD=", \"permission_sets\": [{\"permission_set_id\": \"${PS_IDENTITY_ID}\", \"requirement_type\": \"optional\"}]"
-else
-	LOCAL_PS_FIELD=""
-fi
-if [ -n "$MOCK_SERVICE_ID" ]; then
-	LOCAL_SR_FIELD=", \"service_requirements\": [{\"service_id\": \"${MOCK_SERVICE_ID}\", \"requirement_type\": \"optional\", \"required_scopes\": [\"profile\", \"email\"]}]"
-else
-	LOCAL_SR_FIELD=""
-fi
-AGENT_RESPONSE=$(curl -s -X POST "${ADMIN_API}/agents" \
-	-H "Content-Type: application/json" \
-	-w "\n%{http_code}" \
-	-d "{
-    \"display_name\": \"Local Research Agent\",
-    \"description\": \"Agent issued local tokens (no upstream client_id)\",
-    \"governance_url\": \"https://example.com/local-agent/governance\",
-    \"user_documentation_url\": \"https://example.com/local-agent/docs\",
-    \"redirect_uris\": [\"http://localhost:9002/oauth2/callback\"]${LOCAL_SR_FIELD}${LOCAL_PS_FIELD}
-  }")
-
-HTTP_CODE=$(echo "$AGENT_RESPONSE" | tail -n1)
-RESPONSE_BODY=$(echo "$AGENT_RESPONSE" | sed '$d')
-
-if [ "$HTTP_CODE" = "201" ]; then
-	LOCAL_AGENT_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-	echo -e "${GREEN}✓ Local Research Agent created (ID: $LOCAL_AGENT_ID)${NC}"
-elif [ "$HTTP_CODE" = "409" ]; then
-	echo -e "${YELLOW}✓ Local Research Agent already exists${NC}"
-else
-	echo -e "${RED}✗ Failed to create Local Research Agent (HTTP $HTTP_CODE)${NC}"
-	echo "  Response: $RESPONSE_BODY"
-	exit 1
-fi
+seed_local_research_agent
 echo ""
 
 echo "Creating CIMD Demo Agent (placeholder client_uri — fetch will fail until mock server is available)..."
@@ -781,13 +903,12 @@ echo "  Agents:"
 echo "    - Weather Assistant      (no service requirements)"
 echo "    - Task Manager Pro       (no service requirements)"
 echo "    - Sample Agent           (upstream-oauth2-client, proxy path)"
-if [ -n "$PS_IDENTITY_ID" ]; then
-	echo "        SR: Mock OAuth2 (mandatory), Weather API (optional), Calendar API (optional)"
-	echo "        PS: Identity Access (mandatory), Weather Access (optional), Calendar Sync (optional)"
-else
-	echo "        (permission sets skipped — endpoint not available)"
-fi
+echo "        SR: Mock OAuth2 (mandatory), Weather API (optional), Calendar API (optional)"
+echo "        PS: Identity Access (mandatory), Weather Access (optional), Calendar Sync (optional)"
+echo "        UI: Capability-level consent with Read-only mode"
 echo "    - Local Research Agent   (no client_id, local token issuance)"
+echo "        PS: Identity Access and Research Data (optional)"
+echo "        UI: Capability-level consent; Research Data has read-only and write choices"
 echo "    - CIMD Demo Agent        (client_uris: https://${CIMD_SERVER_HOST}/oauth/client-metadata.json)"
 if [ -n "$PS_IDENTITY_ID" ] && [ -n "$MOCK_SERVICE_ID" ]; then
 	echo "    - Visual Studio Code      (client_uris: https://vscode.dev/oauth/client-metadata.json)"
@@ -800,19 +921,18 @@ echo "    - Weather API            (weather-api-client)"
 echo "    - Calendar API           (calendar-api-client)"
 echo "    - Email API              (email-api-client)"
 echo ""
-if [ -n "$PS_IDENTITY_ID" ]; then
-	echo "  Permission Sets:"
-	echo "    - Identity Access        (mandatory) — profile + email from Mock OAuth2"
-	echo "    - Weather Access         (optional)  — weather.read + weather.forecast (service SR: mandatory)"
-	echo "    - Calendar Sync          (optional)  — calendar.read + calendar.write"
-	echo ""
-	echo "Testing optional service toggle:"
-	echo "  1. Open consent UI at http://localhost:3000"
-	echo "  2. Navigate to Sample Agent consent screen"
-	echo "  3. 'Weather Access' PS card:  toggle OFF to exclude Weather API"
-	echo "  4. 'Calendar Sync' PS card:   toggle OFF to exclude Calendar API"
-	echo "  5. When both optional PSs are off, only Mock OAuth2 connection is required"
-fi
+echo "  Permission Sets:"
+echo "    - Identity Access        (mandatory) — profile + email from Mock OAuth2"
+echo "    - Weather Access         (optional)  — conditions, forecasts and optional alerts"
+echo "    - Calendar Sync          (optional)  — view events, optionally write changes"
+echo "    - Research Data          (optional)  — read data, optionally write changes"
+echo ""
+echo "Try capability selection in the consent UI at http://aib.localhost:3000:"
+echo "  Sample Agent (Proxy Client):"
+echo "    - Turn on Read-only mode to deselect calendar sync"
+echo "    - Expand Weather Access to toggle alerts independently"
+echo "  Local Research Agent (Local Client):"
+echo "    - Expand Research Data to choose read-only or write access"
 echo ""
 echo "Access services at:"
 echo "  - Frontend (consent UI): http://localhost:3000"
