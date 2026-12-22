@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,31 @@ import (
 )
 
 var tokenExchangeAuthorizationKeys = []string{"type", "opa.policy.config_file", "opa.policy.path", "opa.startup_timeout", "opa.package", "opa.decision", "opa.evaluation_timeout"}
+
+const tokenExchangeOPAEnvPrefix = "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_"
+
+// rejectUnknownTokenExchangeOPAEnv applies the closed OPA key set to environment names, so a
+// misspelled variable fails startup instead of selecting a default. It reports the name only.
+func rejectUnknownTokenExchangeOPAEnv() error {
+	var unknown []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(name, tokenExchangeOPAEnvPrefix) {
+			continue
+		}
+		relative := strings.ToLower(strings.TrimPrefix(name, "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_"))
+		if !slices.ContainsFunc(tokenExchangeAuthorizationKeys, func(key string) bool {
+			return strings.ReplaceAll(key, ".", "_") == relative
+		}) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	return fmt.Errorf("token_exchange.authorization.opa: unsupported environment variable %s", strings.Join(unknown, ", "))
+}
 
 var ledgerEnvPaths = map[string]string{
 	"IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED":              configutil.Key("domain_events", "enabled"),
@@ -66,6 +92,9 @@ func (l *Loader) GetConfig(ctx context.Context) (*ports.Config, error) {
 
 	// Phase 2: Load .env files
 	if err := l.loadEnvFiles(); err != nil {
+		return nil, err
+	}
+	if err := rejectUnknownTokenExchangeOPAEnv(); err != nil {
 		return nil, err
 	}
 

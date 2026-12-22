@@ -1405,6 +1405,8 @@ relative paths, and invalid package/decision names fail startup naming the key.
 | `opa.evaluation_timeout` | `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_EVALUATION_TIMEOUT` | `--token_exchange.authorization.opa.evaluation_timeout` |
 
 For each key, explicit flag > environment variable > configuration file > use-time default.
+Any other variable whose name starts with `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_`
+fails startup. The error names the variable, never its value.
 Unset flags/environment variables neither overwrite a configured value nor create an inactive
 OPA block. An explicit `0s` wins over a lower-priority positive duration, then selects the
 default. The same validation applies to all sources, including programmatic configuration.

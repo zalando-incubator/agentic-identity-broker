@@ -47,7 +47,9 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    `claim_extraction.evaluation_timeout` (zero uses `cel.evaluation_timeout`, then `100ms`; nonzero
    `10ms`–`5s`), so the identity expressions stay configurable while `cel.*` is empty. The former
    placeholder keys `token_exchange.authorization.opa.policy_url` and `policy_path`, and every other
-   unknown key under `opa`, fail startup and name the full key.
+   unknown key under `opa`, fail startup and name the full key. This includes environment variables
+   named `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_*` that map to no supported key; the
+   error names the variable, never its value.
 2. **A dedicated engine per consumer.** Token exchange owns its own engine, configured only under
    `token_exchange.authorization.opa` with `policy.config_file` or `policy.path`, `startup_timeout`
    (default `30s`, `1s`–`5m`), `package` (default `aib.broker.token_exchange`), `decision`
@@ -122,6 +124,10 @@ state to a policy, however, must not let a denied caller learn whether a grant e
    write. Retain cache keys and ExchangeResultBinding without admission IDs; adding IDs or disabling
    reuse would change the established consumer contract. No separate label cache or issued-token
    revocation is introduced. This bounded staleness is intentional, not instantaneous revocation.
+   An exchange fault (`500 server_error`, decision 6) is indistinguishable from a broker outage to
+   ExtProc, so ADR 048's stale fallback may still serve a cached token previously issued under an
+   allow, within that result's existing stale window and with an unexpired permit. An explicit
+   deny is a `403` and never permits stale fallback. No new fault signal is added for ExtProc.
 6. **Outcomes.** A valid decision is exactly one object whose `action` is `allow` or `deny`; other
    members are ignored and never exported. Exchange: `deny` is `403 access_denied` with diagnostic
    `client_authorization/client_policy_denied` and no `error_uri`; an undefined, malformed or

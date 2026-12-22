@@ -72,7 +72,7 @@ or automatic token claims. Policy/label changes do not automatically revoke issu
 | Divergence | Required consumer behavior |
 | --- | --- |
 | Exchange allows, evaluation denies/fails | A token is not a delegation permit; do not forward without a valid permit. |
-| Evaluation allows, exchange denies/fails | A permit does not override issuance denial/failure; do not forward. |
+| Evaluation allows, exchange denies/fails | A permit does not override issuance denial/failure; do not forward. After an exchange failure (5xx), a still-valid cached token from an earlier allowed exchange may be served within its stale window; never after a denial. |
 
 Both operations retain their own authority. Enabled ExtProc also enforces identity-compatible
 exchange-result binding and its remaining local policy and approval controls.

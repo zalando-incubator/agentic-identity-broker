@@ -56,7 +56,14 @@ func RequireApprovalSubjectToken(auth *ApprovalRequestAuthenticator) func(http.H
 func requireApprovalAuthorization(auth *ApprovalRequestAuthenticator, operation string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if auth == nil || auth.authorizer == nil {
+			// Sync reports a missing or malformed assertion before unconfigured validation;
+			// create and consume report unconfigured validation first.
+			var req tokenexchange.ApprovalAuthorizationRequest
+			var err error
+			if operation == "approval_sync" {
+				req, err = parseApprovalAuthorization(r, operation)
+			}
+			if err == nil && (auth == nil || auth.authorizer == nil) {
 				message := "approval subject token validation is not configured"
 				if operation == "approval_sync" {
 					message = "approval client assertion validation is not configured"
@@ -64,7 +71,9 @@ func requireApprovalAuthorization(auth *ApprovalRequestAuthenticator, operation 
 				writeApprovalAuthError(w, http.StatusServiceUnavailable, "service_unavailable", message)
 				return
 			}
-			req, err := parseApprovalAuthorization(r, operation)
+			if err == nil && operation != "approval_sync" {
+				req, err = parseApprovalAuthorization(r, operation)
+			}
 			if err == nil {
 				var identity tokenexchange.ApprovalIdentity
 				identity, err = auth.authorizer.Authorize(r.Context(), req)

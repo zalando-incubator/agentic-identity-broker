@@ -68,6 +68,8 @@ rejections:
     error: "token_exchange.authorization.opa.policy_url: removed placeholder; use opa.policy.config_file or opa.policy.path"
   - when: any other unknown key under token_exchange.authorization.opa or opa.policy
     error: "token_exchange.authorization.opa.<key>: unsupported key"
+  - when: an environment variable named IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_* maps to no supported key
+    error: "token_exchange.authorization.opa: unsupported environment variable <NAME>"; never prints the value
   - when: duration is negative or nonzero out of range, relative path, invalid package or decision
     error: names the full key and the accepted range or form; never prints path contents or bootstrap values
 

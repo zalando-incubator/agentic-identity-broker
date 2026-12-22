@@ -301,7 +301,7 @@ holds the first failure unchanged, skips subsequent resolution steps, and evalua
 
 Deny/fault hides post-Service failures regardless of whether a grant exists; this is response-content
 non-disclosure, not a constant-time guarantee. No provider credentials are accessed before allow.
-CEL-only ordering is unchanged. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-240).
+CEL-only ordering is unchanged. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-250).
 
 ### Exchange/evaluation authority and parity
 
@@ -320,6 +320,14 @@ issuance. Neither allow overrides the other's denial or fault:
   enabled ExtProc must not forward without a valid permit.
 - **Evaluation allows; exchange denies:** the permit does not authorize token issuance or
   override the exchange denial/fault; ExtProc must not forward.
+
+One bounded exception applies to faults, not denials. An exchange fault is `500 server_error`,
+which ExtProc cannot tell apart from a broker outage. With an unexpired permit, ExtProc may then
+serve its cached token for the same request identity, issued by an earlier allowed exchange, until
+the stale window of that cached result ends (the token lifetime plus a short cooldown, capped by
+the exchange cache's maximum TTL). This is the existing stale fallback, unchanged by OPA. An
+explicit deny is `403 access_denied`, which is authoritative: ExtProc never serves a cached token
+after it.
 
 ExtProc still requires an unexpired permit, successful identity-compatible exchange and all
 remaining local policy/approval controls. An allow at either broker endpoint is not a promise

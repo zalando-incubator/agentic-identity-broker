@@ -499,6 +499,26 @@ func TestRequireApprovalClientAssertion(t *testing.T) {
 		assert.Equal(t, "missing client assertion", resp["message"])
 	})
 
+	t.Run("rejects missing client assertion before reporting unconfigured validation", func(t *testing.T) {
+		handler := RequireApprovalClientAssertion(NewApprovalRequestAuthenticatorWithAuthorizer(nil))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Fatal("handler must not run")
+		}))
+
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/approvals", nil))
+
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Equal(t, "missing client assertion", decodeApprovalAuthError(t, rec)["message"])
+
+		req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
+		req.Header.Set("Authorization", "Bearer present")
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Equal(t, "approval client assertion validation is not configured", decodeApprovalAuthError(t, rec)["message"])
+	})
+
 	t.Run("rejects invalid client assertion", func(t *testing.T) {
 		auth, _ := newApprovalRequestAuthenticatorForTest(t, "true")
 		handler := RequireApprovalClientAssertion(auth)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -134,8 +134,11 @@ Values use camelCase; the chart maps them to the broker's snake_case configurati
 | `opa.evaluationTimeout` | duration / `100ms` | Omitted/empty/zero selects default; positive range `10ms..5s` inclusive |
 
 Only the selected engine block renders. CEL's `expression: "true"` and
-`evaluationTimeout: "100ms"` defaults apply only when CEL is selected: switching to OPA needs
-no clearing of inherited CEL fields. Explicit nonempty inactive settings are rejected.
+`evaluationTimeout: "100ms"` defaults apply only when CEL is selected: with this chart's
+defaults, switching to OPA needs no clearing of CEL fields. Explicit nonempty inactive settings
+are rejected. An upgrade that keeps values from an earlier chart (for example
+`helm upgrade --reuse-values`, or a copied full values file) carries `cel.expression: "true"` and
+`cel.evaluationTimeout: "100ms"` as explicit values, so set both to `""` when switching to OPA.
 OPA defaults apply in the broker at use; omitted settings remain absent in the ConfigMap,
 and explicit `0s` is preserved and selects the effective default, never an unbounded deadline.
 OPA leaves the CEL block empty, so set `broker.tokenExchange.claimExtraction.evaluationTimeout`

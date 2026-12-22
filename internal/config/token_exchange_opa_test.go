@@ -292,6 +292,20 @@ func TestTokenExchangeOPAEnvironmentFailuresAreValueFree(t *testing.T) {
 	}
 }
 
+func TestTokenExchangeOPARejectsUnknownEnvironmentNames(t *testing.T) {
+	for _, name := range []string{"DECISON", "POLICY_URL", "POLICY_BUNDLE"} {
+		t.Run(name, func(t *testing.T) {
+			setMinimalConfigEnv(t)
+			setTokenExchangeOPAFile(t, "token_exchange:\n  authorization:\n    type: opa\n    opa:\n      policy: {path: /bundle}\n")
+			t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_"+name, "private-value")
+			_, err := NewLoader().GetConfig(context.Background())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_"+name)
+			assert.NotContains(t, err.Error(), "private-value")
+		})
+	}
+}
+
 func TestTokenExchangeOPARequiresSafeAuthZENPublicBase(t *testing.T) {
 	setMinimalConfigEnv(t)
 	setTokenExchangeOPAFile(t, `server:

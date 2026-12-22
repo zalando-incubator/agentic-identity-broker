@@ -53,7 +53,8 @@
     sync 200 and unchanged-state 304. Remove the approval allow branch: both create and sync return
     401, with no new prompt, state payload or ETag. Confirm consume remains subject-only/no-policy.
 14. Exercise policies restricted to operation exchange and then operation evaluation. Each allow
-    authorizes only its own operation; ExtProc must not forward when either operation denies/faults.
+    authorizes only its own operation; ExtProc must not forward when either operation denies/faults,
+    except the existing bounded stale fallback after an exchange fault (never after a deny).
     Caller-supplied operation values must not override the broker-selected top-level member.
 15. With controlled test lookup/admission barriers, verify current-request label copies and one pinned
     revision, without assuming atomicity across lookups. With a controlled clock, issue a permit,
