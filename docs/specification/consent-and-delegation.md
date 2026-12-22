@@ -643,6 +643,145 @@ Alice can also open the scope address in her browser. It is the page of that pro
 can reconnect it; see "Third-party sessions". The page "Gateway token exchange" shows how the
 scope reaches the agent in a gateway challenge.
 
+## An agent's own grant is not a user's grant
+
+An administrator can let an agent act for itself, with a **self-grant** and a **Service
+Account**; see [An agent that acts for itself](agent-registration.md#an-agent-that-acts-for-itself).
+The broker keeps this apart from what users allowed. For each grant and each session, the broker
+records whether a user or an agent owns it. It does not read the owner from the text of the
+**Principal**.
+
+The examples use the hardest case. The sign-in proxy identifies Dana with an opaque ID, and that
+ID is the same text as the UUID of the agent *Triage bot*:
+`550e8400-e29b-41d4-a716-446655440000`. Dana holds a UserGrant for the Triage bot with the
+permission set "Reader". She has a UserSession at the service *Platform* with the scope `read`.
+The administrator has linked the Triage bot to the service account `platform-triage`. The test
+data also holds a session at the Platform that the agent owns, with the scopes `read` and
+`machine-only`.
+
+### The administrator's changes do not reach the user
+
+The Triage bot first gets a refresh token for Dana through an authorization request. Then the
+administrator creates the self-grant of the Triage bot, replaces it, and deletes it. The broker
+answers
+[`201`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where request.path.endsWith('/self-grant') && 'location' in response.headers") Created,
+[`200`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where request.method == 'PUT' && request.path.endsWith('/self-grant') && !('location' in response.headers)") OK, and
+[`204`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where request.method == 'DELETE'") No Content.
+After each of the three calls, Dana's stored grant, her stored session, and her stored refresh
+tokens are identical to their state before the call. While the self-grant exists, Dana reads her
+grant and gets her own, with the selection that she made: `example:consent-and-delegation.agent-identity.self-grant-leaves-user`
+
+```http example="consent-and-delegation.agent-identity.self-grant-leaves-user"
+GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+X-Remote-User: 550e8400-e29b-41d4-a716-446655440000
+
+HTTP/1.1 200 OK
+
+{
+  "data": {
+    "id": "bb0e8400-e29b-41d4-a716-446655440001",
+    "principal": "550e8400-e29b-41d4-a716-446655440000",
+    "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+    "granted_permission_sets": {
+      "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440010"]
+    },
+    "created_at": "2026-12-11T08:00:00Z",
+    "updated_at": "2026-12-11T08:00:00Z"
+  }
+}
+```
+
+The two grants exist at the same time, for the same agent and with the same text as owner. Her
+delegation overview still counts
+[1](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.body.data[0].activeGrantCount where request.path == '/api/consent/agents'") grant
+for the Triage bot. The domain event ledger, which the page "Observability and audit" describes,
+has [0](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "facts.ledger_events.size()") rows at the end of the scenario. The work on
+the self-grant is not an event of Dana. `example:consent-and-delegation.agent-identity.self-grant-leaves-user`
+
+After the deletion, a read of the self-grant answers
+[`404`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where request.method == 'GET' && request.path.endsWith('/self-grant')") Not Found.
+The session that the agent owns is still stored, because the deletion removes the self-grant
+only. Dana's refresh token still works: the token endpoint answers
+[`200`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where last") and gives a new refresh token. `example:consent-and-delegation.agent-identity.self-grant-leaves-user`
+
+### What the user sees and can change
+
+The self-grant exists again. Dana opens her delegation overview: `example:consent-and-delegation.agent-identity.user-flows`
+
+```http example="consent-and-delegation.agent-identity.user-flows"
+GET /api/consent/agents HTTP/1.1
+X-Remote-User: 550e8400-e29b-41d4-a716-446655440000
+
+HTTP/1.1 200 OK
+
+{
+  "data": [
+    {
+      "agentId": "550e8400-e29b-41d4-a716-446655440000",
+      "displayName": "Triage bot",
+      "activeGrantCount": 1,
+      "lastModifiedAt": "2026-12-11T08:00:00Z"
+    }
+  ]
+}
+```
+
+The entry is for Dana's own grant. The self-grant adds no entry and does not change the count.
+Her list of sessions has one session at the Platform, with
+[`read`](assert:consent-and-delegation.agent-identity.user-flows "response.body.data.sessions[0].scope[0] where request.path == '/api/third-party/sessions' && response.body.data.sessions.size() == 1") as its
+[only scope](assert:consent-and-delegation.agent-identity.user-flows "response.body.data.sessions[0].scope.size() == 1 where request.path == '/api/third-party/sessions' && response.body.data.sessions.size() == 1").
+The session of the agent and its scope `machine-only` are not in the answers to Dana, and
+neither is the credential of the service account. The page "Third-party sessions" describes the
+list of sessions. `example:consent-and-delegation.agent-identity.user-flows`
+
+Dana cannot reach the self-grant. Its address exists on the admin API only. On the end-user API,
+a read, a write, and a delete of it each get
+[`404`](assert:consent-and-delegation.agent-identity.user-flows "response.status where request.path.endsWith('/self-grant') && request.headers['x-remote-user'] != 'admin@example.com'") Not Found,
+and nothing changes. `example:consent-and-delegation.agent-identity.user-flows`
+
+Dana revokes her grant, and the broker answers
+[`204`](assert:consent-and-delegation.agent-identity.user-flows "response.status where request.method == 'DELETE' && request.path.endsWith('/grants')") No Content.
+The revocation has its usual effects for Dana. Her overview is empty. The refresh token that the
+Triage bot holds for her is refused with
+[`400`](assert:consent-and-delegation.agent-identity.user-flows "response.status where request.path == '/oauth2/token' && request.body.grant_type == 'refresh_token'") Bad Request
+and the error
+[`invalid_grant`](assert:consent-and-delegation.agent-identity.user-flows "response.body.error where request.path == '/oauth2/token' && request.body.grant_type == 'refresh_token'"),
+and [0](assert:consent-and-delegation.agent-identity.user-flows "facts.usable_refresh_tokens") of her refresh tokens for the agent are still
+usable. The domain event ledger has the event
+[`consent.grant.revoked`](assert:consent-and-delegation.agent-identity.user-flows "facts.ledger_event") for her. The self-grant and the
+session of the agent are identical to their state before. The same holds when Dana gives
+consent again, with or without an end date. `example:consent-and-delegation.agent-identity.user-flows`
+
+Dana then deletes her session at the Platform, and the broker answers
+[`200`](assert:consent-and-delegation.agent-identity.user-flows "response.status where request.method == 'DELETE' && request.path.endsWith('/session')") OK.
+Her list of sessions is empty, although the agent still has a session there. Now she tries to
+give consent again: `example:consent-and-delegation.agent-identity.user-flows`
+
+```http example="consent-and-delegation.agent-identity.user-flows"
+POST /api/consent/agents/550e8400-e29b-41d4-a716-446655440000/grants HTTP/1.1
+X-Remote-User: 550e8400-e29b-41d4-a716-446655440000
+Content-Type: application/json
+
+{
+  "granted_permission_sets": {
+    "770e8400-e29b-41d4-a716-446655440001": ["880e8400-e29b-41d4-a716-446655440010"]
+  }
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "unconnected services",
+  "message": "unconnected services: services without active sessions: [880e8400-e29b-41d4-a716-446655440010]"
+}
+```
+
+The broker refuses, because Dana has no session at the Platform. The session of the agent does
+not count for her, so a user cannot make a grant from a connection that belongs to the agent.
+At the end, the administrator reads the self-grant. It has the content from before Dana's
+changes, and its `ETag` still has the version
+[`1`](assert:consent-and-delegation.agent-identity.user-flows "response.headers.etag.split(':')[1].substring(0, 1) where request.method == 'GET' && request.path.endsWith('/self-grant') && response.status == 200"). `example:consent-and-delegation.agent-identity.user-flows`
+
 ## Not yet on this page
 
 - No browser scenario confirms a revocation. The page shows the dialog and the API call, but not
@@ -655,6 +794,10 @@ scope reaches the agent in a gateway challenge.
   not an expired or empty token or the token of another user.
 - No browser scenario shows a requested provider that no permission set includes, or the
   "Retry" action while the broker cannot check a connection. No scenario covers hybrid mode.
+- A user whose principal is the same text as the UUID of an agent: no browser scenario shows
+  the screens of such a user, and no scenario on this page shows a token exchange or a tool
+  approval for such a user. The session that the agent owns comes from test data. The broker
+  has no flow yet that makes one.
 - Tool approvals and the definition of permission sets have their own pages.
 
 ## Sources
@@ -667,6 +810,9 @@ and `specs/028-cimd-support/spec.md`. Asking for one more service and the token 
 were decided in `specs/055-incremental-service-authorization/spec.md`. What a grant stores for
 each permission set, and consent after a capability became mandatory, were decided in
 `specs/20261127-140720-capability-model/spec.md` and `adrs/20261127-190555-capability-model.md`.
+That a user's grants and sessions stay apart from an agent's own was decided in User Story 4 of
+`specs/20261211-122920-agent-grants-account-links/spec.md` and in
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`.
 The other decisions are in
 `adrs/016-authorization-session-anti-spoofing.md`, `adrs/035-root-mounted-spa.md`,
 `adrs/20261106-141214-virtual-service-scopes.md` with
@@ -680,8 +826,8 @@ The API scenarios are in `tests/e2e/unified_session_token_test.go`,
 `tests/e2e/revoke_grant_test.go`, `tests/e2e/cimd_consent_test.go`,
 `tests/e2e/oauth2_authorize_test.go`, `tests/e2e/incremental_authorization_test.go`,
 `tests/e2e/incremental_authorization_proxy_test.go`,
-`tests/e2e/incremental_authorization_docs_test.go`, `tests/e2e/capability_consent_test.go`, and
-`tests/e2e/capability_policy_journey_test.go`. The browser scenarios are in
+`tests/e2e/incremental_authorization_docs_test.go`, `tests/e2e/capability_consent_test.go`,
+`tests/e2e/capability_policy_journey_test.go`, and `tests/e2e/principal_kind_isolation_test.go`. The browser scenarios are in
 `tests/e2e/frontend/consent_flow_test.go`, `tests/e2e/frontend/permission_sets_frontend_test.go`,
 `tests/e2e/frontend/revoke_grant_flow_test.go`, `tests/e2e/frontend/cimd_consent_test.go`, and
 `tests/e2e/frontend/incremental_authorization_test.go`.

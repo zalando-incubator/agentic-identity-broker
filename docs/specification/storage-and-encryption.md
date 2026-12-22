@@ -245,6 +245,88 @@ and the old table of service scopes is not back. `example:storage-and-encryption
 The runbook `docs/operations/capability-model-upgrade.md` gives the checks before the upgrade
 and the full procedure for a failed migration and for a rollback.
 
+### The upgrade for agents that act for themselves keeps each grant with its user
+
+Three migrations prepare the database for an agent that acts for itself; see
+[An agent that acts for itself](agent-registration.md#an-agent-that-acts-for-itself). Migration
+`059` adds an owner kind to each UserGrant and each UserSession: `human` for a user, `agent`
+for an agent. Migration `060` gives each grant a version number. Migration `061` adds the table
+of the links between agents and service accounts.
+
+Before migration `059`, the **Principal** alone named the owner of a grant or a session. A
+principal is text from the sign-in proxy, and it can be the same text as the UUID of an agent.
+Suppose that this is so for Dana and the agent *Triage bot*. Dana holds a grant for the Triage
+bot and a session at a service. Another user holds a grant and a session with an email address
+as the principal.
+
+Migration `059` gives
+[every existing grant and session](assert:storage-and-encryption.migrations.principal-kind-existing-rows "facts.all_rows_human == 'true'")
+the kind `human`, also Dana's. It does not read the text of the principal. The other columns of
+the grants and sessions are identical before and after the migration. So are the stored
+services, service accounts, capability groups, and capabilities. `example:storage-and-encryption.migrations.principal-kind-existing-rows`
+
+After the migration, the database holds a grant and a session of the Triage bot beside Dana's.
+The same principal text then has one row of each kind:
+[`agent,human`](assert:storage-and-encryption.migrations.principal-kind-same-text "facts.kinds_of_same_text"). The database
+refuses a second grant of the same kind for the same principal and agent, and a second session
+of the same kind for the same principal and service. `example:storage-and-encryption.migrations.principal-kind-same-text`
+A session of the kind `agent` belongs to its agent. When the Triage bot is deleted,
+[0](assert:storage-and-encryption.migrations.principal-kind-agent-deleted "facts.agent_sessions_after_delete") of its sessions
+remain, and Dana's
+[1](assert:storage-and-encryption.migrations.principal-kind-agent-deleted "facts.user_sessions_after_delete") session stays. `example:storage-and-encryption.migrations.principal-kind-agent-deleted`
+
+Migration `060` gives
+[each existing grant](assert:storage-and-encryption.migrations.grant-version "facts.existing_grants_at_version_1 == 'true'")
+the version 1, and a new grant starts at version
+[1](assert:storage-and-encryption.migrations.grant-version "facts.new_grant_version"). The migration rolls back and applies
+again. After the rollback, the grants and sessions are identical to their state before. `example:storage-and-encryption.migrations.grant-version`
+
+A scenario on a running broker shows the result for Dana. Her grant and her session are put
+into a database at schema version 58. The migrations run, and then the new broker version
+starts. The stored grant and the stored session are equal to the rows from before the upgrade.
+They have the kind `human`, and the grant has the version 1. Dana reads her grant, her
+delegation overview, and her sessions through the end-user API as before. The administrator
+then creates a self-grant for the Triage bot, and Dana still gets her own grant. She revokes it
+and deletes her session. Her stored state is then empty, and a read of the self-grant still
+answers [`200`](assert:storage-and-encryption.migrations.principal-kind-upgrade "response.status where last") OK. `example:storage-and-encryption.migrations.principal-kind-upgrade`
+The page "Consent and delegation" shows
+[what such a user sees](consent-and-delegation.md#an-agents-own-grant-is-not-a-users-grant).
+
+**The down migration of `059` refuses while an agent owns a grant or a session.** The old
+schema has no owner kind, so a rollback would turn the self-grant of an agent into the grant of
+a user. Suppose one self-grant exists. The down migration stops with the error
+[`migration 059 down aborted`](assert:storage-and-encryption.migrations.principal-kind-down-refused "facts.error_message.contains('migration 059 down aborted')"),
+and the error counts the rows:
+[`1 agent grant(s) and 0 agent session(s) exist`](assert:storage-and-encryption.migrations.principal-kind-down-refused "facts.error_message.split('aborted: ')[1].split(';')[0] where facts.error_message.contains('1 agent grant')").
+One session of an agent stops it in the same way, with
+[`0 agent grant(s) and 1 agent session(s) exist`](assert:storage-and-encryption.migrations.principal-kind-down-refused "facts.error_message.split('aborted: ')[1].split(';')[0] where facts.error_message.contains('1 agent session')").
+The schema and the existing rows are identical before and after the attempt. After the operator
+deletes the rows of the agent, the down migration succeeds. The old columns, constraints, and
+indexes are back, and the existing rows are the same. The migration then applies again. `example:storage-and-encryption.migrations.principal-kind-down-refused`
+
+The down migration locks both tables before it counts the rows. A self-grant that is written
+at the same time has one of two results. If it commits first, the migration counts it and
+stops. If the migration is first, the write waits and then fails, because the column for the
+kind is gone. A self-grant thus never becomes the grant of a user. A down migration that does
+not get its locks in time gives up and changes nothing. `example:storage-and-encryption.migrations.principal-kind-down-locks`
+
+The down migration of `061` removes the table of links:
+[it is gone](assert:storage-and-encryption.migrations.account-links-rollback "facts.links_table_after_down == false") afterwards.
+When migration `061` is applied again, the table has
+[0](assert:storage-and-encryption.migrations.account-links-rollback "facts.links_after_second_up") links. The choice of
+accounts is lost, and the administrator must make it again. `example:storage-and-encryption.migrations.account-links-rollback`
+
+For this reason, the operator checks for rows of agents before the first down migration. A
+test shows the full way back from schema version 63 with all brokers stopped. While a self-grant
+and a session of an agent exist, the check fails, and the down migration of `059` refuses. The
+[1](assert:storage-and-encryption.migrations.principal-kind-rollback "facts.links_after_refusal") link that the test made is
+still there. After the operator deletes the rows of the agent, the down migrations run one
+after the other to version 58. The schema and the rows of the users are then the same as before
+the upgrade. `example:storage-and-encryption.migrations.principal-kind-rollback`
+
+The checklist `docs/operations/deployment-checklist.md` gives the steps of the upgrade and of
+the rollback. It also describes the planned interruption that the upgrade needs.
+
 ## Encryption at rest
 
 ### What is encrypted
@@ -374,6 +456,11 @@ The broker fails closed in both directions.
   the usual form is taken or not valid, a migration that gives up because an old broker still
   holds a lock, a grant that migration `057` cannot convert, and the rollback of a database
   that has only converted data.
+- The upgrade for agents that act for themselves: an old broker version on the new schema,
+  and the schema version that the migration tool records when the down migration of `059`
+  refuses. The tests run the refused down migration in a transaction of their own. No test
+  shows a session of the kind `agent` that the broker made, because the broker has no flow yet
+  that makes one.
 - Post-quantum algorithms, the size of the connection pool, and a query that runs longer than
   the read or write timeout.
 - The Helm migration Job and the migration image: see the page "Deployment".
@@ -383,16 +470,19 @@ The broker fails closed in both directions.
 The behavior on this page was decided in `specs/004-persistence-layer/spec.md`,
 `specs/012-aws-encryption-vault/spec.md`, and User Story 3 of
 `specs/055-agent-external-id-upsert/spec.md`, User Story 2 of
-`specs/20261127-140720-capability-model/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
+`specs/20261127-140720-capability-model/spec.md`, User Story 4 of
+`specs/20261211-122920-agent-grants-account-links/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
 `adrs/008-encryption-context-optimization.md`, `adrs/009-envelope-encryption-design.md`,
 `adrs/009-separate-migration-docker-image.md`, `adrs/012-encryption-layer-separation.md`,
 `adrs/039-concurrent-session-expiry-index.md`,
-`adrs/047-unique-agent-external-id-reconcile.md`, and
-`adrs/20261127-190555-capability-model.md`. The configuration contract is
+`adrs/047-unique-agent-external-id-reconcile.md`,
+`adrs/20261127-190555-capability-model.md`, and
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The configuration contract is
 `internal/ports/config.go`, described in `docs/configuration.md`.
 
 The tests are in `tests/e2e/encryption_vault_raw_test.go`,
 `tests/e2e/agent_external_id_upsert_test.go`, `tests/e2e/capability_model_upgrade_test.go`,
+`tests/e2e/principal_kind_isolation_test.go`,
 `tests/integration/storage/`,
 `tests/integration/migrations/`, `tests/integration/infra/`,
 `internal/config/encryption_test.go`, `internal/config/storage_test.go`,
