@@ -260,7 +260,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
   The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
   It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
   It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
-  It ignores an assignment after the last call that spreads the variable, but not in a loop or a closure.
+  It ignores an assignment after the last call that spreads the variable. It does not ignore the assignment when the assignment or the call is in a loop or a closure.
 - Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
 
 `principal-log` does not check test files. The ruleguard rule `principalLogString` checks `slog.String` calls there, in ExtProc also. The tests of the principal policy handler are exempt, because they log a plain string under a reserved key on purpose.

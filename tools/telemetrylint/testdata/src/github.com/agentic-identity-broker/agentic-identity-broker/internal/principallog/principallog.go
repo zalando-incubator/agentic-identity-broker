@@ -127,6 +127,21 @@ func spreadRendered(ctx context.Context, logger *slog.Logger, p id.Principal, ra
 		logger.InfoContext(ctx, "looped", looped...)
 		looped = []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
 	}
+	// A closure can run after a later assignment.
+	var captured []any
+	record := func() {
+		logger.InfoContext(ctx, "captured", captured...)
+	}
+	captured = []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	record()
+	// A slice that a closure builds from a different slice reads that slice when the closure runs.
+	var source []any
+	build := func() {
+		built := append(source, "agent_id", raw)
+		logger.InfoContext(ctx, "built", built...)
+	}
+	source = []any{"owner", string(p)} // want `principal-log: a principal is logged as a string`
+	build()
 }
 
 // splitPair holds a reserved key and its value in two consecutive statements.

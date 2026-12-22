@@ -117,12 +117,21 @@ type spreadSlices struct {
 // straight-line code of a function, it ignores an assignment after the last use of the variable.
 func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 	found := spreadSlices{vars: make(map[types.Object]token.Pos), exprs: make(map[ast.Expr]bool)}
+	// late is true while add follows a use in a closure or a loop: the use can run after each
+	// assignment of the file.
+	late, changed := false, false
 	var add func(expr ast.Expr)
 	add = func(expr ast.Expr) {
 		switch expr := ast.Unparen(expr).(type) {
 		case *ast.Ident:
 			if obj := c.info.ObjectOf(expr); obj != nil {
-				found.vars[obj] = max(found.vars[obj], expr.Pos())
+				use := expr.Pos()
+				if late {
+					use = file.End()
+				}
+				if known, seen := found.vars[obj]; !seen || use > known {
+					found.vars[obj], changed = use, true
+				}
 			}
 		case *ast.SliceExpr:
 			add(expr.X)
@@ -162,6 +171,7 @@ func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 		switch n := node.(type) {
 		case *ast.CallExpr:
 			if n.Ellipsis.IsValid() && c.callsSlog(n) {
+				late = !ordered()
 				add(n.Args[len(n.Args)-1])
 			}
 		case *ast.AssignStmt:
@@ -179,17 +189,22 @@ func (c *checker) spreadSlices(file *ast.File) spreadSlices {
 		}
 		return true
 	})
-	// A value comes before its use, so the reverse order follows a slice built from a different one.
-	for _, a := range slices.Backward(assignments) {
-		name, ok := ast.Unparen(a.name).(*ast.Ident)
-		if !ok || !isAnySlice(c.info.TypeOf(name)) {
-			continue
+	// A value comes before its use, so the reverse order follows a slice built from a different
+	// one. A closure can use a value that is assigned after it, so repeat until nothing changes.
+	for changed {
+		changed = false
+		for _, a := range slices.Backward(assignments) {
+			name, ok := ast.Unparen(a.name).(*ast.Ident)
+			if !ok || !isAnySlice(c.info.TypeOf(name)) {
+				continue
+			}
+			lastUse, spread := found.vars[c.info.ObjectOf(name)]
+			if !spread || a.ordered && a.value.Pos() > lastUse {
+				continue
+			}
+			late = !a.ordered
+			add(a.value)
 		}
-		lastUse, spread := found.vars[c.info.ObjectOf(name)]
-		if !spread || a.ordered && a.value.Pos() > lastUse {
-			continue
-		}
-		add(a.value)
 	}
 	return found
 }
