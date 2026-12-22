@@ -6,9 +6,10 @@
 
 ## Summary
 
-ExtProc assesses a tool call only if the policy sends the call to human approval and no human
-decision applies. It builds a small context, sends one request with fixed typed questions to a
-decision endpoint, and evaluates the policy again with the answers. The call then proceeds
+ExtProc assesses a tool call only if the policy asks for the assessment with the function
+`aib.assessment()` and no human decision applies. It stops that policy evaluation, builds a small
+context, sends one request with fixed typed questions to a decision endpoint, and evaluates the
+policy again. The function then returns the answers. The call then proceeds
 without a person, waits for a person, or is denied.
 
 A call that waits for a person gets the description and the risk level that the policy derived
@@ -54,7 +55,7 @@ change.
 | Principles | Decision and gate |
 |---|---|
 | I, III | The default mode is `disabled`, and automatic approval needs the mode `auto_approve` (D-19). Each failure keeps the call for a person or denies it (D-04). The system conditions of FR-041 are Go code that a policy cannot disable (D-05). The plan adds no cryptography. The assurance case gets the new trust boundary (SR-011). |
-| II, V | Write `adrs/20261124-212043-decision-model-assessment.md`. The ADR is short, about one page. It records only the four architectural decisions that the spec names: the assessment at ExtProc with a second policy evaluation (D-01, D-05), tool definitions from servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). It refers to [research.md](research.md) for the alternatives, the other decisions, and the verification record, and does not copy them. It records that the leaf package `internal/domain/approval/toolpattern` of `adrs/035-shared-tool-pattern-matching.md` also owns the arguments hash. The import rule of that ADR stays. It supersedes in part two Accepted ADRs: the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md`, and the gate of `adrs/036-extproc-approval-cache-and-gate.md`. The new ADR names each superseded decision. The two older ADR files do not change (Principle II). `028-opa-extproc-authorization` is already superseded in part by `adrs/048-authzen-delegation-pip.md` §§4–5, which is Accepted and merged. The new ADR follows `048-authzen-delegation-pip` and does not supersede it: with the grant context enabled, ExtProc checks the permit deadline immediately before the second evaluation and before an automatic forward, and returns HTTP 503 after the deadline (`048-authzen-delegation-pip` §3, FR-046). The rule "no approval records in the policy input" of `adrs/036-extproc-approval-cache-and-gate.md` stays. Add the terms of the spec to the glossary in `ARCHITECTURE.md`. Correct the stale `OPADecision` entry there, because this feature changes that type. |
+| II, V | Write `adrs/20261124-212043-decision-model-assessment.md`. The ADR is short, about one page. It records only the four architectural decisions that the spec names: the assessment at ExtProc that the policy asks for with the function `aib.assessment()` (D-01, D-05), tool definitions from servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). It refers to [research.md](research.md) for the alternatives, the other decisions, and the verification record, and does not copy them. It records that the leaf package `internal/domain/approval/toolpattern` of `adrs/035-shared-tool-pattern-matching.md` also owns the arguments hash. The import rule of that ADR stays. It supersedes in part two Accepted ADRs: the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md`, and the gate of `adrs/036-extproc-approval-cache-and-gate.md`. The new ADR names each superseded decision. The two older ADR files do not change (Principle II). `028-opa-extproc-authorization` is already superseded in part by `adrs/048-authzen-delegation-pip.md` §§4–5, which is Accepted and merged. The new ADR follows `048-authzen-delegation-pip` and does not supersede it: with the grant context enabled, ExtProc checks the permit deadline immediately before the evaluation with the assessment and before an automatic forward, and returns HTTP 503 after the deadline (`048-authzen-delegation-pip` §3, FR-046). The rule "no approval records in the policy input" of `adrs/036-extproc-approval-cache-and-gate.md` stays. Add the terms of the spec to the glossary in `ARCHITECTURE.md`. Correct the stale `OPADecision` entry there, because this feature changes that type. |
 | IV, X | The feature changes no OpenAPI document (API-001). The stakeholder approved the three contracts of API-006 and re-confirmed the post-approval amendments on 2026-12-12 (T020). |
 | VI, XII | ExtProc has its own structure under `adrs/011-extproc-standalone-binary.md`: packages under `internal/extproc/` and wiring in `cmd/extproc-token-exchange/root.go`. The new package has no import from broker adapters. The broker gets no change and no new wiring. |
 | VII | New keys are in the ExtProc configuration schema with defaults and validation ([contracts/assessment-configuration.md](contracts/assessment-configuration.md)). They include the organization values and the questions with their default. Each key with a single value and the list `internal_domains` get a CLI flag and an environment variable, with the source order of the existing loader: CLI flags, environment variables, YAML file, defaults. The structured key `questions` is a YAML value only, as the existing structured keys of ExtProc are (`telemetry.exporter.headers`, `telemetry.resource_attributes`). The ADR and Complexity Tracking record this boundary, and the scoped Principle VII exception was explicitly approved on 2026-12-12 (T020). The plan adds no file format for these values. Update `docs/configuration.md`, the examples, `configs/config.extproc.docker.yaml`, and `internal/extproc/AGENTS.md`. The documentation states the minimum agentgateway release `v1.7.0` and the gateway requirements of [contracts/decision-request.md](contracts/decision-request.md). The Helm chart does not deploy ExtProc, thus it does not change. |
@@ -100,7 +101,8 @@ internal/extproc/
 │                                    #      assessor, system rules, automatic approval
 │                                    #      conditions, telemetry
 ├── authorization/decision.go        # approval_context on an allow result (D-05)
-├── authorization/authorizer.go      # Three attributes on the existing decision record (D-12)
+├── authorization/authorizer.go      # Three attributes on the existing decision record (D-12),
+│                                    #      the outcome "assessment requested" (D-05)
 ├── approval/gate.go                 # Gate in two steps (D-01)
 ├── approval/cache.go                # Lookup of a matching pending approval (D-07)
 ├── config/                          # New keys, defaults (with the default questions), validation
@@ -131,9 +133,10 @@ because the assessment is one cohesive subject with no existing owner. The packa
 dependencies through constructors, and `root.go` connects them. The server calls the package
 through one small interface, as it calls the authorizer and the gate today.
 
-Four seams need care:
+Five seams need care:
 
-- **The approval branch** (`processRequestBody` in `internal/extproc/server/server.go`). The new sequence is in D-01. The branch already checks the permit deadline of `048-authzen-delegation-pip` via `grantContextExpired` before the first evaluation and before the gate. The sequence keeps these checks and adds one before the second evaluation and one before an automatic forward (FR-046). The gate gets the description and the risk level of the second evaluation in the existing fields of `approval.Invocation`.
+- **The approval branch** (`processRequestBody` in `internal/extproc/server/server.go`). The new sequence is in D-01. The branch already checks the permit deadline of `048-authzen-delegation-pip` via `grantContextExpired` before the policy evaluation and before the gate. The sequence keeps these checks and adds one before the evaluation with the assessment and one before an automatic forward (FR-046). The gate gets the description and the risk level of the evaluation with the assessment in the existing fields of `approval.Invocation`.
+- **The policy function** (`aib.assessment()`, D-01). `internal/extproc/assessment/` registers the function one time for the process, and only the ExtProc binary imports that package. The server gives each evaluation its state in the context of the evaluation. The authorizer reports the stop as the outcome "assessment requested" and gives each SDK decision its own cache for non-deterministic functions. The published capabilities file has the declaration.
 - **The response phase** (`Process` in `internal/extproc/server/server.go`). Today, the server discards the stream state after the request body. For a `tools/list` request, it keeps a small state and copies the response chunks (D-02). The verification showed that the request and the response of one exchange use one gRPC stream. The bytes that the client receives do not change.
 - **The pending lookup** (`Record.matchable` in `internal/extproc/approval/cache.go`). `Record.matchable` accepts only approved records. The lookup for a pending approval is a separate function, so that a pending record never lets a call proceed (D-07).
 - **The decision parser** (`ParseDecision` in `internal/extproc/authorization/decision.go`). The `allow` case discards all other fields today. It must read the `approval_context`. The audit switch in `finalizeDecision` must also change.
@@ -148,7 +151,7 @@ Four seams need care:
 | Phase 2.5 | Foundations, each with tests first: configuration keys with the default questions, listing parser and store, context builder, model client, answer validation, decision parser, and the automatic approval conditions of FR-041. |
 | US2 | The model interface in the request path: context, one request, no request for other calls. |
 | US3 | Each failure status, the second identical call, and the system rules for the policy result. |
-| US1 | The four modes. The description and the risk level of the second evaluation in the approval request. The example policy. The authoring rules for questions and for policy descriptions. |
+| US1 | The four modes. The policy function. The description and the risk level of the evaluation with the assessment in the approval request. The example policy. The authoring rules for questions and for policy descriptions. |
 | US4 | Automatic approval with the conditions of FR-041. |
 | Phase N | Constitution compliance: documentation, assurance case, security review, full gate. |
 
@@ -178,7 +181,7 @@ double. One journey case, after the table, uses the real broker.
 
 Some scenarios state that nothing changes or that no model request occurs. Such a result is also
 true before the feature exists. Thus, each row has a minimum of one result that is false without
-the feature: a status in the decision record of the second evaluation, an exact number of model
+the feature: a status in the decision record of the evaluation with the assessment, an exact number of model
 requests, the startup event, or a control call in the same case. A control call is an assessed
 share that the case sends before the calls of the scenario. It proves that the double can show a
 model request (Principle XIII).
@@ -188,23 +191,23 @@ model request (Principle XIII).
 | US1.1 | External editor share: the tool double gets no call. The create request at the broker double has `risk_level: critical` and the description "Share a Drive file with a party outside the organization". |
 | US1.2 | Internal reader share in the `guidance` mode: the create request has `risk_level: low` and the description "Share a Drive file inside the organization". |
 | US1.3 | The mode `disabled`: the startup event `assessment.question_set.loaded` has `mode: disabled`. The model double gets no request, and the create request equals the request of today byte for byte. |
-| US1.4 | The `shadow` mode: one model request, the create request equals the request of today, and the decision record of the second evaluation has the answers. |
+| US1.4 | The `shadow` mode: one model request, the create request equals the request of today, and the decision record of the evaluation with the assessment has the answers. |
 | US2.1 | One model request with the default questions, the organization values, the server name, the listed definition, and the tool name and the arguments as the agent sent them. |
 | US2.2 | The request body has no principal, agent identifier, session identifier, credential, risk level, policy description, or other tool. With telemetry enabled and synthetic `baggage` and `tracestate` on the tool call, the headers that the endpoint double received have `traceparent` and no other propagation header, and no synthetic value. |
-| US2.3 | Arguments that make the context larger than the limit: no model request, and the call waits in each mode. In each mode apart from `disabled`, the decision record of the second evaluation has `assessment_status: context_too_large`. |
-| US2.4 | A server without a listing: no model request, and the decision record of the second evaluation has `assessment_status: definition_missing`. The create request equals the request of today. |
+| US2.3 | Arguments that make the context larger than the limit: no model request, and the call waits in each mode. In each mode apart from `disabled`, the decision record of the evaluation with the assessment has `assessment_status: context_too_large`. |
+| US2.4 | A server without a listing: no model request, and the decision record of the evaluation with the assessment has `assessment_status: definition_missing`. The create request equals the request of today. |
 | US2.5 | Two requests with equal bytes for the questions and the first three sections. The injected text is only in `call`. |
 | US2.6 | Startup fails for an invalid question in the configuration and for a missing organization value. The error names the question or the key. |
-| US2.7 | A control call causes one model request. The calls with an `allow` or `deny` policy result then cause no model request: the double still has one request. |
+| US2.7 | A control call causes one model request. The calls that the policy allows or denies in rules that do not read the assessment then cause no model request: the double still has one request. |
 | US2.8 | A control call causes one model request. The existing permanent denial then denies its call, and the existing session approval lets its call proceed. The double still has one request. |
-| US3.1 | Timeout in the `auto_approve` mode: the double received one request, and the decision record of the second evaluation has `assessment_status: timeout`. The create request has the description and the risk level of the policy for the status `timeout`. |
-| US3.2 | A refusal, a missing answer, and an invalid probability each give `assessment_status: incomplete` in the decision record of the second evaluation, and a create request. |
-| US3.3 | Endpoint not available: the decision record of the second evaluation has `assessment_status: unavailable`. The create request arrives at the broker double as today. |
+| US3.1 | Timeout in the `auto_approve` mode: the double received one request, and the decision record of the evaluation with the assessment has `assessment_status: timeout`. The create request has the description and the risk level of the policy for the status `timeout`. |
+| US3.2 | A refusal, a missing answer, and an invalid probability each give `assessment_status: incomplete` in the decision record of the evaluation with the assessment, and a create request. |
+| US3.3 | Endpoint not available: the decision record of the evaluation with the assessment has `assessment_status: unavailable`. The create request arrives at the broker double as today. |
 | US3.4 | Two identical calls cause exactly one model request, and the second create request at the broker double carries the first-evaluation description and the same arguments (`tests/e2e/approval_api_test.go` proves broker idempotency and URL reuse). |
-| US3.5 | With `incomplete`, the decision record of the second evaluation has the action `allow`. The call ends as a pending approval. |
-| US4.1 | The call gets to the tool double, the broker double gets no create request, and the decision record of the second evaluation has the action `allow`, the answers, and no argument value. |
+| US3.5 | With `incomplete`, the decision record of the evaluation with the assessment has the action `allow`. The call ends as a pending approval. |
+| US4.1 | The call gets to the tool double, the broker double gets no create request, and the decision record of the evaluation with the assessment has the action `allow`, the answers, and no argument value. |
 | US4.2 | The external editor share waits for a person. The create request has `risk_level: critical`, as in US1.1. |
-| US4.3 | The `guidance` mode with an `allow` result after the assessment: the decision record of the second evaluation has `assessment_mode: guidance` and the action `allow`. The call waits. |
+| US4.3 | The `guidance` mode with an `allow` result of the evaluation with the assessment: the decision record of the evaluation with the assessment has `assessment_mode: guidance` and the action `allow`. The call waits. |
 
 The cases are in `tests/e2e/extproc/tool_assessment_test.go`. This file contains only the 20
 scenario cases.
@@ -234,8 +237,8 @@ tests do not copy the wiring.
 New fixtures: the organization values in the test configuration, the policy of the spec under
 `tests/e2e/extproc/fixtures/policies/`, and one tool listing. The journey policy has only one
 tool. Thus, the fixture policy adds rules for four synthetic tools: one that the policy allows
-without an assessment (US2.7), one that only the default denies (US2.7), a second one that the
-policy sends to approval (US2.8), and one for which the policy returns `allow` for each
+in a rule that does not read the assessment (US2.7), one that only the default denies (US2.7), a second one for which the
+policy reads the assessment (US2.8), and one for which the policy returns `allow` for each
 assessment status (US3.5). The tool listing has a definition for each tool that a case assesses.
 The cases use the default question set. One fixture is a configuration with an invalid question for US2.6. All values are
 synthetic.
@@ -270,10 +273,10 @@ Unit tests come first for each of these subjects:
 - The context builder: the tool definition and the arguments without a selection or a change, an argument that the input schema does not list, sorted map keys, a context at the size limit and one byte more, and a constant byte sequence for equal input. A call without arguments.
 - The answer validation: each status of D-04, the tolerance of 0.01, level entries in a different sequence, a missing or duplicate level `value`, a wrong level `label`, and each invalid `model` value.
 - The model client: request shape, per-request `credential_file` read with ASCII whitespace trimming and runtime failure handling (`unavailable`/`endpoint`), `traceparent`-only trace header injection with empty `tracestate` (no `tracestate`, `baggage`, or other propagation headers, and no trace header when telemetry is disabled), deadline, single attempt, 256 KiB limit, and the 64-request concurrency limit (`assessment.unavailable_reason=concurrency_limited`).
-- The decision parser and the system rules of [contracts/policy-assessment.md](contracts/policy-assessment.md): the `approval_context` of an `allow` result after a downgrade, and the fallback to the first result after an error in the second evaluation, and HTTP 503 without the second evaluation after the permit deadline of `048-authzen-delegation-pip`, with the grant context enabled (FR-046).
-- The gate: the pending lookup by principal, agent, tool name, and `arguments_hash` (a call with an added argument does not match), the read-only lookup for a permanent denial, and the create request of the reuse path with the result of the first evaluation.
+- The decision parser and the system rules of [contracts/policy-assessment.md](contracts/policy-assessment.md): the `approval_context` of an `allow` result after a downgrade, a denial after an error, a timeout, or an undefined result of each evaluation, an `allow` result of an evaluation that did not call the function, and HTTP 503 without the evaluation with the assessment after the permit deadline of `048-authzen-delegation-pip`, with the grant context enabled (FR-046).
+- The gate: the pending lookup by principal, agent, tool name, and `arguments_hash` (a call with an added argument does not match), the read-only lookup for a permanent denial, and the create request of the reuse path with the policy result for the status `not_required`.
 - The arguments hash in `internal/domain/approval/toolpattern`: `1`, `1.0`, `1e0`, and numbers in nested values give one hash through the decoder of ExtProc and through the decoder of the broker. The hash of each existing broker value does not change.
-- The authorizer: each evaluation outcome (a result, an undefined result, an error, a timeout) with the prepared query and with the SDK. The decision record of an evaluation after an assessment has the three new attributes, and the record of each other evaluation does not change (D-12).
+- The authorizer: each evaluation outcome (a result, an undefined result, an error, a timeout, "assessment requested") with the prepared query and with the SDK. The stopped evaluation has no decision record. The decision record of an evaluation in which the function returned an assessment has the three new attributes, and the record of each other evaluation does not change (D-12).
 - The modes: each of the four modes, with the result that the system uses in the modes `shadow` and `guidance` (FR-009).
 - The automatic approval conditions: each condition of FR-041. A permanent denial gives a denial (FR-042).
 - The telemetry: the startup event, the span name, lifecycle boundary, attributes (including `assessment.unavailable_reason` and `error.type` on error paths), and status, the attribute set of each instrument, and no tool name in a signal of the feature.
@@ -299,7 +302,7 @@ One scoped exception to Constitution Principle VII and two complexity items requ
 |---|---|---|
 | Principle VII exception: `authorization.assessment.questions` is YAML-only (no CLI flag or `EXTPROC_` environment variable; recorded in `adrs/20261124-212043-decision-model-assessment.md`, explicitly approved on 2026-12-12 in T020) | The question set is a structured list of objects with nested criteria and scale levels, matching existing YAML-only structured ExtProc keys (`telemetry.exporter.headers`, `telemetry.resource_attributes`). | Passing the full question set as one JSON string in an environment variable or CLI flag; error-prone to escape and inconsistent with existing structured ExtProc keys. |
 | Observation of response bodies in ExtProc | The model needs the tool definition, and the operator cannot describe hundreds of servers. | A catalog of tool descriptions. The stakeholder rejected it. |
-| A second policy evaluation | The policy stays the only decision source. | A decision in Go code from the answers. The operator cannot review or audit it as policy. |
+| A policy function that stops the evaluation, and a second policy evaluation | The policy stays the only decision source, and it asks for the assessment where it needs it (D-01). | A decision in Go code from the answers: the operator cannot review or audit it as policy. An input key with a first result as the switch: the policy is harder to read and to maintain (D-01). |
 
 The plan does not add these items:
 

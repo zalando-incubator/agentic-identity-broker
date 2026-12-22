@@ -105,7 +105,7 @@ ExtProc accepts only the status 200 with a JSON body of a maximum of 256 KiB.
 | `answers[].type` | `predicate`, `score`, or `refusal`. A different type makes the answer invalid. |
 | `predicate.probability` | Required. A JSON number from 0 to 1. The value `0` is valid. |
 | `score.probabilities[]` | One entry for each level, with `value` (the index), `label`, and `probability`. `value` is a required JSON integer. `probability` is a required JSON number from 0 to 1, and `0` is valid. The total of the probabilities differs from 1 by a maximum of 0.01 (FR-030). |
-| `score.score`, `score.confidence` | Optional finite numbers. Absent or `null` values are omitted from the policy input. If present with a non-number or non-finite value, or if `confidence` is outside 0 to 1, the answer is `invalid`. ExtProc gives valid values to the policy without a change. |
+| `score.score`, `score.confidence` | Optional finite numbers. Absent or `null` values are omitted from the assessment object. If present with a non-number or non-finite value, or if `confidence` is outside 0 to 1, the answer is `invalid`. ExtProc gives valid values to the policy without a change. |
 | `usage` | ExtProc ignores it. |
 
 A required number that is absent, `null`, or of a different JSON type makes its answer invalid.
@@ -127,5 +127,5 @@ ExtProc ignores unknown body fields. The status mapping is in [research.md](../r
 | Second attempt | None |
 | Redirect | Rejected, as for each outbound request of ExtProc |
 | Request size | The context has a maximum of `max_context_bytes`. A larger context is not sent. |
-| Parallel requests | One request for each assessed call. A limit of 64 requests in progress applies for each instance. If the limit is reached, the policy input status is `unavailable`, and observability signals set `assessment.unavailable_reason` to `concurrency_limited` instead of `endpoint` (`contracts/observability.md`). |
+| Parallel requests | One request for each assessed call. A limit of 64 requests in progress applies for each instance. If the limit is reached, the assessment status is `unavailable`, and observability signals set `assessment.unavailable_reason` to `concurrency_limited` instead of `endpoint` (`contracts/observability.md`). |
 | Storage | ExtProc discards the context and the response body after the call (SR-007). |

@@ -94,9 +94,9 @@ Rules:
 
 | Field | Type | Rules |
 |---|---|---|
-| `status` | enumeration | One value of D-04. |
-| `model` | string | The `model` value of the response. A valid value is non-empty, maximum 100 characters, and contains no control characters (D-04). Absent in the policy input if no response arrived or if the response `model` value is invalid (`contracts/policy-assessment.md`, section 2). |
-| `answers.<name>.status` | enumeration | `answered`, `refused`, `missing`, or `invalid`. Each question of the set has an entry for each assessment status. Without a response, the value is `missing`. |
+| `status` | enumeration | One value of D-04. The values `not_required`, `not_applicable`, and `disabled` occur without an assessment attempt. |
+| `model` | string | The `model` value of the response. A valid value is non-empty, maximum 100 characters, and contains no control characters (D-04). Absent in the assessment object if no response arrived or if the response `model` value is invalid (`contracts/policy-assessment.md`, section 2). |
+| `answers.<name>.status` | enumeration | `answered`, `refused`, `missing`, or `invalid`. Each question of the set has an entry after an assessment attempt and for the status `not_required`. Without a response, the value is `missing`. For the statuses `not_applicable` and `disabled`, `answers` is empty. |
 | `answers.<name>.type` | `predicate` or `score` | The type of the question in the question set. Each entry has it, for each answer status. |
 | `answers.<name>.probability` | number | Only for an answered `predicate`. Number from 0 to 1 inclusive (FR-030). |
 | `answers.<name>.probabilities` | list of numbers | Only for an answered `score`. One value from 0 to 1 inclusive for each level in level-index order; the total differs from 1 by a maximum of 0.01 (FR-030, D-04). |

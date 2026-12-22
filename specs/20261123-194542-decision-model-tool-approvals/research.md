@@ -13,43 +13,101 @@ only. On 2026-11-24, Docker tests against agentgateway `v1.5.0` and `v1.7.0` rep
 assumptions of D-02, D-03, and D-07 with observed results. Each decision states its evidence. The
 section "Verification record" at the end gives the commands and the test files.
 
+On 2026-12-22, the policy contract changed after a review of the pull request: the policy now
+asks for the assessment with the function `aib.assessment()`, and the input key `assessment`
+does not exist. D-01 gives the alternatives and the reasons. D-04, D-05, D-07, D-12, D-18, and
+D-19 follow that decision.
+
 Decision identifiers are stable (`D-06`, `D-08` to `D-11`, and `D-13` are unused).
 
-## D-01 — The assessment runs in the request-body phase of ExtProc
+## D-01 — The policy asks for the assessment with a function, in the request-body phase of ExtProc
 
-**Decision**: ExtProc assesses a call in the `approval_required` branch of `processRequestBody`
-(`internal/extproc/server/server.go`). A new package `internal/extproc/assessment/`
-contains the context builder, the model client, and the answer validation. The
-sequence for one call is:
+**Decision**: A policy gets the assessment of a call from the policy function `aib.assessment()`.
+ExtProc assesses a call only if the policy evaluation of that call calls the function. The
+assessment runs in `processRequestBody` (`internal/extproc/server/server.go`). A new package
+`internal/extproc/assessment/` contains the context builder, the model client, the answer
+validation, and the function. In the `guidance` and `auto_approve` modes, the sequence for one
+standalone MCP tool call is:
 
-1. ExtProc evaluates the policy without an assessment.
-2. If the result is `approval_required`, the gate looks for an existing human decision.
-3. If no decision applies, ExtProc builds the context and sends one model request.
+1. ExtProc evaluates the policy. If the evaluation does not call the function, its result applies as before this feature, and the sequence stops here.
+2. At the first call of the function, ExtProc stops the evaluation. It does not use this evaluation. The gate looks for an existing human decision.
+3. If a decision applies, the assessment gets the status `not_required`, and ExtProc sends no model request. If no decision applies, ExtProc builds the context and sends one model request.
 4. If the grant context of `adrs/048-authzen-delegation-pip.md` is enabled, ExtProc checks the permit deadline. If it has passed, ExtProc returns HTTP 503 and stops (FR-046).
-5. ExtProc evaluates the policy again with `input.assessment`.
-6. ExtProc applies the conditions for automatic approval.
+5. ExtProc evaluates the policy again. The function now returns the assessment. The result of this evaluation is the policy result of the call.
+6. ExtProc applies the conditions for automatic approval to an `allow` result of an evaluation that called the function.
 7. The call proceeds, or the gate creates a pending approval with the description and the risk level of the policy, or ExtProc denies the call. Before it creates a pending approval, ExtProc checks the permit deadline again, as in step 4 (`048-authzen-delegation-pip` §10 requires the check before the approval gate). Then the gate matches the call again against the cache it holds, without a broker read: a held permanent denial denies the call also in stale state, and a matching approval applies as in `036-extproc-approval-cache-and-gate` only in fresh state (FR-042). Before a call proceeds automatically, ExtProc checks the permit deadline again, as in step 4.
 
-The branch of today already checks the permit deadline via `grantContextExpired` before the first
-evaluation and before the gate (`processRequestBody` in `internal/extproc/server/server.go`,
+In three cases, the function returns at once, and ExtProc does not stop the evaluation:
+
+- In the `disabled` mode, the status is `disabled`.
+- For a request that is not a standalone MCP tool call, the status is `not_applicable`.
+- In the `shadow` mode, the status is `disabled` in the evaluation whose result ExtProc uses. The call thus gets the result of the `disabled` mode. If that evaluation called the function, ExtProc then does steps 2 to 5, records the result of step 5, and does not use it (D-19).
+
+The branch of today already checks the permit deadline via `grantContextExpired` before the
+policy evaluation and before the gate (`processRequestBody` in `internal/extproc/server/server.go`,
 `048-authzen-delegation-pip` §3). The sequence keeps these checks. `048-authzen-delegation-pip`
 §3 requires a check immediately before each policy evaluation with delegation input, thus
-the second evaluation needs its own check. The fallback of FR-037 does not apply to an expired
-permit, because `048-authzen-delegation-pip` permits no policy evaluation after the deadline.
-HTTP 503 does not let the call proceed, thus SR-002 holds.
+the evaluation of step 5 needs its own check. `048-authzen-delegation-pip` permits no policy
+evaluation after the deadline. HTTP 503 does not let the call proceed, thus SR-002 holds.
 
-**Rationale**: The branch has all necessary data in scope: the parsed tool call, the target
-server name, the principal, and the agent. The policy stays the only decision source. Calls that
-the policy allows or denies cause no model request (FR-002).
+**Why ExtProc stops the evaluation**: The function does not call the model during an evaluation.
+
+- `authorization.evaluation_timeout` (default 100 ms) limits each evaluation (`internal/extproc/authorization/authorizer.go`, `Evaluate`). The model request (default 500 ms) and the broker read of the gate (`tool_approvals.request_timeout`) are longer. With the stop, each evaluation keeps its limit, and the two requests keep their own deadlines.
+- The gate must look for a human decision before the model request (FR-002). That lookup can read the broker. It is not a part of a policy evaluation.
+- The permit check of step 4 comes immediately before the evaluation that uses the assessment.
+
+The function is a Go function that ExtProc registers in the policy engine one time for the
+process (`rego.RegisterBuiltinDyn`). It has no argument, it is non-deterministic, and its result
+is memoized, thus a policy that reads the assessment in many rules calls it one time. ExtProc
+gives each evaluation its state in the context of that evaluation. Without an assessment in that
+state, the function returns an error that halts the evaluation (`rego.NewHaltError`), and the
+authorizer reports the outcome "assessment requested". With an assessment, the function returns
+it. An evaluation without a state, for example in a tool that loads the binary without the
+server, gets the status `disabled`. The prepared query and the SDK path behave the same.
+
+**Rationale**: The reason is the policy, which an operator must read and maintain for years.
+
+- A policy states in one place that it needs an assessment: the rule `assessment := aib.assessment()`. Each rule that reads `assessment` asks for it. No rule exists only to start an assessment.
+- The result that a policy returns without the answers does not select the calls. In the first design of this pull request, only a first result `approval_required` started an assessment. A policy that denies a call on an answer thus had to return `approval_required` in one rule and `deny` in a second rule, and an `allow` or a `deny` of the first evaluation prevented the assessment without a message.
+- A rule reads the assessment in one state. `assessment.status` is always present. A policy has no rule for "no assessment yet".
+- The policy stays the only decision source. A call whose evaluation does not call the function causes no model request and gets no delay (FR-002).
+
+The cost is one function that the stock policy tooling does not know. `opa check`, `opa test`,
+and Regal need its declaration in a capabilities file, which the product publishes (D-05).
 
 **Consequence**: `Gate.Evaluate` (`internal/extproc/approval/gate.go`) does two tasks
 today. It looks for an existing decision, and it creates the pending approval. The plan divides
 it into two steps. This change is a refactoring without a behavior change (Phase 0).
 
-**Alternatives considered**: A policy can call the model with `http.send`. This puts request
-construction and untrusted text into each policy. It also removes the system conditions of FR-041
-and cannot use the 100 ms evaluation timeout. An assessment in the broker is against the
-direction of issue #206. A gateway webhook moves the policy contract out of this repository.
+**Alternatives considered**:
+
+| Alternative | Effect on the policy | Decision |
+|---|---|---|
+| The input key `assessment` in a second evaluation, which starts only after a first result `approval_required` (the first design of this pull request) | The policy runs in two states. The first result is a hidden switch: only `approval_required` starts an assessment. A denial on an answer needs two rules. | Not used. The system behavior is the same as with the function, but the policy is harder to read (review of this pull request). |
+| An assessment of each tool call while the feature is enabled, with `input.assessment` always present | The simplest policy: no function and no switch. | Not used. Each tool call gets a model request and its delay (default limit 500 ms), also a call that the policy allows or denies without an answer and a call with an existing approval (FR-002, SC-004). The arguments of each call go to the model provider. A model failure changes the input of each rule. |
+| The input key `assessment`, with a separate policy rule that names the calls to assess | No function. The stock tooling needs no declaration. | Not used. The selection and its use are in two places. A rule that reads `input.assessment` for a call that the selection rule does not name is undefined without a message. |
+| The function calls the model during the evaluation | The same policy as with this decision. | Not used. See "Why ExtProc stops the evaluation". |
+| The policy calls the model with `http.send` | Each policy builds the model request and reads untrusted text. | Not used. It removes the system conditions of FR-041, and it cannot use the 100 ms evaluation timeout. |
+| An assessment in the broker | — | Not used. It is against the direction of issue #206. |
+| A gateway webhook | — | Not used. It moves the policy contract out of this repository. |
+
+**Evidence**: `internal/extproc/authorization/policy_function_verification_test.go` passed on
+2026-12-22 with the OPA library of the repository (`v1.22.4`), for the prepared query and for the
+SDK path:
+
+- An evaluation whose result needs no assessment does not call the function.
+- The first call of the function halts the evaluation, and the caller finds the halt with `errors.As`.
+- In the evaluation with the assessment, three rules read it, and the function runs one time.
+- The policy engine without the declaration rejects the policy. With the declaration only, a test that replaces the rule `assessment` needs no implementation.
+- The cache for non-deterministic functions of a decision (`DecisionOptions.NDBCache`) gets the function result. OPA also reads a result from that cache, thus each decision must get its own cache.
+- The example policy of `spec.md`, Journey 1, step 3, has one call of the function. A tool listing and a tool without a rule do not call it. A share stops at the function. With the assessments of journeys 1 to 3, the policy returns the results that the journeys show. With the statuses `not_required` and `disabled`, it returns `approval_required` with "Share a Drive file" and `medium`.
+
+The `opa` command of the same release gave the same results on that date: `opa check` rejects
+the policy without `--capabilities` and accepts it with the file, and `opa test --capabilities`
+passes for tests that replace the rule (`with data.<package>.assessment as {...}`). A test cannot
+replace the function itself: OPA does not replace a function without an argument, and it reports
+"unsupported built-in" for a value replacement of a function that has no implementation. Thus,
+the authoring rules tell the policy author to read the function through one rule.
 
 ## D-02 — ExtProc learns tool definitions from `tools/list` responses
 
@@ -218,10 +276,13 @@ configuration key.
 
 ## D-04 — One status results from each assessment attempt
 
-**Decision**: The table gives the status for each result of the model request.
+**Decision**: The table gives the status that the function returns. The first matching row applies.
 
-| Result | Status |
+| Cause | Status |
 |---|---|
+| The mode is `disabled`, or the evaluation is the one whose result ExtProc uses in the `shadow` mode (D-19) | `disabled` |
+| The request is not a standalone MCP tool call | `not_applicable` |
+| An approval, a permanent denial, or a pending approval of the same call applies (FR-002, D-07) | `not_required` |
 | No definition of the tool is known | `definition_missing` |
 | The definition or the context is larger than its limit | `context_too_large` |
 | The deadline passes | `timeout` |
@@ -249,78 +310,88 @@ control character.
 
 ExtProc reads a maximum of 256 KiB of a response.
 
+For the first three statuses, ExtProc makes no assessment attempt and sends no model request.
+A policy needs one rule for all statuses apart from `complete`: it decides without the answers.
+
 **Rationale**: Each status is one observable cause. The policy and its decision log can show the
-cause (FR-031, FR-032).
+cause (FR-031, FR-032). The function always returns an object, thus a rule that reads the
+assessment is never undefined because the assessment is absent.
 
 **Alternatives considered**: One "failed" status hides the cause from the operator.
 
-## D-05 — The policy contract adds one input key and no result field
+## D-05 — The policy contract adds one function and no result field
 
-**Decision**: The second evaluation uses the same prepared query and the same input, with the
-added key `assessment`. `ParseDecision` (`internal/extproc/authorization/decision.go:23-59`)
-reads no new field. It reads the existing `approval_context` also on an `allow` result. Go code applies the conditions of FR-041 after it parses
-the result. The contract is in [contracts/policy-assessment.md](contracts/policy-assessment.md).
+**Decision**: The policy reads the assessment from the function `aib.assessment()` (D-01). The
+function returns one object with the key `status` for each call, also if no model request
+occurred. The policy input gets no new key. `ParseDecision`
+(`internal/extproc/authorization/decision.go:23-59`) reads no new field. It reads the existing
+`approval_context` also on an `allow` result. Go code applies the conditions of FR-041 after it
+parses the result. The contract is in [contracts/policy-assessment.md](contracts/policy-assessment.md).
+
+An `allow` result of an evaluation that called the function is a request for automatic approval.
+ExtProc knows that the evaluation called the function. It does not know which rule used the
+answers. Thus, the conditions of FR-041 apply to each such result. An `allow` result of an
+evaluation that did not call the function lets the call proceed, as before this feature.
 
 An `allow` result can carry an `approval_context`. The system uses it only if a condition of
 FR-041 is false and the call waits for a person. Without it, the guidance mode gives the
 person no call-specific description for exactly the calls that a rule approves (US1.2, FR-044).
+If such a result has no `approval_context`, the pending approval gets the existing fallback
+description of the approval gate.
 
-If the second evaluation fails, ExtProc uses the result of the first evaluation, with its
-description and its risk level. The call waits for a person. An error in the second evaluation
-thus never removes the decision of a person, and it never lets a call proceed.
+An evaluation that fails denies the call, as before this feature. The authorizer of today returns
+a `deny` decision for an error, a timeout, and an undefined result
+(`internal/extproc/authorization/authorizer.go`). This rule applies to each evaluation of this
+feature. The first design of this pull request used the result of the first evaluation after a
+failure of the second evaluation. That fallback does not exist now, because ExtProc does not use
+the stopped evaluation and no earlier result exists. A failure of the model is not a failure of
+an evaluation: the function then returns a status, and the policy decides (D-04).
 
-The authorizer of today cannot show this failure. The prepared query, the SDK path, and the
-timeout path each return a `deny` decision with a `nil` error
-(`internal/extproc/authorization/authorizer.go:158`, `:194`, `:231`). The feature adds the
-outcome of the evaluation to the decision: a result, an undefined result, an error, or a timeout.
-The first evaluation ignores the outcome and denies as today. The second evaluation falls back
-only for an error or a timeout. A `deny` result and an undefined result deny the call. Tests use
-the two real backends for each outcome. The record "opa authorization decision"
-gets three attributes for the second evaluation (D-12).
+The stopped evaluation is not a decision. The authorizer reports its outcome as "assessment
+requested" and writes no record "opa authorization decision" for it (D-12).
 
-"The same policy" means the same activated policy and data, not only the same entry point. The
-prepared query of a local policy path does not change after startup, thus its two evaluations
-always use the same content. The SDK path of an OPA configuration file calls `Decision`
-separately for each evaluation, and ADR 028 permits a background bundle activation at each time.
-A new bundle can thus become active during the broker read or the model request.
+A policy or data change between the stopped evaluation and the evaluation with the assessment
+needs no condition. ExtProc uses the result of one evaluation only, and that evaluation reads one
+state of the policy store. If the new policy does not call the function, its result applies as a
+result without an assessment. The first design compared a commit count of the policy store
+between its two evaluations, because it used the first result as the reason for the second. This
+design has no such pair.
 
-The manifest revision of a bundle does not prove the content. The bundle server writes it, it is
-optional, and OPA activates a bundle when its ETag changes, without a comparison of the revision.
-Content can thus change under an unchanged revision, and the provenance of two decision results
-(`DecisionResult.Provenance.Bundles`) can show the same revision for two policies.
+ExtProc gives each decision of the SDK path its own cache for non-deterministic functions
+(`DecisionOptions.NDBCache`). The decision log of the policy engine then contains the function
+result in `nd_builtin_cache`, if the operator enables that log (D-18).
 
-ExtProc thus supplies the store of the SDK (`sdk.Options.Store`, an in-memory store) and
-registers an `OnCommit` trigger that increments a local commit count. Each bundle activation and
-each data change is a commit of that store. The in-memory store runs its triggers while it holds
-the write lock, before a reader can see the commit. ExtProc reads the count before the first
-evaluation and after the second evaluation. An equal count proves that both evaluations read the
-same policy and data. Automatic forwarding requires an equal count (FR-041). A different count,
-or a count that ExtProc cannot read, makes the condition false, and the call waits for a person.
-A commit after the second evaluation also makes it false; this is a safe false result. The
-second result still gives the description and the risk level, because a person decides.
+The product publishes the declaration of the function as a capabilities file for the OPA release
+of the repository. A test compares the file with the registered function. A policy author gives
+the file to `opa check`, `opa test`, and Regal. In a unit test, the author replaces the rule that
+reads the function (D-01, "Evidence").
 
-**Rationale**: `OPAInput` is a map, thus the added key needs no interface change. The system
-conditions are in Go code, thus a policy cannot disable them (FR-043).
+**Rationale**: The function needs no change of `OPAInput` and no change of the result parser. The
+system conditions are in Go code, thus a policy cannot disable them (FR-043).
 
-**Consequence**: Each evaluation has its own `evaluation_timeout`. The existing audit record "opa
-authorization decision" occurs two times for an assessed call.
+**Consequence**: Each evaluation has its own `evaluation_timeout`. In the `guidance` and
+`auto_approve` modes, an assessed call has one record "opa authorization decision". In the
+`shadow` mode, it has two.
 
-**Alternatives considered**: A second policy package for the second evaluation divides one
-decision between two documents.
+**Alternatives considered**: A second policy package for the evaluation with the assessment
+divides one decision between two documents. An input key needs a second evaluation that a first
+result starts (D-01).
 
 ## D-07 — The broker state finds a second identical call
 
 **Decision**: The gate reads the approval state of the principal from the broker before an
 assessment, as it does today before it creates a pending approval (`Gate.Evaluate` in
-`internal/extproc/approval/gate.go`). After that
+`internal/extproc/approval/gate.go`). This is step 2 of D-01: the read occurs after the policy
+evaluation called the function. After that
 read, ExtProc looks for a pending approval of the same agent with the same tool name and the same
 `arguments_hash`. The sync response already contains `arguments_hash` (`sync_handler.go:46`), and
 the ExtProc `Record` type adds the field. If such an approval exists, ExtProc sends no model
-request. It calls the idempotent create operation with the result of the first evaluation, which
+request, and the function returns the status `not_required`. For an `approval_required` result of
+that evaluation, ExtProc calls the idempotent create operation, which
 returns the existing approval URL. The stored description and risk level of the existing approval
 do not change. If that approval expired or got a decision after the read, the broker creates a
 new approval (`internal/domain/approval/service.go:558`). The new approval then has the
-description and the risk level of the first evaluation.
+description and the risk level that the policy returns for the status `not_required`.
 
 The hash function moves to the shared leaf package `internal/domain/approval/toolpattern`,
 because `adrs/035-shared-tool-pattern-matching.md` permits ExtProc no other import from
@@ -357,7 +428,7 @@ instances and is fresh after the read.
 
 - The ExtProc cache keeps pending records today, but `Record.matchable` (`internal/extproc/approval/cache.go`) accepts only `approved` records. The feature adds a separate lookup for `pending` records. The existing match for human decisions does not change.
 - An idempotent create keeps the description and the risk level of the first create request. The broker needs no change.
-- The sync record has no expiry time. ExtProc thus cannot know that a pending approval is near its end. The create request with the result of the first evaluation covers this case.
+- The sync record has no expiry time. ExtProc thus cannot know that a pending approval is near its end. The create request with the policy result for the status `not_required` covers this case.
 - Two instances can assess the same call at the same time. Each sends one model request, and the broker keeps the first create request.
 - A pending record never lets a call proceed. The lookup only selects the path without a model request.
 
@@ -369,19 +440,20 @@ does not satisfy FR-008 for two or more instances.
 
 **Decision**: The feature writes no separate audit record. ExtProc already writes the record
 "opa authorization decision" for each policy evaluation (`logAudit` in
-`internal/extproc/authorization/authorizer.go`). For the evaluation after an
-assessment, this record gets three attributes: `assessment_mode`, `assessment_status`, and
-`assessment_answers`. The record of an evaluation without an assessment does not change. The
+`internal/extproc/authorization/authorizer.go`). For an evaluation in which the function
+returned an assessment in an enabled mode, this record gets three attributes: `assessment_mode`,
+`assessment_status`, and `assessment_answers`. The record of each other evaluation does not
+change. The stopped evaluation of D-01 is not a decision and gets no record. The
 contract is in [contracts/observability.md](contracts/observability.md).
 
 **Rationale**: The record exists, the logging standard covers it, and the telemetry of the
-service already exports it as an OpenTelemetry log record. The second evaluation has the answers
-in its input, thus the authorizer can add them without a new write path. One record then shows the
+service already exports it as an OpenTelemetry log record. ExtProc gives the evaluation the
+assessment that the function returns, thus the authorizer can add the answers without a new write path. One record then shows the
 action and the answers that caused it.
 
 **Consequences**:
 
-- The answers are in a record in each policy mode. The decision log of the policy engine also has them, with the full policy input, but only if ExtProc uses an OPA configuration file that enables that log.
+- The answers are in a record in each policy mode. The decision log of the policy engine also has them, in `nd_builtin_cache` next to the full policy input, but only if ExtProc uses an OPA configuration file that enables that log. That log also gets one entry with an error for the stopped evaluation.
 - The record has no argument value, as issue #206 asks. The decision log has the arguments in three places of the input: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw body string `/input/attributes/request/http/body`. The operator must mask all three, in each evaluation, to keep the argument values out of that log. The mask is in [contracts/observability.md](contracts/observability.md).
 - The record does not have the answering model. That value comes from the response of the decision endpoint, and section 6.2 of `coding-standards/LOGGING.md` permits only values that configuration bounds. The decision log has it.
 - A write error of the record does not change the outcome of a call, as today.
@@ -423,11 +495,11 @@ They also keep the pagination defect of `v1.5.0` on the MCP path.
 
 | Step | Deadline |
 |---|---|
-| First policy evaluation | `authorization.evaluation_timeout` (default 100 ms) |
+| Policy evaluation, which stops at the first call of the function | `authorization.evaluation_timeout` (default 100 ms) |
 | Read of the approval state from the broker (D-07) | `tool_approvals.request_timeout` (default 5 s), as today |
 | Model request | `authorization.assessment.request_timeout` (default 500 ms, maximum 2 s) |
-| Permit deadline of the grant context, if enabled | `requestStart + min(max-age, max_staleness)` of `adrs/048-authzen-delegation-pip.md` §3, checked before the second evaluation and before an automatic forward (FR-046) |
-| Second policy evaluation | `authorization.evaluation_timeout` (default 100 ms) |
+| Permit deadline of the grant context, if enabled | `requestStart + min(max-age, max_staleness)` of `adrs/048-authzen-delegation-pip.md` §3, checked before the evaluation with the assessment and before an automatic forward (FR-046) |
+| Policy evaluation with the assessment | `authorization.evaluation_timeout` (default 100 ms) |
 | Broker read for stale approval state before an automatic forward (FR-042) | The rest of the assessment budget, and at most `tool_approvals.request_timeout` |
 | Create request to the broker | `tool_approvals.request_timeout` (default 5 s), as today |
 
@@ -590,22 +662,22 @@ questions that each operator must write gives no default.
 
 **Decision**: The feature does not record cases, measure a model, or tune questions and
 thresholds. It has no evaluation run, no case set, no evaluation record, and no fingerprint. A
-call proceeds automatically if five conditions are true: the mode is `auto_approve`, the policy
-result after the assessment is `allow`, the assessment status is `complete`, no permanent denial
-applies in fresh approval state that ExtProc holds at forward time, and no policy or data change
-occurred between the two evaluations (FR-041, D-05).
+call proceeds automatically if four conditions are true: the mode is `auto_approve`, the result
+of the evaluation with the assessment is `allow`, the assessment status is `complete`, and no
+permanent denial applies in fresh approval state that ExtProc holds at forward time (FR-041,
+D-05).
 
-**Rationale**: The model answers are an input of the policy. Thus, the decision logs of the
-policy engine already show the call, the answers, and the decision, if the operator enables these
-logs. An operator can use them for an analysis and for tuning outside the product. The product
+**Rationale**: The policy reads the model answers from a function whose result the policy
+engine can log. Thus, the decision logs of the policy engine show the call, the answers
+(`nd_builtin_cache`), and the decision, if the operator enables these logs. An operator can use them for an analysis and for tuning outside the product. The product
 does not need a second mechanism for that work.
 
 **Consequences**:
 
 - The operator selects the thresholds of each automatic approval rule and is responsible for its false-approval rate. The product gives no number for that rate.
-- A changed tool definition, a changed question, or a changed model changes the answers. The system does not stop automatic approval after such a change, and it does not report the change. A policy can require one answering model name, because the policy input has that name.
+- A changed tool definition, a changed question, or a changed model changes the answers. The system does not stop automatic approval after such a change, and it does not report the change. A policy can require one answering model name, because the assessment has that name.
 - The default questions and the example thresholds have no measured results. The documentation states this (SR-010).
-- The policy result has no rule name: the decision log has the input and the result, and a policy can add a field of its own to the result. One limit applies: the policy engine writes decision logs only with an OPA configuration file that enables them. With a local policy path, it writes none. The decision record of ExtProc has the answers in each case (D-12).
+- The policy result has no rule name: the decision log has the input, the function result, and the policy result, and a policy can add a field of its own to the result. One limit applies: the policy engine writes decision logs only with an OPA configuration file that enables them. With a local policy path, it writes none. The decision record of ExtProc has the answers in each case (D-12).
 
 **Alternatives considered**: An evaluation run on the production code path with a labeled case
 set, an evaluation record with fingerprints of the questions and of each tool definition, and a
@@ -617,12 +689,19 @@ but adds a subcommand, three file formats, and a case set that the project must 
 **Decision**: The key `authorization.assessment.mode` has four values. The feature has no
 separate `enabled` key.
 
-| Mode | Model request and second evaluation | Effect of the second evaluation |
-|---|---|---|
-| `disabled` (default) | No | None. The service operates as before this feature. |
-| `shadow` | Yes | None. The call gets the outcome, the description, and the risk level of the first evaluation. The decision record of ExtProc shows the answers and the second result. |
-| `guidance` | Yes | The approver gets the description and the risk level of the second result. A denial of the second result denies the call. An `allow` result waits for a person. |
-| `auto_approve` | Yes | As `guidance`. An `allow` result also lets the call proceed, if the conditions of FR-041 are true. |
+| Mode | The function returns | Model request | Result that ExtProc uses |
+|---|---|---|---|
+| `disabled` (default) | The status `disabled`, at once | No | The result of the one evaluation. The service operates as before this feature. |
+| `shadow` | The status `disabled` in the first evaluation, and the assessment in a second evaluation | Yes, if the first evaluation called the function | The result of the first evaluation. The call gets the outcome, the description, and the risk level of the `disabled` mode. The decision record of ExtProc shows the answers and the second result. |
+| `guidance` | The assessment (D-01) | Yes, if the evaluation called the function | The result of the evaluation with the assessment. A denial denies the call. An `allow` result of that evaluation waits for a person. |
+| `auto_approve` | The assessment (D-01) | Yes, if the evaluation called the function | As `guidance`. An `allow` result also lets the call proceed, if the conditions of FR-041 are true. |
+
+In the `shadow` mode, ExtProc does not stop the first evaluation. If it called the function,
+ExtProc does steps 2 to 5 of D-01 before it applies the first result. One rule differs from the
+other modes: if the first result is not `approval_required` and the broker read of step 2 fails,
+ExtProc makes no assessment, and the first result applies. For a first result
+`approval_required`, a failed read denies the call, as `036-extproc-approval-cache-and-gate`
+requires in each mode. A failure of the second evaluation changes nothing.
 
 **Rationale**: One key with four values has no meaningless combination, which two keys allow. The
 modes form a rollout sequence: an operator observes answers in the `shadow` mode before an
@@ -630,8 +709,8 @@ approver or a call depends on them.
 
 **Consequences**:
 
-- In the `shadow` mode, a call still waits for the model request and the second evaluation before ExtProc sends the approval request. Thus, the mode adds the delay of an assessment and changes no other result.
-- The `shadow` mode is useful only with a record of the answers. That record is the decision record of ExtProc for the second evaluation (D-12). The decision log of the policy engine also has the answers, if the operator enables it.
+- In the `shadow` mode, a call still waits for the model request and the second evaluation before ExtProc sends the approval request or forwards the call. Thus, the mode adds the delay of an assessment and changes no other result.
+- The `shadow` mode is useful only with a record of the answers. That record is the decision record of ExtProc for the evaluation with the assessment (D-12). The decision log of the policy engine also has the answers, if the operator enables it.
 - The name `guidance` replaces the earlier name `recommend`.
 
 **Alternatives considered**: A Boolean key `enabled` with a second key for the mode. It permits
@@ -658,8 +737,18 @@ The verification ran on 2026-11-24 on macOS (arm64) with Docker Engine 29.5.2 an
 The verification cases record their observations with `AddReportEntry`. Run them with `-v` to
 see the values.
 
+The verification of the policy function (D-01) ran on 2026-12-22 on Linux (amd64) with the OPA
+library `v1.22.4` of the repository. The test file stays in the repository.
+
+| Command | Result |
+|---|---|
+| `go test -run TestPolicyFunctionVerification ./internal/extproc/authorization/` | 3 of 3 passed. The third test reads the example policy from `spec.md`. |
+| `opa test --capabilities` of release `v1.22.4` on the example policy with one added rule that denies a share if `addresses_assessor` is indicated, and three unit tests that replace the rule `assessment` | 3 of 3 passed. Without `--capabilities`, the command rejects the policy (`undefined function aib.assessment`). |
+| `opa check` and `opa test` of release `v1.22.4`, built from the module, with a policy that reads the function through one rule, with and without `--capabilities` | The results of D-01, "Evidence" |
+
 These subjects were not tested:
 
 - A hosted decision model. The smoke test used one local model only. The answers, the latency, and the `model` value of the OpenAI and TypeSafe services are not known.
 - The `model` value as a version check. The local server returned the requested name `winnow:e4b`, not a versioned identifier. A provider that does the same hides a change of weights from a policy that requires one model name. The operator documentation must state this.
 - MCP servers other than `mcp-go`, listings larger than 70 KB, and event streams with more than one event.
+- Regal with the capabilities file. The Regal documentation describes the setting; no run occurred.

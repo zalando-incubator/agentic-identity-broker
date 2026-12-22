@@ -18,8 +18,10 @@ of ExtProc.
 ### The existing decision record of ExtProc
 
 ExtProc already writes the record "opa authorization decision" for each policy evaluation
-(`internal/extproc/authorization/authorizer.go`). It occurs two times for an assessed call: one
-time for each evaluation.
+(`internal/extproc/authorization/authorizer.go`). The evaluation that stops at the first call of
+`aib.assessment()` is not a decision and gets no record (D-05). In the `guidance` and
+`auto_approve` modes, an assessed call thus has one record. In the `shadow` mode, it has two: one
+for the evaluation with the status `disabled`, and one for the evaluation with the assessment.
 
 | Attribute | Value | Present |
 |---|---|---|
@@ -27,29 +29,30 @@ time for each evaluation.
 | `reasons` | The reasons of a denial | Each evaluation, as today |
 | `tool_name`, `method`, `protocol`, `target_server_name` | The dimensions of the request | Each evaluation, as today |
 | `duration_ms`, `result_code` | The duration and the result of the evaluation | Each evaluation, as today |
-| `assessment_mode` | `shadow`, `guidance`, or `auto_approve` | New. Only for the evaluation after an assessment |
-| `assessment_status` | A status of D-04 | New. Only for the evaluation after an assessment |
-| `assessment_answers` | A group with the question name as the key. The value is the probability, or the list of level probabilities, or the answer state if no value exists | New. Only for the evaluation after an assessment |
+| `assessment_mode` | `shadow`, `guidance`, or `auto_approve` | New. Only for an evaluation in which the function returned an assessment in an enabled mode |
+| `assessment_status` | A status of D-04 | New. Only for an evaluation in which the function returned an assessment in an enabled mode |
+| `assessment_answers` | A group with the question name as the key. The value is the probability, or the list of level probabilities, or the answer state if no value exists | New. Only for an evaluation in which the function returned an assessment in an enabled mode |
 
-The record of an evaluation without an assessment does not change. The question names are
+The record of each other evaluation does not change: an evaluation that did not call the function, each evaluation in the `disabled` mode, and the first evaluation in the `shadow` mode. The question names are
 values of the configuration. The record does not have the answering model, because that value
 comes from the response of the decision endpoint and no configuration bounds it
 (`coding-standards/LOGGING.md`, section 6.2).
 
 In the `shadow` mode, the `action` of the second record is the action that the policy returns
-with the answers. The system does not use it (FR-009).
+with the assessment. The system does not use it (FR-009).
 
 The `action` of the record is the action of the policy result. It is not the outcome of the
 call, because the system applies its rules after the authorizer writes the record
 ([policy-assessment.md](policy-assessment.md), section 4). The table shows how to find the
-outcome from the second record (FR-060).
+outcome from the record with the assessment attributes (FR-060).
 
 | `assessment_mode` | `result_code` | `action` | `assessment_status` | Outcome of the call |
 |---|---|---|---|---|
 | `shadow` | each value | each value | each value | The outcome of the first record |
-| `guidance` or `auto_approve` | `error` or `timeout` | `deny` | each value | Waits for a person, with the result of the first evaluation |
-| `guidance` or `auto_approve` | each other value | each action apart from `allow` and `approval_required` | each value | Denied |
-| `guidance` or `auto_approve` | `ok` | `approval_required` | each value | Waits for a person |
+| `guidance` or `auto_approve` | each value apart from `ok` | `deny` | each value | Denied |
+| `guidance` or `auto_approve` | `ok` | each action apart from `allow` and `approval_required` | each value | Denied |
+| `guidance` or `auto_approve` | `ok` | `approval_required` | `not_required` | The existing decision of a person applies, or the call waits for the existing pending approval |
+| `guidance` or `auto_approve` | `ok` | `approval_required` | each other value | Waits for a person |
 | `guidance` | `ok` | `allow` | each value | Waits for a person |
 | `auto_approve` | `ok` | `allow` | not `complete` | Waits for a person |
 | `auto_approve` | `ok` | `allow` | `complete` | Proceeds without a person |
@@ -57,11 +60,11 @@ outcome from the second record (FR-060).
 A call that waits for a person is denied if the broker cannot create the pending approval, as
 before this feature.
 
-If the permit deadline of `adrs/048-authzen-delegation-pip.md` passes before the second
-evaluation, no second record exists, and the call gets HTTP 503 (FR-046). The `assessment.outcome`
+If the permit deadline of `adrs/048-authzen-delegation-pip.md` passes before the evaluation
+with the assessment, no record with the assessment attributes exists, and the call gets HTTP 503 (FR-046). The `assessment.outcome`
 of the span and the counter is then `denied`, because the call does not proceed.
 
-Four cases have no row. In each of them, the record of the last row keeps the action `allow` and
+Three cases have no row. In each of them, the record of the last row keeps the action `allow` and
 the status `complete`, because the authorizer writes the record before the gate. Use
 `assessment.outcome` of the span `extproc.assessment` or of the counter for the path that the
 system selected. In the last row, if a permanent denial applied at that time, the system
@@ -76,24 +79,24 @@ span `extproc.approval.gate` shows that result in `approval.outcome` (`deny`, `p
 `elicit`), and `assessment.outcome` stays `human_review`. If the permit deadline passed before the
 gate match, the call got HTTP 503 with no gate action, and `assessment.outcome` is `denied` in each
 enabled mode, the `shadow` mode included. The log event `extproc.grant_context.permit_expired`
-shows the cause. Also in the last row, if the policy or the
-data changed between the two evaluations (D-05), the call waited for a person. Also in the last row, if the permit deadline
+shows the cause. Also in the last row, if the permit deadline
 of `adrs/048-authzen-delegation-pip.md` passed before the forward, the call got HTTP 503 (FR-046). The span `extproc.assessment` and the counter
 `extproc.assessment.requests` have the outcome of each assessed call in `assessment.outcome`.
 
 The record already goes through OpenTelemetry. The logger of ExtProc has a bridge to the
 OpenTelemetry log pipeline, which is active if `telemetry.enabled` and `telemetry.logs.enabled`
 are true. Each evaluation also has the existing span `extproc.opa.evaluate`. The span gets no new
-attribute.
+attribute. The span of the stopped evaluation has the value `assessment_requested` in the
+existing attribute `authorization.result_code` and no `authorization.action`.
 
 A policy must not write argument values or assessment data into its `reasons`.
 
 ### The decision log of OPA
 
-- If the OPA configuration enables decision logs, OPA writes the full input and the result of each evaluation. For the second evaluation, the input contains `assessment` and `mcp.arguments`. An operator can use the log for an analysis outside the product.
+- If the OPA configuration enables decision logs, OPA writes the full input and the result of each evaluation. The input contains `mcp.arguments`. For an evaluation that called the function, the entry has the object that the function returned in `nd_builtin_cache`, because ExtProc gives each decision its own cache for non-deterministic functions (D-05). For the stopped evaluation, the log has one entry with an error and without a result. An operator can use the log for an analysis outside the product.
 - OPA writes decision logs only if ExtProc uses an OPA configuration file. With a local policy path, no decision log exists. The decision record of ExtProc exists in each case.
 - The operator decides who can read the log and whether to mask a part of it.
-- The input has the arguments of a call in three places: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw request body in the string `/input/attributes/request/http/body`. The input builder of ExtProc writes the second and the third for each evaluation, not only for the second evaluation. A mask that removes only `/input/mcp/arguments` thus leaves the values in the log. This mask removes all three:
+- The input has the arguments of a call in three places: `/input/mcp/arguments`, `/input/parsed_body/params/arguments`, and the raw request body in the string `/input/attributes/request/http/body`. The input builder of ExtProc writes the second and the third for each evaluation. A mask that removes only `/input/mcp/arguments` thus leaves the values in the log. This mask removes all three:
 
 ```rego
 package system.log
@@ -105,7 +108,7 @@ mask contains "/input/parsed_body/params/arguments"
 mask contains "/input/attributes/request/http/body"
 ```
 
-The mask applies to each evaluation, thus also to the first evaluation of a call. It removes the
+The mask applies to each evaluation, thus also to the stopped evaluation of a call. It removes the
 full raw body, because a mask cannot remove a part of a string. A policy that reads the raw body
 still gets it: the mask changes only the log event.
 
@@ -139,8 +142,8 @@ The feature writes no separate record for one call.
 |---|---|---|---|
 | `extproc.assessment` | Internal | The span of the request | `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason` (only when `assessment.status` is `unavailable`), `error.type` (only when `assessment.status` is `timeout` or `unavailable`) |
 
-The span `extproc.assessment` starts when ExtProc begins an assessment attempt (after the first
-evaluation returns `approval_required` and the gate finds no existing human decision or matching
+The span `extproc.assessment` starts when ExtProc begins an assessment attempt (after a policy
+evaluation called the function and the gate finds no existing human decision or matching
 pending approval). It ends after the system rules ([policy-assessment.md](policy-assessment.md),
 section 4) select the call outcome, before `Gate.CreatePending` runs and before ExtProc forwards
 the call to the target server.
@@ -172,8 +175,8 @@ Attribute values:
 
 | Attribute | Values |
 |---|---|
-| `assessment.status` | The six statuses of D-04 |
-| `assessment.outcome` | `automatic_approval`, `human_review`, `denied` |
+| `assessment.status` | The six statuses of an assessment attempt (D-04): `complete`, `incomplete`, `timeout`, `unavailable`, `context_too_large`, `definition_missing`. The statuses `not_required`, `not_applicable`, and `disabled` are not attempts and have no span and no count. |
+| `assessment.outcome` | `automatic_approval`, `human_review`, `denied`, `allowed` |
 | `assessment.unavailable_reason` | `endpoint`, `concurrency_limited` (present only when `assessment.status` is `unavailable`) |
 | `assessment.listing_result` | `stored`, `too_large`, `not_parsed`, `ignored` |
 
@@ -182,8 +185,9 @@ check that comes before the gate match or the upstream forward (FR-046), and bef
 the forward runs:
 
 - `automatic_approval`: all conditions of FR-041 hold, no permanent denial applies in fresh approval state or in the broker read for stale state, and (when grant context is enabled) the permit deadline has not passed before the forward.
-- `human_review`: the permit is valid at the check before the gate match, and the call goes to the approval path, where the gate matches it again against its cache and calls `Gate.CreatePending` only for a miss (FR-042). This includes every `shadow`-mode call whose permit has not expired, every non-denied `guidance`-mode call, and every downgraded `allow` or fallback call. It includes an `allow` with the status `complete` whose stale approval state could not be read from the broker before the forward (FR-042). If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
-- `denied`: outside `shadow` mode, the second evaluation returns `deny`, an undefined result, or an unsupported action; or a local permanent denial blocks an automatic approval (FR-042); or an expired permit returns HTTP 503 before the second evaluation, before the gate match on the approval path, or before the forward (FR-046). The permit rows apply in each enabled mode, the `shadow` mode included. For the cause, use the log event `extproc.grant_context.permit_expired`.
+- `human_review`: the permit is valid at the check before the gate match, and the call goes to the approval path, where the gate matches it again against its cache and calls `Gate.CreatePending` only for a miss (FR-042). This includes every `shadow`-mode call whose used result is `approval_required` and whose permit has not expired, every `guidance`-mode call with an `approval_required` result or with an `allow` result of an evaluation that called the function, and every downgraded `allow` result. It includes an `allow` with the status `complete` whose stale approval state could not be read from the broker before the forward (FR-042). If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
+- `denied`: outside `shadow` mode, the evaluation with the assessment returns `deny`, an undefined result, an error, a timeout, or an unsupported action; or, in `shadow` mode, the used result denies the call; or a local permanent denial blocks an automatic approval (FR-042); or an expired permit returns HTTP 503 before the evaluation with the assessment, before the gate match on the approval path, or before the forward (FR-046). The permit rows apply in each enabled mode, the `shadow` mode included. For the cause, use the log event `extproc.grant_context.permit_expired`.
+- `allowed`: the call proceeds by an `allow` result that is not an automatic approval. In `shadow` mode, the used result is `allow`. In the other modes, the evaluation with the assessment did not call the function and returned `allow` ([policy-assessment.md](policy-assessment.md), section 4).
 
 | Listing response | `assessment.listing_result` | Stored definitions |
 |---|---|---|
