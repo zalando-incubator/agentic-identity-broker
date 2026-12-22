@@ -2,7 +2,7 @@
 
 **Input**: Design documents from `specs/20261218-162810-activity-timeline-ui/`.
 **Prerequisites**: `spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/preview-flag.md`, `contracts/activity-timeline-ui.md`, `quickstart.md`.
-**Delivery**: One branch, `jb/friendly-archimedes-q4f2ij`, and one pull request. The phases below are the order of work and of commits.
+**Delivery**: One branch, `jb/friendly-archimedes-q4f2ij`, and one pull request, [PR 770](https://github.com/zalando-incubator/agentic-identity-broker/pull/770). The phases below are the order of work and of commits.
 **Tests**: Mandatory red-green-refactor under Principles VIII and XIII. A test is written before the behavior that it exercises. A red test compiles and fails on a real assertion. Each group of tests follows a compiling scaffold. Red-run evidence is not required.
 **Format**: `- [ ] T001 [P?] [USn?] Description with file path`. Paths are repository-relative.
 **Organization**: Phase 2 and Phase N keep the required template sections. User Stories 1 and 2 are both P1. User Story 2 comes first (Phase 3), because User Story 1 needs the route and the flag (plan.md, Dependencies).
