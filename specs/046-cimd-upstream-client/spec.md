@@ -6,6 +6,7 @@
 
 **Status**: Draft
 **Increment 2 (issue #264)**: 2026-10-22. This increment augments feature 046 in this directory.
+**Increment 3 (issue #753)**: 2026-12-16. This increment adds `client_name` to both hosted documents.
 
 **Input**: User description: "I would like to add CIMD support to the third-party OAuth2 services, i.e. act as OAuth2 Client. This means that the Broker needs to host a metadata document and the services should allow a configuration that represents a confidential client without specifying a client credential"
 
@@ -20,6 +21,10 @@ The `private_key_jwt` choice is protocol-driven: [CIMD draft §8.2](https://data
 ### Increment 2 (issue #264): CIMD public clients
 
 CIMD draft-02 [§4.1](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-02#section-4.1) excludes shared-secret methods from the document, but permits public clients. [§8.2](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-02#section-8.2) recommends authentication for clients that can authenticate. The broker therefore keeps `private_key_jwt` as its recommended CIMD method. A service whose authorization server requires `none`, such as ServiceNow, can explicitly select CIMD public registration.
+
+### Increment 3 (issue #753): client name in hosted documents
+
+The [MCP authorization specification, client registration (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration) requires a Client ID Metadata Document to include at least `client_id`, `client_name`, and `redirect_uris`. The same revision deprecates Dynamic Client Registration in favour of CIMD. Authorization servers that enforce this reject a hosted document without `client_name`: the service can be created, but no user can connect. The broker therefore publishes the deployment-wide `third_party_oauth2.client_name`, which [protected-resource discovery](../050-oauth2-protected-resource-discovery/spec.md) FR-009 already sends as the DCR `client_name`. Providers then see the same name for both methods.
 
 ## Clarifications
 
@@ -45,6 +50,12 @@ CIMD draft-02 [§4.1](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-cli
 - Stakeholder confirmation (API-014, 2026-10-22): D-C defines the five-member, keyless CIMD public document and the uniform JWK Set `404`.
 - Stakeholder confirmation (API-014, 2026-10-22): D-D sets admin API version 2.1.0 and end-user API version 1.1.0.
 - This increment augments feature 046 in place. The stakeholder explicitly accepted the decision now in ADR 044 (previously numbered 042, then 043), including D-E–D-J and the D-I rolling-upgrade limitation, on 2026-10-22.
+
+### Session 2026-12-16 — Increment 3 (issue #753)
+
+- Q: Where does the hosted document's `client_name` come from? → A: From the deployment-wide `third_party_oauth2.client_name`, unchanged. It identifies the broker or its platform, never the service `display_name`. There is no per-service name.
+- Q: What happens when that setting is absent or blank? → A: Both documents keep their Increment 2 members exactly. Startup, service creation, and metadata serving are not blocked. Operators should set the name for CIMD services.
+- Q: Does adding the name change existing client identities or sessions? → A: No. `client_id`, callback, and authentication method stay the same. Providers can cache the previous document for 300 seconds.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -83,6 +94,7 @@ The authorization server of a registered third-party OAuth2 service receives the
 5. **Given** an existing CIMD confidential service with a usable published CIMD key, **When** the authorization server of its registered third-party OAuth2 service retrieves its metadata document, **Then** the response is `200 OK`, uses `application/json`, contains the required document fields, and is cacheable for no longer than five minutes.
 6. **Given** an unknown, deleted, static public, static confidential, or CIMD confidential service without a usable published key, **When** a caller requests its CIMD metadata document or public-key document, **Then** the broker responds with `404 Not Found` and no client metadata or key material.
 7. **Given** a broker with both CIMD client-authentication keys and local token-signing keys, **When** the two published JSON Web Key Sets are compared, **Then** no key identifier appears in both: the CIMD JWK Set exposes no token-signing key, and the broker's token JWK Set exposes no CIMD client-authentication key.
+8. **Given** `third_party_oauth2.client_name` is `Example Platform` and a CIMD confidential service with a usable published key, **When** its metadata document is retrieved, **Then** it contains the seven FR-023 members plus `client_name: Example Platform` (Increment 3, FR-050).
 
 ---
 
@@ -202,6 +214,7 @@ Alice connects and refreshes a third-party account when its authorization server
 6. **Given** a provider rejection, **When** the broker exchanges or refreshes a token, **Then** it fails closed without retrying another authentication method or storing rejected tokens.
 7. **Given** `proxy`, `local`, or `hybrid` OAuth server mode, **When** Alice connects and refreshes through a CIMD public service, **Then** each mode uses the hosted identity. Proxy mode never uses proxy upstream credentials for that service.
 8. **Given** a broker whose only CIMD services are public, **When** it starts and Alice completes a connect and refresh, **Then** the journey succeeds with an empty CIMD key set. Startup creates no CIMD key.
+9. **Given** `third_party_oauth2.client_name` is `Example Platform` and a CIMD public service, **When** its authorization server fetches the client identifier URL, **Then** it receives the five FR-039 members plus `client_name: Example Platform` with the same status and headers (Increment 3, FR-050).
 
 ---
 
@@ -297,6 +310,12 @@ Content-Type: application/json
 Cache-Control: public, max-age=300
 
 {"client_id":"https://broker.example.com/.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440000","redirect_uris":["https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}
+```
+
+With `third_party_oauth2.client_name: "Example Platform"` (Increment 3, US8-S9), the same request returns one more member:
+
+```json
+{"client_id":"https://broker.example.com/.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440000","client_name":"Example Platform","redirect_uris":["https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}
 ```
 
 ```http
@@ -578,7 +597,7 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 **Protocol contract**
 
 - **FR-022**: The client identifier URL for a CIMD confidential service MUST be `<public-base-url>/.well-known/oauth-client/<service-id>`, where `<public-base-url>` is the broker's configured public HTTPS URL and `<service-id>` is the service's immutable identifier. It MUST remain stable until the service is deleted.
-- **FR-023**: An anonymous `GET` of that client identifier URL MUST return `200 OK`, `Content-Type: application/json`, and `Cache-Control: public, max-age=300` for an existing, non-deleted CIMD confidential service with a usable published CIMD key. Its JSON document MUST contain exactly the broker-assigned `client_id`, the one broker callback URL for that service in `redirect_uris`, `grant_types` of `authorization_code` and `refresh_token`, `response_types` of `code`, `token_endpoint_auth_method` of `private_key_jwt`, `token_endpoint_auth_signing_alg` of `ES256`, and a `jwks_uri` under that client identifier URL.
+- **FR-023**: An anonymous `GET` of that client identifier URL MUST return `200 OK`, `Content-Type: application/json`, and `Cache-Control: public, max-age=300` for an existing, non-deleted CIMD confidential service with a usable published CIMD key. Its JSON document MUST contain exactly the broker-assigned `client_id`, the one broker callback URL for that service in `redirect_uris`, `grant_types` of `authorization_code` and `refresh_token`, `response_types` of `code`, `token_endpoint_auth_method` of `private_key_jwt`, `token_endpoint_auth_signing_alg` of `ES256`, and a `jwks_uri` under that client identifier URL, plus `client_name` as FR-050 defines.
 - **FR-024**: An anonymous `GET` of `<client-id>/jwks.json` MUST return `200 OK`, `Content-Type: application/json`, and `Cache-Control: public, max-age=300`. Its `keys` array MUST expose only public ES256 verification keys from the dedicated CIMD client-authentication key set that are valid for signing, including a newly published key during its activation overlap and any prior key retained for verification. Each key MUST identify `use` as `sig`, include its `kid`, and include no private material.
 - **FR-025**: Requests to the metadata document or public-key URL for an unknown, deleted, static public, static confidential, or CIMD confidential service without a usable published key MUST return `404 Not Found` with the existing JSON error representation. The JWK Set URL for a CIMD public service MUST return the same `404`. An eligible CIMD public metadata request instead returns its keyless document. None of these unavailable requests can return a redirect, partial document, or key material.
 - **FR-026**: Each CIMD confidential token request MUST contain exactly one `client_assertion_type` / `client_assertion` pair. The type value MUST be `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`. The assertion MUST be an ES256-signed JWT whose `iss` and `sub` each exactly equal the service client identifier URL, whose sole `aud` is the configured token endpoint URL, whose `exp` is no more than five minutes after issuance, and whose `jti` is fresh and unique for that assertion. Its signing key MUST have `use: sig`, a matching advertised `kid`, and no symmetric or unsigned alternative.
@@ -597,7 +616,7 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 - **FR-036**: Omitted registration on create or full replacement MUST resolve to `cimd` for `private_key_jwt` and `static` otherwise. Explicit `null`, empty, or unknown values MUST return `400`. The broker MUST NOT infer CIMD public.
 - **FR-037**: A CIMD public service MUST use the broker-assigned HTTPS client identifier URL with `none` and MUST NOT store or send a client credential.
 - **FR-038**: Creating, replacing, serving, and using a CIMD public service MUST NOT require, create, or block on a CIMD client-authentication key.
-- **FR-039**: A CIMD public document MUST return the FR-023 status and headers. Its exact members MUST be `client_id`, one broker callback in `redirect_uris`, `grant_types` of `authorization_code` and `refresh_token`, `response_types` of `code`, and `token_endpoint_auth_method: none`.
+- **FR-039**: A CIMD public document MUST return the FR-023 status and headers. Its exact members MUST be `client_id`, one broker callback in `redirect_uris`, `grant_types` of `authorization_code` and `refresh_token`, `response_types` of `code`, and `token_endpoint_auth_method: none`, plus `client_name` as FR-050 defines.
 - **FR-040**: A CIMD public document MUST omit `jwks_uri` and `token_endpoint_auth_signing_alg`. Its `jwks.json` URL MUST return the uniform JSON `404` from FR-025.
 - **FR-041**: CIMD public authorization MUST carry its client identifier URL and PKCE S256 challenge. Code exchange and refresh MUST send that URL without a secret, assertion, or `Authorization` header. Code exchange MUST send the verifier. Successful tokens MUST use existing encrypted session storage.
 - **FR-042**: A rejected CIMD public token request MUST fail closed without a retry under another authentication method or storage of rejected tokens. Existing OAuth2 session retry classification MUST remain unchanged.
@@ -608,6 +627,11 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 - **FR-047**: Startup MUST reject a stored CIMD service whose client ID differs from `<server.enduser.public_url>/.well-known/oauth-client/<service-id>`. The broker MUST bootstrap and require a usable CIMD key only when a CIMD confidential service exists.
 - **FR-048**: CIMD public services MUST work in `proxy`, `local`, and `hybrid` modes. Proxy mode MUST use the hosted client identity, not proxy upstream credentials.
 - **FR-049**: Lifecycle audit records for CIMD public creation, update, and rejection MUST say "CIMD public service" without credentials, codes, assertions, or tokens. Metadata serving MUST retain its single "CIMD metadata access" record. Token acquisition MUST use the existing `public_client: true` session audit records.
+
+**Increment 3 (issue #753): client name requirements**
+
+- **FR-050**: When `third_party_oauth2.client_name` is non-blank, the CIMD confidential and CIMD public documents MUST also contain `client_name` equal to that value, unchanged. When it is absent or whitespace-only, both documents MUST contain exactly the FR-023 or FR-039 members without `client_name`.
+- **FR-051**: The document `client_name` MUST NOT come from the service `display_name` or any other per-service value. Publishing it MUST NOT change the client identifier, callback, authentication method, status, headers, key requirements, or stored sessions, and MUST NOT block startup or service creation.
 
 
 ### API Requirements
@@ -629,6 +653,10 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 - **API-012**: The end-user OpenAPI contract MUST describe two closed CIMD metadata variants and the CIMD public JWK Set `404`. Its version MUST become 1.1.0.
 - **API-013**: Issue #264 approves the independent registration field, two values, mode matrix, omission rule, response reporting, and stored-service classification.
 - **API-014**: Before implementation, the stakeholder MUST confirm D-A (invalid explicit values), D-B (discovery exclusion and reporting), D-C (keyless document and JWK Set `404`), and D-D (API versions) in writing. The stakeholder confirmed all four on 2026-10-22.
+
+**Increment 3 (issue #753): API requirements**
+
+- **API-015**: The end-user OpenAPI contract MUST add non-empty `client_name` to both closed CIMD metadata variants, outside their required members because FR-050 omits it for a blank name, and show it in their examples. Its version MUST become 2.5.0.
 
 
 ### Persistence Requirements
@@ -679,6 +707,10 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 - **SC-012**: 100% of invalid registration-method combinations fail before outbound traffic and leave stored service state unchanged.
 - **SC-013**: A broker with only CIMD public services starts and completes connect and refresh with an empty CIMD key set.
 
+**Increment 3 (issue #753): measurable outcomes**
+
+- **SC-014**: With a configured broker client name, 100% of CIMD confidential and CIMD public documents carry it as `client_name`. Without one, 100% of documents are identical to Increment 2.
+
 
 ## Assumptions
 
@@ -700,6 +732,11 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 
 - [ADR 044 — Client Registration Independent of Authentication](../../adrs/044-client-registration-independent-of-authentication.md): Accepted by the stakeholder on 2026-10-22, including D-E–D-J and the D-I rolling-upgrade limitation.
 
+### Increment 3 (issue #753)
+
+- [Feature 050 — Protected-resource discovery](../050-oauth2-protected-resource-discovery/spec.md): FR-009 defines the deployment-wide `third_party_oauth2.client_name` that both documents publish.
+- [20261217-082004-cimd-document-client-name](../../adrs/20261217-082004-cimd-document-client-name.md): Partly supersedes `044-client-registration-independent-of-authentication` D-C to add `client_name` to its member list.
+
 
 ## Out of Scope
 
@@ -715,3 +752,8 @@ The broker serves the hosted `none` document and returns `404` for its JWK Set. 
 
 - Discovery-selected CIMD public services. Existing protected-resource discovery can select hosted CIMD confidential or DCR, but not CIMD public.
 - Runtime fallback between `none` and `private_key_jwt` after provider rejection. An operator explicitly selects the method.
+
+### Increment 3 (issue #753)
+
+- A per-service client name, logo, or other optional metadata members, and any Admin API field for them.
+- Changing discovery selection. Discovery still never selects CIMD public (FR-044).

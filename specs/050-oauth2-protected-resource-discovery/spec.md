@@ -596,7 +596,7 @@ Content-Type: application/json
 - **Protected Resource Metadata** is a claim by a resource about its own identity and accepted authorization servers. Its resource identifier must match the configured URL.
 - **Authorization Server Metadata** describes one advertised issuer and the capabilities required for OAuth2 account connection.
 - **Client Registration** is the selected client identity for one service. It is either the broker's hosted CIMD identity or a DCR-created identity, not both. A DCR identity includes its issuer, client ID, and public or confidential mode.
-- **Broker client name** is one deployment-wide `third_party_oauth2.client_name` value sent as DCR `client_name`. It is not a per-service field and does not identify the protected service.
+- **Broker client name** is one deployment-wide `third_party_oauth2.client_name` value sent as DCR `client_name`. Hosted CIMD documents publish the same value as `client_name` when it is non-blank ([feature 046](../046-cimd-upstream-client/spec.md) FR-050). It is not a per-service field and does not identify the protected service.
 - **Discovery Status** records the last attempt, last successful setup, chosen issuer, and chosen client method. A failed refresh does not replace the service's active configuration.
 - **User Session** remains the existing connection between a user and a service. This feature does not change its ownership or retention rules.
 
