@@ -1,6 +1,7 @@
 package domainevent
 
 import (
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
@@ -74,4 +75,54 @@ func TestReferencesEmptyOmitsAttributes(t *testing.T) {
 	assert.Empty(t, NewReferences(nil).AppendAttrs(nil))
 	existing := []slog.Attr{slog.String("event", "consent.grant.revoked")}
 	assert.Equal(t, existing, NewReferences(nil).AppendAttrs(existing))
+}
+
+// TestStoredReferencesReadWhatNewReferencesWrites ties the reader to the writer: each reference
+// type and the cap of the writer survive the trip through the stored JSON document.
+func TestStoredReferencesReadWhatNewReferencesWrites(t *testing.T) {
+	refs := []Reference{
+		AgentReference(id.NewAgentID(), "Travel Assistant"),
+		PermissionSetReference(id.NewPermissionSetID(), "Calendar read"),
+		ServiceReference(id.NewServiceID(), strings.Repeat("€", 100)),
+	}
+	for range maxReferences {
+		refs = append(refs, ServiceReference(id.NewServiceID(), "Work Calendar"))
+	}
+	written := NewReferences(refs)
+	require.Len(t, written.entries, maxReferences)
+
+	document, err := json.Marshal(written.entries)
+	require.NoError(t, err)
+	var stored any
+	require.NoError(t, json.Unmarshal(document, &stored))
+
+	assert.Equal(t, written.entries, StoredReferences(stored))
+}
+
+func TestStoredReferencesDropWhatNewReferencesCannotWrite(t *testing.T) {
+	agentID := id.NewAgentID().String()
+	valid := map[string]any{"type": "agent", "id": agentID, "display_name": "A"}
+	for name, element := range map[string]any{
+		"unknown type":      map[string]any{"type": "user", "id": agentID, "display_name": "A"},
+		"uppercase id":      map[string]any{"type": "agent", "id": strings.ToUpper(agentID), "display_name": "A"},
+		"urn id":            map[string]any{"type": "agent", "id": "urn:uuid:" + agentID, "display_name": "A"},
+		"long display_name": map[string]any{"type": "agent", "id": agentID, "display_name": strings.Repeat("a", maxDisplayNameBytes+1)},
+		"invalid UTF-8":     map[string]any{"type": "agent", "id": agentID, "display_name": "\xff"},
+		"not an object":     "agent",
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, []map[string]string{{"type": "agent", "id": agentID, "display_name": "A"}},
+				StoredReferences([]any{element, valid}))
+		})
+	}
+	assert.Nil(t, StoredReferences(map[string]any{"type": "agent"}), "a document that is not a list has no reference")
+}
+
+func TestStoredReferencesCopyOnlyTheWrittenMembers(t *testing.T) {
+	agentID := id.NewAgentID().String()
+	stored := []any{map[string]any{
+		"type": "agent", "id": agentID, "display_name": "A", "canonical_id": "travel-assistant", "icon": nil,
+	}}
+	assert.Equal(t, []map[string]string{{"type": "agent", "id": agentID, "display_name": "A"}}, StoredReferences(stored),
+		"a member that a later writer adds is not returned and does not drop the reference")
 }

@@ -44,7 +44,7 @@ func observationFixture(t *testing.T) (*TokenExchangeService, *TokenExchangeRequ
 	agent := &storage.Agent{ID: agentID, DisplayName: "Observation agent", PermissionSets: []storage.AgentPermissionSetEntry{{PermissionSetID: setID, RequirementType: storage.RequirementTypeOptional}}}
 	agentRepo := &singleAgentRepo{agentID: agentID, agent: agent}
 	grants := &observingGrantRepository{MockGrantRepository: MockGrantRepository{grant: &storage.UserGrant{
-		ID: id.NewGrantID(), Principal: "human", AgentID: agentID, ValidUntil: &future,
+		ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: "human", AgentID: agentID, ValidUntil: &future,
 		GrantedPermissionSets: []storage.GrantedPermissionSetEntry{testCapabilities.Grant(setID, serviceID)},
 	}}}
 	sets := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storage.PermissionSet{setID: {
@@ -53,7 +53,7 @@ func observationFixture(t *testing.T) (*TokenExchangeService, *TokenExchangeRequ
 	ps := permissionset.NewPermissionSetService(sets, grants, slog.Default())
 	t.Cleanup(ps.Close)
 	sessions := &MockSessionRepository{session: &storage.UserSession{
-		ID: id.NewSessionID(), Principal: "human", ServiceID: serviceID, EncryptedAccessToken: []byte("synthetic-access"),
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "human", ServiceID: serviceID, EncryptedAccessToken: []byte("synthetic-access"),
 		TokenType: "Bearer", AccessTokenExpiresAt: &future, Scope: []string{"read"},
 	}}
 	validator, err := NewJWTValidator(&MockJWKSProvider{keySet: keyset}, "https://issuer.example.com", "broker", 0)
@@ -66,9 +66,9 @@ func observationFixture(t *testing.T) (*TokenExchangeService, *TokenExchangeRequ
 	svc := &TokenExchangeService{
 		capabilities: testCapabilities,
 		jwtValidator: validator, celEvaluator: evaluator, providerService: providers, agentRepository: agentRepo,
-		consentService:       consent.NewService(agentRepo, providers, grants, nil, nil, nil, slog.Default()),
+		consentService:       consent.NewService(agentRepo, providers, grants, grants, nil, nil, nil, nil, slog.Default()),
 		permissionSetService: ps,
-		oauth2SessionService: oauth2session.NewOAuth2SessionService(nil, sessions, nil, nil, nil, &MockEncryption{}, nil, nil, oauth2session.Config{CallbackBaseURL: "https://broker.example.com"}, slog.Default()),
+		oauth2SessionService: oauth2session.NewOAuth2SessionService(nil, sessions, sessions, nil, nil, nil, &MockEncryption{}, nil, nil, oauth2session.Config{CallbackBaseURL: "https://broker.example.com"}, slog.Default()),
 		config:               &ports.TokenExchangeConfig{},
 	}
 	claims := map[string]interface{}{"iss": "https://issuer.example.com", "aud": "broker", "sub": "human", "agent_id": agentID.String(), "exp": future.Unix(), "iat": time.Now().Unix()}

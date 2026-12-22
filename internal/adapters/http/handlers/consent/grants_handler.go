@@ -68,7 +68,7 @@ type GrantResponse struct {
 	UpdatedAt             string              `json:"updated_at"`
 }
 
-// GetGrant handles GET /api/consent/agent/:agent-id/grants.
+// GetGrant handles GET /api/consent/agents/:agent-id/grants.
 func (h *GrantsHandler) GetGrant(w http.ResponseWriter, r *http.Request) {
 	principalValue, agentID, ok := h.extractPrincipalAndAgent(w, r)
 	if !ok {
@@ -104,7 +104,7 @@ func (h *GrantsHandler) GetGrant(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(r.Context(), w, http.StatusOK, map[string]*GrantResponse{"data": response})
 }
 
-// CreateGrant handles POST /api/consent/agent/:agent-id/grants
+// CreateGrant handles POST /api/consent/agents/:agent-id/grants
 // Creates or updates a grant (upsert semantics). For agents that declare
 // permission sets, at least one PS must be included (FR-014).
 //
@@ -329,7 +329,7 @@ func (h *GrantsHandler) CreateGrant(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(r.Context(), w, http.StatusCreated, resp)
 }
 
-// RevokeGrant handles DELETE /api/consent/agent/{agent-id}/grants.
+// RevokeGrant handles DELETE /api/consent/agents/{agent-id}/grants.
 func (h *GrantsHandler) RevokeGrant(w http.ResponseWriter, r *http.Request) {
 	principalValue, agentID, ok := h.extractPrincipalAndAgent(w, r)
 	if !ok {

@@ -103,6 +103,7 @@ var _ = Describe("Consent Grant Save Flow", func() {
 		for _, serviceID := range []id.ServiceID{grantTestServiceID, grantTestService2ID} {
 			err = GetTestStorage().UserSessions().Create(ctx, &storage.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal(fixtures.DefaultPrincipal().String()),
 				ServiceID:            serviceID,
 				EncryptedAccessToken: []byte("opaque-test-token"),

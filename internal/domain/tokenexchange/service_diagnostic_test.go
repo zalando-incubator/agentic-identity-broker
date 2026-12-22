@@ -79,7 +79,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			agentRepo := &singleAgentRepo{agentID: agentID, agent: agent}
 			future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
-				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
+				ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ValidUntil: &future,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			if tc.name == "no grant" {
@@ -92,7 +92,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				ID: psID, Name: "Test Permission Set", Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: svcID, Scopes: []string{"repo"}, RequirementType: storagedomain.RequirementTypeOptional}),
 			}}}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ServiceID: svcID,
 				EncryptedAccessToken: []byte("access-token"), TokenType: "Bearer", Scope: []string{"repo"}, AccessTokenExpiresAt: &future,
 			}}
 			switch tc.name {
@@ -112,7 +112,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			thirdpartyService := newTestProviderService(repo)
 			sessionConfig := oauth2session.DefaultConfig()
 			sessionConfig.CallbackBaseURL = "https://broker.example.com/"
-			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, nil, nil, &MockEncryption{}, &http.Client{Timeout: time.Second}, nil, sessionConfig, slog.Default())
+			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, sessionRepo, nil, nil, &MockEncryption{}, &http.Client{Timeout: time.Second}, nil, sessionConfig, slog.Default())
 			jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
 			require.NoError(t, err)
 			celEvaluator, err := NewCELEvaluator(CELEvaluatorConfig{
@@ -124,7 +124,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				capabilities: testCapabilities,
 				jwtValidator: jwtValidator, celEvaluator: celEvaluator, providerService: thirdpartyService,
 				oauth2SessionService: sessionService, agentRepository: agentRepo,
-				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, nil, nil, nil, slog.Default()),
+				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, grantRepo, nil, nil, nil, nil, slog.Default()),
 				permissionSetService: permissionset.NewPermissionSetService(psRepo, grantRepo, slog.Default()),
 			}
 			claims := map[string]interface{}{

@@ -301,7 +301,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `broker.domainEvents.enabled` | `boolean` | `false` | Enable ledger writes and retention in each broker replica. |
+| `broker.domainEvents.enabled` | `boolean` | `false` | Enable ledger writes and retention in each broker replica, and the activity API (`GET /api/me/activity`). |
 | `broker.domainEvents.writeTimeout` | `string` (Go duration) | `"1s"` | Append context deadline, `100ms`–`10s` inclusive. Not total logging or request latency. |
 | `broker.domainEvents.retention.period` | `string` (Go duration) | `"2160h"` | Retention age by storage time, `24h`–`8760h` inclusive. Default is 90 days, maximum is 365 days. |
 | `broker.domainEvents.retention.interval` | `string` (Go duration) | `"1h"` | Time between runs, `1s`–`24h` inclusive. Startup and re-enable trigger immediate cleanup. |
@@ -325,7 +325,7 @@ broker:
 Retention runs inside the broker Deployment. It needs no new workload or retention switch.
 Disabling the ledger stops writes and retention, but leaves existing rows unchanged.
 Writes have an accepted post-commit loss window, and a timed-out write can still commit.
-There is no principal-erasure operation or ledger-read API.
+There is no principal-erasure operation. The only read of the ledger is the activity API (`GET /api/me/activity`). It returns to each signed-in user their own events while the ledger is enabled, and `404` while the ledger is disabled.
 
 During healthy continuous operation, retention deletes an expired row within one interval plus the duration of its deleting run.
 This requires every run to succeed, finish before the next scheduled start, and start no more than one interval apart.

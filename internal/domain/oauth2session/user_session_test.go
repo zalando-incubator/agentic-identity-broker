@@ -20,6 +20,7 @@ func TestUserSession_Validate(t *testing.T) {
 			name: "valid session",
 			session: &storage.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal("user@example.com"),
 				ServiceID:            id.NewServiceID(),
 				EncryptedAccessToken: []byte("encrypted-token"),
@@ -30,6 +31,7 @@ func TestUserSession_Validate(t *testing.T) {
 		{
 			name: "empty ID",
 			session: &storage.UserSession{
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal("user@example.com"),
 				ServiceID:            id.NewServiceID(),
 				EncryptedAccessToken: []byte("token"),
@@ -51,6 +53,7 @@ func TestUserSession_Validate(t *testing.T) {
 			name: "principal exceeds 200 chars",
 			session: &storage.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal(string(make([]byte, 201))),
 				ServiceID:            id.NewServiceID(),
 				EncryptedAccessToken: []byte("token"),
@@ -62,6 +65,7 @@ func TestUserSession_Validate(t *testing.T) {
 			name: "empty service ID",
 			session: &storage.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal("user@example.com"),
 				EncryptedAccessToken: []byte("token"),
 				TokenType:            "Bearer",
@@ -71,10 +75,11 @@ func TestUserSession_Validate(t *testing.T) {
 		{
 			name: "empty encrypted token",
 			session: &storage.UserSession{
-				ID:        id.NewSessionID(),
-				Principal: id.Principal("user@example.com"),
-				ServiceID: id.NewServiceID(),
-				TokenType: "Bearer",
+				ID:            id.NewSessionID(),
+				PrincipalKind: id.PrincipalKindHuman,
+				Principal:     id.Principal("user@example.com"),
+				ServiceID:     id.NewServiceID(),
+				TokenType:     "Bearer",
 			},
 			wantErr: true,
 		},
@@ -82,6 +87,7 @@ func TestUserSession_Validate(t *testing.T) {
 			name: "empty token type",
 			session: &storage.UserSession{
 				ID:                   id.NewSessionID(),
+				PrincipalKind:        id.PrincipalKindHuman,
 				Principal:            id.Principal("user@example.com"),
 				ServiceID:            id.NewServiceID(),
 				EncryptedAccessToken: []byte("token"),

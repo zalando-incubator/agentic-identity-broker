@@ -121,7 +121,8 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	Expect(f.Storage.Agents().Create(ctx, f.OtherAgent)).To(Succeed())
 
 	f.Grant = &storagedomain.UserGrant{
-		ID: id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(f.Reader.ID, f.Repo.ID),
 			fixtures.GrantEntry(f.Writer.ID, f.Repo.ID, f.Wiki.ID),

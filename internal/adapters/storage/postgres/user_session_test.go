@@ -53,6 +53,56 @@ func insertTestService(t *testing.T, adapter *Adapter, serviceID id.ServiceID) {
 	require.NoError(t, err)
 }
 
+func TestUserSessionRepositoryRejectsWrongKind(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range []id.PrincipalKind{"", "unknown", id.PrincipalKindAgent} {
+		for _, name := range []string{"Create", "CreateIfAbsent", "WithLockedSession", "WithLockedSession unchanged"} {
+			t.Run(name+"/"+string(kind), func(t *testing.T) {
+				f := newSessionKindFixture(t)
+				candidate := copyKindSession(f.human)
+				candidate.PrincipalKind = kind
+				before := copyKindSession(candidate)
+				var err error
+				switch name {
+				case "Create":
+					err = f.repo.Create(ctx, candidate)
+				case "CreateIfAbsent":
+					_, err = f.repo.CreateIfAbsent(ctx, candidate)
+				default:
+					called := false
+					_, err = f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
+						called = true
+						current.PrincipalKind = kind
+						current.EncryptedAccessToken = []byte("must-not-persist")
+						return name == "WithLockedSession", nil
+					})
+					assert.True(t, called)
+				}
+				var storageErr *storage.StorageError
+				require.ErrorAs(t, err, &storageErr)
+				assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+				assert.Equal(t, before, candidate, "must reject, not normalize, wrong kind")
+				assert.Equal(t, f.human, readSessionKindRow(t, f.adapter, f.human.ID))
+				assert.Equal(t, f.agent, readSessionKindRow(t, f.adapter, f.agent.ID))
+			})
+		}
+	}
+}
+
+func TestUserSessionLockedCallbackCannotRedirectWrite(t *testing.T) {
+	f := newSessionKindFixture(t)
+	_, err := f.repo.WithLockedSession(context.Background(), f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
+		current.ID = f.agent.ID
+		current.EncryptedAccessToken = []byte("must-not-overwrite-agent")
+		return true, nil
+	})
+	var storageErr *storage.StorageError
+	require.ErrorAs(t, err, &storageErr)
+	assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+	assert.Equal(t, f.human, readSessionKindRow(t, f.adapter, f.human.ID))
+	assert.Equal(t, f.agent, readSessionKindRow(t, f.adapter, f.agent.ID))
+}
+
 func TestUserSessionRepository(t *testing.T) {
 	adapter, cleanup := setupUserSessionTestDB(t)
 	defer cleanup()
@@ -67,7 +117,7 @@ func TestUserSessionRepository(t *testing.T) {
 		insertTestService(t, adapter, serviceID)
 		principal := id.Principal("user-find-one@example.com")
 
-		session := &storage.UserSession{
+		session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID:                   id.NewSessionID(),
 			Principal:            principal,
 			ServiceID:            serviceID,
@@ -96,7 +146,7 @@ func TestUserSessionRepository(t *testing.T) {
 		insertTestService(t, adapter, serviceID)
 		principal := id.Principal("user-find-many@example.com")
 
-		session := &storage.UserSession{
+		session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID:                   id.NewSessionID(),
 			Principal:            principal,
 			ServiceID:            serviceID,
@@ -121,7 +171,7 @@ func TestUserSessionRepository(t *testing.T) {
 		serviceID := id.NewServiceID()
 		insertTestService(t, adapter, serviceID)
 
-		session := &storage.UserSession{
+		session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID:                   id.NewSessionID(),
 			Principal:            id.Principal("user-get@example.com"),
 			ServiceID:            serviceID,
@@ -147,7 +197,7 @@ func TestUserSessionRepository(t *testing.T) {
 		insertTestService(t, adapter, serviceID)
 		principal := id.Principal("user-list@example.com")
 
-		session := &storage.UserSession{
+		session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID:                   id.NewSessionID(),
 			Principal:            principal,
 			ServiceID:            serviceID,
@@ -174,7 +224,7 @@ func TestUserSessionRepository(t *testing.T) {
 		insertTestService(t, adapter, expiredServiceID)
 		past := time.Now().Add(-time.Minute)
 		for _, serviceID := range []id.ServiceID{activeServiceID, expiredServiceID} {
-			session := &storage.UserSession{
+			session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 				ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 				EncryptedAccessToken: []byte("encrypted-token"), EncryptedRefreshToken: []byte("encrypted-refresh"),
 				TokenType: "Bearer", Scope: []string{"repo", "email"},
@@ -223,7 +273,7 @@ func TestPostgresUserSessionRepository_MissingServiceIsNotFound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			serviceID := id.NewServiceID()
 			now := time.Now().UTC()
-			session := &storage.UserSession{
+			session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 				ID: id.NewSessionID(), Principal: id.Principal("missing-service@example.com"), ServiceID: serviceID,
 				EncryptedAccessToken: []byte("encrypted-token"), TokenType: "Bearer", Scope: []string{"read"},
 				EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
@@ -266,7 +316,7 @@ func TestUserSessionRepository_Usability(t *testing.T) {
 		serviceID := id.NewServiceID()
 		insertTestService(t, adapter, serviceID)
 		now := time.Now()
-		session := &storage.UserSession{
+		session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 			ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 			EncryptedAccessToken: []byte("access"), EncryptedRefreshToken: tc.refresh, TokenType: "Bearer",
 			AccessTokenExpiresAt: tc.accessExpiry, RefreshRejectedAt: tc.rejectedAt,
@@ -308,7 +358,7 @@ func TestUserSessionRefreshLocksAcrossRepositories(t *testing.T) {
 	principal := id.Principal("refresh-user@example.com")
 	insertTestService(t, adapter, serviceID)
 	expired := time.Now().Add(-time.Hour)
-	session := &storage.UserSession{
+	session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID:                    id.NewSessionID(),
 		Principal:             principal,
 		ServiceID:             serviceID,
@@ -517,7 +567,7 @@ func TestUserSessionRefreshDoesNotWaitForProviderConnectionInsideTransaction(t *
 	now := time.Now().UTC()
 	sessions := NewUserSessionRepository(adapter)
 	principal := id.Principal("pool-refresh@example.com")
-	require.NoError(t, sessions.Create(ctx, &storage.UserSession{
+	require.NoError(t, sessions.Create(ctx, &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID: id.NewSessionID(), Principal: principal, ServiceID: provider.ID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: &expired, Scope: []string{"repo"},
@@ -526,7 +576,7 @@ func TestUserSessionRefreshDoesNotWaitForProviderConnectionInsideTransaction(t *
 	}))
 	service := oauth2session.NewOAuth2SessionService(
 		thirdparty.NewThirdpartyOAuth2ProviderService(NewPostgresThirdpartyOAuth2ProviderRepository(adapter), encryption, &noop.BranchKeyManager{}, nil, false, slog.Default()),
-		sessions, sessions, nil, nil, encryption, &http.Client{Timeout: time.Second}, nil, oauth2session.DefaultConfig(), slog.Default(),
+		sessions, sessions, sessions, nil, nil, encryption, &http.Client{Timeout: time.Second}, nil, oauth2session.DefaultConfig(), slog.Default(),
 	)
 	adapter.db.SetMaxOpenConns(1)
 	refreshCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -551,7 +601,7 @@ func TestUserSessionRefreshAllowsUpstreamWorkLongerThanStorageWriteTimeout(t *te
 	expired := time.Now().Add(-time.Hour)
 	now := time.Now().UTC()
 	repo := NewUserSessionRepository(adapter)
-	require.NoError(t, repo.Create(ctx, &storage.UserSession{
+	require.NoError(t, repo.Create(ctx, &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: []byte("old-access"), EncryptedRefreshToken: []byte("old-refresh"), TokenType: "Bearer",
 		AccessTokenExpiresAt: &expired, Scope: []string{"repo"},
@@ -586,7 +636,7 @@ func expiryTestID(n int) id.SessionID {
 func seedExpiryTestSession(t *testing.T, adapter *Adapter, serviceID id.ServiceID, sessionID id.SessionID, expiry *time.Time) *storage.UserSession {
 	t.Helper()
 	now := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
-	session := &storage.UserSession{
+	session := &storage.UserSession{PrincipalKind: id.PrincipalKindHuman,
 		ID:                    sessionID,
 		Principal:             id.Principal(sessionID.String() + "@example.com"),
 		ServiceID:             serviceID,
@@ -902,8 +952,8 @@ func TestUserSessionExpiryQueryUsesValidIndex(t *testing.T) {
 	// One sparse due range with distinct expiry tiers among 5000 sessions.
 	_, err := adapter.db.ExecContext(ctx, `
 		INSERT INTO user_sessions
-			(principal, service_id, encrypted_access_token, encrypted_refresh_token, access_token_expires_at)
-		SELECT 'planner-' || n || '@example.com', $1, $3::bytea, $4::bytea,
+			(principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token, access_token_expires_at)
+		SELECT 'human', 'planner-' || n || '@example.com', $1, $3::bytea, $4::bytea,
 			CASE WHEN n <= 60 THEN $2::timestamptz - interval '1 day' + n * interval '1 minute'
 			     WHEN n <= 110 THEN NULL
 			     ELSE $2::timestamptz + interval '1 day' END

@@ -8,4 +8,11 @@ rules:
     ignore:
       - 'grumpy-reviewer.lock.yml:60:3'
       - 'repo-ask.lock.yml:70:3'
-      - 'repo-assist.lock.yml:80:3'
+      - 'repo-assist.lock.yml:82:3'
+  # `bots: ["github-actions[bot]"]` in repo-assist.md, which lets security.yml start Repo Assist
+  # with repository_dispatch, makes gh-aw admit that actor past the comment-author filter.
+  # check_membership still denies it on every other event: it is not a collaborator, and gh-aw
+  # waives the collaborator lookup for an allowlisted bot only on repository_dispatch.
+  bot-conditions:
+    ignore:
+      - 'repo-assist.lock.yml:2804:211'

@@ -37,6 +37,7 @@ type EnduserRouteConfig struct {
 //
 //	API Routes:
 //	GET    /api/me                                    - Get current user info
+//	GET    /api/me/activity                           - List the current user's activity
 //
 //	Consent Routes (authenticated):
 //	GET    /api/consent/agents                        - List agents with delegations
@@ -53,6 +54,7 @@ type EnduserRouteConfig struct {
 //	GET    /api/third-party/{serviceId}/oauth2/callback  - Handle callback
 //	GET    /api/third-party/{serviceId}/session       - Get session details
 //	DELETE /api/third-party/{serviceId}/session       - Terminate session
+//	POST   /api/third-party/{serviceId}/session/refresh - Refresh session
 //
 //	Approval Routes (machine-facing):
 //	POST   /api/approvals                             - Create pending approval (dual auth: subject token + client assertion)
@@ -118,9 +120,19 @@ func SetupEnduserRoutes(r chi.Router, h *app.EnduserHandlers, cfg EnduserRouteCo
 			// Register user info endpoint (GET /api/me)
 			authRouter.Get("/me", http.HandlerFunc(h.UserInfo.GetUserInfo).ServeHTTP)
 
+			// Register activity endpoint (GET /api/me/activity). It answers 404 while activity is not offered.
+			authRouter.Get("/me/activity", h.Activity.ServeHTTP)
+
 			// Register OAuth2 sessions routes if handler is available
 			if h.OAuth2Sessions != nil {
-				h.OAuth2Sessions.RegisterRoutes(authRouter)
+				authRouter.Get("/third-party/sessions", h.OAuth2Sessions.ListSessions)
+				authRouter.Get("/third-party/sessions/{service}", h.OAuth2Sessions.GetServiceSessionDetail)
+				authRouter.Get("/third-party/{serviceId}/oauth2/authorize", h.OAuth2Sessions.InitiateFlow)
+				authRouter.With(http.NewCrossOriginProtection().Handler).Post("/third-party/{serviceId}/oauth2/authorize", h.OAuth2Sessions.InitiateFlow)
+				authRouter.Get("/third-party/{serviceId}/oauth2/callback", h.OAuth2Sessions.HandleCallback)
+				authRouter.Get("/third-party/{serviceId}/session", h.OAuth2Sessions.GetSessionDetails)
+				authRouter.Delete("/third-party/{serviceId}/session", h.OAuth2Sessions.TerminateSession)
+				authRouter.Post("/third-party/{serviceId}/session/refresh", h.OAuth2Sessions.RefreshSession)
 			}
 
 			// Register consent routes if handlers are available

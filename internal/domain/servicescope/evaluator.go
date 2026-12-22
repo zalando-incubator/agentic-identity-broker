@@ -64,11 +64,17 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal id.Principal, agent 
 	if err != nil {
 		return nil, err
 	}
+	return e.EvaluateResolved(ctx, principal, agent, selection, serviceIDs, sets, defs), nil
+}
+
+// EvaluateResolved checks sessions against an already-resolved capability-model snapshot.
+// Grant writers use it before locking so cached definitions cannot mask a required recheck.
+func (e *Evaluator) EvaluateResolved(ctx context.Context, principal id.Principal, agent *storage.Agent, selection []storage.GrantedPermissionSetEntry, serviceIDs []id.ServiceID, sets map[id.PermissionSetID]*storage.PermissionSet, defs capability.Definitions) []Outcome {
 	outcomes := make([]Outcome, len(serviceIDs))
 	for i, serviceID := range serviceIDs {
 		outcomes[i] = Evaluate(agent, selection, sets, defs, serviceID, e.sessions.ServiceSessionSnapshot(ctx, principal, serviceID))
 	}
-	return outcomes, nil
+	return outcomes
 }
 
 // AllSatisfied reports whether every outcome is satisfied.

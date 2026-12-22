@@ -40,14 +40,19 @@ type absentGrantLookupBarrier struct {
 	committed  map[id.GrantID]*storage.UserGrant
 }
 
-func (r *absentGrantLookupBarrier) FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
-	grant, err := r.UserGrantRepository.FindByPrincipalAndAgent(ctx, principal, agentID)
+type absentGrantLookupQueries struct {
+	ports.UserGrantQueryRepository
+	barrier *absentGrantLookupBarrier
+}
+
+func (r absentGrantLookupQueries) FindByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) (*storage.UserGrant, error) {
+	grant, err := r.UserGrantQueryRepository.FindByPrincipalAndAgent(ctx, principal, agentID)
 	if grant != nil || !errors.Is(err, ports.ErrNotFound) {
 		return grant, err
 	}
-	r.arrived <- struct{}{}
+	r.barrier.arrived <- struct{}{}
 	select {
-	case <-r.release:
+	case <-r.barrier.release:
 		return grant, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -104,7 +109,7 @@ func TestGrantLifecycleAudit_ConcurrentInitialConsent(t *testing.T) {
 			require.NoError(t, sessions.Create(ctx, fixtures.SessionForServiceWithScopes(principal.String(), serviceID, []string{"read"})))
 			psService := permissionset.NewPermissionSetService(permissionSets, grants, logger)
 			t.Cleanup(psService.Close)
-			svc := consent.NewService(agents, nil, barrier, sessions, nil, psService, logger).WithCapabilities(capabilities)
+			svc := consent.NewService(agents, nil, barrier, absentGrantLookupQueries{UserGrantQueryRepository: grants, barrier: barrier}, sessions, sessions, nil, psService, logger).WithCapabilities(capabilities)
 			type mutationResult struct {
 				grant *storage.UserGrant
 				err   error
@@ -256,7 +261,8 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 			capabilities := capabilitytest.New()
 			serviceID := id.NewServiceID()
 			grant := &storage.UserGrant{
-				ID: id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
+				PrincipalKind: id.PrincipalKindHuman,
+				ID:            id.NewGrantID(), Principal: id.NewPrincipal("resource-owner"), AgentID: id.NewAgentID(),
 				ValidUntil: &validUntil, UpdatedAt: validUntil.Add(-time.Hour),
 				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{capabilities.Grant(id.NewPermissionSetID(), serviceID)},
 			}
@@ -274,7 +280,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 			fallback := telemetry.NewContextHandler(telemetry.NewPrincipalPolicyHandler(base))
 			ledger := telemetry.NewLedgerHandler(appender, fallback, time.Second)
 			logger := slog.New(telemetry.NewContextHandler(telemetry.NewPrincipalPolicyHandler(telemetry.NewMultiHandler(base, ledger))))
-			service, wantReferences := consentWithReferenceFixtures(t, grant, capabilities, serviceID, grants, refreshRepo, logger)
+			service, wantReferences := consentWithReferenceFixtures(t, grant, capabilities, serviceID, grants, grants, refreshRepo, logger)
 			err := service.RevokeConsentForPrincipal(ctx, grant.Principal, grant.AgentID)
 			require.ErrorIs(t, err, tc.cleanupErr)
 			require.Len(t, events, 1)
@@ -319,7 +325,7 @@ func TestGrantLifecycleAudit_RevocationDomainEventPipeline(t *testing.T) {
 
 type unusedGrantAuditEncryption struct{ ports.EncryptionPort }
 
-func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabilities *capabilitytest.Catalog, serviceID id.ServiceID, grants ports.UserGrantRepository, refresh ports.RefreshTokenSessionRepository, logger *slog.Logger) (*consent.Service, []any) {
+func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabilities *capabilitytest.Catalog, serviceID id.ServiceID, grants ports.UserGrantRepository, queries ports.UserGrantQueryRepository, refresh ports.RefreshTokenSessionRepository, logger *slog.Logger) (*consent.Service, []any) {
 	t.Helper()
 	ctx := t.Context()
 	entry := grant.GrantedPermissionSets[0]
@@ -340,7 +346,7 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabi
 		),
 	}
 	require.NoError(t, psRepo.Create(ctx, ps))
-	psService := permissionset.NewPermissionSetService(psRepo, grants, logger)
+	psService := permissionset.NewPermissionSetService(psRepo, nil, logger)
 	t.Cleanup(psService.Close)
 	_, err := psService.Get(ctx, ps.ID)
 	require.NoError(t, err)
@@ -358,7 +364,7 @@ func consentWithReferenceFixtures(t *testing.T, grant *storage.UserGrant, capabi
 		map[string]any{"type": "service", "id": provider.ID.String(), "display_name": provider.DisplayName},
 	}
 	refReader := auditReferenceReader{agents: agents, permissionSets: psRepo, providers: providers}
-	return consent.NewService(agents, providerService, grants, nil, refresh, psService, logger).WithEventReferenceReader(refReader).WithCapabilities(capabilities), want
+	return consent.NewService(agents, providerService, grants, queries, nil, nil, refresh, psService, logger).WithEventReferenceReader(refReader).WithCapabilities(capabilities), want
 }
 
 type auditMutablePermissionSetRepo struct {
