@@ -19,6 +19,7 @@ type MetadataService struct {
 	publicKeys    ports.CIMDClientPublicKeyProvider
 	readiness     ports.CIMDClientKeyReadiness
 	publicURL     string
+	clientName    string
 }
 
 // NewMetadataService constructs a public CIMD metadata provider.
@@ -34,6 +35,13 @@ func NewMetadataService(
 		readiness:     readiness,
 		publicURL:     strings.TrimRight(publicURL, "/"),
 	}
+}
+
+// WithClientName sets the deployment-wide client_name published in every CIMD
+// document. A blank name leaves client_name out.
+func (s *MetadataService) WithClientName(name string) *MetadataService {
+	s.clientName = name
+	return s
 }
 
 // Metadata returns the public Client ID Metadata Document for an eligible CIMD service.
@@ -55,6 +63,9 @@ func (s *MetadataService) Metadata(ctx context.Context, serviceID id.ServiceID) 
 		GrantTypes:              []string{"authorization_code", "refresh_token"},
 		ResponseTypes:           []string{"code"},
 		TokenEndpointAuthMethod: service.TokenEndpointAuthMethod,
+	}
+	if strings.TrimSpace(s.clientName) != "" {
+		metadata.ClientName = s.clientName
 	}
 	if service.TokenEndpointAuthMethod == "private_key_jwt" {
 		metadata.TokenEndpointAuthSigningAlgo = "ES256"

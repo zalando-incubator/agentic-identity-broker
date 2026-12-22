@@ -132,7 +132,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R20 — Versions and upgrade
 
-- **End-User API**: `2.4.0` → `2.5.0`. Every change adds a member or an enumeration value, or changes the answer for agent-subject tokens, which received `400` or `403` before and no token. `reason_user` becoming optional affects only responses with `subject_category: agent` (API-006; approval item).
+- **End-User API**: `2.5.0` → `2.6.0`. Every change adds a member or an enumeration value, or changes the answer for agent-subject tokens, which received `400` or `403` before and no token. `reason_user` becoming optional affects only responses with `subject_category: agent` (API-006; approval item).
 - **Admin API**: `4.2.0` → `4.3.0` for `service_account_sessions_removed`.
 - **Upgrade**: Migration `062` adds nullable columns, so a kind-aware broker of the previous release keeps running on the new schema. A rolling upgrade is safe: an old broker still rejects agent subjects, and an old gateway treats a denial without a consent URL as an invalid response and fails closed (spec edge case). No drain is required.
 

@@ -443,6 +443,11 @@ with HTTP 400 and `message: client_name_unconfigured`. It does not prevent broke
 startup, manual services, or hosted CIMD. The broker keeps any DCR client secret
 encrypted and omits it from every Admin API response.
 
+Hosted CIMD documents also carry this value as `client_name`. Authorization servers
+that follow the MCP authorization specification require it and reject a CIMD
+document without one, so set it before you create CIMD services. With no name set,
+the documents omit `client_name`.
+
 If a provider requires a different token audience, set
 `authorization_params.resource` explicitly:
 
@@ -1231,7 +1236,7 @@ The fetched CIMD document must also list `github-app://oauth/callback`. Without 
 
 Admin API **4.2.0** adds one self-grant per agent on the admin server. An administrator
 selects capabilities and, separately, links service accounts on the agent definition.
-Since End-User API **2.5.0**, these choices decide an agent's own token exchange: when the
+Since End-User API **2.6.0**, these choices decide an agent's own token exchange: when the
 agent calls with its own token, the broker hands out the linked account's stored JWT for the
 resources its grant covers. Agents never obtain human approval. This resource is not Self-Agent
 Issuance (local impersonation), which continues independently and consumes no grant. Human consent and the end-user API are unchanged, even for a human

@@ -115,7 +115,15 @@ info:
     operation returns `404` when the deployment does not offer activity. The change is additive.
     Existing operations and schemas are unchanged.
 
-    ## Agent-Subject Token Exchange (End-User API 2.5.0)
+    ## CIMD Client Name (End-User API 2.5.0)
+
+    Both hosted Client ID Metadata Document variants carry `client_name` when the deployment
+    sets `third_party_oauth2.client_name`, and omit it otherwise, so the schema marks it optional.
+    The MCP authorization specification requires `client_name`, and authorization servers that
+    follow it reject a document without one. It identifies the broker or its platform, never a
+    service. The change is additive.
+
+    ## Agent-Subject Token Exchange (End-User API 2.6.0)
 
     An agent that holds a broker token for itself (an agent-subject token) can exchange it for
     the token of the service account an administrator linked to it, and the delegation check
@@ -129,7 +137,7 @@ info:
     `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`,
     `account_kind_unsupported`. Human responses change only by `subject_category: human`.
 
-  version: 2.5.0
+  version: 2.6.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -2222,7 +2230,7 @@ paths:
         resources, grants or sessions, third-party exchange evaluates
         `token_exchange.claim_extraction.agent_subject_expression`. Its guarded default is
         `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`.
-        A match takes the agent-subject path (End-User API 2.5.0). The owner is the registered
+        A match takes the agent-subject path (End-User API 2.6.0). The owner is the registered
         agent from the token; no human grant, session or provider access happens, including
         same-text human state. In this order the broker requires: an agent grant that exists
         and has not expired; a grant that still matches the agent's declaration (not stale);
@@ -3266,6 +3274,8 @@ paths:
         the end-user public URL as its base and contains no private key material or secrets.
         A CIMD public service returns the document without a CIMD client-authentication key.
         Its document has no `jwks_uri` or `token_endpoint_auth_signing_alg`.
+        Both documents include `client_name` when the deployment-wide `third_party_oauth2.client_name`
+        is set, and omit it otherwise.
       operationId: getCIMDClientMetadata
       tags:
         - OAuth2 Discovery
@@ -3296,6 +3306,7 @@ paths:
                   summary: CIMD confidential service
                   value:
                     client_id: https://broker.example.com/.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440000
+                    client_name: Example Platform
                     redirect_uris:
                       - https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/callback
                     grant_types:
@@ -3310,6 +3321,7 @@ paths:
                   summary: CIMD public service without a client-authentication key
                   value:
                     client_id: https://broker.example.com/.well-known/oauth-client/770e8400-e29b-41d4-a716-446655440002
+                    client_name: Example Platform
                     redirect_uris:
                       - https://broker.example.com/api/third-party/770e8400-e29b-41d4-a716-446655440002/oauth2/callback
                     grant_types:
@@ -3505,7 +3517,7 @@ paths:
       description: |
         Evaluates whether the verified user's delegation to the agent identified by the subject
         token covers one protected resource. For an agent-subject token it evaluates the agent's
-        own agent grant, account link and the linked account's ceiling (End-User API 2.5.0); it
+        own agent grant, account link and the linked account's ceiling (End-User API 2.6.0); it
         never reads the account's credential or status, so an account that the exchange refuses
         as not ready can still be permitted here. The evaluation uses the same authoritative resolution
         as RFC 8693 token exchange (subject and caller validation, the unchanged
@@ -5136,6 +5148,14 @@ components:
           type: string
           format: uri
           description: Retrieval URL for this Client ID Metadata Document.
+        client_name:
+          type: string
+          minLength: 1
+          description: |
+            Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
+          example: Example Platform
         redirect_uris:
           type: array
           minItems: 1
@@ -5193,6 +5213,14 @@ components:
           type: string
           format: uri
           description: Retrieval URL for this Client ID Metadata Document.
+        client_name:
+          type: string
+          minLength: 1
+          description: |
+            Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
+          example: Example Platform
         redirect_uris:
           type: array
           minItems: 1

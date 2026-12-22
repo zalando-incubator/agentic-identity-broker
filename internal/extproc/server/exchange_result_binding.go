@@ -119,7 +119,7 @@ func (r ExchangeResult) matchesIdentity(binding ExchangeResultBinding) bool {
 }
 
 // sameSubjectCategory compares two broker-stated categories. A broker older than End-User API
-// 2.5.0 states none and only ever answers for a human, so an absent category equals human during a
+// 2.6.0 states none and only ever answers for a human, so an absent category equals human during a
 // rolling upgrade; an agent category always has to match exactly.
 func sameSubjectCategory(a, b string) bool {
 	if a == "" {

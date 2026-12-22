@@ -67,7 +67,7 @@
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [X] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.5.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
+- [X] T014 Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `2.6.0`: `subject_category` and `grant.version` on `GrantContext`, `subject` optional and omitted on an agent permit, the `AccessEvaluationDenial` changes and codes, `subject_category` on `TokenExchangeResponse`, the `400` description, the `403` examples and the examples `agent-permit`, `agent-denial-grant-missing`, `agent-subject-exchange`, `agent-subject-denial-ceiling` (API-001 to API-006)
 - [X] T015 [P] Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.3.0`: `service_account_sessions_removed` on `SessionSweepResult`, the operation description and the example (API-007)
 - [X] T016 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
 - [X] T017 [P] Update the API version statements in `ARCHITECTURE.md` and regenerate the rendered reference under `docs/reference/api.md` and `docs/api/` (Principle IV)
@@ -298,7 +298,7 @@ The reuse, replacement and not-ready rules are implemented in Phases 3 and 4. Th
 - [X] T106 Verify that the glossary in `ARCHITECTURE.md` and `AGENTS.md` holds the three new and twelve revised terms (Principle V)
 - [X] T107 Verify that no configuration key was added and that `docs/configuration.md` and `examples/config/` carry the changed descriptions (Principle VII)
 - [X] T108 Verify that `examples/config/README.md` needs no new reference, because no example file was added (Principle VII)
-- [X] T109 Verify that both OpenAPI documents hold the design at `2.5.0` and `4.3.0` (Principles IV, X)
+- [X] T109 Verify that both OpenAPI documents hold the design at `2.6.0` and `4.3.0` (Principles IV, X)
 - [X] T110 Verify that the PR description references the maintainer's confirmation of A1–A3 (Principle X)
 - [X] T111 Verify that migration `062` is the only schema change and is documented (Principle IX)
 - [X] T112 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded JWT claims (Principle XIV)

@@ -302,7 +302,7 @@ func (s *AccessEvaluationService) classify(err error) GrantDecision {
 	if tokenErr.Authorization().SubjectCategory == id.SubjectCategoryAgent {
 		detail := diagnostic.Detail()
 		if detail == DetailAgentMissing {
-			// A removed agent has no grant either; the wire code stays within End-User API 2.5.0.
+			// A removed agent has no grant either; the wire code stays within End-User API 2.6.0.
 			// agent_missing reports the identity stage, so the stage is not checked here.
 			detail = DetailGrantMissing
 		}

@@ -1,6 +1,6 @@
-# Contract: End-User API 2.5.0
+# Contract: End-User API 2.6.0
 
-**Target**: `api/enduser/openapi.yaml` (`2.4.0` → `2.5.0`). This file is the design that Phase 2c writes into the OpenAPI document before any handler changes. It needs approval items A1 and A2 of [plan.md](../plan.md).
+**Target**: `api/enduser/openapi.yaml` (`2.5.0` → `2.6.0`). This file is the design that Phase 2c writes into the OpenAPI document before any handler changes. It needs approval items A1 and A2 of [plan.md](../plan.md).
 
 Every change adds a member or an enumeration value, or changes the answer for an agent-subject token. Two required members become optional, `reason_user` and the permit's `subject`, and each is omitted only when `subject_category` is `agent`. Before this version such a token received `400` from the delegation check and `403` without a token from the exchange.
 

@@ -21,7 +21,7 @@ just test
 
 Expected:
 
-- Both OpenAPI documents validate at End-User API `2.5.0` and Admin API `4.3.0`, including the new examples.
+- Both OpenAPI documents validate at End-User API `2.6.0` and Admin API `4.3.0`, including the new examples.
 - `capability.AgentGrantStale` table tests pass for each of the four stale conditions, for a missing definition, and for a grant that matches the declaration.
 - `tokenexchange` resolver tests pass: one test per decision rule 5–9 of [data-model.md](data-model.md), each asserting the failure detail, the absence of `error_uri` and `scope`, and that no later dependency was called. A detection failure reads no grant, link, account or session.
 - Human resolver, exchange and evaluation tests pass without a changed assertion other than the added `subject_category: human`.
