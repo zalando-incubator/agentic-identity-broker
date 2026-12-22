@@ -123,8 +123,6 @@ func TestConsumerTelemetryIsolation(t *testing.T) {
 	consumer := TokenExchangeConsumer
 	exchange := start(consumer)
 	consumer.EventPrefix = "changed"
-	consumer.MetricPrefix = "changed"
-	consumer.EvaluateSpan = "changed"
 	impersonation := start(ImpersonationConsumer)
 	for _, src := range []ports.PolicySource{impersonation, exchange} {
 		assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
@@ -277,7 +275,7 @@ func TestEvaluationSpan(t *testing.T) {
 				spans := c.spans.Ended()[before:]
 				require.Len(t, spans, 1)
 				span := spans[0]
-				assert.Equal(t, consumer.EvaluateSpan, span.Name())
+				assert.Equal(t, expectedEvaluateSpan(consumer), span.Name())
 				assert.Equal(t, trace.SpanKindInternal, span.SpanKind())
 				attrs := attributeMap(attribute.NewSet(span.Attributes()...))
 				if consumer.NameAttribute != "" {
@@ -286,7 +284,7 @@ func TestEvaluationSpan(t *testing.T) {
 					assert.NotContains(t, attrs, "impersonation.rule")
 				}
 				assert.Equal(t, tc.action, attrs[consumer.ActionAttribute])
-				if consumer.EvaluateSpan == tokenExchangeEvaluateSpan {
+				if consumer.tokenExchange() {
 					assert.Equal(t, "token_exchange", attrs["token_exchange.policy.input_type"])
 				} else {
 					assert.NotContains(t, attrs, "token_exchange.policy.input_type")
@@ -386,7 +384,7 @@ func TestEvaluationSpanInputTypeAllowlist(t *testing.T) {
 					spans := c.spans.Ended()[before:]
 					require.Len(t, spans, 1)
 					attrs := attributeMap(attribute.NewSet(spans[0].Attributes()...))
-					if consumer.EvaluateSpan == tokenExchangeEvaluateSpan && tc.want != "" {
+					if consumer.tokenExchange() && tc.want != "" {
 						assert.Equal(t, tc.want, attrs["token_exchange.policy.input_type"])
 					} else {
 						assert.NotContains(t, attrs, "token_exchange.policy.input_type")
@@ -421,7 +419,7 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 			})
 			require.NoError(t, err)
 			metrics := c.metrics(t)
-			revisions := metrics[consumer.MetricPrefix+".revisions"].(metricdata.Sum[int64])
+			revisions := metrics[expectedMetricPrefix(consumer)+".revisions"].(metricdata.Sum[int64])
 			seen := map[string]bool{}
 			for _, point := range revisions.DataPoints {
 				attrs := attributeMap(point.Attributes)
@@ -431,12 +429,12 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 			assert.True(t, seen["admitted/none"])
 			assert.True(t, seen["rejected/prohibited_builtin"])
 
-			age := metrics[consumer.MetricPrefix+".revision_age"].(metricdata.Gauge[float64])
+			age := metrics[expectedMetricPrefix(consumer)+".revision_age"].(metricdata.Gauge[float64])
 			require.Len(t, age.DataPoints, 1)
 			assert.Empty(t, age.DataPoints[0].Attributes.ToSlice())
 			assert.GreaterOrEqual(t, age.DataPoints[0].Value, 0.0)
 
-			downloads := metrics[consumer.MetricPrefix+".bundle_downloads"].(metricdata.Sum[int64])
+			downloads := metrics[expectedMetricPrefix(consumer)+".bundle_downloads"].(metricdata.Sum[int64])
 			outcomes := map[string]bool{}
 			for _, point := range downloads.DataPoints {
 				attrs := attributeMap(point.Attributes)
@@ -447,9 +445,9 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 			assert.True(t, outcomes["success"])
 			assert.True(t, outcomes["failure"])
 
-			first := metrics[consumer.MetricPrefix+".bundle_download_age"].(metricdata.Gauge[float64]).DataPoints[0].Value
+			first := metrics[expectedMetricPrefix(consumer)+".bundle_download_age"].(metricdata.Gauge[float64]).DataPoints[0].Value
 			time.Sleep(1200 * time.Millisecond)
-			second := c.metrics(t)[consumer.MetricPrefix+".bundle_download_age"].(metricdata.Gauge[float64]).DataPoints[0].Value
+			second := c.metrics(t)[expectedMetricPrefix(consumer)+".bundle_download_age"].(metricdata.Gauge[float64]).DataPoints[0].Value
 			assert.Greater(t, second, first, "the download age grows while downloads fail")
 
 			logs := c.logs.String()
@@ -464,7 +462,7 @@ func TestRevisionMetricsAndLogs(t *testing.T) {
 			}
 
 			src.Stop(context.Background())
-			assert.NotContains(t, c.metrics(t), consumer.MetricPrefix+".revision_age", "gauge callbacks are unregistered on stop")
+			assert.NotContains(t, c.metrics(t), expectedMetricPrefix(consumer)+".revision_age", "gauge callbacks are unregistered on stop")
 		})
 	}
 }
@@ -487,4 +485,18 @@ func TestStartupBeforeEveryBundleActivatesIsNotARejectedRevision(t *testing.T) {
 	for _, point := range revisions.DataPoints {
 		assert.Equal(t, "admitted", attributeMap(point.Attributes)["outcome"])
 	}
+}
+
+func expectedEvaluateSpan(consumer Consumer) string {
+	if consumer.tokenExchange() {
+		return "tokenexchange.token_exchange.opa_evaluate"
+	}
+	return "tokenexchange.impersonation.opa_evaluate"
+}
+
+func expectedMetricPrefix(consumer Consumer) string {
+	if consumer.tokenExchange() {
+		return "tokenexchange.token_exchange_opa"
+	}
+	return "tokenexchange.impersonation_opa"
 }

@@ -35,9 +35,9 @@ func TestConsumerRevisionAndDownloadAgeLifecycle(t *testing.T) {
 			incomplete.activated = []string{"policy"}
 			require.False(t, s.consider(t.Context(), incomplete))
 			initial := c.metrics(t)
-			assert.NotContains(t, initial, consumer.MetricPrefix+".revision_age")
-			assert.NotContains(t, initial, consumer.MetricPrefix+".bundle_download_age")
-			assert.NotContains(t, initial, consumer.MetricPrefix+".revisions", "initial incomplete bundles wait without a rejected count")
+			assert.NotContains(t, initial, expectedMetricPrefix(consumer)+".revision_age")
+			assert.NotContains(t, initial, expectedMetricPrefix(consumer)+".bundle_download_age")
+			assert.NotContains(t, initial, expectedMetricPrefix(consumer)+".revisions", "initial incomplete bundles wait without a rejected count")
 			assert.Empty(t, c.logs.String())
 
 			require.True(t, s.consider(t.Context(), valid))
@@ -47,11 +47,11 @@ func TestConsumerRevisionAndDownloadAgeLifecycle(t *testing.T) {
 			downloaded := time.Now().Add(-2 * time.Minute)
 			s.onBundleStatus(bundleplugin.Status{Name: "policy", LastRequest: downloaded, LastSuccessfulDownload: downloaded})
 			first := c.metrics(t)
-			firstRevisionAge := gaugeValues(t, first, consumer.MetricPrefix+".revision_age")[""]
-			firstDownloadAge := gaugeValues(t, first, consumer.MetricPrefix+".bundle_download_age")["policy"]
+			firstRevisionAge := gaugeValues(t, first, expectedMetricPrefix(consumer)+".revision_age")[""]
+			firstDownloadAge := gaugeValues(t, first, expectedMetricPrefix(consumer)+".bundle_download_age")["policy"]
 			assert.GreaterOrEqual(t, firstRevisionAge, 60.0)
 			assert.GreaterOrEqual(t, firstDownloadAge, 120.0)
-			assert.Equal(t, map[string]float64{"policy": firstDownloadAge}, gaugeValues(t, first, consumer.MetricPrefix+".bundle_download_age"), "omit bundles without a successful download")
+			assert.Equal(t, map[string]float64{"policy": firstDownloadAge}, gaugeValues(t, first, expectedMetricPrefix(consumer)+".bundle_download_age"), "omit bundles without a successful download")
 
 			for _, tc := range []struct {
 				reason revisionReason
@@ -85,13 +85,13 @@ func TestConsumerRevisionAndDownloadAgeLifecycle(t *testing.T) {
 			s.onBundleStatus(bundleplugin.Status{Name: "policy", LastRequest: downloaded.Add(time.Minute), LastSuccessfulDownload: downloaded, Code: "download_error", HTTPCode: "503 " + telemetryMarker, Message: telemetryMarker})
 			s.onBundleStatus(bundleplugin.Status{Name: "never-downloaded", LastRequest: downloaded.Add(time.Minute), Code: "download_error", Message: telemetryMarker})
 			failed := c.metrics(t)
-			assert.Greater(t, gaugeValues(t, failed, consumer.MetricPrefix+".revision_age")[""], firstRevisionAge, "rejection retains and ages the active revision")
-			assert.Greater(t, gaugeValues(t, failed, consumer.MetricPrefix+".bundle_download_age")["policy"], firstDownloadAge, "download failure does not reset age")
-			assert.NotContains(t, gaugeValues(t, failed, consumer.MetricPrefix+".bundle_download_age"), "never-downloaded")
+			assert.Greater(t, gaugeValues(t, failed, expectedMetricPrefix(consumer)+".revision_age")[""], firstRevisionAge, "rejection retains and ages the active revision")
+			assert.Greater(t, gaugeValues(t, failed, expectedMetricPrefix(consumer)+".bundle_download_age")["policy"], firstDownloadAge, "download failure does not reset age")
+			assert.NotContains(t, gaugeValues(t, failed, expectedMetricPrefix(consumer)+".bundle_download_age"), "never-downloaded")
 			assert.Equal(t, map[string]int64{
 				"admitted/none": 1, "rejected/compile_failed": 1, "rejected/prohibited_builtin": 1,
 				"rejected/decision_absent": 1, "rejected/snapshot_failed": 1, "rejected/bundles_incomplete": 1,
-			}, revisionCounts(t, failed, consumer.MetricPrefix))
+			}, revisionCounts(t, failed, expectedMetricPrefix(consumer)))
 			rejectedLogs := 0
 			for _, record := range telemetryLogRecords(t, c.logs.String()) {
 				if record["event"] != consumer.EventPrefix+".revision_rejected" {
@@ -122,16 +122,16 @@ func TestConsumerRevisionAndDownloadAgeLifecycle(t *testing.T) {
 			s.onBundleStatus(bundleplugin.Status{Name: "policy", LastRequest: downloaded, LastSuccessfulDownload: downloaded})
 			s.onBundleStatus(bundleplugin.Status{Name: "policy"})
 			reset := c.metrics(t)
-			assert.Less(t, gaugeValues(t, reset, consumer.MetricPrefix+".revision_age")[""], firstRevisionAge)
-			assert.Less(t, gaugeValues(t, reset, consumer.MetricPrefix+".bundle_download_age")["policy"], firstDownloadAge)
-			counts := downloadCounts(t, reset, consumer.MetricPrefix)
+			assert.Less(t, gaugeValues(t, reset, expectedMetricPrefix(consumer)+".revision_age")[""], firstRevisionAge)
+			assert.Less(t, gaugeValues(t, reset, expectedMetricPrefix(consumer)+".bundle_download_age")["policy"], firstDownloadAge)
+			counts := downloadCounts(t, reset, expectedMetricPrefix(consumer))
 			assert.Equal(t, map[string]int64{"policy/success": 2, "policy/failure": 1, "never-downloaded/failure": 1}, counts, "count unchanged successful downloads, but not repeated, older or incomplete status notifications")
 			assert.NotContains(t, c.logs.String(), telemetryMarker)
 			assert.NotContains(t, fmt.Sprint(reset), telemetryMarker)
 			s.Stop(context.Background())
 			afterClose := c.metrics(t)
-			assert.NotContains(t, afterClose, consumer.MetricPrefix+".revision_age")
-			assert.NotContains(t, afterClose, consumer.MetricPrefix+".bundle_download_age")
+			assert.NotContains(t, afterClose, expectedMetricPrefix(consumer)+".revision_age")
+			assert.NotContains(t, afterClose, expectedMetricPrefix(consumer)+".bundle_download_age")
 		})
 	}
 }
@@ -225,7 +225,7 @@ func TestConsumerLifecycleLogEnumsAndRateLimits(t *testing.T) {
 			assert.Equal(t, map[string]int{"timeout": 1, "bootstrap_invalid": 1, "local_bundle_invalid": 1}, startups)
 			assert.Equal(t, map[string]int{"unreadable": 1, "file_too_large": 1, "empty": 1}, tokens, "one token warning per engine per interval, irrespective of reason")
 			assert.Equal(t, map[string]int{"policy/http_status": 1, "policy/transport": 1, "policy/invalid_bundle": 1, "lookup/http_status": 1, "lookup/transport": 1, "lookup/invalid_bundle": 1}, downloads, "one warning per bundle per interval, irrespective of kind")
-			assert.Equal(t, map[string]int64{"policy/failure": 6, "lookup/failure": 6}, downloadCounts(t, c.metrics(t), consumer.MetricPrefix), "rate limits apply to logs, not counters")
+			assert.Equal(t, map[string]int64{"policy/failure": 6, "lookup/failure": 6}, downloadCounts(t, c.metrics(t), expectedMetricPrefix(consumer)), "rate limits apply to logs, not counters")
 			assert.NotContains(t, c.logs.String(), telemetryMarker)
 		})
 	}

@@ -15,7 +15,7 @@ Built by `internal/domain/policyenvelope` from the actual HTTP request. Identica
 | Member | Value |
 | --- | --- |
 | `type` | `token_exchange` for `POST /oauth2/token` and `POST /access/v1/evaluation`; `tool_approval` for the approval endpoints (§ 5) |
-| `operation` | Broker-set `exchange` for `POST /oauth2/token`, `evaluation` for `POST /access/v1/evaluation`; present only for `type: token_exchange`, never copied from caller data; absent for approval and impersonation |
+| `operation` | Broker-set `exchange` for `POST /oauth2/token`, `evaluation` for `POST /access/v1/evaluation`; `create` or `sync` for `type: tool_approval` (§ 5); never copied from caller data; absent for impersonation |
 | `version` | `{"ext_authz": "v3", "encoding": "protojson"}` |
 | `attributes.request.http` | `method`, `path`, `protocol`, `headers` (lower-cased, repeated values joined with `", "`, without `authorization`, `proxy-authorization`, `cookie` and pseudo-headers); `host` and `scheme` from `server.enduser.public_url` |
 | `parsed_path` | Path segments, percent-decoded |

@@ -19,18 +19,16 @@ var governedDecision = decision("governed", "company.impersonation", "result")
 func TestConsumerDescriptors(t *testing.T) {
 	assert.Equal(t, Consumer{
 		ConfigField:     "oauth2_authorization_server.impersonation.opa",
-		EvaluateSpan:    "tokenexchange.impersonation.opa_evaluate",
 		ActionAttribute: "impersonation.authorization.action", NameAttribute: "impersonation.rule",
-		MetricPrefix: "tokenexchange.impersonation_opa", LogSubject: "impersonation policy",
-		EventPrefix: "oauth2_server.impersonation_policy",
+		LogSubject: "impersonation policy", EventPrefix: "oauth2_server.impersonation_policy",
 	}, ImpersonationConsumer)
 	assert.Equal(t, Consumer{
 		ConfigField:     "token_exchange.authorization.opa",
-		EvaluateSpan:    "tokenexchange.token_exchange.opa_evaluate",
 		ActionAttribute: "token_exchange.authorization.action",
-		MetricPrefix:    "tokenexchange.token_exchange_opa", LogSubject: "token exchange policy",
-		EventPrefix: "token_exchange.policy",
+		LogSubject:      "token exchange policy", EventPrefix: "token_exchange.policy",
 	}, TokenExchangeConsumer)
+	assert.False(t, ImpersonationConsumer.tokenExchange())
+	assert.True(t, TokenExchangeConsumer.tokenExchange())
 }
 
 func TestConsumerSourcesHaveIndependentLifecycles(t *testing.T) {

@@ -239,7 +239,7 @@ constant `human` because agent-subject tokens are rejected before policy.
 the delegation permit, exchange for issuance. Neither allow overrides the other's deny/fault.
 ExtProc requires both an unexpired permit and a successful identity-compatible exchange before
 its remaining controls and forwarding. Add broker-set top-level `operation: exchange|evaluation`
-to `type: token_exchange`, absent on approval/impersonation. It cannot be supplied or overridden
+to `type: token_exchange` (`create|sync` for `type: tool_approval`), absent on impersonation. It cannot be supplied or overridden
 by caller headers, form, query or JSON. Test both directions of divergence. R12's denial precedence
 still applies if a concurrent exchange succeeds. Alternative: restore the unconditional evaluation-
 never-more-permissive invariant; rejected because it cannot support arbitrary endpoint-aware

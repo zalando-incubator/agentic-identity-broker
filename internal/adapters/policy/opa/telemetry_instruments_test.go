@@ -27,10 +27,10 @@ func consumerInstrumentMetadata(consumer Consumer) map[string]instrumentMetadata
 		subject = "token exchange"
 	}
 	return map[string]instrumentMetadata{
-		consumer.MetricPrefix + ".revisions":           {"counter", "{revision}", "Candidate " + subject + " policy revisions by outcome and reason"},
-		consumer.MetricPrefix + ".bundle_downloads":    {"counter", "{download}", strings.ToUpper(subject[:1]) + subject[1:] + " policy bundle download attempts by bundle and outcome"},
-		consumer.MetricPrefix + ".revision_age":        {"gauge", "s", "Seconds since the active " + subject + " policy revision was admitted"},
-		consumer.MetricPrefix + ".bundle_download_age": {"gauge", "s", "Seconds since each " + subject + " policy bundle was last downloaded successfully"},
+		expectedMetricPrefix(consumer) + ".revisions":           {"counter", "{revision}", "Candidate " + subject + " policy revisions by outcome and reason"},
+		expectedMetricPrefix(consumer) + ".bundle_downloads":    {"counter", "{download}", strings.ToUpper(subject[:1]) + subject[1:] + " policy bundle download attempts by bundle and outcome"},
+		expectedMetricPrefix(consumer) + ".revision_age":        {"gauge", "s", "Seconds since the active " + subject + " policy revision was admitted"},
+		expectedMetricPrefix(consumer) + ".bundle_download_age": {"gauge", "s", "Seconds since each " + subject + " policy bundle was last downloaded successfully"},
 	}
 }
 
@@ -111,7 +111,7 @@ func TestConsumerInstrumentFailuresDoNotAffectStartupOrAuthorization(t *testing.
 					gauges: map[metric.Observable]string{}, callbacks: map[string]int{}, unregistered: map[string]int{},
 					unregisterFail: failure == ".unregister"}
 				if failure != "" {
-					m.fail = consumer.MetricPrefix + failure
+					m.fail = expectedMetricPrefix(consumer) + failure
 				}
 				otel.SetMeterProvider(faultMeterProvider{MeterProvider: provider, meter: m})
 				server := newBundleServer(t)
@@ -134,7 +134,7 @@ func TestConsumerInstrumentFailuresDoNotAffectStartupOrAuthorization(t *testing.
 				}
 				assert.Equal(t, []string{"tokenexchange", "tokenexchange", "tokenexchange"}, m.scopes)
 				for _, suffix := range []string{".revision_age", ".bundle_download_age"} {
-					name := consumer.MetricPrefix + suffix
+					name := expectedMetricPrefix(consumer) + suffix
 					if failure == suffix {
 						assert.Zero(t, m.callbacks[name], "do not register a failed gauge")
 					} else {
@@ -144,15 +144,15 @@ func TestConsumerInstrumentFailuresDoNotAffectStartupOrAuthorization(t *testing.
 				before := c.metrics(t)
 				for _, suffix := range []string{".revision_age", ".bundle_download_age"} {
 					if failure == suffix || failure == suffix+".callback" {
-						assert.NotContains(t, before, consumer.MetricPrefix+suffix)
+						assert.NotContains(t, before, expectedMetricPrefix(consumer)+suffix)
 					} else {
-						assert.Contains(t, before, consumer.MetricPrefix+suffix)
+						assert.Contains(t, before, expectedMetricPrefix(consumer)+suffix)
 					}
 				}
 				src.Stop(context.Background())
 				src.Stop(context.Background())
 				for _, suffix := range []string{".revision_age", ".bundle_download_age"} {
-					name := consumer.MetricPrefix + suffix
+					name := expectedMetricPrefix(consumer) + suffix
 					if failure == suffix || failure == suffix+".callback" {
 						assert.Zero(t, m.unregistered[name])
 					} else {
@@ -160,8 +160,8 @@ func TestConsumerInstrumentFailuresDoNotAffectStartupOrAuthorization(t *testing.
 					}
 				}
 				after := c.metrics(t)
-				assert.NotContains(t, after, consumer.MetricPrefix+".revision_age")
-				assert.NotContains(t, after, consumer.MetricPrefix+".bundle_download_age")
+				assert.NotContains(t, after, expectedMetricPrefix(consumer)+".revision_age")
+				assert.NotContains(t, after, expectedMetricPrefix(consumer)+".bundle_download_age")
 				warnings := 0
 				for _, record := range telemetryLogRecords(t, c.logs.String()) {
 					if record["error_kind"] == "instrument_creation" {

@@ -74,7 +74,7 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Policy
 	if !ok {
 		return "", fmt.Errorf("rule has no prepared decision: %w", ports.ErrPolicyEvaluationFailed)
 	}
-	if r.telemetry.consumer.EvaluateSpan == tokenExchangeEvaluateSpan {
+	if r.telemetry.consumer.tokenExchange() {
 		ctx, span := otel.Tracer(telemetryScope).Start(ctx, tokenExchangeEvaluateSpan, trace.WithSpanKind(trace.SpanKindInternal))
 		defer span.End()
 		switch input["type"] {

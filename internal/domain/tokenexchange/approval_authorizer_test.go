@@ -1,6 +1,7 @@
 package tokenexchange
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -71,11 +72,12 @@ type approvalAuthorizerFixture struct {
 	policyCalls int
 	input       CallerPolicyInput
 	agentID     id.AgentID
+	logs        *bytes.Buffer
 }
 
 func newApprovalAuthorizerFixture(t *testing.T, engine, operation string) *approvalAuthorizerFixture {
 	t.Helper()
-	f := &approvalAuthorizerFixture{agentID: id.NewAgentID()}
+	f := &approvalAuthorizerFixture{agentID: id.NewAgentID(), logs: &bytes.Buffer{}}
 	f.holder = security.NewCaptureHolder(security.TransportCapture{TraceID: "approval-trace"})
 	f.ctx = security.WithCaptureHolder(t.Context(), f.holder)
 	f.req = ApprovalAuthorizationRequest{Operation: operation, SubjectToken: "raw-subject-credential", ClientAssertion: "raw-client-credential", HTTP: policyenvelope.RequestAttributes{Method: "POST", Path: "/api/approvals", ContentType: "application/json", Headers: map[string][]string{"Authorization": {"Bearer raw-subject-credential"}, "X-Client-Assertion": {"raw-client-credential"}, "X-Policy-Hint": {"keep"}}}}
@@ -139,7 +141,18 @@ func newApprovalAuthorizerFixture(t *testing.T, engine, operation string) *appro
 }
 
 func (f *approvalAuthorizerFixture) service() *ApprovalAuthorizationService {
-	return NewApprovalAuthorizationService(f.validator, f.extraction, f.policy)
+	return NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+}
+
+func (f *approvalAuthorizerFixture) records(t *testing.T) []map[string]any {
+	t.Helper()
+	var records []map[string]any
+	for line := range strings.Lines(f.logs.String()) {
+		record := map[string]any{}
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		records = append(records, record)
+	}
+	return records
 }
 
 func TestApprovalAuthorizer_CreateAndSyncSelectedPolicy(t *testing.T) {
@@ -336,6 +349,26 @@ func TestApprovalAuthorizer_ConsumeSubjectOnlyAndUnknownOperation(t *testing.T) 
 	}
 }
 
+func TestApprovalAuthorizer_AllowWritesNoPolicyAuditRecord(t *testing.T) {
+	for _, operation := range []string{"approval_create", "approval_sync"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newApprovalAuthorizerFixture(t, "opa", operation)
+			_, err := f.service().Authorize(f.ctx, f.req)
+			require.NoError(t, err)
+			assert.Empty(t, f.records(t))
+		})
+	}
+}
+
+func TestApprovalAuthorizer_RequiresLogger(t *testing.T) {
+	f := newApprovalAuthorizerFixture(t, "opa", "approval_create")
+	_, err := NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, nil).Authorize(f.ctx, f.req)
+	var authErr *ApprovalAuthorizationError
+	require.ErrorAs(t, err, &authErr)
+	assert.Equal(t, 503, authErr.Status)
+	assert.Zero(t, f.policyCalls)
+}
+
 func TestApprovalAuthorizer_PolicyOutcomes(t *testing.T) {
 	for _, engine := range []string{"cel", "opa"} {
 		for _, operation := range []string{"approval_create", "approval_sync"} {
@@ -359,6 +392,15 @@ func TestApprovalAuthorizer_PolicyOutcomes(t *testing.T) {
 						}
 						return PolicyDecisionRecord{}, NewAccessDeniedError("privileged client authorization failed").WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailClientPolicyDenied))
 					}
+					inner := f.policy.authorize
+					f.policy.authorize = func(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
+						_, err := inner(ctx, in)
+						record := PolicyDecisionRecord{Engine: engine}
+						if engine == "opa" {
+							record.PolicyLabel, record.PolicyAdmissionID = "release-7", "admission-42"
+						}
+						return record, err
+					}
 					identity, err := f.service().Authorize(f.ctx, f.req)
 					var authErr *ApprovalAuthorizationError
 					require.ErrorAs(t, err, &authErr)
@@ -372,6 +414,38 @@ func TestApprovalAuthorizer_PolicyOutcomes(t *testing.T) {
 						assert.Equal(t, "unauthorized", authErr.Code)
 						assert.Equal(t, "client assertion not authorized", authErr.Message)
 					}
+
+					records := f.records(t)
+					require.Len(t, records, 1, "one audit record per policy denial or fault")
+					record := records[0]
+					event, level, reason := "approval.caller_policy.denied", "WARN", "client_policy_denied"
+					switch outcome {
+					case "invalid decision":
+						event, level, reason = "approval.caller_policy.failed", "ERROR", "opa_decision_invalid"
+					case "evaluation failure":
+						event, level, reason = "approval.caller_policy.failed", "ERROR", "opa_evaluation_failed"
+					}
+					assert.Equal(t, event, record["event"])
+					assert.Equal(t, level, record["level"])
+					assert.Equal(t, reason, record["reason"])
+					assert.Equal(t, strings.TrimPrefix(operation, "approval_"), record["operation"])
+					assert.Equal(t, engine, record["authorization_engine"])
+					if engine == "opa" {
+						assert.Equal(t, "release-7", record["policy_label"])
+						assert.Equal(t, "admission-42", record["policy_admission_id"])
+					} else {
+						assert.NotContains(t, record, "policy_label")
+						assert.NotContains(t, record, "policy_admission_id")
+					}
+					if operation == "approval_create" {
+						assert.Equal(t, "alice", record["principal"])
+						assert.Equal(t, f.agentID.String(), record["agent_id"])
+					} else {
+						assert.NotContains(t, record, "principal")
+						assert.NotContains(t, record, "agent_id")
+					}
+					assert.NotContains(t, f.logs.String(), "raw-subject-credential")
+					assert.NotContains(t, f.logs.String(), "raw-client-credential")
 				})
 			}
 		}

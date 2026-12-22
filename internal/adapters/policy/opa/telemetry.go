@@ -116,7 +116,7 @@ func newConsumerTelemetry(consumer Consumer, logger *slog.Logger) *telemetry {
 	t := &telemetry{consumer: consumer, logger: logger, lastLog: map[string]time.Time{}}
 	meter := otel.Meter(telemetryScope)
 	var err error
-	if consumer.MetricPrefix == "tokenexchange.token_exchange_opa" {
+	if consumer.tokenExchange() {
 		t.revisions, err = meter.Int64Counter("tokenexchange.token_exchange_opa.revisions",
 			metric.WithDescription("Candidate token exchange policy revisions by outcome and reason"),
 			metric.WithUnit("{revision}"))
@@ -126,7 +126,7 @@ func newConsumerTelemetry(consumer Consumer, logger *slog.Logger) *telemetry {
 			metric.WithUnit("{revision}"))
 	}
 	t.instrumentFailed(err)
-	if consumer.MetricPrefix == "tokenexchange.token_exchange_opa" {
+	if consumer.tokenExchange() {
 		t.downloads, err = meter.Int64Counter("tokenexchange.token_exchange_opa.bundle_downloads",
 			metric.WithDescription("Token exchange policy bundle download attempts by bundle and outcome"),
 			metric.WithUnit("{download}"))
@@ -155,7 +155,7 @@ func (t *telemetry) observeRevisionAge(admittedAt func() (time.Time, bool)) {
 	meter := otel.Meter(telemetryScope)
 	var gauge metric.Float64ObservableGauge
 	var err error
-	if t.consumer.MetricPrefix == "tokenexchange.token_exchange_opa" {
+	if t.consumer.tokenExchange() {
 		gauge, err = meter.Float64ObservableGauge("tokenexchange.token_exchange_opa.revision_age",
 			metric.WithDescription("Seconds since the active token exchange policy revision was admitted"),
 			metric.WithUnit("s"))
@@ -182,7 +182,7 @@ func (t *telemetry) observeDownloadAge(lastSuccess func() map[string]time.Time) 
 	meter := otel.Meter(telemetryScope)
 	var gauge metric.Float64ObservableGauge
 	var err error
-	if t.consumer.MetricPrefix == "tokenexchange.token_exchange_opa" {
+	if t.consumer.tokenExchange() {
 		gauge, err = meter.Float64ObservableGauge("tokenexchange.token_exchange_opa.bundle_download_age",
 			metric.WithDescription("Seconds since each token exchange policy bundle was last downloaded successfully"),
 			metric.WithUnit("s"))

@@ -1552,7 +1552,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			app.addPolicyEngine(policyEngineLifecycle{await: policy.AwaitReady, ready: policy.Ready, close: policy.Close})
 			callerPolicy = policy
 		}
-		approvalAuthorizer := tokenexchange.NewApprovalAuthorizationService(approvalJWTValidator, approvalCELEvaluator, callerPolicy)
+		approvalAuthorizer := tokenexchange.NewApprovalAuthorizationService(approvalJWTValidator, approvalCELEvaluator, callerPolicy, b.logger)
 		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticatorWithAuthorizer(approvalAuthorizer)
 	}
 

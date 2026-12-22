@@ -149,7 +149,11 @@ copied claim-map strings, `.String()` or `string(p)`. The central handler owns p
 and contextual `trace_id`, `actor` and `calling_peer`. Do not add a principal to lifecycle/debug
 logs or the new OPA span; existing per-owner spans use only `id.Principal.SpanAttribute` under
 reserved `.principal` keys. ExtProc remains exempt from importing domain IDs and uses reserved
-keys through its shared policy pipeline. Approval authentication logs keep their current events.
+keys through its shared policy pipeline. Approval authentication logs keep their current events. A create or sync caller-policy denial adds
+one `approval.caller_policy.denied` record (`Warn`) and a fault one `approval.caller_policy.failed`
+record (`Error`), with `operation`, `reason` (the diagnostic detail), the engine/revision fields
+above, and for create the verified `principal` and `agent_id`. Allowed requests and consume add no
+record.
 
 ## Credential boundaries
 

@@ -63,10 +63,11 @@ type ApprovalAuthorizationService struct {
 	validator ApprovalJWTValidator
 	extractor ApprovalIdentityExtractor
 	policy    CallerPolicy
+	logger    *slog.Logger
 }
 
-func NewApprovalAuthorizationService(validator ApprovalJWTValidator, extractor ApprovalIdentityExtractor, policy CallerPolicy) *ApprovalAuthorizationService {
-	return &ApprovalAuthorizationService{validator: validator, extractor: extractor, policy: policy}
+func NewApprovalAuthorizationService(validator ApprovalJWTValidator, extractor ApprovalIdentityExtractor, policy CallerPolicy, logger *slog.Logger) *ApprovalAuthorizationService {
+	return &ApprovalAuthorizationService{validator: validator, extractor: extractor, policy: policy, logger: logger}
 }
 
 func (s *ApprovalAuthorizationService) Authorize(ctx context.Context, req ApprovalAuthorizationRequest) (ApprovalIdentity, error) {
@@ -75,7 +76,7 @@ func (s *ApprovalAuthorizationService) Authorize(ctx context.Context, req Approv
 	default:
 		return ApprovalIdentity{}, approvalUnavailable("approval operation is unavailable", nil)
 	}
-	if s == nil || s.validator == nil || s.extractor == nil || (req.Operation != "approval_consume" && s.policy == nil) {
+	if s == nil || s.validator == nil || s.extractor == nil || s.logger == nil || (req.Operation != "approval_consume" && s.policy == nil) {
 		return ApprovalIdentity{}, approvalUnavailable("approval authorization is unavailable", nil)
 	}
 	subjectClaims, clientClaims, identity, err := s.validateCredentials(ctx, req)
@@ -97,14 +98,42 @@ func (s *ApprovalAuthorizationService) Authorize(ctx context.Context, req Approv
 	} else {
 		request.AgentID = identity.AgentID.String()
 	}
-	_, err = s.policy.Authorize(ctx, CallerPolicyInput{
-		Type: "tool_approval", Operation: strings.TrimPrefix(req.Operation, "approval_"), HTTP: req.HTTP, ClientClaims: clientClaims,
+	operation := strings.TrimPrefix(req.Operation, "approval_")
+	decision, err := s.policy.Authorize(ctx, CallerPolicyInput{
+		Type: "tool_approval", Operation: operation, HTTP: req.HTTP, ClientClaims: clientClaims,
 		SubjectClaims: subjectClaims, Request: request,
 	})
 	if err != nil {
-		return ApprovalIdentity{}, approvalCredentialError(err, "client assertion not authorized", "client assertion authorization is unavailable")
+		authErr := approvalCredentialError(err, "client assertion not authorized", "client assertion authorization is unavailable")
+		s.auditPolicyFailure(ctx, operation, identity, decision, err, authErr.Status)
+		return ApprovalIdentity{}, authErr
 	}
 	return identity, nil
+}
+
+// auditPolicyFailure records one credential-free audit record for a caller-policy denial (401)
+// or fault (503). The context supplies trace_id, actor and calling_peer. Sync has no verified
+// principal or agent, so it records neither.
+func (s *ApprovalAuthorizationService) auditPolicyFailure(ctx context.Context, operation string, identity ApprovalIdentity, decision PolicyDecisionRecord, err error, status int) {
+	attrs := []slog.Attr{slog.String("operation", operation)}
+	var tokenErr *TokenExchangeError
+	if errors.As(err, &tokenErr) {
+		attrs = append(attrs, slog.String("reason", string(tokenErr.Diagnostic().Detail())))
+	}
+	if identity.Principal != "" {
+		attrs = append(attrs, slog.Any("principal", identity.Principal), slog.String("agent_id", identity.AgentID.String()))
+	}
+	if decision.Engine != "" {
+		attrs = append(attrs, slog.String("authorization_engine", decision.Engine))
+	}
+	if decision.Engine == "opa" && decision.PolicyAdmissionID != "" {
+		attrs = append(attrs, slog.String("policy_label", decision.PolicyLabel), slog.String("policy_admission_id", decision.PolicyAdmissionID))
+	}
+	if status >= 500 {
+		s.logger.LogAttrs(ctx, slog.LevelError, "approval caller policy failed", append(attrs, slog.String("event", "approval.caller_policy.failed"))...)
+		return
+	}
+	s.logger.LogAttrs(ctx, slog.LevelWarn, "approval caller policy denied", append(attrs, slog.String("event", "approval.caller_policy.denied"))...)
 }
 
 func (s *ApprovalAuthorizationService) validateCredentials(ctx context.Context, req ApprovalAuthorizationRequest) (map[string]any, map[string]any, ApprovalIdentity, error) {
