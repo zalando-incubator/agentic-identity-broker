@@ -1493,8 +1493,8 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, w.Code)
-	assert.Contains(t, w.Body.String(), "refresh_unavailable")
+	require.Equal(t, http.StatusConflict, evidence.Fact(t, "status", w.Code))
+	assert.Contains(t, evidence.Fact(t, "body", w.Body.String()), "refresh_unavailable")
 }
 
 func TestRefreshSession_ReturnsConflictForAClientIDInvalidatedSessionWithARefreshToken(t *testing.T) {
@@ -1540,8 +1540,8 @@ func TestRefreshSession_ReturnsConflictForAClientIDInvalidatedSessionWithARefres
 
 	router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusConflict, evidence.Fact(t, "status", w.Code))
-	assert.Contains(t, evidence.Fact(t, "body", w.Body.String()), "refresh_unavailable")
+	require.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "refresh_unavailable")
 }
 
 func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testing.T) {

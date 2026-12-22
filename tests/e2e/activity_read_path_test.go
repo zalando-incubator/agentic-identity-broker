@@ -181,7 +181,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US1.1 from specs/20261202-084134-activity-read-path/spec.md (User Story 1)
-		It("returns the revocation with IDs and recorded names after the grant is gone", func(ctx SpecContext) {
+		It("returns the revocation with IDs and recorded names after the grant is gone", example("observability-and-audit.activity.own-revocation"), func(ctx SpecContext) {
 			By("the consent API reporting no grant for the agent")
 			resp, err := server.AuthenticatedGET("/api/consent/agents/"+agent.ID.String()+"/grants", alice)
 			Expect(err).NotTo(HaveOccurred())
@@ -222,7 +222,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US1.2 from specs/20261202-084134-activity-read-path/spec.md (User Story 1)
-		It("returns only the documented members of the entry", func() {
+		It("returns only the documented members of the entry", example("observability-and-audit.activity.documented-members"), func() {
 			stored := helpers.CommittedDomainEvents(db)
 			Expect(stored).To(HaveLen(1))
 			occurrence := stored[0]
@@ -269,7 +269,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US1.4 from specs/20261202-084134-activity-read-path/spec.md (User Story 1)
-		It("returns 401 without event data when no user is authenticated", func() {
+		It("returns 401 without event data when no user is authenticated", example("observability-and-audit.activity.unauthenticated"), func() {
 			status, _, body := read("", "")
 			Expect(status).To(Equal(http.StatusUnauthorized))
 			Expect(body).To(MatchJSON(`{"error":"missing or empty principal"}`))
@@ -325,7 +325,7 @@ var _ = Describe("Activity read path", func() {
 			})
 
 			// Scenario US1.5 from specs/20261202-084134-activity-read-path/spec.md (User Story 1)
-			It("keeps the recorded agent name after the agent is renamed and deleted", func() {
+			It("keeps the recorded agent name after the agent is renamed and deleted", example("observability-and-audit.activity.recorded-name"), func() {
 				activity, body := page(alice, "")
 				Expect(activity.Data).To(HaveLen(1))
 				Expect(activity.Data[0].Attributes["references"]).To(ContainElement(
@@ -337,7 +337,7 @@ var _ = Describe("Activity read path", func() {
 
 	Context("when the ledger is enabled and Alice has no stored events", func() {
 		// Scenario US1.3 from specs/20261202-084134-activity-read-path/spec.md (User Story 1)
-		It("returns an empty list without a cursor when the user has no events", func() {
+		It("returns an empty list without a cursor when the user has no events", example("observability-and-audit.activity.no-events"), func() {
 			activity, body := page(alice, "")
 			Expect(activity.Data).To(BeEmpty())
 			Expect(body).To(MatchJSON(`{"data":[]}`))
@@ -374,7 +374,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US2.1 from specs/20261202-084134-activity-read-path/spec.md (User Story 2)
-		It("returns only the reader's own revocation", func() {
+		It("returns only the reader's own revocation", example("observability-and-audit.activity.own-events-only"), func() {
 			activity, body := page(bob, "")
 			Expect(activity.Data).To(HaveLen(1))
 			Expect(activity.Data[0].Attributes).To(HaveKeyWithValue("grant_id", bobGrant.String()))
@@ -387,7 +387,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US2.2 from specs/20261202-084134-activity-read-path/spec.md (User Story 2)
-		It("rejects a request that names another user", func() {
+		It("rejects a request that names another user", example("observability-and-audit.activity.other-user-rejected"), func() {
 			expectRejected(bob, "?principal="+url.QueryEscape(alice), unsupportedQuery)
 		})
 	})
@@ -399,7 +399,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US2.3 from specs/20261202-084134-activity-read-path/spec.md (User Story 2)
-		It("returns neither an event without a principal nor one with a different-case principal", func() {
+		It("returns neither an event without a principal nor one with a different-case principal", example("observability-and-audit.activity.exact-principal"), func() {
 			Expect(helpers.CommittedDomainEvents(db)).To(HaveLen(2))
 			_, body := page(alice, "")
 			Expect(body).To(MatchJSON(`{"data":[]}`))
@@ -416,7 +416,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US2.4 from specs/20261202-084134-activity-read-path/spec.md (User Story 2)
-		It("hides an event that is not a supported activity event", func() {
+		It("hides an event that is not a supported activity event", example("observability-and-audit.activity.unsupported-event"), func() {
 			activity, body := page(alice, "")
 			Expect(activity.ids()).To(Equal([]string{supported.ID.String()}))
 			Expect(body).NotTo(ContainSubstring(unsupported.ID.String()))
@@ -463,7 +463,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US3.1 from specs/20261202-084134-activity-read-path/spec.md (User Story 3)
-		It("returns each entry one time when the cursor is followed to the end", func() {
+		It("returns each entry one time when the cursor is followed to the end", example("observability-and-audit.activity.paging"), func() {
 			first, _ := page(alice, "?limit=2")
 			Expect(first.ids()).To(Equal([]string{newest.ID.String(), middle.ID.String()}))
 			Expect(first.NextCursor).NotTo(BeEmpty())
@@ -483,7 +483,7 @@ var _ = Describe("Activity read path", func() {
 			})
 
 			// Scenario US3.5 from specs/20261202-084134-activity-read-path/spec.md (User Story 3)
-			It("returns the same second page after a new revocation", func() {
+			It("returns the same second page after a new revocation", example("observability-and-audit.activity.stable-page"), func() {
 				Expect(helpers.CommittedDomainEvents(db)).To(HaveLen(4))
 				secondPageAfter, _ := page(alice, "?limit=2&cursor="+firstPage.NextCursor)
 				Expect(secondPageAfter).To(Equal(secondPageBefore))
@@ -554,7 +554,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US3.4 from specs/20261202-084134-activity-read-path/spec.md (User Story 3)
-		It("keeps isolation on every page and for a cursor of another user", func() {
+		It("keeps isolation on every page and for a cursor of another user", example("observability-and-audit.activity.cursor-of-another-user"), func() {
 			first, _ := page(alice, "?limit=1")
 			Expect(first.Data).To(HaveLen(1))
 			seen := first.ids()
@@ -581,7 +581,7 @@ var _ = Describe("Activity read path", func() {
 		BeforeEach(func() { seedRevocation(alice, base) })
 
 		// Scenario US3.6 from specs/20261202-084134-activity-read-path/spec.md (User Story 3)
-		It("rejects a cursor that cannot be read and a limit outside 1 to 100", func() {
+		It("rejects a cursor that cannot be read and a limit outside 1 to 100", example("observability-and-audit.activity.invalid-paging-input"), func() {
 			for query, message := range map[string]string{
 				"?cursor=not-a-cursor": invalidCursor,
 				"?cursor=":             invalidCursor,
@@ -613,7 +613,7 @@ var _ = Describe("Activity read path", func() {
 		})
 
 		// Scenario US4.1 from specs/20261202-084134-activity-read-path/spec.md (User Story 4)
-		It("returns 404 without event data when the ledger is disabled", func() {
+		It("returns 404 without event data when the ledger is disabled", example("observability-and-audit.activity.ledger-off"), func() {
 			Expect(helpers.CommittedDomainEvents(db)).To(HaveLen(1))
 			status, cacheControl, body := read(alice, "")
 			Expect(status).To(Equal(http.StatusNotFound))

@@ -406,6 +406,162 @@ record for the deletion and counts nothing. `example:observability-and-audit.led
 Retention runs only while the ledger is on. The first run is at start, and shutdown stops the
 runs. A broker that starts with the ledger off leaves old rows in the table. `example:observability-and-audit.ledger.retention-follows-switch`
 
+### A user reads their own activity
+
+The ledger also has a reader: the user that an event belongs to. With the ledger on, a signed-in
+user reads their own stored events with `GET /api/me/activity`. The request has no input that
+selects a user. An event belongs to the user whose **Principal** is the stored `principal` of the
+row.
+
+In these scenarios the agent has the name *Test Agent Valid*, and the second user is
+`another-user@example.com`.
+
+Alice revokes her grant. The consent API then reports no grant for the agent. Her activity still
+shows what happened: `example:observability-and-audit.activity.own-revocation`
+
+```http example="observability-and-audit.activity.own-revocation"
+GET /api/me/activity HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{
+  "data": [
+    {
+      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "attributes": {
+        "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+        "grant_id": "990e8400-e29b-41d4-a716-446655440020",
+        "granted_permission_sets": [
+          {"permission_set_id": "00000000-0000-0000-0000-000000000001"}
+        ],
+        "references": [
+          {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Test Agent Valid"},
+          {"type": "permission_set", "id": "00000000-0000-0000-0000-000000000001", "display_name": "Default Test Permission Set"},
+          {"type": "service", "id": "00000000-0000-0000-0000-000000000002", "display_name": "Test Service 00000000-0000-0000-0000-000000000002"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+The entry has the ID and the event time of the ledger row. A second read gives the same answer,
+and a read adds no row to the ledger.
+
+An entry is not the ledger row. It has [four members](assert:observability-and-audit.activity.documented-members "response.body.data[0].size() == 4 where request.method == 'GET'"): `id`, `event`, `occurred_at`, and
+`attributes`. For a revocation the attributes are at most the [four](assert:observability-and-audit.activity.documented-members "response.body.data[0].attributes.size() == 4 where request.method == 'GET'") of the block above. The
+response does not contain the `principal`, the `actor`, the `trace_id`, the time of storage, the
+`valid_until`, `updated_at`, and `revoked_at` of the grant, or the IDs of the granted
+capabilities. `example:observability-and-audit.activity.documented-members`
+
+The names in `references` are those of the time of the event. After an administrator renames the
+agent and deletes it, the entry still says [`Test Agent Valid`](assert:observability-and-audit.activity.recorded-name "response.body.data[0].attributes.references[0].display_name where last"), and the new name is not in
+the response. `example:observability-and-audit.activity.recorded-name`
+
+A user without stored events gets an empty list, not an error: `example:observability-and-audit.activity.no-events`
+
+```http example="observability-and-audit.activity.no-events"
+GET /api/me/activity HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{
+  "data": []
+}
+```
+
+A request without an authenticated user gets [`401`](assert:observability-and-audit.activity.unauthenticated "response.status where !('x-remote-user' in request.headers)") and no event data. `example:observability-and-audit.activity.unauthenticated`
+
+#### Nobody sees an event of another user
+
+Alice and the second user each revoke a grant for the same agent. The second user reads
+[one entry](assert:observability-and-audit.activity.own-events-only "response.body.data.size() == 1 where request.method == 'GET'"), their own. Neither the ID of Alice's event nor the ID of her grant is in the
+response. `example:observability-and-audit.activity.own-events-only`
+The second user cannot ask for the events of Alice. The request
+[`GET /api/me/activity?principal=user%40example.com`](assert:observability-and-audit.activity.other-user-rejected "request.method + ' ' + request.target where last") gets [`400`](assert:observability-and-audit.activity.other-user-rejected "response.status where last") with the message
+[`query parameter is not supported`](assert:observability-and-audit.activity.other-user-rejected "response.body.message where last"). `example:observability-and-audit.activity.other-user-rejected`
+
+The comparison of principals is exact. A row without a principal belongs to nobody, and a row
+whose principal differs from Alice's only in the case of one letter is not hers. With only these
+two rows in the ledger, Alice reads [an empty list](assert:observability-and-audit.activity.exact-principal "response.body.data.size() == 0"). `example:observability-and-audit.activity.exact-principal`
+
+One event is a supported activity event today: `consent.grant.revoked`. A row of Alice with
+another event, here `consent.grant.created`, is not returned, and the response does not contain
+its ID or its event name. `example:observability-and-audit.activity.unsupported-event`
+
+#### Paging through a long history
+
+The newest entry comes first. The query parameter `limit` sets the size of a page. A response has
+`next_cursor` only when a further page exists. Alice has three revocations and asks for two: `example:observability-and-audit.activity.paging`
+
+```http example="observability-and-audit.activity.paging"
+GET /api/me/activity?limit=2 HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{
+  "data": [
+    {
+      "id": "01a23640-2f3a-7b12-8e30-e17c4055a098",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:25:00.123456Z",
+      "…": "…"
+    },
+    {
+      "id": "01a23640-2f3a-77d2-976d-8da7c5547dbf",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:20:00.123456Z",
+      "…": "…"
+    }
+  ],
+  "next_cursor": "…"
+}
+```
+
+She sends the value of `next_cursor` as the query parameter `cursor`. The second page has
+[one entry](assert:observability-and-audit.activity.paging "response.body.data.size() == 1 where 'cursor' in request.query"), the oldest, and [no `next_cursor`](assert:observability-and-audit.activity.paging "!('next_cursor' in response.body) where 'cursor' in request.query"). Each entry was returned one time.
+
+A cursor is a place in the history, not a page number. Alice reads the first page and then
+revokes another grant. The same cursor still returns the same second page; the new entry does not
+move it. `example:observability-and-audit.activity.stable-page`
+
+A cursor does not carry the identity of the reader. The revocations of Alice and the second user
+alternate in time. Alice pages through hers one at a time and sees only her own. The second user
+then sends a cursor that Alice got, and reads [two entries](assert:observability-and-audit.activity.cursor-of-another-user "response.body.data.size() == 2 where last"), both their own. `example:observability-and-audit.activity.cursor-of-another-user`
+
+The broker rejects wrong paging input with `400`; it does not correct it. `?limit=101` and
+`?limit=0` get the message [`limit must be between 1 and 100`](assert:observability-and-audit.activity.invalid-paging-input "response.body.message where request.target.endsWith('?limit=101') || request.target.endsWith('?limit=0')"). A cursor that the broker cannot
+read, such as `?cursor=not-a-cursor`, gets [`cursor is not valid`](assert:observability-and-audit.activity.invalid-paging-input "response.body.message where request.target.endsWith('?cursor=not-a-cursor')"). An empty or repeated
+parameter is rejected in the same way. `example:observability-and-audit.activity.invalid-paging-input`
+
+#### Activity is unavailable while the ledger is off
+
+With `domain_events.enabled` set to `false`, the broker serves no activity. This holds also when
+the table still has a row of Alice from an earlier time: `example:observability-and-audit.activity.ledger-off`
+
+```http example="observability-and-audit.activity.ledger-off"
+GET /api/me/activity HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 404 Not Found
+Cache-Control: no-store
+
+{
+  "error": "not found",
+  "message": "activity is not available"
+}
+```
+
+The answer contains no event data.
+
 ## The system in aggregate
 
 Metrics have no user in them. No metric carries a principal, a session ID, or a grant ID.
@@ -482,8 +638,13 @@ who must act from a system that is broken. The span never carries the requested 
 - Audit records for services, stored credentials, signing keys, and token issuance other than
   impersonation.
 - Audit records for the creation and the deletion of a capability group.
-- Other events in the ledger, and any API or screen that reads it. Only `consent.grant.revoked`
-  is selected, and tests read the table directly.
+- Other events in the ledger and in activity. Only `consent.grant.revoked` is selected.
+- A screen that shows activity. The broker has none; activity is an API.
+- Activity entries whose stored attributes or references have an unexpected form, and the order
+  of entries with the same event time. Scenarios cover them; this page does not show them.
+- Activity under a principal policy that changes principals. The decision makes activity
+  unavailable then. Only unit tests cover it.
+- The effect of retention on activity, and filters on activity. No scenario shows them.
 - A ledger write that times out, and a broker that stops between the commit and the ledger write.
   The decision accepts that such a row can be missing. No scenario shows either case.
 - Retention with more than one broker replica, and the time within which an expired row is
@@ -498,19 +659,21 @@ who must act from a system that is broken. The span never carries the requested 
 
 The behavior on this page was decided in `specs/017-opentelemetry-support/spec.md`,
 `specs/027-extproc-otel/spec.md`, `specs/033-request-security-context/spec.md`, the metrics
-part of `specs/053-session-auto-refresh/spec.md`, and
-`specs/20261118-125900-domain-event-ledger/spec.md`. The audit records for capabilities come from
+part of `specs/053-session-auto-refresh/spec.md`, `specs/20261118-125900-domain-event-ledger/spec.md`, and
+`specs/20261202-084134-activity-read-path/spec.md`. The audit records for capabilities come from
 `specs/20261127-140720-capability-model/spec.md`. The decisions are
 `adrs/011-opentelemetry-provider-pattern.md`, `adrs/027-extproc-telemetry-shared-dependency.md`,
 `adrs/20261118-125900-domain-events-as-typed-log-records.md`,
 `adrs/20261202-115313-domain-event-references.md`,
+`adrs/20261216-071624-activity-owner-matching-and-pagination.md`,
 and `adrs/033-request-security-context-propagation.md`. The
 binding standards are `coding-standards/OPENTELEMETRY.md` and `coding-standards/LOGGING.md`. The
 options are in `docs/configuration.md`. The scenarios are in `tests/e2e/telemetry_test.go`,
 `tests/e2e/request_security_context_test.go`, `tests/e2e/session_metrics_test.go`,
 `tests/e2e/extproc/telemetry_test.go`, `tests/e2e/extproc/request_trace_context_test.go`,
 `tests/e2e/extproc/agentgateway_otel_e2e_test.go`, `tests/e2e/grant_diagnostics_test.go`,
-`tests/e2e/domain_event_ledger_test.go`, and `tests/integration/grant_lifecycle_audit_test.go`.
-The ledger scenarios use the embedded PostgreSQL server of the suite. Unit tests under `internal/` prove the child
+`tests/e2e/domain_event_ledger_test.go`, `tests/e2e/activity_read_path_test.go`, and `tests/integration/grant_lifecycle_audit_test.go`.
+The activity operation is in `api/enduser/openapi.yaml`.
+The ledger and activity scenarios use the embedded PostgreSQL server of the suite. Unit tests under `internal/` prove the child
 spans, the telemetry configuration, the key audit records, and the ledger's configuration,
 principal policy, log level, and retention switch.
