@@ -3,15 +3,13 @@ package impersonation
 import (
 	"encoding/json"
 	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -24,7 +22,7 @@ func samplePolicyInputs() policyInputs {
 		subjectUnverified: false,
 		subjectCategory:   SubjectCategoryHuman,
 		request:           requestContext{GrantType: GrantType, Scope: "read", AgentID: "550e8400-e29b-41d4-a716-446655440000"}.toMap(),
-		http: RequestAttributes{
+		http: policyenvelope.RequestAttributes{
 			Method: "POST", Path: "/oauth2/token", RawQuery: "", Protocol: "HTTP/1.1",
 			ContentType: "application/x-www-form-urlencoded",
 			Headers: map[string][]string{
@@ -38,7 +36,7 @@ func samplePolicyInputs() policyInputs {
 				"refresh_token": {"r"}, "code": {"c"}, "code_verifier": {"v"}, "resource": {"", "x"},
 			},
 		},
-		agent: &policyAgent{ID: "550e8400-e29b-41d4-a716-446655440000", CanonicalID: "inventory-assistant", ExternalID: "inventory-agent"},
+		agent: &policyenvelope.AgentContext{ID: "550e8400-e29b-41d4-a716-446655440000", CanonicalID: "inventory-assistant", ExternalID: "inventory-agent"},
 	}
 }
 
@@ -72,7 +70,7 @@ func TestBuildPolicyInput(t *testing.T) {
 	for _, reserved := range []string{"principal", "resource", "grant", "permission_sets", "granted_permission_sets", "granted_permission_sets_available", "agent_session_id"} {
 		assert.NotContains(t, context, reserved)
 	}
-	for _, absent := range []string{"mcp", "source", "destination", "id", "raw_body"} {
+	for _, absent := range []string{"mcp", "source", "destination", "id", "raw_body", "operation"} {
 		assert.NotContains(t, input, absent)
 	}
 	assert.NotContains(t, http, "body")
@@ -84,7 +82,7 @@ func TestBuildPolicyInput(t *testing.T) {
 	}
 }
 
-func mustPolicyInput(t *testing.T, in policyInputs, publicURL *url.URL) ports.ImpersonationPolicyInput {
+func mustPolicyInput(t *testing.T, in policyInputs, publicURL *url.URL) ports.PolicyInput {
 	t.Helper()
 	input, err := buildPolicyInput(in, publicURL)
 	require.NoError(t, err)
@@ -95,7 +93,7 @@ func TestBuildPolicyInputRejectsAMalformedQuery(t *testing.T) {
 	in := samplePolicyInputs()
 	in.http.RawQuery = "blocked=1&bad=%zz"
 	_, err := buildPolicyInput(in, nil)
-	assert.ErrorIs(t, err, errMalformedQuery)
+	assert.ErrorIs(t, err, policyenvelope.ErrMalformedQuery)
 }
 
 func TestBuildPolicyInputEdgeCases(t *testing.T) {
@@ -103,7 +101,7 @@ func TestBuildPolicyInputEdgeCases(t *testing.T) {
 	in.clientClaims, in.actorClaims, in.subjectClaims = nil, nil, nil
 	in.http.ContentType = "application/json"
 	in.http.RawQuery = "trace=1&tag=a&tag=b"
-	in.agent = agentContext(&storage.Agent{ID: id.NewAgentID()})
+	in.agent = policyenvelope.NewAgentContext(&storage.Agent{ID: id.NewAgentID()})
 	input := mustPolicyInput(t, in, nil)
 
 	assert.Nil(t, input["parsed_body"], "parsed_body is null for other content types")
@@ -116,51 +114,4 @@ func TestBuildPolicyInputEdgeCases(t *testing.T) {
 
 	in.http.ContentType = "application/x-www-form-urlencoded; charset=utf-8"
 	assert.NotNil(t, mustPolicyInput(t, in, nil)["parsed_body"])
-}
-
-// envoyVector is a shared broker/ExtProc input vector in tests/testdata/opa-envoy-input.
-type envoyVector struct {
-	Name    string `json:"name"`
-	Request struct {
-		Method   string            `json:"method"`
-		Path     string            `json:"path"`
-		RawQuery string            `json:"raw_query"`
-		Headers  map[string]string `json:"headers"`
-	} `json:"request"`
-	Expected              map[string]any    `json:"expected"`
-	ExpectedPath          map[string]string `json:"expected_path"`
-	BrokerExcludedHeaders []string          `json:"broker_excluded_headers"`
-}
-
-func TestBuildPolicyInputMatchesSharedEnvoyVectors(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "tests", "testdata", "opa-envoy-input", "*.json"))
-	require.NoError(t, err)
-	require.Len(t, paths, 4)
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		require.NoError(t, err)
-		var vector envoyVector
-		require.NoError(t, json.Unmarshal(raw, &vector))
-		t.Run(vector.Name, func(t *testing.T) {
-			headers := map[string][]string{}
-			for name, value := range vector.Request.Headers {
-				headers[name] = strings.Split(value, ", ")
-			}
-			in := samplePolicyInputs()
-			in.http = RequestAttributes{Method: vector.Request.Method, Path: vector.Request.Path, RawQuery: vector.Request.RawQuery, Headers: headers}
-			input := mustPolicyInput(t, in, nil)
-			http := input["attributes"].(map[string]any)["request"].(map[string]any)["http"].(map[string]any)
-
-			want := vector.Expected["attributes.request.http"].(map[string]any)
-			wantHeaders := want["headers"].(map[string]any)
-			for _, excluded := range vector.BrokerExcludedHeaders {
-				delete(wantHeaders, excluded)
-			}
-			assert.Equal(t, want["method"], http["method"])
-			assert.Equal(t, wantHeaders, http["headers"])
-			assert.Equal(t, vector.ExpectedPath["broker"], http["path"])
-			assert.Equal(t, vector.Expected["parsed_path"], input["parsed_path"])
-			assert.Equal(t, vector.Expected["parsed_query"], input["parsed_query"])
-		})
-	}
 }

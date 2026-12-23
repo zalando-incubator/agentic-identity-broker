@@ -243,7 +243,7 @@ func (h *ServicesHandler) setDiscoveryResponseDeadline(w http.ResponseWriter, r 
 	return true
 }
 
-// CreateService handles POST /api/third-party/oauth2/clients
+// CreateService handles POST /api/services
 func (h *ServicesHandler) CreateService(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -713,7 +713,7 @@ func (h *ServicesHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ListServices handles GET /api/third-party/oauth2/clients
+// ListServices handles GET /api/services
 func (h *ServicesHandler) ListServices(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "Prefer")
 	ctx := r.Context()

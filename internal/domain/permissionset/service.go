@@ -26,7 +26,7 @@ type psCacheEntry struct {
 // Includes TTL caching, validation, and deletion protection.
 type Service struct {
 	repo         ports.PermissionSetRepository
-	grantRepo    ports.UserGrantRepository
+	grantRepo    ports.PermissionSetGrantReferenceCounter
 	capabilities capability.Resolver
 	agents       ports.AgentPermissionSetReferenceRepository
 	writeLock    ports.CapabilityModelWriteLock
@@ -44,7 +44,7 @@ const defaultCacheTTL = 60 * time.Second
 
 // NewPermissionSetService creates a new PermissionSetService with TTL caching.
 // Background eviction goroutine is started automatically.
-func NewPermissionSetService(repo ports.PermissionSetRepository, grantRepo ports.UserGrantRepository, logger *slog.Logger) *Service {
+func NewPermissionSetService(repo ports.PermissionSetRepository, grantRepo ports.PermissionSetGrantReferenceCounter, logger *slog.Logger) *Service {
 	s := &Service{
 		repo:      repo,
 		grantRepo: grantRepo,
@@ -163,6 +163,16 @@ func (s *Service) Create(ctx context.Context, ps *storage.PermissionSet) error {
 	s.mu.Unlock()
 
 	return nil
+}
+
+// Forget drops the cached definitions of ids, so the next read loads them from the repository.
+// A reader that found a definition that may predate a recent write calls it before reading again.
+func (s *Service) Forget(ids []id.PermissionSetID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, psID := range ids {
+		delete(s.cache, psID)
+	}
 }
 
 // Get retrieves a permission set by ID.
@@ -390,7 +400,16 @@ func (s *Service) requirementsWith(ctx context.Context, agent *storage.Agent, up
 		sets[set.ID] = set
 		resolved = append(resolved, set)
 	}
-	defs, err := capability.Resolve(ctx, s.capabilities, capability.ReferencedIDs(resolved, nil))
+	for _, setID := range ids {
+		if _, ok := sets[setID]; !ok {
+			return nil, nil, storage.NewStorageError("UpdatePermissionSet", storage.ErrorKindValidation, nil, fmt.Sprintf("permission set %s does not exist", setID))
+		}
+	}
+	var entries []storage.CapabilityEntry
+	for _, set := range resolved {
+		entries = append(entries, set.Capabilities...)
+	}
+	defs, err := s.resolveEntries(ctx, "UpdatePermissionSet", entries)
 	if err != nil {
 		return nil, nil, err
 	}

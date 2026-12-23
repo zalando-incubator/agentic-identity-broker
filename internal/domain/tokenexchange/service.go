@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,8 +14,10 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/permissionset"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
@@ -38,6 +41,8 @@ import (
 // Thread-safe: All methods are safe for concurrent use. The service maintains
 // no mutable state, only dependency references.
 type TokenExchangeService struct {
+	callerPolicy *CallerPolicy
+	canonicalIDs ServiceCanonicalIDReader
 	capabilities capability.Resolver
 	// jwtValidator validates JWT signatures and claims
 	jwtValidator *JWTValidator
@@ -62,6 +67,11 @@ type TokenExchangeService struct {
 
 	// config provides token exchange configuration
 	config *ports.TokenExchangeConfig
+
+	// agentSubject holds the agent-subject branch dependencies; serviceAccountTokens hands out
+	// the linked account's token. Both fail closed when unset.
+	agentSubject         agentSubjectReaders
+	serviceAccountTokens ServiceAccountTokenProvider
 }
 
 // NewTokenExchangeService creates a new token exchange service.
@@ -111,7 +121,7 @@ func NewTokenExchangeService(
 	if config == nil {
 		return nil, fmt.Errorf("config cannot be nil")
 	}
-	if err := ValidateAuthorizationType(config.Authorization); err != nil {
+	if err := ValidateAuthorization(config.Authorization); err != nil {
 		return nil, err
 	}
 
@@ -127,24 +137,74 @@ func NewTokenExchangeService(
 	}, nil
 }
 
-// ValidateAuthorizationType accepts only CEL for ordinary third-party exchange, which has no OPA
-// engine; empty means the CEL default. OPA, in any letter case, is supported only on impersonation
-// rules, and every other value fails rather than being ignored.
-func ValidateAuthorizationType(cfg ports.AuthorizationConfig) error {
-	switch {
-	case cfg.Type == "" || cfg.Type == "cel":
+var authorizationRegoIdentifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// ValidateAuthorization checks raw caller-policy configuration without applying defaults.
+func ValidateAuthorization(cfg ports.AuthorizationConfig) error {
+	const base = "token_exchange.authorization."
+	switch cfg.Type {
+	case "", ports.AuthorizationTypeCEL:
+		if cfg.OPA != (ports.TokenExchangeOPAConfig{}) {
+			return errors.New(base + `opa: must be empty when type is "cel"`)
+		}
 		return nil
-	case strings.EqualFold(cfg.Type, "opa"):
-		return errors.New("token_exchange.authorization.type: OPA is supported only on impersonation rules")
+	case ports.AuthorizationTypeOPA:
+		if cfg.CEL != (ports.CELAuthorizationConfig{}) {
+			return errors.New(base + `cel: must be empty when type is "opa"`)
+		}
+	case ports.AuthorizationTypeCELOPA:
+		if strings.TrimSpace(cfg.CEL.Expression) == "" {
+			return errors.New(base + `cel.expression: must not be empty when type is "cel+opa"`)
+		}
+		if timeout := cfg.CEL.EvaluationTimeout; timeout != 0 && (timeout < 10*time.Millisecond || timeout > 5*time.Second) {
+			return errors.New(base + "cel.evaluation_timeout: must be zero or a duration between 10ms and 5s")
+		}
 	default:
-		return errors.New(`token_exchange.authorization.type: must be "cel"`)
+		return errors.New(base + `type: must be "cel", "opa" or "cel+opa"`)
 	}
+	engine := ports.OPAEngineConfig{Policy: cfg.OPA.Policy, StartupTimeout: cfg.OPA.StartupTimeout}
+	if engine.Policy == (ports.OPAPolicyLocation{}) {
+		return errors.New(base + "opa.policy: exactly one of policy.config_file and policy.path")
+	}
+	if err := ports.ValidateOPAEngine(engine, true); err != nil {
+		return fmt.Errorf("%sopa.%w", base, err)
+	}
+	if timeout := cfg.OPA.EvaluationTimeout; timeout != 0 && (timeout < 10*time.Millisecond || timeout > 5*time.Second) {
+		return errors.New(base + "opa.evaluation_timeout: must be zero or a duration between 10ms and 5s")
+	}
+	pkg := cfg.OPA.EffectivePackage()
+	if strings.HasPrefix(pkg, "data.") {
+		return errors.New(base + "opa.package: must be dot-separated Rego identifiers without data. prefix")
+	}
+	for _, part := range strings.Split(pkg, ".") {
+		if !authorizationRegoIdentifier.MatchString(part) {
+			return errors.New(base + "opa.package: must be dot-separated Rego identifiers without data. prefix")
+		}
+	}
+	if !authorizationRegoIdentifier.MatchString(cfg.OPA.EffectiveDecision()) {
+		return errors.New(base + "opa.decision: must be one Rego identifier")
+	}
+	return nil
 }
 
 // WithCapabilities sets the capability resolver that grant resolution uses. Grant coverage
 // fails closed without it.
 func (s *TokenExchangeService) WithCapabilities(capabilities capability.Resolver) *TokenExchangeService {
 	s.capabilities = capabilities
+	return s
+}
+
+// WithAgentSubject wires the agent-subject branch.
+func (s *TokenExchangeService) WithAgentSubject(deps AgentSubjectDependencies) *TokenExchangeService {
+	s.agentSubject = agentSubjectReaders{grants: deps.Grants, definitions: deps.Definitions, ceilings: deps.Ceilings, now: deps.Now}
+	s.serviceAccountTokens = deps.Tokens
+	return s
+}
+
+// WithCallerPolicy selects caller authorization and its canonical-ID projection reader.
+func (s *TokenExchangeService) WithCallerPolicy(policy *CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *TokenExchangeService {
+	s.callerPolicy = policy
+	s.canonicalIDs = canonicalIDs
 	return s
 }
 
@@ -155,7 +215,13 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 	if s.oauth2SessionService != nil {
 		consentBaseURL = s.oauth2SessionService.GetCallbackBaseURL()
 	}
+	callerPolicy := s.callerPolicy
+	if callerPolicy == nil && s.config != nil {
+		callerPolicy = unwiredCallerPolicy(s.config.Authorization, s.celEvaluator)
+	}
 	return &GrantResolver{
+		callerPolicy:         callerPolicy,
+		canonicalIDs:         s.canonicalIDs,
 		jwtValidator:         s.jwtValidator,
 		celEvaluator:         s.celEvaluator,
 		providerService:      s.providerService,
@@ -163,6 +229,7 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 		permissionSetService: s.permissionSetService,
 		capabilities:         s.capabilities,
 		agentRepository:      s.agentRepository,
+		agentSubject:         s.agentSubject,
 		consentBaseURL:       consentBaseURL,
 		serviceScope:         s.oauth2SessionService.ServiceScope,
 	}
@@ -215,6 +282,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	var serviceRef ServiceRef
 	var serviceScope string
 	var authRef AuthorizationRef
+	var decision PolicyDecisionRecord
 	stage := StageRequestValidation
 	defer func() {
 		if err == nil {
@@ -235,7 +303,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		if serviceScope != "" && tokenErr.ErrorURI() != "" {
 			tokenErr = tokenErr.WithScope(serviceScope)
 		}
-		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef)
+		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef).WithPolicyDecision(decision)
 	}()
 	if ctx.Err() != nil {
 		return nil, NewServerErrorWithCause("token exchange canceled", ctx.Err()).WithDiagnostic(NewDiagnostic(stage, DetailCallerCanceled))
@@ -253,20 +321,32 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		Resource:        req.Resource,
 		GrantType:       req.GrantType,
 		Scope:           req.Scope,
+		HTTP:            req.HTTP,
+		Operation:       "exchange",
 	})
 	if err != nil {
 		var tokenErr *TokenExchangeError
 		if errors.As(err, &tokenErr) {
+			decision = tokenErr.PolicyDecision()
 			stage = tokenErr.Diagnostic().Stage()
 			serviceRef = tokenErr.Service()
 			authRef = tokenErr.Authorization()
 		}
 		return nil, err
 	}
+	decision = resolved.PolicyDecision
+	if resolved.SubjectCategory == id.SubjectCategoryAgent {
+		serviceRef = ServiceRef{ID: resolved.Service.ID}
+		authRef = agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
+		authRef.SubjectCategory = id.SubjectCategoryAgent
+		stage = StageSessionLookup
+		return s.exchangeAgentSubject(ctx, resolved, serviceRef, authRef)
+	}
 	principal, agent, service, grant := resolved.Principal, resolved.Agent, resolved.Service, resolved.Grant
 	serviceRef = ServiceRef{ID: service.ID}
 	serviceScope = s.oauth2SessionService.ServiceScope(service)
 	authRef = authorizationRef(principal, agent.ID, grant)
+	authRef.SubjectCategory = id.SubjectCategoryHuman
 	serviceScopes := resolved.EffectiveScopes
 
 	// Step 10: Get valid access token with session metadata (with transparent refresh if needed)
@@ -281,7 +361,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	stage = StageSessionLookup
 	sessionCtx, sessionSpan := otel.Tracer("tokenexchange").Start(ctx, "tokenexchange.get_valid_access_token",
 		trace.WithSpanKind(trace.SpanKindInternal))
-	sessionObj, accessToken, err := s.oauth2SessionService.GetValidAccessToken(sessionCtx, principal, service.ID)
+	sessionObj, accessToken, err := s.oauth2SessionService.GetValidAccessTokenForService(sessionCtx, principal, service)
 	sessionSpan.End()
 	if err != nil {
 		diagnostic := sessionDiagnostic(err)
@@ -330,22 +410,107 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	)
 
 	// T051: Include granted_permission_sets in response (FR-012)
-	if len(grant.GrantedPermissionSets) > 0 {
-		psMap := make(map[string][]string, len(grant.GrantedPermissionSets))
-		for _, entry := range grant.GrantedPermissionSets {
-			included := capability.IncludedServices(entry.GrantedCapabilityIDs, resolved.Capabilities)
-			svcIDs := make([]string, len(included))
-			for i, svcID := range included {
-				svcIDs[i] = svcID.String()
-			}
-			psMap[entry.PermissionSetID.String()] = svcIDs
-		}
-		response.GrantedPermissionSets = psMap
-	}
+	response.GrantedPermissionSets = grantedPermissionSetMap(grant, resolved.Capabilities)
 	response.Principal = principal
 	response.AgentID = agent.ID.String()
+	response.SubjectCategory = id.SubjectCategoryHuman
 	response.Service = serviceRef
 	response.Authorization = authRef
+	response.PolicyDecision = decision
 
 	return response, nil
+}
+
+// grantedPermissionSetMap is the deprecated granted_permission_sets member: each granted set with
+// the services of its granted capabilities, or nil for a grant without entries.
+func grantedPermissionSetMap(grant *storage.UserGrant, defs capability.Definitions) map[string][]string {
+	if len(grant.GrantedPermissionSets) == 0 {
+		return nil
+	}
+	psMap := make(map[string][]string, len(grant.GrantedPermissionSets))
+	for _, entry := range grant.GrantedPermissionSets {
+		included := capability.IncludedServices(entry.GrantedCapabilityIDs, defs)
+		svcIDs := make([]string, len(included))
+		for i, svcID := range included {
+			svcIDs[i] = svcID.String()
+		}
+		psMap[entry.PermissionSetID.String()] = svcIDs
+	}
+	return psMap
+}
+
+// exchangeAgentSubject hands out the linked account's token for an agent subject that passed
+// every decision rule. The response carries no principal and no scope.
+func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolved *ResolvedGrant, serviceRef ServiceRef, authRef AuthorizationRef) (*TokenExchangeResponse, error) {
+	if s.serviceAccountTokens == nil {
+		return nil, NewServerErrorWithCause(agentSubjectNotConfiguredAt, errors.New("service-account token provider is not wired")).
+			WithDiagnostic(NewDiagnostic(StageSessionLookup, DetailInternalUnclassified))
+	}
+	result, err := s.serviceAccountTokens.ServiceAccountToken(ctx, oauth2session.ServiceAccountTokenRequest{
+		AgentID:         resolved.Agent.ID,
+		ServiceID:       resolved.Service.ID,
+		AccountID:       resolved.Account.ID,
+		EffectiveScopes: resolved.EffectiveScopes,
+	})
+	if err != nil {
+		return nil, serviceAccountTokenError(err)
+	}
+	if err := s.GrantResolver().recheckAgentAuthority(ctx, resolved); err != nil {
+		return nil, err
+	}
+	accessToken, err := result.Token.AccessToken.GetPlaintext()
+	if err != nil || accessToken == "" {
+		return nil, NewServerErrorWithCause("service-account token is unavailable", errors.New("token source returned no plaintext token")).
+			WithDiagnostic(NewDiagnostic(StageSessionLookup, DetailInternalUnclassified))
+	}
+	var expiresIn *int64
+	if result.Token.ExpiresAt != nil {
+		// A stored JWT that expired after the session service checked it is never handed out.
+		lifetime := result.Token.ExpiresAt.Sub(s.agentSubjectNow())
+		if lifetime <= 0 {
+			return nil, serviceAccountTokenError(oauth2session.ErrServiceAccountNotReady)
+		}
+		remaining := int64(lifetime.Seconds())
+		expiresIn = &remaining
+	}
+	response := NewTokenExchangeResponseFull(accessToken, result.Token.TokenType, AccessTokenType, "", "", expiresIn)
+	response.GrantedPermissionSets = grantedPermissionSetMap(resolved.Grant, resolved.Capabilities)
+	response.AgentID = resolved.Agent.ID.String()
+	response.SubjectCategory = id.SubjectCategoryAgent
+	response.ExcessScopes = result.ExcessScopes
+	response.Service = serviceRef
+	response.Authorization = authRef
+	response.PolicyDecision = resolved.PolicyDecision
+	return response, nil
+}
+
+// agentSubjectNow is the clock of the agent-subject branch.
+func (s *TokenExchangeService) agentSubjectNow() time.Time {
+	if s.agentSubject.now != nil {
+		return s.agentSubject.now()
+	}
+	return time.Now()
+}
+
+// serviceAccountTokenError maps the exchange-time conditions of a service-account token to an
+// agent-subject denial, and every other failure to a server error.
+func serviceAccountTokenError(err error) *TokenExchangeError {
+	switch {
+	case errors.Is(err, oauth2session.ErrServiceAccountGone):
+		return agentSubjectDenial(StageSessionLookup, agentDenialLinkMissing, DetailAccountLinkMissing).WithCause(err)
+	case errors.Is(err, oauth2session.ErrServiceAccountCeilingExceeded):
+		return agentSubjectDenial(StageSessionLookup, agentDenialCeilingExceeded, DetailAccountCeilingExceeded).WithCause(err)
+	case errors.Is(err, oauth2session.ErrServiceAccountKindUnsupported):
+		return agentSubjectDenial(StageSessionLookup, agentDenialKindUnsupported, DetailAccountKindUnsupported).WithCause(err)
+	case errors.Is(err, oauth2session.ErrServiceAccountNotReady):
+		return agentSubjectDenial(StageSessionLookup, agentDenialAccountNotReady, DetailAccountNotReady).WithCause(err)
+	case errors.Is(err, oauth2session.ErrServiceAccountDecryption):
+		return NewServerErrorWithCause("failed to read the service-account credential", err).
+			WithDiagnostic(NewDiagnostic(StageSessionLookup, DetailAccountDecryptionFailed))
+	case errors.Is(err, oauth2session.ErrServiceAccountUnavailable):
+		return NewServerErrorWithCause("failed to read the linked service account", err).
+			WithDiagnostic(NewDiagnostic(StageSessionLookup, DetailAccountRepositoryUnavailable))
+	default:
+		return NewServerErrorWithCause("failed to obtain the service-account token", err).WithDiagnostic(sessionDiagnostic(err))
+	}
 }

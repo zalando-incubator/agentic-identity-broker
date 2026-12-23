@@ -41,7 +41,8 @@ const (
 	// exchange, so a retry fails the same way until an operator fixes it.
 	OutcomeConfigurationError Outcome = "configuration_error"
 	// OutcomeInfrastructureError means storage, the signing key set, encryption, the provider, a CEL evaluation or
-	// the response write failed, or the failure is unclassified.
+	// the response write failed, the user reconnected the service during the exchange, or the failure is
+	// unclassified.
 	OutcomeInfrastructureError Outcome = "infrastructure_error"
 	// OutcomeCanceled means the request was canceled or its deadline passed before the broker finished it, usually
 	// because the caller disconnected.
@@ -124,11 +125,13 @@ const (
 	// claim that the token lacks, or an impersonation expression returned a value that is not a string or an empty
 	// identity.
 	DetailCELEvaluationFailed FailureDetail = "cel_evaluation_failed"
-	// DetailOPAEvaluationFailed means an impersonation rule's OPA policy failed, raised a built-in error, or timed
-	// out while it ran. The request fails without trying later rules.
+	// DetailOPAEvaluationFailed means an OPA policy failed, raised a built-in error, or timed out
+	// during third-party caller authorization or impersonation. The request fails closed;
+	// impersonation does not try later rules.
 	DetailOPAEvaluationFailed FailureDetail = "opa_evaluation_failed"
-	// DetailOPADecisionInvalid means an impersonation rule's OPA decision was undefined for the request or was not
-	// exactly one allow or deny object. Give the policy a default decision. Later rules are not tried.
+	// DetailOPADecisionInvalid means an OPA decision was undefined for the request or was not
+	// exactly one allow or deny object during third-party caller authorization or impersonation.
+	// Give the policy a default decision. Impersonation does not try later rules.
 	DetailOPADecisionInvalid FailureDetail = "opa_decision_invalid"
 	// DetailAgentMissing means no registered agent matches the agent ID that the token claims resolve to, or that the
 	// impersonation `audience` names, in which case the caller may have named the wrong agent.
@@ -215,6 +218,14 @@ const (
 	// DetailSessionRepositoryUnavailable means the broker could not read or lock the stored session, or read the
 	// service registration for a refresh.
 	DetailSessionRepositoryUnavailable FailureDetail = "session_repository_unavailable"
+	// DetailSessionChanged means the user reconnected the service while the broker refreshed or checked the stored
+	// session, twice for a token release, so the broker returned no token from either session. A retry uses the new
+	// session. It is not a storage failure.
+	DetailSessionChanged FailureDetail = "session_changed"
+	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
+	// released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or
+	// slow refreshes, not to a reconnect. A retry renews the token.
+	DetailRefreshedTokenExpired FailureDetail = "refreshed_token_expired"
 	// DetailSessionDecryptionFailed means the broker could not decrypt the session's stored tokens or the service's
 	// client secret, so check the encryption keys.
 	DetailSessionDecryptionFailed FailureDetail = "session_decryption_failed"
@@ -231,7 +242,8 @@ const (
 	// not read them during refresh.
 	DetailCredentialSourceUnavailable FailureDetail = "credential_source_unavailable" // #nosec G101 -- diagnostic detail code, not a credential.
 	// DetailCredentialIdentityChanged means the service's configured client ID differs from the one that the session
-	// recorded, or the session recorded none, so the user must reconnect.
+	// recorded, or the session recorded none, or an Admin update changed the service's client ID after the session was
+	// established (a Client-ID Invalidation, which a later change back does not undo), so the user must reconnect.
 	DetailCredentialIdentityChanged FailureDetail = "credential_identity_changed" // #nosec G101 -- diagnostic detail code, not a credential.
 	// DetailSessionScopeInsufficient means the user's stored session lacks scopes that the grant gives the agent for
 	// the service, so the user must reconnect the service, which helps only if the service registration requests those
@@ -279,6 +291,12 @@ const (
 	// TargetBrokerConfiguration means the broker configuration or an agent or service registration, which an
 	// operator must fix.
 	TargetBrokerConfiguration RecoveryTarget = "broker_configuration"
+	// TargetAgentDelegation means the agent's own grant, its declaration, its account link or the linked account's
+	// ceiling, which an administrator repairs for an agent subject; nobody can consent for an agent.
+	TargetAgentDelegation RecoveryTarget = "agent_delegation"
+	// TargetServiceAccount means the linked service account itself, such as its expired stored credential, which an
+	// administrator replaces.
+	TargetServiceAccount RecoveryTarget = "service_account"
 
 	// ExchangeThirdParty means the caller exchanged a subject token for the user's stored access token to a
 	// registered service.
@@ -294,9 +312,47 @@ const (
 	// agent, or the subject is a different registered agent.
 	DetailSubjectCategoryIneligible FailureDetail = "subject_category_ineligible"
 	// DetailSubjectCategoryUnsupported means the agent-subject expression matched, so the subject token is an
-	// agent's own token, which third-party exchange and access evaluation reject.
+	// agent's own token, which the approval endpoints reject.
 	DetailSubjectCategoryUnsupported FailureDetail = "subject_category_unsupported"
 )
+
+const (
+	// DetailGrantStale means the agent's own grant names a permission set or capability that the agent no longer
+	// declares, or misses one that is now mandatory, so an administrator must rewrite the grant.
+	DetailGrantStale FailureDetail = "grant_stale"
+	// DetailAccountLinkMissing means the agent links no service account for the requested service.
+	DetailAccountLinkMissing FailureDetail = "account_link_missing"
+	// DetailAccountCeilingExceeded means the agent's effective scopes for the service are not within the linked
+	// service account's ceiling.
+	DetailAccountCeilingExceeded FailureDetail = "account_ceiling_exceeded"
+	// DetailAccountKindUnsupported means the linked service account's kind cannot be used in this release.
+	DetailAccountKindUnsupported FailureDetail = "account_kind_unsupported"
+	// DetailAccountNotReady means the linked service account's status is not ready, for example because its stored
+	// JWT has expired. Only the exchange checks it.
+	DetailAccountNotReady FailureDetail = "account_not_ready"
+	// DetailAccountRepositoryUnavailable means the broker could not read the agent's account link or the linked
+	// service account.
+	DetailAccountRepositoryUnavailable FailureDetail = "account_repository_unavailable"
+	// DetailAccountDecryptionFailed means the broker could not decrypt the linked service account's credential, so
+	// check the encryption keys.
+	DetailAccountDecryptionFailed FailureDetail = "account_decryption_failed"
+)
+
+// NewDiagnosticFor classifies a failure for a subject of the given category. For an agent subject a grant denial
+// that would ask a user to consent asks an administrator to repair the agent's delegation instead; every other
+// classification, and every classification for a human or an unclassified subject, is that of NewDiagnostic.
+func NewDiagnosticFor(category id.SubjectCategory, stage FailureStage, detail FailureDetail) Diagnostic {
+	d := NewDiagnostic(stage, detail)
+	if category == id.SubjectCategoryAgent && d.action == RecoveryReconsent {
+		d.action, d.target = RecoveryFixConfiguration, TargetAgentDelegation
+	}
+	if category == id.SubjectCategoryAgent && detail == DetailAgentMissing {
+		// An agent subject naming an agent that is not registered, for example one an
+		// administrator removed, is a refusal like a missing grant, not a broker misconfiguration.
+		d.stage, d.outcome, d.action, d.target = StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation
+	}
+	return d
+}
 
 func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 	d := Diagnostic{outcome: OutcomeInfrastructureError, stage: boundedStage(stage), detail: detail,
@@ -339,6 +395,14 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageScopeValidation, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent
 	case DetailGrantRepositoryUnavailable:
 		d.stage = StageGrantAuthorization
+	case DetailGrantStale, DetailAccountLinkMissing, DetailAccountCeilingExceeded, DetailAccountKindUnsupported:
+		d.stage, d.outcome, d.action, d.target = StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation
+	case DetailAccountNotReady:
+		d.stage, d.outcome, d.action, d.target = StageSessionLookup, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetServiceAccount
+	case DetailAccountDecryptionFailed:
+		d.stage, d.action, d.target = StageSessionLookup, RecoveryFixConfiguration, TargetBrokerConfiguration
+	case DetailAccountRepositoryUnavailable:
+		// Read at grant authorization by the resolver and at session lookup by the exchange; retain the origin's stage.
 	case DetailSessionMissing:
 		d.stage, d.outcome, d.action, d.target = StageSessionLookup, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailAccessTokenExpired, DetailRefreshUnavailable, DetailCredentialIdentityChanged:
@@ -347,9 +411,9 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageRefresh, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailProviderClientRejected, DetailSessionConfiguration:
 		d.outcome, d.action, d.target = OutcomeConfigurationError, RecoveryFixConfiguration, TargetBrokerConfiguration
-	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid:
+	case DetailProviderRejected, DetailProviderUnavailable, DetailProviderResponseInvalid, DetailRefreshedTokenExpired:
 		d.stage = StageRefresh
-	case DetailSessionRepositoryUnavailable, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
+	case DetailSessionRepositoryUnavailable, DetailSessionChanged, DetailSessionDecryptionFailed, DetailSessionEncryptionFailed, DetailSessionPersistenceFailed,
 		DetailCredentialSourceUnavailable, DetailJWKSUnavailable, DetailCELEvaluationFailed, DetailInternalUnclassified:
 		// These failures can occur at more than one stage; retain the origin's stage.
 	case DetailSessionScopeInsufficient:

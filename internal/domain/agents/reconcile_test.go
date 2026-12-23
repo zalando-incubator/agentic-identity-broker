@@ -3,13 +3,17 @@ package agents
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -21,6 +25,180 @@ import (
 
 func desiredAgent() *storage.Agent {
 	return &storage.Agent{DisplayName: "Research", Description: "Definition", PermissionSets: testPermissionSets()}
+}
+
+func TestReconcileServiceAccountLinksLifecycle(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockAgentRepo()
+	repo.listByExternalIDFn = func(_ context.Context, externalID id.ExternalID) ([]*storage.Agent, error) {
+		for _, agent := range repo.agents {
+			if agent.ExternalID != nil && *agent.ExternalID == externalID {
+				return []*storage.Agent{agent.Copy()}, nil
+			}
+		}
+		return nil, nil
+	}
+	var logs bytes.Buffer
+	svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), true, nil)
+	svc.serviceAccounts = &linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+		return &model.ServiceAccount{ID: accountID, ServiceID: serviceID}, nil
+	}}
+	serviceA, serviceB := id.NewServiceID(), id.NewServiceID()
+	accountA, accountB := id.NewServiceAccountID(), id.NewServiceAccountID()
+	desired := desiredAgent()
+	desired.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceA: accountA}
+	created, outcome, err := svc.ReconcileByExternalID(ctx, "registry", desired, ReconcileInput{})
+	require.NoError(t, err)
+	require.Equal(t, ReconcileCreated, outcome)
+	assert.Equal(t, desired.ServiceAccountLinks, created.ServiceAccountLinks)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &fields))
+	assert.Equal(t, "agents.agent.created", fields["event"])
+	assert.Equal(t, map[string]any{serviceA.String(): accountA.String()}, fields["service_account_links"])
+	assert.NotContains(t, fields, "previous_observed_service_account_links")
+	logs.Reset()
+
+	stored := created.Copy()
+	stored.CreatedAt = time.Date(2026, 12, 1, 1, 2, 3, 123456789, time.UTC)
+	stored.UpdatedAt = stored.CreatedAt.Add(time.Hour)
+	repo.agents[stored.ID] = stored.Copy()
+	writes := 0
+	repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+		writes++
+		repo.agents[agent.ID] = agent.Copy()
+		return nil
+	}
+	t.Run("rebuilt map replay keeps timestamps and emits no audit", func(t *testing.T) {
+		replay := desired.Copy()
+		replay.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{serviceA: accountA}
+		got, result, err := svc.ReconcileByExternalID(ctx, "registry", replay, ReconcileInput{})
+		require.NoError(t, err)
+		assert.Equal(t, ReconcileUnchanged, result)
+		assert.Equal(t, stored, got)
+		assert.Zero(t, writes)
+		assert.Empty(t, logs.String())
+	})
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{"replace", map[id.ServiceID]id.ServiceAccountID{serviceB: accountB}},
+		{"nil clears", nil},
+		{"empty clears", map[id.ServiceID]id.ServiceAccountID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo.agents[stored.ID] = stored.Copy()
+			logs.Reset()
+			before := writes
+			candidate := desired.Copy()
+			candidate.ServiceAccountLinks = tc.links
+			got, result, err := svc.ReconcileByExternalID(ctx, "registry", candidate, ReconcileInput{})
+			require.NoError(t, err)
+			assert.Equal(t, ReconcileUpdated, result)
+			assert.True(t, maps.Equal(tc.links, got.ServiceAccountLinks))
+			assert.True(t, maps.Equal(tc.links, repo.agents[stored.ID].ServiceAccountLinks))
+			assert.Equal(t, stored.CreatedAt, got.CreatedAt)
+			assert.Equal(t, before+1, writes)
+			var audit map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &audit))
+			assert.Equal(t, "agents.agent.updated", audit["event"])
+			assert.Contains(t, audit, "service_account_links")
+			assert.Equal(t, map[string]any{serviceA.String(): accountA.String()}, audit["previous_observed_service_account_links"])
+			logs.Reset()
+			// nil and an empty desired map are the same definition after clearing.
+			replay := candidate.Copy()
+			if len(tc.links) == 0 {
+				replay.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{}
+			}
+			again, replayOutcome, err := svc.ReconcileByExternalID(ctx, "registry", replay, ReconcileInput{})
+			require.NoError(t, err)
+			assert.Equal(t, ReconcileUnchanged, replayOutcome)
+			assert.Equal(t, got, again)
+			assert.Equal(t, before+1, writes)
+			assert.Empty(t, logs.String())
+		})
+	}
+}
+
+type incidentGrantRepository struct {
+	row    *storage.UserGrant
+	writes int
+}
+
+func (r *incidentGrantRepository) Get(context.Context, id.AgentID) (*storage.UserGrant, error) {
+	return r.row.Copy(), nil
+}
+
+func (r *incidentGrantRepository) Save(context.Context, *storage.UserGrant, *storage.GrantRevision) (bool, error) {
+	r.writes++
+	return false, errors.New("incident changes must not save a grant")
+}
+
+func (r *incidentGrantRepository) Delete(context.Context, id.AgentID, *storage.GrantRevision) (*storage.UserGrant, error) {
+	r.writes++
+	return nil, errors.New("incident changes must not delete a grant")
+}
+
+var _ ports.AgentGrantRepository = (*incidentGrantRepository)(nil)
+
+func TestReconcileIncidentChangesPreserveSavedGrant(t *testing.T) {
+	for _, change := range []string{"remove link", "rebind smaller ceiling", "drop declaration", "new mandatory capability", "broaden declaration"} {
+		t.Run(change, func(t *testing.T) {
+			f := newCapabilityFixture()
+			repo := newMockAgentRepo()
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory))}
+			oldAccount, smaller := id.NewServiceAccountID(), id.NewServiceAccountID()
+			existing.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{f.serviceA: oldAccount}
+			repo.agents[existing.ID] = existing.Copy()
+			saved := &storage.UserGrant{ID: id.NewGrantID(), Version: 3, PrincipalKind: id.PrincipalKindAgent,
+				Principal: id.NewPrincipal(existing.ID.String()), AgentID: existing.ID,
+				GrantedPermissionSets: []storage.GrantedPermissionSetEntry{{PermissionSetID: f.set.ID, GrantedCapabilityIDs: []id.CapabilityID{f.capA}}}}
+			grants := &incidentGrantRepository{row: saved.Copy()}
+			reader := consent.NewAgentGrantService(grants, repo, slog.New(slog.DiscardHandler))
+			before, err := reader.Get(t.Context(), existing.ID.String())
+			require.NoError(t, err)
+			svc := f.service(repo)
+			accountReads := 0
+			svc.WithServiceAccounts(&linkAccountRepository{get: func(_ context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID) (*model.ServiceAccount, error) {
+				accountReads++
+				return &model.ServiceAccount{ID: accountID, ServiceID: serviceID, Kind: model.ServiceAccountKindJWTBearer, Scopes: []string{"smaller-than-a"}}, nil
+			}})
+			candidate := existing.Copy()
+			switch change {
+			case "remove link":
+				candidate.ServiceAccountLinks = nil
+			case "rebind smaller ceiling":
+				candidate.ServiceAccountLinks[f.serviceA] = smaller
+			case "drop declaration":
+				candidate.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capB, storage.RequirementTypeOptional))}
+			case "new mandatory capability":
+				candidate.PermissionSets = []storage.AgentPermissionSetEntry{f.entry(listed(f.capA, storage.RequirementTypeMandatory), listed(f.capB, storage.RequirementTypeMandatory))}
+			case "broaden declaration":
+				candidate.PermissionSets[0].Capabilities = nil
+			}
+			outcome, err := writeAgent(t, svc, repo, existing, candidate, "reconcile update")
+			require.NoError(t, err, "current definition validation must not consult or veto a stale saved grant")
+			assert.Equal(t, ReconcileUpdated, outcome)
+			assert.Equal(t, candidate.PermissionSets, repo.agents[existing.ID].PermissionSets)
+			assert.True(t, maps.Equal(candidate.ServiceAccountLinks, repo.agents[existing.ID].ServiceAccountLinks))
+			assert.Equal(t, len(candidate.ServiceAccountLinks), accountReads, "only linked-account ownership is checked")
+			after, err := reader.Get(t.Context(), existing.ID.String())
+			require.NoError(t, err)
+			assert.Equal(t, before, after, "GET returns saved IDs and revision, never repaired membership")
+			assert.Zero(t, grants.writes)
+			if change == "new mandatory capability" || change == "broaden declaration" {
+				defs := capability.NewDefinitions(mapValues(f.catalog.Definitions()))
+				selection, err := capability.AgentGrantSelection(candidate, map[id.PermissionSetID]*storage.PermissionSet{f.set.ID: f.set}, defs, saved.GrantedPermissionSets)
+				require.NoError(t, err)
+				if change == "new mandatory capability" {
+					assert.Contains(t, selection[0].GrantedCapabilityIDs, f.capB, "only an explicit grant rewrite fills new mandatory entries")
+				}
+				assert.Equal(t, []id.CapabilityID{f.capA}, after.Grant.GrantedPermissionSets[0].GrantedCapabilityIDs)
+			}
+		})
+	}
 }
 
 func TestReconcileLifecycle(t *testing.T) {
@@ -80,6 +258,168 @@ func TestReconcileLifecycle(t *testing.T) {
 	assert.False(t, changed.UpdatedAt.After(finished))
 	assert.Equal(t, 1, writes)
 	assert.Contains(t, logs.String(), `"event":"agents.agent.updated"`)
+}
+
+func TestReconcileAgentIconCreation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		icon    *string
+		present bool
+	}{
+		{name: "omitted"},
+		{name: "null", present: true},
+		{name: "value", icon: ptr.To(agentIconSource), present: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAgentRepo()
+			creates, updates := 0, 0
+			repo.listByExternalIDFn = func(_ context.Context, key id.ExternalID) ([]*storage.Agent, error) {
+				for _, agent := range repo.agents {
+					if agent.ExternalID != nil && *agent.ExternalID == key {
+						return []*storage.Agent{agent.Copy()}, nil
+					}
+				}
+				return nil, nil
+			}
+			repo.createFn = func(_ context.Context, agent *storage.Agent) error {
+				creates++
+				repo.agents[agent.ID] = agent.Copy()
+				return nil
+			}
+			repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+				updates++
+				repo.agents[agent.ID] = agent.Copy()
+				return nil
+			}
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), false, nil)
+			desired := desiredAgent()
+			desired.IconSVG = tc.icon
+			original := desired.Copy()
+			started := time.Now().UTC()
+			created, outcome, err := svc.ReconcileByExternalID(context.Background(), "registry", desired, ReconcileInput{IconSVGPresent: tc.present})
+			finished := time.Now().UTC()
+			require.NoError(t, err)
+			require.NotNil(t, created)
+			assert.Equal(t, ReconcileCreated, outcome)
+			assert.False(t, created.ID.IsZero())
+			want := original.Copy()
+			want.ID = created.ID
+			want.ExternalID = ptr.To(id.ExternalID("registry"))
+			want.CreatedAt = created.CreatedAt
+			want.UpdatedAt = created.CreatedAt
+			assert.Equal(t, want, created)
+			assert.False(t, created.CreatedAt.Before(started))
+			assert.False(t, created.CreatedAt.After(finished))
+			assert.Equal(t, 1, creates)
+			assert.Equal(t, 1, strings.Count(logs.String(), `"event":"agents.agent.created"`))
+			logs.Reset()
+			for range 2 {
+				got, result, err := svc.ReconcileByExternalID(context.Background(), "registry", desired.Copy(), ReconcileInput{IconSVGPresent: tc.present})
+				require.NoError(t, err)
+				assert.Equal(t, ReconcileUnchanged, result)
+				assert.Equal(t, created, got)
+			}
+			assert.Equal(t, 1, creates)
+			assert.Zero(t, updates)
+			assert.Empty(t, logs.String())
+			stored, err := repo.Get(context.Background(), created.ID)
+			require.NoError(t, err)
+			assert.Equal(t, created, stored)
+			assert.Equal(t, original, desired)
+		})
+	}
+}
+
+func TestReconcileAgentIconTransitions(t *testing.T) {
+	for _, tc := range agentIconTransitions() {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := desiredAgent()
+			existing.ID = id.NewAgentID()
+			existing.ExternalID = ptr.To(id.ExternalID("registry"))
+			existing.IconSVG = tc.stored
+			existing.CreatedAt = time.Date(2026, 1, 1, 12, 0, 0, 123456789, time.FixedZone("offset", 3600))
+			existing.UpdatedAt = existing.CreatedAt.Add(time.Hour)
+			original := existing.Copy()
+			repo := newMockAgentRepo()
+			repo.agents[existing.ID] = existing.Copy()
+			repo.listByExternalIDFn = func(context.Context, id.ExternalID) ([]*storage.Agent, error) {
+				return []*storage.Agent{repo.agents[existing.ID].Copy()}, nil
+			}
+			creates, updates := 0, 0
+			repo.createFn = func(context.Context, *storage.Agent) error { creates++; return nil }
+			repo.updateFn = func(_ context.Context, agent *storage.Agent) error {
+				updates++
+				repo.agents[agent.ID] = agent.Copy()
+				return nil
+			}
+			var logs bytes.Buffer
+			svc := NewService(repo, &mockServiceReqValidator{}, slog.New(slog.NewJSONHandler(&logs, nil)), false, nil)
+			desired := original.Copy()
+			desired.IconSVG = tc.desired
+			input := ReconcileInput{IconSVGPresent: tc.present}
+			started := time.Now().UTC()
+			got, outcome, err := svc.ReconcileByExternalID(context.Background(), "registry", desired, input)
+			finished := time.Now().UTC()
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			want := original.Copy()
+			want.IconSVG = tc.want
+			if tc.changed {
+				assert.Equal(t, ReconcileUpdated, outcome)
+				assert.Equal(t, 1, updates)
+				assert.False(t, got.UpdatedAt.Before(started))
+				assert.False(t, got.UpdatedAt.After(finished))
+				assert.Equal(t, time.UTC, got.UpdatedAt.Location())
+				want.UpdatedAt = got.UpdatedAt
+				assert.Equal(t, 1, strings.Count(logs.String(), `"event":"agents.agent.updated"`))
+			} else {
+				assert.Equal(t, ReconcileUnchanged, outcome)
+				assert.Zero(t, updates)
+				assert.Empty(t, logs.String())
+			}
+			assert.Equal(t, want, got)
+			writesBeforeReplay := updates
+			logs.Reset()
+			for range 2 {
+				replay, result, err := svc.ReconcileByExternalID(context.Background(), "registry", desired.Copy(), input)
+				require.NoError(t, err)
+				assert.Equal(t, ReconcileUnchanged, result)
+				assert.Equal(t, want, replay)
+			}
+			assert.Equal(t, writesBeforeReplay, updates)
+			assert.Zero(t, creates)
+			assert.Empty(t, logs.String())
+			stored, err := repo.Get(context.Background(), existing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, want, stored)
+			assert.Equal(t, original, existing)
+		})
+	}
+}
+
+func TestSameDefinitionAgentIcon(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		left  *string
+		right *string
+		equal bool
+	}{
+		{name: "both absent", equal: true},
+		{name: "added", right: ptr.To(agentIconSource)},
+		{name: "removed", left: ptr.To(agentIconSource)},
+		{name: "same value separate pointers", left: ptr.To(agentIconSource), right: ptr.To(agentIconSource), equal: true},
+		{name: "source differs only in formatting", left: ptr.To(agentIconSource), right: ptr.To(agentIconReplacement)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			left := desiredAgent()
+			left.IconSVG = tc.left
+			right := left.Copy()
+			right.IconSVG = tc.right
+			assert.Equal(t, tc.equal, sameDefinition(left, right))
+			assert.Equal(t, tc.equal, sameDefinition(right, left))
+		})
+	}
 }
 
 func TestReconcileFieldPolicy(t *testing.T) {
@@ -227,6 +567,9 @@ func TestReconcileDefinitionEquality(t *testing.T) {
 		{"allowed scope order", func(a *storage.Agent) {
 			a.AllowedScopes[0], a.AllowedScopes[1] = a.AllowedScopes[1], a.AllowedScopes[0]
 		}, false},
+		{"service account links", func(a *storage.Agent) {
+			a.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{id.NewServiceID(): id.NewServiceAccountID()}
+		}, false},
 		{"display name", func(a *storage.Agent) { a.DisplayName = "Changed" }, false},
 		{"description", func(a *storage.Agent) { a.Description = "Changed" }, false},
 		{"canonical", func(a *storage.Agent) { a.CanonicalID = nil }, false},
@@ -274,11 +617,15 @@ func TestSameDefinitionCoversEveryAgentField(t *testing.T) {
 		"ExternalID":           func(a *storage.Agent) { a.ExternalID = ptr.To(id.ExternalID("registry")) },
 		"DisplayName":          func(a *storage.Agent) { a.DisplayName = "Changed" },
 		"Description":          func(a *storage.Agent) { a.Description = "Changed" },
+		"IconSVG":              func(a *storage.Agent) { a.IconSVG = ptr.To(agentIconSource) },
 		"GovernanceURL":        func(a *storage.Agent) { a.GovernanceURL = ptr.To("https://example.com/gov") },
 		"UserDocumentationURL": func(a *storage.Agent) { a.UserDocumentationURL = ptr.To("https://example.com/docs") },
 		"AgentInterfaceURL":    func(a *storage.Agent) { a.AgentInterfaceURL = ptr.To("https://example.com/api") },
 		"ServiceRequirements": func(a *storage.Agent) {
 			a.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: id.NewServiceID(), RequirementType: storage.RequirementTypeOptional}}
+		},
+		"ServiceAccountLinks": func(a *storage.Agent) {
+			a.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{id.NewServiceID(): id.NewServiceAccountID()}
 		},
 		"PermissionSets": func(a *storage.Agent) {
 			a.PermissionSets = []storage.AgentPermissionSetEntry{{PermissionSetID: id.NewPermissionSetID(), RequirementType: storage.RequirementTypeOptional}}

@@ -1,0 +1,7 @@
+{
+  "revision": "synthetic-token-exchange-v1",
+  "roots": [
+    "aib/broker/token_exchange",
+    "cmdb"
+  ]
+}

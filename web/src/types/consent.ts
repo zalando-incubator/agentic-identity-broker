@@ -26,13 +26,15 @@ export interface UserInfo {
  * Returned by GET /api/consent/agents
  */
 export interface AgentDelegation {
+  iconSvg?: string | null;
+
   /** Unique agent identifier */
   agentId: string;
 
   /** Agent's display name shown to users */
   displayName: string;
 
-  /** URL to agent's logo/avatar */
+  /** @deprecated Use iconSvg for operator artwork. */
   logoUrl?: string;
 
   /** Number of active service grants for this agent */
@@ -50,6 +52,8 @@ export interface AgentDelegation {
  * Returned by GET /api/consent/agents/{id} (unified response)
  */
 export interface AgentDetail {
+  iconSvg?: string | null;
+
   /** Unique agent identifier */
   agentId: string;
 
@@ -59,7 +63,7 @@ export interface AgentDetail {
   /** Agent description/purpose */
   description: string;
 
-  /** URL to agent's logo/avatar */
+  /** @deprecated Use iconSvg for operator artwork. */
   logoUrl?: string;
 
   /** Link to agent governance documentation */
@@ -263,6 +267,7 @@ export interface GetAgentDetailResponse {
       client_id?: string;
       client_uris?: string[];
       display_name: string;
+      icon_svg?: string | null;
       description: string;
       governance_url?: string;
       user_documentation_url?: string;

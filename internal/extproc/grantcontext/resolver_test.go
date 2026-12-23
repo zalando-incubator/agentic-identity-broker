@@ -57,6 +57,46 @@ func permitUntil(deadline time.Time, principal string) Result {
 	return Result{Context: Context{Principal: principal}, Deadline: deadline}
 }
 
+func TestResolver_PolicyDenialAfterOriginalPermitExpiry(t *testing.T) {
+	for _, change := range []string{"revision", "labels"} {
+		t.Run(change, func(t *testing.T) {
+			clock := &fakeClock{now: time.Unix(1_000, 0)}
+			deadline := clock.Now().Add(time.Minute)
+			var deny atomic.Bool
+			evaluator := &scriptedEvaluator{respond: func(string, string) (Result, error) {
+				if deny.Load() {
+					return permitUntil(clock.Now().Add(time.Minute), "must-not-cache"), &PolicyDeniedError{}
+				}
+				return permitUntil(deadline, "alice"), nil
+			}}
+			r := newTestResolver(t, evaluator, clock)
+			first, hit, err := r.Resolve(context.Background(), "s", "https://a")
+			require.NoError(t, err)
+			assert.False(t, hit)
+			deny.Store(true)
+			clock.Advance(59 * time.Second)
+			cached, hit, err := r.Resolve(context.Background(), "s", "https://a")
+			require.NoError(t, err)
+			assert.True(t, hit)
+			assert.Equal(t, first, cached)
+			clock.Advance(time.Second)
+			for range 2 {
+				result, hit, err := r.Resolve(context.Background(), "s", "https://a")
+				var denied *PolicyDeniedError
+				require.ErrorAs(t, err, &denied)
+				assert.False(t, hit)
+				assert.Empty(t, result)
+			}
+			assert.Equal(t, int32(3), evaluator.calls.Load())
+			deny.Store(false)
+			deadline = clock.Now().Add(time.Minute)
+			_, hit, err = r.Resolve(context.Background(), "s", "https://a")
+			require.NoError(t, err, "denial is not cached")
+			assert.False(t, hit)
+		})
+	}
+}
+
 func TestResolver_CachesPermitUntilOriginalDeadline(t *testing.T) {
 	t.Parallel()
 	clock := &fakeClock{now: time.Unix(1_000, 0)}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 // ReconcileInput carries JSON presence independently of nullable values.
 type ReconcileInput struct {
+	IconSVGPresent     bool
 	CanonicalIDPresent bool
 	ExternalIDPresent  bool
 	ExternalIDNull     bool
@@ -90,9 +92,15 @@ func (s *Service) reconcileExistingLocked(ctx context.Context, desired *storage.
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := s.loadServiceAccountLinks(ctx, existing); err != nil {
+		return nil, 0, err
+	}
 	candidate := desired.Copy()
 	candidate.ExternalID = &selector
-	candidate, err = s.updateCandidate(ctx, existing, candidate, UpdateInput{CanonicalIDPresent: input.CanonicalIDPresent})
+	candidate, err = s.updateCandidate(ctx, existing, candidate, UpdateInput{
+		CanonicalIDPresent: input.CanonicalIDPresent,
+		IconSVGPresent:     input.IconSVGPresent,
+	})
 	if err != nil {
 		return nil, 0, err
 	}
@@ -118,7 +126,7 @@ func sameDefinition(a, b *storage.Agent) bool {
 		a.DisplayName != b.DisplayName || a.Description != b.Description || !samePointer(a.GovernanceURL, b.GovernanceURL) ||
 		!samePointer(a.UserDocumentationURL, b.UserDocumentationURL) || !samePointer(a.AgentInterfaceURL, b.AgentInterfaceURL) ||
 		!slices.EqualFunc(a.PermissionSets, b.PermissionSets, equalPermissionSetEntry) || !slices.Equal(a.RedirectURIs, b.RedirectURIs) || !slices.Equal(a.AllowedScopes, b.AllowedScopes) ||
-		!a.ObjectMetadata.Equal(b.ObjectMetadata) {
+		!maps.Equal(a.ServiceAccountLinks, b.ServiceAccountLinks) || !a.ObjectMetadata.Equal(b.ObjectMetadata) || !samePointer(a.IconSVG, b.IconSVG) {
 		return false
 	}
 	if !slices.EqualFunc(a.ServiceRequirements, b.ServiceRequirements, func(x, y storage.ServiceRequirement) bool {

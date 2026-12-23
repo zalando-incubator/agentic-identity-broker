@@ -54,13 +54,27 @@ type evaluationDenialBody struct {
 	Context  evaluationDenialReason `json:"context"`
 }
 
+type evaluationPolicyDenialBody struct {
+	Decision bool `json:"decision"`
+	Context  struct {
+		SubjectCategory string `json:"subject_category"`
+		ReasonAdmin     struct {
+			Code string `json:"code"`
+		} `json:"reason_admin"`
+	} `json:"context"`
+}
+
 type evaluationDenialReason struct {
-	ReasonAdmin struct {
+	SubjectCategory string `json:"subject_category,omitempty"`
+	ReasonAdmin     struct {
 		Code string `json:"code"`
 	} `json:"reason_admin"`
-	ReasonUser struct {
-		ConsentURL string `json:"consent_url"`
-	} `json:"reason_user"`
+	// ReasonUser is omitted for an agent subject: nobody can consent for an agent.
+	ReasonUser *evaluationReasonUser `json:"reason_user,omitempty"`
+}
+
+type evaluationReasonUser struct {
+	ConsentURL string `json:"consent_url"`
 }
 
 var errMalformedEvaluation = errors.New("malformed access evaluation request")
@@ -85,6 +99,7 @@ func (h *AuthZENEvaluationHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	req.HTTP = requestAttributes(r, nil)
 	decision := h.Evaluator.Evaluate(ctx, req, assertion)
 	httpmiddleware.FinalizeRequestSecurityContext(ctx)
 	h.observe(ctx, span, decision)
@@ -95,8 +110,17 @@ func (h *AuthZENEvaluationHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		writeEvaluationJSON(w, http.StatusOK, evaluationPermitBody{Decision: true, Context: decision.Context})
 	case tokenexchange.DecisionDeny:
 		body := evaluationDenialBody{}
+		body.Context.SubjectCategory = string(decision.Authorization.SubjectCategory)
 		body.Context.ReasonAdmin.Code = string(decision.Detail)
-		body.Context.ReasonUser.ConsentURL = decision.ConsentURL
+		if decision.ConsentURL != "" {
+			body.Context.ReasonUser = &evaluationReasonUser{ConsentURL: decision.ConsentURL}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeEvaluationJSON(w, http.StatusOK, body)
+	case tokenexchange.DecisionPolicyDeny:
+		body := evaluationPolicyDenialBody{}
+		body.Context.SubjectCategory = string(decision.Authorization.SubjectCategory)
+		body.Context.ReasonAdmin.Code = string(tokenexchange.DetailClientPolicyDenied)
 		w.Header().Set("Cache-Control", "no-store")
 		writeEvaluationJSON(w, http.StatusOK, body)
 	default:
@@ -223,6 +247,7 @@ func writeEvaluationError(w http.ResponseWriter, status int, challenge string) {
 		body = evaluationErrorBody{Error: "unauthorized", Message: "client authentication required"}
 	case http.StatusForbidden:
 		body = evaluationErrorBody{Error: "forbidden", Message: "caller is not authorized for access evaluation"}
+	case http.StatusServiceUnavailable:
 	default:
 		status = http.StatusInternalServerError
 	}
@@ -253,7 +278,7 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 	switch decision.Kind {
 	case tokenexchange.DecisionPermit:
 		attrs = append(attrs, attribute.String("access_evaluation.decision", "permit"), attribute.Int("access_evaluation.max_age", decision.MaxAge))
-	case tokenexchange.DecisionDeny:
+	case tokenexchange.DecisionDeny, tokenexchange.DecisionPolicyDeny:
 		event = "tokenexchange.access_evaluation.denied"
 		attrs = append(attrs, attribute.String("access_evaluation.decision", "deny"))
 	default:
@@ -281,6 +306,10 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 		logIDs = append(logIDs, slog.Any("service_id", decision.Service.ID))
 	}
 	authorization := decision.Authorization
+	agentSubject := authorization.SubjectCategory == id.SubjectCategoryAgent
+	if authorization.SubjectCategory != "" {
+		attrs = append(attrs, attribute.String("token_exchange.subject_category", string(authorization.SubjectCategory)))
+	}
 	if !authorization.AgentID.IsZero() {
 		spanIDs = append(spanIDs, attribute.String("token_exchange.agent.id", authorization.AgentID.String()))
 		logIDs = append(logIDs, slog.Any("agent_id", authorization.AgentID))
@@ -289,6 +318,14 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 		spanIDs = append(spanIDs, attribute.String("token_exchange.grant.id", authorization.GrantID.String()))
 		logIDs = append(logIDs, slog.Any("grant_id", authorization.GrantID))
 		attrs = append(attrs, attribute.String("token_exchange.grant.updated_at", authorization.GrantUpdatedAt.UTC().Format(time.RFC3339Nano)))
+		if agentSubject {
+			spanIDs = append(spanIDs, attribute.Int64("token_exchange.grant.version", authorization.GrantVersion))
+			logIDs = append(logIDs, slog.Int64("grant_version", authorization.GrantVersion))
+		}
+	}
+	if agentSubject && !authorization.ServiceAccountID.IsZero() {
+		spanIDs = append(spanIDs, attribute.String("token_exchange.service_account.id", authorization.ServiceAccountID.String()))
+		logIDs = append(logIDs, slog.Any("service_account_id", authorization.ServiceAccountID))
 	}
 	if capabilityID := diagnostic.CapabilityID(); !capabilityID.IsZero() {
 		logIDs = append(logIDs, slog.Any("capability_id", capabilityID))
@@ -303,11 +340,21 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 			}
 		}
 		logAttrs := make([]slog.Attr, 0, len(attrs)+len(logIDs)+2)
-		logAttrs = append(logAttrs, slog.String("event", event), slog.Any("principal", principal))
+		logAttrs = append(logAttrs, slog.String("event", event))
+		// An agent subject is identified by agent_id and subject_category, never by a principal
+		// key (LOGGING.md § 8).
+		if !agentSubject {
+			logAttrs = append(logAttrs, slog.Any("principal", principal))
+		}
 		for _, attr := range attrs {
-			logAttrs = append(logAttrs, slog.Any(string(attr.Key), attr.Value.AsInterface()))
+			key := string(attr.Key)
+			if key == "token_exchange.subject_category" {
+				key = "subject_category"
+			}
+			logAttrs = append(logAttrs, slog.Any(key, attr.Value.AsInterface()))
 		}
 		logAttrs = append(logAttrs, logIDs...)
+		logAttrs = appendPolicyAuditAttrs(logAttrs, decision.PolicyDecision)
 		h.Logger.LogAttrs(ctx, level, "access evaluation completed", logAttrs...)
 	}
 }

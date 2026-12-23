@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 )
@@ -68,8 +69,13 @@ func DomainEventCounterValues(reader *sdkmetric.ManualReader) map[string]float64
 	return values
 }
 
-// CreateDomainEventGrant creates a grant through the consent API and returns its nonzero ID.
+// CreateDomainEventGrant creates a grant of the default principal through the consent API and returns its nonzero ID.
 func CreateDomainEventGrant(client *http.Client, server *bootstrap.TestServer, agentID id.AgentID, validUntil *time.Time) id.GrantID {
+	return CreateDomainEventGrantAs(client, server, fixtures.DefaultPrincipal().String(), agentID, validUntil)
+}
+
+// CreateDomainEventGrantAs creates a grant of the principal through the consent API and returns its nonzero ID.
+func CreateDomainEventGrantAs(client *http.Client, server *bootstrap.TestServer, principal string, agentID id.AgentID, validUntil *time.Time) id.GrantID {
 	payload, err := json.Marshal(map[string]any{
 		"granted_permission_sets": map[string][]string{
 			fixtures.PlaceholderPermissionSetID.String(): {fixtures.PlaceholderServiceID.String()},
@@ -81,7 +87,7 @@ func CreateDomainEventGrant(client *http.Client, server *bootstrap.TestServer, a
 		bytes.NewReader(payload))
 	gomega.ExpectWithOffset(1, err).NotTo(gomega.HaveOccurred())
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Remote-User", fixtures.DefaultPrincipal().String())
+	req.Header.Set("X-Remote-User", principal)
 	resp, err := client.Do(req)
 	gomega.ExpectWithOffset(1, err).NotTo(gomega.HaveOccurred())
 	defer func() { gomega.ExpectWithOffset(1, resp.Body.Close()).To(gomega.Succeed()) }()
@@ -96,4 +102,35 @@ func CreateDomainEventGrant(client *http.Client, server *bootstrap.TestServer, a
 	gomega.ExpectWithOffset(1, json.Unmarshal(body, &grant)).To(gomega.Succeed())
 	gomega.ExpectWithOffset(1, grant.Data.ID).NotTo(gomega.BeZero())
 	return grant.Data.ID
+}
+
+// AppendDomainEvent stores an occurrence with a new ID through the production append port and
+// returns it as stored. A nil principal stores an occurrence without an owner.
+func AppendDomainEvent(appender ports.DomainEventAppender, event string, principal *string, occurredAt time.Time, attributes map[string]any) model.DomainEvent {
+	occurrence := model.DomainEvent{
+		ID:         id.NewDomainEventID(),
+		Event:      event,
+		OccurredAt: occurredAt.UTC().Truncate(time.Microsecond),
+		Principal:  principal,
+		Actor:      principal,
+		Attributes: attributes,
+	}
+	gomega.ExpectWithOffset(1, appender.Append(context.Background(), &occurrence)).To(gomega.Succeed())
+	return occurrence
+}
+
+// GrantRevokedAttributes returns the stored attribute document of a consent.grant.revoked
+// occurrence for the agent, with new grant and permission-set IDs and without references.
+func GrantRevokedAttributes(agentID id.AgentID) map[string]any {
+	return map[string]any{
+		"agent_id": agentID.String(),
+		"grant_id": id.NewGrantID().String(),
+		"granted_permission_sets": []any{map[string]any{
+			"permission_set_id":      id.NewPermissionSetID().String(),
+			"granted_capability_ids": []any{id.NewCapabilityID().String()},
+		}},
+		"valid_until": nil,
+		"updated_at":  "2026-12-02T10:00:00Z",
+		"revoked_at":  "2026-12-02T10:15:00.123456789Z",
+	}
 }

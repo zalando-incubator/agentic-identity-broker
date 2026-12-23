@@ -41,8 +41,11 @@ func assertCredentialSourceAudits(t *testing.T, logs string, serviceID id.Servic
 		assert.Equal(t, operation, record["operation"])
 		if event == "session.oauth2.credential_source_failed" {
 			metadataOperation := operation
-			if operation == "authorization_initiation" {
+			switch operation {
+			case "authorization_initiation":
 				metadataOperation = "code_exchange"
+			case "token_release":
+				metadataOperation = "session_lookup"
 			}
 			assert.Equal(t, map[string]any{
 				"operation":        metadataOperation,
@@ -169,6 +172,11 @@ func TestCredentialSourceErrors_CallbackAndRefreshBypassProviderAndPKCECategorie
 		{name: "identity mismatch", reason: model.CredentialSourceReasonIdentityMismatch},
 	} {
 		for _, operation := range []string{"callback", "explicit refresh", "automatic refresh"} {
+			if failure.name == "identity mismatch" && operation != "callback" {
+				// At release and refresh, a file client-ID difference is a persisted Client-ID
+				// Invalidation, covered in client_identity_file_test.go (FR-005).
+				continue
+			}
 			t.Run(failure.name+"/"+operation, func(t *testing.T) {
 				binding := credentialPair(t, "established-file-client-value", "source-file-secret-value")
 				bindings := map[string]ports.CredentialFileBinding{"source-propagation": binding}
@@ -206,20 +214,34 @@ func TestCredentialSourceErrors_CallbackAndRefreshBypassProviderAndPKCECategorie
 				err = assertCredentialOperationFails(t, h, principal, provider.ID, flow.StateToken, operation, "source-authorization-code-value")
 				assertCredentialSourceNotProviderFailure(t, err, failure.reason)
 				assert.Equal(t, requestsBefore, h.endpoint.captured(t), "the failed attempt must send zero requests, even after a usable pair previously reached the provider")
+				// Release and refresh read the client-ID file first and stop when it fails (FR-005).
+				idReads, pairReads := 0, 1
+				switch {
+				case operation == "callback":
+				case failure.name == "client ID read error":
+					idReads, pairReads = 1, 0
+				case operation == "automatic refresh":
+					idReads = 2
+				default:
+					idReads = 1
+				}
 				ids, pairs := h.reader.counts()
-				assert.Equal(t, idsBefore, ids)
-				assert.Equal(t, pairsBefore+1, pairs, "source failures are not provider retry candidates")
+				assert.Equal(t, idsBefore+idReads, ids)
+				assert.Equal(t, pairsBefore+pairReads, pairs, "source failures are not provider retry candidates")
 				after, findErr := h.sessions.Get(context.Background(), before.ID)
 				require.NoError(t, findErr)
 				assert.Equal(t, before, after, "failure must preserve encrypted tokens, recorded identity, and session metadata")
 				providerAfter, getErr := h.records.Get(context.Background(), provider.ID)
 				require.NoError(t, getErr)
 				assert.Equal(t, providerBefore, providerAfter)
-				eventOperation := "refresh"
-				if operation == "callback" {
-					eventOperation = "code_exchange"
+				eventOperation, errorOperation := "refresh", oauth2session.OperationRefresh
+				switch {
+				case operation == "callback":
+					eventOperation, errorOperation = "code_exchange", oauth2session.OperationCodeExchange
+				case operation == "automatic refresh" && failure.name == "client ID read error":
+					eventOperation, errorOperation = "token_release", oauth2session.OperationSessionLookup
 				}
-				assertOperationMetadata(t, err, oauth2session.Operation(eventOperation), oauth2session.DetailCredentialSourceUnavailable)
+				assertOperationMetadata(t, err, errorOperation, oauth2session.DetailCredentialSourceUnavailable)
 				assertCredentialSourceAudits(t, logs.String(), provider.ID, eventOperation, credentialSourceAudit{event: "session.oauth2.credential_source_failed", outcome: "failed", reason: string(failure.reason)})
 				assert.NotContains(t, logs.String(), `"event":"session.oauth2.pkce_validation_failed"`)
 				assert.NotContains(t, logs.String(), `"event":"session.oauth2.refresh_failed"`)

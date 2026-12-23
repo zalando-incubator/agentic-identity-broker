@@ -16,7 +16,7 @@ import (
 )
 
 // PermitResolver is the fourth ExtProc port (ADR 048). It returns a fresh broker
-// delegation permit, a *grantcontext.DeniedError, or an error. hit reports a cache hit.
+// delegation permit, a consent or caller-policy denial, or an error. hit reports a cache hit.
 type PermitResolver interface {
 	Resolve(ctx context.Context, subjectToken, resourceURI string) (result grantcontext.Result, hit bool, err error)
 	Shutdown()
@@ -27,14 +27,35 @@ const grantContextBindingUnavailableBody = `{"error":"service_unavailable","erro
 
 var errInvalidGrantTimestamp = errors.New("grant timestamp invalid")
 
+const agentSubjectCategory = grantcontext.SubjectCategoryAgent
+
 func (s *Server) exchangeWithGrantContext(ctx context.Context, state *requestState, observed *ExchangeResult) (ExchangeResult, error) {
-	updatedAt, err := time.Parse(time.RFC3339Nano, state.grantContext.Context.Grant.UpdatedAt)
+	permit := state.grantContext.Context
+	if permit.SubjectCategory == agentSubjectCategory {
+		// An agent's result is bound to its Grant Revision; there is no principal to compare.
+		binding := ExchangeResultBinding{SubjectCategory: agentSubjectCategory, AgentID: permit.Agent.ID,
+			Scopes: copyStrings(permit.Resource.Scopes), GrantID: permit.Grant.ID, GrantVersion: permit.Grant.Version}
+		return s.exchanger.ExchangeBound(ctx, state.subjectToken, state.resourceURI, observed, binding)
+	}
+	updatedAt, err := time.Parse(time.RFC3339Nano, permit.Grant.UpdatedAt)
 	if err != nil {
 		return ExchangeResult{}, errInvalidGrantTimestamp
 	}
-	binding := ExchangeResultBinding{Principal: state.grantContext.Context.Principal, AgentID: state.grantContext.Context.Agent.ID,
-		Scopes: copyStrings(state.grantContext.Context.Resource.Scopes), GrantUpdatedAt: updatedAt}
+	binding := ExchangeResultBinding{SubjectCategory: permit.SubjectCategory, Principal: permit.Principal, AgentID: permit.Agent.ID,
+		Scopes: copyStrings(permit.Resource.Scopes), GrantUpdatedAt: updatedAt}
 	return s.exchanger.ExchangeBound(ctx, state.subjectToken, state.resourceURI, observed, binding)
+}
+
+// validSubjectCategory accepts an absent category (an older broker) or human or agent.
+func validSubjectCategory(category string) bool {
+	return category == "" || category == grantcontext.SubjectCategoryHuman || category == agentSubjectCategory
+}
+
+// agentSubjectDenialResponse answers a refusal of the agent-subject path with 403 and the
+// broker's reason, without a consent link or a re-authentication challenge.
+func agentSubjectDenialResponse(description string) *extprocv3.ProcessingResponse {
+	body, _ := json.Marshal(map[string]string{"error": "access_denied", "error_description": description})
+	return immediateResponse(httpv3.StatusCode_Forbidden, string(body))
 }
 
 // WithPermitResolver enables grant context. It requires an authorizer.
@@ -57,8 +78,15 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 	logger = logger.With("operation", "grant_resolution", "grant_context.cache", cache)
 	if err != nil {
 		var denied *grantcontext.DeniedError
-		if errors.As(err, &denied) {
-			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", denied.Code), slog.LevelInfo, "delegation denied", NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied))
+		var policyDenied *grantcontext.PolicyDeniedError
+		if errors.As(err, &policyDenied) {
+			logDiagnostic(ctx, logger.With("event", "extproc.grant_context.denied", "grant_context.code", "client_policy_denied", "subject_category", policyDenied.SubjectCategory), slog.LevelInfo, "caller policy denied", policyDenialDiagnostic())
+		} else if errors.As(err, &denied) {
+			deniedLogger := logger.With("event", "extproc.grant_context.denied", "grant_context.code", denied.Code)
+			if denied.SubjectCategory != "" {
+				deniedLogger = deniedLogger.With("subject_category", denied.SubjectCategory)
+			}
+			logDiagnostic(ctx, deniedLogger, slog.LevelInfo, "delegation denied", grantContextDeniedDiagnostic(denied))
 		} else {
 			category := "unavailable"
 			var resolveErr *grantcontext.Error
@@ -73,17 +101,35 @@ func (s *Server) resolveGrantContext(ctx context.Context, logger *slog.Logger, s
 	return &result, nil
 }
 
-// grantContextFailureResponse maps a resolution failure to the client response: 403 with the
-// consent URL for a denial, otherwise 503. A denial also carries the disabled-mode
-// insufficient_scope challenge when the concurrent body-path exchange names the service
+// grantContextDeniedDiagnostic classifies a delegation denial. Nobody can consent for an agent, so
+// an agent-subject denial names configuration recovery by an administrator instead of consent.
+func grantContextDeniedDiagnostic(denied *grantcontext.DeniedError) Diagnostic {
+	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
+	if denied.SubjectCategory == agentSubjectCategory {
+		diagnostic.action, diagnostic.target = RecoveryFixConfiguration, TargetNone
+	}
+	return diagnostic
+}
+
+// grantContextFailureResponse maps a resolution failure to the client response: 403 for a consent,
+// agent-subject or caller-policy denial, otherwise 503. Only a human consent denial offers recovery:
+// the consent URL and the disabled-mode insufficient_scope challenge when the concurrent body-path
+// exchange names the service
 // (adrs/20261122-103452-virtual-service-scopes-revision-2.md); the header-only path passes no exchange error.
 func (s *Server) grantContextFailureResponse(ctx context.Context, err, exchangeErr error, resourceMetadata *structpb.Value) (*extprocv3.ProcessingResponse, Diagnostic) {
+	var policyDenied *grantcontext.PolicyDeniedError
+	if errors.As(err, &policyDenied) {
+		return immediateResponseWithHeaders(httpv3.StatusCode_Forbidden, `{"error":"access_denied","error_description":"privileged client authorization failed"}`, map[string]string{"cache-control": "no-store"}), policyDenialDiagnostic()
+	}
 	var denied *grantcontext.DeniedError
 	if !errors.As(err, &denied) {
 		return immediateResponse(httpv3.StatusCode_ServiceUnavailable, grantContextUnavailableBody), NewDiagnostic(StageClientAuthorization, DetailGrantContextUnavailable).asServerError(KindUnavailable)
 	}
-	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
+	diagnostic := grantContextDeniedDiagnostic(denied)
 	description := "delegation denied: " + denied.Code
+	if denied.SubjectCategory == agentSubjectCategory {
+		return agentSubjectDenialResponse(description), diagnostic
+	}
 	body, _ := json.Marshal(map[string]string{
 		"error":             "access_denied",
 		"error_description": description,
@@ -101,6 +147,12 @@ func (s *Server) grantContextFailureResponse(ctx context.Context, err, exchangeE
 		slog.Bool("token_exchange.challenge_resource_metadata_present", metadataURL != ""))
 	return immediateResponseWithHeaders(httpv3.StatusCode_Forbidden, string(body),
 		map[string]string{"www-authenticate": serviceScopeChallenge(description, denied.ConsentURL, scope, metadataURL)}), diagnostic
+}
+
+func policyDenialDiagnostic() Diagnostic {
+	diagnostic := NewDiagnostic(StageClientAuthorization, DetailGrantContextDenied)
+	diagnostic.action, diagnostic.target = RecoveryNone, TargetNone
+	return diagnostic
 }
 
 // denialServiceScope returns the service scope of an authoritative broker access_denied for
@@ -146,6 +198,7 @@ func contextInputFromGrantContext(result *grantcontext.Result, agentSessionID st
 		capabilities[i] = authorization.CapabilityContext{ID: ref.ID, CanonicalID: ref.CanonicalID}
 	}
 	return authorization.ContextInput{
+		SubjectCategory:                c.SubjectCategory,
 		GrantedPermissionSetsAvailable: true,
 		GrantedPermissionSets:          granted,
 		AgentSessionID:                 agentSessionID,

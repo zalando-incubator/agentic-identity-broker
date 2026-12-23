@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,9 +21,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type resolvingServiceRepository struct{ MockServiceRepository }
+type resolvingServiceRepository struct {
+	MockServiceRepository
+	gets atomic.Int32
+}
 
 func (r *resolvingServiceRepository) Get(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	r.gets.Add(1)
 	return r.service, r.err
 }
 
@@ -40,6 +45,9 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 		{name: "no session", code: "invalid_grant", detail: DetailSessionMissing},
 		{name: "access token expired, no refresh token", code: "invalid_grant", detail: DetailAccessTokenExpired},
 		{name: "stored refresh token rejected", code: "invalid_grant", detail: DetailRefreshRejected},
+		{name: "client ID changed after the session", code: "invalid_grant", detail: DetailCredentialIdentityChanged},
+		{name: "client-ID invalidation recorded at use", code: "invalid_grant", detail: DetailCredentialIdentityChanged},
+		{name: "client-ID invalidation takes priority over a refresh rejection", code: "invalid_grant", detail: DetailCredentialIdentityChanged},
 		{name: "service invalid_grant", code: "invalid_grant", detail: DetailRefreshRejected, status: 400, body: `{"error":"invalid_grant"}`},
 		{name: "service rejects otherwise", code: "server_error", detail: DetailProviderUnavailable, status: 502, body: "unavailable"},
 		{name: "service unreachable", code: "server_error", detail: DetailProviderUnavailable},
@@ -63,7 +71,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			if tc.name == "service unreachable" {
 				upstream.Close()
 			}
-			repo := &resolvingServiceRepository{MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
+			repo := &resolvingServiceRepository{MockServiceRepository: MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
 				ID: svcID, DisplayName: "Example Service", ClientID: "service-client",
 				TokenEndpointAuthMethod: model.TokenEndpointAuthMethodNone, Secret: model.NewAbsentSecret(),
 				ProtectedResources: []string{"https://api.example.com/resource"},
@@ -79,7 +87,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			agentRepo := &singleAgentRepo{agentID: agentID, agent: agent}
 			future, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
-				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
+				ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ValidUntil: &future,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			if tc.name == "no grant" {
@@ -92,7 +100,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				ID: psID, Name: "Test Permission Set", Capabilities: testCapabilities.Entries(psID, capabilitytest.ServiceScope{ServiceID: svcID, Scopes: []string{"repo"}, RequirementType: storagedomain.RequirementTypeOptional}),
 			}}}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ServiceID: svcID,
 				EncryptedAccessToken: []byte("access-token"), TokenType: "Bearer", Scope: []string{"repo"}, AccessTokenExpiresAt: &future,
 			}}
 			switch tc.name {
@@ -108,11 +116,22 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				}
 			case "insufficient scope":
 				sessionRepo.session.Scope = []string{}
+			case "client ID changed after the session":
+				sessionRepo.session.EncryptedRefreshToken = []byte("refresh-token")
+				sessionRepo.session.ClientIdentitySuperseded = true
+			case "client-ID invalidation recorded at use":
+				sessionRepo.session.AccessTokenExpiresAt = &past
+				sessionRepo.session.EncryptedRefreshToken = []byte("refresh-token")
+				sessionRepo.session.ClientIDInvalidatedAt = &past
+			case "client-ID invalidation takes priority over a refresh rejection":
+				sessionRepo.session.EncryptedRefreshToken = []byte("refresh-token")
+				sessionRepo.session.RefreshRejectedAt = &past
+				sessionRepo.session.ClientIdentitySuperseded = true
 			}
 			thirdpartyService := newTestProviderService(repo)
 			sessionConfig := oauth2session.DefaultConfig()
 			sessionConfig.CallbackBaseURL = "https://broker.example.com/"
-			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, nil, nil, &MockEncryption{}, &http.Client{Timeout: time.Second}, nil, sessionConfig, slog.Default())
+			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, sessionRepo, nil, nil, &MockEncryption{}, &http.Client{Timeout: time.Second}, nil, sessionConfig, slog.Default())
 			jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
 			require.NoError(t, err)
 			celEvaluator, err := NewCELEvaluator(CELEvaluatorConfig{
@@ -124,7 +143,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				capabilities: testCapabilities,
 				jwtValidator: jwtValidator, celEvaluator: celEvaluator, providerService: thirdpartyService,
 				oauth2SessionService: sessionService, agentRepository: agentRepo,
-				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, nil, nil, nil, slog.Default()),
+				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, grantRepo, nil, nil, nil, nil, slog.Default()),
 				permissionSetService: permissionset.NewPermissionSetService(psRepo, grantRepo, slog.Default()),
 			}
 			claims := map[string]interface{}{
@@ -138,6 +157,7 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 			if tc.code == "" {
 				require.NoError(t, err)
 				assert.Equal(t, serviceRef, response.Service)
+				assert.Zero(t, repo.gets.Load(), "the session release uses the resolved entity and reads no second service entity")
 				return
 			}
 			require.Error(t, err)
@@ -154,6 +174,16 @@ func TestExchange_ClassifiesFailuresForResolvedService(t *testing.T) {
 				assert.Equal(t, TargetConsent, tokenErr.Diagnostic().RecoveryTarget())
 				assert.Equal(t, "https://broker.example.com/agents/"+agentID.String(), tokenErr.ErrorURI())
 				assert.Zero(t, sessionRepo.findByPrincipalAndServiceCalls, "consent denial must precede session lookup")
+			}
+			if tc.detail == DetailCredentialIdentityChanged {
+				assert.Nil(t, response)
+				assert.Equal(t, http.StatusBadRequest, tokenErr.HTTPStatus())
+				assert.Equal(t, StageSessionLookup, tokenErr.Diagnostic().Stage())
+				assert.Equal(t, OutcomeReauthRequired, tokenErr.Diagnostic().Outcome())
+				assert.Equal(t, RecoveryReauthenticate, tokenErr.Diagnostic().RecoveryAction())
+				assert.Equal(t, TargetProviderSession, tokenErr.Diagnostic().RecoveryTarget())
+				assert.Equal(t, "https://broker.example.com/api/third-party/"+svcID.String()+"/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2F"+svcID.String(), tokenErr.ErrorURI())
+				assert.Equal(t, "https://broker.example.com/sessions/"+svcID.String(), tokenErr.Scope())
 			}
 			if tc.name == "unresolved resource" {
 				serviceRef = ServiceRef{}

@@ -78,6 +78,14 @@ describe('ThirdPartySessionDetailPage', () => {
     expect(sessionsApi.getServiceSessionDetail).toHaveBeenCalledWith('github');
   });
 
+  it('links from service details back to the sessions list', async () => {
+    vi.mocked(sessionsApi.getServiceSessionDetail).mockResolvedValue(detail(null));
+    renderPage();
+
+    await screen.findByRole('heading', { level: 2, name: 'GitHub Production' });
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Third-Party Sessions' })).toHaveAttribute('href', '/sessions');
+  });
+
   it('marks a definitively unusable session as needing login', async () => {
     vi.mocked(sessionsApi.getServiceSessionDetail).mockResolvedValue(detail({ ...activeSession, requires_reauthentication: true }));
     renderPage();

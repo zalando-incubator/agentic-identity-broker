@@ -66,6 +66,18 @@ Pod template labels (selector labels merged with commonLabels)
 {{- end }}
 
 {{/*
+Migration Job pod labels. They never include app.kubernetes.io/name, so the job pod cannot
+match the broker Deployment, Service or PodDisruptionBudget selector.
+*/}}
+{{- define "agentic-identity-broker.migration.podLabels" -}}
+{{- $base := dict "app.kubernetes.io/instance" .Release.Name "app.kubernetes.io/part-of" (include "agentic-identity-broker.name" .) }}
+{{- $labels := merge (dict) (deepCopy (.Values.commonLabels | default dict)) $base }}
+{{- $_ := unset $labels "app.kubernetes.io/name" }}
+{{- $_ = set $labels "app.kubernetes.io/component" "migration" }}
+{{- toYaml $labels }}
+{{- end }}
+
+{{/*
 Create the name of the service account to use
 */}}
 {{- define "agentic-identity-broker.serviceAccountName" -}}
