@@ -363,14 +363,23 @@ Two cases close the gaps between the categories:
 An unsigned subject can also be an agent subject, when the rule sets `verification: none`,
 accepts `agent`, and its predicate binds `subject_token.sub`. `example:impersonation.agent-subject.unsigned`
 
-### What an Agent-Subject Token cannot do
+### What an Agent-Subject Token can reach
 
-An Agent-Subject Token represents no user, so it must not reach anything that belongs to a
-user. The broker refuses to exchange it for a third-party service token. The answer is
-[`403`](assert:impersonation.agent-subject.no-third-party-exchange "response.status where last") Forbidden with [`access_denied`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error where last") and the description
-[`agent-subject tokens cannot be exchanged for third-party service tokens`](assert:impersonation.agent-subject.no-third-party-exchange "response.body.error_description where last"). `example:impersonation.agent-subject.no-third-party-exchange`
+An Agent-Subject Token represents no user, so it never reaches anything that belongs to a
+user. A gateway can exchange it for a token of a third-party service, but only through what an
+administrator gave the agent itself: an **Agent Grant**, which the admin API calls the
+self-grant, and an **Account Link** to a **Service Account**.
+[Token exchange](token-exchange.md#an-agent-that-acts-for-itself) describes that path.
 
-It also cannot ask a user for a tool approval. The gateway sends the Agent-Subject Token as the
+The Research Assistant has no Agent Grant, and the gateway asks for a GitHub token with the
+Agent-Subject Token. The answer is
+[`403`](assert:impersonation.agent-subject.exchange-agent-path "response.status where last") Forbidden with [`access_denied`](assert:impersonation.agent-subject.exchange-agent-path "response.body.error where last") and the description
+[`the agent holds no grant for its own use`](assert:impersonation.agent-subject.exchange-agent-path "response.body.error_description where last"). The member `subject_category` of the answer is
+[`agent`](assert:impersonation.agent-subject.exchange-agent-path "response.body.subject_category where last"), and the answer has
+[no `error_uri`](assert:impersonation.agent-subject.exchange-agent-path "!('error_uri' in response.body) where last"): nobody can consent for an agent. The broker reads no
+UserGrant and no UserSession for this answer. `example:impersonation.agent-subject.exchange-agent-path`
+
+An Agent-Subject Token cannot ask a user for a tool approval. The gateway sends the Agent-Subject Token as the
 bearer token in `Authorization`, and the broker creates no **ToolApproval**: `example:impersonation.agent-subject.no-approvals`
 
 ```http example="impersonation.agent-subject.no-approvals"
@@ -398,16 +407,23 @@ HTTP/1.1 403 Forbidden
 
 The same request with a token that represents a user [creates the approval](assert:impersonation.agent-subject.no-approvals "response.status == 201 && response.body.data.status == 'pending' where last").
 
+An Agent Grant and an Account Link do not change this. For an agent that has both, the request
+for an approval and the request to consume one each get
+[`403`](assert:impersonation.agent-subject.no-approvals-with-grant "response.status where request.path.startsWith('/api/approvals')") Forbidden with the same message, and the broker creates
+no ToolApproval. `example:impersonation.agent-subject.no-approvals-with-grant`
+
 ### The detector can be replaced
 
 The broker recognizes an Agent-Subject Token with a CEL expression, the detector. By default it
 matches a token whose `sub` equals its `agent_id`. An operator can set another expression in
 `token_exchange.claim_extraction.agent_subject_expression`:
 
-- A replacement that also matches the token gives the same [`access_denied`](assert:impersonation.agent-subject.detector-replacement "response.body.error where last") answer, with [the same description](assert:impersonation.agent-subject.detector-replacement "response.body.error_description == 'agent-subject tokens cannot be exchanged for third-party service tokens' where last"). `example:impersonation.agent-subject.detector-replacement`
+- A replacement that also matches the token changes nothing. The exchange takes the path for
+  an agent, and without an Agent Grant the answer is the same [`access_denied`](assert:impersonation.agent-subject.detector-replacement "response.body.error where last") with [the same description](assert:impersonation.agent-subject.detector-replacement "response.body.error_description == 'the agent holds no grant for its own use' && response.body.subject_category == 'agent' where last"). `example:impersonation.agent-subject.detector-replacement`
 - A replacement that does not match the token lets the request go on to the checks for a user.
-  Here the answer is the [`403`](assert:impersonation.agent-subject.detector-non-matching "response.status where last") [`access_denied`](assert:impersonation.agent-subject.detector-non-matching "response.body.error where last") of an ordinary token exchange with [the consent link](assert:impersonation.agent-subject.detector-non-matching "response.body.error_uri.contains('/agents/') where last"),
-  because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
+  The broker then treats the agent's UUID as the Principal of a user. Here the answer is the
+  [`403`](assert:impersonation.agent-subject.detector-non-matching "response.status where last") [`access_denied`](assert:impersonation.agent-subject.detector-non-matching "response.body.error where last") of an ordinary token exchange with [the consent link](assert:impersonation.agent-subject.detector-non-matching "response.body.error_uri.contains('/agents/') where last")
+  and [no `subject_category`](assert:impersonation.agent-subject.detector-non-matching "!('subject_category' in response.body) where last"), because no UserGrant exists. `example:impersonation.agent-subject.detector-non-matching`
 - A replacement that does not return a boolean fails closed. The answer is
   [`500`](assert:impersonation.agent-subject.detector-failure "response.status where last") Internal Server Error with [`server_error`](assert:impersonation.agent-subject.detector-failure "response.body.error where last"), and the broker reads no UserGrant and no
   UserSession. `example:impersonation.agent-subject.detector-failure`
@@ -701,11 +717,14 @@ The behavior on this page was decided in `specs/037-oauth2-user-impersonation/sp
 `adrs/034-audience-absent-impersonation-credentials.md`,
 `adrs/045-agent-subject-impersonation.md`,
 `adrs/20261120-145501-human-impersonation-consent-status.md`,
-`specs/20261120-153502-opa-impersonation-authorization/spec.md`, and
-`adrs/20261121-061324-opa-impersonation-authorization.md`. The contract is `api/enduser/openapi.yaml`. An example
+`specs/20261120-153502-opa-impersonation-authorization/spec.md`,
+`adrs/20261121-061324-opa-impersonation-authorization.md`,
+`specs/20261218-123735-agent-token-exchange/spec.md`, and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The contract is `api/enduser/openapi.yaml`. An example
 configuration is `examples/config/impersonation-agent-subject.yaml`, and
 `examples/config/impersonation-opa.yaml` shows a rule with an OPA decision. The scenarios are in
-`tests/e2e/impersonation_test.go`, `tests/e2e/agent_subject_impersonation_test.go`, and
+`tests/e2e/impersonation_test.go`, `tests/e2e/agent_subject_impersonation_test.go`,
+`tests/e2e/agent_subject_exchange_isolation_test.go`, and
 `tests/e2e/opa_impersonation_authorization_test.go`. Unit tests
 in `internal/config/`, `internal/domain/impersonation/`, and `internal/adapters/http/enduser/`
 prove the remaining configuration and audit claims.

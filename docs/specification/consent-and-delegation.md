@@ -656,8 +656,8 @@ ID is the same text as the UUID of the agent *Triage bot*:
 `550e8400-e29b-41d4-a716-446655440000`. Dana holds a UserGrant for the Triage bot with the
 permission set "Reader". She has a UserSession at the service *Platform* with the scope `read`.
 The administrator has linked the Triage bot to the service account `platform-triage`. The test
-data also holds a session at the Platform that the agent owns, with the scopes `read` and
-`machine-only`.
+data also holds a **Service Account Session** at the Platform, which is a session that the agent
+owns, with the scopes `read` and `machine-only`.
 
 ### The administrator's changes do not reach the user
 
@@ -701,7 +701,8 @@ the self-grant is not an event of Dana. `example:consent-and-delegation.agent-id
 After the deletion, a read of the self-grant answers
 [`404`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where request.method == 'GET' && request.path.endsWith('/self-grant')") Not Found.
 The session that the agent owns is still stored, because the deletion removes the self-grant
-only. Dana's refresh token still works: the token endpoint answers
+only. The operator's session sweep removes such a session later; see
+[Service accounts](service-accounts.md#the-session-sweep-removes-what-an-agent-can-no-longer-use). Dana's refresh token still works: the token endpoint answers
 [`200`](assert:consent-and-delegation.agent-identity.self-grant-leaves-user "response.status where last") and gives a new refresh token. `example:consent-and-delegation.agent-identity.self-grant-leaves-user`
 
 ### What the user sees and can change
@@ -782,6 +783,25 @@ At the end, the administrator reads the self-grant. It has the content from befo
 changes, and its `ETag` still has the version
 [`1`](assert:consent-and-delegation.agent-identity.user-flows "response.headers.etag.split(':')[1].substring(0, 1) where request.method == 'GET' && request.path.endsWith('/self-grant') && response.status == 200"). `example:consent-and-delegation.agent-identity.user-flows`
 
+### A token exchange keeps them apart
+
+A gateway can exchange the token of a user's agent, and the token of an agent that acts for
+itself; see [Token exchange](token-exchange.md#an-agent-that-acts-for-itself). Another
+scenario shows both for equal texts. A user's Principal is the same text as the UUID of the
+Triage bot. This user gave the agent *Planner bot* a UserGrant and has a UserSession at the
+Platform. The Triage bot has a self-grant and a linked service account.
+
+- The gateway exchanges the Triage bot's own token. The answer holds the stored JWT of the
+  agent's service account, the `subject_category`
+  [`agent`](assert:consent-and-delegation.agent-identity.exchange "response.body.subject_category where 'agent_id' in response.body && !('principal' in response.body)"), and no `principal`. It does not hold the
+  token of the user's session.
+- The gateway exchanges the user's token for the Planner bot. The answer holds the token of the
+  user's UserSession and the `subject_category`
+  [`human`](assert:consent-and-delegation.agent-identity.exchange "response.body.subject_category where 'principal' in response.body").
+
+The audit record of each exchange names its own grant, and the record for the user names no
+service account. `example:consent-and-delegation.agent-identity.exchange`
+
 ## Not yet on this page
 
 - No browser scenario confirms a revocation. The page shows the dialog and the API call, but not
@@ -795,9 +815,9 @@ changes, and its `ETag` still has the version
 - No browser scenario shows a requested provider that no permission set includes, or the
   "Retry" action while the broker cannot check a connection. No scenario covers hybrid mode.
 - A user whose principal is the same text as the UUID of an agent: no browser scenario shows
-  the screens of such a user, and no scenario on this page shows a token exchange or a tool
-  approval for such a user. The session that the agent owns comes from test data. The broker
-  has no flow yet that makes one.
+  the screens of such a user, and no scenario on this page shows a tool approval for such a
+  user. In the first two scenarios of that section, the session that the agent owns comes from
+  test data, not from a token exchange.
 - Tool approvals and the definition of permission sets have their own pages.
 
 ## Sources
@@ -812,7 +832,10 @@ each permission set, and consent after a capability became mandatory, were decid
 `specs/20261127-140720-capability-model/spec.md` and `adrs/20261127-190555-capability-model.md`.
 That a user's grants and sessions stay apart from an agent's own was decided in User Story 4 of
 `specs/20261211-122920-agent-grants-account-links/spec.md` and in
-`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`.
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The same rule for a
+token exchange was decided in User Story 5 of
+`specs/20261218-123735-agent-token-exchange/spec.md` and in
+`adrs/20261218-132438-agent-subject-token-exchange.md`.
 The other decisions are in
 `adrs/016-authorization-session-anti-spoofing.md`, `adrs/035-root-mounted-spa.md`,
 `adrs/20261106-141214-virtual-service-scopes.md` with
@@ -827,7 +850,8 @@ The API scenarios are in `tests/e2e/unified_session_token_test.go`,
 `tests/e2e/oauth2_authorize_test.go`, `tests/e2e/incremental_authorization_test.go`,
 `tests/e2e/incremental_authorization_proxy_test.go`,
 `tests/e2e/incremental_authorization_docs_test.go`, `tests/e2e/capability_consent_test.go`,
-`tests/e2e/capability_policy_journey_test.go`, and `tests/e2e/principal_kind_isolation_test.go`. The browser scenarios are in
+`tests/e2e/capability_policy_journey_test.go`, `tests/e2e/principal_kind_isolation_test.go`, and
+`tests/e2e/agent_subject_exchange_isolation_test.go`. The browser scenarios are in
 `tests/e2e/frontend/consent_flow_test.go`, `tests/e2e/frontend/permission_sets_frontend_test.go`,
 `tests/e2e/frontend/revoke_grant_flow_test.go`, `tests/e2e/frontend/cimd_consent_test.go`, and
 `tests/e2e/frontend/incremental_authorization_test.go`.

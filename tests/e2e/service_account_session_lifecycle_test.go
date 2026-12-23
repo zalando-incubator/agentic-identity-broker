@@ -33,7 +33,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 
 	Context("when an administrator rotates the stored JWT after an exchange", func() {
 		// Scenario 4.1 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 4)
-		It("returns the new JWT after a rotation and never the earlier one", func() {
+		It("returns the new JWT after a rotation and never the earlier one", example("service-accounts.use.rotation"), func() {
 			cast := broker.Cast
 			exchangeStoredJWT(self, cast.TriageJWT, cast.TriageID)
 			rotated := fixtures.AgentSubjectStoredJWT("triage-bot", "read", time.Now().Add(60*24*time.Hour))
@@ -60,7 +60,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 		})
 
 		// Scenario 4.2 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 4)
-		It("returns the other account's JWT after the agent is relinked", func() {
+		It("returns the other account's JWT after the agent is relinked", example("service-accounts.use.relink"), func() {
 			cast := broker.Cast
 			exchangeStoredJWT(self, cast.TriageJWT, cast.TriageID)
 
@@ -88,7 +88,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 		})
 
 		// Scenario 4.3 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 4)
-		It("refuses after the stored JWT expires and returns the replacement afterwards", func() {
+		It("refuses after the stored JWT expires and returns the replacement afterwards", example("service-accounts.use.expiry"), example("token-exchange.agent-subject.account-not-ready"), func() {
 			cast := broker.Cast
 			exchangeStoredJWT(self, expiringJWT, cast.TriageID)
 
@@ -144,7 +144,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 		})
 
 		// Scenario 4.4 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 4)
-		It("removes service-account sessions without grant or link in the sweep, keeps the unchanged one and refreshes the human session", func() {
+		It("removes service-account sessions without grant or link in the sweep, keeps the unchanged one and refreshes the human session", example("service-accounts.use.sweep"), example("third-party-sessions.sweep.service-account-sessions"), func() {
 			cast := broker.Cast
 			broker.DeleteGrant(cast.TriageID)
 			broker.UpdateAgent(cast.PlannerID, cast.PlannerDefinition(map[string]string{}))

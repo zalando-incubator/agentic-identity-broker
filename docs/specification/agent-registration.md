@@ -178,6 +178,9 @@ scope, and the service requirement
 [are gone](assert:agent-registration.reconcile.full-replacement "!('governance_url' in response.body) && !('user_documentation_url' in response.body) && !('agent_interface_url' in response.body) && !('allowed_scopes' in response.body) && !('service_requirements' in response.body)"),
 because the definition no longer lists them. Alice's grant is untouched.
 
+One member is an exception: a definition without `icon_svg` keeps a stored icon. See
+[An icon for the agent](#an-icon-for-the-agent). `example:agent-registration.icons.omit-keeps`
+
 ## An External ID belongs to one agent
 
 Two agents cannot hold the same External ID. A second agent that claims the Research Assistant's
@@ -501,7 +504,9 @@ The agents above act for a user. An agent can also be set up to act for itself, 
 **Service Account** in place of a user's session; see [Service accounts](service-accounts.md).
 The administrator records two things, and both are on this page. The agent's definition names
 the service account that the agent uses at each service. The agent's **self-grant** names the
-capabilities that the administrator grants the agent for its own use.
+capabilities that the administrator grants the agent for its own use. With both, a gateway can
+exchange the agent's own token for the stored JWT of the linked account; see
+[Token exchange](token-exchange.md#an-agent-that-acts-for-itself).
 
 The company's *Triage bot* sorts the issues on a third-party service, the *Platform*. The broker
 holds one service account for the Platform, `platform-triage`, with the **Ceiling** `read`,
@@ -708,10 +713,22 @@ service requirement do not reduce them. `example:agent-registration.self-grant.c
 
 #### Later changes are never blocked
 
-The broker makes these comparisons when a self-grant is written, and at no other time. They are
-feedback for the administrator. A later change to the agent, to a permission set, to a
-capability, or to an account is never refused because of a saved self-grant, so an administrator
-can always reduce access during an incident.
+When a self-grant is written, these comparisons are feedback for the administrator. A later
+change to the agent, to a permission set, to a capability, or to an account is never refused
+because of a saved self-grant, so an administrator can always reduce access during an incident.
+
+Such a change does not alter the saved self-grant, but it can end the access that the
+self-grant gives. The broker makes the comparisons again each time a gateway exchanges the
+agent's own token. For example, the administrator reduces the Ceiling of a linked account
+below the scopes of the granted capabilities. The broker
+[accepts the change](assert:agent-registration.self-grant.checked-at-request "response.status == 200 where request.method == 'PUT' && request.path.contains('/service-accounts/')"),
+and the next exchange for the agent gets
+[`403`](assert:agent-registration.self-grant.checked-at-request "response.status where 'error' in response.body") Forbidden
+with the error
+[`access_denied`](assert:agent-registration.self-grant.checked-at-request "response.body.error where 'error' in response.body"). `example:agent-registration.self-grant.checked-at-request`
+[Token exchange](token-exchange.md#no-agent-grant-no-token) lists each case and its answer.
+
+The saved self-grant and the admin API behave as follows after a later change:
 
 - A change to a link, or its removal, leaves the saved self-grant as it is. This also holds for
   a link to an account with a smaller Ceiling. `example:agent-registration.account-links.grant-independent`
@@ -736,6 +753,8 @@ a `valid_until` that is not in the future is refused with the message
 [`valid_until must be in the future`](assert:agent-registration.self-grant.expiry "response.body.message where response.status == 400").
 The broker does not delete a self-grant at its expiry. A read still returns it, with its
 `valid_until`, until an administrator replaces or deletes it. `example:agent-registration.self-grant.expiry`
+An expired self-grant gives the agent no token; see
+[Token exchange](token-exchange.md#no-agent-grant-no-token).
 
 The `ETag` changes with each change of the self-grant. A `PUT` or a `DELETE` can carry it in
 `If-Match`. When another administrator changed the self-grant in the meantime, the answer is
@@ -924,6 +943,187 @@ One difference matters: an update of
 [a service account](assert:agent-registration.metadata.service-account "!('metadata' in request.body) && 'labels' in response.body.metadata && 'annotations' in response.body.metadata where request.method == 'PUT'")
 that omits `metadata` keeps the stored maps. `example:agent-registration.metadata.service` `example:agent-registration.metadata.service-account`
 
+## An icon for the agent
+
+The administrator can give an agent an **Agent Icon**: one SVG document in the member
+`icon_svg`. Users then recognize the agent by its artwork on the delegation screens and on a tool
+approval. The broker takes the document itself. It accepts no address of an image and fetches
+nothing.
+
+The examples in this section use an agent with the name *Test Agent Local* and the External ID
+`registry:research-assistant`. The administrator creates it with an icon: `example:agent-registration.icons.create`
+
+```http example="agent-registration.icons.create"
+POST /api/agents HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "external_id": "registry:research-assistant",
+  "display_name": "Test Agent Local",
+  "icon_svg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">\n  <!-- agent-icon-private-sentinel: exact whitespace and Unicode -->\n  <title>Recherche — Dossiers &amp; Dateien</title>\n  <path fill=\"#2463eb\" d=\"M4 4h16v16H4z\"/>\n</svg>\n",
+  "…": "…"
+}
+
+HTTP/1.1 201 Created
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "external_id": "registry:research-assistant",
+  "display_name": "Test Agent Local",
+  "icon_svg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">\n  <!-- agent-icon-private-sentinel: exact whitespace and Unicode -->\n  <title>Recherche — Dossiers &amp; Dateien</title>\n  <path fill=\"#2463eb\" d=\"M4 4h16v16H4z\"/>\n</svg>\n",
+  "…": "…"
+}
+```
+
+The broker returns the document
+[exactly as sent](assert:agent-registration.icons.create "response.body.icon_svg == request.body.icon_svg where request.method == 'POST'"),
+with its XML declaration, its comment, and its line breaks. A read of the agent and the list of
+agents return the same document. They still return it after a restart of the broker, because the
+icon is stored with the agent. `example:agent-registration.icons.create`
+
+Alice has delegated to this agent, and one tool approval for it waits for her decision. Her
+delegation overview now carries the document in the entry of the agent:
+
+```http example="agent-registration.icons.create"
+GET /api/consent/agents HTTP/1.1
+X-Remote-User: user@example.com
+
+HTTP/1.1 200 OK
+
+{
+  "data": [
+    {
+      "agentId": "550e8400-e29b-41d4-a716-446655440000",
+      "displayName": "Test Agent Local",
+      "iconSvg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">\n  <!-- agent-icon-private-sentinel: exact whitespace and Unicode -->\n  <title>Recherche — Dossiers &amp; Dateien</title>\n  <path fill=\"#2463eb\" d=\"M4 4h16v16H4z\"/>\n</svg>\n",
+      "…": "…"
+    }
+  ]
+}
+```
+
+The member has a different name in each answer. The agent detail carries it as
+[`icon_svg`](assert:agent-registration.icons.create "'icon_svg' in response.body.data.agent where request.path.startsWith('/api/consent/agents/')")
+in `data.agent`, and the detail of the tool approval carries it as
+[`agent_icon_svg`](assert:agent-registration.icons.create "'agent_icon_svg' in response.body.data where request.path.startsWith('/api/approvals/')").
+The approval keeps its status
+[`pending`](assert:agent-registration.icons.create "response.body.data.status where request.path.startsWith('/api/approvals/')")
+and its arguments. `example:agent-registration.icons.create`
+The lists of pending and permanent approvals carry
+[no icon](assert:agent-registration.icons.protected "!('agent_icon_svg' in response.body.data[0]) where request.path in ['/api/approvals/pending', '/api/approvals/permanent'] && response.status == 200"). `example:agent-registration.icons.protected`
+
+### Replacing, keeping, and removing the icon
+
+The sync job can set the icon with Agent Reconciliation. A definition with new artwork replaces
+the icon of the agent that holds the External ID: `example:agent-registration.icons.reconcile`
+
+```http example="agent-registration.icons.reconcile"
+PUT /api/agents?external_id=registry%3Aresearch-assistant HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Test Agent Local",
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><title>Replacement — cercle</title><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+  "…": "…"
+}
+
+HTTP/1.1 200 OK
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "external_id": "registry:research-assistant",
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><title>Replacement — cercle</title><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+  "…": "…"
+}
+```
+
+The agent keeps its UUID and its creation time. When the job sends the same definition again,
+the broker answers with the identical representation and writes nothing. A second agent with
+its own icon is not changed. For an External ID that no agent holds, the same call creates the
+agent with its icon and answers
+[`201`](assert:agent-registration.icons.reconcile "response.status where request.query.external_id == 'registry:research-assistant:new'") Created. `example:agent-registration.icons.reconcile`
+
+The icon is an exception to the rule that a definition replaces the whole agent. A definition
+[without `icon_svg`](assert:agent-registration.icons.omit-keeps "!('icon_svg' in request.body) where request.method == 'PUT'")
+keeps the stored icon: the answer
+[still carries it](assert:agent-registration.icons.omit-keeps "response.body.icon_svg.contains('Recherche') where request.method == 'PUT'").
+This is true for an update by UUID and for reconciliation. An older sync job that does not know
+the member thus cannot remove the artwork. A reconciliation that differs from the stored agent
+only in the absent icon changes nothing: the broker writes no row and no audit record, and
+`updated_at` stays. Alice's screens get the same document as before. `example:agent-registration.icons.omit-keeps`
+
+To remove the icon, the administrator sends `"icon_svg": null`. The answers then have no icon
+member, and Alice's screens show the initial of the agent again. A repeated removal through
+reconciliation changes nothing. `example:agent-registration.icons.null-removes`
+An agent that is created without `icon_svg`, or with `null`, has no icon. `example:agent-registration.icons.no-icon`
+
+### Documents that the broker refuses
+
+An SVG document can carry a program, so the broker checks it. The checks are the same as for a
+Service Icon; see
+[An icon for the service](third-party-service-registration.md#an-icon-for-the-service). A document
+with a `script` element is refused, and the message never repeats the document: `example:agent-registration.icons.rejected`
+
+```http example="agent-registration.icons.rejected"
+PUT /api/agents/550e8400-e29b-41d4-a716-446655440000 HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{
+  "display_name": "Must not be partially applied",
+  "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>private-artwork</script></svg>",
+  "…": "…"
+}
+
+HTTP/1.1 400 Bad Request
+
+{
+  "error": "validation failed",
+  "message": "icon_svg contains prohibited content"
+}
+```
+
+The refusal covers the whole definition: the broker did not store the new name either, and it
+wrote no audit record. The create call and both forms of reconciliation refuse the document in
+the same way, and no agent is created. The broker gives one of three fixed messages:
+
+| The document | Message |
+|---|---|
+| Has a `script`, `a`, or `foreignObject` element, an `onload` attribute, a `javascript:` or `vbscript:` address, a processing instruction, or an entity declaration | [`icon_svg contains prohibited content`](assert:agent-registration.icons.rejected "response.body.message where response.status == 400 && response.body.error == 'validation failed' && request.body.icon_svg.contains('foreignObject')") |
+| Is a URL, a path, a `data:` address, or only white space, is not well-formed, or does not have one `svg` root element in the SVG namespace | [`icon_svg must be a well-formed SVG document`](assert:agent-registration.icons.rejected "response.body.message where response.status == 400 && request.body.icon_svg in ['https://artwork.example.test/private-icon.svg', '/private/artwork.svg', 'data:image/svg+xml,%3Csvg%2F%3E']") |
+| Is empty, or is longer than 65,536 bytes of UTF-8 text | [`icon_svg must contain 1 to 65536 UTF-8 bytes`](assert:agent-registration.icons.rejected "response.body.message where response.status == 400 && request.body.icon_svg == ''") |
+
+A value that is not text, such as a number or an object, gets `400 Bad Request` with the error
+[`invalid request body`](assert:agent-registration.icons.rejected "response.body.error where response.status == 400 && request.body.icon_svg == 42"). `example:agent-registration.icons.rejected`
+
+### Who gets the icon, and how the screens show it
+
+Only the user who can see the agent's data gets the document. A request without a Principal for
+the delegation overview, the agent detail, or an approval gets
+[`401`](assert:agent-registration.icons.protected "response.status where !('x-remote-user' in request.headers)") Unauthorized.
+Another user who asks for Alice's approval gets
+[`403`](assert:agent-registration.icons.protected "response.status where request.path.startsWith('/api/approvals/') && request.headers['x-remote-user'] == 'another-user@example.com'") Forbidden,
+and the delegation overview of that user is
+[empty](assert:agent-registration.icons.protected "response.body.data.size() == 0 where request.path == '/api/consent/agents' && request.headers['x-remote-user'] == 'another-user@example.com'").
+None of these answers contains SVG. `example:agent-registration.icons.protected`
+
+![Delegation overview with two agents: one shows its initial, the other shows its icon before the name](../../tests/e2e/screenshots/agent_icons_configured_delegations.png)
+
+The delegation overview and the agent detail show the icon beside the name of the agent, in the
+place of the initial. The name and the controls do not change. `example:agent-registration.icons.shown-as-image`
+The detail of a tool approval shows the icon of the agent that asks. The lists of approvals keep
+the initial. `example:agent-registration.icons.approval-detail`
+When the administrator replaces the icon of one agent, each of these screens shows the new
+artwork after a reload, and another agent keeps its own icon. `example:agent-registration.icons.replace`
+
+The screens show the icon only as an image. The broker accepts a document that names files on
+other hosts, but the browser requests none of them, runs nothing, and opens no page. `example:agent-registration.icons.inert`
+An agent without an icon keeps its initial. `example:agent-registration.icons.no-icon`
+When the browser cannot draw an icon, the screens show the initial, and the controls still
+work. `example:agent-registration.icons.broken-image`
+
 ## Upgrading a broker that holds duplicate External IDs
 
 Earlier broker versions did not require an External ID to be unique. A database from that time
@@ -955,11 +1155,10 @@ full procedure.
 - The page gives examples of refused keys and values, not the full grammar. Rules such as the
   length of a key prefix, or that an annotation value cannot hold a NUL character, are not stated
   here because no scenario on a running broker proves them.
-- No test shows an agent that obtains a token with its self-grant and its service-account
-  links. The broker stores both, and the decision
-  `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` leaves their use at
-  request time to a later step. A token exchange still rejects an agent subject; see
-  [Impersonation](impersonation.md).
+- How an agent obtains a token with its self-grant and its service-account links, and each
+  answer when they do not fit, is on
+  [Token exchange](token-exchange.md#an-agent-that-acts-for-itself). This page shows only one
+  refusal after a later change.
 - The page does not show that a user with the same principal text as an agent's UUID keeps
   separate grants and sessions. The scenarios for that rule are in
   `tests/e2e/principal_kind_isolation_test.go`.
@@ -969,6 +1168,16 @@ full procedure.
 - No scenario on this page shows which capabilities an agent asks for when its entry has no
   `capabilities` list, or how the list changes the consent screen. See
   [Consent and delegation](consent-and-delegation.md).
+- An agent icon: the size limit of a write. A definition with the largest icon and the largest
+  metadata is accepted, and a body of more than 1 MiB is refused. Only handler tests prove it.
+- The exact limit of an icon: a document of 65,536 bytes is accepted. A unit test of the shared
+  check proves it; see [Third-party service registration](third-party-service-registration.md).
+- The guarantee that no icon source reaches logs, traces, or audit records. Only unit tests look
+  at these signals.
+- What the screens do with the older members `logoUrl` and `logo_uri` of a client metadata
+  document. A browser scenario covers it.
+- An icon that loads again after the browser could not draw the earlier one. A browser scenario
+  covers it.
 - How an agent is registered as an OAuth2 client is on
   [Client registration and authentication](client-registration-and-authentication.md).
 
@@ -979,14 +1188,20 @@ The behavior on this page was decided in `specs/054-agent-external-id-filter/spe
 `specs/20261127-093439-object-labels-annotations/spec.md`,
 `specs/20261127-140720-capability-model/spec.md`,
 `specs/20261211-122920-agent-grants-account-links/spec.md`,
+`specs/20261218-123735-agent-token-exchange/spec.md`,
+`specs/20261208-105237-agent-icons/spec.md`,
 `adrs/047-unique-agent-external-id-reconcile.md`,
 `adrs/20261127-130441-object-labels-annotations.md`,
-`adrs/20261127-190555-capability-model.md`, and
-`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The contract is
-`api/admin/openapi.yaml`.
+`adrs/20261127-190555-capability-model.md`,
+`adrs/20261210-150016-agent-icons-image-mode.md`,
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`, and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The contracts are
+`api/admin/openapi.yaml` and, for the icon in a user's data, `api/enduser/openapi.yaml`.
 The scenarios are in `tests/e2e/agent_external_id_upsert_test.go`,
 `tests/e2e/canonical_resource_ids_test.go`, `tests/e2e/refresh_consent_e2e_test.go`,
 `tests/e2e/object_metadata_test.go`, `tests/e2e/agent_permission_requirements_test.go`,
-`tests/e2e/agent_service_account_links_test.go`, `tests/e2e/agent_self_grant_test.go`, and
-`tests/e2e/agent_self_grant_validation_test.go`. The decoder test is
+`tests/e2e/agent_service_account_links_test.go`, `tests/e2e/agent_self_grant_test.go`,
+`tests/e2e/agent_self_grant_validation_test.go`,
+`tests/e2e/agent_subject_exchange_denial_test.go`, `tests/e2e/agent_icons_test.go`, and the browser
+scenarios in `tests/e2e/frontend/agent_icons_test.go`. The decoder test is
 `internal/adapters/http/handlers/admin/object_metadata_test.go`.

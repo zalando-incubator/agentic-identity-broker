@@ -8,7 +8,8 @@ description: Living specification of how a gateway swaps a user's token for that
 An agent calls a third-party API on behalf of a user. The agent never holds the user's third-party
 token. A gateway in front of the API asks the broker for that token at the moment of the call. This
 page describes that request and each answer the gateway can get, in the order of the broker's
-checks.
+checks. Most of the page is about a user's token. An agent can also act for itself, without a
+user; [An agent that acts for itself](#an-agent-that-acts-for-itself) describes that exchange.
 
 :::note How to read this page
 This is a living specification. A badge after a sentence links to the test that proves it and
@@ -66,11 +67,12 @@ Cache-Control: no-store
   },
   "principal": "user@example.com",
   "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+  "subject_category": "human",
   "…": "…"
 }
 ```
 
-Four details are worth noticing:
+Five details are worth noticing:
 
 - `access_token` is the token that GitHub issued to Alice. The broker does not mint it.
 - The response [also has `expires_in`](assert:token-exchange.exchange.success "'expires_in' in response.body"), the remaining lifetime of that token in seconds.
@@ -80,8 +82,10 @@ Four details are worth noticing:
   [two services](assert:token-exchange.exchange.success "response.body.granted_permission_sets.all(k, response.body.granted_permission_sets[k].size() == 2)"), and GitHub is the second.
 - `principal` and `agent_id` tell the gateway whom the broker verified. A gateway needs them to
   apply its own rules to the call.
+- `subject_category` is `human`, because the subject token represents a user. The other value
+  is `agent`; see [An agent that acts for itself](#an-agent-that-acts-for-itself).
 
-These [eight members](assert:token-exchange.exchange.permission-sets "response.body.size() == 8") are the complete success response. `example:token-exchange.exchange.permission-sets`
+These [nine members](assert:token-exchange.exchange.permission-sets "response.body.size() == 9") are the complete success response. `example:token-exchange.exchange.permission-sets`
 
 The broker returns `agent_id` as the agent's UUID in its
 [canonical lower-case form](assert:token-exchange.exchange.identity "response.body.agent_id == jwt(request.body.subject_token).azp.lowerAscii()"), also when the
@@ -478,6 +482,230 @@ HTTP/1.1 500 Internal Server Error
 }
 ```
 
+## An agent that acts for itself
+
+Some work has no user. The agent then holds a broker token in which it is its own subject: `sub`
+and `agent_id` are both the agent's UUID. It gets this token with the client-credentials grant
+([Token issuance and refresh](token-issuance-and-refresh.md#a-token-for-the-agent-itself)), or
+a workload gets it through [impersonation](impersonation.md#a-token-for-the-agent-itself), where
+it is called an **Agent-Subject Token**.
+
+The gateway exchanges this token with the same request as a user's token. The broker then does
+not look for a UserGrant and a UserSession. It uses what an administrator gave the agent
+itself: an **Agent Grant**, which the admin API calls the self-grant, and an **Account Link**
+to a **Service Account** of the service.
+[Agent registration](agent-registration.md#an-agent-that-acts-for-itself) shows how the
+administrator writes both, and [Service accounts](service-accounts.md) describes the account.
+
+The examples of this section have their own cast. The service *Platform* has the canonical ID
+`platform`, the scopes `read` and `write`, and the protected resource
+`https://mcp.platform.example.com/issues`. The capability `platform-read` has the scope `read`,
+and `platform-write` has the scope `write`. The company's identity provider signed one JWT for
+each of two agents, and the administrator registered each JWT as a service account of the
+Platform:
+
+| Agent | Linked account | Ceiling of the account | Agent Grant |
+|---|---|---|---|
+| *Triage bot* | `platform-triage-bot` | `read` | `platform-read` in the permission set `platform-reader` |
+| *Planner bot* | `platform-planner-bot` | `read`, `write` | `platform-read` in `platform-reader`, and `platform-read` and `platform-write` in `platform-operator` |
+
+### The broker returns the JWT of the linked account
+
+The Triage bot asked for its token with the client-credentials grant. The gateway exchanges
+that token for the Platform resource: `example:token-exchange.agent-subject.success`
+
+```http example="token-exchange.agent-subject.success"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&resource=https%3A%2F%2Fmcp.platform.example.com%2Fissues
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "access_token": "…",
+  "token_type": "Bearer",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "granted_permission_sets": {
+    "770e8400-e29b-41d4-a716-446655440001": [
+      "880e8400-e29b-41d4-a716-446655440010"
+    ]
+  },
+  "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+  "subject_category": "agent",
+  "…": "…"
+}
+```
+
+- `access_token` is the JWT that the administrator stored for `platform-triage-bot`, without a
+  change. The broker did not mint it: its issuer is
+  [`https://idp.example.com`](assert:token-exchange.agent-subject.success "jwt(response.body.access_token).iss") and its subject is
+  [`triage-bot`](assert:token-exchange.agent-subject.success "jwt(response.body.access_token).sub").
+- The response [also has `expires_in`](assert:token-exchange.agent-subject.success "'expires_in' in response.body"), the time in seconds until the `exp` that the JWT
+  states. With it, the response has [seven members](assert:token-exchange.agent-subject.success "response.body.size() == 7").
+- `subject_category` is `agent`, and `agent_id` names the agent. There is
+  [no `principal`](assert:token-exchange.agent-subject.success "!('principal' in response.body)") and [no `scope`](assert:token-exchange.agent-subject.success "!('scope' in response.body)"), because no user is part of the request.
+- `granted_permission_sets` repeats the Agent Grant in the form that it has for a user: each
+  granted permission set, with the services that its granted capabilities need.
+
+Each agent gets the JWT of the account that it links. With the same request, the Triage bot
+receives the JWT with the subject
+[`triage-bot`](assert:token-exchange.agent-subject.own-account "jwt(response.body.access_token).sub where 'subject_category' in response.body && response.body.granted_permission_sets.size() == 1"),
+and the Planner bot receives the JWT with the subject
+[`planner-bot`](assert:token-exchange.agent-subject.own-account "jwt(response.body.access_token).sub where 'subject_category' in response.body && response.body.granted_permission_sets.size() == 2").
+Neither response holds the JWT of the other account. `example:token-exchange.agent-subject.own-account`
+
+The way in which the agent got its token makes no difference. A workload obtains an
+Agent-Subject Token for the Triage bot through impersonation, and the exchange returns the same
+JWT, with the subject
+[`triage-bot`](assert:token-exchange.agent-subject.impersonation-token "jwt(response.body.access_token).sub where 'subject_category' in response.body")
+and the `subject_category`
+[`agent`](assert:token-exchange.agent-subject.impersonation-token "response.body.subject_category where 'subject_category' in response.body").
+The audit record of the exchange names the agent and the service account. Its
+`token_exchange.subject_category` is
+[`agent`](assert:token-exchange.agent-subject.impersonation-token "facts.audit_subject_category"), it names no Principal, and the log holds no part of the stored JWT
+or of the subject token. `example:token-exchange.agent-subject.impersonation-token`
+
+A stored JWT can have no `exp` claim. The broker then returns it with
+[no `expires_in`](assert:token-exchange.agent-subject.no-lifetime "!('expires_in' in response.body) where last"), because it does not know a lifetime. `example:token-exchange.agent-subject.no-lifetime`
+
+### The token can carry more than the grant
+
+The broker cannot make a stored JWT smaller. The administrator replaces the Agent Grant of the
+Planner bot with one that holds only `platform-read`. The linked account still has the Ceiling
+`read` and `write`. The exchange
+[succeeds](assert:token-exchange.agent-subject.excess-access "response.status == 200 where last") and returns the whole stored JWT, and
+`granted_permission_sets` names the
+[1](assert:token-exchange.agent-subject.excess-access "response.body.granted_permission_sets.size() where last")
+permission set of the new grant. The audit record of the exchange lists the scopes that the
+token carries beyond the grant as `excess_scopes`, here
+[`write`](assert:token-exchange.agent-subject.excess-access "facts.excess_scopes.size() == 1 ? facts.excess_scopes[0] : ''"). `example:token-exchange.agent-subject.excess-access`
+A gateway policy that reads the grant is therefore the place for the finer limit; see
+[Gateway policy authorization](gateway-policy-authorization.md).
+
+### A user's exchange does not change
+
+Alex (`alex@example.com`) also uses the Planner bot. Alex granted it both permission sets and
+has a UserSession at the Platform. The gateway exchanges Alex's token for the Planner bot, and
+the answer is the one of the first section: the access token of Alex's own UserSession, the
+`principal`
+[`alex@example.com`](assert:token-exchange.agent-subject.human-unchanged "response.body.principal where last"), and the `subject_category`
+[`human`](assert:token-exchange.agent-subject.human-unchanged "response.body.subject_category where last").
+The broker reads no service account for this request, although the Planner bot has an Agent
+Grant and an Account Link. `example:token-exchange.agent-subject.human-unchanged`
+
+The broker keeps the two paths apart also when the texts are equal. A user's Principal can be
+the same text as the UUID of the Triage bot. The Triage bot's own token then still gets the
+stored JWT of its account, and that user's token for the Planner bot gets the token of the
+user's UserSession, with the `subject_category`
+[`human`](assert:token-exchange.agent-subject.same-text-human "response.body.subject_category where 'principal' in response.body"). Each audit record names its own grant. `example:token-exchange.agent-subject.same-text-human`
+
+### No Agent Grant, no token
+
+The broker makes its checks again for each exchange, before it returns a token. Suppose the
+administrator deleted the Agent Grant of the Triage bot. The Account Link is still there: `example:token-exchange.agent-subject.grant-missing`
+
+```http example="token-exchange.agent-subject.grant-missing"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&subject_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&resource=https%3A%2F%2Fmcp.platform.example.com%2Fissues
+
+HTTP/1.1 403 Forbidden
+Cache-Control: no-store
+
+{
+  "error": "access_denied",
+  "error_description": "the agent holds no grant for its own use",
+  "subject_category": "agent"
+}
+```
+
+This is the complete answer. It has no `error_uri` and no `scope`: nobody can consent for an
+agent, so there is no link to show to a user. An administrator repairs the setup. For
+operators, `token_exchange.failure_detail` of the audit record is
+[`grant_missing`](assert:token-exchange.agent-subject.grant-missing "facts.failure_detail"), and the record names no Principal.
+
+Each refusal for an agent has this form: [`403`](assert:token-exchange.agent-subject.ceiling-lowered "response.status where 'error' in response.body") with
+[`access_denied`](assert:token-exchange.agent-subject.ceiling-lowered "response.body.error where 'error' in response.body"), the `subject_category` `agent`, and a description that names the
+reason. The [delegation lookup](delegation-lookup.md#when-the-subject-is-an-agent-that-acts-as-itself)
+for the same token and resource denies with a code for the same reason, and without a consent
+URL.
+
+| Situation | `error_description` | Code of the delegation lookup |
+|---|---|---|
+| The agent has no Agent Grant `example:token-exchange.agent-subject.grant-missing` | [`the agent holds no grant for its own use`](assert:token-exchange.agent-subject.grant-missing "response.body.error_description where response.status == 403") | [`grant_missing`](assert:token-exchange.agent-subject.grant-missing "response.body.context.reason_admin.code where request.path == '/access/v1/evaluation'") |
+| The `valid_until` of the Agent Grant has passed `example:token-exchange.agent-subject.grant-expired` | [`the agent's grant has expired`](assert:token-exchange.agent-subject.grant-expired "response.body.error_description where response.status == 403") | [`grant_expired`](assert:token-exchange.agent-subject.grant-expired "response.body.context.reason_admin.code where request.path == '/access/v1/evaluation'") |
+| The Agent Grant does not fit what the agent declares now `example:token-exchange.agent-subject.grant-stale` | [`the agent's grant no longer matches the agent's declaration`](assert:token-exchange.agent-subject.grant-stale "response.body.error_description where response.status == 403") | [`grant_stale`](assert:token-exchange.agent-subject.grant-stale "response.body.context.reason_admin.code where request.path == '/access/v1/evaluation'") |
+| The agent has no Account Link for the requested service `example:token-exchange.agent-subject.link-missing` | [`the agent links no service account for the requested service`](assert:token-exchange.agent-subject.link-missing "response.body.error_description where response.status == 403") | [`account_link_missing`](assert:token-exchange.agent-subject.link-missing "response.body.context.reason_admin.code where request.path == '/access/v1/evaluation'") |
+| The scopes that the grant gives at the service are not all in the Ceiling of the linked account `example:token-exchange.agent-subject.ceiling-lowered` | [`the granted access exceeds the ceiling of the linked service account`](assert:token-exchange.agent-subject.ceiling-lowered "response.body.error_description where response.status == 403") | [`account_ceiling_exceeded`](assert:token-exchange.agent-subject.ceiling-lowered "response.body.context.reason_admin.code where request.path == '/access/v1/evaluation'") |
+| The stored JWT of the linked account has expired `example:token-exchange.agent-subject.account-not-ready` | [`the linked service account is not ready`](assert:token-exchange.agent-subject.account-not-ready "response.body.error_description where response.status == 403") | Not on this page; see [Gateway token exchange](gateway-token-exchange.md) |
+
+Four of these situations need more words.
+
+**A grant that does not fit the declaration.** The Agent Grant of the Planner bot holds
+`platform-write`. The administrator changes the agent's entry for `platform-operator` so that
+it lists only `platform-read`. The broker does not continue with the capabilities that still
+fit. It refuses every exchange of the agent, also for a resource of another service. `example:token-exchange.agent-subject.grant-stale`
+The answer is the same when the agent's declaration gains a mandatory capability that the grant
+does not hold. `example:token-exchange.agent-subject.grant-stale-mandatory`
+The broker repairs nothing by itself. After the administrator writes the Agent Grant again
+with a selection that fits, the exchange
+[succeeds](assert:token-exchange.agent-subject.grant-rewritten "response.status == 200 where 'subject_category' in response.body && 'access_token' in response.body") again. `example:token-exchange.agent-subject.grant-rewritten`
+
+**No link for the service.** The Agent Grant of the Triage bot also holds a capability of a
+second service, *Wiki*, and the agent links no account there. An exchange for the Wiki resource
+is refused. The Wiki has exactly one service account, and the broker does not use it. An
+exchange for the Platform resource still gets
+[`200`](assert:token-exchange.agent-subject.link-missing "response.status where request.body.resource == 'https://mcp.platform.example.com/issues'"). `example:token-exchange.agent-subject.link-missing`
+
+**The Ceiling.** The broker compares the scopes that the grant gives at the requested service
+with the Ceiling at the time of the exchange. The Planner bot's exchange
+[succeeds](assert:token-exchange.agent-subject.ceiling-lowered "response.status == 200 where 'subject_category' in response.body && 'access_token' in response.body"). The administrator then reduces the Ceiling of
+`platform-planner-bot` to `read`, and the broker
+[accepts the change](assert:token-exchange.agent-subject.ceiling-lowered "response.status == 200 where request.method == 'PUT' && request.path.contains('/service-accounts/')"). The next exchange is refused, and its answer does not hold the
+stored JWT. `example:token-exchange.agent-subject.ceiling-lowered`
+The answer is the same when the Ceiling stays and a granted capability gets one more scope
+after the grant was written: the description is
+[`the granted access exceeds the ceiling of the linked service account`](assert:token-exchange.agent-subject.capability-widened "response.body.error_description where response.status == 403"). `example:token-exchange.agent-subject.capability-widened`
+
+**An expired JWT.** The broker never returns a stored JWT after the `exp` that it states. The
+administrator replaces the JWT, and the next exchange returns the new one. `example:token-exchange.agent-subject.account-not-ready`
+[Service accounts](service-accounts.md#an-agent-obtains-the-stored-jwt) shows this from the
+administrator's side.
+
+### How the broker recognizes the agent
+
+A CEL expression, the detector, decides whether a subject token takes this path. By default it
+matches a token whose `sub` equals its `agent_id`; see
+[Impersonation](impersonation.md#the-detector-can-be-replaced). Two cases show what the
+detector decides for an agent that has a valid Agent Grant and Account Link:
+
+- The detector fails to evaluate. The exchange answers
+  [`500`](assert:token-exchange.agent-subject.detector-failure "response.status where request.path == '/oauth2/token' && 'error' in response.body") with
+  [`server_error`](assert:token-exchange.agent-subject.detector-failure "response.body.error where request.path == '/oauth2/token' && 'error' in response.body"), and the delegation lookup answers
+  [`500`](assert:token-exchange.agent-subject.detector-failure "response.status where request.path == '/access/v1/evaluation'") without a decision. The broker does not treat the token as a user's
+  token, and its log names no grant and no service account. `example:token-exchange.agent-subject.detector-failure`
+- An operator's detector does not match the tokens that the broker issues to agents. The
+  exchange then takes the path for a user, with the agent's UUID as the Principal. The answer is
+  the one for a user without a UserGrant:
+  [`403`](assert:token-exchange.agent-subject.detector-non-matching "response.status where request.path == '/oauth2/token' && 'error' in response.body") with
+  [the consent link](assert:token-exchange.agent-subject.detector-non-matching "response.body.error_uri.contains('/agents/') where request.path == '/oauth2/token' && 'error' in response.body") and
+  [no `subject_category`](assert:token-exchange.agent-subject.detector-non-matching "!('subject_category' in response.body) where request.path == '/oauth2/token' && 'error' in response.body"). The broker uses neither the Agent Grant
+  nor the service account. `example:token-exchange.agent-subject.detector-non-matching`
+
 ## What the broker records
 
 The answers to the gateway are general. The detail is for operators. For each exchange the broker
@@ -499,6 +727,7 @@ For a failed exchange they also name the reason. When the grant does not include
 | [`400`](assert:token-exchange.subject.invalid "response.status") [`invalid_grant`](assert:token-exchange.subject.invalid "response.body.error") [without `error_uri`](assert:token-exchange.subject.invalid "!('error_uri' in response.body)") | The subject token is not acceptable | The agent gets a new token |
 | [`403`](assert:token-exchange.grant.missing "response.status") [`access_denied`](assert:token-exchange.grant.missing "response.body.error") [with `error_uri`](assert:token-exchange.grant.missing "'error_uri' in response.body") | The grant is missing, expired, does not cover the service, or holds a capability that is no longer offered | The user opens the link and consents |
 | [`400`](assert:token-exchange.session.missing "response.status") [`invalid_grant`](assert:token-exchange.session.missing "response.body.error") [with `error_uri`](assert:token-exchange.session.missing "'error_uri' in response.body") | The session is missing or cannot be refreshed | The user opens the link and signs in at the provider |
+| [`403`](assert:token-exchange.agent-subject.grant-missing "response.status where 'error' in response.body") [`access_denied`](assert:token-exchange.agent-subject.grant-missing "response.body.error where 'error' in response.body") [without `error_uri`](assert:token-exchange.agent-subject.grant-missing "!('error_uri' in response.body) where 'error' in response.body") and with `subject_category` `agent` | The agent acts for itself, and its Agent Grant, its Account Link, or the linked account does not cover the request | An administrator |
 | [`500`](assert:token-exchange.refresh.provider-client-rejected "response.status") [`server_error`](assert:token-exchange.refresh.provider-client-rejected "response.body.error") | The broker or its registration at the provider is at fault | An administrator |
 
 An answer with `error_uri` can also have `scope`, the Virtual Service Scope of the service that
@@ -511,6 +740,11 @@ the exchange needs. The other answers never have it.
   denied gateway; a unit test proves only the error code.
 - A subject token that lacks a claim that one of the expressions reads. The scenarios show only
   that the exchange fails, not which answer the gateway gets.
+- For an agent that acts for itself: a linked account of a Kind from which the broker cannot
+  get a token, an Agent Grant that does not include the requested service, and two exchanges
+  for one agent and one service at the same moment. No acceptance scenario shows these cases.
+- For an agent that acts for itself: whether the broker keeps the token of an earlier exchange
+  between two exchanges. A stored JWT is the same each time, so no answer shows it.
 
 Inline and file key sets for ClientAssertions are on the page about trust anchors.
 Minting a broker token for a user or an agent with `audience=` is impersonation and has its own
@@ -524,13 +758,19 @@ The behavior on this page was decided in `specs/013-token-exchange/spec.md`,
 `specs/029-proactive-token-refresh/spec.md`, `specs/032-aggregated-jwks/spec.md`,
 `specs/055-incremental-service-authorization/spec.md`,
 `specs/20261127-140720-capability-model/spec.md`,
+`specs/20261218-123735-agent-token-exchange/spec.md`,
 `adrs/044-service-specific-session-recovery-url.md`,
 `adrs/20261106-141214-service-session-recovery-return.md`,
-`adrs/20261106-141214-virtual-service-scopes.md`, and
-`adrs/20261127-190555-capability-model.md`. The contract is `api/enduser/openapi.yaml`.
+`adrs/20261106-141214-virtual-service-scopes.md`,
+`adrs/20261127-190555-capability-model.md`, and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The contract is `api/enduser/openapi.yaml`.
 The scenarios are in `tests/e2e/token_exchange_test.go`, `tests/e2e/grant_diagnostics_test.go`,
 `tests/e2e/session_reliability_test.go`, `tests/e2e/proactive_token_refresh_test.go`,
 `tests/e2e/local_token_exchange_e2e_test.go`, `tests/e2e/hybrid_token_exchange_e2e_test.go`, and
 `tests/e2e/capability_policy_journey_test.go`, with the policy
-`tests/e2e/fixtures/policies/granted_permission_sets_only.rego`.
+`tests/e2e/fixtures/policies/granted_permission_sets_only.rego`. The scenarios for an agent that
+acts for itself are in `tests/e2e/agent_subject_exchange_test.go`,
+`tests/e2e/agent_subject_exchange_denial_test.go`,
+`tests/e2e/agent_subject_exchange_isolation_test.go`, and
+`tests/e2e/service_account_session_lifecycle_test.go`.
 The unit tests are in `internal/domain/tokenexchange/`.

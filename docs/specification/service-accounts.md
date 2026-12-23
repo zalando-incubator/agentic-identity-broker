@@ -1,6 +1,6 @@
 ---
 title: "Service accounts"
-description: Living specification of how an administrator attaches a ready-signed JWT to a third-party service as a service account, recognises it, replaces it, lets an agent link it, and removes it. Every example on this page is checked against tests.
+description: Living specification of how an administrator attaches a ready-signed JWT to a third-party service as a service account, recognises it, replaces it, lets an agent link it and obtain it, and removes it. Every example on this page is checked against tests.
 ---
 
 # Service accounts
@@ -225,8 +225,9 @@ HTTP/1.1 200 OK
 }
 ```
 
-The account is still listed, with the same summary. Expiry changes what the status resource
-says and nothing else. `example:service-accounts.status.expired`
+The account is still listed, with the same summary. Expiry changes nothing else in the
+inventory. `example:service-accounts.status.expired` An agent that links the account gets no
+token from it after the expiry; see [An agent obtains the stored JWT](#an-agent-obtains-the-stored-jwt).
 
 An account whose JWT states no `exp` is
 [`ready`](assert:service-accounts.status.no-expiry "response.body.status where last"), and its `credential_expires_at` is
@@ -362,7 +363,107 @@ A link does not limit what the administrator can do with the account, with one e
 a linked account cannot be deleted; see [Removing an account](#removing-an-account). A change
 to the Ceiling of a linked account is always accepted. What that means for the capabilities
 that the agent holds for itself is on
-[Agent registration](agent-registration.md#later-changes-are-never-blocked).
+[Agent registration](agent-registration.md#later-changes-are-never-blocked) and in the next
+section.
+
+## An agent obtains the stored JWT
+
+A link alone gives the agent nothing. The administrator also writes the agent's **Agent
+Grant**, which the admin API calls the self-grant. It names the capabilities that the agent
+holds for itself; see [Agent registration](agent-registration.md#an-agent-that-acts-for-itself).
+A gateway can then exchange the agent's own broker token for a token of the service, and the
+broker answers with the stored JWT of the linked account.
+[Token exchange](token-exchange.md#an-agent-that-acts-for-itself) describes that request, its
+answer, and each refusal. This section shows what the administrator's work on an account means
+for the agent.
+
+The scenarios of this section use a third cast. The service is again the *Platform*, with the
+resource `https://mcp.platform.example.com/issues`. Its account `platform-triage-bot` has the
+Ceiling `read`, and its account `platform-planner-bot` has the Ceiling `read` and `write`. The
+agents *Triage bot* and *Planner bot* each link their account, and each has an Agent Grant.
+
+The gateway exchanges the token of the Triage bot. The `access_token` of the answer is the JWT
+that the administrator registered, without a change: its issuer is
+[`https://idp.example.com`](assert:service-accounts.use.exchange "jwt(response.body.access_token).iss where 'subject_category' in response.body") and its subject is
+[`triage-bot`](assert:service-accounts.use.exchange "jwt(response.body.access_token).sub where 'subject_category' in response.body").
+The broker did not sign it. `example:service-accounts.use.exchange`
+
+The broker cannot make the JWT smaller: the **Narrowing** of both accounts is
+[`none`](assert:service-accounts.use.whole-jwt "response.body.narrowing where request.method == 'POST' && request.path.endsWith('/service-accounts')").
+An agent whose Agent Grant needs only `read` at the Platform still receives the whole JWT of
+an account with the Ceiling `read` and `write`. The audit record of the exchange lists what the
+JWT can carry beyond the grant as `excess_scopes`, here
+[`write`](assert:service-accounts.use.whole-jwt "facts.excess_scopes.size() == 1 ? facts.excess_scopes[0] : ''"). `example:service-accounts.use.whole-jwt`
+The Ceiling is therefore the most that an agent can get from an account, and a separate
+account with a smaller Ceiling is the way to give an agent less.
+
+The Ceiling is also a limit that the broker checks at each exchange. The Planner bot's Agent
+Grant needs `read` and `write`. The administrator reduces the Ceiling of `platform-planner-bot`
+to `read`, and the broker
+[accepts the change](assert:service-accounts.use.ceiling-lowered "response.status == 200 where request.method == 'PUT' && request.path.contains('/service-accounts/')"). The exchange that returned the JWT before now answers
+[`403`](assert:service-accounts.use.ceiling-lowered "response.status where 'error' in response.body") Forbidden with the description
+[`the granted access exceeds the ceiling of the linked service account`](assert:service-accounts.use.ceiling-lowered "response.body.error_description where 'error' in response.body"),
+and the answer does not hold the JWT. `example:service-accounts.use.ceiling-lowered`
+
+### A change takes effect at the next exchange
+
+- **A new JWT.** The Triage bot got the stored JWT in one exchange. The administrator then
+  replaces the JWT, as in [Replacing the JWT](#replacing-the-jwt). The next exchange returns the
+  new JWT, and so does the one after it. No later answer holds the earlier JWT. `example:service-accounts.use.rotation`
+- **Another account.** The administrator registers a second account of the Platform,
+  `platform-readonly`, and changes the Triage bot's link to it. The next exchange returns the
+  JWT of `platform-readonly`. `example:service-accounts.use.relink`
+- **An expired JWT.** The Triage bot links an account whose JWT expires in a few seconds, and
+  one exchange returns that JWT. After the expiry, the status resource says
+  [`failed`](assert:service-accounts.use.expiry "response.body.status where request.path.endsWith('/status') && response.body.failure_reason != null") with the reason
+  [`credential_expired`](assert:service-accounts.use.expiry "response.body.failure_reason where request.path.endsWith('/status') && response.body.status != 'ready'").
+  The exchange now answers
+  [`403`](assert:service-accounts.use.expiry "response.status where 'error' in response.body") Forbidden with the description
+  [`the linked service account is not ready`](assert:service-accounts.use.expiry "response.body.error_description where 'error' in response.body"),
+  and the answer does not hold the expired JWT. The administrator replaces the JWT, and the next
+  exchange returns the new one. `example:service-accounts.use.expiry`
+
+A gateway can keep a token that it received earlier for some time. That is on
+[Gateway token exchange](gateway-token-exchange.md).
+
+### The session sweep removes what an agent can no longer use
+
+The broker keeps the token of an exchange as a **Service Account Session** of the agent at the
+service. It is a copy for reuse and gives no access: the broker makes every check again before
+each exchange, as the examples above show. The operator's
+[session sweep](third-party-sessions.md#the-operators-session-sweep) removes the Service
+Account Sessions that have lost their base.
+
+Three agents each link an account of the Platform, and each got its JWT in an exchange. The
+administrator then deletes the Agent Grant of the Triage bot and removes the link of the
+Planner bot. The third agent stays as it is. A user's session at another service is also due
+for a refresh. The operator runs the sweep: `example:service-accounts.use.sweep`
+
+```http example="service-accounts.use.sweep"
+POST /api/sessions/sweep HTTP/1.1
+X-Remote-User: admin@example.com
+Content-Type: application/json
+
+{"lookahead_duration":"PT5M"}
+
+HTTP/1.1 200 OK
+
+{
+  "refreshed": 1,
+  "skipped": 0,
+  "failed": 0,
+  "total_evaluated": 1,
+  "service_account_sessions_removed": 2,
+  "dry_run": false
+}
+```
+
+The sweep removed the Service Account Sessions of the two changed agents. For each, the broker
+wrote one `session.service_account.removed` record that names the agent and the reason, a
+missing grant or a changed link, and no Principal. The other four counts are about users'
+sessions: the sweep refreshed the one user session that was due, with its refresh token. The
+sweep does not refresh a Service Account Session. The third agent's next exchange still returns
+its JWT. `example:service-accounts.use.sweep`
 
 ## Removing an account
 
@@ -411,12 +512,14 @@ stay. After the administrator removes the last account, the service can be delet
 
 ## Not yet on this page
 
-- No test shows a token exchange, or any other request of an agent or a user, that uses a
-  service account. The tests cover the inventory and the links: registering, reading, changing,
-  and removing an account, and an agent's link to it. The page therefore does not say how an
-  agent obtains the stored JWT. The decision
-  `adrs/20261211-130600-agent-self-grants-and-service-account-links.md` leaves that to a later
-  step.
+- No scenario shows a linked account of a Kind from which the broker cannot get a token, or a
+  Service Account Session after its account or its agent is deleted. A stored JWT is the same
+  in each exchange, so no answer shows whether the broker used a Service Account Session or read
+  the account again.
+- No scenario shows a sweep with `dry_run` while Service Account Sessions exist, or a sweep
+  after an Agent Grant expired.
+- What a gateway forwards to the service, and how long it keeps a token, is on
+  [Gateway token exchange](gateway-token-exchange.md).
 - No scenario on a running broker shows a deletion of an account at the same moment as a write
   of a link to it.
 - The audit record for each change to an account, the rule that the JWT never appears in a log,
@@ -433,9 +536,13 @@ The behavior on this page was decided in
 `specs/20261125-152113-service-accounts-stored-jwt/spec.md`,
 `specs/20261127-093439-object-labels-annotations/spec.md`,
 `specs/20261211-122920-agent-grants-account-links/spec.md`,
-`adrs/20261125-154231-service-accounts-stored-jwt.md`, and
-`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The contract is
-`api/admin/openapi.yaml`. The scenarios are in `tests/e2e/service_accounts_register_test.go`,
-`tests/e2e/service_accounts_lifecycle_test.go`, `tests/e2e/object_metadata_test.go`, and
-`tests/e2e/agent_service_account_links_test.go`. The
+`specs/20261218-123735-agent-token-exchange/spec.md`,
+`adrs/20261125-154231-service-accounts-stored-jwt.md`,
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`, and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The contracts are
+`api/admin/openapi.yaml` and, for the token exchange, `api/enduser/openapi.yaml`. The scenarios are in `tests/e2e/service_accounts_register_test.go`,
+`tests/e2e/service_accounts_lifecycle_test.go`, `tests/e2e/object_metadata_test.go`,
+`tests/e2e/agent_service_account_links_test.go`, `tests/e2e/agent_subject_exchange_test.go`,
+`tests/e2e/agent_subject_exchange_denial_test.go`, and
+`tests/e2e/service_account_session_lifecycle_test.go`. The
 storage claims are proven by `tests/integration/service_account_encryption_test.go`.

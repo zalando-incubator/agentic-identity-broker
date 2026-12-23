@@ -668,7 +668,7 @@ var _ = Describe("Agent-Subject Impersonation", func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(storedSession).To(Equal(session))
 			},
-			Entry("default detector takes the agent-subject path", example("impersonation.agent-subject.no-third-party-exchange"), "", agentPath, false),
+			Entry("default detector takes the agent-subject path", example("impersonation.agent-subject.exchange-agent-path"), "", agentPath, false),
 			Entry("default detector takes the agent-subject path despite same-text human state", "", agentPath, true),
 			Entry("compliant replacement takes the agent-subject path", example("impersonation.agent-subject.detector-replacement"), compliantDetector, agentPath, false),
 			Entry("compliant replacement takes the agent-subject path despite same-text human state", compliantDetector, agentPath, true),

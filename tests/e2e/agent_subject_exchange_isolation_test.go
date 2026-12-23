@@ -42,7 +42,7 @@ var _ = Describe("Agent-subject token protections", func() {
 		})
 
 		// Scenario 5.1 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 5)
-		It("rejects a self token on the approval endpoints without reading or writing an approval", func() {
+		It("rejects a self token on the approval endpoints without reading or writing an approval", example("impersonation.agent-subject.no-approvals-with-grant"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 			request := helpers.CreateApprovalRequest{
@@ -74,7 +74,7 @@ var _ = Describe("Agent-subject token protections", func() {
 		})
 
 		// Scenario 5.2 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 5)
-		It("answers server_error and 500 when the detector fails and reads no grant, session or account", func() {
+		It("answers server_error and 500 when the detector fails and reads no grant, session or account", example("token-exchange.agent-subject.detector-failure"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 			broker.Logs.Reset()
@@ -100,7 +100,7 @@ var _ = Describe("Agent-subject token protections", func() {
 		})
 
 		// Scenario 5.3 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 5)
-		It("takes the human path when a configured detector does not match self tokens", func() {
+		It("takes the human path when a configured detector does not match self tokens", example("token-exchange.agent-subject.detector-non-matching"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 			broker.Logs.Reset()
@@ -134,7 +134,7 @@ var _ = Describe("Agent-subject token protections", func() {
 		})
 
 		// Scenario 5.4 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 5)
-		It("keeps a same-text human and agent on their own grant, session and token", func() {
+		It("keeps a same-text human and agent on their own grant, session and token", example("token-exchange.agent-subject.same-text-human"), example("consent-and-delegation.agent-identity.exchange"), func() {
 			cast := broker.Cast
 			agentToken := broker.ClientCredentialsToken(cast.TriageID)
 			humanToken := broker.HumanToken(sameText)

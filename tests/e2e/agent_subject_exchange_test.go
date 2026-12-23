@@ -18,7 +18,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 
 	Context("when an agent with a grant and a linked ready account exchanges its self token", func() {
 		// Scenario 1.1 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)
-		It("returns the linked account's stored JWT unchanged for a client_credentials self token", func() {
+		It("returns the linked account's stored JWT unchanged for a client_credentials self token", example("token-exchange.agent-subject.success"), example("service-accounts.use.exchange"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 
@@ -28,7 +28,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 		})
 
 		// Scenario 1.2 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)
-		It("returns the same result for a self token from agent-subject impersonation and audits agent and account", func() {
+		It("returns the same result for a self token from agent-subject impersonation and audits agent and account", example("token-exchange.agent-subject.impersonation-token"), func() {
 			cast := broker.Cast
 			self := broker.ImpersonationToken(cast.TriageID)
 			broker.Logs.Reset()
@@ -37,7 +37,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 
 			broker.ExpectStoredJWT(response, body, cast.TriageJWT, cast.TriageID, broker.PlatformSets(cast.ReaderID))
 			audit := broker.OnlyRecord(agentSubjectExchangedEvent)
-			Expect(audit).To(HaveKeyWithValue("token_exchange.subject_category", "agent"))
+			Expect(fact("audit_subject_category", audit["token_exchange.subject_category"])).To(Equal("agent"))
 			Expect(audit).To(HaveKeyWithValue("token_exchange.agent.id", cast.TriageID.String()))
 			Expect(audit).To(HaveKeyWithValue("token_exchange.service_account.id", cast.TriageAccountID.String()))
 			Expect(audit).NotTo(HaveKey("principal"))
@@ -46,7 +46,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 		})
 
 		// Scenario 1.3 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)
-		It("gives each of two agents the stored JWT of its own account", func() {
+		It("gives each of two agents the stored JWT of its own account", example("token-exchange.agent-subject.own-account"), func() {
 			cast := broker.Cast
 			triage := broker.ClientCredentialsToken(cast.TriageID)
 			planner := broker.ClientCredentialsToken(cast.PlannerID)
@@ -67,7 +67,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 		})
 
 		// Scenario 1.4 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)
-		It("gives a human the human's session token and reads no service account", func() {
+		It("gives a human the human's session token and reads no service account", example("token-exchange.agent-subject.human-unchanged"), func() {
 			cast := broker.Cast
 			human := broker.HumanToken(fixtures.AgentSubjectHumanPrincipal)
 			broker.Logs.Reset()
@@ -93,7 +93,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 		})
 
 		// Scenario 1.5 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)
-		It("hands out the whole stored JWT and audits the scopes beyond the grant", func() {
+		It("hands out the whole stored JWT and audits the scopes beyond the grant", example("token-exchange.agent-subject.excess-access"), example("service-accounts.use.whole-jwt"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.PlannerID)
 
@@ -101,7 +101,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 
 			broker.ExpectStoredJWT(response, body, cast.PlannerJWT, cast.PlannerID, broker.PlatformSets(cast.ReaderID))
 			audit := broker.OnlyRecord(agentSubjectExchangedEvent)
-			Expect(audit).To(HaveKeyWithValue("excess_scopes", []any{"write"}))
+			Expect(fact("excess_scopes", audit["excess_scopes"])).To(Equal([]any{"write"}))
 			Expect(audit).To(HaveKeyWithValue("token_exchange.service_account.id", cast.PlannerAccountID.String()))
 		})
 	})
@@ -115,7 +115,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 		})
 
 		// Scenario 1.6 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)
-		It("states no lifetime for a stored JWT without exp", func() {
+		It("states no lifetime for a stored JWT without exp", example("token-exchange.agent-subject.no-lifetime"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 

@@ -203,6 +203,9 @@ A user who asks for a session of a service that only someone else connected gets
 the same answer as for no session at all. `example:third-party-sessions.sessions.other-user`
 The session store lists sessions by Principal, so one user's list never contains another user's
 session. `example:third-party-sessions.sessions.per-user`
+A user's list also never contains a session that an agent owns;
+[Consent and delegation](consent-and-delegation.md#an-agents-own-grant-is-not-a-users-grant)
+shows that.
 
 ### The sessions page
 
@@ -446,13 +449,15 @@ HTTP/1.1 200 OK
   "skipped": 0,
   "failed": 0,
   "total_evaluated": 2,
+  "service_account_sessions_removed": 0,
   "dry_run": false
 }
 ```
 
 The sweep refreshed the two due sessions and did not touch the other two. `page_size` is only the
 size of the pages in which the broker reads candidates; here each page holds one session, and the
-sweep still finds both. The answer comes when the sweep is finished. The broker logs each sweep
+sweep still finds both. `service_account_sessions_removed` is not about users' sessions; see
+[Sessions that belong to an agent](#sessions-that-belong-to-an-agent). The answer comes when the sweep is finished. The broker logs each sweep
 once, with the operator as the actor. Each `session.oauth2.token_refreshed` event of the sweep
 names the user of the session and the operator as the actor. `example:third-party-sessions.sweep.due-sessions`
 
@@ -476,6 +481,7 @@ HTTP/1.1 200 OK
   "skipped": 0,
   "failed": 0,
   "total_evaluated": 2,
+  "service_account_sessions_removed": 0,
   "dry_run": true
 }
 ```
@@ -535,6 +541,7 @@ HTTP/1.1 200 OK
   "skipped": 0,
   "failed": 1,
   "total_evaluated": 2,
+  "service_account_sessions_removed": 0,
   "dry_run": false
 }
 ```
@@ -546,6 +553,29 @@ is asked once, for the third session. `example:third-party-sessions.sweep.client
 
 Two broker replicas can receive a sweep at the same moment. A session that both find is refreshed
 [once](assert:third-party-sessions.sweep.two-replicas "facts.refreshed_by_both_replicas == 1"), and the provider sees one request. `example:third-party-sessions.sweep.two-replicas`
+
+### Sessions that belong to an agent
+
+An agent can act for itself, without a user. The broker then gets a token for the agent from a
+**Service Account** that the agent links, and keeps it as a **Service Account Session**: a
+session that the agent owns, not a user. It has no refresh token.
+[Service accounts](service-accounts.md#an-agent-obtains-the-stored-jwt) describes it.
+
+The sweep handles these sessions in a pass of its own. It does not refresh them. It removes
+each Service Account Session whose agent has no **Agent Grant** any more or no longer links
+the account, and counts them in `service_account_sessions_removed`.
+
+Three agents each have a Service Account Session. An administrator deleted the Agent Grant of
+the first and removed the link of the second. One user session is due for a refresh. The sweep
+answers with
+[1](assert:third-party-sessions.sweep.service-account-sessions "response.body.refreshed where request.path == '/api/sessions/sweep'") under `refreshed`, a `total_evaluated` of
+[1](assert:third-party-sessions.sweep.service-account-sessions "response.body.total_evaluated where request.path == '/api/sessions/sweep'"), and
+[2](assert:third-party-sessions.sweep.service-account-sessions "response.body.service_account_sessions_removed where request.path == '/api/sessions/sweep'") under `service_account_sessions_removed`.
+The counts for users' sessions do not include the agents' sessions. The user session is
+refreshed with its refresh token as before, and the provider gets that one request. For each
+removed session the broker logs one `session.service_account.removed` event that names the
+agent and the reason, and no Principal. The third agent keeps its session and still gets its
+token. `example:third-party-sessions.sweep.service-account-sessions`
 
 ### The scheduled run
 
@@ -633,6 +663,8 @@ exchange is answered with
   The scenario reads the consent data through the API only.
 - A scheduled run with a target URL of its own or with TLS client files. No test renders such a
   job.
+- A dry run of the sweep while Service Account Sessions exist, and a Service Account Session
+  whose Agent Grant expired. No scenario covers them.
 
 ## Sources
 
@@ -641,15 +673,18 @@ The behavior on this page was decided in `specs/008-thirdparty-oauth2-sessions/s
 `specs/023-extproc-mcp-elicitation/spec.md`, `specs/034-provider-auth-params/spec.md`,
 `specs/042-thirdparty-public-pkce/spec.md`, `specs/055-incremental-service-authorization/spec.md`,
 `specs/20261202-140239-client-id-session-invalidation/spec.md`,
+`specs/20261218-123735-agent-token-exchange/spec.md`,
 `adrs/038-proactive-token-refresh.md`, `adrs/046-observed-refresh-token-rejection.md`,
 `adrs/20261106-141214-service-session-recovery-return.md`,
-`adrs/20261106-141214-virtual-service-scopes.md`, and
-`adrs/20261212-221836-client-id-session-invalidation.md`. The contracts are `api/enduser/openapi.yaml` and
+`adrs/20261106-141214-virtual-service-scopes.md`,
+`adrs/20261212-221836-client-id-session-invalidation.md`, and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The contracts are `api/enduser/openapi.yaml` and
 `api/admin/openapi.yaml`. The scenarios are in `tests/e2e/session_reliability_test.go`,
 `tests/e2e/proactive_token_refresh_test.go`, `tests/e2e/third_party_session_tenant_isolation_test.go`,
 `tests/e2e/session_metrics_test.go`, `tests/e2e/provider_authorization_params_test.go`,
 `tests/e2e/thirdparty_public_client_test.go`, `tests/e2e/service_session_page_test.go`,
 `tests/e2e/client_id_session_invalidation_test.go`,
+`tests/e2e/service_account_session_lifecycle_test.go`,
 `tests/e2e/frontend/client_id_invalidation_test.go`,
 `tests/e2e/frontend/session_refresh_button_test.go`, `tests/e2e/frontend/incremental_authorization_test.go`,
 `tests/e2e/frontend/selection_preservation_test.go`, `tests/integration/oauth2_sessions_api_test.go`,

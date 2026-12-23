@@ -86,6 +86,7 @@ Alice's grant covers the resource, so the answer is
 {
   "decision": true,
   "context": {
+    "subject_category": "human",
     "subject": {"id": "alice@example.com"},
     "agent": {"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "data-assistant"},
     "resource": {"service_id": "660e8400-e29b-41d4-a716-446655440010", "canonical_id": "repo-api",
@@ -114,8 +115,11 @@ capability always has a canonical ID.
 [The capabilities that the grant holds](#the-capabilities-that-the-grant-holds) shows this member
 with its scenarios.
 
-Five details are worth noticing:
+Six details are worth noticing:
 
+- `subject_category` is `human`, because the subject token is the token of a user's agent.
+  [When the subject is an agent that acts as itself](#when-the-subject-is-an-agent-that-acts-as-itself)
+  shows the other value.
 - `subject.id` and `agent` are the verified principal and the agent of the subject token. The
   request can also carry `context.agent` with the agent's UUID. The answer is the same with a
   matching `context.agent`, without it, and without any `context`. `example:delegation-lookup.permit.context`
@@ -214,6 +218,7 @@ The decision is now
 {
   "decision": false,
   "context": {
+    "subject_category": "human",
     "reason_admin": {"code": "grant_missing"},
     "reason_user": {"consent_url": "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
   }
@@ -268,6 +273,107 @@ ExtProc with the grant-context resolver answers a tool call with
 [`access_denied`](assert:delegation-lookup.capabilities.agent-undeclared "facts.denied_error"),
 with the consent URL as `error_uri`, and forwards nothing. `example:delegation-lookup.capabilities.agent-undeclared`
 
+## When the subject is an agent that acts as itself
+
+The subject token can be the token of an agent that acts for itself: an **Agent-Subject
+Token**, which names the agent as its own subject. No user is part of such a request. The
+broker then answers about the **Agent Grant**, which an administrator wrote for the agent, and
+about the **Service Account** that the agent links at the service.
+
+This section has its own cast. The service *Platform* (`platform`) has the protected resource
+`https://mcp.platform.example.com/issues`. The agent `planner-bot` links a service account of
+Platform. An administrator has just rewritten its Agent Grant, so the grant has version 2. It
+holds the capability `platform-read` through two permission sets. The gateway sends the same
+request as for a user, with the agent's token as the subject:
+
+```http example="delegation-lookup.agent-subject.permit"
+POST /access/v1/evaluation HTTP/1.1
+Content-Type: application/json
+
+{
+  "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
+  "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
+  "resource": {"type": "protected_resource", "id": "https://mcp.platform.example.com/issues"}
+}
+
+HTTP/1.1 200 OK
+Cache-Control: private, max-age=60
+
+{
+  "decision": true,
+  "context": {
+    "subject_category": "agent",
+    "agent": {"id": "550e8400-e29b-41d4-a716-446655440001"},
+    "resource": {"service_id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "platform",
+      "resource_uri": "https://mcp.platform.example.com/issues", "scopes": ["read"]},
+    "grant": {"id": "aa0e8400-e29b-41d4-a716-446655440031", "version": 2, "updated_at": "2026-12-18T09:00:00Z"},
+    "permission_sets": [
+      {"id": "770e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-reader", "services": [
+        {"id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "platform", "scopes": ["read"]}
+      ]},
+      {"id": "770e8400-e29b-41d4-a716-446655440002", "canonical_id": "platform-operator", "services": [
+        {"id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "platform", "scopes": ["read"]}
+      ]}
+    ],
+    "granted_capabilities": [
+      {"id": "660e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-read"}
+    ]
+  }
+}
+```
+
+The permit differs from the permit for a user in three places: `example:delegation-lookup.agent-subject.permit`
+
+- `subject_category` is
+  [`agent`](assert:delegation-lookup.agent-subject.permit "response.body.context.subject_category").
+- There is [no `subject`](assert:delegation-lookup.agent-subject.permit "!('subject' in response.body.context)").
+  The agent is in `agent.id`, and no principal exists.
+- `grant` has a `version`, here
+  [2](assert:delegation-lookup.agent-subject.permit "response.body.context.grant.version") after the
+  administrator's change. The ID and the version together are the **Grant Revision**.
+
+The other members have the meaning that they have for a user.
+
+The agent `triage-bot` links a service account too, but its Agent Grant was deleted. The
+answer to the same question is a denial:
+
+```http example="delegation-lookup.agent-subject.denial"
+POST /access/v1/evaluation HTTP/1.1
+Content-Type: application/json
+
+{
+  "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
+  "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
+  "resource": {"type": "protected_resource", "id": "https://mcp.platform.example.com/issues"}
+}
+
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{
+  "decision": false,
+  "context": {
+    "subject_category": "agent",
+    "reason_admin": {"code": "grant_missing"}
+  }
+}
+```
+
+The denial has the code
+[`grant_missing`](assert:delegation-lookup.agent-subject.denial "response.body.context.reason_admin.code"), as for a
+user, and [no `reason_user`](assert:delegation-lookup.agent-subject.denial "!('reason_user' in response.body.context)").
+Nobody can consent for an agent, so there is no consent URL. An administrator repairs the
+grant. A token exchange for the same resource answers
+[`403`](assert:delegation-lookup.agent-subject.denial "response.status where request.path == '/oauth2/token' && request.body.grant_type == 'urn:ietf:params:oauth:grant-type:token-exchange'") with
+[`access_denied`](assert:delegation-lookup.agent-subject.denial "response.body.error where request.path == '/oauth2/token' && request.body.grant_type == 'urn:ietf:params:oauth:grant-type:token-exchange'")
+and [no `error_uri`](assert:delegation-lookup.agent-subject.denial "!('error_uri' in response.body) where request.path == '/oauth2/token' && request.body.grant_type == 'urn:ietf:params:oauth:grant-type:token-exchange'").
+The broker's audit record of the refused exchange has the same detail,
+[`grant_missing`](assert:delegation-lookup.agent-subject.denial "facts.failure_detail"). `example:delegation-lookup.agent-subject.denial`
+
+[Gateway policy authorization](gateway-policy-authorization.md) shows what a policy of ExtProc
+sees for such an agent, and [Gateway token exchange](gateway-token-exchange.md) shows what
+ExtProc answers and forwards.
+
 ## A denial is not a failure
 
 A denial is an answer about Alice's grant. When the broker cannot answer, it does not send a
@@ -314,8 +420,8 @@ What happens next depends on the request:
 ### What the policy sees
 
 The policy finds the Grant Context directly in `input.context`, next to the members that
-[Gateway policy authorization](gateway-policy-authorization.md) describes: `principal`, `agent`,
-`resource`, `grant`, `permission_sets`, and `granted_capabilities`. They have the shape shown in the permit above, except
+[Gateway policy authorization](gateway-policy-authorization.md) describes: `subject_category`,
+`principal`, `agent`, `resource`, `grant`, `permission_sets`, and `granted_capabilities`. They have the shape shown in the permit above, except
 that the permit's `subject.id` arrives as the string `principal`. There is no wrapper object and
 no second availability flag. `granted_permission_sets` and `granted_permission_sets_available`
 stay for existing policies, and their content now comes from the permit, not from the token
@@ -446,6 +552,9 @@ A policy author who turns the resolver on can move a policy from `granted_permis
 
 ## Not yet on this page
 
+- For an agent that acts as itself, scenarios cover more denial codes: `grant_expired`,
+  `grant_stale`, `account_link_missing`, and `account_ceiling_exceeded`. The page shows only
+  `grant_missing`. The page "Token exchange" has the rules behind these codes.
 - Three more denial codes and further request failures (an expired subject token, malformed JSON,
   wrong member types) have tests. The page shows only the cases above.
 - A narrowed grant does not narrow a provider token that Alice has not renewed, and two
@@ -467,10 +576,13 @@ The behavior on this page was decided in `specs/054-authzen-delegation-pip/spec.
 The `granted_capabilities` member and the denials for a capability that is no longer offered
 come from `specs/20261127-140720-capability-model/spec.md` and
 `adrs/20261127-190555-capability-model.md`.
+The answers for an agent that acts as itself and the `subject_category` member come from
+`specs/20261218-123735-agent-token-exchange/spec.md` and
+`adrs/20261218-132438-agent-subject-token-exchange.md`.
 The contract is `api/enduser/openapi.yaml`. The settings are in `docs/configuration.md` and
 `examples/config/extproc-grant-context.yaml`. The scenarios are in
 `tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/grant_context_journey_test.go`,
-`tests/e2e/capability_policy_journey_test.go`, and
+`tests/e2e/capability_policy_journey_test.go`, `tests/e2e/agent_subject_exchange_denial_test.go`, and
 `tests/e2e/extproc/grant_context_startup_test.go`, with the policies
 `tests/e2e/fixtures/policies/grant_context_canonical.rego` and
 `tests/e2e/fixtures/policies/capability_input_capture.rego`. The unit tests are in

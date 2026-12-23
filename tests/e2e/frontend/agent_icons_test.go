@@ -342,7 +342,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 
 	Context("when an operator assigns artwork to existing Agents", func() {
 		// Scenario 1.2 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should show a newly set icon beside the unchanged name on the delegation overview and Agent detail [US1.2]", func() {
+		It("should show a newly set icon beside the unchanged name on the delegation overview and Agent detail [US1.2]", example("agent-registration.icons.shown-as-image"), func() {
 			for _, surface := range []pages.AgentIconSurface{pages.AgentIconOverview, pages.AgentIconDetail} {
 				j.open(surface, 0, "")
 				j.expectIdentity(surface, 0, "")
@@ -360,7 +360,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		})
 
 		// Scenario 1.3 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should show the requesting Agent icon on the tool-approval detail with unchanged arguments and decisions [US1.3]", func() {
+		It("should show the requesting Agent icon on the tool-approval detail with unchanged arguments and decisions [US1.3]", example("agent-registration.icons.approval-detail"), func() {
 			j.write(0, agentIconSquare, false)
 			j.open(pages.AgentIconApproval, 0, agentIconSquare)
 			j.expectIdentity(pages.AgentIconApproval, 0, agentIconSquare)
@@ -374,7 +374,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		})
 
 		// Scenario 1.4 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should replace one Agent icon on every surface while another Agent keeps its own [US1.4]", func() {
+		It("should replace one Agent icon on every surface while another Agent keeps its own [US1.4]", example("agent-registration.icons.replace"), func() {
 			j.write(0, agentIconSquare, false)
 			j.write(1, agentIconCircle, false)
 			j.all(0, agentIconSquare)
@@ -390,7 +390,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 
 	Context("when artwork is absent or unavailable", func() {
 		// Scenario 2.1 from specs/20261208-105237-agent-icons/spec.md (User Story 2).
-		It("should show existing initial fallbacks for Agents created or reconciled without an icon [US2.1]", func() {
+		It("should show existing initial fallbacks for Agents created or reconciled without an icon [US2.1]", example("agent-registration.icons.no-icon"), func() {
 			j.all(0, "")
 			for _, reconcile := range []bool{false, true} {
 				for _, explicitNull := range []bool{false, true} {
@@ -422,7 +422,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		})
 
 		// Scenario 2.2 from specs/20261208-105237-agent-icons/spec.md (User Story 2).
-		It("should show the existing fallback and keep page actions working after an image load failure [US2.2]", func() {
+		It("should show the existing fallback and keep page actions working after an image load failure [US2.2]", example("agent-registration.icons.broken-image"), func() {
 			j.write(0, agentIconSquare, false)
 			for _, surface := range []pages.AgentIconSurface{pages.AgentIconOverview, pages.AgentIconDetail, pages.AgentIconApproval} {
 				j.open(surface, 0, agentIconSquare)
@@ -469,7 +469,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		})
 
 		// Scenario 2.4 from specs/20261208-105237-agent-icons/spec.md (User Story 2).
-		It("should return every surface to its fallback after explicit removal [US2.4]", func() {
+		It("should return every surface to its fallback after explicit removal [US2.4]", example("agent-registration.icons.null-removes"), func() {
 			for _, reconcile := range []bool{false, true} {
 				j.write(0, agentIconSquare, false)
 				j.all(0, agentIconSquare)
@@ -517,7 +517,7 @@ var _ = Describe("Configurable Agent icons", Label("built-frontend"), func() {
 		})
 
 		// Scenario 3.2 from specs/20261208-105237-agent-icons/spec.md (User Story 3).
-		It("should keep accepted external references inert with no requests script execution or navigation [US3.2]", func() {
+		It("should keep accepted external references inert with no requests script execution or navigation [US3.2]", example("agent-registration.icons.inert"), func() {
 			source := agentIconExternalDocument(j.resources.URL)
 			j.write(0, source, false)
 			j.expectAdmin(0, source)

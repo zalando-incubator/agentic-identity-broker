@@ -222,7 +222,7 @@ var _ = Describe("Agent icons", func() {
 
 	Context("when an operator creates artwork", func() {
 		// Scenario 1.1 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart", func() {
+		It("should return exact Agent SVG source on create get and list and retain it after a PostgreSQL-backed broker restart", example("agent-registration.icons.create"), func() {
 			By("returning exact source on creation and fresh Admin reads for two distinct Agents")
 			Expect(created).To(HaveKeyWithValue("icon_svg", originalSVG))
 			Expect(peer).To(HaveKeyWithValue("icon_svg", peerSVG))
@@ -249,7 +249,7 @@ var _ = Describe("Agent icons", func() {
 
 	Context("when an operator reconciles artwork by External ID", func() {
 		// Scenario 1.5 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should keep UUID and icon on external-ID reconciliation and treat its replay as a no-op", func() {
+		It("should keep UUID and icon on external-ID reconciliation and treat its replay as a no-op", example("agent-registration.icons.reconcile"), func() {
 			By("creating a new external-ID definition with exact artwork through reconciliation")
 			newDefinition := maps.Clone(definition)
 			delete(newDefinition, "external_id")
@@ -278,7 +278,7 @@ var _ = Describe("Agent icons", func() {
 		})
 
 		// Scenario 1.6 from specs/20261208-105237-agent-icons/spec.md (User Story 1).
-		It("should preserve an omitted icon on ID-addressed update reconciliation and replay without reconciliation writes", func() {
+		It("should preserve an omitted icon on ID-addressed update reconciliation and replay without reconciliation writes", example("agent-registration.icons.omit-keeps"), func() {
 			By("omitting only artwork in an otherwise identical ID-addressed full update")
 			omitted := maps.Clone(definition)
 			delete(omitted, "icon_svg")
@@ -307,7 +307,7 @@ var _ = Describe("Agent icons", func() {
 
 	Context("when artwork crosses the existing validation and authorization boundaries", func() {
 		// Scenario 3.1 from specs/20261208-105237-agent-icons/spec.md (User Story 3).
-		It("should refuse invalid oversized and prohibited icons on every Agent write path without creating or changing an Agent", func() {
+		It("should refuse invalid oversized and prohibited icons on every Agent write path without creating or changing an Agent", example("agent-registration.icons.rejected"), func() {
 			const sizeMessage = "icon_svg must contain 1 to 65536 UTF-8 bytes"
 			const documentMessage = "icon_svg must be a well-formed SVG document"
 			const contentMessage = "icon_svg contains prohibited content"
@@ -378,7 +378,7 @@ var _ = Describe("Agent icons", func() {
 		})
 
 		// Scenario 3.3 from specs/20261208-105237-agent-icons/spec.md (User Story 3).
-		It("should withhold icon bytes from unauthenticated and non-owning callers and from approval lists", func() {
+		It("should withhold icon bytes from unauthenticated and non-owning callers and from approval lists", example("agent-registration.icons.protected"), func() {
 			By("retaining authentication refusals without artwork on every user-facing read")
 			for _, path := range []string{
 				"/api/consent/agents", "/api/consent/agents/" + agentID,

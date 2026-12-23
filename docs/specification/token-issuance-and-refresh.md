@@ -64,6 +64,9 @@ The access token is a signed JWT. Its lifetime is the configured `token_ttl`, he
 [one hour](assert:token-issuance-and-refresh.client-credentials.issue "response.body.expires_in == 3600"). This response has [no refresh token](assert:token-issuance-and-refresh.client-credentials.issue "!('refresh_token' in response.body)").
 The agent can ask again with its secret at any time.
 
+A gateway can exchange this token for a token of a third-party service when an administrator
+gave the agent a grant and a service account of its own; see [Token exchange](token-exchange.md#an-agent-that-acts-for-itself).
+
 The operator did nothing to prepare a signing key for this exchange. A broker that starts in
 `local` mode without a signing key creates one,
 [marks it as current](assert:token-issuance-and-refresh.signing-keys.first-key "response.body.items.size() == 1 && response.body.items[0].is_current where request.path == '/api/oauth2-server/signing-keys'"), and
