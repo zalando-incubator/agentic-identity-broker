@@ -131,9 +131,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 			service.Endpoints.AuthorizeEndpoint = broker.Upstream.URL() + "/oauth/authorize"
 			Expect(broker.Store.Services().Create(ctx, service)).To(Succeed())
 			humanSvc = service.ID
-			session := fixtures.GitHubSessionForPrincipal(fixtures.AgentSubjectHumanPrincipal)
-			due := time.Now().Add(2 * time.Minute)
-			session.AccessTokenExpiresAt = &due
+			session := fixtures.DueGitHubSessionForPrincipal(fixtures.AgentSubjectHumanPrincipal, time.Now().Add(2*time.Minute))
 			Expect(broker.Store.UserSessions().Create(ctx, session)).To(Succeed())
 			humanBefore = session.EncryptedAccessToken
 
