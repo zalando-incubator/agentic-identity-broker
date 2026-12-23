@@ -409,8 +409,9 @@ func (f *authzenFixture) ExpectDenialExample(resp *helpers.AuthZENResponse, code
 	Expect(fact("denial", resp.Body)).To(Equal(map[string]any{
 		"decision": false,
 		"context": map[string]any{
-			"reason_admin": map[string]any{"code": code},
-			"reason_user":  map[string]any{"consent_url": f.ConsentURL()},
+			"subject_category": "human",
+			"reason_admin":     map[string]any{"code": code},
+			"reason_user":      map[string]any{"consent_url": f.ConsentURL()},
 		},
 	}))
 }
