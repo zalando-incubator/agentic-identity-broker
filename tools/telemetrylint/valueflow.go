@@ -15,8 +15,8 @@ type valueFlow struct {
 	c *checker
 	// initializers holds the first value of each variable.
 	initializers map[types.Object]binding
-	// appendArgs holds, for each append to a []any that directly follows the declaration of its
-	// destination, the elements of the slice up to that append.
+	// appendArgs holds, for each append to a []any or []slog.Attr that directly follows the
+	// declaration of its destination, the elements of the slice up to that append.
 	appendArgs map[*ast.CallExpr][]ast.Expr
 	// assignments holds the values of the []any and []slog.Attr variables, in source order.
 	assignments []sliceAssignment
@@ -111,7 +111,7 @@ func (f *valueFlow) assign(name, value ast.Expr, node, parent ast.Node) {
 		known.reassignedAt = node.End()
 		f.initializers[obj] = known
 	}
-	if value == nil || !isAnySlice(obj.Type()) && !isAttrSlice(obj.Type()) {
+	if value == nil || !isLogSlice(obj.Type()) {
 		return
 	}
 	a := sliceAssignment{obj: obj, value: value}
@@ -161,11 +161,17 @@ func (f *valueFlow) valueOf(name *ast.Ident) ast.Expr {
 	return known.value
 }
 
-// resolve follows a variable to its known value, also through other variables. Each value is
-// before its use, so the search ends.
+// resolve follows a variable to its known value, also through other variables, and a conversion to
+// an empty interface to its operand. Each value is before its use, so the search ends.
 func (f *valueFlow) resolve(expr ast.Expr) ast.Expr {
 	for {
 		expr = ast.Unparen(expr)
+		if call, ok := expr.(*ast.CallExpr); ok && len(call.Args) == 1 {
+			if tv := f.c.info.Types[call.Fun]; tv.IsType() && isEmptyInterface(tv.Type) {
+				expr = call.Args[0]
+				continue
+			}
+		}
 		name, ok := expr.(*ast.Ident)
 		if !ok {
 			return expr
@@ -178,8 +184,8 @@ func (f *valueFlow) resolve(expr ast.Expr) ast.Expr {
 	}
 }
 
-// principalString reports whether the known value of a variable is a string that derives from a
-// principal. Many variables can share one value, so each value is read one time.
+// principalString reports whether the known value of a variable is a principal, or a string that
+// derives from one. Many variables can share one value, so each value is read one time.
 func (f *valueFlow) principalString(name *ast.Ident) bool {
 	value := f.resolve(name)
 	if value == name {
@@ -187,7 +193,8 @@ func (f *valueFlow) principalString(name *ast.Ident) bool {
 	}
 	result, known := f.derived[value]
 	if !known {
-		result = f.c.rendersPrincipal(value, f)
+		principal := f.c.cfg.principal
+		result = isNamed(f.c.info.TypeOf(value), principal.path, principal.name) || f.c.rendersPrincipal(value, f)
 		f.derived[value] = result
 	}
 	return result
@@ -267,6 +274,71 @@ func sliceElements(exprs []ast.Expr, spans []sliceSpan) []ast.Expr {
 	return selected
 }
 
+// after returns the span of the elements that follow the first n elements.
+func (s sliceSpan) after(n int) sliceSpan {
+	low := max(0, s.low-n)
+	if s.high < 0 {
+		return sliceSpan{low: low, high: -1}
+	}
+	return sliceSpan{low: low, high: max(0, s.high-n)}
+}
+
+// appendedSpan returns the span of the elements that call appends, for a span of its result. When
+// the length of the destination is not known, each element before the end of the span can be in it.
+func (f *valueFlow) appendedSpan(call *ast.CallExpr, span sliceSpan) sliceSpan {
+	if n, known := f.destinationLen(call); known {
+		return span.after(n)
+	}
+	return sliceSpan{low: 0, high: span.high}
+}
+
+// appendedElements returns the new arguments of an append call in the spans of its result.
+func (f *valueFlow) appendedElements(call *ast.CallExpr, spans []sliceSpan) []ast.Expr {
+	appended := make([]sliceSpan, len(spans))
+	for i, span := range spans {
+		appended[i] = f.appendedSpan(call, span)
+	}
+	return sliceElements(call.Args[1:], appended)
+}
+
+// destinationLen returns the known length of the slice to which call appends.
+func (f *valueFlow) destinationLen(call *ast.CallExpr) (n int, known bool) {
+	if args, ok := f.appendArgs[call]; ok {
+		return len(args) - len(call.Args[1:]), true
+	}
+	return f.sliceLen(call.Args[0])
+}
+
+func (f *valueFlow) sliceLen(expr ast.Expr) (n int, known bool) {
+	expr = ast.Unparen(expr)
+	if name, ok := expr.(*ast.Ident); ok {
+		// Where source order is not execution order, the variable can hold a later value.
+		if !f.ordered(name.Pos()) {
+			return 0, false
+		}
+		expr = f.resolve(name)
+	}
+	switch expr := expr.(type) {
+	case *ast.CompositeLit:
+		return len(expr.Elts), !hasIndex(expr)
+	case *ast.CallExpr:
+		if !f.c.isAppend(expr) || expr.Ellipsis.IsValid() {
+			return 0, false
+		}
+		n, known = f.destinationLen(expr)
+		return n + len(expr.Args[1:]), known
+	}
+	return 0, false
+}
+
+// hasIndex reports whether an element of a slice literal sets its index.
+func hasIndex(lit *ast.CompositeLit) bool {
+	return slices.ContainsFunc(lit.Elts, func(elt ast.Expr) bool {
+		_, ok := elt.(*ast.KeyValueExpr)
+		return ok
+	})
+}
+
 func (c *checker) sliceExprSpan(expr *ast.SliceExpr) sliceSpan {
 	low := 0
 	if expr.Low != nil {
@@ -309,7 +381,8 @@ type spreadUses struct {
 }
 
 // sources returns the slice literals and the append calls whose elements the spread arguments can
-// hold, together with the index spans that reach the spread. It follows each argument to the
+// hold, together with the index spans that reach the spread. The spans of an append call are spans
+// of its result. It follows each argument to the
 // variable, and each assignment to such a variable to its value, across all checked files of the
 // package. It does not follow a function result, a field, or a parameter. Where source order is
 // execution order, it ignores an assignment after the last use of the variable, and an assignment
@@ -370,11 +443,10 @@ func (f *valueFlow) sources(spreads ...ast.Expr) map[ast.Expr][]sliceSpan {
 			if !f.c.isAppend(expr) {
 				return
 			}
-			appended := sliceSpan{low: 0, high: span.high}
-			exprs[expr], _ = addSpan(exprs[expr], appended)
+			exprs[expr], _ = addSpan(exprs[expr], span)
 			add(expr.Args[0], span)
 			if expr.Ellipsis.IsValid() {
-				add(expr.Args[len(expr.Args)-1], appended)
+				add(expr.Args[len(expr.Args)-1], f.appendedSpan(expr, span))
 			}
 		}
 	}
@@ -418,14 +490,14 @@ func (f *valueFlow) sources(spreads ...ast.Expr) map[ast.Expr][]sliceSpan {
 	return exprs
 }
 
-// collectAppendArgs tracks consecutive assignments to a fresh []any in block, not aliases or
-// control flow.
+// collectAppendArgs tracks consecutive assignments to a fresh []any or []slog.Attr in block, not
+// aliases or control flow.
 func (c *checker) collectAppendArgs(block *ast.BlockStmt, appendArgs map[*ast.CallExpr][]ast.Expr) {
 	var name types.Object
 	var args []ast.Expr
 	for _, stmt := range block.List {
 		lhs, rhs := sliceBinding(stmt)
-		if lhs == nil || !isAnySlice(c.info.TypeOf(lhs)) {
+		if lhs == nil || !isLogSlice(c.info.TypeOf(lhs)) {
 			name = nil
 			continue
 		}
@@ -435,12 +507,12 @@ func (c *checker) collectAppendArgs(block *ast.BlockStmt, appendArgs map[*ast.Ca
 			name, args = obj, nil
 			continue
 		case *ast.CompositeLit:
-			if isAnySlice(c.info.TypeOf(rhs)) {
+			if isLogSlice(c.info.TypeOf(rhs)) && !hasIndex(rhs) {
 				name, args = obj, slices.Clone(rhs.Elts)
 				continue
 			}
 		case *ast.CallExpr:
-			if name != nil && obj == name && c.isAppendToAnySlice(rhs) && !rhs.Ellipsis.IsValid() {
+			if name != nil && obj == name && c.isAppend(rhs) && !rhs.Ellipsis.IsValid() {
 				if dst, ok := ast.Unparen(rhs.Args[0]).(*ast.Ident); ok && c.info.ObjectOf(dst) == name {
 					args = append(slices.Clone(args), rhs.Args[1:]...)
 					appendArgs[rhs] = args

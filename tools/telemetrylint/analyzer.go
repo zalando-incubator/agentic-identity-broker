@@ -474,15 +474,24 @@ func (c *checker) derives(expr ast.Expr, target qualifiedType) bool {
 	return c.derivesThrough(expr, target, nil)
 }
 
-// derivesThrough is derives that also asks variable, when it is not nil, about each variable that
-// is not of the target type.
+// derivesThrough is derives for the text of a value when variable is not nil. It asks variable about
+// each variable that is not of the target type. It also follows the operand of a slice expression
+// and the receiver argument of a method expression. It does not follow a value that is a boolean or
+// a number, such as the result of a comparison.
 func (c *checker) derivesThrough(expr ast.Expr, target qualifiedType, variable func(*ast.Ident) bool) bool {
 	expr = ast.Unparen(expr)
 	if t := c.info.TypeOf(expr); t != nil && isNamed(t, target.path, target.name) {
 		return true
 	}
-	if name, ok := expr.(*ast.Ident); ok {
-		return variable != nil && variable(name)
+	text := variable != nil
+	if text && isBoolOrNumber(c.info.TypeOf(expr)) {
+		return false
+	}
+	switch expr := expr.(type) {
+	case *ast.Ident:
+		return text && variable(expr)
+	case *ast.SliceExpr:
+		return text && c.derivesThrough(expr.X, target, variable)
 	}
 	if bin, ok := expr.(*ast.BinaryExpr); ok {
 		return c.derivesThrough(bin.X, target, variable) || c.derivesThrough(bin.Y, target, variable)
@@ -503,11 +512,24 @@ func (c *checker) derivesThrough(expr ast.Expr, target qualifiedType, variable f
 		return false
 	}
 	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		if s := c.info.Selections[sel]; s != nil && s.Kind() == types.MethodVal {
+		s := c.info.Selections[sel]
+		switch {
+		case s == nil:
+		case s.Kind() == types.MethodVal:
 			return c.derivesThrough(sel.X, target, variable)
+		case s.Kind() == types.MethodExpr && text && len(call.Args) > 0:
+			return c.derivesThrough(call.Args[0], target, variable)
 		}
 	}
 	return false
+}
+
+func isBoolOrNumber(typ types.Type) bool {
+	if typ == nil {
+		return false
+	}
+	basic, ok := typ.Underlying().(*types.Basic)
+	return ok && basic.Info()&(types.IsBoolean|types.IsNumeric) != 0
 }
 
 // optionsHave reports whether the arguments from index start include a call to a function that

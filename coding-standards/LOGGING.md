@@ -257,11 +257,12 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 `principal-log` checks these places in all non-test, non-generated Go files of the repository (except the ExtProc packages in `principal-log-exempt-packages`):
 
 - The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
-  A principal as a string includes the result of `Principal.LogValue()`. The rule also reads a variable as its first assigned value, if no later statement assigns the variable before the call. It follows such a value through other variables, and through a concatenation, a conversion, or a `fmt.Sprint*` call. It treats a reassigned variable that a closure captures as unknown.
+  A principal as a string includes the result of `Principal.LogValue()`. The rule also reads a variable as its first assigned value, if no later statement assigns the variable before the call. It follows such a value through other variables, and through a concatenation, a conversion, a string slice, or a `fmt.Sprint*` call. It does not follow a boolean or a number, such as the result of `Principal.IsZero()`. It treats a reassigned variable that a closure captures as unknown.
 - The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
   The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
   It rejects a principal as a string only in a list that a `log/slog` call in the same package spreads.
   It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
+  When the call spreads a part of a list with constant bounds, such as `args[2:]`, the rule reads the pairs from the start of that part and ignores the elements outside it. When it does not know the length of the list before an `append` call, it can also report an appended element that is outside the part.
   It ignores an assignment after the last call that spreads the variable.
   It also ignores an assignment when a later statement assigns a new literal to the variable before the call. That statement must be in the block of the call, or in a block around it.
   It does not ignore an assignment when the assignment or the call is in a loop, a closure, or a function with a `goto` statement, or when the variable is a package-level variable.
@@ -272,7 +273,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 `principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.
 
 `event-key` checks the same places across all non-test, non-generated Go files of the repository, including ExtProc (it has no package exemptions). It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
-A definition in `slog.AnyValue` is a definition: the rule rejects it under a different key.
+A definition in `slog.AnyValue` or in a conversion to `any` is a definition: the rule rejects it under a different key.
 The rule also rejects a definition under `event` in a `slog.Group` or `slog.GroupAttrs` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted at the top level, but not in a group with a name. The rule also reads a variable in the arguments of the call as its first assigned value. It follows a slice that the call spreads as `principal-log` does, which includes each `append` call. It does not read a group that `slog.GroupValue` makes.
 
 `forbidigo` also rejects `fmt.Print*`, the `log` package, and `*log.Logger` methods outside `cmd/` and `tools/` (section 7).

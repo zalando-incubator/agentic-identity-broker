@@ -34,7 +34,7 @@ func (c *checker) checkPrincipalLogs(file *ast.File, flow *valueFlow, spread map
 	var reported []ast.Expr
 	check := func(keyExpr, value ast.Expr) {
 		key, ok := c.constString(keyExpr)
-		if !ok || !c.cfg.logKeys[key] || isExactNamed(c.info.TypeOf(value), c.cfg.principal) {
+		if !ok || !c.cfg.logKeys[key] || slices.Contains(reported, value) || isExactNamed(c.info.TypeOf(value), c.cfg.principal) {
 			return
 		}
 		c.reportf(value, "principal-log: key %q is reserved for principals; log the id.Principal value, not %s (LOGGING.md section 5.1)",
@@ -88,11 +88,16 @@ func (c *checker) checkPrincipalLogs(file *ast.File, flow *valueFlow, spread map
 			switch {
 			case c.isAppendToAnySlice(n):
 				if args := flow.appendArgs[n]; len(args) > 0 && c.alignable(args) {
-					c.eachPair(args, func(key, value ast.Expr) {
+					appended := func(key, value ast.Expr) {
 						if value.Pos() > n.Args[0].End() {
 							check(key, value)
 						}
-					})
+					}
+					c.eachPair(args, appended)
+					// A call that spreads a part of the slice reads the pairs from the start of that part.
+					for _, span := range spread[n] {
+						c.eachPair(sliceElements(args, []sliceSpan{span}), appended)
+					}
 				} else {
 					if args := flow.appendArgs[n]; len(args) > len(n.Args)-1 && len(n.Args) > 1 {
 						prefix := args[:len(args)-(len(n.Args)-1)]
@@ -103,7 +108,7 @@ func (c *checker) checkPrincipalLogs(file *ast.File, flow *valueFlow, spread map
 					adjacent(n.Args[1:])
 				}
 				if spans := spread[n]; len(spans) > 0 {
-					rendered(sliceElements(n.Args[1:], spans))
+					rendered(flow.appendedElements(n, spans))
 				}
 			case c.callsSlog(n):
 				if !n.Ellipsis.IsValid() {
@@ -227,12 +232,15 @@ func (c *checker) checkEventKeys(file *ast.File, flow *valueFlow) {
 	}
 	// wrapsEvent reports whether value is slog.AnyValue of a definition, or a variable with that
 	// known value.
+	isEvent := func(value ast.Expr) bool {
+		return isExactNamed(c.info.TypeOf(flow.resolve(value)), c.cfg.event)
+	}
 	wrapsEvent := func(value ast.Expr) bool {
 		call, ok := flow.resolve(value).(*ast.CallExpr)
-		return ok && len(call.Args) == 1 && c.callsSlog(call) && c.isEvent(call.Args[0])
+		return ok && len(call.Args) == 1 && c.callsSlog(call) && isEvent(call.Args[0])
 	}
 	holdsEvent := func(value ast.Expr) bool {
-		return c.isEvent(value) || wrapsEvent(value)
+		return isEvent(value) || wrapsEvent(value)
 	}
 	checkPairs := func(exprs []ast.Expr, after token.Pos) {
 		for len(exprs) > 0 {
@@ -244,7 +252,7 @@ func (c *checker) checkEventKeys(file *ast.File, flow *valueFlow) {
 				exprs = exprs[2:]
 				continue
 			}
-			if key.Pos() > after && c.isEvent(key) {
+			if key.Pos() > after && isEvent(key) {
 				report(key)
 			}
 			exprs = exprs[1:]
@@ -283,18 +291,21 @@ func (c *checker) checkEventKeys(file *ast.File, flow *valueFlow) {
 			return argEvents(lit.Elts)
 		}
 		for source, spans := range flow.sources(spread) {
-			var elements []ast.Expr
-			switch source := source.(type) {
-			case *ast.CompositeLit:
-				elements = sliceElements(source.Elts, spans)
-			case *ast.CallExpr:
-				elements = sliceElements(source.Args[1:], spans)
-				if known, ok := flow.appendArgs[source]; ok {
-					elements = sliceElements(known, spans)
+			for _, span := range spans {
+				var elements []ast.Expr
+				switch source := source.(type) {
+				case *ast.CompositeLit:
+					elements = sliceElements(source.Elts, []sliceSpan{span})
+				case *ast.CallExpr:
+					if known, ok := flow.appendArgs[source]; ok {
+						elements = sliceElements(known, []sliceSpan{span})
+					} else {
+						elements = flow.appendedElements(source, []sliceSpan{span})
+					}
 				}
-			}
-			if len(argEvents(elements)) > 0 {
-				return []ast.Expr{call}
+				if len(argEvents(elements)) > 0 {
+					return []ast.Expr{call}
+				}
 			}
 		}
 		return nil
@@ -386,10 +397,6 @@ func (c *checker) groupName(call *ast.CallExpr) (name string, known bool) {
 	return c.constString(call.Args[0])
 }
 
-func (c *checker) isEvent(expr ast.Expr) bool {
-	return isExactNamed(c.info.TypeOf(expr), c.cfg.event)
-}
-
 func (c *checker) isEventKey(expr ast.Expr) bool {
 	key, ok := c.constString(expr)
 	return ok && key == eventKey
@@ -450,11 +457,17 @@ func isAnySlice(typ types.Type) bool {
 		return false
 	}
 	slice, ok := typ.Underlying().(*types.Slice)
-	if !ok {
-		return false
-	}
-	elem, ok := slice.Elem().Underlying().(*types.Interface)
-	return ok && elem.Empty()
+	return ok && isEmptyInterface(slice.Elem())
+}
+
+func isEmptyInterface(typ types.Type) bool {
+	iface, ok := typ.Underlying().(*types.Interface)
+	return ok && iface.Empty()
+}
+
+// isLogSlice reports whether a call can spread typ as log arguments.
+func isLogSlice(typ types.Type) bool {
+	return isAnySlice(typ) || isAttrSlice(typ)
 }
 
 func isString(typ types.Type) bool {

@@ -93,6 +93,19 @@ func rendered(ctx context.Context, logger *slog.Logger, p id.Principal, raw stri
 	logger.InfoContext(ctx, "owner", "owner", p)
 	logger.InfoContext(ctx, "owner", "owner", slog.AnyValue(p))
 	logger.InfoContext(ctx, "owner", "has_owner", p.IsZero())
+	logger.InfoContext(ctx, "owner", "owner", p.String()[:])              // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", id.Principal.String(p))     // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", (*id.Principal).String(&p)) // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", id.Principal.LogValue(p))   // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", raw[:1])
+	logger.InfoContext(ctx, "owner", "has_owner", id.Principal.IsZero(p))
+	logger.InfoContext(ctx, "owner", "state", fmt.Sprintf("empty:%t", p.IsZero()))
+	logger.InfoContext(ctx, "owner", "state", fmt.Sprintf("empty:%t", id.Principal.IsZero(p)))
+	logger.InfoContext(ctx, "owner", "state", fmt.Sprint(string(p) == raw))
+	logger.InfoContext(ctx, "owner", "owner", any(p.String()))           // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", interface{}(p.LogValue())) // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", any(p))
+	logger.InfoContext(ctx, "owner", "owner", any(raw))
 	logger.InfoContext(ctx, "owner", "owner", raw)
 }
 
@@ -245,6 +258,49 @@ func chained(ctx context.Context, logger *slog.Logger, p id.Principal, raw strin
 	logger.InfoContext(ctx, "record", "owner", v30)
 }
 
+// converted holds a principal in a variable of an interface type.
+func converted(ctx context.Context, logger *slog.Logger, p id.Principal) {
+	var text any = p.String()
+	logger.InfoContext(ctx, "record", "owner", text) // want `principal-log: a principal is logged as a string`
+	var typed any = p
+	logger.InfoContext(ctx, "record", "owner", typed)
+	logger.InfoContext(ctx, "record", "owner", fmt.Sprintf("user:%s", typed)) // want `principal-log: a principal is logged as a string`
+	var empty any = p.IsZero()
+	logger.InfoContext(ctx, "record", "state", fmt.Sprintf("empty:%t", empty))
+}
+
+// subslice logs a part of a slice that append calls build.
+func subslice(ctx context.Context, logger *slog.Logger, p id.Principal, raw string, more []any) {
+	head := []any{"count", 1}
+	head = append(head, "owner", p.String())
+	logger.InfoContext(ctx, "record", head[:2]...)
+	tail := []any{"count", 1}
+	tail = append(tail, "owner", p.String()) // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "record", tail[2:]...)
+	middle := []any{"count", 1}
+	middle = append(middle, "owner", p.String()) // want `principal-log: a principal is logged as a string`
+	middle = append(middle, "user", p.String())
+	logger.InfoContext(ctx, "record", middle[:4]...)
+	base := []any{"count", 1}
+	copied := append(base, "owner", p.String())
+	logger.InfoContext(ctx, "record", copied[:2]...)
+	logger.InfoContext(ctx, "record", append([]any{"count", 1}, "owner", p.String())[:2]...)
+	owner := []any{"owner", p.String()}
+	excluded := append(base, owner...)
+	logger.InfoContext(ctx, "record", excluded[:2]...)
+	user := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	included := append(base, user...)
+	logger.InfoContext(ctx, "record", included[2:]...)
+	// The length of the destination is not known.
+	unknown := append(more, "owner", p.String()) // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "record", unknown[:2]...)
+	repeated := []any{"count", 1}
+	for range 2 {
+		repeated = append(repeated, "owner", p.String()) // want `principal-log: a principal is logged as a string`
+	}
+	logger.InfoContext(ctx, "record", repeated[4:6]...)
+}
+
 func runQuery(args ...any) {}
 
 // replacedSlice holds a []any variable that gets a new literal between two uses.
@@ -332,6 +388,15 @@ func splitPair(ctx context.Context, logger *slog.Logger, p id.Principal, raw str
 	pairedAcross := []any{"field"}
 	pairedAcross = append(pairedAcross, "principal", "count", 1)
 	logger.InfoContext(ctx, "paired value across append", pairedAcross...)
+	suffix := []any{"ignored"}
+	suffix = append(suffix, "principal", raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	logger.InfoContext(ctx, "suffix of an append chain", suffix[1:]...)
+	typedSuffix := []any{"ignored"}
+	typedSuffix = append(typedSuffix, "principal", p)
+	logger.InfoContext(ctx, "typed suffix of an append chain", typedSuffix[1:]...)
+	bothWays := []any{"count", 1}
+	bothWays = append(bothWays, "principal", raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	logger.InfoContext(ctx, "suffix with the same pairs", bothWays[2:]...)
 	dynamicPrefix := []any{dynamic, "principal"}
 	dynamicPrefix = append(dynamicPrefix, raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
 	logger.InfoContext(ctx, "unalignable prefix", dynamicPrefix...)

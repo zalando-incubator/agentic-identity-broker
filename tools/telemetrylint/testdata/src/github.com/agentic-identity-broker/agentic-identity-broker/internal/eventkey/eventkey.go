@@ -318,6 +318,35 @@ func appendedGroup(ctx context.Context, logger *slog.Logger, definition domainev
 	logger.InfoContext(ctx, "record", slog.Group("details", nested...))
 }
 
+func converted(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "record", "outcome", any(definition))                   // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", slog.Any("outcome", interface{}(definition))) // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", "outcome", slog.AnyValue(any(definition)))    // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", any(definition))                              // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", "event", any(definition))
+	logger.InfoContext(ctx, "record", slog.Group("details", "event", any(definition))) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	var value any = definition
+	logger.InfoContext(ctx, "record", "outcome", value) // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", "event", value)
+	args := []any{"outcome", value} // want `event-key: a domainevent.Definition value is logged under a key that is not the constant "event"`
+	logger.InfoContext(ctx, "record", args...)
+	value = 1
+	logger.InfoContext(ctx, "record", "outcome", value)
+}
+
+func groupSubslice(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	attrs := []slog.Attr{slog.Int("count", 1)}
+	attrs = append(attrs, slog.Any("event", definition))
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", attrs[:1]...))
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", attrs[1:]...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	args := []any{"count", 1}
+	args = append(args, "event", definition, "limit", 2)
+	logger.InfoContext(ctx, "record", slog.Group("details", args[:2]...))
+	logger.InfoContext(ctx, "record", slog.Group("details", args[4:]...))
+	logger.InfoContext(ctx, "record", slog.Group("details", args[2:]...))  // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("details", args[2:4]...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+}
+
 // sharedGroup holds groups that each use the one before it two times.
 func sharedGroup(ctx context.Context, logger *slog.Logger) {
 	a0 := slog.Int("count", 1)
