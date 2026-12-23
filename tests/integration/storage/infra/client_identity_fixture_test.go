@@ -23,6 +23,7 @@ import (
 // connection for seeding rows and for concurrent transactions.
 type clientIdentityStore struct {
 	ctx       context.Context
+	adapter   *postgres.Adapter
 	sessions  *postgres.PostgresUserSessionRepository
 	providers *postgres.PostgresThirdpartyOAuth2ProviderRepository
 	db        *sql.DB
@@ -45,7 +46,7 @@ func newClientIdentityStore(t *testing.T) *clientIdentityStore {
 	db, err := sql.Open("pgx", connStr)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return &clientIdentityStore{ctx: ctx, sessions: postgres.NewUserSessionRepository(adapter), providers: postgres.NewPostgresThirdpartyOAuth2ProviderRepository(adapter), db: db}
+	return &clientIdentityStore{ctx: ctx, adapter: adapter, sessions: postgres.NewUserSessionRepository(adapter), providers: postgres.NewPostgresThirdpartyOAuth2ProviderRepository(adapter), db: db}
 }
 
 // seedService inserts a stored service with clientID, or a filesystem service when clientID is

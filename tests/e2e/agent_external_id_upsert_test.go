@@ -561,7 +561,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			Expect(postgres.ApplyMigrationFile(ctx, "050_create_service_accounts.up.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "061_agent_service_account_links.up.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "051_object_metadata.up.sql")).To(Succeed())
-			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql", "057_user_grant_capabilities.up.sql", "058_capability_metadata.up.sql", "062_client_identity_epoch.up.sql", "065_agent_icon_svg.up.sql"} {
+			for _, file := range []string{"055_capability_catalogue.up.sql", "056_permission_set_capabilities.up.sql", "057_user_grant_capabilities.up.sql", "058_capability_metadata.up.sql", "062_client_identity_epoch.up.sql", "065_agent_icon_svg.up.sql", "066_add_service_credential_changed_at.up.sql"} {
 				Expect(postgres.ApplyMigrationFile(ctx, file)).To(Succeed())
 			}
 			legacyStore = externalIDPostgresStorage(postgres)
@@ -686,6 +686,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			}
 			before := snapshot()
 			Expect(postgres.RecoverExternalIDMigration(ctx)).To(Succeed())
+			Expect(postgres.ApplyMigrationFile(ctx, "066_add_service_credential_changed_at.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "065_agent_icon_svg.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "062_client_identity_epoch.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "061_agent_service_account_links.down.sql")).To(Succeed())
@@ -709,6 +710,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 		It("should preserve agents and relationships across rollback and reapply", func() {
 			setID(legacy[2], nil)
 			before := snapshot()
+			Expect(postgres.ApplyMigrationFile(ctx, "066_add_service_credential_changed_at.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "065_agent_icon_svg.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "062_client_identity_epoch.down.sql")).To(Succeed())
 			Expect(postgres.ApplyMigrationFile(ctx, "061_agent_service_account_links.down.sql")).To(Succeed())

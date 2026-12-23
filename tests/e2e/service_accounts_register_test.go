@@ -303,7 +303,7 @@ var _ = Describe("Service accounts", func() {
 
 			BeforeEach(func() {
 				before = createServiceAccount(server, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
-				accountPath = helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, "platform-triage-bot")
+				accountPath = helpers.ServiceAccountPath(before.ServiceID, before.ID)
 			})
 
 			// Scenario 7 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
@@ -316,7 +316,7 @@ var _ = Describe("Service accounts", func() {
 				}
 				for token, message := range refused {
 					created := serviceAccountCall(server, http.MethodPost, servicePath, "", fixtures.ServiceAccountCreateBody("platform-planner-bot", []string{"read"}, token))
-					updated := serviceAccountCall(server, http.MethodPut, accountPath, "", fixtures.ServiceAccountUpdateBody([]string{"read"}, token))
+					updated := serviceAccountCall(server, http.MethodPut, accountPath+"/credential", `"1"`, fixtures.ServiceAccountCredentialBody(token))
 					for _, response := range []helpers.CapturedResponse{created, updated} {
 						expectValidationFailure(response, message)
 						Expect(strings.HasPrefix(message, "credential.jwt ")).To(BeTrue())

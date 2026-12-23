@@ -185,7 +185,7 @@ func ValidGoogleServiceRequest() map[string]interface{} {
 	return map[string]interface{}{
 		"display_name":        "Google Test Service",
 		"oauth2_flavor":       "google",
-		"client_secret":       GoogleServiceAccountFixtureJSON(),
+		"credential":          map[string]interface{}{"client_secret": GoogleServiceAccountFixtureJSON()},
 		"discovery":           map[string]interface{}{"enable_discovery": false},
 		"scopes":              []map[string]interface{}{{"scope_value": "https://www.googleapis.com/auth/cloud-platform", "description": "Cloud Platform"}},
 		"protected_resources": []string{"https://test.googleapis.com"},
@@ -198,8 +198,7 @@ func ValidGitHubServiceRequest() map[string]interface{} {
 	return map[string]interface{}{
 		"display_name":  "GitHub Test Service",
 		"oauth2_flavor": "github",
-		"client_id":     "Iv1.1234567890abcdef",
-		"client_secret": "ghp_secretkey1234567890abcdef",
+		"credential":    map[string]interface{}{"client_id": "Iv1.1234567890abcdef", "client_secret": "ghp_secretkey1234567890abcdef"},
 		"issuer_uri":    "https://github.com",
 		"discovery":     map[string]interface{}{"enable_discovery": false},
 		"endpoints": map[string]interface{}{ // #nosec G101 -- fixed public GitHub OAuth2 endpoint URLs, not credentials.
@@ -218,6 +217,8 @@ const (
 	RotatedCredentialSecret     = "synthetic-secret-B"
 )
 
+// CredentialServiceRequest returns the create request of a service whose first credential has the
+// given source.
 func CredentialServiceRequest(canonicalID, providerURL, source string) map[string]any {
 	request := map[string]any{
 		"canonical_id": canonicalID,
@@ -231,13 +232,15 @@ func CredentialServiceRequest(canonicalID, providerURL, source string) map[strin
 		"scopes":              []map[string]any{{"scope_value": "profile", "description": "Synthetic profile"}},
 		"protected_resources": []string{providerURL + "/resource"},
 	}
+	credential := map[string]any{}
 	if source != "" {
-		request["credential_source"] = source
+		credential["credential_source"] = source
 	}
 	if source != "filesystem" {
-		request["client_id"] = CredentialClientID
-		request["client_secret"] = CredentialClientSecret
+		credential["client_id"] = CredentialClientID
+		credential["client_secret"] = CredentialClientSecret
 	}
+	request["credential"] = credential
 	return request
 }
 

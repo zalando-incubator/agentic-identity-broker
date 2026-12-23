@@ -82,7 +82,6 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 					name    string
 					changes map[string]any
 				}{
-					{"secret rotation", map[string]any{"client_secret": fixtures.RotatedCredentialSecret}},
 					{"icon", map[string]any{"icon_svg": clientIDValidIconSVG}},
 					{"scopes", map[string]any{"scopes": []map[string]any{
 						{"scope_value": "profile", "description": "Synthetic profile"},
@@ -92,11 +91,14 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 						"labels": map[string]string{"team": "crm"}, "annotations": map[string]string{"note": "rotated"},
 					}}},
 					{"display name", map[string]any{"display_name": "Acme CRM renamed"}},
-					{"repeated client ID", map[string]any{"client_id": fixtures.CredentialClientID, "client_secret": fixtures.RotatedCredentialSecret}},
 				}
+				By("rotating the secret with the same client ID")
+				j.changeStoredClientID(serviceID, fixtures.CredentialClientID)
+				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
+
 				for _, change := range changes {
 					By("applying a " + change.name + " change")
-					Expect(j.mustReplace(serviceID, change.changes)).To(HaveKeyWithValue("client_id", fixtures.CredentialClientID))
+					Expect(j.mustReplace(serviceID, change.changes)).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", fixtures.CredentialClientID)))
 					j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 				}
 
@@ -113,25 +115,21 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 
 			// Scenario US1.6 from specs/20261202-140239-client-id-session-invalidation/spec.md
 			It("should keep sessions usable when a client-ID update fails validation or loses a version conflict", func() {
-				resources := j.requests[serviceID]["protected_resources"].([]string)
-
-				By("rejecting a client-ID change with an invalid icon")
-				status, body := j.replace(serviceID, map[string]any{
-					"client_id": fixtures.AlternateCredentialClientID, "client_secret": fixtures.RotatedCredentialSecret, "icon_svg": "/images/service.svg",
-				}, nil)
-				Expect(status).To(Equal(http.StatusBadRequest), "invalid replacement response: %v", body)
+				By("rejecting a client-ID change without the secret of the new client")
+				_, staleETag := j.readService(serviceID)
+				status, body := j.writeCredential(serviceID, staleETag, map[string]any{
+					"credential_source": "stored", "client_id": fixtures.AlternateCredentialClientID,
+				})
+				Expect(status).To(Equal(http.StatusBadRequest), "invalid credential response: %v", body)
 				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 
 				By("rejecting a client-ID change that carries a stale ETag")
-				_, staleETag := j.readService(serviceID)
 				j.mustReplace(serviceID, map[string]any{"display_name": "Acme CRM concurrent edit"})
-				status, body = j.replace(serviceID, map[string]any{
-					"client_id": fixtures.AlternateCredentialClientID, "client_secret": fixtures.RotatedCredentialSecret, "protected_resources": resources,
-				}, map[string]string{"If-Match": staleETag})
-				Expect(status).To(BeElementOf(http.StatusConflict, http.StatusPreconditionFailed), "stale replacement response: %v", body)
+				status, body = j.writeCredential(serviceID, staleETag, storedClientCredential(fixtures.AlternateCredentialClientID))
+				Expect(status).To(Equal(http.StatusPreconditionFailed), "stale credential response: %v", body)
 
 				stored, _ := j.readService(serviceID)
-				Expect(stored).To(HaveKeyWithValue("client_id", fixtures.CredentialClientID))
+				Expect(stored).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", fixtures.CredentialClientID)))
 				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 				summary, _ := j.sessionSummary(j.Principal, serviceID)
 				Expect(summary).To(HaveKeyWithValue("requires_reauthentication", false))
@@ -157,19 +155,24 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		Context("with sessions of public, Google-flavor, and static services", func() {
 			var public, google, static id.ServiceID
 
+			publicClient := func(clientID string) map[string]any {
+				return map[string]any{
+					"credential_source": "stored", "client_registration": "static",
+					"token_endpoint_auth_method": "none", "client_id": clientID,
+				}
+			}
+
 			BeforeEach(func() {
 				j.start(nil, fixtures.CIMDEndUserPublicURL)
 				public = j.register("public-crm", "stored", map[string]any{
-					"oauth2_flavor": "standard", "client_registration": "static", "token_endpoint_auth_method": "none",
-					"client_id": "public-client-A", "client_secret": nil,
+					"oauth2_flavor": "standard", "credential": publicClient("public-client-A"),
 				})
 				google = j.register("google-workspace", "", map[string]any{
-					"oauth2_flavor": "google", "client_secret": googleServiceAccountJSON("google-client-A", j.Upstream.URL()+"/oauth/token"),
-					"client_id": nil, "issuer_uri": nil, "endpoints": nil,
+					"oauth2_flavor": "google", "issuer_uri": nil, "endpoints": nil,
+					"credential": map[string]any{"client_secret": googleServiceAccountJSON("google-client-A", j.Upstream.URL()+"/oauth/token")},
 				})
 				static = j.register("static-to-cimd", "stored", map[string]any{
-					"oauth2_flavor": "standard", "client_registration": "static", "token_endpoint_auth_method": "none",
-					"client_id": "static-client-A", "client_secret": nil,
+					"oauth2_flavor": "standard", "credential": publicClient("static-client-A"),
 				})
 				j.authorizeAgent([]string{j.Principal}, public, google, static)
 				Expect(j.connect(j.Principal, public)).To(Equal("public-client-A"))
@@ -183,15 +186,18 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 					j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 				}
 
-				Expect(j.mustReplace(public, map[string]any{"client_id": "public-client-B"})).To(HaveKeyWithValue("client_id", "public-client-B"))
+				Expect(j.mustWriteCredential(public, publicClient("public-client-B"))).To(HaveKeyWithValue("client_id", "public-client-B"))
 				j.expectRecovery(j.Principal, public, "public-crm")
 
-				Expect(j.mustReplace(google, map[string]any{
-					"client_secret": googleServiceAccountJSON("google-client-B", j.Upstream.URL()+"/oauth/token"),
+				Expect(j.mustWriteCredential(google, map[string]any{
+					"credential_source": "stored",
+					"client_secret":     googleServiceAccountJSON("google-client-B", j.Upstream.URL()+"/oauth/token"),
 				})).To(HaveKeyWithValue("client_id", "google-client-B"))
 				j.expectRecovery(j.Principal, google, "google-workspace")
 
-				cimd := j.mustReplace(static, map[string]any{"client_registration": "cimd", "client_id": nil})
+				cimd := j.mustWriteCredential(static, map[string]any{
+					"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "none",
+				})
 				Expect(cimd).To(HaveKeyWithValue("client_registration", "cimd"))
 				Expect(cimd).To(HaveKeyWithValue("client_id", fixtures.CIMDEndUserPublicURL+"/.well-known/oauth-client/"+static.String()))
 				j.expectRecovery(j.Principal, static, "static-to-cimd")
@@ -227,11 +233,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 
 			// Scenario US1.7 from specs/20261202-140239-client-id-session-invalidation/spec.md
 			It("should invalidate only sessions not established with the new client ID", func() {
-				body := j.mustReplace(setup.serviceID, map[string]any{
-					"credential_source": "stored",
-					"client_id":         fixtures.AlternateCredentialClientID,
-					"client_secret":     fixtures.RotatedCredentialSecret,
-				})
+				body := j.mustWriteCredential(setup.serviceID, storedClientCredential(fixtures.AlternateCredentialClientID))
 				Expect(body).To(HaveKeyWithValue("credential_source", "stored"))
 				Expect(body).To(HaveKeyWithValue("client_id", fixtures.AlternateCredentialClientID))
 

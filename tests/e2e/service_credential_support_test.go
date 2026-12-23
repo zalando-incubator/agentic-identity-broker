@@ -111,6 +111,44 @@ func startDiscoveryBroker(scenario fixtures.ProtectedResourceScenario) *credenti
 	return broker
 }
 
+// credentialOf returns the credential member of a service request or of a service response.
+func credentialOf(document map[string]any) map[string]any {
+	GinkgoHelper()
+	Expect(document).To(HaveKeyWithValue("credential", BeAssignableToTypeOf(map[string]any{})))
+	return document["credential"].(map[string]any)
+}
+
+// expectStoredSecret checks what a service response states about its secret. No response shows it.
+func expectStoredSecret(service map[string]any, stored bool) {
+	GinkgoHelper()
+	Expect(service).NotTo(HaveKey("client_secret"))
+	Expect(credentialOf(service)).NotTo(HaveKey("client_secret"))
+	Expect(credentialOf(service)).To(HaveKeyWithValue("secret_stored", stored))
+}
+
+// expectFilesystemCredential checks that a filesystem service exposes no identity and no secret.
+func expectFilesystemCredential(service map[string]any) {
+	GinkgoHelper()
+	expectStoredSecret(service, false)
+	Expect(credentialOf(service)).To(And(HaveKeyWithValue("credential_source", "filesystem"), Not(HaveKey("client_id"))))
+}
+
+// replaceServiceCredential states the complete credential of a service under its current ETag.
+func replaceServiceCredential(server *bootstrap.TestServer, principal, serviceID string, credential map[string]any) *http.Response {
+	GinkgoHelper()
+	path := "/api/services/" + serviceID + "/credential"
+	current, err := server.AuthenticatedGET(path, principal)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(current.StatusCode).To(Equal(http.StatusOK))
+	Expect(current.Body.Close()).To(Succeed())
+	encoded, err := json.Marshal(credential)
+	Expect(err).NotTo(HaveOccurred())
+	headers := map[string]string{"Content-Type": "application/json", "If-Match": current.Header.Get("ETag")}
+	response, err := server.DirectRequest(http.MethodPut, path, principal, headers, strings.NewReader(string(encoded)))
+	Expect(err).NotTo(HaveOccurred())
+	return response
+}
+
 func (b *credentialBroker) request(method, path, ifMatch string, body any) helpers.CapturedResponse {
 	GinkgoHelper()
 	response, err := b.AdminRequest(method, path, ifMatch, body)
@@ -209,6 +247,7 @@ func (b *credentialBroker) writeCredential(serviceRef, ifMatch string, body any)
 func (b *credentialBroker) replaceCredential(serviceID id.ServiceID, body map[string]any) serviceState {
 	GinkgoHelper()
 	before := b.read(serviceID.String())
+	awaitLaterChangedAt(before)
 	response := b.writeCredential(serviceID.String(), before.ETag, body)
 	Expect(response.StatusCode).To(Equal(http.StatusOK), "%s", response.Body)
 	metadata, err := response.Object()
@@ -223,6 +262,13 @@ func (b *credentialBroker) replaceCredential(serviceID id.ServiceID, body map[st
 	Expect(after.version()).To(Equal(before.version() + 1))
 	Expect(changedAt(after)).To(BeTemporally(">", changedAt(before)))
 	return after
+}
+
+// awaitLaterChangedAt waits until a write can show a later changed_at: the Admin API states whole seconds.
+func awaitLaterChangedAt(state serviceState) {
+	GinkgoHelper()
+	Eventually(time.Now).WithTimeout(3 * time.Second).WithPolling(20 * time.Millisecond).
+		Should(BeTemporally(">=", changedAt(state).Add(time.Second)))
 }
 
 func changedAt(state serviceState) time.Time {

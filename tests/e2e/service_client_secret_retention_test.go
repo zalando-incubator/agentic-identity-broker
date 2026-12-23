@@ -34,7 +34,7 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 		serviceID, _, err = journey.Register(replacement)
 		Expect(err).NotTo(HaveOccurred())
 		servicePath = "/api/services/" + serviceID.String()
-		delete(replacement, "client_secret")
+		delete(replacement, "credential")
 	})
 
 	readService := func() (map[string]any, string) {
@@ -98,13 +98,8 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 		// US1-S1 from adrs/20261202-083036-service-put-keeps-stored-client-secret.md
 		It("keeps the stored secret when a GET-derived PUT changes only the icon", func() {
 			body, _ := readService()
-			Expect(body).To(HaveKeyWithValue("client_secret", "REDACTED"))
-			for _, field := range []string{"id", "created_at", "updated_at", "client_registration", "credential_source", "discovery_status", "protected_resources", "client_secret"} {
-				delete(body, field)
-			}
-			discovery := body["discovery"].(map[string]any)
-			delete(discovery, "client_method")
-			delete(discovery, "authorization_param_resource_strategy")
+			Expect(body).NotTo(HaveKey("client_secret"))
+			delete(body, "protected_resources")
 			body["icon_svg"] = icon
 			Expect(put(body, http.StatusOK)).To(HaveKeyWithValue("icon_svg", icon))
 			connect(fixtures.CredentialClientSecret)
@@ -124,23 +119,25 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 		// US1-S3 from adrs/20261202-083036-service-put-keeps-stored-client-secret.md
 		It("uses the replacement secret on the next token request after rotation", func() {
 			connect(fixtures.CredentialClientSecret)
-			replacement["client_secret"] = fixtures.RotatedCredentialSecret
-			put(replacement, http.StatusOK)
+			_, etag := readService()
+			response, err := journey.WriteCredential(serviceID.String(), etag, map[string]any{
+				"credential_source": "stored", "client_id": fixtures.CredentialClientID, "client_secret": fixtures.RotatedCredentialSecret,
+			})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.StatusCode).To(Equal(http.StatusOK), "%s", response.Body)
 			refresh(fixtures.RotatedCredentialSecret)
 		})
 
-		expectGuardedChangeRejected := func() {
+		expectChangeRefused := func(message string) {
 			before, originalETag := readService()
-			body := put(replacement, http.StatusBadRequest)
-			Expect(body).To(HaveKeyWithValue("error", "validation failed"))
-			Expect(body).To(HaveKeyWithValue("message", "client_secret is required when client_id, issuer_uri, or token_endpoint changes"))
+			Expect(put(replacement, http.StatusConflict)["message"]).To(ContainSubstring(message))
 			after, updatedETag := readService()
 			Expect(after).To(Equal(before))
 			Expect(updatedETag).To(Equal(originalETag))
 		}
 
 		// US2-S1 from adrs/20261202-083036-service-put-keeps-stored-client-secret.md
-		It("rejects a token endpoint change with an omitted secret", func() {
+		It("refuses a token endpoint change in a configuration write", func() {
 			upstream := journey.Upstream.URL()
 			metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -152,19 +149,19 @@ var _ = Describe("Service client secret retention", Label("service-client-secret
 			}))
 			DeferCleanup(metadata.Close)
 			replacement["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": metadata.URL}
-			expectGuardedChangeRejected()
+			expectChangeRefused(destinationRefusal)
 		})
 
 		// US2-S2 from adrs/20261202-083036-service-put-keeps-stored-client-secret.md
-		It("rejects a client ID change with an omitted secret", func() {
-			replacement["client_id"] = fixtures.AlternateCredentialClientID
-			expectGuardedChangeRejected()
+		It("refuses a client ID change in a configuration write", func() {
+			replacement["credential"] = map[string]any{"client_id": fixtures.AlternateCredentialClientID}
+			expectChangeRefused(credentialEchoRefusal)
 		})
 
 		// US2-S3 from adrs/20261202-083036-service-put-keeps-stored-client-secret.md
-		It("rejects an issuer change with an omitted secret", func() {
+		It("refuses an issuer change in a configuration write", func() {
 			replacement["issuer_uri"] = journey.Upstream.URL() + "/other"
-			expectGuardedChangeRejected()
+			expectChangeRefused(destinationRefusal)
 		})
 	})
 })

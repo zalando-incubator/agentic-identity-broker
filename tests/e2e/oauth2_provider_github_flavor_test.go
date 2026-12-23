@@ -87,8 +87,9 @@ var _ = Describe("OAuth2 Provider GitHub Flavor Support", func() {
 
 			body := decodeJSON(resp)
 			Expect(body["oauth2_flavor"]).To(Equal("github"))
-			Expect(body["client_id"]).To(Equal("Iv1.1234567890abcdef"))
-			Expect(body["client_secret"]).To(Equal("REDACTED"))
+			Expect(body).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", "Iv1.1234567890abcdef")))
+			Expect(body).NotTo(HaveKey("client_secret"))
+			Expect(body["credential"]).To(And(HaveKeyWithValue("secret_stored", true), Not(HaveKey("client_secret"))))
 		})
 
 		// Scenario 1.2 from specs/018-oauth2-provider-flavors/spec.md (User Story 1)
@@ -104,7 +105,7 @@ var _ = Describe("OAuth2 Provider GitHub Flavor Support", func() {
 
 			body := decodeJSON(resp)
 			Expect(body["oauth2_flavor"]).To(Equal("github"))
-			Expect(body["client_id"]).To(Equal("Iv1.1234567890abcdef"))
+			Expect(body).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", "Iv1.1234567890abcdef")))
 
 			endpoints := body["endpoints"].(map[string]interface{})
 			Expect(endpoints["token_endpoint"]).To(Equal("https://github.com/login/oauth/access_token"))
@@ -114,7 +115,7 @@ var _ = Describe("OAuth2 Provider GitHub Flavor Support", func() {
 		// Scenario 3.1 from specs/018-oauth2-provider-flavors/spec.md (User Story 3)
 		It("should validate github flavor same as standard (require client_id, client_secret, issuer_uri)", func() {
 			req := fixtures.ValidGitHubServiceRequest()
-			delete(req, "client_id")
+			delete(req["credential"].(map[string]interface{}), "client_id")
 
 			resp := createService(req)
 			defer func() { _ = resp.Body.Close() }()
@@ -131,11 +132,10 @@ var _ = Describe("OAuth2 Provider GitHub Flavor Support", func() {
 		// Scenario 1.1 from specs/018-oauth2-provider-flavors/spec.md (User Story 1)
 		It("should auto-detect github flavor when token endpoint contains github.com and flavor is omitted", func() {
 			req := map[string]interface{}{
-				"display_name":  "Auto GitHub Service",
-				"client_id":     "Iv1.auto1234567890",
-				"client_secret": "ghp_autosecret1234567890",
-				"issuer_uri":    "https://github.com",
-				"discovery":     map[string]interface{}{"enable_discovery": false},
+				"display_name": "Auto GitHub Service",
+				"credential":   map[string]interface{}{"client_id": "Iv1.auto1234567890", "client_secret": "ghp_autosecret1234567890"},
+				"issuer_uri":   "https://github.com",
+				"discovery":    map[string]interface{}{"enable_discovery": false},
 				"endpoints": map[string]interface{}{
 					"token_endpoint":     "https://github.com/login/oauth/access_token",
 					"authorize_endpoint": "https://github.com/login/oauth/authorize",
@@ -153,11 +153,10 @@ var _ = Describe("OAuth2 Provider GitHub Flavor Support", func() {
 		// Scenario 1.1 from specs/018-oauth2-provider-flavors/spec.md (User Story 1)
 		It("should default to standard flavor when token endpoint does not contain github.com and flavor is omitted", func() {
 			req := map[string]interface{}{
-				"display_name":  "Generic Service",
-				"client_id":     "generic-client",
-				"client_secret": "generic-secret",
-				"issuer_uri":    "https://auth.example.com",
-				"discovery":     map[string]interface{}{"enable_discovery": false},
+				"display_name": "Generic Service",
+				"credential":   map[string]interface{}{"client_id": "generic-client", "client_secret": "generic-secret"},
+				"issuer_uri":   "https://auth.example.com",
+				"discovery":    map[string]interface{}{"enable_discovery": false},
 				"endpoints": map[string]interface{}{
 					"token_endpoint":     "https://auth.example.com/oauth/token",
 					"authorize_endpoint": "https://auth.example.com/oauth/authorize",
@@ -175,11 +174,10 @@ var _ = Describe("OAuth2 Provider GitHub Flavor Support", func() {
 		// Scenario 1.1 from specs/018-oauth2-provider-flavors/spec.md (User Story 1)
 		It("should default to standard flavor when non-github endpoints are provided and flavor is omitted", func() {
 			req := map[string]interface{}{
-				"display_name":  "No Endpoints Service",
-				"client_id":     "no-ep-client",
-				"client_secret": "no-ep-secret",
-				"issuer_uri":    "https://auth.example.com",
-				"discovery":     map[string]interface{}{"enable_discovery": false},
+				"display_name": "No Endpoints Service",
+				"credential":   map[string]interface{}{"client_id": "no-ep-client", "client_secret": "no-ep-secret"},
+				"issuer_uri":   "https://auth.example.com",
+				"discovery":    map[string]interface{}{"enable_discovery": false},
 				"endpoints": map[string]interface{}{
 					"token_endpoint":     "https://auth.example.com/oauth/token",
 					"authorize_endpoint": "https://auth.example.com/oauth/authorize",

@@ -57,6 +57,27 @@ type ThirdpartyOAuth2ProviderRepository interface {
 	ListProtectedResources(ctx context.Context, serviceID id.ServiceID) ([]string, int64, error)
 }
 
+// ThirdpartyOAuth2ProviderScopedWriter writes one column group of a stored provider, so that a
+// configuration write cannot change a credential and a credential write cannot change other
+// configuration. Both methods write updated_at, increment the version, and change nothing unless
+// the stored version equals expectedVersion. They return a storage.StorageError: not_found, or
+// conflict wrapping storage.ErrProviderVersionStale, storage.ErrIssuerChangeHasSessions or
+// storage.ErrResourceChangeHasSessions. On success they copy the stored bookkeeping to entity.
+//
+//repolint:drivenport
+type ThirdpartyOAuth2ProviderScopedWriter interface {
+	// UpdateConfiguration writes the configuration columns and replaces the protected resources
+	// with those of entity. A nil AuthorizationParams keeps the stored map. It never writes a
+	// credential column. The caller passes the stored credential in entity.
+	UpdateConfiguration(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error
+	// ReplaceCredential writes the credential columns, credential_changed_at, and the issuer,
+	// endpoint, flavor, canonical-ID and discovery-state columns that a credential write owns. It
+	// never writes another configuration column. A non-nil identityChange also increments
+	// client_identity_epoch and appends the change in the same transaction; the adapter assigns
+	// its epoch. It writes no session row.
+	ReplaceCredential(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, identityChange *model.ClientIdentityChange) error
+}
+
 // ThirdpartyOAuth2ProviderCanonicalIDRepository resolves and batch-loads type-scoped canonical service IDs.
 //
 //repolint:drivenport

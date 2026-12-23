@@ -28,22 +28,11 @@ func credentialState(t *testing.T, service *oauth2session.OAuth2SessionService, 
 
 func (h *credentialSessionHarness) transition(t *testing.T, serviceID id.ServiceID, source model.CredentialSource, clientID, secret string) {
 	t.Helper()
-	provider, err := h.providers.Get(context.Background(), serviceID)
-	require.NoError(t, err)
-	provider.CredentialSource = source
-	provider.CredentialSourceProvided = true
-	provider.ClientID = ""
-	provider.Secret = model.NewAbsentSecret()
-	provider.ClientIDProvided = false
-	provider.ClientSecretProvided = false
+	write := model.ServiceCredentialWrite{CredentialSource: source, Secret: model.NewAbsentSecret()}
 	if source == model.CredentialSourceStored {
-		provider.ClientID = id.ClientID(clientID)
-		provider.Secret = model.NewPlaintextSecret(secret)
-		provider.ClientIDProvided = true
-		provider.ClientSecretProvided = true
+		write = inlineCredential(id.ClientID(clientID), secret)
 	}
-	version := provider.Version
-	require.NoError(t, h.providers.Update(context.Background(), provider, &version))
+	replaceCredential(t, h.providers, serviceID, write)
 }
 
 func TestCredentialIdentity_RecordedIdentityIsEnforcedInBothSources(t *testing.T) {

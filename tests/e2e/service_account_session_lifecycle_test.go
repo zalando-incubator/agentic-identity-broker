@@ -38,7 +38,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 			exchangeStoredJWT(self, cast.TriageJWT, cast.TriageID)
 			rotated := fixtures.AgentSubjectStoredJWT("triage-bot", "read", time.Now().Add(60*24*time.Hour))
 
-			broker.UpdatePlatformAccount(cast.TriageAccountID, []string{"read"}, rotated)
+			broker.RotatePlatformAccount(cast.TriageAccountID, rotated)
 
 			for range 2 {
 				response, _ := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
@@ -103,7 +103,7 @@ var _ = Describe("Service-account session lifecycle", func() {
 			Expect(response.Body).NotTo(ContainSubstring(expiringJWT))
 
 			replacement := fixtures.AgentSubjectStoredJWT("triage-bot", "read", time.Now().Add(31*24*time.Hour))
-			broker.UpdatePlatformAccount(expiringID, []string{"read"}, replacement)
+			broker.RotatePlatformAccount(expiringID, replacement)
 			exchangeStoredJWT(self, replacement, cast.TriageID)
 		})
 	})

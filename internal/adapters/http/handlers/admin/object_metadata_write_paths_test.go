@@ -78,7 +78,9 @@ func metadataWritePaths() []metadataWritePath {
 		{"Service POST discovery", http.MethodPost, func(*metadataHarness, map[string]string) string { return "/api/services" },
 			func(map[string]string) string { return discoveryServiceBody("") }},
 		{"Service PUT explicit", http.MethodPut, func(_ *metadataHarness, ids map[string]string) string { return "/api/services/" + ids["service"] },
-			func(map[string]string) string { return strings.Replace(serviceBody(""), `"Atlas"`, `"Changed"`, 1) }},
+			func(map[string]string) string {
+				return strings.Replace(serviceConfigurationBody(""), `"Atlas"`, `"Changed"`, 1)
+			}},
 		{"Service PUT discovery", http.MethodPut, func(_ *metadataHarness, ids map[string]string) string { return "/api/services/" + ids["service"] },
 			func(map[string]string) string { return discoveryServiceBody("") }},
 		{"Permission Set POST", http.MethodPost, func(*metadataHarness, map[string]string) string { return "/api/permission-sets" },

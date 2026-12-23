@@ -117,12 +117,12 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	GinkgoHelper()
 	for index, name := range []string{"Atlas Files", "Cobalt Notes"} {
 		body := map[string]any{
-			"display_name": name, "client_id": "icon-client-" + name,
-			"client_secret": "synthetic-icon-secret-" + name,
-			"issuer_uri":    GetMockUpstream().URL(),
-			"discovery":     map[string]any{"enable_discovery": false},
-			"endpoints":     map[string]any{"authorize_endpoint": GetMockUpstream().URL() + "/oauth/authorize", "token_endpoint": GetMockUpstream().URL() + "/oauth/token"},
-			"scopes":        []map[string]any{{"scope_value": "read", "description": "Read original test documents"}},
+			"display_name": name,
+			"credential":   map[string]any{"client_id": "icon-client-" + name, "client_secret": "synthetic-icon-secret-" + name},
+			"issuer_uri":   GetMockUpstream().URL(),
+			"discovery":    map[string]any{"enable_discovery": false},
+			"endpoints":    map[string]any{"authorize_endpoint": GetMockUpstream().URL() + "/oauth/authorize", "token_endpoint": GetMockUpstream().URL() + "/oauth/token"},
+			"scopes":       []map[string]any{{"scope_value": "read", "description": "Read original test documents"}},
 		}
 		if sources[index] != "" {
 			body["icon_svg"] = sources[index]
@@ -163,7 +163,7 @@ func (j *iconBrowserJourney) update(index int, changes map[string]any, status in
 	GinkgoHelper()
 	body := make(map[string]any, len(j.services[index].Request)+len(changes))
 	for key, value := range j.services[index].Request {
-		if key != "icon_svg" {
+		if key != "icon_svg" && key != "credential" {
 			body[key] = value
 		}
 	}

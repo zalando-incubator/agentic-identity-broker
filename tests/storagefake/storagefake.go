@@ -23,6 +23,7 @@ type Repositories struct {
 	Agents                         ports.AgentRepository
 	Services                       ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	ServiceScopedWriter            ports.ThirdpartyOAuth2ProviderScopedWriter
 	ServiceAccounts                ports.ServiceAccountRepository
 	ServiceAccountCeilings         ports.ServiceAccountCeilingReader
 	ServiceAccountSessions         ports.ServiceAccountSessionRepository
@@ -81,6 +82,7 @@ func New() *Storage {
 		Agents:                agentRepository{},
 		Services:              providers,
 		DiscoveryStatusWriter: providers,
+		ServiceScopedWriter:   providers,
 		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
 		ServiceAccountSessions: struct {
 			ports.ServiceAccountSessionRepository
@@ -186,6 +188,10 @@ func (s *Storage) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 func (s *Storage) Services() ports.ThirdpartyOAuth2ProviderRepository { return s.Repos.Services }
 func (s *Storage) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
 	return s.Repos.DiscoveryStatusWriter
+}
+
+func (s *Storage) ServiceScopedWriter() ports.ThirdpartyOAuth2ProviderScopedWriter {
+	return s.Repos.ServiceScopedWriter
 }
 func (s *Storage) ServiceAccounts() ports.ServiceAccountRepository  { return s.Repos.ServiceAccounts }
 func (s *Storage) UserGrants() ports.UserGrantRepository            { return s.Repos.UserGrants }
@@ -322,7 +328,7 @@ func (r *providerRepository) Update(_ context.Context, entity *model.ThirdpartyO
 		return domstorage.NewStorageError("Update", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
 	}
 	if expectedVersion != nil && cur.Version != *expectedVersion {
-		return domstorage.NewStorageError("Update", domstorage.ErrorKindConflict, nil, "version mismatch")
+		return domstorage.NewStorageError("Update", domstorage.ErrorKindConflict, domstorage.ErrProviderVersionStale, "version mismatch")
 	}
 	entity.Version = cur.Version + 1
 	r.byID[entity.ID] = entity.Copy()
@@ -344,6 +350,53 @@ func (r *providerRepository) UpdateWithClientIdentityChange(ctx context.Context,
 	entity.ClientIdentityEpoch = epoch + 1
 	r.byID[entity.ID] = entity.Copy()
 	r.history[entity.ID] = append(r.history[entity.ID], model.ClientIdentityChange{Epoch: entity.ClientIdentityEpoch, ClientID: current, ChangedAt: changedAt})
+	return nil
+}
+
+// UpdateConfiguration keeps the stored credential, as the PostgreSQL statement does.
+func (r *providerRepository) UpdateConfiguration(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	stored, err := r.Get(ctx, entity.ID)
+	if err != nil {
+		return err
+	}
+	written := entity.Copy()
+	if written.AuthorizationParams == nil {
+		written.AuthorizationParams = stored.AuthorizationParams
+	}
+	written.ClientID, written.Secret, written.TokenEndpointAuthMethod = stored.ClientID, stored.Secret, stored.TokenEndpointAuthMethod
+	written.CredentialSource, written.ClientRegistration = stored.CredentialSource, stored.ClientRegistration
+	written.CredentialSourceTransitioned, written.CredentialChangedAt = stored.CredentialSourceTransitioned, stored.CredentialChangedAt
+	written.ClientIdentityEpoch = stored.ClientIdentityEpoch
+	if err := r.Update(ctx, written, &expectedVersion); err != nil {
+		return err
+	}
+	entity.Version, entity.CreatedAt, entity.AuthorizationParams = written.Version, written.CreatedAt, written.AuthorizationParams
+	return nil
+}
+
+// ReplaceCredential keeps every stored member that a credential write does not own.
+func (r *providerRepository) ReplaceCredential(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, identityChange *model.ClientIdentityChange) error {
+	written, err := r.Get(ctx, entity.ID)
+	if err != nil {
+		return err
+	}
+	proposed := entity.Copy()
+	written.CredentialSourceTransitioned = written.CredentialSourceTransitioned || written.CredentialSource != proposed.CredentialSource
+	written.ClientID, written.Secret, written.TokenEndpointAuthMethod = proposed.ClientID, proposed.Secret, proposed.TokenEndpointAuthMethod
+	written.CredentialSource, written.ClientRegistration, written.CredentialChangedAt = proposed.CredentialSource, proposed.ClientRegistration, proposed.CredentialChangedAt
+	written.Flavor, written.IssuerURI, written.Endpoints, written.CanonicalID = proposed.Flavor, proposed.IssuerURI, proposed.Endpoints, proposed.CanonicalID
+	written.Discovery.ResourceURL, written.Discovery.ClientMethod = proposed.Discovery.ResourceURL, proposed.Discovery.ClientMethod
+	written.ResourceExplicit, written.DiscoveryStatus, written.UpdatedAt = proposed.ResourceExplicit, proposed.DiscoveryStatus, proposed.UpdatedAt
+	if identityChange == nil {
+		err = r.Update(ctx, written, &expectedVersion)
+	} else {
+		err = r.UpdateWithClientIdentityChange(ctx, written, expectedVersion, identityChange.ClientID, identityChange.ChangedAt)
+	}
+	if err != nil {
+		return err
+	}
+	entity.Version, entity.CreatedAt = written.Version, written.CreatedAt
+	entity.CredentialSourceTransitioned, entity.ClientIdentityEpoch = written.CredentialSourceTransitioned, written.ClientIdentityEpoch
 	return nil
 }
 

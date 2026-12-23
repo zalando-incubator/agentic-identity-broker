@@ -1619,8 +1619,8 @@ func TestThirdpartyOAuth2ProviderEntity_CredentialModeRules(t *testing.T) {
 		{"static confidential", "private_key_jwt without cimd", func(e *entity) {
 			e.ClientRegistration = ClientRegistrationStatic
 			e.TokenEndpointAuthMethod = TokenEndpointAuthMethodPrivateKeyJWT
-		}, "token_endpoint_auth_method private_key_jwt requires cimd client_registration",
-			"token_endpoint_auth_method private_key_jwt requires cimd client_registration"},
+		}, "token_endpoint_auth_method private_key_jwt requires client_registration cimd",
+			"token_endpoint_auth_method private_key_jwt requires client_registration cimd"},
 		{"static confidential", "DCR method without discovery", func(e *entity) {
 			e.TokenEndpointAuthMethod = TokenEndpointAuthMethodClientSecretBasic
 		}, "token_endpoint_auth_method requires protected-resource DCR",
@@ -1719,15 +1719,4 @@ func TestThirdpartyOAuth2ProviderEntity_CredentialModeRules(t *testing.T) {
 			}
 		})
 	}
-}
-
-// The retention rule of the domain service applies only to an absent secret, so an empty one must
-// not carry the sentinel.
-func TestThirdpartyOAuth2ProviderEntity_EmptySecretIsNotAnAbsentSecret(t *testing.T) {
-	t.Parallel()
-	subject := credentialModeEntities()["static confidential"]()
-	subject.Secret = NewPlaintextSecret("")
-	require.NotErrorIs(t, subject.ValidateForUpdate(false), ErrClientSecretRequired)
-	subject.Secret = NewAbsentSecret()
-	require.ErrorIs(t, subject.ValidateForUpdate(false), ErrClientSecretRequired)
 }

@@ -195,14 +195,31 @@ func (s *CredentialServer) AdminJSON(method, path string, body any) (*http.Respo
 	if err != nil {
 		return nil, err
 	}
-	return s.request(s.AdminURL, method, path, "application/json", bytes.NewReader(encoded))
+	return s.request(s.AdminURL, method, path, "application/json", "", bytes.NewReader(encoded))
+}
+
+// ReplaceCredential states the complete credential of a service under its current ETag.
+func (s *CredentialServer) ReplaceCredential(serviceID string, credential map[string]any) (*http.Response, error) {
+	path := "/api/services/" + serviceID + "/credential"
+	current, err := s.request(s.AdminURL, http.MethodGet, path, "", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := current.Body.Close(); err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(credential)
+	if err != nil {
+		return nil, err
+	}
+	return s.request(s.AdminURL, http.MethodPut, path, "application/json", current.Header.Get("ETag"), bytes.NewReader(encoded))
 }
 
 func (s *CredentialServer) EndUserRequest(method, path string, body io.Reader) (*http.Response, error) {
-	return s.request(s.EndUserURL, method, path, "application/x-www-form-urlencoded", body)
+	return s.request(s.EndUserURL, method, path, "application/x-www-form-urlencoded", "", body)
 }
 
-func (s *CredentialServer) request(baseURL, method, path, contentType string, body io.Reader) (*http.Response, error) {
+func (s *CredentialServer) request(baseURL, method, path, contentType, ifMatch string, body io.Reader) (*http.Response, error) {
 	request, err := http.NewRequest(method, baseURL+path, body)
 	if err != nil {
 		return nil, err
@@ -210,6 +227,9 @@ func (s *CredentialServer) request(baseURL, method, path, contentType string, bo
 	request.Header.Set("X-Remote-User", s.Principal)
 	if body != nil {
 		request.Header.Set("Content-Type", contentType)
+	}
+	if ifMatch != "" {
+		request.Header.Set("If-Match", ifMatch)
 	}
 	return s.client.Do(request)
 }

@@ -281,6 +281,31 @@ func CredentialResponseObject(response *http.Response) (map[string]any, error) {
 	return body, err
 }
 
+// ServiceCredential returns the credential block of a service that an Admin API read returned. A
+// credential member outside the block, a secret or a placeholder for one is an error.
+func ServiceCredential(service map[string]any) (map[string]any, error) {
+	for _, member := range []string{"client_id", "client_secret", "credential_source", "client_registration", "token_endpoint_auth_method"} {
+		if _, present := service[member]; present {
+			return nil, fmt.Errorf("service states %s outside its credential block", member)
+		}
+	}
+	credential, ok := service["credential"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("service has no credential block: %v", service["credential"])
+	}
+	if _, present := credential["client_secret"]; present {
+		return nil, errors.New("credential block states a client_secret")
+	}
+	encoded, err := json.Marshal(service)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Contains(encoded, []byte("REDACTED")) {
+		return nil, errors.New("service states a secret placeholder")
+	}
+	return credential, nil
+}
+
 func (j *OAuth2CredentialJourney) Register(request map[string]any) (id.ServiceID, map[string]any, error) {
 	response, err := j.AdminJSON(http.MethodPost, "/api/services", request)
 	if err != nil {

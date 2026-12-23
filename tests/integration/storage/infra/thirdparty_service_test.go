@@ -36,6 +36,12 @@ const (
 	cimdClientIDPrefix                                        = "https://broker.example.test/.well-known/oauth-client/"
 )
 
+const credentialWriteOperator = id.Principal("operator@example.test")
+
+type usableCIMDKey struct{}
+
+func (usableCIMDKey) RequireUsablePublishedKey(context.Context) error { return nil }
+
 func cimdClientIDForService(serviceID id.ServiceID) id.ClientID {
 	return id.ClientID(cimdClientIDPrefix + serviceID.String())
 }
@@ -53,8 +59,7 @@ func TestAuthorizationParamsPersistence(t *testing.T) {
 	assert.Equal(t, map[string]string{"business_partner_id": "12345"}, stored.AuthorizationParams)
 
 	stored.AuthorizationParams = map[string]string{}
-	stored.Secret = model.NewPlaintextSecret("test-secret")
-	require.NoError(t, providerService.Update(ctx, stored, nil))
+	require.NoError(t, providerService.UpdateConfiguration(ctx, stored, model.ServiceCredentialEcho{}, nil))
 	updated, err := repo.Get(ctx, entity.ID)
 	require.NoError(t, err)
 	assert.Empty(t, updated.AuthorizationParams)
@@ -96,7 +101,7 @@ func TestPersistedUnsafeDiscoveryURLDoesNotBlockServiceListOrStartup(t *testing.
 	stored, err := repo.Get(ctx, discovered.ID)
 	require.NoError(t, err)
 	assert.Equal(t, unsafeURL, *stored.Discovery.ResourceURL)
-	services, err := providerService.List(ctx)
+	services, err := providerService.DescribeAll(ctx)
 	require.NoError(t, err)
 	require.Len(t, services, 2)
 	requiresKey, err := providerService.VerifyCIMDServiceIdentities(ctx)
@@ -115,7 +120,7 @@ func TestAuthorizationParamsOmittedUpdatePreservesResponseAndStorage(t *testing.
 
 	updated := createTestService(entity.ID.String(), "Updated Authorization Params", nil)
 	updated.AuthorizationParams = nil
-	require.NoError(t, providerService.Update(ctx, updated, nil))
+	require.NoError(t, providerService.UpdateConfiguration(ctx, updated, model.ServiceCredentialEcho{}, nil))
 	assert.Equal(t, map[string]string{"business_partner_id": "12345"}, updated.AuthorizationParams)
 
 	stored, err := repo.Get(ctx, entity.ID)
@@ -163,9 +168,8 @@ func TestProtectedResourceUpdatePreservesUnchangedCreatedAt(t *testing.T) {
 			before := snapshot()
 			candidate := *persisted
 			candidate.DisplayName = "Updated resource timestamps"
-			candidate.Secret = model.NewPlaintextSecret("test-secret")
 			candidate.ProtectedResources = tc.resources
-			err = providerService.Update(ctx, &candidate, expectedVersion)
+			err = providerService.UpdateConfiguration(ctx, &candidate, model.ServiceCredentialEcho{}, expectedVersion)
 			if tc.stale {
 				var storageErr *storage.StorageError
 				require.ErrorAs(t, err, &storageErr)
@@ -237,7 +241,7 @@ func setupThirdpartyProviderTestHarnessWithDatabase(
 
 	encryption := newTestEncryption(t)
 	repo := postgres.NewPostgresThirdpartyOAuth2ProviderRepository(adapter)
-	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(repo, encryption, &noop.BranchKeyManager{}, nil, false, slog.Default()).WithDiscoveryStatusWriter(repo)
+	providerService := thirdparty.NewThirdpartyOAuth2ProviderService(repo, encryption, &noop.BranchKeyManager{}, nil, false, slog.Default()).WithScopedWriter(repo).WithDiscoveryStatusWriter(repo)
 
 	cleanup := func() {
 		require.NoError(t, adapter.Close(ctx))
@@ -674,7 +678,7 @@ func TestPublicServicePersistence(t *testing.T) {
 	assert.True(t, stored.Secret.IsAbsent())
 }
 
-func TestPublicToConfidentialUpdateStoresCiphertext(t *testing.T) {
+func TestPublicToConfidentialCredentialWriteStoresCiphertext(t *testing.T) {
 	ctx, repo, providerService, sharedPostgres, dbName, cleanup := setupThirdpartyProviderTestHarnessWithDatabase(t)
 	defer cleanup()
 
@@ -683,8 +687,11 @@ func TestPublicToConfidentialUpdateStoresCiphertext(t *testing.T) {
 	public.Secret = model.NewAbsentSecret()
 	require.NoError(t, providerService.Create(ctx, public))
 
-	confidential := createTestService(public.ID.String(), "Confidential Service", nil)
-	require.NoError(t, providerService.Update(ctx, confidential, nil))
+	confidential, err := providerService.ReplaceCredential(ctx, credentialWriteOperator, public.ID, model.ServiceCredentialWrite{
+		CredentialSource: model.CredentialSourceStored, ClientID: new(id.ClientID("confidential-client")),
+		Secret: model.NewPlaintextSecret("test-secret"), SecretStated: true,
+	}, public.Version)
+	require.NoError(t, err)
 
 	assert.Equal(t, "f", sharedPostgres.QuerySQL(t, dbName, fmt.Sprintf(`
 		SELECT client_secret_encrypted IS NULL
@@ -701,7 +708,7 @@ func TestPublicToConfidentialUpdateStoresCiphertext(t *testing.T) {
 	assert.True(t, stored.Secret.IsEncrypted())
 }
 
-func TestConfidentialToPublicUpdateClearsCiphertext(t *testing.T) {
+func TestConfidentialToPublicCredentialWriteClearsCiphertext(t *testing.T) {
 	ctx, repo, providerService, sharedPostgres, dbName, cleanup := setupThirdpartyProviderTestHarnessWithDatabase(t)
 	defer cleanup()
 
@@ -716,10 +723,11 @@ func TestConfidentialToPublicUpdateClearsCiphertext(t *testing.T) {
 		FROM thirdparty_oauth2_services
 		WHERE id = '%s';`, confidential.ID)))
 
-	public := createTestService(confidential.ID.String(), "Public Service", nil)
-	public.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodNone
-	public.Secret = model.NewAbsentSecret()
-	require.NoError(t, repo.Update(ctx, public, nil))
+	public, err := providerService.ReplaceCredential(ctx, credentialWriteOperator, confidential.ID, model.ServiceCredentialWrite{
+		CredentialSource: model.CredentialSourceStored, ClientID: new(id.ClientID("public-client")),
+		TokenEndpointAuthMethod: new(model.TokenEndpointAuthMethodNone), Secret: model.NewAbsentSecret(),
+	}, confidential.Version)
+	require.NoError(t, err)
 
 	assert.Equal(t, string(model.TokenEndpointAuthMethodNone), sharedPostgres.QuerySQL(t, dbName, fmt.Sprintf(`
 		SELECT token_endpoint_auth_method
@@ -762,18 +770,19 @@ func TestCIMDServicePersistence(t *testing.T) {
 	assert.True(t, stored.Secret.IsAbsent())
 }
 
-func TestStaticToCIMDUpdateClearsCiphertext(t *testing.T) {
+func TestStaticToCIMDCredentialWriteClearsCiphertext(t *testing.T) {
 	ctx, repo, providerService, sharedPostgres, dbName, cleanup := setupThirdpartyProviderTestHarnessWithDatabase(t)
 	defer cleanup()
 
 	staticService := createTestService("static-to-cimd", "Static Service", nil)
 	require.NoError(t, providerService.Create(ctx, staticService))
 
-	cimdService := createTestService(staticService.ID.String(), "CIMD Service", nil)
-	cimdService.ClientID = cimdClientIDForService(staticService.ID)
-	cimdService.TokenEndpointAuthMethod = cimdPrivateKeyJWTAuthMethod
-	cimdService.Secret = model.NewAbsentSecret()
-	require.NoError(t, repo.Update(ctx, cimdService, nil))
+	providerService.WithCIMDPublicURL("https://broker.example.test").WithCIMDKeyReadiness(usableCIMDKey{})
+	_, err := providerService.ReplaceCredential(ctx, credentialWriteOperator, staticService.ID, model.ServiceCredentialWrite{
+		CredentialSource: model.CredentialSourceStored, ClientRegistration: new(model.ClientRegistrationCIMD),
+		TokenEndpointAuthMethod: new(cimdPrivateKeyJWTAuthMethod), Secret: model.NewAbsentSecret(),
+	}, staticService.Version)
+	require.NoError(t, err)
 
 	assert.Equal(t, string(cimdPrivateKeyJWTAuthMethod), sharedPostgres.QuerySQL(t, dbName, fmt.Sprintf(`
 		SELECT token_endpoint_auth_method
@@ -1049,7 +1058,7 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 		Secret:    model.NewAbsentSecret(),
 		Discovery: model.DiscoveryConfig{EnableDiscovery: true, ResourceURL: entity.Discovery.ResourceURL},
 	}
-	err = providerService.Update(ctx, request, &before.Version)
+	err = providerService.UpdateConfiguration(ctx, request, model.ServiceCredentialEcho{}, &before.Version)
 	require.ErrorContains(t, err, "resource_metadata_unavailable")
 
 	// A new adapter must see the failure and the original encrypted client and session.
@@ -1201,8 +1210,11 @@ func TestDiscoveryToManualReplacementRetainsOmittedParamsAndClearsStatus(t *test
 	discovered.Secret = model.NewEncryptedSecret(oldCiphertext)
 	require.NoError(t, repo.Create(ctx, discovered))
 
-	manual := createTestService(discovered.ID.String(), "Manual replacement", nil)
-	require.NoError(t, providerService.Update(ctx, manual, &discovered.Version))
+	manual, err := providerService.ReplaceCredential(ctx, credentialWriteOperator, discovered.ID, model.ServiceCredentialWrite{
+		CredentialSource: model.CredentialSourceStored, ClientID: new(id.ClientID("manual-client")),
+		Secret: model.NewPlaintextSecret("test-secret"), SecretStated: true,
+	}, discovered.Version)
+	require.NoError(t, err)
 	stored, err := repo.Get(ctx, discovered.ID)
 	require.NoError(t, err)
 	assert.Nil(t, stored.Discovery.ResourceURL)

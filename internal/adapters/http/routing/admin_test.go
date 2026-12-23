@@ -383,3 +383,49 @@ func newAdminRouter(t *testing.T, publicURL string) http.Handler {
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	return router
 }
+
+func TestSetupAdminRoutes_CredentialResources(t *testing.T) {
+	t.Parallel()
+	router := newAdminRouter(t, "https://admin.example.com:14000")
+	const service = "/api/services/unknown"
+	for _, path := range []string{service + "/credential", service + "/service-accounts/" + id.NewServiceAccountID().String() + "/credential"} {
+		for _, tc := range []struct {
+			name, method, host, contentType, fetchSite string
+			status                                     int
+			reason                                     string
+		}{
+			{name: "read", method: http.MethodGet, status: http.StatusNotFound, reason: "service not found"},
+			{name: "read of another host", method: http.MethodGet, host: "attacker.example:14000", status: http.StatusForbidden},
+			{name: "write without a precondition", method: http.MethodPut, contentType: "application/json", status: http.StatusPreconditionRequired, reason: "precondition required"},
+			{name: "write from another site", method: http.MethodPut, contentType: "application/json", fetchSite: "cross-site", status: http.StatusForbidden},
+			{name: "write of a form", method: http.MethodPut, contentType: "text/plain", status: http.StatusUnsupportedMediaType},
+			{name: "delete is not registered", method: http.MethodDelete, contentType: "application/json", status: http.StatusMethodNotAllowed},
+			{name: "patch is not registered", method: http.MethodPatch, contentType: "application/json", status: http.StatusMethodNotAllowed},
+		} {
+			t.Run(path[len(service):]+"/"+tc.name, func(t *testing.T) {
+				body := ""
+				if tc.contentType != "" {
+					body = "{}"
+				}
+				req := httptest.NewRequest(tc.method, path, strings.NewReader(body))
+				req.Host = "admin.example.com:14000"
+				if tc.host != "" {
+					req.Host = tc.host
+				}
+				req.Header.Set("Content-Type", tc.contentType)
+				req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+				req = req.WithContext(principal.WithPrincipal(req.Context(), id.NewPrincipal("ops-admin@example.com")))
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				require.Equal(t, tc.status, rec.Code, rec.Body.String())
+				if tc.reason != "" {
+					var failure struct {
+						Error string `json:"error"`
+					}
+					require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &failure))
+					require.Equal(t, tc.reason, failure.Error)
+				}
+			})
+		}
+	}
+}

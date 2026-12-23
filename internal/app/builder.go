@@ -86,6 +86,7 @@ type Storage interface {
 	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	ServiceScopedWriter() ports.ThirdpartyOAuth2ProviderScopedWriter
 	ServiceAccounts() ports.ServiceAccountRepository
 	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
 	ServiceAccountSessions() ports.ServiceAccountSessionRepository
@@ -637,6 +638,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if b.storage.DiscoveryStatusWriter() == nil {
 			return nil, errors.New("discovery status writer is required for service storage")
 		}
+		if b.storage.ServiceScopedWriter() == nil {
+			return nil, errors.New("scoped service writer is required for service storage")
+		}
 		app.ProviderService = thirdparty.NewThirdpartyOAuth2ProviderService(
 			b.storage.Services(),
 			encryptor,
@@ -648,6 +652,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			WithDCRClientName(b.config.ThirdPartyOAuth2.ClientName).
 			WithUserSessions(b.storage.ServiceSessionReferences()).
 			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter()).
+			WithScopedWriter(b.storage.ServiceScopedWriter()).
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 

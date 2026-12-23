@@ -1606,11 +1606,7 @@ func TestHandleCallback_RetryExhausted(t *testing.T) {
 	defer mockServer.Close()
 
 	// Update service to use mock token endpoint.
-	// Reset secret to plaintext — Update() always requires plaintext state.
-	thirdPartyService.Secret = model.NewPlaintextSecret("test-client-secret")
-	thirdPartyService.Endpoints.TokenEndpoint = mockServer.URL
-	err = providerService.Update(ctx, thirdPartyService, nil)
-	require.NoError(t, err)
+	moveTokenEndpoint(t, providerService, thirdPartyService, mockServer.URL)
 
 	// Call HandleCallback - should fail after exhausting retries
 	req := &oauth2session.HandleCallbackRequest{
@@ -1658,11 +1654,7 @@ func TestHandleCallback_ContextCancellationDuringRetry(t *testing.T) {
 	defer mockServer.Close()
 
 	// Update service to use mock token endpoint.
-	// Reset secret to plaintext — Update() always requires plaintext state.
-	thirdPartyService.Secret = model.NewPlaintextSecret("test-client-secret")
-	thirdPartyService.Endpoints.TokenEndpoint = mockServer.URL
-	err = providerService.Update(context.Background(), thirdPartyService, nil)
-	require.NoError(t, err)
+	moveTokenEndpoint(t, providerService, thirdPartyService, mockServer.URL)
 
 	// Create a context that expires after the initial setup work but before the
 	// next retry is allowed to run, then call HandleCallback with it.
@@ -1711,11 +1703,7 @@ func TestHandleCallback_TokenEncryptionFailure(t *testing.T) {
 	defer mockServer.Close()
 
 	// Update service to use mock token endpoint.
-	// Reset secret to plaintext — Update() always requires plaintext state.
-	thirdPartyService.Secret = model.NewPlaintextSecret("test-client-secret")
-	thirdPartyService.Endpoints.TokenEndpoint = mockServer.URL
-	err = providerService.Update(ctx, thirdPartyService, nil)
-	require.NoError(t, err)
+	moveTokenEndpoint(t, providerService, thirdPartyService, mockServer.URL)
 
 	// Test with mock token endpoint working but encryption would fail
 	// This tests the successful path through token exchange
@@ -1835,11 +1823,7 @@ func TestHandleCallback_PKCEValidationFailure(t *testing.T) {
 	defer mockServer.Close()
 
 	// Update service to use mock token endpoint.
-	// Reset secret to plaintext — Update() always requires plaintext state.
-	thirdPartyService.Secret = model.NewPlaintextSecret("test-client-secret")
-	thirdPartyService.Endpoints.TokenEndpoint = mockServer.URL
-	err = providerService.Update(ctx, thirdPartyService, nil)
-	require.NoError(t, err)
+	moveTokenEndpoint(t, providerService, thirdPartyService, mockServer.URL)
 
 	// Call HandleCallback - should fail due to PKCE validation
 	req := &oauth2session.HandleCallbackRequest{
@@ -2172,7 +2156,7 @@ func setupServiceWithHTTPClient(
 		nil,
 		false,
 		logger,
-	).WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
+	).WithScopedWriter(serviceRepo).WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
 
 	svc := oauth2session.NewOAuth2SessionService(
 		providerService,
@@ -2510,11 +2494,7 @@ func TestTerminateSession_SuccessfullyTerminatesExistingSession(t *testing.T) {
 	defer mockServer.Close()
 
 	// Update service to use mock token endpoint.
-	// Reset secret to plaintext — Update() always requires plaintext state.
-	thirdPartyService.Secret = model.NewPlaintextSecret("test-client-secret")
-	thirdPartyService.Endpoints.TokenEndpoint = mockServer.URL
-	err = providerService.Update(ctx, thirdPartyService, nil)
-	require.NoError(t, err)
+	moveTokenEndpoint(t, providerService, thirdPartyService, mockServer.URL)
 
 	// Complete OAuth2 callback to create session
 	req := &oauth2session.HandleCallbackRequest{
@@ -2774,9 +2754,7 @@ func TestForceRefreshSession(t *testing.T) {
 		}))
 		defer rejectServer.Close()
 
-		provider.Secret = model.NewPlaintextSecret("test-client-secret")
-		provider.Endpoints.TokenEndpoint = rejectServer.URL
-		require.NoError(t, providerService.Update(ctx, provider, nil))
+		moveTokenEndpoint(t, providerService, provider, rejectServer.URL)
 
 		rejectedAt := time.Now()
 		_, err = service.ForceRefreshSession(ctx, principal, serviceID)

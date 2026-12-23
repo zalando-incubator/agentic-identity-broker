@@ -712,7 +712,7 @@ func (h *AgentsHandler) batchLoadServices(ctx context.Context, agents []*storage
 
 	serviceMap := make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)
 	for serviceID := range serviceIDs {
-		service, err := h.providerService.Get(ctx, serviceID)
+		service, err := h.providerService.Describe(ctx, serviceID)
 		if err != nil {
 			h.logger.WarnContext(ctx, "failed to load service for batch", "service_id", serviceID, "error", err)
 			continue

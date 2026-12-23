@@ -128,8 +128,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
   -w "\n%{http_code}" \
   -d '{
     "display_name": "Weather API",
-    "client_id": "weather-api-client",
-    "client_secret": "weather-secret-12345",
+    "credential": {"client_id": "weather-api-client", "client_secret": "weather-secret-12345"},
     "issuer_uri": "https://auth.weather-api.example.com",
     "discovery": {
       "enable_discovery": false
@@ -178,8 +177,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
   -w "\n%{http_code}" \
   -d '{
     "display_name": "Calendar API",
-    "client_id": "calendar-api-client",
-    "client_secret": "calendar-secret-67890",
+    "credential": {"client_id": "calendar-api-client", "client_secret": "calendar-secret-67890"},
     "issuer_uri": "https://auth.calendar-api.example.com",
     "discovery": {
       "enable_discovery": false
@@ -228,8 +226,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
   -w "\n%{http_code}" \
   -d '{
     "display_name": "Email API",
-    "client_id": "email-api-client",
-    "client_secret": "email-secret-abcde",
+    "credential": {"client_id": "email-api-client", "client_secret": "email-secret-abcde"},
     "issuer_uri": "https://auth.email-api.example.com",
     "discovery": {
       "enable_discovery": false

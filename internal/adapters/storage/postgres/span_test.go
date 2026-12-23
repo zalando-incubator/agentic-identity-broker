@@ -764,6 +764,12 @@ func TestStorageSpans_UnreachableDatabase(t *testing.T) {
 		{"storage.update.thirdparty_provider", func(ctx context.Context) error {
 			return providers.Update(ctx, &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}, nil)
 		}},
+		{"storage.update_configuration.thirdparty_provider", func(ctx context.Context) error {
+			return providers.UpdateConfiguration(ctx, &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}, 1)
+		}},
+		{"storage.replace_credential.thirdparty_provider", func(ctx context.Context) error {
+			return providers.ReplaceCredential(ctx, &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID}, 1, nil)
+		}},
 		{"storage.delete.thirdparty_provider", func(ctx context.Context) error {
 			return providers.Delete(ctx, serviceID)
 		}},

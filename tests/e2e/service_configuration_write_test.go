@@ -150,6 +150,7 @@ var _ = Describe("Service configuration write", Label("credential-lifecycle"), f
 			broker.discovery.SetRegistrationURL(second.RegistrationURL)
 			request := dcrDiscoveryRequest(scenario, "Files MCP", "")
 			request["issuer_uri"] = second.IssuerURLs[0]
+			awaitLaterChangedAt(before)
 
 			response := broker.configured(serviceID, "", request)
 			after := broker.read(serviceID.String())

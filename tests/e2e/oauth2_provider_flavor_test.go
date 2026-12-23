@@ -31,11 +31,10 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 	// Standard valid service request (no oauth2_flavor - defaults to standard)
 	standardServiceRequest := func() map[string]interface{} {
 		return map[string]interface{}{
-			"display_name":  "Standard Test Service",
-			"client_id":     "std-client-123",
-			"client_secret": "std-secret-abc",
-			"issuer_uri":    "https://issuer.example.com",
-			"discovery":     map[string]interface{}{"enable_discovery": false},
+			"display_name": "Standard Test Service",
+			"credential":   map[string]interface{}{"client_id": "std-client-123", "client_secret": "std-secret-abc"},
+			"issuer_uri":   "https://issuer.example.com",
+			"discovery":    map[string]interface{}{"enable_discovery": false},
 			"endpoints": map[string]interface{}{
 				"token_endpoint":     "https://issuer.example.com/token",
 				"authorize_endpoint": "https://issuer.example.com/authorize",
@@ -55,18 +54,22 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 		return resp
 	}
 
-	// Helper: PUT to update a service
-	updateService := func(serviceID string, body map[string]interface{}) *http.Response {
-		b, err := json.Marshal(body)
-		Expect(err).NotTo(HaveOccurred())
-		resp, err := adminServer.DirectRequest("PUT", "/api/services/"+serviceID, principal, map[string]string{"Content-Type": "application/json"}, bytes.NewReader(b))
+	// Helper: GET a service by ID
+	getService := func(serviceID string) *http.Response {
+		resp, err := adminServer.AuthenticatedGET("/api/services/"+serviceID, principal)
 		Expect(err).NotTo(HaveOccurred())
 		return resp
 	}
 
-	// Helper: GET a service by ID
-	getService := func(serviceID string) *http.Response {
-		resp, err := adminServer.AuthenticatedGET("/api/services/"+serviceID, principal)
+	// Helper: PUT the complete credential of a service under its current ETag
+	writeCredential := func(serviceID string, credential map[string]interface{}) *http.Response {
+		current := getService(serviceID)
+		Expect(current).To(matchers.HaveStatusCode(http.StatusOK))
+		Expect(current.Body.Close()).To(Succeed())
+		b, err := json.Marshal(credential)
+		Expect(err).NotTo(HaveOccurred())
+		headers := map[string]string{"Content-Type": "application/json", "If-Match": current.Header.Get("ETag")}
+		resp, err := adminServer.DirectRequest("PUT", "/api/services/"+serviceID+"/credential", principal, headers, bytes.NewReader(b))
 		Expect(err).NotTo(HaveOccurred())
 		return resp
 	}
@@ -199,15 +202,12 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			created := decodeJSON(resp)
 			serviceID := created["id"].(string)
 
-			// When: Update with google flavor but plain-text credential (not JSON)
-			updateReq := map[string]interface{}{
-				"display_name":  "Updated Service",
-				"oauth2_flavor": "google",
-				"client_secret": "plain-text-not-json",
-				"discovery":     map[string]interface{}{"enable_discovery": false},
-				"scopes":        []map[string]interface{}{{"scope_value": "read", "description": "Read"}},
-			}
-			updateResp := updateService(serviceID, updateReq)
+			// When: A credential write states google flavor with a plain-text credential (not JSON)
+			updateResp := writeCredential(serviceID, map[string]interface{}{
+				"credential_source": "stored",
+				"oauth2_flavor":     "google",
+				"client_secret":     "plain-text-not-json",
+			})
 			defer func() { _ = updateResp.Body.Close() }()
 
 			// Then: HTTP 400 because google flavor requires valid JSON
@@ -229,12 +229,12 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 
 			// Then: client_id is extracted from JSON's client_id field (112233445566778899001)
 			body := decodeJSON(resp)
-			Expect(body["client_id"]).To(Equal("112233445566778899001"))
+			Expect(body).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", "112233445566778899001")))
 			Expect(body["oauth2_flavor"]).To(Equal("google"))
 		})
 
 		// Spec Reference: US2.S2 from specs/018-oauth2-provider-flavors/spec.md
-		It("[US2.S2] should return service config with client_id populated and credential redacted", func() {
+		It("[US2.S2] should return service config with client_id populated and no secret", func() {
 			// Given: A valid google service created
 			req := fixtures.ValidGoogleServiceRequest()
 			createResp := createService(req)
@@ -246,10 +246,11 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			resp := getService(serviceID)
 			Expect(resp).To(matchers.HaveStatusCode(http.StatusOK))
 
-			// Then: client_id is populated from JSON, credential is REDACTED
+			// Then: client_id is populated from JSON, no secret is returned
 			body := decodeJSON(resp)
-			Expect(body["client_id"]).To(Equal("112233445566778899001"))
-			Expect(body["client_secret"]).To(Equal("REDACTED"))
+			Expect(body).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", "112233445566778899001")))
+			Expect(body).NotTo(HaveKey("client_secret"))
+			Expect(body).To(HaveKeyWithValue("credential", And(HaveKeyWithValue("secret_stored", true), Not(HaveKey("client_secret")))))
 			Expect(body["oauth2_flavor"]).To(Equal("google"))
 		})
 
@@ -263,7 +264,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Invalid Google Service",
 				"oauth2_flavor": "google",
-				"client_secret": saJSON,
+				"credential":    map[string]interface{}{"client_secret": saJSON},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -290,7 +291,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Wrong Type Service",
 				"oauth2_flavor": "google",
-				"client_secret": saJSON,
+				"credential":    map[string]interface{}{"client_secret": saJSON},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -308,7 +309,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 		})
 
 		// Spec Reference: US2.S5 from specs/018-oauth2-provider-flavors/spec.md
-		It("[US2.S5] should return oauth2_flavor: google and redacted credential in GET response", func() {
+		It("[US2.S5] should return oauth2_flavor: google and no secret in GET response", func() {
 			// Given: A google service created
 			req := fixtures.ValidGoogleServiceRequest()
 			createResp := createService(req)
@@ -320,10 +321,11 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			resp := getService(serviceID)
 			Expect(resp).To(matchers.HaveStatusCode(http.StatusOK))
 
-			// Then: oauth2_flavor is google, credential is redacted
+			// Then: oauth2_flavor is google, no secret is returned
 			body := decodeJSON(resp)
 			Expect(body["oauth2_flavor"]).To(Equal("google"))
-			Expect(body["client_secret"]).To(Equal("REDACTED"))
+			Expect(body).NotTo(HaveKey("client_secret"))
+			Expect(body).To(HaveKeyWithValue("credential", And(HaveKeyWithValue("secret_stored", true), Not(HaveKey("client_secret")))))
 		})
 
 		// Spec Reference: US2.S6 from specs/018-oauth2-provider-flavors/spec.md
@@ -368,7 +370,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 		It("[US3.S1] should accept non-empty string credential for standard flavor", func() {
 			// Given: A standard service with a plain string credential
 			req := standardServiceRequest()
-			req["client_secret"] = "any-non-empty-string"
+			req["credential"].(map[string]interface{})["client_secret"] = "any-non-empty-string"
 
 			// When: Admin creates the service
 			resp := createService(req)
@@ -379,7 +381,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 		It("[US3.S2] should reject empty/whitespace-only credential for standard flavor with HTTP 400", func() {
 			// Given: A standard service with empty client_secret
 			req := standardServiceRequest()
-			req["client_secret"] = ""
+			req["credential"].(map[string]interface{})["client_secret"] = ""
 
 			// When: Admin creates the service
 			resp := createService(req)
@@ -405,7 +407,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Bad Google Service",
 				"oauth2_flavor": "google",
-				"client_secret": "not-a-json-string",
+				"credential":    map[string]interface{}{"client_secret": "not-a-json-string"},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -428,7 +430,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Missing ClientID Service",
 				"oauth2_flavor": "google",
-				"client_secret": saJSON,
+				"credential":    map[string]interface{}{"client_secret": saJSON},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -451,7 +453,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Bad Credential Service",
 				"oauth2_flavor": "google",
-				"client_secret": "ghp_notjson",
+				"credential":    map[string]interface{}{"client_secret": "ghp_notjson"},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -529,30 +531,26 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			created := decodeJSON(createResp)
 			serviceID := created["id"].(string)
 
-			// When: Admin updates the service to standard flavor with a plain-text credential
+			// When: Admin writes a standard credential with a plain-text secret and its destination
 			// Note: standard flavor accepts any non-empty string as client_secret
-			updateReq := map[string]interface{}{
-				"display_name":  "Updated to Standard",
-				"client_id":     "my-client-id",
-				"oauth2_flavor": "standard",
-				"client_secret": "new-plain-secret",
-				"issuer_uri":    "https://issuer.example.com",
-				"discovery":     map[string]interface{}{"enable_discovery": false},
+			updateResp := writeCredential(serviceID, map[string]interface{}{
+				"credential_source": "stored",
+				"oauth2_flavor":     "standard",
+				"client_id":         "my-client-id",
+				"client_secret":     "new-plain-secret",
+				"issuer_uri":        "https://issuer.example.com",
 				"endpoints": map[string]interface{}{
 					"token_endpoint":     "https://issuer.example.com/token",
 					"authorize_endpoint": "https://issuer.example.com/authorize",
 				},
-				"scopes": []map[string]interface{}{{"scope_value": "read", "description": "Read"}},
-			}
-			updateResp := updateService(serviceID, updateReq)
+			})
 			defer func() { _ = updateResp.Body.Close() }()
 
 			// Then: Update succeeds - standard flavor accepts non-empty plain string credentials
 			Expect(updateResp).To(matchers.HaveStatusCode(http.StatusOK))
-			var body map[string]interface{}
-			err := json.NewDecoder(updateResp.Body).Decode(&body)
-			Expect(err).NotTo(HaveOccurred())
+			body := decodeJSON(getService(serviceID))
 			Expect(body["oauth2_flavor"]).To(Equal("standard"))
+			Expect(body).To(HaveKeyWithValue("credential", HaveKeyWithValue("client_id", "my-client-id")))
 		})
 
 		// Spec Reference: EC2 from specs/018-oauth2-provider-flavors/spec.md
@@ -566,7 +564,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Oversized Service",
 				"oauth2_flavor": "google",
-				"client_secret": oversizedJSON,
+				"credential":    map[string]interface{}{"client_secret": oversizedJSON},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -593,7 +591,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "No ClientID Service",
 				"oauth2_flavor": "google",
-				"client_secret": saJSON,
+				"credential":    map[string]interface{}{"client_secret": saJSON},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}
@@ -620,7 +618,7 @@ var _ = Describe("OAuth2 Provider Flavor Support", func() {
 			req := map[string]interface{}{
 				"display_name":  "Empty PrivKey Service",
 				"oauth2_flavor": "google",
-				"client_secret": saJSON,
+				"credential":    map[string]interface{}{"client_secret": saJSON},
 				"discovery":     map[string]interface{}{"enable_discovery": false},
 				"scopes":        []map[string]interface{}{{"scope_value": "openid", "description": "OpenID"}},
 			}

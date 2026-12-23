@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
@@ -52,6 +53,11 @@ var _ = Describe("Service accounts", func() {
 		return serviceAccountCall(server, http.MethodPut, accountPath, ifMatch, body)
 	}
 
+	rotate := func(ifMatch, jwt string) helpers.CapturedResponse {
+		path := helpers.ServiceAccountPath(created.ServiceID, created.ID) + "/credential"
+		return serviceAccountCall(server, http.MethodPut, path, ifMatch, fixtures.ServiceAccountCredentialBody(jwt))
+	}
+
 	registerAccount := func(jwt string) {
 		token = jwt
 		created = createServiceAccount(server, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, token)
@@ -99,26 +105,27 @@ var _ = Describe("Service accounts", func() {
 				exp, err := helpers.ServiceAccountTokenExp(replacement)
 				Expect(err).To(Succeed())
 
-				response := update("", fixtures.ServiceAccountUpdateBody([]string{"read"}, replacement))
+				response := rotate(`"1"`, replacement)
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
 				Expect(response.Header.Get("ETag")).To(Equal(`"2"`))
-				rotated, err := response.ServiceAccount()
-				Expect(err).To(Succeed())
+				rotated := readAccount()
 				Expect([]string{rotated.ID, rotated.CanonicalID}).To(Equal([]string{created.ID, created.CanonicalID}))
 				Expect(rotated.CredentialSummary.Kid).To(Equal(new(fixtures.ServiceAccountT2KeyID)))
 				Expect(rotated.CredentialSummary.Exp).To(Equal(&exp))
 				Expect(rotated.CredentialSummary.Fingerprint).To(Equal(helpers.ServiceAccountFingerprint(replacement)))
 				Expect(rotated.CredentialSummary.Iss).To(Equal(new(fixtures.ServiceAccountTokenIssuer)))
 				Expect(rotated.CredentialSummary.Sub).To(Equal(new(fixtures.ServiceAccountTokenSubject)))
-				Expect(readAccount()).To(Equal(rotated))
+				var summary helpers.ServiceAccountCredentialSummary
+				Expect(json.Unmarshal(response.Body, &summary)).To(Succeed())
+				Expect(summary).To(Equal(rotated.CredentialSummary))
 				expectNoJWTMaterial(token, response)
 				expectNoJWTMaterial(replacement, response)
 			})
 
 			// Scenario 2 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
 			It("should change the ceiling and keep credential and summary", func() {
-				response := update("", fixtures.ServiceAccountUpdateBody([]string{"write", "read"}, ""))
+				response := update("", fixtures.ServiceAccountUpdateBody([]string{"write", "read"}))
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
 				Expect(response.Header.Get("ETag")).To(Equal(`"2"`))
@@ -131,7 +138,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
-			It("should leave the account unchanged when an update carries an invalid credential", func() {
+			It("should leave the account unchanged when a credential write carries an invalid credential", func() {
 				invalid := map[string]string{
 					"unsigned":  fixtures.UnsignedServiceAccountTokens()["alg none"],
 					"malformed": fixtures.MalformedServiceAccountTokens()["leading space"],
@@ -140,7 +147,7 @@ var _ = Describe("Service accounts", func() {
 				}
 				for variant, jwt := range invalid {
 					By(variant)
-					response := update("", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}, jwt))
+					response := rotate(`"1"`, jwt)
 					Expect(response.StatusCode).To(Equal(http.StatusBadRequest), string(response.Body))
 					expectNoJWTMaterial(jwt, response)
 				}
@@ -151,13 +158,15 @@ var _ = Describe("Service accounts", func() {
 
 			// Scenario 5 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
 			It("should answer 200 with the same ETag when nothing changes", func() {
-				response := update(`"1"`, fixtures.ServiceAccountUpdateBody([]string{"read"}, token))
-
-				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
-				Expect(response.Header.Get("ETag")).To(Equal(`"1"`))
-				Expect(response.ServiceAccount()).To(Equal(created))
+				configured := update(`"1"`, fixtures.ServiceAccountUpdateBody([]string{"read"}))
+				Expect(configured.StatusCode).To(Equal(http.StatusOK), string(configured.Body))
+				Expect(configured.ServiceAccount()).To(Equal(created))
+				for _, response := range []helpers.CapturedResponse{configured, rotate(`"1"`, token)} {
+					Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
+					Expect(response.Header.Get("ETag")).To(Equal(`"1"`))
+					expectNoJWTMaterial(token, response)
+				}
 				Expect(readAccount()).To(Equal(created))
-				expectNoJWTMaterial(token, response)
 			})
 
 			// Scenario 6 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 3)
@@ -165,7 +174,7 @@ var _ = Describe("Service accounts", func() {
 				seedServiceAccountService(testStorage, "other-platform")
 				foreign := createServiceAccount(server, "other-platform", "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT2())
 				for _, ref := range []string{foreign.ID, id.NewServiceID().String(), "unknown-bot"} {
-					response := serviceAccountCall(server, http.MethodPut, helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, ref), "", fixtures.ServiceAccountUpdateBody([]string{"write"}, ""))
+					response := serviceAccountCall(server, http.MethodPut, helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, ref), "", fixtures.ServiceAccountUpdateBody([]string{"write"}))
 					Expect(response.StatusCode).To(Equal(http.StatusNotFound), ref)
 				}
 				Expect(listServiceAccounts(server, "other-platform")).To(Equal([]helpers.ServiceAccount{foreign}))
@@ -200,11 +209,10 @@ var _ = Describe("Service accounts", func() {
 			It("should return a failed account to ready when a valid JWT replaces the expired one", func() {
 				replacement := fixtures.ServiceAccountTokenT2()
 
-				response := update("", fixtures.ServiceAccountUpdateBody([]string{"read"}, replacement))
+				response := rotate(`"1"`, replacement)
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK), string(response.Body))
-				rotated, err := response.ServiceAccount()
-				Expect(err).To(Succeed())
+				rotated := readAccount()
 				Expect(rotated.ID).To(Equal(created.ID))
 				status := readStatus()
 				Expect(status.Status).To(Equal("ready"))
@@ -220,10 +228,10 @@ var _ = Describe("Service accounts", func() {
 					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
 					createServiceAccount(s, fixtures.CompanyPlatformCanonicalID, "platform-triage-bot", []string{"read"}, fixtures.ServiceAccountTokenT1())
 					path := helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, "platform-triage-bot")
-					Expect(serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}, "")).Header.Get("ETag")).To(Equal(`"2"`))
+					Expect(serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"read", "write"})).Header.Get("ETag")).To(Equal(`"2"`))
 					current := serviceAccountCall(s, http.MethodGet, path, "", nil)
 
-					staleUpdate := serviceAccountCall(s, http.MethodPut, path, `"1"`, fixtures.ServiceAccountUpdateBody([]string{"admin"}, ""))
+					staleUpdate := serviceAccountCall(s, http.MethodPut, path, `"1"`, fixtures.ServiceAccountUpdateBody([]string{"admin"}))
 					staleDelete := serviceAccountCall(s, http.MethodDelete, path, `"1"`, nil)
 					Expect([]int{staleUpdate.StatusCode, staleDelete.StatusCode}).To(Equal([]int{http.StatusPreconditionFailed, http.StatusPreconditionFailed}))
 					Expect(staleUpdate.Error()).To(Equal(helpers.ServiceAccountError{Error: "precondition failed", Message: "service account was changed; read it again and retry"}))
@@ -231,10 +239,10 @@ var _ = Describe("Service accounts", func() {
 					Expect(unchanged.Header.Get("ETag")).To(Equal(`"2"`))
 					Expect(unchanged.Body).To(Equal(current.Body))
 
-					matching := serviceAccountCall(s, http.MethodPut, path, `"2"`, fixtures.ServiceAccountUpdateBody([]string{"read"}, ""))
+					matching := serviceAccountCall(s, http.MethodPut, path, `"2"`, fixtures.ServiceAccountUpdateBody([]string{"read"}))
 					Expect(matching.StatusCode).To(Equal(http.StatusOK), string(matching.Body))
 					Expect(matching.Header.Get("ETag")).To(Equal(`"3"`))
-					unconditional := serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"write"}, ""))
+					unconditional := serviceAccountCall(s, http.MethodPut, path, "", fixtures.ServiceAccountUpdateBody([]string{"write"}))
 					Expect(unconditional.StatusCode).To(Equal(http.StatusOK), string(unconditional.Body))
 					Expect(unconditional.Header.Get("ETag")).To(Equal(`"4"`))
 				})
@@ -364,7 +372,7 @@ var _ = Describe("Service accounts", func() {
 		Context("when the account's current ETag is \"2\"", func() {
 			BeforeEach(func() {
 				registerAccount(fixtures.ServiceAccountTokenT1())
-				Expect(update("", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}, "")).Header.Get("ETag")).To(Equal(`"2"`))
+				Expect(update("", fixtures.ServiceAccountUpdateBody([]string{"read", "write"})).Header.Get("ETag")).To(Equal(`"2"`))
 			})
 
 			// Scenario 3 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 5)

@@ -31,7 +31,7 @@ func TestServiceMetadataWriteSemantics(t *testing.T) {
 		t.Helper()
 		before := h.do(http.MethodGet, path, "").Header().Get("ETag")
 		h.logs.Reset()
-		recorder := h.do(http.MethodPut, path, strings.Replace(serviceBody(metadata), `"Atlas"`, `"Atlas renamed"`, 1))
+		recorder := h.do(http.MethodPut, path, strings.Replace(serviceConfigurationBody(metadata), `"Atlas"`, `"Atlas renamed"`, 1))
 		return recorder, before
 	}
 	for _, tc := range []struct {
@@ -94,7 +94,7 @@ func TestServiceMetadataBranchAuditRecords(t *testing.T) {
 			assert.Contains(t, created.Body.String(), metadataSentinel, "the Admin response returns the metadata")
 			body["display_name"] = "Renamed"
 			delete(body, "metadata")
-			encoded, err = json.Marshal(body)
+			encoded, err = json.Marshal(withoutCredential(body))
 			require.NoError(t, err)
 			updated := h.do(http.MethodPut, "/api/services/"+serviceID, string(encoded))
 			require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())

@@ -592,7 +592,7 @@ func assertGrantFixtureStopped(t *testing.T, url string) {
 
 func startKindAwareGrantBroker(t *testing.T, f *MigrationTestFramework) (*e2ebootstrap.TestServer, func()) {
 	t.Helper()
-	assertGrantMigrationVersion(t, f, 65)
+	assertGrantMigrationVersion(t, f, 66)
 	cfg := fixtures.LocalConfig()
 	cfg.Storage.Postgres.ConnectionURL = f.connStr
 	logger := e2ebootstrap.TestLogger(slog.LevelError)
@@ -652,7 +652,7 @@ func TestPrincipalKindStoppedBrokerTransition(t *testing.T) {
 	assertGrantFixtureStopped(t, legacyURL)
 
 	// The operator owns this drain: migration SQL cannot stop old brokers or their jobs.
-	require.NoError(t, f.Up(t, 65))
+	require.NoError(t, f.Up(t, 66))
 	broker, stop := startKindAwareGrantBroker(t, f)
 	assertKindAwareHumanGrant(t, broker)
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
@@ -671,7 +671,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	assertHistoricalGrantFixture(t, legacyURL)
 	stopLegacy()
 	assertGrantFixtureStopped(t, legacyURL)
-	require.NoError(t, f.Up(t, 65))
+	require.NoError(t, f.Up(t, 66))
 	broker, stop := startKindAwareGrantBroker(t, f)
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
 	require.NoError(t, f.ExecuteSQL(t, serviceAccountSessionSQL()))
@@ -697,7 +697,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	require.Equal(t, "false", preflight, "preflight refuses before any down migration, including link loss")
 	conn, _ := grantMigrationConnection(t, f)
 	require.ErrorContains(t, principalKindGuardAttempt(context.Background(), conn, principalKindDownSQL(t, f)), "migration 059 down aborted")
-	assertGrantMigrationVersion(t, f, 65)
+	assertGrantMigrationVersion(t, f, 66)
 	count, err := f.CountRows(t, "agent_service_account_links")
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), count, "preflight refusal must not discard account choices")

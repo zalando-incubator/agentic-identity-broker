@@ -27,11 +27,10 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 			upstreamURL = "https://provider.example.test"
 		}
 		return map[string]any{
-			"display_name":  "Public Client Test Service",
-			"client_id":     "public-client-id",
-			"client_secret": "confidential-secret",
-			"issuer_uri":    upstreamURL,
-			"discovery":     map[string]any{"enable_discovery": false},
+			"display_name": "Public Client Test Service",
+			"credential":   map[string]any{"credential_source": "stored", "client_id": "public-client-id", "client_secret": "confidential-secret"},
+			"issuer_uri":   upstreamURL,
+			"discovery":    map[string]any{"enable_discovery": false},
 			"endpoints": map[string]any{
 				"token_endpoint":     upstreamURL + "/oauth/token",
 				"authorize_endpoint": upstreamURL + "/oauth/authorize",
@@ -141,22 +140,22 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		// US1-S1 from specs/042-thirdparty-public-pkce/spec.md
 		It("creates the service and reports method none with no credential", func() {
 			request := serviceRequest("")
-			request["token_endpoint_auth_method"] = "none"
-			delete(request, "client_secret")
+			credentialOf(request)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(request), "client_secret")
 
 			response := postJSON(adminServer, "/api/services", principal, request)
 			Expect(response.StatusCode).To(Equal(http.StatusCreated))
 			service := decodeJSON[map[string]any](response)
-			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-			Expect(service).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(service).NotTo(HaveKey("client_secret"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(service, false)
 		})
 
 		// US1-S2 from specs/042-thirdparty-public-pkce/spec.md
 		It("rejects the contradiction and creates no service", func() {
 			request := serviceRequest("")
-			request["token_endpoint_auth_method"] = "none"
-			request["client_secret"] = "must-not-be-stored"
+			credentialOf(request)["token_endpoint_auth_method"] = "none"
+			credentialOf(request)["client_secret"] = "must-not-be-stored"
 
 			response := postJSON(adminServer, "/api/services", principal, request)
 			Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
@@ -175,16 +174,16 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 			response := postJSON(adminServer, "/api/services", principal, serviceRequest(""))
 			Expect(response.StatusCode).To(Equal(http.StatusCreated))
 			service := decodeJSON[map[string]any](response)
-			Expect(service).To(HaveKey("token_endpoint_auth_method"))
-			Expect(service["token_endpoint_auth_method"]).To(BeNil())
-			Expect(service).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(service).To(HaveKeyWithValue("client_secret", "REDACTED"))
+			Expect(credentialOf(service)).To(HaveKey("token_endpoint_auth_method"))
+			Expect(credentialOf(service)["token_endpoint_auth_method"]).To(BeNil())
+			Expect(credentialOf(service)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(service, true)
 		})
 
 		// US1-S4 from specs/042-thirdparty-public-pkce/spec.md
 		It("rejects a confidential service with no client secret exactly as today", func() {
 			request := serviceRequest("")
-			request["client_secret"] = ""
+			credentialOf(request)["client_secret"] = ""
 
 			response := postJSON(adminServer, "/api/services", principal, request)
 			Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
@@ -196,8 +195,8 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		// US1-S5 from specs/042-thirdparty-public-pkce/spec.md
 		It("rejects none for the google variant, naming it", func() {
 			request := fixtures.ValidGoogleServiceRequest()
-			request["token_endpoint_auth_method"] = "none"
-			delete(request, "client_secret")
+			credentialOf(request)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(request), "client_secret")
 
 			response := postJSON(adminServer, "/api/services", principal, request)
 			Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
@@ -210,8 +209,8 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		It("reports the method for every entry and omits the credential for public ones", func() {
 			publicRequest := serviceRequest("")
 			publicRequest["display_name"] = "Public catalogue service"
-			publicRequest["token_endpoint_auth_method"] = "none"
-			delete(publicRequest, "client_secret")
+			credentialOf(publicRequest)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(publicRequest), "client_secret")
 			publicResponse := postJSON(adminServer, "/api/services", principal, publicRequest)
 			Expect(publicResponse.StatusCode).To(Equal(http.StatusCreated))
 			publicService := decodeJSON[map[string]any](publicResponse)
@@ -236,14 +235,14 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 				}
 			}
 			Expect(publicEntry).NotTo(BeNil())
-			Expect(publicEntry).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-			Expect(publicEntry).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(publicEntry).NotTo(HaveKey("client_secret"))
+			Expect(credentialOf(publicEntry)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+			Expect(credentialOf(publicEntry)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(publicEntry, false)
 			Expect(confidentialEntry).NotTo(BeNil())
-			Expect(confidentialEntry).To(HaveKey("token_endpoint_auth_method"))
-			Expect(confidentialEntry["token_endpoint_auth_method"]).To(BeNil())
-			Expect(confidentialEntry).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(confidentialEntry).To(HaveKeyWithValue("client_secret", "REDACTED"))
+			Expect(credentialOf(confidentialEntry)).To(HaveKey("token_endpoint_auth_method"))
+			Expect(credentialOf(confidentialEntry)["token_endpoint_auth_method"]).To(BeNil())
+			Expect(credentialOf(confidentialEntry)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(confidentialEntry, true)
 		})
 	})
 
@@ -406,8 +405,8 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 			principal = fixtures.DefaultPrincipal().String()
 
 			request := serviceRequest(upstream.URL())
-			request["token_endpoint_auth_method"] = "none"
-			delete(request, "client_secret")
+			credentialOf(request)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(request), "client_secret")
 			created := postJSON(adminServer, "/api/services", principal, request)
 			Expect(created.StatusCode).To(Equal(http.StatusCreated))
 			serviceID = id.MustParseServiceID(decodeJSON[map[string]any](created)["id"].(string))
@@ -591,15 +590,16 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		It("removes the stored credential when the service becomes public", func() {
 			created := create(serviceRequest(upstream.URL()))
 			request := serviceRequest(upstream.URL())
-			request["token_endpoint_auth_method"] = "none"
-			delete(request, "client_secret")
+			credentialOf(request)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(request), "client_secret")
 
-			response := putJSON(adminServer, "/api/services/"+created["id"].(string), principal, request)
+			response := replaceServiceCredential(adminServer, principal, created["id"].(string), credentialOf(request))
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
-			updated := decodeJSON[map[string]any](response)
-			Expect(updated).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-			Expect(updated).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(updated).NotTo(HaveKey("client_secret"))
+			Expect(response.Body.Close()).To(Succeed())
+			updated := get(created["id"].(string))
+			Expect(credentialOf(updated)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+			Expect(credentialOf(updated)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(updated, false)
 			stored, err := testStorage.Services().Get(context.Background(), id.MustParseServiceID(created["id"].(string)))
 			Expect(err).NotTo(HaveOccurred())
 			Expect(stored.Secret.IsAbsent()).To(BeTrue())
@@ -608,37 +608,38 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		// US4-S2 from specs/042-thirdparty-public-pkce/spec.md
 		It("rejects the update and leaves the public service intact", func() {
 			publicRequest := serviceRequest(upstream.URL())
-			publicRequest["token_endpoint_auth_method"] = "none"
-			delete(publicRequest, "client_secret")
+			credentialOf(publicRequest)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(publicRequest), "client_secret")
 			created := create(publicRequest)
 			invalidUpdate := serviceRequest(upstream.URL())
-			delete(invalidUpdate, "client_secret")
+			delete(credentialOf(invalidUpdate), "client_secret")
 
-			response := putJSON(adminServer, "/api/services/"+created["id"].(string), principal, invalidUpdate)
+			response := replaceServiceCredential(adminServer, principal, created["id"].(string), credentialOf(invalidUpdate))
 			Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 			errorBody := decodeJSON[map[string]any](response)
 			Expect(errorBody).To(HaveKeyWithValue("message", "client_secret is required"))
 			stored := get(created["id"].(string))
-			Expect(stored).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-			Expect(stored).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(stored).NotTo(HaveKey("client_secret"))
+			Expect(credentialOf(stored)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+			Expect(credentialOf(stored)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(stored, false)
 		})
 
 		// US4-S3 from specs/042-thirdparty-public-pkce/spec.md
 		It("makes the service confidential and sends that credential upstream", func() {
 			publicRequest := serviceRequest(upstream.URL())
-			publicRequest["token_endpoint_auth_method"] = "none"
-			delete(publicRequest, "client_secret")
+			credentialOf(publicRequest)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(publicRequest), "client_secret")
 			created := create(publicRequest)
 			confidentialRequest := serviceRequest(upstream.URL())
-			confidentialRequest["client_secret"] = "restored-secret"
+			credentialOf(confidentialRequest)["client_secret"] = "restored-secret"
 
-			response := putJSON(adminServer, "/api/services/"+created["id"].(string), principal, confidentialRequest)
+			response := replaceServiceCredential(adminServer, principal, created["id"].(string), credentialOf(confidentialRequest))
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
-			updated := decodeJSON[map[string]any](response)
-			Expect(updated).To(HaveKey("token_endpoint_auth_method"))
-			Expect(updated["token_endpoint_auth_method"]).To(BeNil())
-			Expect(updated).To(HaveKeyWithValue("client_secret", "REDACTED"))
+			Expect(response.Body.Close()).To(Succeed())
+			updated := get(created["id"].(string))
+			Expect(credentialOf(updated)).To(HaveKey("token_endpoint_auth_method"))
+			Expect(credentialOf(updated)["token_endpoint_auth_method"]).To(BeNil())
+			expectStoredSecret(updated, true)
 			serviceID := id.MustParseServiceID(created["id"].(string))
 			flow := completeFlow(enduserServer, principal, serviceID)
 			Expect(flow.StatusCode).To(Equal(http.StatusFound))
@@ -650,21 +651,21 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		// US4-S4 from specs/042-thirdparty-public-pkce/spec.md
 		It("keeps the service public with no credential", func() {
 			publicRequest := serviceRequest(upstream.URL())
-			publicRequest["token_endpoint_auth_method"] = "none"
-			delete(publicRequest, "client_secret")
+			credentialOf(publicRequest)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(publicRequest), "client_secret")
 			created := create(publicRequest)
 			renameRequest := serviceRequest(upstream.URL())
 			renameRequest["display_name"] = "Renamed public service"
-			renameRequest["token_endpoint_auth_method"] = "none"
-			delete(renameRequest, "client_secret")
+			credentialOf(renameRequest)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(renameRequest), "client_secret")
 
 			response := putJSON(adminServer, "/api/services/"+created["id"].(string), principal, renameRequest)
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			updated := decodeJSON[map[string]any](response)
 			Expect(updated).To(HaveKeyWithValue("display_name", "Renamed public service"))
-			Expect(updated).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-			Expect(updated).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(updated).NotTo(HaveKey("client_secret"))
+			Expect(credentialOf(updated)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+			Expect(credentialOf(updated)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(updated, false)
 		})
 
 		// US4-S5 from specs/042-thirdparty-public-pkce/spec.md
@@ -681,9 +682,9 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 			previousRefresh := append([]byte(nil), before.EncryptedRefreshToken...)
 
 			publicRequest := serviceRequest(upstream.URL())
-			publicRequest["token_endpoint_auth_method"] = "none"
-			delete(publicRequest, "client_secret")
-			response := putJSON(adminServer, "/api/services/"+created["id"].(string), principal, publicRequest)
+			credentialOf(publicRequest)["token_endpoint_auth_method"] = "none"
+			delete(credentialOf(publicRequest), "client_secret")
+			response := replaceServiceCredential(adminServer, principal, created["id"].(string), credentialOf(publicRequest))
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(response.Body.Close()).To(Succeed())
 
@@ -712,9 +713,12 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 
 			confidentialUpstream := helpers.NewMockUpstreamOAuth2Server().WithSuccessfulTokenResponse().WithAccessToken("post-confidential-transition-access-token")
 			DeferCleanup(confidentialUpstream.Close)
-			confidentialRequest := serviceRequest(confidentialUpstream.URL())
-			confidentialRequest["client_secret"] = "restored-secret"
-			response = putJSON(adminServer, "/api/services/"+created["id"].(string), principal, confidentialRequest)
+			destination := serviceRequest(confidentialUpstream.URL())
+			confidentialCredential := credentialOf(destination)
+			confidentialCredential["client_secret"] = "restored-secret"
+			confidentialCredential["issuer_uri"] = destination["issuer_uri"]
+			confidentialCredential["endpoints"] = destination["endpoints"]
+			response = replaceServiceCredential(adminServer, principal, created["id"].(string), confidentialCredential)
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(response.Body.Close()).To(Succeed())
 
@@ -743,20 +747,19 @@ var _ = Describe("Public Client Support for Third-Party OAuth2 Services", func()
 		It("accepts the null token_endpoint_auth_method a read returned and keeps the service confidential", func() {
 			created := create(serviceRequest(upstream.URL()))
 			read := get(created["id"].(string))
-			Expect(read).To(HaveKey("token_endpoint_auth_method"))
-			Expect(read["token_endpoint_auth_method"]).To(BeNil())
-			Expect(read).To(HaveKeyWithValue("client_registration", "static"))
+			Expect(credentialOf(read)).To(HaveKey("token_endpoint_auth_method"))
+			Expect(credentialOf(read)["token_endpoint_auth_method"]).To(BeNil())
+			Expect(credentialOf(read)).To(HaveKeyWithValue("client_registration", "static"))
 			read["display_name"] = "Read-modify-write confidential service"
-			read["client_secret"] = "confidential-secret"
 
 			response := putJSON(adminServer, "/api/services/"+created["id"].(string), principal, read)
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			updated := decodeJSON[map[string]any](response)
 			Expect(updated).To(HaveKeyWithValue("display_name", "Read-modify-write confidential service"))
-			Expect(updated).To(HaveKey("token_endpoint_auth_method"))
-			Expect(updated["token_endpoint_auth_method"]).To(BeNil())
-			Expect(updated).To(HaveKeyWithValue("client_registration", "static"))
-			Expect(updated).To(HaveKeyWithValue("client_secret", "REDACTED"))
+			Expect(credentialOf(updated)).To(HaveKey("token_endpoint_auth_method"))
+			Expect(credentialOf(updated)["token_endpoint_auth_method"]).To(BeNil())
+			Expect(credentialOf(updated)).To(HaveKeyWithValue("client_registration", "static"))
+			expectStoredSecret(updated, true)
 		})
 	})
 })

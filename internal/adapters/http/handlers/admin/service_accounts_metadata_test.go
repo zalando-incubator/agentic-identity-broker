@@ -103,7 +103,7 @@ func TestServiceAccountsHandler_MetadataRejectedOnEveryWritePath(t *testing.T) {
 			return createBody("platform-planner-bot", h.jwt(t, "k", time.Now().Add(time.Hour)))
 		}},
 		"PUT": {http.MethodPut, "/platform-triage-bot", func(h *saHandlerHarness, t *testing.T) string {
-			return `{"canonical_id":"platform-triage","scopes":["admin"],"credential":{"format":"signed_jwt","jwt":"` + h.jwt(t, "k2", time.Now().Add(time.Hour)) + `"}}`
+			return `{"canonical_id":"platform-triage","scopes":["admin"]}`
 		}},
 	}
 	for pathName, path := range paths {
@@ -166,7 +166,7 @@ func TestServiceAccountsHandler_BodyCapFitsLargestMetadata(t *testing.T) {
 	w := h.do(t, http.MethodPost, h.path("company-platform"), saTestOperator, nil, accepted)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
-	padding := serviceAccountMaxBodyBytes - len(`{"scopes":["read"],"padding":""}`)
+	padding := credentialMaxBodyBytes - len(`{"scopes":["read"],"padding":""}`)
 	rejected := `{"scopes":["read"],"padding":"` + strings.Repeat("a", padding+1) + `"}`
 	w = h.do(t, http.MethodPut, h.path("company-platform", "/platform-triage-bot"), saTestOperator, nil, rejected)
 	assertErrorBody(t, w, http.StatusBadRequest, "invalid request body", "request body must be one JSON object of at most 512 KiB with known members")

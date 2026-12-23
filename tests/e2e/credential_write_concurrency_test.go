@@ -139,7 +139,7 @@ var _ = Describe("Credential write concurrency", Label("credential-lifecycle"), 
 		// Scenario 4 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 6)
 		It("requires a current If-Match on a service-account credential write", func() {
 			earlier := readAccount(account.ID).Header.Get("ETag")
-			changed := serviceAccountCall(broker.Admin, http.MethodPut, accountPath(account.ID), "", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}, ""))
+			changed := serviceAccountCall(broker.Admin, http.MethodPut, accountPath(account.ID), "", fixtures.ServiceAccountUpdateBody([]string{"read", "write"}))
 			Expect(changed.StatusCode).To(Equal(http.StatusOK), "%s", changed.Body)
 			current := readAccount(account.ID)
 			replacement := fixtures.ServiceAccountCredentialBody(fixtures.ServiceAccountTokenT2())

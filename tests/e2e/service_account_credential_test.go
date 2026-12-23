@@ -71,8 +71,11 @@ var _ = Describe("Service account credential", Label("credential-lifecycle"), fu
 	})
 
 	Context("for a ready account", func() {
+		var stored string
+
 		BeforeEach(func() {
-			register(fixtures.ServiceAccountTokenT1())
+			stored = fixtures.ServiceAccountTokenT1()
+			register(stored)
 		})
 
 		// Scenario 1 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 5)
@@ -94,7 +97,7 @@ var _ = Describe("Service account credential", Label("credential-lifecycle"), fu
 			Expect(changed["metadata"]).To(HaveKeyWithValue("labels", map[string]any{"team": "platform"}))
 			Expect(changed["credential_summary"]).To(HaveKeyWithValue("fingerprint", created.CredentialSummary.Fingerprint))
 			Expect(storedCiphertext()).To(Equal(ciphertext))
-			expectNoJWTMaterial(fixtures.ServiceAccountTokenT1(), response)
+			expectNoJWTMaterial(stored, response)
 		})
 
 		// Scenario 2 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 5)
@@ -130,7 +133,7 @@ var _ = Describe("Service account credential", Label("credential-lifecycle"), fu
 			expected.CredentialSummary, expected.UpdatedAt = account.CredentialSummary, account.UpdatedAt
 			Expect(account).To(Equal(expected))
 			Expect(storedCiphertext()).NotTo(Equal(ciphertext))
-			expectNoJWTMaterial(fixtures.ServiceAccountTokenT1(), response)
+			expectNoJWTMaterial(stored, response)
 		})
 
 		// Scenario 4 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 5)
@@ -151,7 +154,7 @@ var _ = Describe("Service account credential", Label("credential-lifecycle"), fu
 
 		// Scenario 5 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 5)
 		It("keeps the ETag when the stored JWT is sent again", func() {
-			response := writeCredential(`"1"`, fixtures.ServiceAccountTokenT1())
+			response := writeCredential(`"1"`, stored)
 
 			Expect(response.StatusCode).To(Equal(http.StatusOK), "%s", response.Body)
 			Expect(response.Header.Get("ETag")).To(Equal(`"1"`))
@@ -180,7 +183,7 @@ var _ = Describe("Service account credential", Label("credential-lifecycle"), fu
 				summary, err := response.Object()
 				Expect(err).NotTo(HaveOccurred())
 				Expect(any(summary)).To(Equal(account["credential_summary"]))
-				expectNoJWTMaterial(fixtures.ServiceAccountTokenT1(), response)
+				expectNoJWTMaterial(stored, response)
 			}
 		})
 

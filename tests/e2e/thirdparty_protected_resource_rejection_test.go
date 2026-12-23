@@ -403,7 +403,7 @@ var _ = Describe("Protected resource discovery rejection", func() {
 			setJSON(env, "files.example.test", http.MethodGet, "/.well-known/oauth-protected-resource/another-mcp", http.StatusOK,
 				map[string]any{"resource": secondResource, "authorization_servers": scenario.IssuerURLs})
 			setJSON(env, "login.example.test", http.MethodPost, "/register", http.StatusCreated,
-				map[string]any{"client_id": created["client_id"], "client_secret": "different-provider-secret", "client_secret_expires_at": 0, "token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "redirect_uris": []string{}})
+				map[string]any{"client_id": credentialOf(created)["client_id"], "client_secret": "different-provider-secret", "client_secret_expires_at": 0, "token_endpoint_auth_method": "client_secret_basic", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "redirect_uris": []string{}})
 			second := request(env, secondResource)
 			second["display_name"] = "Another MCP service"
 			failure(post(env, second), http.StatusConflict, "conflict", "duplicate_client_identity")
@@ -432,13 +432,13 @@ var _ = Describe("Protected resource discovery rejection", func() {
 			providerCallsBeforeManual := len(env.provider.Calls())
 			manual := map[string]any{
 				"display_name": "Manual MCP", "oauth2_flavor": "standard", "issuer_uri": scenario.IssuerURLs[0],
-				"client_id": "manually-registered-client", "client_secret": "manually-registered-secret",
-				"discovery": map[string]any{"enable_discovery": false},
-				"endpoints": map[string]any{"authorize_endpoint": scenario.IssuerURLs[0] + "/authorize", "token_endpoint": scenario.IssuerURLs[0] + "/token"},
+				"credential": map[string]any{"client_id": "manually-registered-client", "client_secret": "manually-registered-secret"},
+				"discovery":  map[string]any{"enable_discovery": false},
+				"endpoints":  map[string]any{"authorize_endpoint": scenario.IssuerURLs[0] + "/authorize", "token_endpoint": scenario.IssuerURLs[0] + "/token"},
 			}
 			manualCreated := post(env, manual)
 			Expect(manualCreated.StatusCode).To(Equal(http.StatusCreated))
-			Expect(decodeJSON[map[string]any](manualCreated)).To(HaveKeyWithValue("client_id", "manually-registered-client"))
+			Expect(credentialOf(decodeJSON[map[string]any](manualCreated))).To(HaveKeyWithValue("client_id", "manually-registered-client"))
 			Expect(env.provider.Calls()).To(HaveLen(providerCallsBeforeManual))
 			Expect(env.provider.RegistrationCount()).To(BeZero())
 
@@ -447,7 +447,7 @@ var _ = Describe("Protected resource discovery rejection", func() {
 			provisionKey(cimdEnv)
 			cimdCreated := post(cimdEnv, request(cimdEnv, cimdScenario.ResourceURL))
 			Expect(cimdCreated.StatusCode).To(Equal(http.StatusCreated))
-			Expect(decodeJSON[map[string]any](cimdCreated)).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
+			Expect(credentialOf(decodeJSON[map[string]any](cimdCreated))).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
 			Expect(cimdEnv.provider.RegistrationCount()).To(BeZero())
 
 			blankEnv := start(fixtures.ConfidentialDCRProtectedResource(), " \t ", false)

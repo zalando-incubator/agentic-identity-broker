@@ -261,10 +261,18 @@ func (b *agentSubjectBroker) DeleteGrant(agentID id.AgentID) {
 	b.AdminCall(http.MethodDelete, "/api/agents/"+agentID.String()+"/self-grant", nil, http.StatusNoContent)
 }
 
-// UpdatePlatformAccount replaces a platform account's ceiling and, when jwt is not empty, its
-// stored JWT.
-func (b *agentSubjectBroker) UpdatePlatformAccount(accountID id.ServiceAccountID, ceiling []string, jwt string) {
-	b.AdminCall(http.MethodPut, helpers.ServiceAccountPath(b.Cast.PlatformID.String(), accountID.String()), fixtures.ServiceAccountUpdateBody(ceiling, jwt), http.StatusOK)
+// UpdatePlatformAccount replaces a platform account's ceiling.
+func (b *agentSubjectBroker) UpdatePlatformAccount(accountID id.ServiceAccountID, ceiling []string) {
+	b.AdminCall(http.MethodPut, helpers.ServiceAccountPath(b.Cast.PlatformID.String(), accountID.String()), fixtures.ServiceAccountUpdateBody(ceiling), http.StatusOK)
+}
+
+// RotatePlatformAccount replaces a platform account's stored JWT.
+func (b *agentSubjectBroker) RotatePlatformAccount(accountID id.ServiceAccountID, jwt string) {
+	path := helpers.ServiceAccountPath(b.Cast.PlatformID.String(), accountID.String()) + "/credential"
+	etag := b.AdminCall(http.MethodGet, path, nil, http.StatusOK).Header.Get("ETag")
+	response, err := helpers.ServiceAccountRequest(b.Admin, http.MethodPut, path, b.Operator, etag, fixtures.ServiceAccountCredentialBody(jwt))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(response.StatusCode).To(Equal(http.StatusOK), "%s", response.Body)
 }
 
 // PlatformAccountStatus reads a platform account's derived status.

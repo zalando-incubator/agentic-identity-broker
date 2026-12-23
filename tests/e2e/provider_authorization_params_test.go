@@ -34,11 +34,10 @@ var _ = Describe("Provider authorization parameters", func() {
 
 	serviceRequest := func(params map[string]string) map[string]interface{} {
 		request := map[string]interface{}{
-			"display_name":  "Zalando Platform",
-			"client_id":     "zalando-client",
-			"client_secret": "zalando-secret",
-			"issuer_uri":    "https://provider.example.com",
-			"discovery":     map[string]interface{}{"enable_discovery": false},
+			"display_name": "Zalando Platform",
+			"credential":   map[string]interface{}{"client_id": "zalando-client", "client_secret": "zalando-secret"},
+			"issuer_uri":   "https://provider.example.com",
+			"discovery":    map[string]interface{}{"enable_discovery": false},
 			"endpoints": map[string]interface{}{
 				"token_endpoint":     upstream.URL() + "/oauth/token",
 				"authorize_endpoint": upstream.URL() + "/oauth/authorize",
@@ -120,6 +119,7 @@ var _ = Describe("Provider authorization parameters", func() {
 		created := create(serviceRequest(map[string]string{"business_partner_id": "12345"}))
 		request := serviceRequest(nil)
 		request["display_name"] = "Updated Zalando"
+		delete(request, "credential")
 		body, err := json.Marshal(request)
 		Expect(err).NotTo(HaveOccurred())
 		response, err := adminServer.DirectRequest(http.MethodPut, "/api/services/"+created["id"].(string), principal, map[string]string{"Content-Type": "application/json"}, bytes.NewReader(body))
@@ -135,6 +135,7 @@ var _ = Describe("Provider authorization parameters", func() {
 	It("allows an empty map to clear parameters", func() {
 		created := create(serviceRequest(map[string]string{"business_partner_id": "12345"}))
 		request := serviceRequest(map[string]string{})
+		delete(request, "credential")
 		body, err := json.Marshal(request)
 		Expect(err).NotTo(HaveOccurred())
 		response, err := adminServer.DirectRequest(http.MethodPut, "/api/services/"+created["id"].(string), principal, map[string]string{"Content-Type": "application/json"}, bytes.NewReader(body))
