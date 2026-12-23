@@ -5,7 +5,9 @@
 **Feature**: [`specs/20261223-080512-cel-opa-policy-type`](../specs/20261223-080512-cel-opa-policy-type/)
 **Supersedes (in part)**:
 - [`20261121-061324-opa-impersonation-authorization`](20261121-061324-opa-impersonation-authorization.md), decision 1: "Exactly one engine block is configured", for rules of type `cel+opa`. Decision 5 (no static binding checks) stays limited to rules of type `opa`.
-- [`20261211-131810-opa-token-exchange-authorization`](20261211-131810-opa-token-exchange-authorization.md), decision 1: "Exactly one engine block is configured", and decisions 4 and 7: one policy decision per request, for type `cel+opa`.
+- [`20261211-131810-opa-token-exchange-authorization`](20261211-131810-opa-token-exchange-authorization.md), decision 1: "Exactly one engine block is configured", and decisions 4 and 7: one policy decision per request, for type `cel+opa`. Decision 6 (outcomes) applies to the OPA stage only.
+- [`048-authzen-delegation-pip`](048-authzen-delegation-pip.md), §§ 1–2: caller-policy failures "are never represented as decisions", and caller authorization uses CEL only, for type `cel+opa`. The CEL stage keeps the `403`; a denial of the OPA stage is a decision.
+- [`20261218-132438-agent-subject-token-exchange`](20261218-132438-agent-subject-token-exchange.md), decision 10, for an agent subject that the OPA stage of type `cel+opa` denies. A rejection by the CEL stage follows decision 10 unchanged.
 
 ## Context
 
@@ -32,13 +34,17 @@ rewritten in Rego as soon as one check needs governance data.
 5. **CEL binding controls apply.** A `cel+opa` impersonation rule contains a CEL predicate, so
    Constitution Principle I and the controls of `031-unverified-subject-unsigned-jwt`,
    `034-audience-absent-impersonation-credentials` and `045-agent-subject-impersonation` apply to
-   that predicate as in a `cel` rule. A reference in the Rego policy does not satisfy them.
+   that predicate as in a `cel` rule. A reference in the Rego policy does not satisfy them. "OPA
+   rule" keeps its meaning, a rule of type `opa`. Decisions 2 to 4 of
+   `20261121-061324-opa-impersonation-authorization` apply to every rule with an OPA stage (`opa` or
+   `cel+opa`); its decision 5 applies to `opa` only.
 6. **OPA input does not change.** It contains no CEL result, because an OPA evaluation implies that
    CEL allowed.
 7. **Audit names the last evaluated engine.** `authorization_engine` keeps the values `cel` and
-   `opa`. It is `opa` if the OPA stage was reached, otherwise `cel`. Policy revision attributes
-   appear only if the OPA stage was reached and a revision was available. For impersonation, these
-   values describe the rule that the record names. The selection of that rule does not change.
+   `opa`. It is `opa` if the OPA stage was reached, otherwise `cel`. The policy revision attributes
+   identify a revision only if the OPA stage read one; otherwise they are absent or empty, as today.
+   For impersonation, these values describe the rule that the record names. The selection of that
+   rule does not change.
 
 ## Consequences
 

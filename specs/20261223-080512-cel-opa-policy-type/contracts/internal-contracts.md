@@ -29,19 +29,20 @@ type CallerPolicyStage interface {
 
 type CallerPolicy struct { /* beforeResolution, afterResolution CallerPolicyStage */ }
 
-func NewCallerPolicy(beforeResolution, afterResolution CallerPolicyStage) (*CallerPolicy, error)
+// NewCallerPolicy maps cfg.Type to the stages: cel runs before resolution, opa after it.
+func NewCallerPolicy(cfg ports.AuthorizationConfig, cel, opa CallerPolicyStage) (*CallerPolicy, error)
 
 // Authorize runs every configured stage in order and stops at the first error. It is for
 // operations without resource resolution.
 func (p *CallerPolicy) Authorize(context.Context, CallerPolicyInput) (PolicyDecisionRecord, error)
 ```
 
-- `NewCallerPolicy` rejects a policy without a stage.
+- `NewCallerPolicy` is the only owner of the mapping from type to stages. It returns an error if a stage that `UsesCEL` or `UsesOPA` requires is nil, or if a stage that the type does not use is set.
 - `GrantResolver` runs the first stage where CEL runs today and the second stage in its existing deferred block.
 - The second stage runs only if the service is resolved. The first stage returns before that, so a CEL rejection cannot reach it.
 - The record of the last stage that ran is returned, also with an error.
-- An unwired service that selects OPA gets the always-failing OPA stage, in addition to CEL if the type uses it.
-- `internal/app/builder.go` selects the stages from the type. The OPA engine lifecycle registration does not change.
+- An unwired service that selects OPA calls the same constructor with the always-failing OPA stage, and with the CEL stage if the type uses it.
+- `internal/app/builder.go` creates the stages that the type uses and passes them to the constructor. An error stops the startup. The OPA engine lifecycle registration does not change.
 
 ## 3. Rule authorization (`internal/domain/impersonation/authorizer.go`)
 
@@ -73,4 +74,5 @@ type celOPAAuthorization struct {
 
 `tokenexchange.ValidateAuthorization` and `impersonation.ValidateAuthorization` own the rules of
 [configuration.yaml](configuration.yaml). `internal/config` calls them and adds the field prefix. A
-directly constructed service applies the same rules.
+directly constructed service applies the same rules. `internal/config` does not repeat the rule that
+`cel+opa` needs a nonempty expression.

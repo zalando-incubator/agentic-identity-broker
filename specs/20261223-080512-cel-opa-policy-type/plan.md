@@ -35,7 +35,7 @@ first, OPA runs only if CEL allows, and both must allow.
 **Design Preconditions (BLOCKING)**:
 
 - [x] **Domain Model**: Value objects in [data-model.md](data-model.md).
-- [x] **Domain Concepts**: *Combined Policy* and *Policy Stage* are added to the `ARCHITECTURE.md` glossary; related terms are updated.
+- [x] **Domain Concepts**: *Combined Policy*, *Policy Point* and *Policy Stage* are added to the `ARCHITECTURE.md` glossary; related terms are updated.
 - [x] **Entity IDs**: N/A. No entity.
 - [x] **Configuration Design**: [contracts/configuration.yaml](contracts/configuration.yaml).
 - [x] **Config Examples**: `examples/config/token-exchange-cel-opa.yaml` and `examples/config/impersonation-cel-opa.yaml`, listed in the README.
@@ -183,13 +183,13 @@ proves that no resource lookup result was used.
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
-| Partial supersession of two ADRs | Both allow only one engine per policy point | A combined type contradicts them; accepted ADRs are not edited in place |
+| Partial supersession of four ADRs | Two allow only one engine per policy point; two describe the delegation-check denial for one engine only | A combined type contradicts them; accepted ADRs are not edited in place |
 
 ## Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| A comparison with `"opa"` is missed and the OPA stage is not wired | Type helpers, the fail-closed unwired stage, and a builder test |
+| A comparison with `"opa"` is missed and the OPA stage is not wired | Type helpers, `NewCallerPolicy` rejects stages that do not match the type, and a builder test |
 | The OPA part relaxes the subject binding | `bindsSubjectField` delegates to CEL only; dedicated unit tests and Scenarios 3.4 and 3.5 |
 | `speckit/issue-458` changes before its merge | Phase 1 update, and a check of ADR and API version ([R9](research.md#r9--dependency-on-the-base-branch)) |
 
