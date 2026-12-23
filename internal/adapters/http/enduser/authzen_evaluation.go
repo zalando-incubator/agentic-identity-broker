@@ -54,6 +54,16 @@ type evaluationDenialBody struct {
 	Context  evaluationDenialReason `json:"context"`
 }
 
+type evaluationPolicyDenialBody struct {
+	Decision bool `json:"decision"`
+	Context  struct {
+		SubjectCategory string `json:"subject_category"`
+		ReasonAdmin     struct {
+			Code string `json:"code"`
+		} `json:"reason_admin"`
+	} `json:"context"`
+}
+
 type evaluationDenialReason struct {
 	SubjectCategory string `json:"subject_category,omitempty"`
 	ReasonAdmin     struct {
@@ -89,6 +99,7 @@ func (h *AuthZENEvaluationHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	req.HTTP = requestAttributes(r, nil)
 	decision := h.Evaluator.Evaluate(ctx, req, assertion)
 	httpmiddleware.FinalizeRequestSecurityContext(ctx)
 	h.observe(ctx, span, decision)
@@ -104,6 +115,12 @@ func (h *AuthZENEvaluationHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		if decision.ConsentURL != "" {
 			body.Context.ReasonUser = &evaluationReasonUser{ConsentURL: decision.ConsentURL}
 		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeEvaluationJSON(w, http.StatusOK, body)
+	case tokenexchange.DecisionPolicyDeny:
+		body := evaluationPolicyDenialBody{}
+		body.Context.SubjectCategory = string(decision.Authorization.SubjectCategory)
+		body.Context.ReasonAdmin.Code = string(tokenexchange.DetailClientPolicyDenied)
 		w.Header().Set("Cache-Control", "no-store")
 		writeEvaluationJSON(w, http.StatusOK, body)
 	default:
@@ -230,6 +247,7 @@ func writeEvaluationError(w http.ResponseWriter, status int, challenge string) {
 		body = evaluationErrorBody{Error: "unauthorized", Message: "client authentication required"}
 	case http.StatusForbidden:
 		body = evaluationErrorBody{Error: "forbidden", Message: "caller is not authorized for access evaluation"}
+	case http.StatusServiceUnavailable:
 	default:
 		status = http.StatusInternalServerError
 	}
@@ -260,7 +278,7 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 	switch decision.Kind {
 	case tokenexchange.DecisionPermit:
 		attrs = append(attrs, attribute.String("access_evaluation.decision", "permit"), attribute.Int("access_evaluation.max_age", decision.MaxAge))
-	case tokenexchange.DecisionDeny:
+	case tokenexchange.DecisionDeny, tokenexchange.DecisionPolicyDeny:
 		event = "tokenexchange.access_evaluation.denied"
 		attrs = append(attrs, attribute.String("access_evaluation.decision", "deny"))
 	default:
@@ -336,6 +354,7 @@ func (h *AuthZENEvaluationHandler) observe(ctx context.Context, span trace.Span,
 			logAttrs = append(logAttrs, slog.Any(key, attr.Value.AsInterface()))
 		}
 		logAttrs = append(logAttrs, logIDs...)
+		logAttrs = appendPolicyAuditAttrs(logAttrs, decision.PolicyDecision)
 		h.Logger.LogAttrs(ctx, level, "access evaluation completed", logAttrs...)
 	}
 }

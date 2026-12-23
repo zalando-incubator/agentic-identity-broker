@@ -87,6 +87,77 @@ func serveEvaluation(t *testing.T, evaluator *stubEvaluator, req *http.Request) 
 	return rec, logs.String()
 }
 
+func TestAuthZENEvaluation_PolicyDecisionContract(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		kind       tokenexchange.DecisionKind
+		status     int
+		detail     tokenexchange.FailureDetail
+		wantStatus int
+		wantBody   string
+	}{
+		{"policy denial ignores consent diagnostic", tokenexchange.DecisionPolicyDeny, 500, tokenexchange.DetailGrantMissing, 200, `{"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"}}}`},
+		{"invalid decision", tokenexchange.DecisionRequestFailure, 503, tokenexchange.DetailOPADecisionInvalid, 503, `{"error":"server_error","message":"access evaluation failed"}`},
+		{"evaluation failure", tokenexchange.DecisionRequestFailure, 503, tokenexchange.DetailOPAEvaluationFailed, 503, `{"error":"server_error","message":"access evaluation failed"}`},
+		{"status not diagnostic controls fault", tokenexchange.DecisionRequestFailure, 503, tokenexchange.DetailGrantMissing, 503, `{"error":"server_error","message":"access evaluation failed"}`},
+		{"diagnostic cannot upgrade legacy CEL denial", tokenexchange.DecisionRequestFailure, 403, tokenexchange.DetailOPAEvaluationFailed, 403, `{"error":"forbidden","message":"caller is not authorized for access evaluation"}`},
+		{"consent kind ignores policy diagnostic", tokenexchange.DecisionDeny, 503, tokenexchange.DetailClientPolicyDenied, 200, `{"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"},"reason_user":{"consent_url":"https://broker.example.com/consent"}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evaluator := &stubEvaluator{decision: tokenexchange.GrantDecision{
+				Kind: tc.kind, Status: tc.status, Detail: tc.detail,
+				Diagnostic: tokenexchange.NewDiagnostic(tokenexchange.StageClientAuthorization, tc.detail),
+				ConsentURL: "https://broker.example.com/consent", Context: permitDecision().Context,
+				Authorization: tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryHuman},
+			}}
+			rec, logs := serveEvaluation(t, evaluator, newEvaluationRequest(validEvaluationBody()))
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			assert.Equal(t, "req-123", rec.Header().Get("X-Request-ID"))
+			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			assert.Empty(t, rec.Header().Get("Retry-After"))
+			assert.Empty(t, rec.Header().Get("WWW-Authenticate"))
+			assert.Equal(t, 1, evaluator.calls)
+			for _, marker := range []string{evalSubjectMarker, evalAssertionMarker, "alice@example.com", "granted_capabilities"} {
+				assert.NotContains(t, rec.Body.String(), marker)
+				assert.NotContains(t, logs, marker)
+			}
+		})
+	}
+}
+
+func TestAuthZENEvaluation_PolicyDenialStatesAgentSubjectCategory(t *testing.T) {
+	t.Parallel()
+	evaluator := &stubEvaluator{decision: tokenexchange.GrantDecision{
+		Kind: tokenexchange.DecisionPolicyDeny, Detail: tokenexchange.DetailClientPolicyDenied,
+		Diagnostic:    tokenexchange.NewDiagnostic(tokenexchange.StageClientAuthorization, tokenexchange.DetailClientPolicyDenied),
+		Authorization: tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryAgent},
+	}}
+	rec, _ := serveEvaluation(t, evaluator, newEvaluationRequest(validEvaluationBody()))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"decision":false,"context":{"subject_category":"agent","reason_admin":{"code":"client_policy_denied"}}}`, rec.Body.String())
+}
+
+func TestAuthZENEvaluation_ActualJSONTransportFacts(t *testing.T) {
+	t.Parallel()
+	evaluator := &stubEvaluator{decision: permitDecision()}
+	req := newEvaluationRequest(validEvaluationBody())
+	req.URL.RawQuery = "operation=exchange&tag=one&tag=two"
+	req.Header.Set("X-Policy-Hint", "evaluation-route")
+	rec, _ := serveEvaluation(t, evaluator, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, 1, evaluator.calls)
+	assert.Equal(t, "POST", evaluator.request.HTTP.Method)
+	assert.Equal(t, "/access/v1/evaluation", evaluator.request.HTTP.Path)
+	assert.Equal(t, req.URL.RawQuery, evaluator.request.HTTP.RawQuery)
+	assert.Equal(t, "HTTP/1.1", evaluator.request.HTTP.Protocol)
+	assert.Equal(t, "application/json", evaluator.request.HTTP.ContentType)
+	assert.Equal(t, []string{"evaluation-route"}, evaluator.request.HTTP.Headers["X-Policy-Hint"])
+	assert.Empty(t, evaluator.request.HTTP.Form, "the AuthZEN JSON body, including its subject JWT, is not a form")
+}
+
 func TestAuthZENEvaluation_AuditRecords(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

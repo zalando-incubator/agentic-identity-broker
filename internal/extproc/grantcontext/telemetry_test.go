@@ -23,6 +23,7 @@ func TestResolutionTelemetry_ClassifiesWithoutCredentials(t *testing.T) {
 		status                                int
 		assertionError                        error
 	}{
+		{name: "policy denial", status: http.StatusOK, body: `{"decision":false,"context":{"subject_category":"agent","reason_admin":{"code":"client_policy_denied"}}}`, outcome: "authorization_denied", detail: "grant_context_denied"},
 		{name: "permit", status: http.StatusOK, body: `{"decision":true,"context":` + permitContextJSON + `}`, outcome: "success", detail: "none"},
 		{name: "denial", status: http.StatusOK, body: `{"decision":false,"context":{"reason_admin":{"code":"grant_missing"},"reason_user":{"consent_url":"https://broker.example/consent"}}}`, outcome: "authorization_denied", detail: "grant_context_denied"},
 		{name: "rejected", status: http.StatusServiceUnavailable, body: testSubject + testAssertion, outcome: "infrastructure_error", detail: "grant_context_unavailable", category: CategoryRejected},

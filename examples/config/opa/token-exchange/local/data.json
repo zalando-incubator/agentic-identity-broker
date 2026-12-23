@@ -1,0 +1,12 @@
+{
+  "cmdb": {
+    "applications": {
+      "inventory-assistant": {
+        "status": "approved"
+      },
+      "unreviewed-assistant": {
+        "status": "pending"
+      }
+    }
+  }
+}

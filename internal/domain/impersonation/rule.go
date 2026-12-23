@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -45,7 +44,7 @@ type compiledRule struct {
 	roles       map[ports.CredentialRole]*compiledRole
 	issuers     []*compiledIssuer
 	authz       authorization
-	opa         *ports.ImpersonationPolicyDecisionRef // set only for OPA rules
+	opa         *ports.PolicyDecisionRef // set only for OPA rules
 	allowsHuman bool
 	allowsAgent bool
 }
@@ -62,7 +61,7 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 	// authorization.opa.evaluation_timeout bounds only the decision.
 	var timeout time.Duration
 	var authz *authorizationProgram
-	var opa *ports.ImpersonationPolicyDecisionRef
+	var opa *ports.PolicyDecisionRef
 	if cfg.Authorization.Type == engineOPA {
 		ref := opaDecisionRef(cfg)
 		opa = &ref
@@ -195,7 +194,7 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 
 // authorizationFor returns the rule's authorization for one request. An OPA rule decides on the
 // revision the request read before its first rule.
-func (r *compiledRule) authorizationFor(rev ports.ImpersonationPolicyRevision, publicURL *url.URL) authorization {
+func (r *compiledRule) authorizationFor(rev ports.PolicyRevision, publicURL *url.URL) authorization {
 	if r.opa == nil {
 		return r.authz
 	}
@@ -209,9 +208,9 @@ const (
 )
 
 // opaDecisionRef names the rule's decision with the defaults applied.
-func opaDecisionRef(cfg ports.ImpersonationRuleConfig) ports.ImpersonationPolicyDecisionRef {
-	ref := ports.ImpersonationPolicyDecisionRef{
-		Rule:              cfg.Name,
+func opaDecisionRef(cfg ports.ImpersonationRuleConfig) ports.PolicyDecisionRef {
+	ref := ports.PolicyDecisionRef{
+		Name:              cfg.Name,
 		Package:           cfg.Authorization.OPA.Package,
 		Decision:          cfg.Authorization.OPA.Decision,
 		EvaluationTimeout: cfg.Authorization.OPA.EvaluationTimeout,
@@ -293,30 +292,21 @@ func ValidateAuthorization(auth ports.ImpersonationAuthorizationConfig) error {
 	return nil
 }
 
-// ValidateOPAEngine checks the shared OPA engine block on its raw values: it is required when a
-// rule selects OPA and optional otherwise, so the engine can run before any rule selects it.
-// Defaults apply at use. Fields are relative to the engine block.
-func ValidateOPAEngine(engine ports.ImpersonationOPAEngineConfig, opaRules bool) error {
-	if engine == (ports.ImpersonationOPAEngineConfig{}) {
-		if opaRules {
-			return &ConfigFieldError{Expected: `present when a rule selects authorization.type "opa"`}
-		}
+// ValidateOPAEngine preserves impersonation configuration errors around the shared validator.
+func ValidateOPAEngine(engine ports.OPAEngineConfig, opaRules bool) error {
+	err := ports.ValidateOPAEngine(engine, opaRules)
+	if err == nil {
 		return nil
 	}
-	configFile, path := engine.Policy.ConfigFile, engine.Policy.Path
-	if (configFile == "") == (path == "") {
-		return &ConfigFieldError{Field: "policy", Expected: "exactly one of policy.config_file and policy.path"}
+	var fieldErr *ports.OPAEngineFieldError
+	if !errors.As(err, &fieldErr) {
+		return err
 	}
-	if configFile != "" && !filepath.IsAbs(configFile) {
-		return &ConfigFieldError{Field: "policy.config_file", Expected: "an absolute path"}
+	expected := fieldErr.Expected
+	if fieldErr.Field == "" {
+		expected = `present when a rule selects authorization.type "opa"`
 	}
-	if path != "" && !filepath.IsAbs(path) {
-		return &ConfigFieldError{Field: "policy.path", Expected: "an absolute path"}
-	}
-	if t := engine.StartupTimeout; t != 0 && (t < time.Second || t > 5*time.Minute) {
-		return &ConfigFieldError{Field: "startup_timeout", Value: t.String(), Expected: "a duration between 1s and 5m"}
-	}
-	return nil
+	return &ConfigFieldError{Field: fieldErr.Field, Value: fieldErr.Value, Expected: expected}
 }
 
 // validateRuleInvariants enforces the structural rule invariants (CR-003, CR-005, CR-008) at

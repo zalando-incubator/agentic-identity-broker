@@ -12,8 +12,8 @@ import (
 
 func TestMixedRulesFallThroughExplicitOPADenies(t *testing.T) {
 	h := newOPAHarness(t)
-	rev := decidingRevision("bundle=r1", func(rule string) (ports.ImpersonationPolicyAction, error) {
-		return ports.ImpersonationPolicyDeny, nil
+	rev := decidingRevision("bundle=r1", func(rule string) (ports.PolicyAction, error) {
+		return ports.PolicyDeny, nil
 	})
 	h.source.set(rev)
 	svc := h.mustService(opaRule("first"), opaRule("second"), celRule("third", `client_assertion.sub == "gw"`))
@@ -27,14 +27,14 @@ func TestMixedRulesFallThroughExplicitOPADenies(t *testing.T) {
 
 func TestMixedRulesUseOneRevisionPerRequest(t *testing.T) {
 	h := newOPAHarness(t)
-	first := decidingRevision("bundle=r1", func(rule string) (ports.ImpersonationPolicyAction, error) {
+	first := decidingRevision("bundle=r1", func(rule string) (ports.PolicyAction, error) {
 		if rule == "first" {
-			return ports.ImpersonationPolicyDeny, nil
+			return ports.PolicyDeny, nil
 		}
-		return ports.ImpersonationPolicyAllow, nil
+		return ports.PolicyAllow, nil
 	})
-	second := decidingRevision("bundle=r2", func(string) (ports.ImpersonationPolicyAction, error) {
-		return ports.ImpersonationPolicyDeny, nil
+	second := decidingRevision("bundle=r2", func(string) (ports.PolicyAction, error) {
+		return ports.PolicyDeny, nil
 	})
 	h.source.set(first)
 	svc := h.mustService(opaRule("first"), opaRule("second"))
@@ -63,11 +63,11 @@ func TestMixedRulesKeepDelegationTerminal(t *testing.T) {
 func TestMixedRulesMatchCELOutcomes(t *testing.T) {
 	for _, allow := range []bool{true, false} {
 		h := newOPAHarness(t)
-		h.source.set(decidingRevision("r", func(string) (ports.ImpersonationPolicyAction, error) {
+		h.source.set(decidingRevision("r", func(string) (ports.PolicyAction, error) {
 			if allow {
-				return ports.ImpersonationPolicyAllow, nil
+				return ports.PolicyAllow, nil
 			}
-			return ports.ImpersonationPolicyDeny, nil
+			return ports.PolicyDeny, nil
 		}))
 		expression := "false"
 		if allow {

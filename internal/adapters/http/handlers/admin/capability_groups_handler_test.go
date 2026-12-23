@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -129,6 +130,52 @@ func TestCapabilityGroupsHandler_CreateGetList(t *testing.T) {
 			assert.Equal(t, http.StatusNotFound, h.do(http.MethodGet, "/api/capability-groups/"+ref, "").Code)
 		}
 	})
+}
+
+func TestCapabilityGroupsHandler_WriteBodyLimit(t *testing.T) {
+	const limit = 512 << 10
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		for _, extra := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s/extra=%d", method, extra), func(t *testing.T) {
+				h := newMetadataHarness(t)
+				h.createNamedService("github", "github-client")
+				target := "/api/capability-groups"
+				definition := `{"name":"Group","description":"Group","capabilities":[{"canonical_id":"repo-read","name":"Read","description":"Read","read_only":true,"service_scopes":[{"service_id":"github","scopes":["read"]}]}]}`
+				status := http.StatusCreated
+				if method == http.MethodPut {
+					group := h.createGroup(definition)
+					target += "/" + group.ID
+					definition = strings.Replace(definition, `"canonical_id":"repo-read"`, `"id":"`+group.Capabilities[0].ID+`","canonical_id":"repo-read"`, 1)
+					definition = strings.Replace(definition, `"name":"Group"`, `"name":"Updated"`, 1)
+					status = http.StatusOK
+				}
+				body := definition + strings.Repeat(" ", limit+extra-len(definition))
+				require.Len(t, body, limit+extra)
+				before := h.do(http.MethodGet, "/api/capability-groups", "")
+				require.Equal(t, http.StatusOK, before.Code)
+
+				response := h.do(method, target, body)
+
+				if extra == 0 {
+					require.Equal(t, status, response.Code, response.Body.String())
+					group := h.decodeGroup(response)
+					if method == http.MethodPut {
+						assert.Equal(t, "Updated", group.Name)
+					} else {
+						assert.Equal(t, "Group", group.Name)
+					}
+					require.Len(t, group.Capabilities, 1)
+					assert.Equal(t, "repo-read", group.Capabilities[0].CanonicalID)
+				} else {
+					assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+					assert.Equal(t, ErrorResponse{Error: "invalid request body", Message: "request body exceeds limit or cannot be read"}, errorMessage(t, response))
+					after := h.do(http.MethodGet, "/api/capability-groups", "")
+					require.Equal(t, http.StatusOK, after.Code)
+					assert.JSONEq(t, before.Body.String(), after.Body.String(), "rejected writes change nothing")
+				}
+			})
+		}
+	}
 }
 
 func TestCapabilityGroupsHandler_CreateRejectsInvalidRequests(t *testing.T) {

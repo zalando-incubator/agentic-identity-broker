@@ -135,9 +135,9 @@ const (
 	// DetailCallerCanceled means the request was canceled, or its deadline passed, while ExtProc waited for the
 	// exchange or was sending its response.
 	DetailCallerCanceled FailureDetail = "caller_canceled"
-	// DetailGrantContextDenied means the broker's grant context evaluation denied the delegation, and ExtProc
-	// answered 403 `access_denied`: with the consent URL as `error_uri` for a human subject, and without
-	// one for an agent subject.
+	// DetailGrantContextDenied means the broker denied delegation or caller policy, and ExtProc answered
+	// 403 `access_denied`: a human consent denial carries the consent URL as `error_uri`; an agent-subject
+	// denial and a caller-policy denial carry none.
 	DetailGrantContextDenied FailureDetail = "grant_context_denied"
 	// DetailGrantContextUnavailable means ExtProc had no usable delegation permit and answered 503: the broker
 	// evaluation failed or could not run, the request was canceled meanwhile, the permit expired or was invalid, or the
@@ -148,7 +148,7 @@ const (
 	// fits, as for rejected credentials and policy denials.
 	RecoveryNone RecoveryAction = "none"
 	// RecoveryReconsent means the user should grant consent again at the URL that ExtProc returned; ExtProc suggests
-	// it for `consent_required` and a human `grant_context_denied`.
+	// it for `consent_required` and a human consent denial in `grant_context_denied`.
 	RecoveryReconsent RecoveryAction = "reconsent"
 	// RecoveryReauthenticate means the user should sign in again at the `error_uri` that ExtProc returned; ExtProc
 	// suggests it only for `session_reauth_required`.

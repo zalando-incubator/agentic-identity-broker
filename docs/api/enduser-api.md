@@ -4,6 +4,74 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
+## Third-party caller policy (End-User API 3.3.0)
+
+Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
+policy with `token_exchange.authorization.type`: CEL by default, or a dedicated OPA engine.
+This does not change impersonation policy ownership, credential verification, claim extraction,
+request shapes, Admin API or the third-party token response.
+
+For OPA exchange, an unregistered resource returns `invalid_target` before policy. After Service
+resolution, the broker attempts Agent/delegation resolution, holds the first failure unchanged and
+skips later resolution steps, then evaluates once. Deny returns the following response regardless
+of grant state; it has no `error_uri` or scope hint:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+Only allow releases the original Agent/grant/coverage error (including its recovery URI); allow
+never bypasses delegation, session usability or later exchange checks. Undefined/malformed decisions,
+evaluation failures, timeouts and cancellation return `500 server_error`, with no policy-produced
+text or consent recovery. CEL ordering and non-OPA statuses remain unchanged.
+
+[AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-330) describes the
+OPA-only HTTP 200 denial variant and HTTP 503 faults. Evaluation and exchange can intentionally
+differ when policies use their actual endpoint envelopes. Each decision authorizes only its own
+operation; ExtProc requires both a valid permit and successful compatible exchange. Its terminal
+403 caller-policy denial is a downstream immediate response, not a broker route. See also
+[approval authentication](approval-endpoints.md#authentication) and the
+[configuration overlay](../../examples/config/token-exchange-opa.yaml).
+
+For example, the default-deny [bundled-governance policy](../reference/token-exchange.md#default-deny-governance-policy)
+allows a trusted gateway accessing a production Service only when the loaded Agent's application
+label selects an approved record in `data.cmdb.applications`. Changing that record to blocked in
+a newly admitted bundle gives the 403 above, even if the user's grant is missing. Restoring
+policy approval without restoring the grant instead releases the existing consent error:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"access_denied","error_description":"user has not granted permission for this agent to access the requested service","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
+```
+
+Both responses deny issuance, but only the second offers consent recovery. An allow still needs
+a usable provider session. Policy faults instead return a non-recoverable server error:
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"server_error","error_description":"internal server error during token exchange"}
+```
+
+See the [complete closed policy input](../reference/token-exchange.md#closed-policy-input),
+[operation authority and parity](../reference/token-exchange.md#exchangeevaluation-authority-and-parity)
+and [coordinated ExtProc compatibility](../reference/token-exchange.md#coordinated-extproc-compatibility).
+A permit may remain reusable until its original expiry (at most 60 seconds) after a denying
+policy/label change; neither update automatically revokes issued tokens. Existing
+permit/consent-denial schemas and request shapes are preserved in
+[the canonical OpenAPI 3.3.0](../../api/enduser/openapi.yaml).
+
 ## Activity
 
 API version 2.4.0 adds `GET /api/me/activity`. A signed-in user reads the record of what happened to their own access. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
@@ -98,7 +166,6 @@ An empty `data` list has two meanings:
 A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
 
 The responses of this operation have `Cache-Control: no-store`. Do not store them in a shared cache.
-
 ## Authorization Redirect URIs
 
 For an opaque Agent, an HTTPS callback registration may use `*` within one or more subdomain labels. A wildcard matches characters in one label only; it does not match a dot. Keep the public suffix and effective registrable domain literal. The scheme, port, path, and query must match the registration.
@@ -296,7 +363,7 @@ A detection failure returns `503 service_unavailable`. `GET /api/approvals` auth
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
 ## Health and Readiness
 
-`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine that loads managed bundles, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. A local bundle (`policy.path`) is admitted before the server starts. Point readiness probes at `/ready` and liveness probes at `/health`.
+`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until every configured managed OPA engine (token exchange and/or impersonation) admits its first complete policy revision. Each engine has its own startup deadline; exceeding either stops the broker. The token-exchange engine defaults to a bounded 30 seconds, including when its timeout is explicitly zero. A local bundle (`policy.path`) is admitted before the server starts, and invalid contents fail startup. Point readiness probes at `/ready` and liveness probes at `/health`.
 
 ## Incremental Service Authorization
 
@@ -319,6 +386,133 @@ End-User API `3.0.0` is a breaking change. A user session stops working when the
 - Session listings report `requires_reauthentication: true` for such a session. The user reconnects the service to restore access.
 
 Response shapes do not change. Clients that already treat `invalid_grant` with an `error_uri` as a request for browser action need no change.
+
+## Agent Icons
+
+Agent artwork is optional display data added in the End-User API `3.2.0` contract.
+The existing `2.3.0` granted-capabilities contract remains unchanged.
+Operators manage exact SVG source through the existing Admin Agent definition writes;
+clients do not fetch an image URL or a separate asset endpoint.
+
+| Response | Optional member | Meaning |
+| --- | --- | --- |
+| `GET /api/consent/agents` → `data[]` | `iconSvg` | Current icon of each delegated Agent |
+| `GET /api/consent/agents/{agent-id}` → `data.agent` | `icon_svg` | Current icon of this Agent |
+| `GET /api/approvals/{id}` → `data` | `agent_icon_svg` | Current icon of the requesting Agent; single detail only |
+
+### Canonical concept and wire aliases
+
+| Canonical domain concept | End-User 3.2.0 wire alias | Read model |
+| --- | --- | --- |
+| Agent Icon (`Agent.IconSVG`) | `iconSvg` | `AgentDelegation` |
+| Agent Icon (`Agent.IconSVG`) | `icon_svg` | `AgentDetail` |
+| Agent Icon (`Agent.IconSVG`) | `agent_icon_svg` | `ToolApprovalSingleDetail` |
+
+These are projections of one current Agent Icon, not three artwork sources. The
+compatibility target is to align all three projections on `agent_icon_svg` as part
+of the End-User API `4.0.0` `logoUrl` removal. No member is renamed or removed in
+`3.2.0`; clients continue to use the wire aliases above.
+
+All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
+publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
+are compatible wrappers with unchanged effective constraints.
+
+`AgentDetail` is a mixed-casing compatibility object: `icon_svg` follows current
+snake_case Agent metadata such as `display_name` and `governance_url`, while the legacy
+`logoUrl` member remains camelCase. Unrelated existing schema/wire casing drift is unchanged.
+
+These members contain the exact accepted SVG document, not a URL and not a grant or
+approval snapshot. The server omits absent source. Clients must accept either omission
+or `null` and replace earlier icon state on fresh data, rather than merge stale source
+back into the view. A replacement source gets a new image-load attempt after an earlier
+failure; removal restores the initial. Existing cache and refresh lifetimes do not change.
+
+Existing principal authentication applies: unauthenticated requests return `401` without
+icon bytes. The delegation overview includes only the principal's delegated Agents;
+Agent detail display data is available to authenticated principals. Approval detail
+requires the approval owner (`403` for another principal). If its Agent lookup fails,
+both `agent_display_name` and `agent_icon_svg` are absent, preserving the existing name
+fallback. There is no public image resource, SVG document route, or fetch proxy.
+
+### Delegation overview example
+
+`GET /api/consent/agents`:
+
+```json
+{
+  "data": [{
+    "agentId": "550e8400-e29b-41d4-a716-446655440000",
+    "displayName": "Research Assistant",
+    "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "activeGrantCount": 1,
+    "lastModifiedAt": "2026-12-08T10:00:00Z"
+  }]
+}
+```
+
+### Agent detail example (excerpt)
+
+`GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000`:
+
+```json
+{
+  "data": {
+    "agent": {
+      "agentId": "550e8400-e29b-41d4-a716-446655440000",
+      "display_name": "Research Assistant",
+      "description": "Helps with academic research",
+      "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>"
+    }
+  }
+}
+```
+
+### Approval detail example (excerpt)
+
+`GET /api/approvals/0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b`:
+
+```json
+{
+  "data": {
+    "id": "0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+    "agent_display_name": "Research Assistant",
+    "agent_icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "tool_name": "read_document",
+    "status": "pending"
+  }
+}
+```
+
+Only this single-detail response uses `ToolApprovalSingleDetail`, an `allOf` extension
+of `ToolApprovalDetail`. `GET /api/approvals/pending` and `GET /api/approvals/permanent`
+retain the base schema and never include `agent_icon_svg`; approval list cards keep
+their initial.
+
+### Image-only display and compatibility
+
+Use URI-encoded exact source in `<img alt="" src="data:image/svg+xml;charset=utf-8,...">`.
+Treat the image as decorative, hide it from assistive technology, and add no focus
+target. Never insert source into the page DOM as inline SVG or use `object`, `embed`,
+`iframe`, or active-document delivery. Accepted source is not certified safe outside
+browser image mode. The shared [service-icon acceptance policy](#service-icons) applies;
+the 65,536-decoded-UTF-8-byte limit is not a browser rendering-resource budget.
+
+Keep the visible Agent name as the accessible identity and retain working controls.
+On the delegation card, Agent header, and approval detail, use only operator SVG or
+the existing initial while absent, loading, or failed. Preserve the existing sizes
+(`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
+Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
+are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
+throughout 3.x; removal targets End-User API `4.0.0`, not `3.2.0`. They are neither
+SVG-source aliases nor browser fallbacks.
+
+`CIMDMetadata.logo_uri` (`cimd_metadata.logo_uri`) remains optional, client-asserted
+informational URI metadata, without deprecation or removal. Its type and value
+delivery are unchanged. It is never Agent identity artwork: it cannot override
+operator SVG or supply an absent, loading, or failed icon fallback. The separate
+CIMD information section displays no artwork from `logoUrl`, `logo_uri`, or Agent
+SVG; its non-artwork information is unchanged.
 
 ## Service Icons
 

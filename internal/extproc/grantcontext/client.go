@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +43,14 @@ func (e *Error) Error() string { return "grant context unavailable: " + e.Catego
 func (e *Error) Unwrap() error { return e.cause }
 
 func newError(category string, cause error) *Error { return &Error{Category: category, cause: cause} }
+
+// PolicyDeniedError is a terminal caller-policy denial with no recovery or permit data.
+// SubjectCategory states whose request the broker refused.
+type PolicyDeniedError struct {
+	SubjectCategory string
+}
+
+func (*PolicyDeniedError) Error() string { return "privileged client authorization failed" }
 
 // DeniedError is a delegation denial from the broker. Code is an allowlisted grant detail
 // or "grant_context_denied"; ConsentURL is an absolute http(s) URL.
@@ -226,7 +235,15 @@ func (c *Client) Evaluate(ctx context.Context, subjectToken, resourceURI string)
 		return Result{}, newError(CategoryInvalidResponse, nil)
 	}
 	if !*decision.Decision {
-		return Result{}, parseDenial(decision.Context)
+		denialErr := parseDenial(decision.Context)
+		var policyDenied *PolicyDeniedError
+		if errors.As(denialErr, &policyDenied) {
+			var envelope map[string]json.RawMessage
+			if !jsontext.Value(raw).IsValid() || json.Unmarshal(raw, &envelope) != nil || len(envelope) != 2 || envelope["decision"] == nil || envelope["context"] == nil {
+				return Result{}, newError(CategoryInvalidResponse, nil)
+			}
+		}
+		return Result{}, denialErr
 	}
 	maxAge, ok := parseMaxAge(resp.Header.Values("Cache-Control"))
 	if !ok {
@@ -315,6 +332,21 @@ func splitDirectives(value string) ([]string, bool) {
 }
 
 func parseDenial(raw json.RawMessage) error {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(raw, &members) == nil {
+		var admin map[string]json.RawMessage
+		if json.Unmarshal(members["reason_admin"], &admin) == nil {
+			var code string
+			if json.Unmarshal(admin["code"], &code) == nil && code == "client_policy_denied" {
+				var category string
+				if len(members) != 2 || len(admin) != 1 || json.Unmarshal(members["subject_category"], &category) != nil ||
+					(category != SubjectCategoryHuman && category != SubjectCategoryAgent) {
+					return newError(CategoryInvalidResponse, nil)
+				}
+				return &PolicyDeniedError{SubjectCategory: category}
+			}
+		}
+	}
 	var denial struct {
 		Context *struct {
 			SubjectCategory string `json:"subject_category"`

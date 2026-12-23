@@ -117,6 +117,71 @@ helm install broker ./charts/agentic-identity-broker \
 
 The ServiceAccount will be automatically annotated with `iam.amazonaws.com/role`, enabling the broker pods to assume the IAM role and access KMS/DynamoDB without credentials.
 
+## Token-exchange OPA authorization
+
+Select the token-exchange caller-policy engine independently of impersonation, following
+[20261211-131810-opa-token-exchange-authorization](../../adrs/20261211-131810-opa-token-exchange-authorization.md).
+Values use camelCase; the chart maps them to the broker's snake_case configuration keys.
+
+| Value under `broker.tokenExchange.authorization` | Type / effective default | Constraint |
+| --- | --- | --- |
+| `type` | string / `cel` | `cel` or `opa`; only the selected engine block renders |
+| `opa.policy.configFile` | string / unset | Absolute managed bootstrap path; exactly one policy source |
+| `opa.policy.path` | string / unset | Absolute local bundle directory; read once at startup |
+| `opa.startupTimeout` | duration / `30s` | Omitted/empty/zero selects default; positive range `1s..5m` inclusive |
+| `opa.package` | string / `aib.broker.token_exchange` | Dot-separated Rego identifiers without `data.` prefix |
+| `opa.decision` | string / `result` | One Rego identifier; exact decision rule required |
+| `opa.evaluationTimeout` | duration / `100ms` | Omitted/empty/zero selects default; positive range `10ms..5s` inclusive |
+
+Only the selected engine block renders. CEL's `expression: "true"` and
+`evaluationTimeout: "100ms"` defaults apply only when CEL is selected: with this chart's
+defaults, switching to OPA needs no clearing of CEL fields. Explicit nonempty inactive settings
+are rejected. An upgrade that keeps values from an earlier chart (for example
+`helm upgrade --reuse-values`, or a copied full values file) carries `cel.expression: "true"` and
+`cel.evaluationTimeout: "100ms"` as explicit values, so set both to `""` when switching to OPA.
+OPA defaults apply in the broker at use; omitted settings remain absent in the ConfigMap,
+and explicit `0s` is preserved and selects the effective default, never an unbounded deadline.
+OPA leaves the CEL block empty, so set `broker.tokenExchange.claimExtraction.evaluationTimeout`
+when the identity expressions need more than 100ms, for example for `resolveAgentIdByClientId`.
+The schema rejects unknown OPA/policy keys, legacy `policyUrl`/`policyPath` (including empty
+values), conflicting sources, relative paths and mixed engine settings. The broker validates
+duration ranges and the admitted policy's exact decision rule at startup.
+
+Managed OPA example (create and mount the referenced bootstrap first):
+
+```yaml
+broker:
+  tokenExchange:
+    authorization:
+      type: opa
+      opa:
+        policy:
+          configFile: /etc/broker/opa/bootstrap.yaml
+  extraVolumes:
+    - name: token-exchange-opa
+      configMap:
+        name: token-exchange-opa-bootstrap
+  extraVolumeMounts:
+    - name: token-exchange-opa
+      mountPath: /etc/broker/opa
+      readOnly: true
+```
+
+For local mode replace `policy.configFile` with `policy.path: /etc/broker/opa/bundle`
+and mount that bundle directory. Local bundles are read once; changes require a restart.
+Managed startup waits for admission, bounded by the effective startup timeout; readiness
+remains false until admission. The bootstrap permits only `services`, `bundles`, `keys`,
+`labels` and `plugins.aib_bearer_token_file`; OPA-native file references and decision logs
+are rejected. Mount any rotating bundle token as a Secret using the same volume mechanism.
+
+Use existing `broker.extraVolumes` and `broker.extraVolumeMounts` for the bootstrap, rotating bundle
+token and local bundle; no new chart-managed credentials or mount mechanism is needed. The
+[broker overlay](../../examples/config/token-exchange-opa.yaml) and
+[bootstrap/local bundle](../../examples/config/opa/token-exchange/) show synthetic inputs.
+Impersonation keeps its existing values, defaults and engine ownership. The standalone ExtProc
+runtime is not deployed by this chart; its `authorization.*` and `grant_context.*` settings must
+never enter the broker ConfigMap.
+
 ## Configuration
 
 See [values.yaml](values.yaml) for the complete list of configuration options.
@@ -266,6 +331,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `broker.oauth2AuthorizationServer.cimd.clientAuthentication.keySetFetchTimeout` | Key-set HTTP request timeout | `5s` |
 | `broker.oauth2AuthorizationServer.impersonation.rules[].allowed_subject_categories` | Optional case-sensitive distinct list of 1–2 `human`/`agent` strings. Omission alone means human-only; empty, null, unknown, duplicate or wrong-shaped values fail startup. Signed exact-target subjects are agent-category and ineligible on human-only rules even with delegation. An unsigned exact-target subject is agent-category on an OPA rule, and on a CEL rule only when the predicate binds `subject_token.sub`. See `examples/config/impersonation-agent-subject.yaml`. | `[human]` when omitted |
 | `broker.tokenExchange.claimExtraction.agentSubjectExpression` | Optional replacing CEL boolean over validated `subject_token`. Empty/omitted uses `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`. Matches (including equal-claim human/external tokens) take the agent-subject path before any human-state access; the agent grant, account link and account ceiling decide. Compile/static-type errors and expressions that do not reference `subject_token.sub` fail startup; runtime errors/timeouts/non-boolean results fail closed. Overrides must keep matching broker agent tokens, for example by retaining the default as a disjunct. A non-matching override that references `sub` sends those tokens down the human path and removes protection against access to same-text human credentials. See `docs/configuration.md`. | `""` |
+| `broker.tokenExchange.claimExtraction.evaluationTimeout` | Timeout for each claim-extraction and agent-subject evaluation, including `resolveAgentIdByClientId` lookups. Empty or `0s` uses `authorization.cel.evaluationTimeout`, or `100ms` with OPA. Otherwise `10ms`..`5s`, validated by the broker. | `""` |
 | `broker.oauth2AuthorizationServer.impersonation` | RFC 8693 user impersonation (signed or unverified subject). Only valid in `local` mode. Omitted when unset. Subtree keys use the broker config's snake_case names (`audience_prefix`, `opa`, `rules[].{name,roles,trusted_issuers,authorization}`); see [OPA Impersonation Policies](#opa-impersonation-policies). `audience_prefix` is routing-only: a request appends one target agent's canonical lower-case UUID or `canonical_id`, both resolving to the same registered target; its UUID supplies minted `agent_id` and local-policy `agent.*`; local `tokenClaimsExpression` alone controls emitted `aud`. | _unset_ |
 | `broker.tokenExchange.clientAssertion.issuerUri` | External IdP issuer for privileged-gateway client assertions. Required in local mode when token exchange, approval authentication, or any client-assertion key source is configured; empty defaults to the proxy upstream issuer in proxy/hybrid mode. | `""` |
 | `broker.tokenExchange.clientAssertion.jwksUri` | Explicit client-assertion JWKS endpoint; empty discovers it from the issuer. | `""` |
