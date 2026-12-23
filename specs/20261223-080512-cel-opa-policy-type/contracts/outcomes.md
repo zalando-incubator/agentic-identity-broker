@@ -16,8 +16,9 @@ Every response in this file exists today. The tables state which one applies.
 | allows | allows | allowed | 1 | `opa` |
 
 `policy_label` and `policy_admission_id` identify a revision only if the OPA stage read one.
-Otherwise the exchange and delegation-check records contain empty values, and the approval and
-impersonation records omit the attributes, as today.
+With engine `cel` the records omit both attributes. If the OPA stage has no revision, the exchange and
+delegation-check records contain empty values, and the approval and impersonation records omit the
+attributes, as today.
 
 An impersonation request writes one audit record. If no rule matches, the record describes the first
 rule whose failure has the returned error code, as today. The engine and revision are those of that

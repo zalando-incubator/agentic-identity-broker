@@ -275,7 +275,7 @@ instrument has an observability contract entry (if applicable)
 - [X] T075 [US5] Correct each gap that T072 finds in `internal/config/validator.go` and `internal/config/loader.go` (FR-012, FR-013, CFG-002). Depends on T072. Result: no production change.
 - [X] T076 [US5] Extend `charts/agentic-identity-broker/values.schema.json` for both policy points: the token-exchange value with its required settings, and a third `oneOf` branch for rules (CFG-003). Depends on T073.
 - [X] T077 [US5] Render both blocks for `cel+opa` in `charts/agentic-identity-broker/templates/configmap.yaml`, without a default expression, and update the comments in `values.yaml` and the chart `README.md` (CFG-003). State that values carried over from an older chart version can contain an explicit `cel.expression: "true"`, which is then a valid CEL stage that allows every caller. Depends on T076.
-- [ ] T078 [US5] Make Scenarios 5.1 to 5.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run `just helm-lint` and `just test-integration` (SC-006). Depends on T071, T074, T075 and T077.
+- [X] T078 [US5] Make Scenarios 5.1 to 5.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run `just helm-lint` and `just test-integration` (SC-006). Depends on T071, T074, T075 and T077.
 
 **Checkpoint**: All 23 scenarios pass.
 
@@ -289,9 +289,9 @@ instrument has an observability contract entry (if applicable)
 
 ### User Documentation
 
-- [ ] T079 [P] Document the type, the order, the stage responses, the migration from `cel` through `cel+opa` to `opa`, permanent use, and the sum of both timeouts in `docs/configuration.md` (FR-016). State that a rule that changes from `opa` to `cel+opa` gets the CEL startup checks.
-- [ ] T080 [P] Update `docs/reference/token-exchange.md` with both policy points and the audit attributes, including which rule the record describes when no impersonation rule matches (FR-015, FR-016).
-- [ ] T081 [P] Update the text by policy type in `docs/api/authzen-evaluation.md`, `docs/api/approval-endpoints.md` and `docs/api/enduser-api.md` (API-002).
+- [X] T079 [P] Document the type, the order, the stage responses, the migration from `cel` through `cel+opa` to `opa`, permanent use, and the sum of both timeouts in `docs/configuration.md` (FR-016). State that a rule that changes from `opa` to `cel+opa` gets the CEL startup checks.
+- [X] T080 [P] Update `docs/reference/token-exchange.md` with both policy points and the audit attributes, including which rule the record describes when no impersonation rule matches (FR-015, FR-016).
+- [X] T081 [P] Update the text by policy type in `docs/api/authzen-evaluation.md`, `docs/api/approval-endpoints.md` and `docs/api/enduser-api.md` (API-002).
 
 ### 🔒 Constitution Compliance Verification [MANDATORY]
 
@@ -326,7 +326,7 @@ instrument has an observability contract entry (if applicable)
 **API & Documentation** (Principles IV, X):
 - [ ] T097 [P] Update `/api/enduser/openapi.yaml` or `/api/admin/openapi.yaml` with implemented APIs. End-User API only, descriptions only.
 - [ ] T098 [P] Verify API implementation matches confirmed OpenAPI specification exactly. Run `just openapi-validate` and `just openapi-routes`.
-- [ ] T099 Update `docs/api/` with end-user API documentation and integration examples (if applicable). T081 does this.
+- [X] T099 Update `docs/api/` with end-user API documentation and integration examples (if applicable). T081 does this.
 
 **Architecture & Documentation** (Principle II):
 - [ ] T100 Update `ARCHITECTURE.md` with architectural changes and new domain concepts. T009 and T018 do this. Check the text and the ADR index in section 10 against the code.
