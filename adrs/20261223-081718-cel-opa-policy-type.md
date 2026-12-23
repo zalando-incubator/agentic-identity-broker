@@ -54,7 +54,8 @@ rewritten in Rego as soon as one check needs governance data.
 
 - Operators migrate from `cel` through `cel+opa` to `opa`, and the CEL rules stay in force until the last step.
 - Simple claim checks can stay in CEL permanently, which keeps Rego policies short.
-- A caller that CEL rejects causes no repository reads and no OPA evaluation.
+- At token exchange, a caller that CEL rejects causes no resource, grant or session lookup and no
+  OPA evaluation. Identity extraction can still look up the agent by its client ID, as with `cel`.
 - No constitution change and no new exception for unsigned subjects.
 
 ### Negative
