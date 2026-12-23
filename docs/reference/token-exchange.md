@@ -290,7 +290,7 @@ can also be expired or have no broker audience.
 }
 ```
 
-Missing, revoked, expired, empty, stale, or insufficient grants return `access_denied` with the agent consent-management `error_uri`.
+Missing, revoked, expired, empty, stale, or insufficient grants return `access_denied` with the agent consent-management `error_uri`. For an agent subject they return `access_denied` without `error_uri` (see Agent-subject denials).
 The broker denies these requests before token-vault access. A false CEL policy also returns `access_denied`, without a consent recovery URI.
 CEL compilation or configuration failure instead returns `server_error`.
 
@@ -313,7 +313,7 @@ Logs, spans, and metrics use the following bounded attributes:
 | `token_exchange.failure_stage` | `request_validation`, `exchange_routing`, `subject_validation`, `client_validation`, `identity_resolution`, `client_authorization`, `resource_resolution`, `grant_authorization`, `session_lookup`, `refresh`, `scope_validation`, `response_write` |
 | `token_exchange.failure_detail` | Typed origin detail; unknown failures use `internal_unclassified` at the known stage |
 | `token_exchange.recovery_action` | `reconsent`, `reauthenticate`, `fix_configuration`, `retry`, `none` |
-| `token_exchange.recovery_target` | `consent`, `subject_identity`, `calling_client`, `provider_session`, `broker_configuration`, `none` |
+| `token_exchange.recovery_target` | `consent`, `agent_delegation`, `service_account`, `subject_identity`, `calling_client`, `provider_session`, `broker_configuration`, `none` |
 | `token_exchange.exchange_kind` | `third_party`, `impersonation`. ExtProc uses `unknown` when the broker profile is not observable. |
 
 Successful logs and spans omit failure-only stage/detail fields. Successful metric observations use `none` for those fields.
@@ -341,6 +341,22 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 
 `grant_missing` and `grant_expired` retain their existing meanings. An originally empty scope union remains covered. `RequireAllScopes` bypasses the ceiling; an agent with no service requirements uses the permission-set union directly.
 
+#### Agent-subject denials
+
+For an agent subject, nobody can consent: an administrator repairs the agent's grant, its account link or the service account. Every agent-subject denial is `authorization_denied` with `fix_configuration`, never `reconsent`, and returns `access_denied` without `error_uri` and `scope`. `grant_missing`, `grant_expired` and the coverage details above keep their names and stage, with the recovery target `agent_delegation` instead of `consent`. These details are added:
+
+| Detail | Stage | Outcome | Recovery action | Recovery target | Meaning |
+|---|---|---|---|---|---|
+| `grant_stale` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The agent grant names a permission set or capability the agent no longer declares, or misses a currently mandatory one. |
+| `account_link_missing` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The agent links no service account for the requested service. |
+| `account_ceiling_exceeded` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The effective scopes are not within the linked account's ceiling. |
+| `account_kind_unsupported` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The linked account's kind cannot be used in this release. |
+| `account_not_ready` | `session_lookup` | `authorization_denied` | `fix_configuration` | `service_account` | The linked account's status is not `ready`, for example because its stored JWT has expired. Only the exchange checks it. |
+| `account_repository_unavailable` | `grant_authorization` or `session_lookup` | `infrastructure_error` | `retry` | `none` | The service account could not be read. |
+| `account_decryption_failed` | `session_lookup` | `infrastructure_error` | `fix_configuration` | `broker_configuration` | The stored credential could not be decrypted. |
+
+Service-account session read, encryption and persistence failures reuse the `session_*` details. `subject_category_unsupported` is produced only by the approval endpoints. The exchange kind stays `third_party`.
+
 Human impersonation uses different session diagnostics from third-party token-vault exchange. These consent conditions, and the shared grant details above, return `400 invalid_grant` with the consent `error_uri` and `reconsent` targeting `consent`. A repository error instead returns `500 server_error` with `grant_repository_unavailable` or `session_repository_unavailable` and no recovery URI.
 
 | Impersonation detail | Consent condition |
@@ -359,6 +375,7 @@ Provider client-authentication rejection instead indicates broker configuration 
 Credential-file availability failures use `credential_source_unavailable` with outcome `infrastructure_error` at the affected session stage.
 They return `server_error` without a recovery URI. Missing or mismatched established client identity instead uses `credential_identity_changed`, `reauth_required`, and `reauthenticate` targeting `provider_session`.
 Identity failures return `invalid_grant` with the same service-specific `error_uri` before provider authentication.
+A Client-ID Invalidation also uses `credential_identity_changed`: the session's established client ID is no longer current after an Admin API change of the service's client ID, or because the service's client-ID file holds a different value. The response is `400 invalid_grant` with the same recovery `error_uri`, even when the access token has not expired. The broker releases no token and sends no provider request until the user reconnects. A revert of the client ID does not restore the session.
 
 Session `OperationError` carries immutable operation/detail/kind/dependency/status/allowlisted-code metadata.
 Origin metadata maps to exchange diagnostics without inspecting error text.
@@ -713,20 +730,20 @@ receives no response.
 
 ## Agent-subject boundary
 
-Third-party exchange evaluates `token_exchange.claim_extraction.agent_subject_expression` after validated principal extraction and security capture finalization, before agent extraction, authorization, resources, grants or sessions. The default is:
+Third-party exchange and the delegation check evaluate `token_exchange.claim_extraction.agent_subject_expression` after validated principal extraction, before authorization, resources, grants or sessions. The default is:
 
 ```cel
 has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id
 ```
 
-A matching result returns `403 access_denied`, description `agent-subject tokens cannot be exchanged for third-party service tokens`, with no `error_uri` or human grant/session/provider access, even with same-text human state. Default detection also rejects equal-claim legacy, mapped-principal/unsigned human and trusted external issuer tokens. An evaluation error/timeout returns `500 server_error` (`identity_resolution/cel_evaluation_failed`); dynamic non-boolean output returns `500 server_error` (`identity_resolution/cel_configuration`). Neither is treated as false or consults human state. Compilation errors, static output types other than boolean/dynamic, and expressions that do not reference `subject_token.sub` fail startup.
+A matching result takes the agent-subject path: the agent's own grant, account link and the linked account's ceiling decide, with no human grant/session/provider access, even with same-text human state (see Agent-subject denials). Default detection also matches equal-claim legacy, mapped-principal/unsigned human and trusted external issuer tokens; such a token needs an agent grant and an account link to receive anything. An evaluation error/timeout returns `500 server_error` (`identity_resolution/cel_evaluation_failed`); dynamic non-boolean output returns `500 server_error` (`identity_resolution/cel_configuration`). Neither is treated as false or consults human state. Compilation errors, static output types other than boolean/dynamic, and expressions that do not reference `subject_token.sub` fail startup.
 
-A non-empty override **replaces the default entirely**. A configured expression must reference `subject_token.sub` (field selection, `has()`, or `subject_token["sub"]`); otherwise startup fails with a CEL configuration error, so `false`, `true`, or an `azp`-only comparison cannot be configured. Operators must retain broker agent-token matching, for example by preserving the default as a disjunct. **A non-matching override that references `sub`, such as `has(subject_token.sub) && subject_token.sub == 'nobody'`, removes categorical rejection and same-text human-credential isolation.** Existing checks can then read human grants/sessions and return consent errors. This is not supported third-party agent identity or guaranteed exchange success.
+A non-empty override **replaces the default entirely**. A configured expression must reference `subject_token.sub` (field selection, `has()`, or `subject_token["sub"]`); otherwise startup fails with a CEL configuration error, so `false`, `true`, or an `azp`-only comparison cannot be configured. Operators must retain broker agent-token matching, for example by preserving the default as a disjunct. **A non-matching override that references `sub`, such as `has(subject_token.sub) && subject_token.sub == 'nobody'`, sends those tokens down the human path and removes the agent-subject path and same-text human-credential isolation for them.** Existing checks can then read human grants/sessions and return consent errors; such a token never receives a service-account token.
 
 | Diagnostic detail | Failure stage | Exchange kind | External result |
 | --- | --- | --- | --- |
 | `subject_category_ineligible` | `client_authorization` | `impersonation` | Rule fall-through; no match is generic `403 access_denied`, no `error_uri` |
-| `subject_category_unsupported` | `identity_resolution` | `third_party` | `403 access_denied`, no `error_uri` |
+| `subject_category_unsupported` | `identity_resolution` | approval endpoints only | `403 forbidden` |
 | `opa_decision_invalid` | `client_authorization` | `impersonation` | `500 server_error`; later rules are not tried |
 | `opa_evaluation_failed` | `client_authorization` | `impersonation` | `500 server_error`; later rules are not tried |
 

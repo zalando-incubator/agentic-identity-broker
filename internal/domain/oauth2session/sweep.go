@@ -37,13 +37,16 @@ type SweepRequest struct {
 // SweepResult classifies every evaluated candidate exactly once:
 // Refreshed + Skipped + Failed == TotalEvaluated.
 type SweepResult struct {
-	Refreshed          int
-	Skipped            int
-	Failed             int
-	TotalEvaluated     int
-	DryRun             bool
-	EffectiveLookahead time.Duration
-	EffectivePageSize  int
+	Refreshed      int
+	Skipped        int
+	Failed         int
+	TotalEvaluated int
+	// ServiceAccountSessionsRemoved counts the Service Account Sessions removed, or that a dry run
+	// would remove. It is outside the refresh invariant.
+	ServiceAccountSessionsRemoved int
+	DryRun                        bool
+	EffectiveLookahead            time.Duration
+	EffectivePageSize             int
 }
 
 type SessionSweepService struct {
@@ -53,7 +56,20 @@ type SessionSweepService struct {
 	refreshedCounter metric.Int64Counter
 	failedCounter    metric.Int64Counter
 	skippedCounter   metric.Int64Counter
+
+	serviceAccountSessions ports.ServiceAccountSessionSweepRepository
+	agentGrants            ports.AgentGrantReader
+	agentLinks             ports.AgentServiceAccountLinkLoader
+	now                    func() time.Time
+	removedCounter         metric.Int64Counter
 }
+
+// Reasons why the sweep removes a Service Account Session.
+const (
+	serviceAccountRemovalGrantMissing = "grant_missing"
+	serviceAccountRemovalGrantExpired = "grant_expired"
+	serviceAccountRemovalLinkChanged  = "link_changed"
+)
 
 func NewSessionSweepService(expiry ports.UserSessionExpiryRepository, sessions *OAuth2SessionService, logger *slog.Logger) *SessionSweepService {
 	if logger == nil {
@@ -75,15 +91,141 @@ func NewSessionSweepService(expiry ports.UserSessionExpiryRepository, sessions *
 	if err != nil {
 		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.sweep.skipped", "error", err)
 	}
+	removed, err := meter.Int64Counter("oauth2session.sweep.service_account_sessions_removed",
+		metric.WithDescription("Service-account sessions removed by an admin sweep"), metric.WithUnit("{session}"))
+	if err != nil {
+		logger.Warn("metric instrument creation failed", "instrument", "oauth2session.sweep.service_account_sessions_removed", "error", err)
+	}
 	return &SessionSweepService{
 		expiry: expiry, sessions: sessions, logger: logger,
-		refreshedCounter: refreshed, failedCounter: failed, skippedCounter: skipped,
+		refreshedCounter: refreshed, failedCounter: failed, skippedCounter: skipped, removedCounter: removed,
 	}
 }
 
-// Sweep evaluates due sessions in expiry/ID order. A fixed threshold and the
-// locked refresh re-check ensure that concurrent refreshes are counted as skipped.
+// WithServiceAccountSessions enables the service-account pass: it removes the Service Account
+// Sessions whose agent grant is missing or expired or whose agent no longer links the account.
+func (s *SessionSweepService) WithServiceAccountSessions(sessions ports.ServiceAccountSessionSweepRepository, grants ports.AgentGrantReader,
+	links ports.AgentServiceAccountLinkLoader, now func() time.Time) *SessionSweepService {
+	s.serviceAccountSessions, s.agentGrants, s.agentLinks, s.now = sessions, grants, links, now
+	return s
+}
+
+// Sweep evaluates due human sessions in expiry/ID order, then runs the service-account pass. A
+// fixed threshold and the locked refresh re-check ensure that concurrent refreshes are counted as
+// skipped.
 func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (SweepResult, error) {
+	result, err := s.sweepHumanSessions(ctx, req)
+	if err != nil || s.serviceAccountSessions == nil {
+		return result, err
+	}
+	removed, err := s.sweepServiceAccountSessions(ctx, result.EffectivePageSize, req.DryRun)
+	result.ServiceAccountSessionsRemoved = removed
+	return result, err
+}
+
+// sweepServiceAccountSessions pages through agent-kind sessions and removes one when its agent
+// has no agent grant, the grant has expired, or the agent no longer links the session's account.
+// A stale grant removes nothing; the next exchange refuses it. A dry run counts without removing.
+// The conditional delete leaves a session that an exchange replaced after it was listed. Grants
+// and links are read once per agent and page, after the page is listed, so no page is judged on
+// what an earlier page read.
+func (s *SessionSweepService) sweepServiceAccountSessions(ctx context.Context, pageSize int, dryRun bool) (int, error) {
+	removed := 0
+	var after id.SessionID
+	for {
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
+		page, err := s.serviceAccountSessions.ListServiceAccountSessions(ctx, after, pageSize)
+		if err != nil {
+			return removed, s.abortServiceAccountPass(ctx, removed, err)
+		}
+		grants := make(map[id.AgentID]*storage.UserGrant)
+		links := make(map[id.AgentID]*storage.Agent)
+		for _, session := range page {
+			after = session.ID
+			agentID, reason, err := s.serviceAccountRemovalReason(ctx, session, grants, links)
+			if err != nil {
+				return removed, s.abortServiceAccountPass(ctx, removed, err)
+			}
+			if reason == "" {
+				continue
+			}
+			if dryRun {
+				removed++
+				continue
+			}
+			deleted, err := s.serviceAccountSessions.DeleteUnchanged(ctx, session.ID, session.UpdatedAt)
+			if err != nil {
+				return removed, s.abortServiceAccountPass(ctx, removed, err)
+			}
+			if !deleted {
+				continue
+			}
+			removed++
+			s.removedCounter.Add(context.WithoutCancel(ctx), 1, sweepMetricAttributes)
+			s.logger.InfoContext(ctx, "service-account session removed",
+				slog.String("event", "session.service_account.removed"),
+				slog.String("subject_category", string(id.SubjectCategoryAgent)),
+				slog.String("agent_id", agentID.String()),
+				slog.String("service_id", session.ServiceID.String()),
+				slog.String("service_account_id", session.ServiceAccountID.String()),
+				slog.String("session_id", session.ID.String()),
+				slog.String("reason", reason),
+				slog.String("triggered_by", string(RefreshTriggerSweep)),
+			)
+		}
+		if len(page) < pageSize {
+			return removed, nil
+		}
+	}
+}
+
+func (s *SessionSweepService) serviceAccountRemovalReason(ctx context.Context, session *storage.UserSession,
+	grants map[id.AgentID]*storage.UserGrant, links map[id.AgentID]*storage.Agent) (id.AgentID, string, error) {
+	agentID, err := id.ParseAgentID(session.Principal.String())
+	if err != nil || session.ServiceAccountID == nil {
+		return agentID, "", errors.New("service-account session has no canonical agent owner or source account")
+	}
+	grant, cached := grants[agentID]
+	if !cached {
+		grant, err = s.agentGrants.Get(ctx, agentID)
+		if err != nil && !errors.Is(err, ports.ErrNotFound) {
+			return agentID, "", err
+		}
+		grants[agentID] = grant
+	}
+	if grant == nil {
+		return agentID, serviceAccountRemovalGrantMissing, nil
+	}
+	if grant.ExpiredAt(s.now()) {
+		return agentID, serviceAccountRemovalGrantExpired, nil
+	}
+	agent, cached := links[agentID]
+	if !cached {
+		agent = &storage.Agent{ID: agentID}
+		if err := s.agentLinks.LoadServiceAccountLinks(ctx, []*storage.Agent{agent}); err != nil {
+			return agentID, "", err
+		}
+		links[agentID] = agent
+	}
+	if !agent.LinksAccount(session.ServiceID, *session.ServiceAccountID) {
+		return agentID, serviceAccountRemovalLinkChanged, nil
+	}
+	return agentID, "", nil
+}
+
+func (s *SessionSweepService) abortServiceAccountPass(ctx context.Context, removed int, err error) error {
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return ctx.Err()
+	}
+	failure := sessionOperationError(ctx, OperationSessionLookup, DetailRepositoryUnavailable, err)
+	s.logger.ErrorContext(ctx, "session sweep aborted", "event", "session.oauth2.sweep_aborted", "triggered_by", RefreshTriggerSweep,
+		"oauth2_session", sessionFailureMetadata(failure), "service_account_sessions_removed", removed)
+	return failure
+}
+
+func (s *SessionSweepService) sweepHumanSessions(ctx context.Context, req SweepRequest) (SweepResult, error) {
 	result := SweepResult{DryRun: req.DryRun}
 	if req.Lookahead == 0 {
 		req.Lookahead = s.sessions.config.RefreshLookahead
@@ -101,7 +243,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 	}
 
 	threshold := time.Now().Add(req.Lookahead)
-	sweepDue := func() time.Time { return threshold }
+	sweepDue := func(*storage.UserSession) time.Time { return threshold }
 	var cursor storage.SessionExpiryCursor
 	seen := make(map[id.SessionID]struct{})
 	// One canonical ID lookup per service and run.
@@ -144,7 +286,7 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 			seen[candidate.ID] = struct{}{}
 			if req.DryRun {
 				switch {
-				case candidate.RefreshRejected() || !candidate.AccessTokenExpiresBy(threshold):
+				case candidate.ClientIDInvalidated() || candidate.RefreshRejected() || !candidate.AccessTokenExpiresBy(threshold):
 					result.Skipped++
 				case !candidate.CanRefresh():
 					result.Failed++
@@ -158,12 +300,12 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 				var refreshErr error
 				if !candidate.CanRefresh() {
 					var needsRefresh bool
-					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, candidate.Principal, candidate.ServiceID, threshold)
+					needsRefresh, refreshErr = s.sessions.checkUnrefreshableSweepCandidate(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, threshold)
 					if refreshErr == nil && needsRefresh {
-						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
+						_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 					}
 				} else {
-					_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
+					_, refreshed, provider, refreshErr = s.sessions.refreshDueSession(refreshCtx, generationOf(candidate), candidate.Principal, candidate.ServiceID, sweepDue, RefreshTriggerSweep)
 				}
 				cancel()
 				if refreshErr != nil {
@@ -182,6 +324,10 @@ func (s *SessionSweepService) Sweep(ctx context.Context, req SweepRequest) (Swee
 						result.Failed++
 						s.failedCounter.Add(ctx, 1, metric.WithAttributes(sweepTrigger, serviceAttr(candidate.ServiceID),
 							attribute.String("failure_detail", string(metadata.Detail()))))
+						if errors.Is(refreshErr, errClientIDInvalidationAudited) {
+							// The credential_source_failed record reports this failure.
+							break
+						}
 						level := slog.LevelWarn
 						if metadata.Kind() == KindInternal || (metadata.Kind() == KindInfrastructure && metadata.Dependency() != DependencyProvider) {
 							level = slog.LevelError

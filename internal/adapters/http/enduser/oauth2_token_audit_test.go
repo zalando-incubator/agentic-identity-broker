@@ -240,7 +240,6 @@ func TestAgentSubjectRejectionDescription(t *testing.T) {
 		detail      tokenexchange.FailureDetail
 		description string
 	}{
-		{tokenexchange.DetailSubjectCategoryUnsupported, "agent-subject tokens cannot be exchanged for third-party service tokens"},
 		{tokenexchange.DetailSubjectCategoryIneligible, "impersonation not permitted"},
 	} {
 		t.Run(string(tc.detail), func(t *testing.T) {
@@ -248,6 +247,17 @@ func TestAgentSubjectRejectionDescription(t *testing.T) {
 			require.Equal(t, tc.description, tokenExchangeErrorDescription(err))
 		})
 	}
+}
+
+func TestAgentSubjectDenialDescriptionIsTheConstantOfItsCondition(t *testing.T) {
+	const description = "the granted access exceeds the ceiling of the linked service account"
+	diagnostic := tokenexchange.NewDiagnosticFor(id.SubjectCategoryAgent, tokenexchange.StageGrantAuthorization, tokenexchange.DetailAccountCeilingExceeded)
+	agent := tokenexchange.NewAccessDeniedError(description).WithObservation(diagnostic, tokenexchange.ServiceRef{},
+		tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryAgent, AgentID: id.NewAgentID()})
+	require.Equal(t, description, tokenExchangeErrorDescription(agent))
+	human := tokenexchange.NewAccessDeniedError("untrusted internal description").WithObservation(diagnostic, tokenexchange.ServiceRef{},
+		tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryHuman})
+	require.NotEqual(t, "untrusted internal description", tokenExchangeErrorDescription(human), "a human denial keeps today's generic descriptions")
 }
 
 func TestLogImpersonationSubjectCategory(t *testing.T) {

@@ -248,16 +248,35 @@ Content-Type: application/json
 {"error":"access_denied","error_description":"impersonation not permitted"}
 ```
 
-For an otherwise valid third-party exchange using the issued token as `subject_token`, resource `https://api.thirdparty.example.com`, and a fresh valid third-party client assertion, default detection rejects before agent extraction, authorization or human grant/session/provider access. A matching compliant override has the same result:
+### Agent-subject token exchange
+
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{"access_token":"eyJ…triage-v1","token_type":"Bearer",
+ "issued_token_type":"urn:ietf:params:oauth:token-type:access_token","expires_in":2642395,
+ "granted_permission_sets":{"770e8400-e29b-41d4-a716-446655440001":["880e8400-e29b-41d4-a716-446655440010"]},
+ "agent_id":"550e8400-e29b-41d4-a716-446655440000","subject_category":"agent"}
+```
+
+The response has no `principal` and no `scope`. `expires_in` is omitted when the stored JWT states no `exp`. A human exchange response gains `"subject_category":"human"` and is otherwise unchanged.
+
+Every refusal is `403 access_denied` with a constant description, no `error_uri`, no `scope` and `subject_category: agent`:
 
 ```http
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
 
-{"error":"access_denied","error_description":"agent-subject tokens cannot be exchanged for third-party service tokens"}
+{"error":"access_denied","error_description":"the granted access exceeds the ceiling of the linked service account","subject_category":"agent"}
 ```
 
-There is no `error_uri`: human consent cannot recover this denial. Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output instead return `500 server_error`, also without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) removes categorical rejection and same-text human-credential isolation. Existing checks may then consult human grants/sessions or return consent errors; this is not support for third-party agent identity or guaranteed exchange success.
+The descriptions are `the agent holds no grant for its own use`, `the agent's grant has expired`, `the agent's grant no longer matches the agent's declaration`, `the agent's grant does not cover the requested service`, `the agent links no service account for the requested service`, `the granted access exceeds the ceiling of the linked service account`, `the kind of the linked service account is not supported` and `the linked service account is not ready`. Human consent cannot recover these refusals; an administrator repairs them.
+
+Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output return `500 server_error`, without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path, which removes the agent-subject path and same-text human-credential isolation for them.
 
 See the [exchange concepts](../concepts/token-exchange.md#agent-subject-boundary), [diagnostic reference](../reference/token-exchange.md#agent-subject-boundary), and [detector example](../../examples/config/token-exchange.yaml).
 
@@ -290,6 +309,16 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 - `POST /oauth2/token`: recoverable token-exchange errors include `scope` when the agent may request the service. Local responses and JWT `scope` claims include granted virtual scopes. Refresh never widens: adding a scope returns `invalid_scope`. Narrowing applies to the access token only; the refresh token keeps its original scope. A virtual scope the refresh names is checked again: one that is no longer satisfied returns `invalid_scope`, and unverifiable usability of a selected service returns `server_error`. A named service the grant no longer selects returns `invalid_scope` even when its usability is unverifiable. None of these rotate the refresh token. Proxy refresh validates broker-prefixed syntax, current service existence and agent eligibility before forwarding: `400 invalid_scope` (`requested service scope is not permitted`) or lookup-failure `500 server_error` makes no upstream call. Valid virtual scopes are removed; ordinary-only requests add no lookup, and upstream response/rotation remain unchanged. No session-usability or grant-coverage check runs.
 - `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
 - `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
+
+## Client-ID Invalidation (End-User API 3.0.0)
+
+End-User API `3.0.0` is a breaking change. A user session stops working when the client ID that obtained its tokens is no longer current for its service. This happens after an Admin API change of the service's client ID, or when a filesystem service's client-ID file holds a different value. A revert does not restore the session.
+
+- `POST /oauth2/token`: an exchange for such a session returns `400 invalid_grant` with the service-specific reconnection `error_uri` and, when the agent may request the service, `scope`, even when the access token has not expired. These fields are the client contract. Earlier versions released the unexpired access token. The diagnostic `credential_identity_changed` is in broker logs and traces only, not in the response body.
+- `POST /api/third-party/{serviceId}/session/refresh`: returns `409 refresh_unavailable` and sends no provider request, even when a refresh token is stored. For a changed client-ID file, earlier versions returned `500 internal_error`.
+- Session listings report `requires_reauthentication: true` for such a session. The user reconnects the service to restore access.
+
+Response shapes do not change. Clients that already treat `invalid_grant` with an `error_uri` as a request for browser action need no change.
 
 ## Service Icons
 

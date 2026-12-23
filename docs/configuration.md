@@ -148,6 +148,10 @@ export IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CREDENTIAL_FILES='{"corporate-api":{"c
 ```
 
 Configuration validates types, canonical IDs, and paths without opening files. Unavailable files do not prevent startup or metadata operations.
+
+Before the broker releases or refreshes a token of a filesystem-sourced service, it reads the client-ID file and compares it with the client ID that obtained the session's tokens.
+If the values differ, or the session has no recorded client ID, the session stops working. The user must reconnect the service. A later revert of the file does not restore the session.
+If the client-ID file cannot be read, the request fails with a server error, and the session stays unchanged.
 Unknown-ID bindings create no services. Each filesystem service uses only its own exact canonical-ID binding.
 The broker infers no binding from a service UUID, display name, client ID, or filename.
 
@@ -319,7 +323,7 @@ Flags:
   -c, --config string       config file path (overrides IDENTITY_BROKER_CONFIG_PATH)
       --log-level string    log level: debug, info, warn, error
       --log-format string   log format: text, json
-      --third_party_oauth2.client_name string   broker/platform name for DCR only
+      --third_party_oauth2.client_name string   broker/platform name for DCR and hosted CIMD documents
   -h, --help               help for agentic-identity-broker
 ```
 
@@ -462,13 +466,15 @@ approved migration flow.
 
 #### Protected-Resource Discovery Configuration
 
-`third_party_oauth2.client_name` identifies the broker or its platform for dynamic client registration (DCR). It does not identify a third-party service.
+`third_party_oauth2.client_name` identifies the broker or its platform for dynamic client registration (DCR) and in hosted CIMD documents. It does not identify a third-party service.
 
 | Option | Type | Default Value | Valid Values | Required? | Environment Variable | CLI Flag | Description |
 |--------|------|---------------|--------------|-----------|----------------------|----------|-------------|
-| `third_party_oauth2.client_name` | string | Unset | Non-blank name for DCR | For DCR only | `IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CLIENT_NAME` | `--third_party_oauth2.client_name` | Broker-wide `client_name` sent in DCR requests, never the service `display_name`. |
+| `third_party_oauth2.client_name` | string | Unset | Non-blank name | For DCR; recommended for hosted CIMD | `IDENTITY_BROKER_THIRD_PARTY_OAUTH2_CLIENT_NAME` | `--third_party_oauth2.client_name` | Broker-wide `client_name` sent in DCR requests and published in hosted CIMD documents, never the service `display_name`. |
 
 If DCR is selected, an absent or whitespace-only name stops the attempt before registration. Startup, manual services, and hosted CIMD do not require this name. A service's `display_name` cannot replace it.
+
+Hosted CIMD documents carry the name as `client_name` when it is non-blank and omit it otherwise. The MCP authorization specification requires `client_name` in a client metadata document, and authorization servers that enforce it reject a document without one. Set the name if you use CIMD services. The broker allows providers to cache the document for five minutes, but each provider applies its own caching rules, so a changed name can take longer to reach it.
 
 The YAML key, environment variable, and CLI flag supply the same client name. The CLI flag overrides the environment variable, which overrides YAML. The example uses YAML.
 
@@ -1740,7 +1746,7 @@ has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == su
 
 The scalar setting supports YAML, `IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_AGENT_SUBJECT_EXPRESSION`, and `--token_exchange.claim_extraction.agent_subject_expression`. Explicit CLI overrides environment, which overrides YAML, which overrides the evaluator default; an unchanged CLI flag does not shadow a lower source. Environment/CLI work with no YAML key or file. An explicitly empty highest-precedence value selects the evaluator default, not a lower source. Rule lists remain YAML-only.
 
-The expression compiles once at startup. Syntax errors, undeclared variables, a static output type other than boolean/dynamic, or an expression that does not reference `subject_token.sub` fail startup. Evaluation uses the existing CEL timeout. Runtime errors/timeouts return `500 server_error` (`identity_resolution/cel_evaluation_failed`); dynamic non-boolean output returns `500 server_error` (`identity_resolution/cel_configuration`). Neither is treated as false. Matching tokens receive `403 access_denied` (`identity_resolution/subject_category_unsupported`) without `error_uri`, before any grant/session/provider access. The default matches all broker agent-subject tokens, but also legacy human, mapped-principal/unsigned human and trusted external issuer tokens with equal `sub`/`agent_id`; fix identity collisions through the migration guide, not consent fabrication.
+The expression compiles once at startup. Syntax errors, undeclared variables, a static output type other than boolean/dynamic, or an expression that does not reference `subject_token.sub` fail startup. Evaluation uses the existing CEL timeout. Runtime errors/timeouts return `500 server_error` (`identity_resolution/cel_evaluation_failed`); dynamic non-boolean output returns `500 server_error` (`identity_resolution/cel_configuration`). Neither is treated as false. A matching token takes the agent-subject path at token exchange and in the delegation check: the broker checks the agent's own agent grant, its account link and the linked service account's ceiling, and hands out that account's token; it never reads a human grant or session for it, and its denials carry no `error_uri`. The approval endpoints still reject a matching token with `403`. The default matches all broker agent-subject tokens, but also legacy human, mapped-principal/unsigned human and trusted external issuer tokens with equal `sub`/`agent_id`; fix identity collisions through the migration guide, not consent fabrication.
 
 A non-empty override **replaces the default entirely**. A configured expression must reference `subject_token.sub` (field selection, `has()`, or `subject_token["sub"]`); otherwise startup fails with a CEL configuration error, so `false`, `true`, or an `azp`-only comparison cannot be configured. Keep broker agent-token matching, for example:
 
@@ -1753,7 +1759,9 @@ token_exchange:
       (has(subject_token.token_use) && subject_token.token_use == 'machine')
 ```
 
-**Warning:** A non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) removes categorical rejection and protection against same-text human-credential access. Existing checks may then consult matching human grants/sessions and return consent errors; this is not support for third-party agent identity or guaranteed exchange success. See [token-exchange examples](../examples/config/token-exchange.yaml), [concepts](concepts/token-exchange.md), [reference](reference/token-exchange.md), and [token endpoint](api/enduser-api.md#agent-subject-token-exchange).
+**Warning:** Every token the detector matches is treated as an agent acting for itself. The broker takes the agent from `agent_id_expression` and does not compare `sub` with the agent UUID, so a matched token receives the linked service account's token of the agent that `agent_id_expression` names, as far as that agent's grant, account link and ceiling allow. Widen the detector, as in the `token_use` example above, only for tokens whose issuer you trust to name the right agent.
+
+**Warning:** An override must keep matching broker self tokens. A non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path: they no longer reach the agent-subject path, and the protection against same-text human-credential access is gone. Existing checks may then consult matching human grants/sessions and return consent errors; such a token never receives a service-account token. See [token-exchange examples](../examples/config/token-exchange.yaml), [concepts](concepts/token-exchange.md), [reference](reference/token-exchange.md), and [token endpoint](api/enduser-api.md#agent-subject-token-exchange).
 
 **Configuration block** (nested under `oauth2_authorization_server`, `local` mode only):
 
