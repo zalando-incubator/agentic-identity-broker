@@ -549,7 +549,7 @@ Content-Type: application/json
 
 **Decision record**
 
-- **FR-001**: A new ADR, written with status Accepted, MUST record this feature's decisions and MUST supersede in part: ADR `20261218-132438-agent-subject-token-exchange` decision 7, only in that a Token Source may now sign, call a token endpoint and narrow, and decision 9, only its sentence that a service-account session is never renewed; ADR `20261125-154231-service-accounts-stored-jwt` decision 5 (the summary is no longer one shape) and, if Q5 is accepted, decision 6 (stored status facts beside the derived status). It MUST state that the broker signs assertions only for presentation at a provider's token endpoint and stays no issuer for downstream services, that every other decision of those ADRs stays in force, and that spec 018's service-level Google credential is not used.
+- **FR-001**: A new ADR, written with status Accepted, MUST record this feature's decisions and MUST supersede in part: ADR `20261218-132438-agent-subject-token-exchange` decision 7, only in that a Token Source may now sign, call a token endpoint and narrow, and decision 9, only its sentence that a service-account session is never renewed; ADR `20261125-154231-service-accounts-stored-jwt` decision 5 (the summary is no longer one shape) and decision 6 (stored status facts beside the derived status). It MUST state that the broker signs assertions only for presentation at a provider's token endpoint and stays no issuer for downstream services, that every other decision of those ADRs stays in force, and that spec 018's service-level Google credential is not used.
 
 **Kinds, formats and credential validation**
 
