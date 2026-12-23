@@ -300,11 +300,11 @@ type ruleResult struct {
 }
 
 // recordAuthorization records which engine, and for OPA which revision, decided this rule.
-func (r *ruleResult) recordAuthorization(authz authorization) {
-	r.engine = authz.engine()
-	if opa, ok := authz.(opaAuthorization); ok {
-		r.policyLabel = opa.revision.Label()
-		r.policyAdmissionID = opa.revision.AdmissionID()
+func (r *ruleResult) recordAuthorization(decision authorizationDecision) {
+	r.engine = decision.engine
+	if decision.revision != nil {
+		r.policyLabel = decision.revision.Label()
+		r.policyAdmissionID = decision.revision.AdmissionID()
 	}
 }
 
@@ -426,8 +426,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		}
 	}
 
-	res.recordAuthorization(authz)
-	authorized, err := authz.evaluate(ctx, policyInputs{
+	decision, err := authz.evaluate(ctx, policyInputs{
 		clientClaims:      clientClaims,
 		actorClaims:       actorClaims,
 		subjectClaims:     subjectClaims,
@@ -437,6 +436,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		http:              req.HTTP,
 		agent:             agent,
 	})
+	res.recordAuthorization(decision)
 	if errors.Is(err, policyenvelope.ErrMalformedQuery) {
 		res.abort = invalidRequest("malformed query string")
 		return res
@@ -445,7 +445,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		res.abort = originError(ctx, serverError("authorization evaluation failed"), err, tokenexchange.StageClientAuthorization, authorizationFailureDetail(err))
 		return res
 	}
-	if !authorized {
+	if !decision.allowed {
 		res.failure = accessDenied("impersonation not authorized by policy")
 		return res
 	}

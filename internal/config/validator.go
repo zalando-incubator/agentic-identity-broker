@@ -93,7 +93,7 @@ func Validate(cfg *ports.Config) error {
 	// Configured token exchange publishes the AuthZEN endpoints, whose identifier and
 	// evaluation URL are derived from the end-user public URL (ADR 048 §1).
 	tokenExchange := &cfg.TokenExchange
-	if issuerURI != "" && tokenExchange.ClaimExtraction.PrincipalExpression != "" && (tokenExchange.Authorization.CEL.Expression != "" || tokenExchange.Authorization.Type == "opa") {
+	if issuerURI != "" && tokenExchange.ClaimExtraction.PrincipalExpression != "" && (tokenExchange.Authorization.CEL.Expression != "" || tokenExchange.Authorization.UsesOPA()) {
 		if err := validateAuthZENPublicBase(cfg.Server.EndUser.PublicURL); err != nil {
 			return err
 		}
@@ -1082,7 +1082,7 @@ func validateImpersonationConfig(cfg *ports.ImpersonationConfig, mode servermode
 			return formatValidationError(rbase+".name", rule.Name, "unique rule name across rules", nil)
 		}
 		seenNames[rule.Name] = true
-		opaRules = opaRules || rule.Authorization.Type == "opa"
+		opaRules = opaRules || rule.Authorization.UsesOPA()
 		if err := validateImpersonationRule(rule, rbase, security); err != nil {
 			return err
 		}
@@ -1111,7 +1111,7 @@ func validateImpersonationAuthorization(rule *ports.ImpersonationRuleConfig, rba
 	if err := impersonation.ValidateAuthorization(rule.Authorization); err != nil {
 		return impersonationFieldError(fmt.Sprintf("%s (%s).authorization", rbase, rule.Name), err)
 	}
-	if rule.Authorization.Type == "cel" && rule.Authorization.CEL.Expression == "" {
+	if rule.Authorization.Type == ports.AuthorizationTypeCEL && rule.Authorization.CEL.Expression == "" {
 		return formatValidationError(rbase+".authorization.cel.expression", "", "non-empty CEL authorization expression", nil)
 	}
 	return nil

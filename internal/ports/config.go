@@ -887,6 +887,12 @@ type OPAPolicyLocation struct {
 	Path string `mapstructure:"path"`
 }
 
+// Values of authorization.type at the token-exchange caller policy and at each impersonation rule.
+const (
+	AuthorizationTypeCEL = "cel"
+	AuthorizationTypeOPA = "opa"
+)
+
 // ImpersonationAuthorizationConfig is one impersonation rule's authorization: exactly one of a
 // CEL predicate and an OPA decision.
 type ImpersonationAuthorizationConfig struct {
@@ -895,6 +901,12 @@ type ImpersonationAuthorizationConfig struct {
 	CEL  CELAuthorizationConfig       `mapstructure:"cel"`
 	OPA  ImpersonationRuleOPADecision `mapstructure:"opa"`
 }
+
+// UsesCEL reports whether the type has a CEL stage. An empty type is invalid in a rule.
+func (c ImpersonationAuthorizationConfig) UsesCEL() bool { return c.Type == AuthorizationTypeCEL }
+
+// UsesOPA reports whether the type has an OPA stage.
+func (c ImpersonationAuthorizationConfig) UsesOPA() bool { return c.Type == AuthorizationTypeOPA }
 
 // ImpersonationRuleOPADecision names one rule's decision in the shared OPA engine. Defaults are
 // applied at use, not by the loader.
@@ -1048,6 +1060,14 @@ type AuthorizationConfig struct {
 	// OPA is independent of the impersonation and ExtProc engines.
 	OPA TokenExchangeOPAConfig `mapstructure:"opa"`
 }
+
+// UsesCEL reports whether the type has a CEL stage. An empty type selects CEL.
+func (c AuthorizationConfig) UsesCEL() bool {
+	return c.Type == "" || c.Type == AuthorizationTypeCEL
+}
+
+// UsesOPA reports whether the type has an OPA stage.
+func (c AuthorizationConfig) UsesOPA() bool { return c.Type == AuthorizationTypeOPA }
 
 // CELAuthorizationConfig defines CEL-based authorization for token exchange.
 // CEL expressions are used to authorize gateways (identified by client_assertion) to perform token exchange.

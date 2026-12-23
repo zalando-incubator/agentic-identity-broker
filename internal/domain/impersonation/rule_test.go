@@ -83,5 +83,5 @@ func TestCompileRuleSkipsCELBindingChecksForOPARules(t *testing.T) {
 	require.NotNil(t, compiled.opa)
 	assert.Nil(t, compiled.authz)
 	assert.True(t, compiled.authorizationFor(nil, nil).bindsSubjectField("sub"))
-	assert.Equal(t, "opa", compiled.authorizationFor(nil, nil).engine())
+	assert.IsType(t, opaAuthorization{}, compiled.authorizationFor(nil, nil))
 }

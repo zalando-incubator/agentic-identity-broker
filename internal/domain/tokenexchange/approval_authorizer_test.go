@@ -53,8 +53,13 @@ type approvalPolicyDouble struct {
 	authorize func(context.Context, CallerPolicyInput) (PolicyDecisionRecord, error)
 }
 
-func (p approvalPolicyDouble) Engine() string       { return p.engine }
-func (p approvalPolicyDouble) PostResolution() bool { return p.engine == "opa" }
+func (p approvalPolicyDouble) policy() *CallerPolicy {
+	if p.engine == "opa" {
+		return &CallerPolicy{afterResolution: p}
+	}
+	return &CallerPolicy{beforeResolution: p}
+}
+
 func (p approvalPolicyDouble) Authorize(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
 	return p.authorize(ctx, in)
 }
@@ -141,7 +146,7 @@ func newApprovalAuthorizerFixture(t *testing.T, engine, operation string) *appro
 }
 
 func (f *approvalAuthorizerFixture) service() *ApprovalAuthorizationService {
-	return NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	return NewApprovalAuthorizationService(f.validator, f.extraction, f.policy.policy(), slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 }
 
 func (f *approvalAuthorizerFixture) records(t *testing.T) []map[string]any {
@@ -387,7 +392,7 @@ func TestApprovalAuthorizer_MalformedQueryIsARequestError(t *testing.T) {
 
 func TestApprovalAuthorizer_RequiresLogger(t *testing.T) {
 	f := newApprovalAuthorizerFixture(t, "opa", "approval_create")
-	_, err := NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, nil).Authorize(f.ctx, f.req)
+	_, err := NewApprovalAuthorizationService(f.validator, f.extraction, f.policy.policy(), nil).Authorize(f.ctx, f.req)
 	var authErr *ApprovalAuthorizationError
 	require.ErrorAs(t, err, &authErr)
 	assert.Equal(t, 503, authErr.Status)

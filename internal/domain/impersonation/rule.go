@@ -62,7 +62,7 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 	var timeout time.Duration
 	var authz *authorizationProgram
 	var opa *ports.PolicyDecisionRef
-	if cfg.Authorization.Type == engineOPA {
+	if cfg.Authorization.UsesOPA() {
 		ref := opaDecisionRef(cfg)
 		opa = &ref
 	} else {
@@ -72,7 +72,6 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 		if err != nil {
 			return nil, fmt.Errorf("authorization: %w", err)
 		}
-		authz.rule = cfg.Name
 	}
 
 	roles := make(map[ports.CredentialRole]*compiledRole, len(cfg.Roles))
@@ -262,14 +261,14 @@ func under(base string, err error) error {
 // Fields are relative to the rule's authorization block.
 func ValidateAuthorization(auth ports.ImpersonationAuthorizationConfig) error {
 	switch auth.Type {
-	case engineCEL:
+	case ports.AuthorizationTypeCEL:
 		if auth.OPA != (ports.ImpersonationRuleOPADecision{}) {
 			return &ConfigFieldError{Field: "opa", Expected: `empty when authorization.type is "cel"`}
 		}
 		if t := auth.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
 			return &ConfigFieldError{Field: "cel.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
 		}
-	case engineOPA:
+	case ports.AuthorizationTypeOPA:
 		if auth.CEL != (ports.CELAuthorizationConfig{}) {
 			return &ConfigFieldError{Field: "cel", Expected: `empty when authorization.type is "opa"`}
 		}

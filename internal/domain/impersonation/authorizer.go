@@ -11,14 +11,20 @@ import (
 // authorization is one rule's authorization decision. CEL rules hold a static implementation
 // compiled at startup.
 type authorization interface {
-	// label is the rule name, for diagnostics and audit.
-	label() string
-	// engine is the audit authorization_engine value.
-	engine() string
-	evaluate(ctx context.Context, in policyInputs) (bool, error)
+	// evaluate returns a complete decision record also with an error.
+	evaluate(ctx context.Context, in policyInputs) (authorizationDecision, error)
 	// bindsSubjectField reports whether the rule may use the unverified subject field ("sub" or
 	// "email").
 	bindsSubjectField(field string) bool
+}
+
+// authorizationDecision is one rule's result with the engine that ran last.
+type authorizationDecision struct {
+	allowed bool
+	// engine is the audit authorization_engine value.
+	engine string
+	// revision is nil unless the OPA stage was reached.
+	revision ports.PolicyRevision
 }
 
 // policyInputs carries the validated request facts an authorization decision may use.
@@ -47,20 +53,18 @@ type opaAuthorization struct {
 	publicURL *url.URL
 }
 
-func (a opaAuthorization) label() string { return a.rule }
-
-func (a opaAuthorization) engine() string { return engineOPA }
-
 func (a opaAuthorization) bindsSubjectField(string) bool { return true }
 
-func (a opaAuthorization) evaluate(ctx context.Context, in policyInputs) (bool, error) {
+func (a opaAuthorization) evaluate(ctx context.Context, in policyInputs) (authorizationDecision, error) {
+	decision := authorizationDecision{engine: engineOPA, revision: a.revision}
 	input, err := buildPolicyInput(in, a.publicURL)
 	if err != nil {
-		return false, err
+		return decision, err
 	}
 	action, err := a.revision.Evaluate(ctx, a.rule, input)
 	if err != nil {
-		return false, err
+		return decision, err
 	}
-	return action == ports.PolicyAllow, nil
+	decision.allowed = action == ports.PolicyAllow
+	return decision, nil
 }

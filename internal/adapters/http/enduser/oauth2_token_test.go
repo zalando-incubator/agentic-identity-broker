@@ -2450,12 +2450,14 @@ func TestOAuth2TokenHandler_OPAHTTPFactsAndOutcomes(t *testing.T) {
 			}, "https://broker.example.com")
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, policy.Close(context.Background())) })
+			callerPolicy, err := tokenexchange.NewCallerPolicy(ports.AuthorizationConfig{Type: "opa"}, nil, policy)
+			require.NoError(t, err)
 			repo := &tokenHTTPResourceRepo{oauth2TokenProviderRepo: &oauth2TokenProviderRepo{}, service: &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID()}}
 			agentRepo := &stubAgentRepo{err: ports.ErrNotFound}
 			if tc.missingGrant {
 				agentRepo = &stubAgentRepo{agent: &storage.Agent{ID: agentID}}
 			}
-			service := newTokenExchangeServiceForContextPropagationTest(t, keySet, repo, agentRepo).WithCallerPolicy(policy, nil)
+			service := newTokenExchangeServiceForContextPropagationTest(t, keySet, repo, agentRepo).WithCallerPolicy(callerPolicy, nil)
 			handler := &OAuth2TokenHandler{TokenExchange: service, Logger: slog.New(slog.DiscardHandler)}
 			claims := map[string]any{"iss": "https://auth.example.com", "aud": "agentic-identity-broker", "sub": "alice", "azp": agentID.String(), "exp": time.Now().Add(time.Hour), "iat": time.Now()}
 			form := url.Values{

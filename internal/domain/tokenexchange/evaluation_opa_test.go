@@ -24,8 +24,6 @@ type evaluationCallerPolicy struct {
 	onAuthorize func()
 }
 
-func (*evaluationCallerPolicy) Engine() string       { return "opa" }
-func (*evaluationCallerPolicy) PostResolution() bool { return true }
 func (p *evaluationCallerPolicy) Authorize(_ context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
 	p.inputs = append(p.inputs, in)
 	if p.onAuthorize != nil {
@@ -44,7 +42,7 @@ func (p *evaluationEncryptionProbe) Decrypt(context.Context, []byte, map[string]
 	return nil, errors.New("evaluation must not decrypt provider credentials")
 }
 
-func newOPAEvaluationService(t *testing.T, f *evaluationFixture, policy CallerPolicy) *AccessEvaluationService {
+func newOPAEvaluationService(t *testing.T, f *evaluationFixture, policy CallerPolicyStage) *AccessEvaluationService {
 	t.Helper()
 	svc := f.newService(t)
 	provider := &callerResourceProbe{ThirdpartyOAuth2ProviderRepository: f.serviceRepo}
@@ -53,7 +51,7 @@ func newOPAEvaluationService(t *testing.T, f *evaluationFixture, policy CallerPo
 	svc.resolver.providerService = thirdparty.NewThirdpartyOAuth2ProviderService(
 		provider, encryption, newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler),
 	).WithUserSessions(sessions)
-	svc.resolver.WithCallerPolicy(policy, f.canonical)
+	svc.resolver.WithCallerPolicy(opaOnlyPolicy(t, policy), f.canonical)
 	t.Cleanup(func() {
 		assert.Zero(t, provider.credentialReads)
 		assert.Zero(t, encryption.decrypts)
@@ -329,7 +327,7 @@ func TestOPAExchangeAndEvaluationFaultPrecedence(t *testing.T) {
 						}
 					}
 					source := &callerSource{revision: revision}
-					f.svc.WithCallerPolicy(&opaCallerPolicy{source: source}, canonical)
+					f.svc.WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: source}), canonical)
 					wantDetail := DetailOPADecisionInvalid
 					switch fault {
 					case "timeout":

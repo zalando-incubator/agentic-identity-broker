@@ -92,7 +92,7 @@ func opaResolver(t *testing.T, f *evaluationFixture, rev *callerRevision) (*Gran
 	r.providerService = newTestProviderService(probe)
 	t.Cleanup(func() { assert.Zero(t, probe.credentialReads, "resolution must not read provider credentials") })
 	src := &callerSource{revision: rev}
-	r.WithCallerPolicy(&opaCallerPolicy{source: src}, f.canonical)
+	r.WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: src}), f.canonical)
 	r.serviceScope = func(*model.ThirdpartyOAuth2ProviderEntity) string {
 		return "https://broker.example.com/sessions/repo-api"
 	}
@@ -517,7 +517,7 @@ func TestOPAResolverAgentSubjectPolicyInput(t *testing.T) {
 	f := newAgentSubjectFixture(t)
 	f.celExpr = "false"
 	rev := &callerRevision{action: ports.PolicyAllow}
-	r := f.resolver(t).WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: rev}}, f.canonical)
+	r := f.resolver(t).WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: &callerSource{revision: rev}}), f.canonical)
 	resolved, err := r.Resolve(t.Context(), GrantResolutionRequest{
 		SubjectToken: f.selfToken(t, nil), ClientAssertion: f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
 		Resource: evaluationResource, GrantType: TokenExchangeGrantType, Operation: "exchange", RequireCallingPeer: true,

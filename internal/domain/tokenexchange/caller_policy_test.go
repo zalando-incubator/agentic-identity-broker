@@ -7,9 +7,56 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// opaOnlyPolicy is the caller policy of type "opa" with the given stage.
+func opaOnlyPolicy(t *testing.T, stage CallerPolicyStage) *CallerPolicy {
+	t.Helper()
+	policy, err := NewCallerPolicy(ports.AuthorizationConfig{Type: ports.AuthorizationTypeOPA}, nil, stage)
+	require.NoError(t, err)
+	return policy
+}
+
+func TestNewCallerPolicyMapsTypeToStages(t *testing.T) {
+	cel, opa := NewCELCallerPolicy(nil), CallerPolicyStage(unwiredOPACallerPolicy{})
+	for _, tc := range []struct {
+		name     string
+		typ      string
+		cel, opa CallerPolicyStage
+		valid    bool
+	}{
+		{"default", "", cel, nil, true},
+		{"cel", "cel", cel, nil, true},
+		{"opa", "opa", nil, opa, true},
+		{"cel without its stage", "cel", nil, nil, false},
+		{"cel with a surplus stage", "cel", cel, opa, false},
+		{"opa without its stage", "opa", nil, nil, false},
+		{"opa with a surplus stage", "opa", cel, opa, false},
+		{"unknown type", "opa+cel", nil, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy, err := NewCallerPolicy(ports.AuthorizationConfig{Type: tc.typ}, tc.cel, tc.opa)
+			if !tc.valid {
+				require.Error(t, err)
+				assert.Nil(t, policy)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.cel, policy.beforeResolution)
+			assert.Equal(t, tc.opa, policy.afterResolution)
+		})
+	}
+}
+
+func TestCallerPolicyWithoutStagesFailsClosed(t *testing.T) {
+	record, err := (&CallerPolicy{}).Authorize(t.Context(), CallerPolicyInput{})
+	tokenErr := assertOriginDiagnostic(t, err, "server_error", OutcomeInfrastructureError, StageClientAuthorization, DetailOPAEvaluationFailed)
+	assert.Equal(t, "caller policy is unavailable", tokenErr.Description())
+	assert.Equal(t, PolicyDecisionRecord{}, record)
+}
 
 func TestCELCallerPolicyCompatibility(t *testing.T) {
 	t.Parallel()
@@ -28,8 +75,6 @@ func TestCELCallerPolicyCompatibility(t *testing.T) {
 			evaluator, err := NewCELEvaluator(cfg)
 			require.NoError(t, err)
 			policy := NewCELCallerPolicy(evaluator)
-			assert.Equal(t, "cel", policy.Engine())
-			assert.False(t, policy.PostResolution())
 			for _, kind := range []struct{ typ, operation string }{
 				{"token_exchange", "exchange"}, {"token_exchange", "evaluation"}, {"tool_approval", "create"}, {"tool_approval", "sync"},
 			} {

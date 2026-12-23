@@ -41,7 +41,7 @@ import (
 // Thread-safe: All methods are safe for concurrent use. The service maintains
 // no mutable state, only dependency references.
 type TokenExchangeService struct {
-	callerPolicy CallerPolicy
+	callerPolicy *CallerPolicy
 	canonicalIDs ServiceCanonicalIDReader
 	capabilities capability.Resolver
 	// jwtValidator validates JWT signatures and claims
@@ -143,12 +143,12 @@ var authorizationRegoIdentifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 func ValidateAuthorization(cfg ports.AuthorizationConfig) error {
 	const base = "token_exchange.authorization."
 	switch cfg.Type {
-	case "", "cel":
+	case "", ports.AuthorizationTypeCEL:
 		if cfg.OPA != (ports.TokenExchangeOPAConfig{}) {
 			return errors.New(base + `opa: must be empty when type is "cel"`)
 		}
 		return nil
-	case "opa":
+	case ports.AuthorizationTypeOPA:
 	default:
 		return errors.New(base + `type: must be "cel" or "opa"`)
 	}
@@ -195,7 +195,7 @@ func (s *TokenExchangeService) WithAgentSubject(deps AgentSubjectDependencies) *
 }
 
 // WithCallerPolicy selects caller authorization and its canonical-ID projection reader.
-func (s *TokenExchangeService) WithCallerPolicy(policy CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *TokenExchangeService {
+func (s *TokenExchangeService) WithCallerPolicy(policy *CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *TokenExchangeService {
 	s.callerPolicy = policy
 	s.canonicalIDs = canonicalIDs
 	return s
@@ -209,8 +209,8 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 		consentBaseURL = s.oauth2SessionService.GetCallbackBaseURL()
 	}
 	callerPolicy := s.callerPolicy
-	if callerPolicy == nil && s.config != nil && s.config.Authorization.Type == "opa" {
-		callerPolicy = unwiredOPACallerPolicy{}
+	if callerPolicy == nil && s.config != nil {
+		callerPolicy = unwiredCallerPolicy(s.config.Authorization, s.celEvaluator)
 	}
 	return &GrantResolver{
 		callerPolicy:         callerPolicy,
