@@ -358,12 +358,6 @@ sessions:
 ```
 
 The cache is warmed asynchronously at startup and then refreshed by one ETag long-poll loop. A failed refresh, malformed response, missing approval identity, or failed one-time consume denies the request. `ciba_required`, batches, and header-only requests never enter the approval elicitation flow.
-
-A policy can also [ask a decision model about a call](/docs/guides/assess-tool-calls) before it
-decides. This is disabled by default and requires Agentgateway v1.7.0 or later if Agentgateway
-supplies the decision endpoint. In the `auto_approve` mode only, the policy can then let a call
-that would otherwise be `approval_required` proceed. Such a call creates no pending approval and
-returns no elicitation.
 ## Agents acting as themselves
 
 An agent can call an MCP with its own token, issued by `client_credentials` or by self-agent
@@ -427,9 +421,7 @@ and the gateway forwards nothing. See
 details and recovery targets.
 
 Agents never obtain human approval. A tool that the policy marks `approval_required` is refused
-for an agent; no approval is created and no token is forwarded. The same applies to a tool for which
-the policy asks for an [assessment](/docs/guides/assess-tool-calls) in the `guidance` or
-`auto_approve` mode.
+for an agent; no approval is created and no token is forwarded.
 
 ### Exchange-result reuse
 

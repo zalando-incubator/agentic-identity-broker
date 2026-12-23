@@ -106,10 +106,8 @@ internal/extproc/
 ├── approval/gate.go                 # Gate in two steps (D-01)
 ├── approval/cache.go                # Lookup of a matching pending approval (D-07)
 ├── config/                          # New keys, defaults (with the default questions), validation
-├── server/server.go                 # Assessment in the approval branch, response observation
-└── httpclient/                      # Option for a client with its own trace propagator (D-03)
+└── server/server.go                 # Assessment in the approval branch, response observation
 cmd/extproc-token-exchange/root.go   # Wiring
-internal/telemetryhttp/transport.go  # Transport with a fixed propagator, for the decision endpoint
 
 internal/domain/approval/toolpattern/              # Arguments hash with its canonical form (D-07)
 
@@ -132,9 +130,8 @@ of the broker does not change.
 
 **Structure Decision**: The feature uses the existing structure. ExtProc gets one new package,
 because the assessment is one cohesive subject with no existing owner. The package receives its
-dependencies through constructors, and `root.go` connects them. The server uses the assessor of
-the package directly, and it gets the approval steps of an assessed call through one small
-interface (`AssessmentGate`).
+dependencies through constructors, and `root.go` connects them. The server calls the package
+through one small interface, as it calls the authorizer and the gate today.
 
 Five seams need care:
 

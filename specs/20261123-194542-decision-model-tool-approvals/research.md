@@ -91,8 +91,7 @@ it into two steps. This change is a refactoring without a behavior change (Phase
 | An assessment in the broker | — | Not used. It is against the direction of issue #206. |
 | A gateway webhook | — | Not used. It moves the policy contract out of this repository. |
 
-**Evidence**: A verification test (`policy_function_verification_test.go`, replaced by
-`internal/extproc/assessment/policy_function_test.go` and `example_policy_test.go`) passed on
+**Evidence**: `internal/extproc/authorization/policy_function_verification_test.go` passed on
 2026-12-22 with the OPA library of the repository (`v1.22.4`), for the prepared query and for the
 SDK path:
 
@@ -739,8 +738,7 @@ The verification cases record their observations with `AddReportEntry`. Run them
 see the values.
 
 The verification of the policy function (D-01) ran on 2026-12-22 on Linux (amd64) with the OPA
-library `v1.22.4` of the repository. The tests of `internal/extproc/assessment/` replaced that test
-file when the function got into the code.
+library `v1.22.4` of the repository. The test file stays in the repository.
 
 | Command | Result |
 |---|---|
