@@ -64,11 +64,12 @@ func permitDecision() tokenexchange.GrantDecision {
 		Kind:   tokenexchange.DecisionPermit,
 		MaxAge: 15,
 		Context: &tokenexchange.GrantContext{
-			Subject:        tokenexchange.GrantSubject{ID: "alice@example.com"},
-			Agent:          tokenexchange.GrantEntityRef{ID: "550e8400-e29b-41d4-a716-446655440000"},
-			Resource:       tokenexchange.GrantResource{ServiceID: "880e8400-e29b-41d4-a716-446655440010", ResourceURI: "https://api.example.com/repos", Scopes: []string{}},
-			Grant:          tokenexchange.GrantDetails{ID: "990e8400-e29b-41d4-a716-446655440020", UpdatedAt: "2026-10-26T09:59:00Z"},
-			PermissionSets: []tokenexchange.GrantPermissionSet{{ID: "770e8400-e29b-41d4-a716-446655440001", Services: []tokenexchange.GrantService{}}},
+			SubjectCategory: id.SubjectCategoryHuman,
+			Subject:         &tokenexchange.GrantSubject{ID: "alice@example.com"},
+			Agent:           tokenexchange.GrantEntityRef{ID: "550e8400-e29b-41d4-a716-446655440000"},
+			Resource:        tokenexchange.GrantResource{ServiceID: "880e8400-e29b-41d4-a716-446655440010", ResourceURI: "https://api.example.com/repos", Scopes: []string{}},
+			Grant:           tokenexchange.GrantDetails{ID: "990e8400-e29b-41d4-a716-446655440020", UpdatedAt: "2026-10-26T09:59:00Z"},
+			PermissionSets:  []tokenexchange.GrantPermissionSet{{ID: "770e8400-e29b-41d4-a716-446655440001", Services: []tokenexchange.GrantService{}}},
 			GrantedCapabilities: []tokenexchange.GrantEntityRef{
 				{ID: "9a7e0000-0000-4000-8000-000000000002", CanonicalID: "google-calendar-edit"},
 				{ID: "9a7e0000-0000-4000-8000-000000000001", CanonicalID: "google-calendar-view"},
@@ -613,4 +614,85 @@ func TestAuthZENConfiguration_RequestSpecificTraceResponseIsNotCached(t *testing
 		}
 		assert.Equal(t, want, rec.Header().Get("Cache-Control"), "a cache must not replay another request's traceresponse")
 	}
+}
+
+func agentDecisionAuthorization() tokenexchange.AuthorizationRef {
+	return tokenexchange.AuthorizationRef{
+		SubjectCategory:  id.SubjectCategoryAgent,
+		AgentID:          id.MustParseAgentID("550e8400-e29b-41d4-a716-446655440000"),
+		GrantID:          id.MustParseGrantID("aa0e8400-e29b-41d4-a716-446655440030"),
+		GrantVersion:     2,
+		ServiceAccountID: id.MustParseServiceAccountID("990e8400-e29b-41d4-a716-446655440040"),
+	}
+}
+
+func TestAuthZENEvaluation_AgentPermitRendersCategoryWithoutSubject(t *testing.T) {
+	t.Parallel()
+	version := int64(2)
+	decision := tokenexchange.GrantDecision{
+		Kind: tokenexchange.DecisionPermit, MaxAge: 60, Diagnostic: tokenexchange.SuccessDiagnostic(tokenexchange.ExchangeThirdParty),
+		Authorization: agentDecisionAuthorization(),
+		Context: &tokenexchange.GrantContext{
+			SubjectCategory: id.SubjectCategoryAgent,
+			Agent:           tokenexchange.GrantEntityRef{ID: "550e8400-e29b-41d4-a716-446655440000", CanonicalID: "triage-bot"},
+			Resource:        tokenexchange.GrantResource{ServiceID: "880e8400-e29b-41d4-a716-446655440010", ResourceURI: "https://mcp.platform.example.com/issues", Scopes: []string{"read"}},
+			Grant:           tokenexchange.GrantDetails{ID: "aa0e8400-e29b-41d4-a716-446655440030", Version: &version, UpdatedAt: "2026-12-18T09:00:00Z"},
+			PermissionSets:  []tokenexchange.GrantPermissionSet{},
+			GrantedCapabilities: []tokenexchange.GrantEntityRef{
+				{ID: "660e8400-e29b-41d4-a716-446655440001", CanonicalID: "platform-read"},
+			},
+		},
+	}
+	rec, logs := serveEvaluation(t, &stubEvaluator{decision: decision}, newEvaluationRequest(validEvaluationBody()))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	permit := body["context"].(map[string]any)
+	assert.Equal(t, "agent", permit["subject_category"])
+	assert.NotContains(t, permit, "subject")
+	assert.InDelta(t, 2, permit["grant"].(map[string]any)["version"], 0)
+
+	var record map[string]any
+	require.NoError(t, json.Unmarshal([]byte(logs), &record))
+	keys := make([]string, 0, len(record))
+	for key := range record {
+		keys = append(keys, key)
+	}
+	assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "subject_category", "agent_id", "grant_id", "grant_version",
+		"service_account_id", "token_exchange.operation", "token_exchange.outcome", "token_exchange.recovery_action",
+		"token_exchange.recovery_target", "token_exchange.grant.updated_at", "access_evaluation.decision", "access_evaluation.max_age"}, keys)
+	assert.NotContains(t, record, "principal", "an agent subject has no principal key")
+	assert.Equal(t, "agent", record["subject_category"])
+	assert.Equal(t, "990e8400-e29b-41d4-a716-446655440040", record["service_account_id"])
+	assert.InDelta(t, 2, record["grant_version"], 0)
+}
+
+func TestAuthZENEvaluation_AgentDenialOmitsReasonUser(t *testing.T) {
+	t.Parallel()
+	decision := tokenexchange.GrantDecision{
+		Kind: tokenexchange.DecisionDeny, Detail: tokenexchange.DetailAccountLinkMissing, Authorization: agentDecisionAuthorization(),
+		Diagnostic: tokenexchange.NewDiagnosticFor(id.SubjectCategoryAgent, tokenexchange.StageGrantAuthorization, tokenexchange.DetailAccountLinkMissing),
+	}
+	rec, logs := serveEvaluation(t, &stubEvaluator{decision: decision}, newEvaluationRequest(validEvaluationBody()))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.JSONEq(t, `{"decision":false,"context":{"subject_category":"agent","reason_admin":{"code":"account_link_missing"}}}`, rec.Body.String())
+	var record map[string]any
+	require.NoError(t, json.Unmarshal([]byte(logs), &record))
+	assert.Equal(t, "tokenexchange.access_evaluation.denied", record["event"])
+	assert.Equal(t, "INFO", record["level"])
+	assert.Equal(t, "account_link_missing", record["token_exchange.failure_detail"])
+	assert.Equal(t, "agent_delegation", record["token_exchange.recovery_target"])
+	assert.NotContains(t, record, "principal")
+}
+
+func TestAuthZENEvaluation_HumanDenialGainsOnlyTheCategory(t *testing.T) {
+	t.Parallel()
+	decision := tokenexchange.GrantDecision{
+		Kind: tokenexchange.DecisionDeny, Detail: tokenexchange.DetailGrantMissing, ConsentURL: "https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000",
+		Authorization: tokenexchange.AuthorizationRef{SubjectCategory: id.SubjectCategoryHuman, Principal: "alice@example.com"},
+	}
+	rec, _ := serveEvaluation(t, &stubEvaluator{decision: decision}, newEvaluationRequest(validEvaluationBody()))
+	assert.JSONEq(t, `{"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"grant_missing"},
+		"reason_user":{"consent_url":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}}}`, rec.Body.String())
 }

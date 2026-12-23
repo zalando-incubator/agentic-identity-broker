@@ -394,8 +394,9 @@ func (f *authzenFixture) ExpectDenial(resp *helpers.AuthZENResponse, code string
 	Expect(resp.Body).To(Equal(map[string]any{
 		"decision": false,
 		"context": map[string]any{
-			"reason_admin": map[string]any{"code": code},
-			"reason_user":  map[string]any{"consent_url": f.ConsentURL()},
+			"subject_category": "human",
+			"reason_admin":     map[string]any{"code": code},
+			"reason_user":      map[string]any{"consent_url": f.ConsentURL()},
 		},
 	}))
 }

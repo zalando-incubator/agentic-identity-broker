@@ -355,3 +355,12 @@ func TestUserGrant_ValidateForCreate(t *testing.T) {
 		})
 	}
 }
+
+func TestUserGrant_ExpiredAt(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	later, earlier := now.Add(time.Second), now.Add(-time.Second)
+	assert.False(t, (&UserGrant{}).ExpiredAt(now), "an indefinite grant never expires")
+	assert.False(t, (&UserGrant{ValidUntil: &later}).ExpiredAt(now))
+	assert.True(t, (&UserGrant{ValidUntil: &now}).ExpiredAt(now), "a grant has expired from its valid_until instant on")
+	assert.True(t, (&UserGrant{ValidUntil: &earlier}).ExpiredAt(now))
+}
