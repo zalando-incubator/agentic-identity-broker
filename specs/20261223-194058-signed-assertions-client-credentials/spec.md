@@ -30,7 +30,7 @@ Every answer below comes from #478, #475 or a merged contract. The source is nam
 - Q: How long is a signed assertion valid, and is it stored? → A: At most one hour by requirement; the broker uses one fixed, short lifetime below that limit for every assertion. An assertion is made for one token request, is sent only to the token endpoint and is never stored, cached, logged or returned. Source: #475 Requirements ("lifetime at most one hour"); `coding-standards/LOGGING.md` (an assertion is a credential).
 - Q: Which scopes does the broker ask for? → A: Exactly the effective scopes of the request, as the agent-subject decision of step 3 resolved them, including the agent's scope cap. It never asks for the ceiling and never for more than the ceiling. **(merged contract)** Source: ADR `20261218-132438-agent-subject-token-exchange` decision 3 (c) and decision 7 ("A source receives the account and the effective scopes"); #478 "Minting follows the grant".
 - Q: How are the new kinds' ceilings compared with the granted access? → A: Literally, as a set, for both `jwt_bearer` and `client_credentials`. A Google ceiling must list the read-only Drive scope as well as the full one. Source: #478 "Minting follows the grant" ("The comparison is literal for plain scopes … only GitHub App levels are ordered").
-- Q: Can an administrator set whether an account narrows? → A: No. Narrowing is derived from kind and format: `none` for `signed_jwt`, by requested scope for the three new credential shapes. Source: #478 "Service accounts belong to services"; step 1 FR-003.
+- Q: Can an administrator set whether an account narrows? → A: No. Narrowing is derived from kind and format: `none` for `signed_jwt`, by requested scope for the new formats. Source: #478 "Service accounts belong to services"; step 1 FR-003.
 - Q: What happens when the provider returns a token that carries more than the broker asked for? → A: The exchange succeeds and the excess is recorded in the audit record of that exchange (`excess_scopes`), as for a stored JWT. The broker does not refuse. Source: #478 Trade-offs ("Least privilege at the token or at the gateway … A strict mode that refuses instead can be added later"); **(merged contract)** ADR `20261218-132438-agent-subject-token-exchange` decision 7.
 - Q: When is a cached token reused, now that tokens differ per agent? → A: Under the unchanged rule of step 3: same agent and service, same account, same account version, same effective scopes, token not expired. The scopes compared are the ones the token was requested for, not the ones the provider reported. One agent's token is never served to another agent. **(merged contract)** Source: ADR `20261218-132438-agent-subject-token-exchange` decisions 6 and 8.
 - Q: When does a rotated key or secret take effect? → A: On the next exchange that reaches the broker. Every credential change raises the account version, and a session from an earlier version is never reused. Tokens the provider issued earlier stay valid at the provider until they expire; the broker stops handing them out. **(merged contract)** Source: ADR `20261218-132438-agent-subject-token-exchange` decision 6 and Consequences.
@@ -49,7 +49,8 @@ The design does not decide these five points. The maintainer accepted the recomm
 
 - Q: Is a service-account token renewed on demand only, or also in the background? → A: On demand only. The exchange obtains a new token when the cached one has expired or expires within a fixed margin of 60 seconds. No background job requests tokens for agents: it would obtain provider tokens without the request-time checks having just passed, and step 3 made those checks the only authority. #478 says "re-minting in the background, the same mechanism that refreshes user sessions"; ADR `20261218-132438-agent-subject-token-exchange` decision 9 keeps background refresh on human sessions, and this answer follows it. Rejected alternative: a background renewal pass. Recorded in FR-025, User Story 5 Scenario 1.
 - Q: Where does `scope` travel for the `private_key` format? → A: As the `scope` request parameter of RFC 7523 §2.1, with no `scope` claim in the assertion. Only `google_service_account_json` puts `scope` in the assertion, as Google requires. Recorded in FR-018.
-- Q: How does a `client_credentials` account send its client secret? → A: `token_endpoint_auth_method` accepts `client_secret_basic` (the default when a `client_secret` is given), `client_secret_post` and `private_key_jwt`. Recorded in FR-007.
+- Q: How does a `client_credentials` account send its client secret? → A: In the `Authorization` header (`client_secret_basic`, the default) or in the request body (`client_secret_post`), as the credential's `token_endpoint_auth_method` states. Authentication with a key is the format `private_key_jwt` (see the next answer). Recorded in FR-007.
+- Q: How does the API select the credential shape of a `client_credentials` account: by `kind`, as #478 writes, or by `format`, as the merged schema does? → A: By `format`, as the merged Admin API and the stored credential document do. Every credential and every credential summary carries `format`, and `kind` selects which formats are accepted. `client_credentials` accepts two formats: `client_secret` and `private_key_jwt`. **(merged contract)** #478 shows this credential without `format` and selects the key variant with `token_endpoint_auth_method: private_key_jwt`; the merged shape wins, so a request without `format` is refused. Answered by the maintainer on 2026-12-23 ("take the existing shape grounded in code"). Recorded in FR-002, FR-007, FR-011, API-002, API-003.
 - Q: What happens when a token response states a `scope` that lacks a requested scope? → A: The token is refused: not handed out, not cached, and the exchange fails with the class "provider response invalid". This mirrors the human path, where a session without the effective provider scopes is not usable. Rejected alternative: hand the narrower token out. Recorded in FR-022, User Story 5 Scenario 7.
 - Q: Does this feature show a failed token request on the account's status? → A: Yes. The status resource gains the class and time of the last failed token request and the time of the last successful one. The derived `status` stays `ready`: a failed request never makes the account `failed`, because a `failed` account is denied without a new attempt and could not recover by itself. Recording these facts does not change the account's version or ETag, and needs one migration. Recorded in FR-015, API-005, DB-002, User Story 5 Scenario 9.
 
@@ -101,10 +102,10 @@ An administrator registers a machine client that a provider issued, with its cli
 
 **Acceptance Scenarios**:
 
-1. **Given** a `client_credentials` account with a client ID and a client secret, **When** a linked agent's self token is exchanged, **Then** the service's token endpoint receives one request with the client-credentials grant type, the account's client ID and secret as client authentication in the configured way, and the effective scopes as `scope`; and the agent receives the returned token.
-2. **Given** a `client_credentials` account with `private_key_jwt`, **When** a linked agent's self token is exchanged, **Then** the token endpoint receives a client-credentials request whose client assertion verifies with the account's public key, names the client ID as issuer and subject and carries the key ID, and no client secret is sent.
+1. **Given** a `client_credentials` account with format `client_secret`, a client ID and a client secret, **When** a linked agent's self token is exchanged, **Then** the service's token endpoint receives one request with the client-credentials grant type, the account's client ID and secret as client authentication in the configured way, and the effective scopes as `scope`; and the agent receives the returned token.
+2. **Given** a `client_credentials` account with format `private_key_jwt`, **When** a linked agent's self token is exchanged, **Then** the token endpoint receives a client-credentials request whose client assertion verifies with the account's public key, names the client ID as issuer and subject and carries the key ID, and no client secret is sent.
 3. **Given** an agent that links a `client_credentials` account, **When** an administrator writes an agent grant whose access exceeds that account's ceiling, and then one within it, **Then** the first write is refused with the ceiling reason of step 2 and the second is accepted; no write is refused for an unsupported kind.
-4. **Given** a created `client_credentials` account, **When** an administrator reads it, **Then** its summary shows the client ID and the authentication method (and, for `private_key_jwt`, the key ID and key fingerprint), its narrowing is by requested scope, and no response contains the secret or the key.
+4. **Given** a created `client_credentials` account, **When** an administrator reads it, **Then** its summary shows the format and the client ID, the authentication method for `client_secret`, and the key ID and key fingerprint for `private_key_jwt`, its narrowing is by requested scope, and no response contains the secret or the key.
 
 ---
 
@@ -121,7 +122,7 @@ An administrator who pastes a weak key, a key that does not fit the stated algor
 1. **Given** a service, **When** an administrator submits a `private_key` credential whose key is an RSA key below 2048 bits, an EC key on another curve than P-256, an encrypted PEM, or text that is no private key, **Then** each write is refused with `400`, the message names the key rule, nothing is stored, and neither the response nor any log record contains the key or a part of it.
 2. **Given** a service, **When** an administrator submits a `private_key` credential whose `algorithm` does not fit the key type, or that lacks `issuer`, `subject`, `audience`, `token_endpoint` or `key_id`, or whose `token_endpoint` is not an acceptable token endpoint URL, **Then** each write is refused with `400` and a message that names the member.
 3. **Given** a service, **When** an administrator submits a `google_service_account_json` credential that fails a spec 018 check, lacks `private_key_id`, or holds a private key that is not an RSA key of at least 2048 bits, **Then** each write is refused with `400` and a message that names the rule, and nothing is stored.
-4. **Given** a service, **When** an administrator submits a `client_credentials` credential with neither a secret nor a key, with both, with `private_key_jwt` and no key ID, or with an unknown `token_endpoint_auth_method`, **Then** each write is refused with `400` and a message that names the rule.
+4. **Given** a service, **When** an administrator submits a `client_credentials` credential with no `format`, with format `client_secret` and no secret, with format `private_key_jwt` and no key or no key ID, with a member of the other format, or with an unknown `token_endpoint_auth_method`, **Then** each write is refused with `400` and a message that names the rule.
 5. **Given** a service, **When** an administrator submits a credential that does not belong to the stated kind (a `client_credentials` credential on `jwt_bearer` or the reverse), an update that states another kind than the account has, or a `signed_jwt` with `use: assertion`, **Then** each write is refused with `400` as in step 1 and the stored account is unchanged.
 6. **Given** an account with a broker-signed credential and an agent that has exchanged once, **When** an administrator replaces the key and the agent exchanges again, **Then** the summary shows the new key ID and fingerprint, the token endpoint receives an assertion that verifies with the new public key only, and the token obtained with the earlier key is not returned again.
 
@@ -433,7 +434,7 @@ Content-Type: application/json
   "canonical_id": "billing-m2m",
   "kind": "client_credentials",
   "scopes": ["invoices:read", "invoices:write"],
-  "credential": { "client_id": "broker-billing", "client_secret": "…synthetic…" }
+  "credential": { "format": "client_secret", "client_id": "broker-billing", "client_secret": "…synthetic…" }
 }
 
 HTTP/1.1 201 Created
@@ -448,6 +449,7 @@ ETag: "1"
   "scopes": ["invoices:read", "invoices:write"],
   "narrowing": "scope",
   "credential_summary": {
+    "format": "client_secret",
     "client_id": "broker-billing",
     "token_endpoint_auth_method": "client_secret_basic"
   },
@@ -476,7 +478,7 @@ Content-Type: application/json
 
 The account could obtain `invoices:write`; the broker asks for `invoices:read` only, because that is what the grant of `invoice-bot` covers.
 
-**Observable result**: `invoice-bot` receives `bil_…1` with `expires_in: 1800`. With `"token_endpoint_auth_method": "private_key_jwt"`, `private_key_pem` and `key_id` in the credential instead of the secret, the same request carries `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` with `iss` and `sub` `broker-billing`, and no `Authorization` header.
+**Observable result**: `invoice-bot` receives `bil_…1` with `expires_in: 1800`. With `"format": "private_key_jwt"`, `client_id`, `private_key_pem` and `key_id` as the credential, the same request carries `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` with `iss` and `sub` `broker-billing`, and no `Authorization` header.
 
 ### Journey 4 — a wrong key at the provider, seen and repaired (User Story 5, Scenarios 5.4, 5.8 and 5.9; User Story 4, Scenario 4.6)
 
@@ -553,12 +555,12 @@ Content-Type: application/json
 
 **Kinds, formats and credential validation**
 
-- **FR-002**: The `jwt_bearer` kind MUST accept three credential formats: the unchanged `signed_jwt`, and the new `private_key` and `google_service_account_json`. The broker MUST accept a second kind, `client_credentials`. `kind` selects which credentials are accepted; a credential that does not belong to the stated kind MUST be refused. `kind` stays fixed after creation.
+- **FR-002**: The `jwt_bearer` kind MUST accept three credential formats: the unchanged `signed_jwt`, and the new `private_key` and `google_service_account_json`. The broker MUST accept a second kind, `client_credentials`, with the formats `client_secret` and `private_key_jwt`. Every credential MUST carry `format`. `kind` selects which credentials are accepted; a credential that does not belong to the stated kind MUST be refused. `kind` stays fixed after creation.
 - **FR-003**: The `signed_jwt` format and its `use` member MUST stay exactly as step 1 defined them. `use: assertion` MUST stay refused.
 - **FR-004**: A `private_key` credential MUST carry `issuer`, `subject`, `audience`, `token_endpoint`, `algorithm`, `key_id` and `private_key_pem`, each non-empty. `algorithm` MUST be `RS256` or `ES256`. `token_endpoint` MUST satisfy the rules the broker applies to a service's token endpoint URL.
 - **FR-005**: A private key, in any credential of this feature, MUST be one unencrypted PEM-encoded key that parses as an RSA key of at least 2048 bits or as an EC key on curve P-256. An RSA key signs with RS256 only and a P-256 key with ES256 only; a stated `algorithm` that does not fit the key MUST be refused. An encrypted PEM, several PEM blocks, a public key, a certificate and any other key type MUST be refused. A size limit MUST be checked before parsing.
 - **FR-006**: A `google_service_account_json` credential MUST carry `service_account_json`. It MUST pass the checks of spec 018 (size at most 32 KB before parsing, valid JSON, `type` equal to `service_account`, non-empty `client_email`, `private_key`, `token_uri` and `client_id`), its `private_key` MUST satisfy FR-005 as an RSA key, its `private_key_id` MUST be non-empty, and its `token_uri` MUST satisfy the same URL rules as FR-004. Members of the JSON that this feature does not use are stored unchanged and never interpreted.
-- **FR-007**: A `client_credentials` credential MUST carry `client_id` and exactly one of two authentications: a `client_secret`, or `token_endpoint_auth_method: private_key_jwt` with `private_key_pem` (FR-005) and `key_id`. With a secret, `token_endpoint_auth_method` MAY state `client_secret_basic` (the default) or `client_secret_post`. A credential with both, with neither, or with a method that does not fit what it carries MUST be refused.
+- **FR-007**: A `client_credentials` credential MUST carry `format` and `client_id`. Format `client_secret` MUST carry `client_secret` and MAY carry `token_endpoint_auth_method`, which accepts `client_secret_basic` (the default) and `client_secret_post`. Format `private_key_jwt` MUST carry `private_key_pem` (FR-005) and `key_id` and no secret. A credential without `format`, with a member of the other format, or with another `token_endpoint_auth_method` MUST be refused.
 - **FR-008**: Every refused write MUST store nothing, MUST leave an existing account unchanged, and MUST answer with a constant message per failed rule that names the member and never contains the submitted key, secret, JSON, or a part of them. Errors of the parsing libraries MUST NOT be returned or logged.
 - **FR-009**: An update that carries a credential MUST replace the stored credential in place, whatever its format within the account's kind, recompute the summary and the derived narrowing, and raise the account version, as in step 1. An update without a credential MUST keep it. **(merged contract)**
 - **FR-010**: The ceiling of an account of either kind MUST stay a non-empty list of unique, non-empty scopes, compared literally as a set. The broker MUST NOT compare the ceiling with anything inside the credential and MUST NOT ask the provider what the credential may obtain.
@@ -568,7 +570,8 @@ Content-Type: application/json
 - **FR-011**: No response MUST contain a private key, a client secret, the Google JSON or a signed assertion. Every representation of an account MUST carry a credential summary:
   - `private_key`: format, issuer, subject, audience, token endpoint, algorithm, key ID and key fingerprint;
   - `google_service_account_json`: format, service-account e-mail, key ID (`private_key_id`), token endpoint and key fingerprint;
-  - `client_credentials`: client ID and authentication method, and for `private_key_jwt` also key ID and key fingerprint.
+  - `client_secret`: format, client ID and authentication method (`client_secret_basic` or `client_secret_post`);
+  - `private_key_jwt`: format, client ID, key ID and key fingerprint.
 - **FR-012**: A key fingerprint MUST be computed from the public key only, MUST change whenever the key changes, and MUST be equal for equal keys. A client secret MUST have no fingerprint and no other derived value in any representation.
 - **FR-013**: `narrowing` MUST be derived and not settable: `none` for `signed_jwt`, and a value meaning "by requested scope" for `private_key`, `google_service_account_json` and `client_credentials`.
 - **FR-014**: The derived status of an account whose credential states no expiry MUST be `ready`, with `credential_expires_at` `null`. A failed token request MUST NOT change the derived status.
@@ -617,7 +620,7 @@ Content-Type: application/json
 
 **Documentation**
 
-- **FR-033**: The end-user documentation MUST describe the two kinds and the four credential shapes, what each summary shows, how narrowing by requested scope works and what `excess_scopes` means, how renewal works, the failure classes and what an administrator does for each, and that the broker signs assertions for the provider's token endpoint only. The configuration and API references MUST be updated with the contract.
+- **FR-033**: The end-user documentation MUST describe the two kinds and the five credential formats, what each summary shows, how narrowing by requested scope works and what `excess_scopes` means, how renewal works, the failure classes and what an administrator does for each, and that the broker signs assertions for the provider's token endpoint only. The configuration and API references MUST be updated with the contract.
 - **FR-034**: The documentation MUST contain Google Docs as the worked example, following Journey 1, and MUST state these provider facts: the service account sees only documents shared with it or placed in a Shared Drive it is a member of; it has no Drive storage of its own, so everything an agent creates must be created in a Shared Drive; the ceiling must list each Google scope literally, including a read-only scope beside the full one; acting as a user through domain-wide delegation is not offered; and Google's own audit log shows the service account, not the agent.
 
 ### Domain Model *(if applicable - document before API or database design)*
@@ -707,7 +710,7 @@ sequenceDiagram
 - **Credential Format** (existing): gains `private_key` and `google_service_account_json`.
 - **Signed Assertion** (new): a JWT the broker signs with an account's private key for one token request. Never stored, logged or returned.
 - **Assertion Grant** (new): the RFC 7523 §2.1 token request that presents an assertion and asks for the effective scopes.
-- **Client Authentication Variant** (new): how a `client_credentials` account authenticates at the token endpoint: client secret or `private_key_jwt`.
+- **Client Authentication Variant** (new): the two Credential Formats of the `client_credentials` kind, `client_secret` and `private_key_jwt`: how the account authenticates at the token endpoint.
 - **Key Fingerprint** (new): digest of an account's public key in the Credential Summary. Distinct from the stored-JWT fingerprint, which is a digest of the token.
 - **Narrowing** (existing): gains the value "by requested scope".
 - **Token Request Failure Class** (new term for existing values): why a token request failed, in the classes of FR-027.
@@ -727,8 +730,8 @@ The glossary of `ARCHITECTURE.md` and `AGENTS.md` MUST gain the new terms and MU
 Changes are formalized in `api/admin/openapi.yaml` and approved by the maintainer before implementation (Principles IV and X). Member names below are proposals unless #478 fixes them.
 
 - **API-001**: `ServiceAccountRequest.kind` and `ServiceAccount.kind` gain `client_credentials`.
-- **API-002**: The write-only credential gains the shapes `private_key`, `google_service_account_json` (both with `format`, fixed by #478) and the `client_credentials` credential (`client_id`, and `client_secret` or `token_endpoint_auth_method` with `private_key_pem` and `key_id`, fixed by #478). The `client_credentials` credential carries no `format` in #478; the merged schema discriminates credentials by `format` alone. How the contract selects the shape for `client_credentials` (by `kind` at the request level, as #478 writes, or by a `format` on every credential, as the merged schema does) is an approval item. **(merged contract differs)**
-- **API-003**: `CredentialSummary` gains one shape per new credential (FR-011). The same discriminator question as API-002 applies to the `client_credentials` summary.
+- **API-002**: The write-only credential stays one `oneOf` discriminated by `format`, as merged. It gains `private_key` and `google_service_account_json` for kind `jwt_bearer` (members fixed by #478), and `client_secret` and `private_key_jwt` for kind `client_credentials` (FR-007). A format that does not belong to the stated kind is refused. The two `client_credentials` format names are proposals. **(merged contract)**
+- **API-003**: `CredentialSummary` stays discriminated by `format` and gains one shape per new format (FR-011). **(merged contract)**
 - **API-004**: `narrowing` gains one value for "by requested scope"; proposed name `scope`.
 - **API-005**: `ServiceAccountStatus` gains an optional object for the last token request (proposed: `last_token_request` with `succeeded_at`, `failed_at`, `failure_class`). `status` and `failure_reason` keep their values and meaning.
 - **API-006**: The validation-error examples gain one example per new rule (FR-004 to FR-007). The messages `credential.format must be signed_jwt` and `kind must be jwt_bearer` change to name the accepted values.
