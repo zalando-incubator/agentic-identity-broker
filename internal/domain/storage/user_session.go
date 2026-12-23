@@ -91,6 +91,13 @@ type UserSession struct {
 
 	PrincipalKind id.PrincipalKind `json:"-" db:"principal_kind"`
 
+	// ServiceAccountID, ServiceAccountVersion and RequestedScopes are set on every agent-kind
+	// session (a Service Account Session) and nil on every human session: the account and
+	// account version the token came from, and the effective scopes it was obtained for.
+	// RequestedScopes is non-nil, possibly empty, on an agent-kind session.
+	ServiceAccountID      *id.ServiceAccountID `json:"-" db:"service_account_id"`
+	ServiceAccountVersion *int64               `json:"-" db:"service_account_version"`
+	RequestedScopes       []string             `json:"-" db:"requested_scopes"`
 	// ClientIdentityEpoch is the service's Client Identity Epoch when the session was established.
 	ClientIdentityEpoch int64 `json:"-" db:"client_identity_epoch"`
 	// ClientIDInvalidatedAt records when the broker read a different client ID from the service's
@@ -189,7 +196,59 @@ func (s *UserSession) Validate() error {
 	if s.TokenType == "" {
 		return errors.New("token_type is required")
 	}
+	return s.validateServiceAccountSource()
+}
+
+// validateServiceAccountSource requires the source account, its version and the requested
+// scopes on every agent-kind session and forbids them on every human session. An agent-kind
+// session never carries a refresh token.
+func (s *UserSession) validateServiceAccountSource() error {
+	if s.PrincipalKind == id.PrincipalKindAgent {
+		if s.ServiceAccountID == nil || s.ServiceAccountID.IsZero() || s.ServiceAccountVersion == nil ||
+			*s.ServiceAccountVersion < 1 || s.RequestedScopes == nil {
+			return errors.New("agent session requires its service-account source: account, version and requested scopes")
+		}
+		if len(s.EncryptedRefreshToken) > 0 {
+			return errors.New("agent session cannot carry a refresh token")
+		}
+		return nil
+	}
+	if s.ServiceAccountID != nil || s.ServiceAccountVersion != nil || s.RequestedScopes != nil {
+		return errors.New("human session cannot carry a service-account source")
+	}
 	return nil
+}
+
+// Reusable reports whether a Service Account Session may serve a request that checked the given
+// account, account version and effective scopes: it came from that account at that version, was
+// obtained for the same scopes as a set, and its token has not expired at now. A human session
+// is never reusable this way.
+func (s *UserSession) Reusable(accountID id.ServiceAccountID, accountVersion int64, effectiveScopes []string, now time.Time) bool {
+	if s.PrincipalKind != id.PrincipalKindAgent || s.ServiceAccountID == nil || s.ServiceAccountVersion == nil {
+		return false
+	}
+	if *s.ServiceAccountID != accountID || *s.ServiceAccountVersion != accountVersion {
+		return false
+	}
+	if !sameScopeSet(s.RequestedScopes, effectiveScopes) {
+		return false
+	}
+	return s.AccessTokenExpiresAt == nil || now.Before(*s.AccessTokenExpiresAt)
+}
+
+func sameScopeSet(a, b []string) bool {
+	set := make(map[string]struct{}, len(a))
+	for _, scope := range a {
+		set[scope] = struct{}{}
+	}
+	other := make(map[string]struct{}, len(b))
+	for _, scope := range b {
+		if _, ok := set[scope]; !ok {
+			return false
+		}
+		other[scope] = struct{}{}
+	}
+	return len(set) == len(other)
 }
 
 // RefreshRejected reports an observed terminal provider rejection of the stored refresh token.

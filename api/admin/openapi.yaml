@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.2.1
+  version: 4.3.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -32,6 +32,14 @@ info:
     it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
+
+    ### Service-Account Sessions in the Session Sweep (Admin API 4.3.0)
+
+    `POST /api/sessions/sweep` also removes service-account sessions, the tokens the broker
+    obtained for agents through their linked service accounts, when the agent has no agent
+    grant, its grant has expired, or it no longer links the account the session came from. The
+    result gains the required count `service_account_sessions_removed`. The change is additive.
+    Every other admin contract is unchanged.
 
     ### Agent Self-Grants and Service-Account Links (Admin API 4.2.0)
 
@@ -3539,6 +3547,15 @@ paths:
         infrastructure failure or the request lacks an operator principal. The response contains
         only counts and never token material.
 
+        **Service-account sessions**: After the refresh pass, the sweep removes each
+        service-account session whose agent has no agent grant, whose agent grant has expired,
+        or whose agent no longer links the account the session came from. A grant that no longer
+        matches the agent's declaration removes nothing, and a stored-JWT session is otherwise
+        left as it is; the next exchange decides. Service-account sessions are never refresh
+        candidates and are counted only in `service_account_sessions_removed`. This pass pages
+        with `page_size`, ignores `lookahead_duration`, and with `dry_run: true` counts without
+        removing.
+
         Every invocation is audit-logged with the operator principal.
       operationId: sweepSessions
       tags:
@@ -3581,6 +3598,7 @@ paths:
                     skipped: 3
                     failed: 1
                     total_evaluated: 46
+                    service_account_sessions_removed: 0
                     dry_run: false
                 all_failed:
                   summary: Every candidate failed (still 200)
@@ -3589,6 +3607,7 @@ paths:
                     skipped: 0
                     failed: 7
                     total_evaluated: 7
+                    service_account_sessions_removed: 0
                     dry_run: false
                 dry_run:
                   summary: Dry run
@@ -3597,7 +3616,17 @@ paths:
                     skipped: 0
                     failed: 4
                     total_evaluated: 124
+                    service_account_sessions_removed: 0
                     dry_run: true
+                service_account_sessions:
+                  summary: One human session refreshed, two service-account sessions removed
+                  value:
+                    refreshed: 1
+                    skipped: 0
+                    failed: 0
+                    total_evaluated: 1
+                    service_account_sessions_removed: 2
+                    dry_run: false
         '400':
           description: Invalid request body
           content:
@@ -5954,10 +5983,12 @@ components:
         - skipped
         - failed
         - total_evaluated
+        - service_account_sessions_removed
         - dry_run
       description: |
         Summary of one sweep. `refreshed + skipped + failed = total_evaluated`. Sessions outside
         the lookahead window are not evaluated and appear in no count.
+        `service_account_sessions_removed` is outside that invariant.
       properties:
         refreshed:
           type: integer
@@ -5979,6 +6010,14 @@ components:
           format: int32
           minimum: 0
           description: Candidates evaluated in this sweep.
+        service_account_sessions_removed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |
+            Service-account sessions removed because the agent has no agent grant, its grant has
+            expired, or the agent no longer links the account the session came from. With
+            `dry_run: true`, the number a real run would remove.
         dry_run:
           type: boolean
           description: Whether this sweep was a dry run.

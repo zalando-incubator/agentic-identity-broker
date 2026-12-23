@@ -25,9 +25,12 @@ type Repositories struct {
 	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts                ports.ServiceAccountRepository
 	ServiceAccountCeilings         ports.ServiceAccountCeilingReader
+	ServiceAccountSessions         ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep     ports.ServiceAccountSessionSweepRepository
 	AgentGrants                    ports.AgentGrantRepository
 	AgentGrantAgents               ports.AgentGrantAgentReader
 	AgentServiceAccountLinks       ports.AgentServiceAccountLinkLoader
+	AgentDefinitions               ports.AgentDefinitionSnapshotReader
 	ServiceAccountLinks            ports.ServiceAccountLinkRepository
 	UserGrants                     ports.UserGrantRepository
 	UserSessions                   ports.UserSessionRepository
@@ -74,16 +77,21 @@ func New() *Storage {
 	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
 	events := &domainEventRepository{}
 	return &Storage{Repos: Repositories{
-		Users:                    struct{ ports.UserRepository }{},
-		Agents:                   agentRepository{},
-		Services:                 providers,
-		DiscoveryStatusWriter:    providers,
-		ServiceAccounts:          struct{ ports.ServiceAccountRepository }{},
-		UserGrants:               struct{ ports.UserGrantRepository }{},
-		UserSessions:             sessions,
-		UserGrantQueries:         struct{ ports.UserGrantQueryRepository }{},
-		UserSessionQueries:       sessions,
-		ServiceSessionReferences: sessions,
+		Users:                 struct{ ports.UserRepository }{},
+		Agents:                agentRepository{},
+		Services:              providers,
+		DiscoveryStatusWriter: providers,
+		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
+		ServiceAccountSessions: struct {
+			ports.ServiceAccountSessionRepository
+		}{},
+		ServiceAccountSessionSweep: noServiceAccountSessions{},
+		AgentServiceAccountLinks:   noServiceAccountLinks{},
+		UserGrants:                 struct{ ports.UserGrantRepository }{},
+		UserSessions:               sessions,
+		UserGrantQueries:           struct{ ports.UserGrantQueryRepository }{},
+		UserSessionQueries:         sessions,
+		ServiceSessionReferences:   sessions,
 		PermissionSetGrantReferences: struct {
 			ports.PermissionSetGrantReferenceCounter
 		}{},
@@ -135,8 +143,42 @@ func (s *Storage) AgentGrants() ports.AgentGrantRepository              { return
 func (s *Storage) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader {
 	return s.Repos.AgentServiceAccountLinks
 }
+
+// AgentDefinitions reads the agent and its links through the configured repositories, unless a
+// test sets its own reader.
+func (s *Storage) AgentDefinitions() ports.AgentDefinitionSnapshotReader {
+	if s.Repos.AgentDefinitions != nil {
+		return s.Repos.AgentDefinitions
+	}
+	return agentDefinitions{agents: s.Repos.Agents, links: s.Repos.AgentServiceAccountLinks}
+}
+
+// agentDefinitions composes the agent and link fakes; fakes have no concurrent writers, so two
+// reads stand for one snapshot.
+type agentDefinitions struct {
+	agents ports.AgentRepository
+	links  ports.AgentServiceAccountLinkLoader
+}
+
+func (d agentDefinitions) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*domstorage.Agent, error) {
+	agent, err := d.agents.Get(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.links.LoadServiceAccountLinks(ctx, []*domstorage.Agent{agent}); err != nil {
+		return nil, err
+	}
+	return agent, nil
+}
+
 func (s *Storage) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return s.Repos.ServiceAccountCeilings
+}
+func (s *Storage) ServiceAccountSessions() ports.ServiceAccountSessionRepository {
+	return s.Repos.ServiceAccountSessions
+}
+func (s *Storage) ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository {
+	return s.Repos.ServiceAccountSessionSweep
 }
 func (s *Storage) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 	return s.Repos.ServiceAccountLinks
@@ -818,4 +860,26 @@ func (r *sessionRepository) ListActiveByPrincipal(ctx context.Context, principal
 
 func (r *sessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (int, error) {
 	panic("unexpected CountByService")
+}
+
+// noServiceAccountSessions is an empty Service Account Session store, so a sweep through the
+// default fake has nothing to remove.
+type noServiceAccountSessions struct{}
+
+func (noServiceAccountSessions) ListServiceAccountSessions(context.Context, id.SessionID, int) ([]*domstorage.UserSession, error) {
+	return nil, nil
+}
+
+func (noServiceAccountSessions) DeleteUnchanged(context.Context, id.SessionID, time.Time) (bool, error) {
+	return false, nil
+}
+
+// noServiceAccountLinks reports that no agent links a service account.
+type noServiceAccountLinks struct{}
+
+func (noServiceAccountLinks) LoadServiceAccountLinks(_ context.Context, agents []*domstorage.Agent) error {
+	for _, agent := range agents {
+		agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{}
+	}
+	return nil
 }

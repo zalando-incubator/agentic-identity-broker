@@ -17,12 +17,16 @@ type SessionSQLExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-// SeedAgentKindSession inserts only an agent-kind session; production constraints remain enabled.
+// SeedAgentKindSession inserts only an agent-kind session (a Service Account Session) with its
+// source account, account version and requested scopes and no refresh token; production
+// constraints remain enabled.
 func SeedAgentKindSession(ctx context.Context, db SessionSQLExecutor, owner id.AgentID, session *storage.UserSession) error {
 	if owner.IsZero() || session == nil || session.Principal.String() != owner.String() {
 		return fmt.Errorf("agent session principal must equal its canonical Agent owner UUID")
 	}
-	if err := session.Validate(); err != nil {
+	agentSession := *session
+	agentSession.PrincipalKind = id.PrincipalKindAgent
+	if err := agentSession.Validate(); err != nil {
 		return err
 	}
 	if session.EncryptionContext.ServiceID != session.ServiceID {
@@ -31,11 +35,13 @@ func SeedAgentKindSession(ctx context.Context, db SessionSQLExecutor, owner id.A
 	_, err := db.ExecContext(ctx, `INSERT INTO user_sessions (
   id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token,
   token_type, access_token_expires_at, refresh_token_expires_at, scope, encryption_context,
-  initiated_at, created_at, updated_at, callback_id, upstream_client_id
- ) VALUES ($1, 'agent', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-		session.ID, owner.String(), session.ServiceID, session.EncryptedAccessToken, session.EncryptedRefreshToken,
+  initiated_at, created_at, updated_at, callback_id, upstream_client_id,
+  service_account_id, service_account_version, requested_scopes
+ ) VALUES ($1, 'agent', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+		session.ID, owner.String(), session.ServiceID, session.EncryptedAccessToken,
 		session.TokenType, session.AccessTokenExpiresAt, session.RefreshRejectedAt, pq.Array(session.Scope), session.EncryptionContext,
-		session.InitiatedAt, session.CreatedAt, session.UpdatedAt, session.CallbackID, session.UpstreamClientID)
+		session.InitiatedAt, session.CreatedAt, session.UpdatedAt, session.CallbackID, session.UpstreamClientID,
+		session.ServiceAccountID, session.ServiceAccountVersion, pq.Array(session.RequestedScopes))
 	return err
 }
 

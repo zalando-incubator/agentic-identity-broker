@@ -234,6 +234,12 @@ in a token-exchange request. The response and error contract is in the
 - **Token reuse.** Agentgateway reuses an exchanged token for later requests that carry the
   same subject token. It does not call the broker for each request. A revoked grant stops new
   exchanges. It does not recall a token that agentgateway already holds.
+- **Agents acting as themselves.** An agent's own token takes the broker's agent-subject
+  path: the agent's grant, its service-account link and the account's ceiling decide, and the
+  broker returns the account's stored JWT unchanged. A refusal carries no consent link, and
+  the exchange response states `subject_category`. agentgateway reports a refusal like any
+  other failure below. See
+  [agents acting as themselves](/docs/guides/token-exchange-gateway#agents-acting-as-themselves).
 - **Expired subject tokens.** `jwtAuth` answers HTTP 401, so an MCP client can refresh its
   token and retry. Without `jwtAuth`, the broker rejects the token and the client receives
   HTTP 500 instead.

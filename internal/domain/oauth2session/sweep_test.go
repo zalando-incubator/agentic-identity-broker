@@ -1009,9 +1009,10 @@ func assertSweepLogMetadata(t *testing.T, logs, event, level string, detail oaut
 
 // sweepMetricKeys lists the only attributes each sweep counter may carry (FR-027 to FR-029).
 var sweepMetricKeys = map[string][]string{
-	"oauth2session.sweep.refreshed": {"triggered_by", "service_id"},
-	"oauth2session.sweep.failed":    {"triggered_by", "service_id", "failure_detail"},
-	"oauth2session.sweep.skipped":   {"triggered_by"},
+	"oauth2session.sweep.refreshed":                        {"triggered_by", "service_id"},
+	"oauth2session.sweep.failed":                           {"triggered_by", "service_id", "failure_detail"},
+	"oauth2session.sweep.skipped":                          {"triggered_by"},
+	"oauth2session.sweep.service_account_sessions_removed": {"triggered_by"},
 }
 
 func sweepMetrics(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
