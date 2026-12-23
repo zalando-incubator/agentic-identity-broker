@@ -267,7 +267,7 @@ Content-Type: application/json
 Cache-Control: no-store
 Pragma: no-cache
 
-{"error":"access_denied","error_description":"user has not granted permission for this agent to access the requested service","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
+{"error":"access_denied","error_description":"User authorization is insufficient. Please re-consent.","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000","scope":"https://broker.example.com/sessions/company-platform"}
 ```
 
 **Step 7 — Optional end of the migration.** The operator adds the gateway check to the Rego policy,

@@ -301,91 +301,91 @@ instrument has an observability contract entry (if applicable)
 
 **Constitution Reference**: PRECONDITIONS checklist - verify Phase 2 tasks were completed correctly
 
-- [ ] T082 Verify every task traces to an approved feature requirement, acceptance scenario, or applicable binding constraint (Feature Scope & Deferred Findings). Check the branch diff against `speckit/issue-458` for unrelated changes.
-- [ ] T083 Verify domain model design is documented in `ARCHITECTURE.md` Glossary (Principle V). Terms: Combined Policy, Policy Point and Policy Stage.
-- [ ] T084 Verify configuration design YAML examples exist in `examples/config/` (Principle VII). Files: `token-exchange-cel-opa.yaml` and `impersonation-cel-opa.yaml`.
-- [ ] T085 Verify configuration examples referenced in `examples/config/README.md` (Principle VII).
-- [ ] T086 Verify API designs documented in `/api/enduser/openapi.yaml` or `/api/admin/openapi.yaml` (Principles IV, X). Compare with `contracts/openapi-enduser-delta.yaml`.
-- [ ] T087 Verify user/stakeholder confirmed API designs (document reference in PR) (Principle X). The confirmation is from 2026-12-23.
-- [ ] T088 Verify the PostgreSQL schema design lists the migrations or states why no schema change is necessary (Principle IX). No file in `migrations/` changed.
-- [ ] T089 [IF FRONTEND] Verify design system review completed and universal components identified (Principle XI). Not applicable: the feature has no user interface.
-- [ ] T090 Verify spec.md contains linked concrete example journeys for every distinct user-facing flow, with applicable configuration, HTTP exchanges, Wireloom source and rendered SVGs, and visible decoded JWT claims matching requirements and contracts (Principle XIV). Check that Journeys 1 to 4 agree with the implementation. Wireframes do not apply.
-- [ ] T091 Verify E2E acceptance tests written in `tests/e2e/` for all spec scenarios (Principle XIII). File: `tests/e2e/cel_opa_policy_test.go`.
-- [ ] T092 Verify E2E tests have detailed realistic expectations; no placeholder always-fail assertions; no `XIt`/`PIt`/`Skip()` markers; no "red phase" comments in test files (Principle XIII).
-- [ ] T093 [IF FRONTEND] Verify Playwright E2E tests added/amended in `tests/e2e/frontend/` (Principle XIII). Not applicable: the feature has no user interface.
-- [ ] T094 [IF FRONTEND] Verify screenshots captured to `tests/e2e/screenshots/` (Principle XIII). Not applicable: the feature has no user interface.
-- [ ] T095 [IF TELEMETRY] Verify new log events, spans, and metric instruments are identified, and each new instrument is listed in the feature's `contracts/observability.md` (Principle XV). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
+- [X] T082 Verify every task traces to an approved feature requirement, acceptance scenario, or applicable binding constraint (Feature Scope & Deferred Findings). Check the branch diff against `speckit/issue-458` for unrelated changes.
+- [X] T083 Verify domain model design is documented in `ARCHITECTURE.md` Glossary (Principle V). Terms: Combined Policy, Policy Point and Policy Stage.
+- [X] T084 Verify configuration design YAML examples exist in `examples/config/` (Principle VII). Files: `token-exchange-cel-opa.yaml` and `impersonation-cel-opa.yaml`.
+- [X] T085 Verify configuration examples referenced in `examples/config/README.md` (Principle VII).
+- [X] T086 Verify API designs documented in `/api/enduser/openapi.yaml` or `/api/admin/openapi.yaml` (Principles IV, X). Compare with `contracts/openapi-enduser-delta.yaml`.
+- [X] T087 Verify user/stakeholder confirmed API designs (document reference in PR) (Principle X). The confirmation is from 2026-12-23.
+- [X] T088 Verify the PostgreSQL schema design lists the migrations or states why no schema change is necessary (Principle IX). No file in `migrations/` changed.
+- [X] T089 [IF FRONTEND] Verify design system review completed and universal components identified (Principle XI). Not applicable: the feature has no user interface.
+- [X] T090 Verify spec.md contains linked concrete example journeys for every distinct user-facing flow, with applicable configuration, HTTP exchanges, Wireloom source and rendered SVGs, and visible decoded JWT claims matching requirements and contracts (Principle XIV). Check that Journeys 1 to 4 agree with the implementation. Wireframes do not apply.
+- [X] T091 Verify E2E acceptance tests written in `tests/e2e/` for all spec scenarios (Principle XIII). File: `tests/e2e/cel_opa_policy_test.go`.
+- [X] T092 Verify E2E tests have detailed realistic expectations; no placeholder always-fail assertions; no `XIt`/`PIt`/`Skip()` markers; no "red phase" comments in test files (Principle XIII).
+- [X] T093 [IF FRONTEND] Verify Playwright E2E tests added/amended in `tests/e2e/frontend/` (Principle XIII). Not applicable: the feature has no user interface.
+- [X] T094 [IF FRONTEND] Verify screenshots captured to `tests/e2e/screenshots/` (Principle XIII). Not applicable: the feature has no user interface.
+- [X] T095 [IF TELEMETRY] Verify new log events, spans, and metric instruments are identified, and each new instrument is listed in the feature's `contracts/observability.md` (Principle XV). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
 
 #### Implementation Phase Verification [MANDATORY]
 
 **Constitution Reference**: Implementation Phase checklist - verify all principles followed during implementation
 
 **Feature Scope** (Development Requirements):
-- [ ] T096 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work, not as feature tasks (Feature Scope & Deferred Findings).
+- [X] T096 Verify unrelated remediation is excluded and user-approved issue URLs appear only under Future Work, not as feature tasks (Feature Scope & Deferred Findings).
 
 **API & Documentation** (Principles IV, X):
-- [ ] T097 [P] Update `/api/enduser/openapi.yaml` or `/api/admin/openapi.yaml` with implemented APIs. End-User API only, descriptions only.
-- [ ] T098 [P] Verify API implementation matches confirmed OpenAPI specification exactly. Run `just openapi-validate` and `just openapi-routes`.
+- [X] T097 [P] Update `/api/enduser/openapi.yaml` or `/api/admin/openapi.yaml` with implemented APIs. End-User API only, descriptions only.
+- [X] T098 [P] Verify API implementation matches confirmed OpenAPI specification exactly. Run `just openapi-validate` and `just openapi-routes`.
 - [X] T099 Update `docs/api/` with end-user API documentation and integration examples (if applicable). T081 does this.
 
 **Architecture & Documentation** (Principle II):
-- [ ] T100 Update `ARCHITECTURE.md` with architectural changes and new domain concepts. T009 and T018 do this. Check the text and the ADR index in section 10 against the code.
-- [ ] T101 Update `ARCHITECTURE.md` Glossary with new domain terms (if not done in design phase). T009 does this.
-- [ ] T102 [P] Create/update ADR in adrs/ for major architectural decisions. `adrs/20261223-081718-cel-opa-policy-type.md` exists. Check that it agrees with the code.
+- [X] T100 Update `ARCHITECTURE.md` with architectural changes and new domain concepts. T009 and T018 do this. Check the text and the ADR index in section 10 against the code.
+- [X] T101 Update `ARCHITECTURE.md` Glossary with new domain terms (if not done in design phase). T009 does this.
+- [X] T102 [P] Create/update ADR in adrs/ for major architectural decisions. `adrs/20261223-081718-cel-opa-policy-type.md` exists. Check that it agrees with the code.
 
 **Configuration** (Principle VII):
-- [ ] T103 [P] Verify configuration uses the configuration system owned by its deployable application; standalone binaries require an accepted ADR for a separate configuration path. File: `internal/ports/config.go`.
-- [ ] T104 [IF CONFIG CHANGED] Verify Helm values, templates, and README reflect all changed configuration for chart-managed workloads, or verify the accepted ADR and documented standalone deployment boundary (Principle VII). Compare the chart, `docs/configuration.md` and `contracts/configuration.yaml`.
+- [X] T103 [P] Verify configuration uses the configuration system owned by its deployable application; standalone binaries require an accepted ADR for a separate configuration path. File: `internal/ports/config.go`.
+- [X] T104 [IF CONFIG CHANGED] Verify Helm values, templates, and README reflect all changed configuration for chart-managed workloads, or verify the accepted ADR and documented standalone deployment boundary (Principle VII). Compare the chart, `docs/configuration.md` and `contracts/configuration.yaml`.
 
 **Database & Persistence** (Principle IX):
-- [ ] T105 [P] Use sequential numbering (NNN format) for PostgreSQL migrations in `migrations/`. Not applicable: no schema, migration or repository changes.
-- [ ] T106 [P] Cover migration apply, rollback, and data integrity against PostgreSQL. Not applicable: no schema, migration or repository changes.
-- [ ] T107 [P] Cover changed repositories against PostgreSQL with production migrations. Not applicable: no schema, migration or repository changes.
-- [ ] T108 Use focused repository ports in domain services and focused port fakes in domain and HTTP unit tests. No repository port is added.
-- [ ] T109 Follow the PostgreSQL persistence patterns in `docs/STORAGE_EXTENSION_GUIDE.md` when adding an entity. Not applicable: no schema, migration or repository changes.
+- [X] T105 [P] Use sequential numbering (NNN format) for PostgreSQL migrations in `migrations/`. Not applicable: no schema, migration or repository changes.
+- [X] T106 [P] Cover migration apply, rollback, and data integrity against PostgreSQL. Not applicable: no schema, migration or repository changes.
+- [X] T107 [P] Cover changed repositories against PostgreSQL with production migrations. Not applicable: no schema, migration or repository changes.
+- [X] T108 Use focused repository ports in domain services and focused port fakes in domain and HTTP unit tests. No repository port is added.
+- [X] T109 Follow the PostgreSQL persistence patterns in `docs/STORAGE_EXTENSION_GUIDE.md` when adding an entity. Not applicable: no schema, migration or repository changes.
 
 **Security** (Principles I, III):
-- [ ] T110 Verify security features are enabled by default (no optional bypasses). No fallback and no wider unsigned-subject exception (SR-001 to SR-004).
-- [ ] T111 [P] Verify no custom cryptography (only vetted libraries used).
-- [ ] T112 [P] Add structured logging for security-critical operations, following `coding-standards/LOGGING.md` (Principles I, XV). The existing audit records cover both stages (FR-015); add no log event.
+- [X] T110 Verify security features are enabled by default (no optional bypasses). No fallback and no wider unsigned-subject exception (SR-001 to SR-004).
+- [X] T111 [P] Verify no custom cryptography (only vetted libraries used).
+- [X] T112 [P] Add structured logging for security-critical operations, following `coding-standards/LOGGING.md` (Principles I, XV). The existing audit records cover both stages (FR-015); add no log event.
 
 **Coding Standards** (Principle XV):
-- [ ] T113 Verify added or modified code follows each applicable standard in `coding-standards/` and satisfies its review checklist. Run `just telemetry-doc`, and commit `docs/reference/telemetry.md` if it changed.
-- [ ] T114 Verify the tests, contracts, and registry entries the applicable standards require are present (for example, credentials absent from logs and spans, metric attribute sets asserted). T070 adds the audit cases.
-- [ ] T115 Verify no automated standard check is disabled or suppressed, and each deviation is covered by a scoped rule or exception in an amendment to the standard, with rationale.
+- [X] T113 Verify added or modified code follows each applicable standard in `coding-standards/` and satisfies its review checklist. Run `just telemetry-doc`, and commit `docs/reference/telemetry.md` if it changed.
+- [X] T114 Verify the tests, contracts, and registry entries the applicable standards require are present (for example, credentials absent from logs and spans, metric attribute sets asserted). T070 adds the audit cases.
+- [X] T115 Verify no automated standard check is disabled or suppressed, and each deviation is covered by a scoped rule or exception in an amendment to the standard, with rationale.
 
 **Architecture Patterns** (Principle VI):
-- [ ] T116 Verify domain logic uses ports (interfaces) and adapters. The stage order and bindings are in the domain, and `internal/app/builder.go` does the wiring (Principle XII).
+- [X] T116 Verify domain logic uses ports (interfaces) and adapters. The stage order and bindings are in the domain, and `internal/app/builder.go` does the wiring (Principle XII).
 
 **Testing** (Principle VIII - Unit & Integration Tests):
-- [ ] T117 Verify tests drive design (implementation emerges from test requirements).
-- [ ] T118 Verify tests changed minimally during implementation.
-- [ ] T119 Verify automated tests included (unit, integration, or both).
-- [ ] T120 Verify no Bash scripts used for code correctness validation.
+- [X] T117 Verify tests drive design (implementation emerges from test requirements).
+- [X] T118 Verify tests changed minimally during implementation.
+- [X] T119 Verify automated tests included (unit, integration, or both).
+- [X] T120 Verify no Bash scripts used for code correctness validation.
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T121 Verify E2E tests exist in `tests/e2e/` for all acceptance scenarios from spec.md. All 23 scenarios.
-- [ ] T122 Verify each `It()` block in E2E tests maps to exactly ONE acceptance scenario from spec.md.
-- [ ] T123 Verify E2E tests changed minimally during implementation (fixture adjustments only).
-- [ ] T124 Verify E2E tests turned GREEN as implementation satisfied acceptance criteria.
-- [ ] T125 Verify E2E tests use Ginkgo/Gomega framework following `tests/e2e/README.md` patterns.
-- [ ] T126 Verify E2E test organization uses hierarchical structure (Describe → Context → It).
-- [ ] T127 Verify E2E tests include comment references to spec scenarios.
-- [ ] T128 Run full E2E test suite: `ginkgo -v ./tests/e2e/` (all tests must pass). Use `just test-e2e-backend`, which sets the label filter.
-- [ ] T129 [IF FRONTEND] Verify Playwright E2E tests in `tests/e2e/frontend/` pass. Not applicable: the feature has no user interface.
-- [ ] T130 [IF FRONTEND] Verify screenshots saved to `tests/e2e/screenshots/` with descriptive filenames. Not applicable: the feature has no user interface.
-- [ ] T131 [IF FRONTEND] Run frontend E2E suite: `ginkgo -v ./tests/e2e/frontend/` (all tests must pass). Not applicable: the feature has no user interface.
+- [X] T121 Verify E2E tests exist in `tests/e2e/` for all acceptance scenarios from spec.md. All 23 scenarios.
+- [X] T122 Verify each `It()` block in E2E tests maps to exactly ONE acceptance scenario from spec.md.
+- [X] T123 Verify E2E tests changed minimally during implementation (fixture adjustments only).
+- [X] T124 Verify E2E tests turned GREEN as implementation satisfied acceptance criteria.
+- [X] T125 Verify E2E tests use Ginkgo/Gomega framework following `tests/e2e/README.md` patterns.
+- [X] T126 Verify E2E test organization uses hierarchical structure (Describe → Context → It).
+- [X] T127 Verify E2E tests include comment references to spec scenarios.
+- [X] T128 Run full E2E test suite: `ginkgo -v ./tests/e2e/` (all tests must pass). Use `just test-e2e-backend`, which sets the label filter.
+- [X] T129 [IF FRONTEND] Verify Playwright E2E tests in `tests/e2e/frontend/` pass. Not applicable: the feature has no user interface.
+- [X] T130 [IF FRONTEND] Verify screenshots saved to `tests/e2e/screenshots/` with descriptive filenames. Not applicable: the feature has no user interface.
+- [X] T131 [IF FRONTEND] Run frontend E2E suite: `ginkgo -v ./tests/e2e/frontend/` (all tests must pass). Not applicable: the feature has no user interface.
 
 **Frontend** (Principle XI - if applicable):
-- [ ] T132 [IF FRONTEND] Verify frontend components use design system primitives and semantic tokens. Not applicable: the feature has no user interface.
-- [ ] T133 [IF FRONTEND] Verify universal components added to design system with Storybook stories. Not applicable: the feature has no user interface.
-- [ ] T134 [IF FRONTEND] Verify no custom CSS bypassing design tokens. Not applicable: the feature has no user interface.
-- [ ] T135 [IF FRONTEND] Verify WCAG 2.1 AA accessibility compliance (4.5:1 text, 3:1 UI contrast). Not applicable: the feature has no user interface.
+- [X] T132 [IF FRONTEND] Verify frontend components use design system primitives and semantic tokens. Not applicable: the feature has no user interface.
+- [X] T133 [IF FRONTEND] Verify universal components added to design system with Storybook stories. Not applicable: the feature has no user interface.
+- [X] T134 [IF FRONTEND] Verify no custom CSS bypassing design tokens. Not applicable: the feature has no user interface.
+- [X] T135 [IF FRONTEND] Verify WCAG 2.1 AA accessibility compliance (4.5:1 text, 3:1 UI contrast). Not applicable: the feature has no user interface.
 
 ### Feature-Specific Verification
 
-- [ ] T136 Verify that no comparison with a configured type string remains outside the helpers, with a search for `"cel"` and `"opa"` in `internal/` and `cmd/` (research.md R4).
-- [ ] T137 Do the manual walkthrough in [quickstart.md](quickstart.md), and report each step that was not done.
+- [X] T136 Verify that no comparison with a configured type string remains outside the helpers, with a search for `"cel"` and `"opa"` in `internal/` and `cmd/` (research.md R4).
+- [X] T137 Do the manual walkthrough in [quickstart.md](quickstart.md), and report each step that was not done.
 - [ ] T138 Run the full gate `just verify` as `CONTRIBUTING.md` requires, and report each suite that could not run (SC-007). Depends on all other tasks.
 
 ---
