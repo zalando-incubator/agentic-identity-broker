@@ -266,15 +266,15 @@ instrument has an observability contract entry (if applicable)
 
 ### Tests for User Story 5
 
-- [ ] T072 [P] [US5] Add tests to `internal/config/token_exchange_opa_test.go` and `cmd/agentic-identity-broker/token_exchange_opa_test.go` that load `cel+opa` from file, environment and flag, and cover every token-exchange row of `startup_errors` in configuration.yaml (CFG-002, FR-012, FR-013).
-- [ ] T073 [P] [US5] Add cases to `tests/integration/helm_chart_test.go`: both policy points render both blocks, a missing expression or policy source fails the schema, no default `"true"` appears for `cel+opa`, and `cel` and `opa` output is unchanged (CFG-003).
-- [ ] T074 [P] [US5] Add cases to `internal/adapters/policy/opa/examples_test.go` that the policies of T014 and T015 compile and decide as documented (CFG-004). Load both example files in `tests/integration/config_test.go`, each merged with a base configuration if it is an overlay, and assert that validation accepts them.
+- [X] T072 [P] [US5] Add tests to `internal/config/token_exchange_opa_test.go` and `cmd/agentic-identity-broker/token_exchange_opa_test.go` that load `cel+opa` from file, environment and flag, and cover every token-exchange row of `startup_errors` in configuration.yaml (CFG-002, FR-012, FR-013).
+- [X] T073 [P] [US5] Add cases to `tests/integration/helm_chart_test.go`: both policy points render both blocks, a missing expression or policy source fails the schema, no default `"true"` appears for `cel+opa`, and `cel` and `opa` output is unchanged (CFG-003).
+- [X] T074 [P] [US5] Add cases to `internal/adapters/policy/opa/examples_test.go` that the policies of T014 and T015 compile and decide as documented (CFG-004). Load both example files in `tests/integration/config_test.go`, each merged with a base configuration if it is an overlay, and assert that validation accepts them.
 
 ### Implementation for User Story 5
 
-- [ ] T075 [US5] Correct each gap that T072 finds in `internal/config/validator.go` and `internal/config/loader.go` (FR-012, FR-013, CFG-002). Depends on T072.
-- [ ] T076 [US5] Extend `charts/agentic-identity-broker/values.schema.json` for both policy points: the token-exchange value with its required settings, and a third `oneOf` branch for rules (CFG-003). Depends on T073.
-- [ ] T077 [US5] Render both blocks for `cel+opa` in `charts/agentic-identity-broker/templates/configmap.yaml`, without a default expression, and update the comments in `values.yaml` and the chart `README.md` (CFG-003). State that values carried over from an older chart version can contain an explicit `cel.expression: "true"`, which is then a valid CEL stage that allows every caller. Depends on T076.
+- [X] T075 [US5] Correct each gap that T072 finds in `internal/config/validator.go` and `internal/config/loader.go` (FR-012, FR-013, CFG-002). Depends on T072. Result: no production change.
+- [X] T076 [US5] Extend `charts/agentic-identity-broker/values.schema.json` for both policy points: the token-exchange value with its required settings, and a third `oneOf` branch for rules (CFG-003). Depends on T073.
+- [X] T077 [US5] Render both blocks for `cel+opa` in `charts/agentic-identity-broker/templates/configmap.yaml`, without a default expression, and update the comments in `values.yaml` and the chart `README.md` (CFG-003). State that values carried over from an older chart version can contain an explicit `cel.expression: "true"`, which is then a valid CEL stage that allows every caller. Depends on T076.
 - [ ] T078 [US5] Make Scenarios 5.1 to 5.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run `just helm-lint` and `just test-integration` (SC-006). Depends on T071, T074, T075 and T077.
 
 **Checkpoint**: All 23 scenarios pass.

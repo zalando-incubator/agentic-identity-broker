@@ -540,7 +540,8 @@ broker:
     # config unless set. Keys use the broker config's snake_case names and are copied
     # verbatim into config.yaml, including the shared OPA engine block `opa` and each rule's
     # `authorization.opa` decision. See examples/config/impersonation.yaml for a full
-    # annotated example and examples/config/impersonation-opa.yaml for OPA rules. Mount the
+    # annotated example, examples/config/impersonation-opa.yaml for OPA rules, and
+    # examples/config/impersonation-cel-opa.yaml for rules of type cel+opa. Mount the
     # OPA bootstrap, local bundle, and bundle token files with extraVolumes/extraVolumeMounts.
     # impersonation:
     #   # CR-001: routing-only prefix. Requests append one target agent's canonical lower-case UUID or canonical_id.
@@ -691,12 +692,14 @@ broker:
       agentIdExpression: "resolveAgentIdByClientId(subject_token.azp)"
       # -- Timeout for each claim-extraction and agent-subject evaluation, including
       # resolveAgentIdByClientId lookups. Empty/0 uses authorization.cel.evaluationTimeout, or
-      # 100ms with OPA (which leaves the cel block empty). Otherwise 10ms..5s.
+      # 100ms with type opa (which leaves the cel block empty). Otherwise 10ms..5s.
       evaluationTimeout: ""
     authorization:
-      # -- Selected engine: "cel" or "opa". Only its block renders.
+      # -- "cel", "opa", or "cel+opa" (CEL first, then OPA; both must allow). Only the blocks of
+      # the selected type render.
       type: "cel"
-      # -- CEL expression/evaluationTimeout default to "true"/"100ms" only when CEL is selected.
+      # -- expression defaults to "true" only with type cel; cel+opa requires an explicit
+      # expression. evaluationTimeout defaults to "100ms" with cel and cel+opa.
       cel: {}
       # -- OPA policy.configFile (managed bootstrap) OR policy.path (local bundle), absolute paths.
       # Mount bootstrap, bundle and rotating token through extraVolumes/extraVolumeMounts.
