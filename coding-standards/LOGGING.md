@@ -56,6 +56,7 @@ oauth2_server.token.issued
 - An event identifier is a contract for dashboards and alerts. A rename is a breaking change. Record the rename under `Breaking changes` in the pull request description. That section is the changelog record. Generated release notes link to that description without copying its contents.
 - A domain event is a fact of domain significance, such as a grant revocation or an approval decision. An audit record can report a domain event without making it eligible for the ledger. Refer to section 8.
 - A diagnostic record that is not an audit, security, or lifecycle record can omit `event`.
+- Exception: the ExtProc record `opa authorization decision` has no `event` attribute and keeps its `action` key, because dashboards already use it. `.golangci.yml` excludes its source file from the `action` key rule. Do not use the exception for another record.
 
 ### 2.3 Attribute Keys
 
@@ -180,7 +181,7 @@ These data classes are prohibited at all levels, including `Debug`.
 | JWT | Header and claim metadata only: `kid`, `alg`, `iss`, `aud`, `jti`, `exp`, validation failure reason |
 | Credential fingerprint | `SHA256:` and the base64 SHA-256 digest of a stored service-account credential, only in `service.service_account.*` audit records. Never the credential, a fragment of it, or its ciphertext. |
 | JWK Set | `kid` list or diff (`DiffKeyIDs()`), not the set |
-| Scope, tool name | Only values that configuration bounds. Do not echo values that are not validated. |
+| Scope, tool name | Only values that configuration bounds. Do not echo values that are not validated. Exception: the ExtProc record `opa authorization decision` has `tool_name` from the call and `target_server_name` from the gateway metadata, because the record must identify the call that the policy decided. No other record of the assessment has a tool name. |
 
 ### 6.3 Permitted
 

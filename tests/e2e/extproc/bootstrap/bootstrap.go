@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/assessment"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
@@ -115,13 +116,15 @@ func (e *TestEnvironment) Start() {
 
 	approvalGate, err := e.newApprovalGate(exchanger)
 	Expect(err).NotTo(HaveOccurred())
-	Expect(e.startGRPCServer(e.newServer(exchanger, authorizer, approvalGate))).To(Succeed())
+	svc, err := e.newServer(exchanger, authorizer, approvalGate)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(e.startGRPCServer(svc)).To(Succeed())
 	e.startApprovalSync()
 }
 
 // newApprovalGate builds the approval client, cache and gate when tool approvals are
 // enabled; it returns a nil gate otherwise.
-func (e *TestEnvironment) newApprovalGate(exchanger *extprocserver.TokenExchanger) (extprocserver.ApprovalGate, error) {
+func (e *TestEnvironment) newApprovalGate(exchanger *extprocserver.TokenExchanger) (*approval.Gate, error) {
 	if !e.Config.ToolApprovals.Enabled {
 		return nil, nil
 	}
@@ -138,15 +141,19 @@ func (e *TestEnvironment) newApprovalGate(exchanger *extprocserver.TokenExchange
 	return approval.NewGate(e.approvalCache, client, e.logger), nil
 }
 
-// newServer selects the server constructor that production startup selects.
-func (e *TestEnvironment) newServer(exchanger *extprocserver.TokenExchanger, authorizer authorization.Authorizer, approvalGate extprocserver.ApprovalGate) *extprocserver.Server {
+// newServer selects the server constructor and builds the assessor as production startup does.
+func (e *TestEnvironment) newServer(exchanger *extprocserver.TokenExchanger, authorizer authorization.Authorizer, approvalGate *approval.Gate) (*extprocserver.Server, error) {
+	assessor, err := assessment.NewAssessor(context.Background(), e.Config, e.logger)
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case e.Config.ToolApprovals.Enabled:
-		return extprocserver.NewServerWithApprovalGate(e.Config, exchanger, authorizer, approvalGate, e.logger)
+		return extprocserver.NewServerWithApprovalGate(e.Config, exchanger, authorizer, approvalGate, e.logger).WithAssessment(assessor, approvalGate), nil
 	case authorizer != nil:
-		return extprocserver.NewServerWithAuthorizer(e.Config, exchanger, authorizer, e.logger)
+		return extprocserver.NewServerWithAuthorizer(e.Config, exchanger, authorizer, e.logger), nil
 	default:
-		return extprocserver.NewServer(e.Config, exchanger, e.logger)
+		return extprocserver.NewServer(e.Config, exchanger, e.logger), nil
 	}
 }
 
@@ -201,7 +208,10 @@ func (e *TestEnvironment) startConfiguredGrantContext() error {
 	if err != nil {
 		return err
 	}
-	svc := e.newServer(exchanger, authorizer, approvalGate)
+	svc, err := e.newServer(exchanger, authorizer, approvalGate)
+	if err != nil {
+		return err
+	}
 	if e.Config.GrantContext.Enabled {
 		resolver, err := grantcontext.NewPermitResolverFromConfig(context.Background(), e.Config, exchanger, e.logger)
 		if err != nil {

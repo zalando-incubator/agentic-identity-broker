@@ -4,18 +4,31 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/types/known/structpb"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/assessment"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
+	extprocserver "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
 )
 
 // ---------------------------------------------------------------------------
@@ -276,4 +289,150 @@ func TestGRPCServerOptions_AcceptsBufferedBodyUpToMaxBodySize(t *testing.T) {
 			require.NoError(t, err, "a %d-byte body within max_body_size=%d must reach ExtProc", tt.bodySize, tt.maxBodySize)
 		})
 	}
+}
+
+// listingPolicy permits tools/list and reads the assessment for each tool call.
+const listingPolicy = `package aib.extproc.authz
+
+default result := {"action": "deny"}
+
+result := {"action": "allow"} if input.mcp.method == "tools/list"
+
+result := {"action": "approval_required", "approval_context": {"description": aib.assessment().status}} if input.mcp.method == "tools/call"
+`
+
+type listingExchanger struct{}
+
+func (listingExchanger) Exchange(context.Context, string, string) (extprocserver.ExchangeResult, error) {
+	return extprocserver.ExchangeResult{Token: "provider-token", Principal: "alice@example.com", AgentID: "agent-1"}, nil
+}
+
+func (e listingExchanger) ExchangeBound(ctx context.Context, subject, resource string, _ *extprocserver.ExchangeResult, _ extprocserver.ExchangeResultBinding) (extprocserver.ExchangeResult, error) {
+	return e.Exchange(ctx, subject, resource)
+}
+
+func (listingExchanger) Shutdown() {}
+
+type listingPermit struct{}
+
+func (listingPermit) Resolve(context.Context, string, string) (grantcontext.Result, bool, error) {
+	return grantcontext.Result{Deadline: time.Now().Add(time.Minute), Context: grantcontext.Context{
+		Principal: "alice@example.com", Agent: grantcontext.EntityRef{ID: "agent-1"},
+		Resource: grantcontext.Resource{ResourceURI: "https://gateway.example.com/drive"},
+		Grant:    grantcontext.Grant{ID: "grant-1", UpdatedAt: "2026-12-01T10:00:00Z"},
+	}}, false, nil
+}
+
+func (listingPermit) Shutdown() {}
+
+type listingGate struct{}
+
+func (listingGate) Evaluate(context.Context, approval.Invocation) approval.Outcome {
+	return approval.Outcome{Reason: "not approved"}
+}
+
+func (listingGate) Find(context.Context, approval.Invocation) approval.Finding {
+	return approval.Finding{}
+}
+
+func (g listingGate) Apply(ctx context.Context, invocation approval.Invocation, _ approval.Finding) approval.Outcome {
+	return g.Evaluate(ctx, invocation)
+}
+
+func (listingGate) PermanentDenial(context.Context, approval.Invocation, time.Duration) approval.Denial {
+	return approval.DenialUnknown
+}
+
+// agentgateway sends a complete listing page in one response_body message, so the gRPC server
+// must accept every page that max_listing_bytes allows.
+func TestGRPCServerOptions_AcceptsAListingUpToMaxListingBytes(t *testing.T) {
+	modelRequests := make(chan string, 1)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		modelRequests <- string(body)
+	}))
+	t.Cleanup(endpoint.Close)
+	policy := filepath.Join(t.TempDir(), "policy.rego")
+	require.NoError(t, os.WriteFile(policy, []byte(listingPolicy), 0o600))
+	cfg := &extprocconfig.Config{
+		OAuth2: extprocconfig.OAuth2Config{TLS: extprocconfig.TLSConfig{AllowHTTP: true}},
+		Authorization: extprocconfig.AuthorizationConfig{
+			Enabled: true, EvaluationTimeout: time.Second, MaxBodySize: 1 << 20,
+			Policy: extprocconfig.PolicyConfig{Path: policy, Package: "aib.extproc.authz", Decision: "result"},
+			Assessment: extprocconfig.AssessmentConfig{
+				Mode: extprocconfig.AssessmentModeGuidance, Endpoint: endpoint.URL, Model: "model-1", RequestTimeout: 5 * time.Second,
+				MaxContextBytes: 16384, MaxListingBytes: 8 << 20, Questions: extprocconfig.DefaultAssessmentQuestions(),
+				Organization: extprocconfig.AssessmentOrganizationConfig{Name: "Example Corp", Description: "Employees.", InternalDomains: []string{"example.com"}},
+			},
+		},
+		ToolApprovals: extprocconfig.ToolApprovalsConfig{Enabled: true, RequestTimeout: time.Second},
+	}
+	cfg.GRPC.MaxConcurrentStreams = 100
+	logger := slog.New(slog.DiscardHandler)
+	authorizer, err := authorization.NewOPAAuthorizer(&cfg.Authorization, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { authorizer.Stop(context.Background()) })
+	assessor, err := assessment.NewAssessor(context.Background(), cfg, logger)
+	require.NoError(t, err)
+	processor := extprocserver.NewServerWithApprovalGate(cfg, listingExchanger{}, authorizer, listingGate{}, logger).
+		WithPermitResolver(listingPermit{}).WithAssessment(assessor, listingGate{})
+
+	srv := grpc.NewServer(grpcServerOptions(cfg)...)
+	extprocv3.RegisterExternalProcessorServer(srv, processor)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	go func() { _ = srv.Serve(listener) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(16<<20)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	exchange := func(messages ...*extprocv3.ProcessingRequest) *extprocv3.ProcessingResponse {
+		stream, err := extprocv3.NewExternalProcessorClient(conn).Process(ctx)
+		require.NoError(t, err)
+		var last *extprocv3.ProcessingResponse
+		for _, message := range messages {
+			require.NoError(t, stream.Send(message))
+			last, err = stream.Recv()
+			require.NoError(t, err)
+		}
+		require.NoError(t, stream.CloseSend())
+		return last
+	}
+	fields := func(values map[string]any) *structpb.Struct {
+		result, err := structpb.NewStruct(values)
+		require.NoError(t, err)
+		return result
+	}
+	requestHeaders := &extprocv3.ProcessingRequest{
+		Request: &extprocv3.ProcessingRequest_RequestHeaders{RequestHeaders: &extprocv3.HttpHeaders{Headers: &corev3.HeaderMap{Headers: []*corev3.HeaderValue{{Key: ":method", RawValue: []byte("POST")}}}}},
+		MetadataContext: &corev3.Metadata{FilterMetadata: map[string]*structpb.Struct{
+			"aib.tokenexchange": fields(map[string]any{"subject_token": "subject", "resource_uri": "https://gateway.example.com/drive"}),
+			"agentgateway":      fields(map[string]any{"protocol": "mcp", "mcp_server": "drive"}),
+		}},
+	}
+	requestBody := func(body string) *extprocv3.ProcessingRequest {
+		return &extprocv3.ProcessingRequest{Request: &extprocv3.ProcessingRequest_RequestBody{RequestBody: &extprocv3.HttpBody{Body: []byte(body), EndOfStream: true}}}
+	}
+
+	listing := []byte("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"_meta\":{\"padding\":\"" + strings.Repeat("a", 5<<20) +
+		"\"},\"tools\":[{\"name\":\"share\",\"description\":\"Listed description\",\"inputSchema\":{\"type\":\"object\"}}]}}\n\n")
+	last := exchange(requestHeaders, requestBody(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`),
+		&extprocv3.ProcessingRequest{Request: &extprocv3.ProcessingRequest_ResponseHeaders{ResponseHeaders: &extprocv3.HttpHeaders{Headers: &corev3.HeaderMap{Headers: []*corev3.HeaderValue{
+			{Key: ":status", RawValue: []byte("200")}, {Key: "content-type", RawValue: []byte("text/event-stream")}}}}}},
+		&extprocv3.ProcessingRequest{Request: &extprocv3.ProcessingRequest_ResponseBody{ResponseBody: &extprocv3.HttpBody{Body: listing, EndOfStream: true}}})
+	returned := last.GetResponseBody().GetResponse().GetBodyMutation().GetStreamedResponse().GetBody()
+	assert.True(t, bytes.Equal(listing, returned), "the page must return without a change")
+
+	exchange(requestHeaders, requestBody(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"share"}}`))
+	select {
+	case request := <-modelRequests:
+		assert.Contains(t, request, "Listed description")
+	default:
+		t.Fatal("the store has no definition from the listing")
+	}
+	oversized := exchange(requestHeaders, requestBody(`{"padding":"`+strings.Repeat("a", 1<<20)+`"}`))
+	assert.Contains(t, string(oversized.GetImmediateResponse().GetBody()), "request_too_large", "a request body keeps its own limit")
 }

@@ -126,6 +126,21 @@ func TestStandaloneExtProcExamplesLoadWithExtProcLoader(t *testing.T) {
 			},
 		},
 		{
+			name:         "extproc-tool-assessment.yaml",
+			relativePath: "examples/config/extproc-tool-assessment.yaml",
+			envVars: map[string]string{
+				"EXTPROC_OAUTH2_CLIENT_SECRET":      "extproc-example-secret",
+				"EXTPROC_AUTHORIZATION_POLICY_PATH": policyPath,
+			},
+			assertConfig: func(t *testing.T, cfg *config.Config) {
+				t.Helper()
+				assert.True(t, cfg.ToolApprovals.Enabled)
+				assert.Equal(t, config.AssessmentModeGuidance, cfg.Authorization.Assessment.Mode)
+				assert.Equal(t, []string{"example.com"}, cfg.Authorization.Assessment.Organization.InternalDomains)
+				assert.Equal(t, config.DefaultAssessmentQuestions(), cfg.Authorization.Assessment.Questions)
+			},
+		},
+		{
 			name:         "extproc-grant-context.yaml",
 			relativePath: "examples/config/extproc-grant-context.yaml",
 			envVars: map[string]string{

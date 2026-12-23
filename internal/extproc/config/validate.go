@@ -223,6 +223,7 @@ func Validate(cfg *Config) error {
 			errs = append(errs, "tool_approvals.max_staleness must be at least tool_approvals.long_poll_timeout_seconds plus tool_approvals.request_timeout")
 		}
 	}
+	errs = append(errs, validateAssessment(cfg)...)
 	if cfg.GrantContext.Enabled {
 		errs = append(errs, validateGrantContext(cfg)...)
 	}

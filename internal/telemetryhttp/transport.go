@@ -23,8 +23,15 @@ func NewTransport(base http.RoundTripper) http.RoundTripper {
 	return &transport{base: base}
 }
 
+// NewTransportWithPropagator is NewTransport with a fixed propagator in place of the global one,
+// for a destination that must not get the propagation data of the caller.
+func NewTransportWithPropagator(base http.RoundTripper, propagator propagation.TextMapPropagator) http.RoundTripper {
+	return &transport{base: base, propagator: propagator}
+}
+
 type transport struct {
-	base http.RoundTripper
+	base       http.RoundTripper
+	propagator propagation.TextMapPropagator
 }
 
 func (t *transport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -36,7 +43,11 @@ func (t *transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.Header == nil {
 		request.Header = make(http.Header)
 	}
-	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(request.Header))
+	propagator := t.propagator
+	if propagator == nil {
+		propagator = otel.GetTextMapPropagator()
+	}
+	propagator.Inject(ctx, propagation.HeaderCarrier(request.Header))
 	response, err := t.base.RoundTrip(request)
 	if err != nil {
 		recordFailure(span, err, "network_error", "HTTP request failed")

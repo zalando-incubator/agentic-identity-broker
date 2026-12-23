@@ -85,6 +85,8 @@ type AuthorizationConfig struct {
 	DefaultDecision   string        `mapstructure:"default_decision"`
 	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout"`
 	MaxBodySize       int           `mapstructure:"max_body_size"`
+	// Assessment configures the decision model assessment that a policy asks for with aib.assessment().
+	Assessment AssessmentConfig `mapstructure:"assessment"`
 }
 
 // PolicyConfig holds OPA policy source settings.

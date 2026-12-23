@@ -1,12 +1,10 @@
 package storage
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"time"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval/toolpattern"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
 
@@ -184,14 +182,7 @@ func (a *ToolApproval) Consume(now time.Time) error {
 	return nil
 }
 
-// ComputeArgumentsHash computes a deterministic SHA-256 hash of the arguments map.
-// Go's json.Marshal sorts map keys alphabetically, ensuring deterministic output.
+// ComputeArgumentsHash returns the hash that identifies the exact arguments of an approval request.
 func ComputeArgumentsHash(arguments map[string]any) string {
-	canonical, err := json.Marshal(arguments)
-	if err != nil {
-		// Fallback to empty hash for non-serializable arguments
-		canonical = []byte("{}")
-	}
-	hash := sha256.Sum256(canonical)
-	return hex.EncodeToString(hash[:])
+	return toolpattern.ArgumentsHash(arguments)
 }

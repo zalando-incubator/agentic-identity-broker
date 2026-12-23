@@ -408,3 +408,43 @@ func SendHeadersAndBody(
 
 	return headersResp, bodyResp
 }
+
+// SendToolListing sends a tools/list exchange with its response. The response has the form that
+// agentgateway sends: one event with one data line, and then an empty chunk that ends the stream.
+// It returns the response chunks that ExtProc returned.
+func SendToolListing(
+	ctx context.Context,
+	client extprocv3.ExternalProcessorClient,
+	headersReq *extprocv3.ProcessingRequest,
+	requestBody, result []byte,
+) [][]byte {
+	streamCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	stream, err := client.Process(streamCtx)
+	Expect(err).NotTo(HaveOccurred(), "failed to open gRPC stream")
+	exchange := func(request *extprocv3.ProcessingRequest) *extprocv3.ProcessingResponse {
+		Expect(stream.Send(request)).To(Succeed())
+		response, err := stream.Recv()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(response.GetImmediateResponse()).To(BeNil(), "the policy must allow tools/list")
+		return response
+	}
+	exchange(headersReq)
+	exchange(BuildRequestBody(requestBody))
+	exchange(&extprocv3.ProcessingRequest{Request: &extprocv3.ProcessingRequest_ResponseHeaders{ResponseHeaders: &extprocv3.HttpHeaders{
+		Headers: &corev3.HeaderMap{Headers: []*corev3.HeaderValue{
+			{Key: ":status", RawValue: []byte("200")},
+			{Key: "content-type", RawValue: []byte("text/event-stream")},
+		}},
+	}}})
+	event := append(append([]byte("event: message\ndata: "), result...), "\n\n"...)
+	var returned [][]byte
+	for index, chunk := range [][]byte{event, {}} {
+		response := exchange(&extprocv3.ProcessingRequest{Request: &extprocv3.ProcessingRequest_ResponseBody{
+			ResponseBody: &extprocv3.HttpBody{Body: chunk, EndOfStream: index == 1},
+		}})
+		returned = append(returned, response.GetResponseBody().GetResponse().GetBodyMutation().GetStreamedResponse().GetBody())
+	}
+	Expect(stream.CloseSend()).To(Succeed())
+	return returned
+}
