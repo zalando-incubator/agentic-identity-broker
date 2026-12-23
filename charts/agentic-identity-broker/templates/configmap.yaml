@@ -261,13 +261,17 @@ data:
         evaluation_timeout: {{ . | quote }}
         {{- end }}
       authorization:
-        type: {{ .authorization.type | default "cel" | quote }}
-        {{- if eq (.authorization.type | default "cel") "cel" }}
+        {{- $type := .authorization.type | default "cel" }}
+        type: {{ $type | quote }}
+        {{- if ne $type "opa" }}
         {{- $cel := .authorization.cel | default dict }}
         cel:
+          {{- if or (eq $type "cel") (hasKey $cel "expression") }}
           expression: {{ ternary $cel.expression "true" (hasKey $cel "expression") | quote }}
+          {{- end }}
           evaluation_timeout: {{ $cel.evaluationTimeout | default "100ms" | quote }}
-        {{- else }}
+        {{- end }}
+        {{- if ne $type "cel" }}
         {{- with .authorization.opa }}
         opa:
           policy:

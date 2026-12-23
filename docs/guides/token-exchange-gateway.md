@@ -406,9 +406,9 @@ with the broker's description, for example `privileged client authorization deni
 policy`, because the broker marks every refusal of an agent's request with
 `subject_category: agent`; for a human subject the same refusal is the generic
 `500 token_exchange_failed`. With grant context enabled, the delegation check refuses the gateway
-first. Under the CEL policy the gateway then answers `503 service_unavailable` (`grant context
-unavailable`) for both kinds of subject. Under the OPA policy
-(`token_exchange.authorization.type: opa`) the refusal is a caller-policy denial, and the gateway
+first. After a CEL rejection (type `cel` or `cel+opa`) the gateway answers `503 service_unavailable` (`grant context
+unavailable`) for both kinds of subject. After an OPA denial
+(`token_exchange.authorization.type: opa` or `cel+opa`) the refusal is a caller-policy denial, and the gateway
 answers it with a terminal `403 access_denied` for both kinds of subject, without consent
 recovery and without forwarding the request; see
 [OPA caller policy](../reference/token-exchange.md#coordinated-extproc-compatibility).

@@ -1335,9 +1335,9 @@ func TestUnmarshalAcceptsRuleOPADecisionWithoutDefaults(t *testing.T) {
 func TestValidateExchangeAuthorizationSelector(t *testing.T) {
 	err := tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: "opa"})
 	require.EqualError(t, err, "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path")
-	for _, value := range []string{"OPA", "Opa", "rego", "CEL", "cel "} {
+	for _, value := range []string{"OPA", "Opa", "rego", "CEL", "cel ", "opa+cel", "CEL+OPA"} {
 		err = tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: value})
-		require.EqualError(t, err, `token_exchange.authorization.type: must be "cel" or "opa"`, value)
+		require.EqualError(t, err, `token_exchange.authorization.type: must be "cel", "opa" or "cel+opa"`, value)
 	}
 	assert.NoError(t, tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: "cel"}))
 	assert.NoError(t, tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{}))

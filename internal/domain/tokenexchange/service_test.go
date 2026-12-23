@@ -2788,7 +2788,7 @@ func TestExchange_OPAPreservesSessionAndScopeChecks(t *testing.T) {
 			}
 			revision := &callerRevision{action: tc.action, label: "policy=r1", admission: "pinned-admission"}
 			canonical := &stubCanonicalIDs{ids: map[id.ServiceID]string{fixture.serviceID: "provider"}}
-			fixture.svc.WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: revision}}, canonical)
+			fixture.svc.WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: &callerSource{revision: revision}}), canonical)
 			resolver := fixture.svc.GrantResolver()
 			assert.Same(t, fixture.svc.callerPolicy, resolver.callerPolicy)
 			assert.Same(t, canonical, resolver.canonicalIDs)
@@ -2896,9 +2896,9 @@ func TestGrantResolverFailsClosedWhenOPAIsSelectedWithoutItsCallerPolicy(t *test
 
 	policy := service.GrantResolver().callerPolicy
 	require.NotNil(t, policy, "selecting OPA must never fall back to CEL authorization")
-	assert.Equal(t, "opa", policy.Engine())
-	assert.True(t, policy.PostResolution())
-	_, err = policy.Authorize(context.Background(), CallerPolicyInput{})
+	assert.Nil(t, policy.beforeResolution)
+	record, err := policy.Authorize(context.Background(), CallerPolicyInput{})
+	assert.Equal(t, PolicyDecisionRecord{Engine: "opa"}, record)
 	tokenErr := assertOriginDiagnostic(t, err, "server_error", OutcomeInfrastructureError, StageClientAuthorization, DetailOPAEvaluationFailed)
 	assert.Equal(t, "caller policy is unavailable", tokenErr.Description())
 }

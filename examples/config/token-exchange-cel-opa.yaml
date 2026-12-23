@@ -1,0 +1,33 @@
+# Broker configuration overlay; merge with your existing secure broker configuration.
+# Token-exchange caller policy with both engines: CEL first, then OPA. Both must allow.
+# Use it to add OPA without rewriting an existing CEL expression, or permanently, with simple
+# checks in CEL and governance data in OPA.
+token_exchange:
+  authorization:
+    # Exact, case-sensitive value. "opa+cel" is not an alias.
+    type: cel+opa
+    cel:
+      # Runs before the resource is resolved. A rejection or an error is final: OPA is not evaluated.
+      # Required and explicit: the "true" default of type cel does not apply here.
+      expression: 'client_assertion.sub == "system:serviceaccount:gateway:agentgateway"'
+      # Default 100ms; 10ms..5s. The longest policy time is the sum of both evaluation timeouts.
+      evaluation_timeout: 100ms
+    opa:
+      # Runs only if CEL allows, after the service is resolved. A deny or an error is final: the
+      # CEL result is never a fallback. Keys, defaults and ranges are those of type opa; see
+      # token-exchange-opa.yaml.
+      policy:
+        # Exactly one absolute path: managed bootstrap OR local bundle directory.
+        config_file: /etc/aib/opa/token-exchange-bootstrap.yaml
+        # Local alternative: opa/token-exchange-cel-opa/local/ mounted at this path.
+        # path: /etc/aib/opa/token-exchange-bundle
+      package: aib.broker.token_exchange
+      decision: result
+      evaluation_timeout: 100ms
+
+# Migration from cel to opa:
+#   1. Change only the type to cel+opa and add an OPA policy that always allows
+#      (default result := {"action": "allow"}). Policy decisions do not change.
+#   2. Test the restricting policy, for example opa/token-exchange-cel-opa/local/governance.rego,
+#      and then publish it.
+#   3. Optional: move the gateway check to Rego, select type opa and remove the cel block.

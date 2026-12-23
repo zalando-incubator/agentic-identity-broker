@@ -68,7 +68,7 @@ type ResolvedGrant struct {
 // resource and agent, and authorizes the requested service against the active grant.
 // It has no provider-session dependency, so resolution never reads provider credentials.
 type GrantResolver struct {
-	callerPolicy         CallerPolicy
+	callerPolicy         *CallerPolicy
 	canonicalIDs         ServiceCanonicalIDReader
 	jwtValidator         *JWTValidator
 	celEvaluator         *CELEvaluator
@@ -136,7 +136,7 @@ func (r *GrantResolver) WithAgentSubject(deps AgentSubjectDependencies) *GrantRe
 }
 
 // WithCallerPolicy selects caller authorization and its canonical-ID projection reader.
-func (r *GrantResolver) WithCallerPolicy(policy CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *GrantResolver {
+func (r *GrantResolver) WithCallerPolicy(policy *CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *GrantResolver {
 	r.callerPolicy = policy
 	r.canonicalIDs = canonicalIDs
 	return r
@@ -156,15 +156,16 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 	stage := StageSubjectValidation
 	policy := r.callerPolicy
 	if policy == nil {
-		policy = NewCELCallerPolicy(r.celEvaluator)
+		policy = &CallerPolicy{beforeResolution: NewCELCallerPolicy(r.celEvaluator)}
 	}
 	var subjectTokenClaims, clientAssertionClaims map[string]any
 	var requestContext *CELRequestContext
 	var decision PolicyDecisionRecord
 	defer func() {
-		// Only a resolved target permits post-resolution authorization. Keep the original
-		// first failure until the single decision allows its release.
-		if policy.PostResolution() && !serviceRef.ID.IsZero() {
+		// Only a resolved target permits the stage after resolution. Keep the original first
+		// failure until that stage allows its release. A stage before resolution that did not
+		// allow ends the request before the target is resolved.
+		if policy.afterResolution != nil && !serviceRef.ID.IsZero() {
 			if err == nil {
 				stage = StageResourceResolution
 				if r.canonicalIDs == nil {
@@ -181,7 +182,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 				projection = resolved.GrantContext
 			}
 			var policyErr error
-			decision, policyErr = policy.Authorize(ctx, CallerPolicyInput{
+			decision, policyErr = policy.afterResolution.Authorize(ctx, CallerPolicyInput{
 				Type: "token_exchange", Operation: req.Operation, SubjectCategory: subjectCategory, HTTP: req.HTTP,
 				ClientClaims: clientAssertionClaims, SubjectClaims: subjectTokenClaims, Request: *requestContext,
 				Service: service, Agent: agent, GrantContext: projection,
@@ -271,7 +272,7 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		return nil, err
 	}
 
-	// Step 6: Authorize privileged client via CEL expression evaluation
+	// Step 6: Run the caller-policy stage that authorizes before resolution
 	stage = StageClientAuthorization
 	clientAssertionClaims = jwtclaims.FromToken(clientAssertionJWT)
 	requestContext = &CELRequestContext{
@@ -281,11 +282,9 @@ func (r *GrantResolver) Resolve(ctx context.Context, req GrantResolutionRequest)
 		Principal: principal,
 		AgentID:   agentID,
 	}
-	if !policy.PostResolution() {
-		decision, err = policy.Authorize(ctx, CallerPolicyInput{Type: "token_exchange", Operation: req.Operation, HTTP: req.HTTP, ClientClaims: clientAssertionClaims, SubjectClaims: subjectTokenClaims, Request: *requestContext})
-		if err != nil {
-			return nil, err
-		}
+	decision, err = policy.authorizeBeforeResolution(ctx, CallerPolicyInput{Type: "token_exchange", Operation: req.Operation, HTTP: req.HTTP, ClientClaims: clientAssertionClaims, SubjectClaims: subjectTokenClaims, Request: *requestContext})
+	if err != nil {
+		return nil, err
 	}
 
 	// Step 7: Normalize resource URI

@@ -136,6 +136,14 @@ func (j *OPATokenExchangeHarness) ManagedAuthorization(startup, evaluation time.
 	}}
 }
 
+// CombinedAuthorization adds a CEL stage to the managed OPA authorization.
+func (j *OPATokenExchangeHarness) CombinedAuthorization(expression string, evaluation time.Duration) map[string]any {
+	authorization := j.ManagedAuthorization(10*time.Second, evaluation)
+	authorization["type"] = "cel+opa"
+	authorization["cel"] = map[string]any{"expression": expression, "evaluation_timeout": "1s"}
+	return authorization
+}
+
 func (j *OPATokenExchangeHarness) LocalAuthorization(path string, evaluation time.Duration) map[string]any {
 	return map[string]any{"type": "opa", "opa": map[string]any{"policy": map[string]any{"path": path}, "package": fixtures.OPACallerPolicyPackage, "decision": fixtures.OPACallerPolicyDecision, "evaluation_timeout": evaluation.String()}}
 }

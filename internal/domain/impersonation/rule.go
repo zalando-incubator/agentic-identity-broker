@@ -43,8 +43,8 @@ type compiledRule struct {
 	name        string
 	roles       map[ports.CredentialRole]*compiledRole
 	issuers     []*compiledIssuer
-	authz       authorization
-	opa         *ports.PolicyDecisionRef // set only for OPA rules
+	authz       authorization            // nil without a CEL stage
+	opa         *ports.PolicyDecisionRef // nil without an OPA stage
 	allowsHuman bool
 	allowsAgent bool
 }
@@ -57,22 +57,22 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 		return nil, err
 	}
 
-	// An OPA rule has no CEL timeout: its extraction uses the CEL default, and
-	// authorization.opa.evaluation_timeout bounds only the decision.
+	// A rule without a CEL stage has no CEL timeout: its extraction uses the CEL default.
+	// authorization.opa.evaluation_timeout bounds only the OPA decision.
 	var timeout time.Duration
 	var authz *authorizationProgram
 	var opa *ports.PolicyDecisionRef
-	if cfg.Authorization.Type == engineOPA {
+	if cfg.Authorization.UsesOPA() {
 		ref := opaDecisionRef(cfg)
 		opa = &ref
-	} else {
+	}
+	if cfg.Authorization.UsesCEL() {
 		timeout = cfg.Authorization.CEL.EvaluationTimeout
 		var err error
 		authz, err = compileAuthorization(cfg.Authorization.CEL.Expression, timeout)
 		if err != nil {
 			return nil, fmt.Errorf("authorization: %w", err)
 		}
-		authz.rule = cfg.Name
 	}
 
 	roles := make(map[ports.CredentialRole]*compiledRole, len(cfg.Roles))
@@ -192,16 +192,20 @@ func compileRule(cfg ports.ImpersonationRuleConfig, factory JWKSProviderFactory,
 	return rule, nil
 }
 
-// authorizationFor returns the rule's authorization for one request. An OPA rule decides on the
+// authorizationFor returns the rule's authorization for one request. An OPA stage decides on the
 // revision the request read before its first rule.
 func (r *compiledRule) authorizationFor(rev ports.PolicyRevision, publicURL *url.URL) authorization {
 	if r.opa == nil {
 		return r.authz
 	}
-	return opaAuthorization{rule: r.name, revision: rev, publicURL: publicURL}
+	opa := opaAuthorization{rule: r.name, revision: rev, publicURL: publicURL}
+	if r.authz == nil {
+		return opa
+	}
+	return celOPAAuthorization{cel: r.authz, opa: opa}
 }
 
-// OPA rule decision defaults, applied at use.
+// Defaults of a rule's OPA decision, applied at use.
 const (
 	defaultOPAPackage  = "aib.broker.impersonation"
 	defaultOPADecision = "result"
@@ -258,36 +262,40 @@ func under(base string, err error) error {
 	return &prefixed
 }
 
-// ValidateAuthorization enforces exactly one engine block per rule and the engine's value ranges.
+// ValidateAuthorization enforces the engine blocks that the rule's type uses and their value ranges.
 // Fields are relative to the rule's authorization block.
 func ValidateAuthorization(auth ports.ImpersonationAuthorizationConfig) error {
 	switch auth.Type {
-	case engineCEL:
+	case ports.AuthorizationTypeCEL:
 		if auth.OPA != (ports.ImpersonationRuleOPADecision{}) {
 			return &ConfigFieldError{Field: "opa", Expected: `empty when authorization.type is "cel"`}
 		}
-		if t := auth.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
-			return &ConfigFieldError{Field: "cel.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
-		}
-	case engineOPA:
+	case ports.AuthorizationTypeOPA:
 		if auth.CEL != (ports.CELAuthorizationConfig{}) {
 			return &ConfigFieldError{Field: "cel", Expected: `empty when authorization.type is "opa"`}
 		}
-		if pkg := auth.OPA.Package; pkg != "" {
-			for _, segment := range strings.Split(pkg, ".") {
-				if !regoIdentifier.MatchString(segment) {
-					return &ConfigFieldError{Field: "opa.package", Value: pkg, Expected: "a dot-separated Rego package path"}
-				}
-			}
-		}
-		if decision := auth.OPA.Decision; decision != "" && !regoIdentifier.MatchString(decision) {
-			return &ConfigFieldError{Field: "opa.decision", Value: decision, Expected: "a Rego identifier"}
-		}
-		if t := auth.OPA.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
-			return &ConfigFieldError{Field: "opa.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
+	case ports.AuthorizationTypeCELOPA:
+		if strings.TrimSpace(auth.CEL.Expression) == "" {
+			return &ConfigFieldError{Field: "cel.expression", Expected: `a non-empty CEL expression when authorization.type is "cel+opa"`}
 		}
 	default:
-		return &ConfigFieldError{Field: "type", Value: auth.Type, Expected: `"cel" or "opa"`}
+		return &ConfigFieldError{Field: "type", Value: auth.Type, Expected: `"cel", "opa" or "cel+opa"`}
+	}
+	if t := auth.CEL.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
+		return &ConfigFieldError{Field: "cel.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
+	}
+	if pkg := auth.OPA.Package; pkg != "" {
+		for _, segment := range strings.Split(pkg, ".") {
+			if !regoIdentifier.MatchString(segment) {
+				return &ConfigFieldError{Field: "opa.package", Value: pkg, Expected: "a dot-separated Rego package path"}
+			}
+		}
+	}
+	if decision := auth.OPA.Decision; decision != "" && !regoIdentifier.MatchString(decision) {
+		return &ConfigFieldError{Field: "opa.decision", Value: decision, Expected: "a Rego identifier"}
+	}
+	if t := auth.OPA.EvaluationTimeout; t != 0 && (t < 10*time.Millisecond || t > 5*time.Second) {
+		return &ConfigFieldError{Field: "opa.evaluation_timeout", Value: t.String(), Expected: "a duration between 10ms and 5s"}
 	}
 	return nil
 }
@@ -304,7 +312,7 @@ func ValidateOPAEngine(engine ports.OPAEngineConfig, opaRules bool) error {
 	}
 	expected := fieldErr.Expected
 	if fieldErr.Field == "" {
-		expected = `present when a rule selects authorization.type "opa"`
+		expected = `present when a rule selects authorization.type "opa" or "cel+opa"`
 	}
 	return &ConfigFieldError{Field: fieldErr.Field, Value: fieldErr.Value, Expected: expected}
 }
