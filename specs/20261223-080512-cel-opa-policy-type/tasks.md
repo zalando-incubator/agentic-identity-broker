@@ -165,7 +165,7 @@ instrument has an observability contract entry (if applicable)
 
 ## Phase 2.5: Foundational Infrastructure
 
-- [ ] T048 Add table tests for `cel+opa` in `internal/ports/config_test.go`, then add `AuthorizationTypeCELOPA` and include it in `UsesCEL()` and `UsesOPA()` in `internal/ports/config.go` (FR-001, FR-013; data-model.md `AuthorizationConfig.Type` and data-model.md `ImpersonationAuthorizationConfig.Type`). Do not extend the `oneof` tag yet: each policy point keeps rejecting the value until its story is complete. Depends on T040.
+- [X] T048 Add table tests for `cel+opa` in `internal/ports/config_test.go`, then add `AuthorizationTypeCELOPA` and include it in `UsesCEL()` and `UsesOPA()` in `internal/ports/config.go` (FR-001, FR-013; data-model.md `AuthorizationConfig.Type` and data-model.md `ImpersonationAuthorizationConfig.Type`). Do not extend the `oneof` tag yet: each policy point keeps rejecting the value until its story is complete. Depends on T040.
 
 **Checkpoint**: Both policy points still reject `cel+opa`, so no partial policy can run.
 
@@ -179,18 +179,18 @@ instrument has an observability contract entry (if applicable)
 
 ### Tests for User Story 1
 
-- [ ] T049 [P] [US1] Add `cel+opa` cases to `internal/domain/tokenexchange/authorization_config_test.go`: a missing, empty or whitespace-only expression, no or two policy sources, values outside the timeout ranges, and a valid configuration (FR-012, CFG-001). Assert the field name, and that the message contains no expression. Assert that type `cel` still accepts the timeout values that it accepts today.
-- [ ] T050 [P] [US1] Add stage tests to `internal/domain/tokenexchange/caller_policy_test.go`: `NewCallerPolicy` rejects type `cel+opa` without the CEL stage or without the OPA stage, the order is fixed, the first error stops, and the record of the last stage is returned (FR-002, FR-003; data-model.md, Policy decision record).
-- [ ] T051 [P] [US1] Add the 3×3 matrix of allow, deny and fault for exchange to `internal/domain/tokenexchange/grant_resolver_opa_test.go` (SC-003, SC-004). Also cover: no lookup after a CEL rejection, `invalid_target` with engine `cel`, held failures, unchanged OPA input without a CEL result, and agent-subject denials of each stage (FR-004, FR-006, FR-008, FR-015).
-- [ ] T052 [P] [US1] Add a test to `internal/domain/tokenexchange/caller_policy_fault_test.go` that a service with type `cel+opa` and no wired policy still applies CEL and then fails closed (FR-003; research.md R4).
-- [ ] T053 [P] [US1] Add tests to `internal/app/opa_startup_test.go` that `cel+opa` at token exchange builds the OPA engine, gates readiness and closes the engine at shutdown (FR-014).
+- [X] T049 [P] [US1] Add `cel+opa` cases to `internal/domain/tokenexchange/authorization_config_test.go`: a missing, empty or whitespace-only expression, no or two policy sources, values outside the timeout ranges, and a valid configuration (FR-012, CFG-001). Assert the field name, and that the message contains no expression. Assert that type `cel` still accepts the timeout values that it accepts today.
+- [X] T050 [P] [US1] Add stage tests to `internal/domain/tokenexchange/caller_policy_test.go`: `NewCallerPolicy` rejects type `cel+opa` without the CEL stage or without the OPA stage, the order is fixed, the first error stops, and the record of the last stage is returned (FR-002, FR-003; data-model.md, Policy decision record).
+- [X] T051 [P] [US1] Add the 3×3 matrix of allow, deny and fault for exchange to `internal/domain/tokenexchange/grant_resolver_opa_test.go` (SC-003, SC-004). Also cover: no lookup after a CEL rejection, `invalid_target` with engine `cel`, held failures, unchanged OPA input without a CEL result, and agent-subject denials of each stage (FR-004, FR-006, FR-008, FR-015).
+- [X] T052 [P] [US1] Add a test to `internal/domain/tokenexchange/caller_policy_fault_test.go` that a service with type `cel+opa` and no wired policy still applies CEL and then fails closed (FR-003; research.md R4).
+- [X] T053 [P] [US1] Add tests to `internal/app/opa_startup_test.go` that `cel+opa` at token exchange builds the OPA engine, gates readiness and closes the engine at shutdown (FR-014).
 
 ### Implementation for User Story 1
 
-- [ ] T054 [US1] Accept `cel+opa` in `ValidateAuthorization` in `internal/domain/tokenexchange/service.go` with the required blocks of data-model.md `AuthorizationConfig.Type`, and list the three values in the type error (FR-012, FR-013). Check the CEL timeout range in code for `cel+opa` only (CFG-001; configuration.yaml, `startup_errors`). Extend the `oneof` tag of `AuthorizationConfig.Type` in `internal/ports/config.go` as documentation; the `validate` struct tags are not executed. Depends on T049.
-- [ ] T055 [US1] Run both stages for `cel+opa` in `internal/domain/tokenexchange/grant_resolver.go`, and use `NewCallerPolicy` for an unwired service in `service.go` (FR-002, FR-003, FR-006). Set and run data-model.md `CallerPolicy.beforeResolution` and data-model.md `CallerPolicy.afterResolution`. The OPA stage overwrites the record of the CEL stage: data-model.md `PolicyDecisionRecord.Engine`, data-model.md `PolicyDecisionRecord.PolicyLabel` and data-model.md `PolicyDecisionRecord.PolicyAdmissionID`. Depends on T050, T051, T052 and T054.
-- [ ] T056 [US1] Create the stages that the type uses in `internal/app/builder.go`, pass them to `NewCallerPolicy`, and stop the startup on its error (FR-014). Keep one lifecycle registration for the OPA engine. Depends on T053 and T055.
-- [ ] T057 [US1] Make Scenarios 1.1 to 1.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run the existing token-exchange suites without changed expectations (SC-002, SC-007). Depends on T056.
+- [X] T054 [US1] Accept `cel+opa` in `ValidateAuthorization` in `internal/domain/tokenexchange/service.go` with the required blocks of data-model.md `AuthorizationConfig.Type`, and list the three values in the type error (FR-012, FR-013). Check the CEL timeout range in code for `cel+opa` only (CFG-001; configuration.yaml, `startup_errors`). Extend the `oneof` tag of `AuthorizationConfig.Type` in `internal/ports/config.go` as documentation; the `validate` struct tags are not executed. Depends on T049.
+- [X] T055 [US1] Run both stages for `cel+opa` in `internal/domain/tokenexchange/grant_resolver.go`, and use `NewCallerPolicy` for an unwired service in `service.go` (FR-002, FR-003, FR-006). Set and run data-model.md `CallerPolicy.beforeResolution` and data-model.md `CallerPolicy.afterResolution`. The OPA stage overwrites the record of the CEL stage: data-model.md `PolicyDecisionRecord.Engine`, data-model.md `PolicyDecisionRecord.PolicyLabel` and data-model.md `PolicyDecisionRecord.PolicyAdmissionID`. Depends on T050, T051, T052 and T054. Result: no further production change; T003 and T004 already run the stages.
+- [X] T056 [US1] Create the stages that the type uses in `internal/app/builder.go`, pass them to `NewCallerPolicy`, and stop the startup on its error (FR-014). Keep one lifecycle registration for the OPA engine. Depends on T053 and T055. Result: no further production change; T003 already creates the stages from `UsesCEL()` and `UsesOPA()`.
+- [X] T057 [US1] Make Scenarios 1.1 to 1.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run the existing token-exchange suites without changed expectations (SC-002, SC-007). Depends on T056.
 
 **Checkpoint**: The migration of token exchange works. Do not release before User Story 2 is verified, because one setting controls all four operations.
 
@@ -204,13 +204,13 @@ instrument has an observability contract entry (if applicable)
 
 ### Tests for User Story 2
 
-- [ ] T058 [P] [US2] Add the 3×3 matrix for the delegation check to `internal/domain/tokenexchange/evaluation_opa_test.go`: a CEL rejection is `403 forbidden`, an OPA denial is the `client_policy_denied` decision, a CEL fault is `500` and an OPA fault is `503` (FR-007). Include agent subjects (FR-008).
-- [ ] T059 [P] [US2] Add the 3×3 matrix for approval create and sync to `internal/domain/tokenexchange/approval_authorizer_test.go`: a denial is `401`, a fault is `503`, and the record names the last engine (FR-005, FR-007, FR-015). Assert that approval consume runs no stage.
+- [X] T058 [P] [US2] Add the 3×3 matrix for the delegation check to `internal/domain/tokenexchange/evaluation_opa_test.go`: a CEL rejection is `403 forbidden`, an OPA denial is the `client_policy_denied` decision, a CEL fault is `500` and an OPA fault is `503` (FR-007). Include agent subjects (FR-008).
+- [X] T059 [P] [US2] Add the 3×3 matrix for approval create and sync to `internal/domain/tokenexchange/approval_authorizer_test.go`: a denial is `401`, a fault is `503`, and the record names the last engine (FR-005, FR-007, FR-015). Assert that approval consume runs no stage.
 
 ### Implementation for User Story 2
 
-- [ ] T060 [US2] Make T058 and T059 pass in `internal/domain/tokenexchange/evaluation.go` and `approval_authorizer.go` (FR-005, FR-007). The two-stage policy of T055 should be sufficient. Change these files only for a failing test, and add no comparison with the configured type. Depends on T055, T058 and T059.
-- [ ] T061 [US2] Make Scenarios 2.1 to 2.4 pass in `tests/e2e/cel_opa_policy_test.go`. Depends on T056 and T060.
+- [X] T060 [US2] Make T058 and T059 pass in `internal/domain/tokenexchange/evaluation.go` and `approval_authorizer.go` (FR-005, FR-007). The two-stage policy of T055 should be sufficient. Change these files only for a failing test, and add no comparison with the configured type. Depends on T055, T058 and T059. Result: no production change.
+- [X] T061 [US2] Make Scenarios 2.1 to 2.4 pass in `tests/e2e/cel_opa_policy_test.go`. Depends on T056 and T060.
 
 **Checkpoint**: All four caller-policy operations apply both stages.
 

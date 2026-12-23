@@ -388,3 +388,62 @@ func TestAccessEvaluationOPA_CELCallerDenialRemainsRequestFailure(t *testing.T) 
 	assert.Nil(t, decision.Context)
 	assert.Zero(t, f.canonical.calls)
 }
+
+func TestAccessEvaluationCombinedPolicyMatrix(t *testing.T) {
+	for _, category := range []id.SubjectCategory{id.SubjectCategoryHuman, id.SubjectCategoryAgent} {
+		for _, cel := range policyStageOutcomes {
+			for _, opa := range policyStageOutcomes {
+				t.Run(string(category)+"/cel "+cel.name+"/opa "+opa.name, func(t *testing.T) {
+					f := newAgentSubjectFixture(t)
+					f.celExpr = cel.expression
+					rev := opa.revision()
+					svc := f.newService(t)
+					req := f.request(t)
+					if category == id.SubjectCategoryAgent {
+						svc = f.evaluationService(t)
+						req.SubjectID = f.selfToken(t, nil)
+					}
+					policy, _ := combinedPolicy(t, svc.resolver.celEvaluator, rev)
+					svc.resolver.WithCallerPolicy(policy, f.canonical)
+
+					decision := svc.Evaluate(t.Context(), req, f.token(t, map[string]interface{}{"sub": "gateway-prod"}))
+
+					kind, status, detail := DecisionRequestFailure, 0, DetailClientPolicyDenied
+					record, evaluations := PolicyDecisionRecord{Engine: "cel"}, 0
+					switch {
+					case cel.name == "deny":
+						status = 403
+					case cel.name == "fault":
+						status, detail = 500, DetailCELEvaluationFailed
+					default:
+						record, evaluations = PolicyDecisionRecord{Engine: "opa", PolicyLabel: "governance", PolicyAdmissionID: "revision-1"}, 1
+						switch opa.name {
+						case "deny":
+							kind = DecisionPolicyDeny
+						case "fault":
+							status, detail = 503, DetailOPAEvaluationFailed
+						default:
+							kind = DecisionPermit
+						}
+					}
+					assert.Equal(t, evaluations, rev.calls)
+					assert.Equal(t, record, decision.PolicyDecision)
+					assert.Equal(t, kind, decision.Kind)
+					assert.Equal(t, status, decision.Status)
+					assert.Empty(t, decision.ConsentURL)
+					if kind == DecisionPermit {
+						require.NotNil(t, decision.Context)
+						return
+					}
+					assert.Nil(t, decision.Context)
+					assert.Equal(t, StageClientAuthorization, decision.Diagnostic.Stage())
+					assert.Equal(t, detail, decision.Diagnostic.Detail())
+					if kind == DecisionPolicyDeny {
+						assert.Equal(t, DetailClientPolicyDenied, decision.Detail)
+						assert.Equal(t, category, decision.Authorization.SubjectCategory)
+					}
+				})
+			}
+		}
+	}
+}

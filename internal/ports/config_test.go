@@ -710,7 +710,9 @@ func TestAuthorizationTypeStages(t *testing.T) {
 		{typ: "", cel: true},
 		{typ: "cel", cel: true, ruleCEL: true},
 		{typ: "opa", opa: true},
+		{typ: "cel+opa", cel: true, opa: true, ruleCEL: true},
 		{typ: "CEL"},
+		{typ: "cel + opa"},
 		{typ: "opa+cel"},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {

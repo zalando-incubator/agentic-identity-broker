@@ -56,6 +56,66 @@ func TestValidateAuthorization(t *testing.T) {
 	}
 }
 
+func TestValidateCombinedAuthorization(t *testing.T) {
+	const expression = "client_assertion.sub == 'private-value'"
+	for _, tc := range []struct {
+		name   string
+		change func(*ports.AuthorizationConfig)
+		key    string
+	}{
+		{"valid", func(*ports.AuthorizationConfig) {}, ""},
+		{"managed", func(c *ports.AuthorizationConfig) {
+			c.OPA.Policy = ports.OPAPolicyLocation{ConfigFile: "/policy/bootstrap.yaml"}
+		}, ""},
+		{"empty expression", func(c *ports.AuthorizationConfig) { c.CEL.Expression = "" }, "cel.expression"},
+		{"whitespace expression", func(c *ports.AuthorizationConfig) { c.CEL.Expression = " \t\n" }, "cel.expression"},
+		{"no CEL block", func(c *ports.AuthorizationConfig) { c.CEL = ports.CELAuthorizationConfig{} }, "cel.expression"},
+		{"no OPA block", func(c *ports.AuthorizationConfig) { c.OPA = ports.TokenExchangeOPAConfig{} }, "opa.policy"},
+		{"two policy sources", func(c *ports.AuthorizationConfig) { c.OPA.Policy.ConfigFile = "/private/bootstrap" }, "opa.policy"},
+		{"relative policy path", func(c *ports.AuthorizationConfig) { c.OPA.Policy.Path = "private-value" }, "opa.policy.path"},
+		{"package syntax", func(c *ports.AuthorizationConfig) { c.OPA.Package = "private-value" }, "opa.package"},
+		{"decision syntax", func(c *ports.AuthorizationConfig) { c.OPA.Decision = "private-value" }, "opa.decision"},
+		{"CEL timeout minimum", func(c *ports.AuthorizationConfig) { c.CEL.EvaluationTimeout = 10 * time.Millisecond }, ""},
+		{"CEL timeout maximum", func(c *ports.AuthorizationConfig) { c.CEL.EvaluationTimeout = 5 * time.Second }, ""},
+		{"CEL timeout too short", func(c *ports.AuthorizationConfig) { c.CEL.EvaluationTimeout = 10*time.Millisecond - 1 }, "cel.evaluation_timeout"},
+		{"CEL timeout too long", func(c *ports.AuthorizationConfig) { c.CEL.EvaluationTimeout = 5*time.Second + 1 }, "cel.evaluation_timeout"},
+		{"negative CEL timeout", func(c *ports.AuthorizationConfig) { c.CEL.EvaluationTimeout = -1 }, "cel.evaluation_timeout"},
+		{"OPA timeout too long", func(c *ports.AuthorizationConfig) { c.OPA.EvaluationTimeout = 5*time.Second + 1 }, "opa.evaluation_timeout"},
+		{"startup timeout too short", func(c *ports.AuthorizationConfig) { c.OPA.StartupTimeout = time.Millisecond }, "opa.startup_timeout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := ports.AuthorizationConfig{
+				Type: ports.AuthorizationTypeCELOPA,
+				CEL:  ports.CELAuthorizationConfig{Expression: expression},
+				OPA:  ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/policy/bundle"}},
+			}
+			tc.change(&c)
+			before := c
+			err := ValidateAuthorization(c)
+			assert.Equal(t, before, c, "validation must not materialize defaults")
+			if tc.key == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "token_exchange.authorization."+tc.key+":")
+			assert.NotContains(t, err.Error(), "private-value")
+			assert.NotContains(t, err.Error(), "/private/bootstrap")
+		})
+	}
+
+	t.Run("type error lists every type", func(t *testing.T) {
+		for _, typ := range []string{"opa+cel", "CEL+OPA", "cel + opa"} {
+			require.EqualError(t, ValidateAuthorization(ports.AuthorizationConfig{Type: typ}),
+				`token_exchange.authorization.type: must be "cel", "opa" or "cel+opa"`)
+		}
+	})
+	t.Run("type cel keeps its unchecked timeout and expression", func(t *testing.T) {
+		for _, timeout := range []time.Duration{0, time.Millisecond, time.Minute} {
+			require.NoError(t, ValidateAuthorization(ports.AuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{EvaluationTimeout: timeout}}))
+		}
+	})
+}
+
 func TestAuthorizationTimeoutBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

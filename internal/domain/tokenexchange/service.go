@@ -149,11 +149,18 @@ func ValidateAuthorization(cfg ports.AuthorizationConfig) error {
 		}
 		return nil
 	case ports.AuthorizationTypeOPA:
+		if cfg.CEL != (ports.CELAuthorizationConfig{}) {
+			return errors.New(base + `cel: must be empty when type is "opa"`)
+		}
+	case ports.AuthorizationTypeCELOPA:
+		if strings.TrimSpace(cfg.CEL.Expression) == "" {
+			return errors.New(base + `cel.expression: must not be empty when type is "cel+opa"`)
+		}
+		if timeout := cfg.CEL.EvaluationTimeout; timeout != 0 && (timeout < 10*time.Millisecond || timeout > 5*time.Second) {
+			return errors.New(base + "cel.evaluation_timeout: must be zero or a duration between 10ms and 5s")
+		}
 	default:
-		return errors.New(base + `type: must be "cel" or "opa"`)
-	}
-	if cfg.CEL != (ports.CELAuthorizationConfig{}) {
-		return errors.New(base + `cel: must be empty when type is "opa"`)
+		return errors.New(base + `type: must be "cel", "opa" or "cel+opa"`)
 	}
 	engine := ports.OPAEngineConfig{Policy: cfg.OPA.Policy, StartupTimeout: cfg.OPA.StartupTimeout}
 	if engine.Policy == (ports.OPAPolicyLocation{}) {
