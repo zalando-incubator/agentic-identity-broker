@@ -1363,26 +1363,27 @@ See `examples/config/oauth2-authorization-server.yaml` for a complete configurat
 ### Token Exchange Caller Authorization
 
 `token_exchange.authorization.type` selects the caller policy for third-party exchange,
-AuthZEN evaluation and approval create/sync: `cel` (default, also when empty) or `opa`.
-OPA has its own engine, independent of impersonation and standalone ExtProc. Selecting OPA
-never falls back to CEL authorization. JWT validation and the CEL identity controls
+AuthZEN evaluation and approval create/sync: `cel` (default, also when empty), `opa` or
+[`cel+opa`](#cel-and-opa-together).
+OPA has its own engine, independent of impersonation and standalone ExtProc. No type
+falls back from OPA to CEL authorization. JWT validation and the CEL identity controls
 `agent_subject_expression`, `principal_expression` and `agent_id_expression` still apply.
 Their per-evaluation timeout is `token_exchange.claim_extraction.evaluation_timeout`
 (`IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT`,
 `--token_exchange.claim_extraction.evaluation_timeout`):
-zero or absent uses `cel.evaluation_timeout`, which is always zero with OPA, and then `100ms`.
-Nonzero values must be `10ms`–`5s`. Set it under OPA when an identity expression needs more than
+zero or absent uses `cel.evaluation_timeout`, which is always zero with type `opa`, and then `100ms`.
+Nonzero values must be `10ms`–`5s`. Set it with type `opa` when an identity expression needs more than
 `100ms`, for example a `resolveAgentIdByClientId` storage lookup.
 
 All keys below are relative to `token_exchange.authorization`:
 
 | Key | Type | Default | Accepted values |
 | --- | --- | --- | --- |
-| `type` | string | `cel` | `cel` or `opa`; other values fail startup. |
-| `cel.expression` | string | `true` | Existing boolean CEL authorization expression; empty/absent with OPA. |
-| `cel.evaluation_timeout` | duration | `100ms` for CEL | Existing CEL range `10ms`–`5s`; zero/absent with OPA. |
-| `opa.policy.config_file` | string | unset | Absolute managed-bootstrap path; exactly one policy source with OPA. |
-| `opa.policy.path` | string | unset | Absolute local bundle-directory path; exactly one policy source with OPA. |
+| `type` | string | `cel` | `cel`, `opa` or `cel+opa`, exact and case-sensitive; other values fail startup. |
+| `cel.expression` | string | `true` with `cel` only | Boolean CEL authorization expression. Required with `cel+opa`, where an empty or blank value fails startup. Empty/absent with `opa`. |
+| `cel.evaluation_timeout` | duration | `100ms` with `cel` and `cel+opa` | `10ms`–`5s`; zero/absent with `opa`. |
+| `opa.policy.config_file` | string | unset | Absolute managed-bootstrap path; exactly one policy source with `opa` and `cel+opa`. |
+| `opa.policy.path` | string | unset | Absolute local bundle-directory path; exactly one policy source with `opa` and `cel+opa`. |
 | `opa.startup_timeout` | duration | `30s` | `0s` (use default), or `1s`–`5m` inclusive. Validated in both modes; deadline applies only to managed startup. |
 | `opa.package` | string | `aib.broker.token_exchange` | Dot-separated Rego identifiers, without a `data.` prefix. |
 | `opa.decision` | string | `result` | One Rego identifier; `data.<package>.<decision>` must exist as an exact rule in every admitted revision, not just data or a nested rule. |
@@ -1391,6 +1392,52 @@ All keys below are relative to `token_exchange.authorization`:
 OPA defaults apply at use, not to an inactive block. Omitted or explicit zero durations select
 the bounded defaults: zero never disables a deadline. Negative and out-of-range durations,
 relative paths, and invalid package/decision names fail startup naming the key.
+
+#### CEL and OPA together
+
+With `type: cel+opa`, both policies must allow. The broker evaluates `cel.expression` first and
+the OPA decision only if CEL allows:
+
+```yaml
+token_exchange:
+  authorization:
+    type: cel+opa
+    cel:
+      expression: 'client_assertion.sub == "system:serviceaccount:gateway:agentgateway"'
+      evaluation_timeout: 100ms
+    opa:
+      policy:
+        config_file: /etc/aib/opa/token-exchange-bootstrap.yaml
+      evaluation_timeout: 100ms
+```
+
+- The CEL stage runs before the resource is resolved. If it rejects or fails, the response is the
+  one of type `cel`, and the broker does not evaluate OPA.
+- The OPA stage runs after the resource is resolved. If it denies or fails, the response is the one
+  of type `opa`. The CEL result is never a fallback.
+- The longest policy time of one request is the sum of `cel.evaluation_timeout` and
+  `opa.evaluation_timeout`. With the defaults, that is `200ms`.
+
+The [token-exchange reference](reference/token-exchange.md#cel-and-opa-together) lists the response
+of each stage. An [annotated example](../examples/config/token-exchange-cel-opa.yaml) includes the
+OPA policy.
+
+Use this type permanently to keep simple caller checks in CEL and governance data in OPA, or use it
+to migrate from `cel` to `opa`:
+
+1. Change only the type to `cel+opa`, keep the CEL expression, and add an OPA policy that always
+   allows (`default result := {"action": "allow"}`). Policy decisions do not change. This step only
+   shows that the broker loads and evaluates the bundle. A request can now also fail in the OPA
+   stage, for example if the broker cannot read the canonical IDs for the OPA input.
+2. Test the policy that restricts access, for example with `opa test`, and then publish it. It can
+   only remove access that CEL allows. An evaluation error fails the request.
+3. Optional: move the CEL checks to Rego, select type `opa` and remove the `cel` block. Until then,
+   do not use the policy with type `opa`: it does not contain the checks that CEL makes.
+
+With type `cel` and no explicit `cel.expression`, token exchange stays disabled, and approval
+create and sync use the default `true`, which allows every verified caller. Type `cel+opa` does not
+use that default. Set `cel.expression: "true"` only if the CEL stage must allow
+every caller.
 
 #### Sources and precedence
 
@@ -1412,14 +1459,15 @@ OPA block. An explicit `0s` wins over a lower-priority positive duration, then s
 default. The same validation applies to all sources, including programmatic configuration.
 
 Precedence does not remove other keys. With `type: opa`, remove any nonempty `cel.expression`
-and nonzero `cel.evaluation_timeout`; with CEL (or empty type), leave every known OPA value
-empty/zero or omit the OPA block. Empty inactive blocks are accepted. Changing only `type`
+and nonzero `cel.evaluation_timeout`; with `type: cel` (or empty type), leave every known OPA value
+empty/zero or omit the OPA block. `cel+opa` uses both blocks. Empty inactive blocks are accepted. Changing only `type`
 does not clear an old engine block or the other policy source.
 
 **Startup rejection:** Removed placeholders `opa.policy_url` and `opa.policy_path` are rejected
 when present, even when empty or CEL is selected. Use `opa.policy.config_file` or
 `opa.policy.path` instead. Unknown keys under `opa` or `opa.policy` also fail startup;
-they are not ignored. Neither source, both sources, or mixed nonempty engine blocks fail startup.
+they are not ignored. Neither source, both sources, or a nonempty block of an engine that the type
+does not select fail startup.
 
 #### Managed and local policy sources
 
@@ -1463,8 +1511,8 @@ same bootstrap creates separate engines. No impersonation keys, defaults or rule
 
 The Helm equivalents live under `broker.tokenExchange.authorization`: `type` and
 `opa.{policy.configFile,policy.path,startupTimeout,package,decision,evaluationTimeout}`.
-The chart renders only the selected CEL/OPA block and leaves OPA defaults to the broker;
-it rejects unknown keys and legacy `policyUrl`/`policyPath`. Use existing `extraVolumes` and
+The chart renders only the blocks of the selected type and leaves OPA defaults to the broker;
+it supplies no default expression for `cel+opa`. It rejects unknown keys and legacy `policyUrl`/`policyPath`. Use existing `extraVolumes` and
 `extraVolumeMounts` for the bootstrap, token file or bundle. The chart does not deploy ExtProc.
 See the [configuration overlay and bundle examples](../examples/config/token-exchange-opa.yaml)
 and [OPA caller-policy reference](reference/token-exchange.md#opa-third-party-caller-policy).
@@ -1833,7 +1881,7 @@ The routing prefix never sets issued `aud`. The normal local `token_claims_expre
 
 `rules[].allowed_subject_categories` is an optional YAML-only string list, like the existing rule list. Omission alone means `[human]`. A present list must contain one or two distinct, case-sensitive values from `human` and `agent`; either dual order is valid. Empty lists, unknown/case-mismatched values, duplicates, explicit null, scalars, mappings, non-string entries and null entries fail startup. Errors identify `oauth2_authorization_server.impersonation.rules[i].allowed_subject_categories`, without credential content. Direct configurations enforce the same value invariants.
 
-The broker classifies a request as `agent` only after the rule's signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target's canonical UUID. An unsigned (`verification: none`) subject with that exact `sub` is `agent` when the rule is an OPA rule (`authorization.type: opa`), or when a CEL rule's authorization predicate binds `subject_token.sub`. On an OPA rule the broker checks nothing about the policy: the policy alone decides which targets the client may represent, so constrain `input.context.agent.id` against an explicit list, as [`exceptional-modes.rego`](../examples/config/opa/impersonation/local/exceptional-modes.rego) does. The broker only checks that the predicate uses that field, so make it limit the agents, for example `subject_token.sub in ['agent-uuid-a', 'agent-uuid-b']`; the predicate is then the only control on which agent a client may represent, because agent issuance skips consent. `subject_token.sub == request.agent_id` does not limit anything: an agent request already requires `sub` to equal the target, which is `request.agent_id`. A `sub` or extracted subject principal that is the canonical UUID of a different registered agent is rejected as a cross-agent request, without falling back to human delegation, when the subject is signed or the rule is an OPA rule or a CEL rule whose predicate binds `subject_token.sub`. An unsigned subject on a CEL rule without that binding is not checked against other agents and stays `human`, so it needs human eligibility and consent. Everything else is `human`. No alias/case/UUID normalization, extracted-principal mapping, or request parameter selects agent issuance. Eligibility is checked separately, before rule authorization and delegation. Ineligible rules fall through; no matching rule returns generic `403 access_denied` without consent recovery. Signed exact-target equality is rejected on human-only/omitted rules even with active same-text delegation.
+The broker classifies a request as `agent` only after the rule's signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target's canonical UUID. An unsigned (`verification: none`) subject with that exact `sub` is `agent` when the rule is an OPA rule (`authorization.type: opa`), or when the authorization predicate of a `cel` or `cel+opa` rule binds `subject_token.sub`. On an OPA rule the broker checks nothing about the policy: the policy alone decides which targets the client may represent, so constrain `input.context.agent.id` against an explicit list, as [`exceptional-modes.rego`](../examples/config/opa/impersonation/local/exceptional-modes.rego) does. On a `cel` or `cel+opa` rule the broker only checks that the CEL predicate uses that field, so make it limit the agents, for example `subject_token.sub in ['agent-uuid-a', 'agent-uuid-b']`; the predicate is then the only control on which agent a client may represent, because agent issuance skips consent. `subject_token.sub == request.agent_id` does not limit anything: an agent request already requires `sub` to equal the target, which is `request.agent_id`. A `sub` or extracted subject principal that is the canonical UUID of a different registered agent is rejected as a cross-agent request, without falling back to human delegation, when the subject is signed or the rule is an OPA rule or a `cel` or `cel+opa` rule whose predicate binds `subject_token.sub`. An unsigned subject on a `cel` or `cel+opa` rule without that binding is not checked against other agents and stays `human`, so it needs human eligibility and consent. Everything else is `human`. No alias/case/UUID normalization, extracted-principal mapping, or request parameter selects agent issuance. Eligibility is checked separately, before rule authorization and delegation. Ineligible rules fall through; no matching rule returns generic `403 access_denied` without consent recovery. Signed exact-target equality is rejected on human-only/omitted rules even with active same-text delegation.
 
 | Allowed categories | Human subject | Exact-target agent subject |
 | --- | --- | --- |
@@ -1841,7 +1889,7 @@ The broker classifies a request as `agent` only after the rule's signed subject 
 | `[agent]` | Ineligible | No human consent required |
 | `[human, agent]` / `[agent, human]` | Consent required | No human consent required |
 
-Agents still require principal extraction and the rule's authorization, a CEL predicate or an OPA decision. The minted `sub` and reserved `agent_id` are the target UUID, and `act` keeps verified actor attribution. The broker skips agent email extraction, supplies no credential-derived email, and creates no human grant or session. Human consent denial is terminal; it never retries as agent. An unsigned-subject rule can list `agent`. If it is an OPA rule, or its CEL predicate binds `subject_token.sub`, an exact-target `sub` is agent-category; a `sub` or extracted principal naming another registered agent is also agent-category but always ineligible. Client assertions and actor tokens still require signatures.
+Agents still require principal extraction and the rule's authorization: a CEL predicate, an OPA decision, or both. The minted `sub` and reserved `agent_id` are the target UUID, and `act` keeps verified actor attribution. The broker skips agent email extraction, supplies no credential-derived email, and creates no human grant or session. Human consent denial is terminal; it never retries as agent. An unsigned-subject rule can list `agent`. If it is an OPA rule, or its CEL predicate binds `subject_token.sub`, an exact-target `sub` is agent-category; a `sub` or extracted principal naming another registered agent is also agent-category but always ineligible. Client assertions and actor tokens still require signatures.
 
 See the complete [agent-subject configuration](../examples/config/impersonation-agent-subject.yaml), [human configuration](../examples/config/impersonation.yaml), and [examples index](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md).
 
@@ -1885,7 +1933,7 @@ token_exchange:
 | `impersonation.rules[].roles.<role>.audience_requirement` | enum | — | `absent` | No | Signed roles only. `absent` accepts only a credential with no `aud` claim and rejects a credential with an `aud`. It is mutually exclusive with `expected_audience`, forbidden on an unverified subject, and requires the authorization predicate to reference this role (CR-009). |
 | `impersonation.rules[].roles.<role>.principal_expression` | string | — | CEL expression | Yes | CEL extracting a non-empty identity from the role's token. |
 | `impersonation.rules[].roles.subject.verification` | enum | `jwks` | `jwks`, `none` | No | `subject` role only. `jwks` = signed subject validated against a trusted issuer; `none` = unverified unsigned `alg:none` subject JWT under `subject_token_type=urn:ietf:params:oauth:token-type:jwt` (broker profile extension, ADR 031). |
-| `impersonation.rules[].roles.subject.email_expression` | string | `""` | CEL expression | No | CEL extracting a human subject's email; not evaluated for agents; `subject` role only. For an unverified subject on a CEL rule the email is minted only when the authorization predicate binds `subject_token.email` (FR-006a); on an OPA rule it is minted whenever the decision allows, so the policy must constrain it. Omitted from the issued token when it evaluates empty. |
+| `impersonation.rules[].roles.subject.email_expression` | string | `""` | CEL expression | No | CEL extracting a human subject's email; not evaluated for agents; `subject` role only. For an unverified subject on a `cel` or `cel+opa` rule the email is minted only when the authorization predicate binds `subject_token.email` (FR-006a); on an OPA rule it is minted whenever the decision allows, so the policy must constrain it. Omitted from the issued token when it evaluates empty. |
 | `impersonation.rules[].trusted_issuers` | list | — | Non-empty | Yes (CR-008) | Trust anchors permitted to sign this rule's credentials. |
 | `impersonation.rules[].trusted_issuers[].issuer_uri` | string | — | Valid URI | Yes | Matched against a credential's `iss`. |
 | `impersonation.rules[].trusted_issuers[].jwks_uri` | string | Discovered from `issuer_uri` | Valid URI | No | Explicit JWKS endpoint; discovered from issuer metadata when empty. |
@@ -1895,14 +1943,14 @@ token_exchange:
 | `impersonation.rules[].trusted_issuers[].jwks_max_refresh` | duration | `max(jwks_min_refresh, 1h)` | Non-negative Go duration | No | Maximum JWKS refresh interval. For `jwks_file`, the default is `max(3 × jwks_min_refresh, 1h)` when unset or below the minimum; remote sources use `max(jwks_min_refresh, 1h)`. |
 | `impersonation.rules[].trusted_issuers[].allowed_algorithms` | list | — | Subset of `RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512,EdDSA` | Yes (CR-007) | Accepted signing algorithms; `none` and `HS*` are rejected. |
 | `impersonation.rules[].trusted_issuers[].signs_roles` | list | — | Subset of defined signed roles | Yes (CR-008) | Which signed roles this issuer may sign. |
-| `impersonation.rules[].authorization.type` | enum | — | `cel`, `opa` | Yes (CR-005) | The rule's engine: a CEL predicate or an OPA decision in the shared engine. |
-| `impersonation.rules[].authorization.cel.expression` | string | — | CEL expression | Yes for `cel` (CR-005) | Predicate deciding the request; compiled at startup. Must be empty for `opa`. |
+| `impersonation.rules[].authorization.type` | enum | — | `cel`, `opa`, `cel+opa` | Yes (CR-005) | The rule's authorization: a CEL predicate, an OPA decision in the shared engine, or both in this order. |
+| `impersonation.rules[].authorization.cel.expression` | string | — | CEL expression | Yes for `cel` and `cel+opa` (CR-005) | Predicate deciding the request; compiled at startup. Must be empty for `opa`. |
 | `impersonation.rules[].authorization.cel.evaluation_timeout` | duration | `100ms` | `10ms`–`5s` | No (CR-005) | Per-evaluation CEL timeout. |
 | `impersonation.rules[].authorization.opa.package` | string | `aib.broker.impersonation` | Dot-separated Rego identifiers, without `data.` | No | Package of the rule's decision. Must be empty for `cel`. |
 | `impersonation.rules[].authorization.opa.decision` | string | `result` | Rego identifier | No | Rule in `package` whose value is the decision. |
 | `impersonation.rules[].authorization.opa.evaluation_timeout` | duration | `100ms` | `10ms`–`5s` | No | Per-decision OPA timeout. Timeouts are terminal `500 server_error`. |
-| `impersonation.opa.policy.config_file` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Managed mode: the OPA bootstrap file. See [OPA impersonation policies](#opa-impersonation-policies). |
-| `impersonation.opa.policy.path` | path | — | Absolute path | One of `config_file` and `path` when a rule selects `opa` | Local mode: a bundle directory read once at startup. |
+| `impersonation.opa.policy.config_file` | path | — | Absolute path | One of `config_file` and `path` when a rule has type `opa` or `cel+opa` | Managed mode: the OPA bootstrap file. See [OPA impersonation policies](#opa-impersonation-policies). |
+| `impersonation.opa.policy.path` | path | — | Absolute path | One of `config_file` and `path` when a rule has type `opa` or `cel+opa` | Local mode: a bundle directory read once at startup. |
 | `impersonation.opa.startup_timeout` | duration | `30s` | `1s`–`5m` | No | Bound for the first admitted managed-bundle revision. Until then `/ready` reports `starting`; after it the broker exits. A local bundle is admitted before the servers start and does not use it. |
 
 **Startup validation:** Each failure returns a `ConfigError` with an indexed field path. For
@@ -1919,19 +1967,20 @@ example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].
   `principal_expression`. Signed roles require `expected_audience`. An unverified subject
   must not use it. Only `subject` can use `verification` and `email_expression`.
 - **CR-004:** The local `issuer_uri` must not be a trusted issuer for `client_assertion`.
-- **CR-005:** `authorization.type` is `cel` or `opa`, and only the selected block is set.
-  A CEL expression is required and compiles at startup. `authorization.cel.evaluation_timeout`
+- **CR-005:** `authorization.type` is `cel`, `opa` or `cel+opa`. Types `cel` and `opa` accept only
+  their own block. With `cel` and `cel+opa`, a CEL expression is required and compiles at startup. `authorization.cel.evaluation_timeout`
   and `authorization.opa.evaluation_timeout` must be 10ms through 5s. The default is 100ms.
   `authorization.opa` accepts only `package`, `decision`, and `evaluation_timeout`; any other
   key, including `policy_url`, `policy_path`, `policy`, and `startup_timeout`, fails startup
-  naming `rules[<i>] (<name>)` and the key. `impersonation.opa` is required when a rule selects
-  `opa`. Without an OPA rule it is optional: a configured engine still starts and admits
-  revisions, so the engine can be rolled out before any rule selects it.
+  naming `rules[<i>] (<name>)` and the key. `impersonation.opa` is required when a rule has type
+  `opa` or `cel+opa`. Without such a rule it is optional: a configured engine still starts and
+  admits revisions, so the engine can be rolled out before any rule uses it.
 - **CR-005a:** Unverified subject mode is disabled unless a rule declares
-  `verification: none`. On a CEL rule the authorization predicate must reference
+  `verification: none`. On a `cel` or `cel+opa` rule the CEL predicate must reference
   `subject_token`, checked at startup, and the broker issues a caller-provided email only when
   the predicate binds `subject_token.email`. On an OPA rule there is no such check: the policy
-  is the only control on the caller-asserted subject and email.
+  is the only control on the caller-asserted subject and email. A rule that changes from `opa` to
+  `cel+opa` gets these startup checks, and a reference in Rego does not satisfy them.
 - **CR-006:** The broker rejects `impersonation` outside local mode.
 - **CR-007:** `allowed_algorithms` is a non-empty subset of
   `{RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA}`. The broker
@@ -1947,8 +1996,8 @@ example: `oauth2_authorization_server.impersonation.rules[1].trusted_issuers[0].
 
 ##### OPA impersonation policies
 
-A rule with `authorization.type: opa` decides through the one OPA engine shared by every OPA
-rule. The engine lives under `oauth2_authorization_server.impersonation.opa`:
+A rule with `authorization.type: opa` or `cel+opa` decides through the one OPA engine shared by all
+of these rules. The engine lives under `oauth2_authorization_server.impersonation.opa`:
 
 ```yaml
 oauth2_authorization_server:
@@ -2015,7 +2064,7 @@ and data change only on restart. Use managed mode for live governance updates.
 
 **Readiness.** With managed bundles, the broker serves `/health` (liveness) immediately, but
 `/ready` reports `starting` until the engine admits a revision that contains every configured
-bundle and defines every OPA rule's decision rule. If that takes longer than `startup_timeout`,
+bundle and defines the decision rule of every rule with type `opa` or `cel+opa`. If that takes longer than `startup_timeout`,
 the broker exits. A local bundle is read and admitted before the servers start; a failure fails
 startup, and `startup_timeout` does not apply.
 The error names the field and the last rejection, for example
@@ -2031,6 +2080,24 @@ OPA impersonation policies can read the target Agent's labels at `input.context.
 See the [OPA policy reference](reference/token-exchange.md#opa-impersonation-policies) for the
 input, decision, built-ins, update behavior, and operational guidance, and
 `examples/config/impersonation-opa.yaml` for a complete example.
+
+**CEL and OPA in one rule.** A rule with `authorization.type: cel+opa` matches only if its CEL
+predicate and then its OPA decision allow:
+
+```yaml
+authorization:
+  type: cel+opa
+  cel:
+    expression: 'client_assertion.sub == "gateway-1" && actor_token.sub == "automation-worker"'
+  opa:
+    package: company.impersonation
+    decision: result
+```
+
+If CEL is false, the broker makes no OPA decision for that rule and tries the next rule. The longest
+policy time of the rule is the sum of both `evaluation_timeout` values. To migrate a rule from `cel`
+to `opa`, use the same steps as for [token exchange](#cel-and-opa-together). See
+`examples/config/impersonation-cel-opa.yaml` for a complete example.
 
 **Example** (`local` mode; the same issuer signs the credentials of two signed rules):
 
