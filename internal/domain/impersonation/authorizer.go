@@ -8,8 +8,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// authorization is one rule's authorization decision. CEL rules hold a static implementation
-// compiled at startup.
+// authorization is one rule's authorization decision: one stage of the CEL or OPA engine, or both.
 type authorization interface {
 	// evaluate returns a complete decision record also with an error.
 	evaluate(ctx context.Context, in policyInputs) (authorizationDecision, error)
@@ -44,9 +43,9 @@ const (
 	engineOPA = "opa"
 )
 
-// opaAuthorization is an OPA rule's decision on the revision the request read before its first
-// rule. The operator's policy is the only control on caller-asserted subject values, so the rule
-// may use the unverified subject's sub and email.
+// opaAuthorization is a rule's OPA decision on the revision the request read before its first
+// rule. In a rule of type "opa", the operator's policy is the only control on caller-asserted
+// subject values, so the rule may use the unverified subject's sub and email.
 type opaAuthorization struct {
 	rule      string
 	revision  ports.PolicyRevision
@@ -67,4 +66,23 @@ func (a opaAuthorization) evaluate(ctx context.Context, in policyInputs) (author
 	}
 	decision.allowed = action == ports.PolicyAllow
 	return decision, nil
+}
+
+// celOPAAuthorization is the conjunction of a rule's CEL and OPA stages, in this order. Only the
+// CEL predicate can bind the unverified subject.
+type celOPAAuthorization struct {
+	cel authorization
+	opa opaAuthorization
+}
+
+func (a celOPAAuthorization) bindsSubjectField(field string) bool {
+	return a.cel.bindsSubjectField(field)
+}
+
+func (a celOPAAuthorization) evaluate(ctx context.Context, in policyInputs) (authorizationDecision, error) {
+	decision, err := a.cel.evaluate(ctx, in)
+	if err != nil || !decision.allowed {
+		return decision, err
+	}
+	return a.opa.evaluate(ctx, in)
 }

@@ -175,6 +175,12 @@ func celRule(name, expression string, categories ...string) ports.ImpersonationR
 	return rule
 }
 
+func combinedRule(name, expression string, categories ...string) ports.ImpersonationRuleConfig {
+	rule := celRule(name, expression, categories...)
+	rule.Authorization.Type = ports.AuthorizationTypeCELOPA
+	return rule
+}
+
 // unverified switches the rule to an unsigned subject.
 func unverified(rule ports.ImpersonationRuleConfig) ports.ImpersonationRuleConfig {
 	rule.Roles = map[string]ports.ImpersonationRoleConfig{
@@ -206,7 +212,7 @@ func (h *opaHarness) service(rules ...ports.ImpersonationRuleConfig) (*Service, 
 	h.t.Helper()
 	cfg := &ports.ImpersonationConfig{AudiencePrefix: "https://broker/impersonation", Rules: rules}
 	for _, rule := range rules {
-		if rule.Authorization.Type == "opa" || h.engine {
+		if rule.Authorization.UsesOPA() || h.engine {
 			cfg.OPA = ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: "/policy"}}
 		}
 	}

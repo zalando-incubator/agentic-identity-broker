@@ -827,8 +827,8 @@ type ImpersonationConfig struct {
 	AudiencePrefix string `mapstructure:"audience_prefix"`
 	// Rules is a non-empty, ordered list evaluated first-match (CR-002, FR-004a).
 	Rules []ImpersonationRuleConfig `mapstructure:"rules"`
-	// OPA is the one OPA engine shared by every rule whose authorization type is "opa". It is
-	// required when a rule selects OPA and must be empty otherwise.
+	// OPA is the one OPA engine shared by every rule whose authorization type is "opa" or
+	// "cel+opa". It is required when a rule selects OPA and must be empty otherwise.
 	OPA OPAEngineConfig `mapstructure:"opa"`
 }
 
@@ -895,10 +895,10 @@ const (
 	AuthorizationTypeCELOPA = "cel+opa"
 )
 
-// ImpersonationAuthorizationConfig is one impersonation rule's authorization: exactly one of a
-// CEL predicate and an OPA decision.
+// ImpersonationAuthorizationConfig is one impersonation rule's authorization: a CEL
+// predicate, an OPA decision, or both.
 type ImpersonationAuthorizationConfig struct {
-	// Type is "cel" or "opa".
+	// Type is "cel", "opa" or "cel+opa".
 	Type string                       `mapstructure:"type"`
 	CEL  CELAuthorizationConfig       `mapstructure:"cel"`
 	OPA  ImpersonationRuleOPADecision `mapstructure:"opa"`

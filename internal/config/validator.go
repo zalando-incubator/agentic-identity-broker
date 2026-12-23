@@ -1106,7 +1106,7 @@ func impersonationFieldError(base string, err error) error {
 	return formatValidationError(field, fieldErr.Value, fieldErr.Expected, nil)
 }
 
-// validateImpersonationAuthorization checks that a rule selects exactly one engine block.
+// validateImpersonationAuthorization checks the engine blocks that a rule's type uses.
 func validateImpersonationAuthorization(rule *ports.ImpersonationRuleConfig, rbase string) error {
 	if err := impersonation.ValidateAuthorization(rule.Authorization); err != nil {
 		return impersonationFieldError(fmt.Sprintf("%s (%s).authorization", rbase, rule.Name), err)
@@ -1199,7 +1199,7 @@ func validateImpersonationRule(rule *ports.ImpersonationRuleConfig, rbase string
 		}
 	}
 
-	// CR-005: exactly one authorization engine block.
+	// CR-005: the authorization engine blocks of the selected type.
 	if err := validateImpersonationAuthorization(rule, rbase); err != nil {
 		return err
 	}

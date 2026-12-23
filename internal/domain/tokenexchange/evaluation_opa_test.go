@@ -410,10 +410,10 @@ func TestAccessEvaluationCombinedPolicyMatrix(t *testing.T) {
 
 					kind, status, detail := DecisionRequestFailure, 0, DetailClientPolicyDenied
 					record, evaluations := PolicyDecisionRecord{Engine: "cel"}, 0
-					switch {
-					case cel.name == "deny":
+					switch cel.name {
+					case "deny":
 						status = 403
-					case cel.name == "fault":
+					case "fault":
 						status, detail = 500, DetailCELEvaluationFailed
 					default:
 						record, evaluations = PolicyDecisionRecord{Engine: "opa", PolicyLabel: "governance", PolicyAdmissionID: "revision-1"}, 1

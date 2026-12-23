@@ -245,7 +245,7 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 		}
 	}
 
-	// Every OPA rule of this request decides on the same revision, read once before the first rule.
+	// Every OPA stage of this request decides on the same revision, read once before the first rule.
 	var revision ports.PolicyRevision
 	if s.opaRules {
 		revision = s.policies.Current()
@@ -411,8 +411,8 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 	var email *string
 	if extractor := subjectRole.email; res.category == SubjectCategoryHuman && extractor != nil {
 		// FR-006a: a caller-controlled unverified-subject email is mintable only when the rule's
-		// authorization binds subject_token.email: a CEL predicate that references it, or any OPA
-		// decision, whose policy is then the only control. A signed-subject email (from a verified
+		// authorization binds subject_token.email: a CEL predicate that references it, or the
+		// decision of an OPA-only rule, whose policy is then the only control. A signed-subject email (from a verified
 		// issuer) requires no such binding.
 		if !subjectUnverified || authz.bindsSubjectField("email") {
 			value, err := extractor.extract(ctx, subjectClaims)
