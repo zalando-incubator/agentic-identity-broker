@@ -85,7 +85,7 @@ design before implementation
 **Constitution Reference**: Principles IV (API Documentation & OpenAPI Transparency), X (API-First Development)
 
 **Required Tasks**:
-- [X] T018 Apply `contracts/openapi-enduser-delta.yaml` to `api/enduser/openapi.yaml`: version 3.2.1 and descriptions only (API-001, API-002; approval item API-DOC). Include the "`type: cel` only" text of the delegation-check 403. Run `just openapi-validate`. If the base branch uses 3.2.1, take the next patch version. Add an End-User API 3.2.1 paragraph to `ARCHITECTURE.md` after the 3.2.0 entry. It states that only descriptions changed, for the type `cel+opa` (Principle IV). The Admin API does not change. Depends on T001.
+- [X] T018 Apply `contracts/openapi-enduser-delta.yaml` to `api/enduser/openapi.yaml`: version 3.3.1 and descriptions only (API-001, API-002; approval item API-DOC). Include the "`type: cel` only" text of the delegation-check 403. Run `just openapi-validate`. If the base branch uses 3.3.1, take the next patch version. Add an End-User API 3.3.1 paragraph to `ARCHITECTURE.md` after the 3.2.0 entry. It states that only descriptions changed, for the type `cel+opa` (Principle IV). The Admin API does not change. Depends on T001.
 - [X] T019 [P] Get user/stakeholder confirmation for end-user API design. Confirmed by the user on 2026-12-23 (API-DOC, API-CFG). Get a new confirmation if T018 deviates.
 - [X] T020 [P] Design admin API in `/api/admin/openapi.yaml` if applicable (per Constitution Principle IV). Not applicable: the Admin API does not change.
 - [X] T021 [P] Get user/stakeholder confirmation for admin API design (if applicable). Not applicable: the Admin API does not change.

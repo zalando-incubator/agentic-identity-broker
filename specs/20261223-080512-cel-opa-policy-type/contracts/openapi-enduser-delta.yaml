@@ -1,6 +1,6 @@
 # Description-only delta for api/enduser/openapi.yaml. No path, schema, status or example changes.
 info:
-  version: 3.2.1   # from 3.2.0
+  version: 3.3.1   # from 3.3.0
 rules:
   - >-
     Text that applies to `type: opa` and describes the OPA decision, its denial or its faults also

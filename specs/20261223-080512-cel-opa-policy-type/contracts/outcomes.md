@@ -13,6 +13,7 @@ Every response in this file exists today. The tables state which one applies.
 | allows | fault | fault | 1, or 0 without an admitted revision | `opa` |
 | allows | malformed query (impersonation) | `400 invalid_request` | 0 | `opa`, with revision |
 | allows | malformed query (token exchange) | `400 invalid_request` | 0 | `opa`, no revision |
+| allows | malformed query (approval create, sync) | `400 invalid_request` | 0 | no caller-policy record |
 | allows | allows | allowed | 1 | `opa` |
 
 `policy_label` and `policy_admission_id` identify a revision only if the OPA stage read one.

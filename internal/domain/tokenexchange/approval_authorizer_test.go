@@ -375,7 +375,7 @@ func TestApprovalAuthorizer_MalformedQueryIsARequestError(t *testing.T) {
 			}
 			f.req.HTTP.RawQuery = "principal=review&x=%zz"
 			source := &callerSource{}
-			service := NewApprovalAuthorizationService(f.validator, f.extraction, &opaCallerPolicy{source: source}, slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			service := NewApprovalAuthorizationService(f.validator, f.extraction, opaOnlyPolicy(t, &opaCallerPolicy{source: source}), slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 
 			identity, err := service.Authorize(f.ctx, f.req)
 			var authErr *ApprovalAuthorizationError
@@ -478,6 +478,41 @@ func TestApprovalAuthorizer_PolicyOutcomes(t *testing.T) {
 					assert.NotContains(t, f.logs.String(), "raw-client-credential")
 				})
 			}
+		}
+	}
+}
+
+func TestApprovalAuthorizer_CombinedPolicyMalformedQuery(t *testing.T) {
+	for _, operation := range []string{"approval_create", "approval_sync"} {
+		for _, tc := range []struct {
+			name, expression, code string
+			status, records        int
+		}{
+			{"CEL allows", "true", "invalid_request", 400, 0},
+			{"CEL rejects", "false", "unauthorized", 401, 1},
+		} {
+			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+				f := newApprovalAuthorizerFixture(t, "", operation)
+				if operation == "approval_sync" {
+					f.req.SubjectToken = ""
+				}
+				f.req.HTTP.RawQuery = "x=%zz"
+				cfg := validTokenExchangeConfig(t)
+				cfg.AuthorizationExpression = tc.expression
+				evaluator, err := NewCELEvaluator(cfg)
+				require.NoError(t, err)
+				rev := policyStageOutcomes[0].revision()
+				policy, _ := combinedPolicy(t, evaluator, rev)
+				service := NewApprovalAuthorizationService(f.validator, f.extraction, policy, slog.New(slog.NewJSONHandler(f.logs, nil)))
+
+				_, err = service.Authorize(f.ctx, f.req)
+				var authErr *ApprovalAuthorizationError
+				require.ErrorAs(t, err, &authErr)
+				assert.Equal(t, tc.status, authErr.Status)
+				assert.Equal(t, tc.code, authErr.Code)
+				assert.Zero(t, rev.calls)
+				assert.Len(t, f.records(t), tc.records)
+			})
 		}
 	}
 }

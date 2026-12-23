@@ -52,7 +52,7 @@ unregistered resources still return before policy. The input has `type: token_ex
 claims, authoritative Service, current loaded Agent labels, and all-or-nothing delegation members.
 With `cel+opa`, the CEL expression is evaluated first, before the resource is resolved, and the OPA
 policy only if CEL allows. A CEL rejection returns `403 forbidden`; an OPA denial returns the
-[denial decision](#opa-caller-policy-denial-end-user-api-320).
+[denial decision](#opa-caller-policy-denial-end-user-api-330).
 See the [configuration example](../../examples/config/token-exchange-opa.yaml) and
 [complete closed input and default-deny policy](../reference/token-exchange.md#opa-third-party-caller-policy).
 `context.service.id` and its normalized `resource_uri` identify the resolved target even when

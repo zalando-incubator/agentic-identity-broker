@@ -41,7 +41,7 @@ first, OPA runs only if CEL allows, and both must allow.
 - [x] **Config Examples**: `examples/config/token-exchange-cel-opa.yaml` and `examples/config/impersonation-cel-opa.yaml`, listed in the README.
 - [x] **Helm Deployment Contract**: Schema, token-exchange template, `values.yaml` comments and chart README.
 - [x] **API Design First**: [contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml), descriptions only.
-- [x] **API Documentation**: `api/enduser/openapi.yaml` 3.2.1 and `docs/api/`.
+- [x] **API Documentation**: `api/enduser/openapi.yaml` 3.3.1 and `docs/api/`.
 - [x] **API Changes**: Confirmed as API-DOC on 2026-12-23.
 - [x] **Database Design**: N/A.
 - [x] **E2E Acceptance Tests**: All 23 scenarios, written before implementation.
@@ -100,7 +100,7 @@ internal/domain/impersonation/
 └── service.go                                          # records the engine after evaluation
 internal/config/validator.go                            # uses the type helpers
 internal/app/builder.go                                 # selects the stages
-api/enduser/openapi.yaml                                # descriptions, 3.2.1
+api/enduser/openapi.yaml                                # descriptions, 3.3.1
 charts/agentic-identity-broker/                         # schema, template, values, README
 examples/config/                                        # two examples and README
 docs/configuration.md, docs/reference/token-exchange.md, docs/api/
@@ -199,7 +199,7 @@ proves that no resource lookup result was used.
 | --- | --- | --- | --- |
 | ADR-CELOPA | ADR | New ADR; accepted by merging the PR | [ADR](../../adrs/20261223-081718-cel-opa-policy-type.md) |
 | API-CFG | API | Value `cel+opa` at both policy points, with an explicit CEL expression | [configuration](contracts/configuration.yaml) |
-| API-DOC | API | End-User API 3.2.1, descriptions only | [OpenAPI delta](contracts/openapi-enduser-delta.yaml) |
+| API-DOC | API | End-User API 3.3.1, descriptions only | [OpenAPI delta](contracts/openapi-enduser-delta.yaml) |
 | D-BINDING | Decision | CEL binding controls apply to `cel+opa` rules | [outcomes](contracts/outcomes.md#binding-controls-of-impersonation-rules) |
 | D-RESPONSE | Decision | Each stage keeps the response of its engine | [outcomes](contracts/outcomes.md#token-exchange-caller-policy) |
 | D-AUDIT | Decision | `authorization_engine` names the last evaluated engine | [outcomes](contracts/outcomes.md#decision-table) |

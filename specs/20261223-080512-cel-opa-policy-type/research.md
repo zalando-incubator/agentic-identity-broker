@@ -96,11 +96,11 @@ key, flag or environment variable.
 
 ## R7 — API and documentation version
 
-**Decision**: End-User API `3.2.1`. Only descriptions change, for example "`type: opa`" becomes "the
+**Decision**: End-User API `3.3.1`. Only descriptions change, for example "`type: opa`" becomes "the
 OPA stage (`opa` or `cel+opa`)". Schemas, statuses and examples do not change.
 
-**Rationale**: `3.2.0` belongs to the base branch. If the base takes another version before the merge,
-this feature takes the next patch version.
+**Rationale**: `3.3.0` belongs to the base branch, which moved from `3.2.0` when `main` took that
+version. If the base takes another version before the merge, this feature takes the next patch version.
 
 ## R8 — Telemetry
 
