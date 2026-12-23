@@ -548,7 +548,7 @@ No setting is added. One value is added to two existing settings:
 - **SC-002**: With an OPA policy that always allows, 100% of the access outcomes in the existing CEL acceptance journeys are unchanged after the switch to `cel+opa`.
 - **SC-003**: Across all combinations of allow, deny and fault for the two stages, access is granted in exactly one combination: both allow.
 - **SC-004**: 100% of requests that the CEL stage stops cause zero OPA decisions.
-- **SC-005**: For every denied or failed request, an operator can identify the responsible engine from one audit record. For an impersonation request that tries several rules, this applies to the rule that the record names.
+- **SC-005**: For every request that a policy stage denied or failed, an operator can identify the responsible engine from one audit record. A request that ends before any stage runs names no engine. For an impersonation request that tries several rules, this applies to the rule that the record names.
 - **SC-006**: 100% of incomplete or contradictory configurations stop startup before the broker serves a request.
 - **SC-007**: All existing acceptance journeys for `cel` and `opa` pass without changed expectations.
 

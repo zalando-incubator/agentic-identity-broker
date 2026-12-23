@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/20261223-080512-cel-opa-policy-type/spec.md`
 
-**Sign-off**: The [Approval Items](#approval-items) need confirmation before implementation. This plan records no approval.
+**Sign-off**: The user confirmed the six [Approval Items](#approval-items) on 2026-12-23. A deviation needs a new confirmation.
 
 ## Summary
 
@@ -42,7 +42,7 @@ first, OPA runs only if CEL allows, and both must allow.
 - [x] **Helm Deployment Contract**: Schema, token-exchange template, `values.yaml` comments and chart README.
 - [x] **API Design First**: [contracts/openapi-enduser-delta.yaml](contracts/openapi-enduser-delta.yaml), descriptions only.
 - [x] **API Documentation**: `api/enduser/openapi.yaml` 3.2.1 and `docs/api/`.
-- [x] **API Changes**: Pending confirmation as API-DOC.
+- [x] **API Changes**: Confirmed as API-DOC on 2026-12-23.
 - [x] **Database Design**: N/A.
 - [x] **E2E Acceptance Tests**: All 23 scenarios, written before implementation.
 - [x] **E2E Test Mapping**: One `It()` per scenario, see [Scenario Mapping](#end-to-end-e2e-acceptance-tests).
@@ -116,12 +116,15 @@ tests/integration/helm_chart_test.go                    # chart cases
 
 | Phase | Content |
 |-------|---------|
+| **Phase 1** | Bring the branch up to date with `speckit/issue-458`. This comes first, to avoid conflicts with the refactoring. |
 | **Phase 0** | Refactoring without a behavior change: type helpers, two-stage `CallerPolicy`, decision result of `authorization.evaluate`. The existing suites must pass. |
-| **Phase 1** | Bring the branch up to date with `speckit/issue-458`. |
 | **Phase 2** | Glossary, configuration examples, OpenAPI descriptions and the E2E tests. |
-| **Phase 3** | US1, US2: token-exchange validation, stages, builder and approvals. |
-| **Phase 4** | US3: impersonation rule. |
-| **Phase 5** | US4, US5: fault and audit coverage, startup errors, Helm. |
+| **Phase 2.5** | The type value in the helpers. Both policy points still reject it. |
+| **Phase 3** | US1: token-exchange validation, stages and builder. |
+| **Phase 4** | US2: delegation check and approvals. |
+| **Phase 5** | US3: impersonation rule. |
+| **Phase 6** | US4: fault and audit coverage. |
+| **Phase 7** | US5: startup errors, configuration sources and Helm. |
 | **Phase N** | User documentation, `just telemetry-doc`, full gate from `CONTRIBUTING.md`. |
 
 - [x] Phase 0 (refactoring): include. It touches the authorization path of existing types, so a separate commit makes the unchanged behavior reviewable.

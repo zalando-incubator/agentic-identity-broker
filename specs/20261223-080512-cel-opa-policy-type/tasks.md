@@ -24,23 +24,23 @@
 
 ---
 
-## Phase 0: Pre-implementation Refactoring
+## Phase 1: Setup
 
-**Purpose**: Prepare the authorization path without a behavior change. Commit this phase separately, before all feature commits.
-
-- [ ] T001 Add the constants `AuthorizationTypeCEL` and `AuthorizationTypeOPA` and the helpers `UsesCEL()` and `UsesOPA()` for both authorization configuration types in `internal/ports/config.go`, with tests in `internal/ports/config_test.go` (FR-001; internal-contracts.md section 1; data-model.md `AuthorizationConfig.Type` and data-model.md `ImpersonationAuthorizationConfig.Type`). The empty type uses CEL only for token exchange. Do not add `cel+opa` yet.
-- [ ] T002 Replace every comparison with a *configured* type by the helpers or constants in `internal/config/validator.go`, `internal/app/builder.go`, `internal/domain/tokenexchange/service.go`, `internal/domain/tokenexchange/caller_policy.go` and `internal/domain/impersonation/rule.go` (research.md R4). Do not change comparisons with a *recorded* engine, such as `PolicyDecision().Engine == "opa"`. Depends on T001.
-- [ ] T003 Replace the `CallerPolicy` interface and `PostResolution()` in `internal/domain/tokenexchange/caller_policy.go` with the two-stage `CallerPolicy` value, `CallerPolicyStage` and `NewCallerPolicy` (research.md R1; internal-contracts.md section 2; data-model.md `CallerPolicy.beforeResolution` and data-model.md `CallerPolicy.afterResolution`). Keep the record per data-model.md `PolicyDecisionRecord.Engine`, data-model.md `PolicyDecisionRecord.PolicyLabel` and data-model.md `PolicyDecisionRecord.PolicyAdmissionID`. Update `grant_resolver.go`, `approval_authorizer.go`, `service.go` and `policy_input.go` in that directory, `internal/app/builder.go`, and the affected tests. `cel` sets only the first stage, `opa` only the second. Change only construction in existing tests, not expectations. Depends on T002.
-- [ ] T004 Make `authorization.evaluate` return an `authorizationDecision` with result, engine and revision in `internal/domain/impersonation/authorizer.go` and `cel.go`, and record it after the call in `evaluateRule` of `service.go` (research.md R3; internal-contracts.md section 3). The decision is complete also with an error, so an OPA fault and a malformed query keep the engine and revision that they record today. Depends on T002.
-- [ ] T005 Run `just check`, `just test` and `just test-e2e-backend`, run `just telemetry-doc`, and commit the refactoring on its own (SC-007). Existing outcomes, audit records and telemetry must not change. Depends on T003 and T004.
-
-**Checkpoint**: No behavior change; one or more separate commits.
+- [ ] T001 Fetch `speckit/issue-458` and merge it into `claude/charming-turing-aiwsm1` if it has new commits. Then compare the superseded decisions in `adrs/20261223-081718-cel-opa-policy-type.md` and the version in `api/enduser/openapi.yaml` with the merged state (research.md R7 and R9; Principle II).
 
 ---
 
-## Phase 1: Setup
+## Phase 0: Pre-implementation Refactoring
 
-- [ ] T006 Fetch `speckit/issue-458` and merge it into `claude/charming-turing-aiwsm1` if it has new commits. Then compare the superseded decisions in `adrs/20261223-081718-cel-opa-policy-type.md` and the version in `api/enduser/openapi.yaml` with the merged state (research.md R7 and R9; Principle II).
+**Purpose**: Prepare the authorization path without a behavior change. Do it after Phase 1, and commit it separately, before all feature commits.
+
+- [ ] T002 Add the constants `AuthorizationTypeCEL` and `AuthorizationTypeOPA` and the helpers `UsesCEL()` and `UsesOPA()` for both authorization configuration types in `internal/ports/config.go`, with tests in `internal/ports/config_test.go` (FR-001; internal-contracts.md section 1; data-model.md `AuthorizationConfig.Type` and data-model.md `ImpersonationAuthorizationConfig.Type`). The empty type uses CEL only for token exchange. Do not add `cel+opa` yet. Depends on T001.
+- [ ] T003 Replace every comparison with a *configured* type by the helpers or constants in `internal/config/validator.go`, `internal/app/builder.go`, `internal/domain/tokenexchange/service.go`, `internal/domain/tokenexchange/caller_policy.go` and `internal/domain/impersonation/rule.go` (research.md R4). Do not change comparisons with a *recorded* engine, such as `PolicyDecision().Engine == "opa"`. Depends on T002.
+- [ ] T004 Replace the `CallerPolicy` interface and `PostResolution()` in `internal/domain/tokenexchange/caller_policy.go` with the two-stage `CallerPolicy` value, `CallerPolicyStage` and `NewCallerPolicy` (research.md R1; internal-contracts.md section 2; data-model.md `CallerPolicy.beforeResolution` and data-model.md `CallerPolicy.afterResolution`). Keep the record per data-model.md `PolicyDecisionRecord.Engine`, data-model.md `PolicyDecisionRecord.PolicyLabel` and data-model.md `PolicyDecisionRecord.PolicyAdmissionID`. Update `grant_resolver.go`, `approval_authorizer.go`, `service.go` and `policy_input.go` in that directory, `internal/app/builder.go`, and the affected tests. `cel` sets only the first stage, `opa` only the second. Change only construction in existing tests, not expectations. Depends on T003.
+- [ ] T005 Make `authorization.evaluate` return an `authorizationDecision` with result, engine and revision in `internal/domain/impersonation/authorizer.go` and `cel.go`, and record it after the call in `evaluateRule` of `service.go` (research.md R3; internal-contracts.md section 3). The decision is complete also with an error, so an OPA fault and a malformed query keep the engine and revision that they record today. Depends on T003.
+- [ ] T006 Run `just check`, `just test` and `just test-e2e-backend`, run `just telemetry-doc`, and commit the refactoring on its own (SC-007). Existing outcomes, audit records and telemetry must not change. Depends on T004 and T005.
+
+**Checkpoint**: No behavior change; one or more separate commits.
 
 ---
 
@@ -59,7 +59,7 @@ design before implementation
 
 **Required Tasks**:
 - [ ] T007 Identify all entities, aggregates, and value objects for this feature. Confirm that `data-model.md` lists them: two value objects, and no entity or aggregate.
-- [ ] T008 Document domain model (entities, aggregates, value objects, domain events). The model is in `data-model.md`; there is no domain event. Correct it if T006 changes the base.
+- [ ] T008 Document domain model (entities, aggregates, value objects, domain events). The model is in `data-model.md`; there is no domain event. Correct it if T001 changes the base.
 - [ ] T009 [P] Add *Combined Policy* and *Policy Stage* to the glossary in `ARCHITECTURE.md`, and update the terms listed in data-model.md, Glossary changes. Update the token-exchange and impersonation flow text, including "Each rule selects exactly one engine" (Principles II and V).
 - [ ] T010 [P] Update the same terms in the glossary table of `AGENTS.md`, and check that its ADR index entry agrees with `adrs/20261223-081718-cel-opa-policy-type.md` (Principles II and V).
 - [ ] T011 Document invariants and consistency rules for key aggregates. The invariants are in `data-model.md`; check them against FR-002, FR-003 and FR-010.
@@ -85,7 +85,7 @@ design before implementation
 **Constitution Reference**: Principles IV (API Documentation & OpenAPI Transparency), X (API-First Development)
 
 **Required Tasks**:
-- [ ] T018 Apply `contracts/openapi-enduser-delta.yaml` to `api/enduser/openapi.yaml`: version 3.2.1 and descriptions only (API-001, API-002; approval item API-DOC). Include the "`type: cel` only" text of the delegation-check 403. Run `just openapi-validate`. If the base branch uses 3.2.1, take the next patch version. Add an End-User API 3.2.1 paragraph to `ARCHITECTURE.md` after the 3.2.0 entry. It states that only descriptions changed, for the type `cel+opa` (Principle IV). The Admin API does not change. Depends on T006.
+- [ ] T018 Apply `contracts/openapi-enduser-delta.yaml` to `api/enduser/openapi.yaml`: version 3.2.1 and descriptions only (API-001, API-002; approval item API-DOC). Include the "`type: cel` only" text of the delegation-check 403. Run `just openapi-validate`. If the base branch uses 3.2.1, take the next patch version. Add an End-User API 3.2.1 paragraph to `ARCHITECTURE.md` after the 3.2.0 entry. It states that only descriptions changed, for the type `cel+opa` (Principle IV). The Admin API does not change. Depends on T001.
 - [ ] T019 [P] Get user/stakeholder confirmation for end-user API design. Confirmed by the user on 2026-12-23 (API-DOC, API-CFG). Get a new confirmation if T018 deviates.
 - [ ] T020 [P] Design admin API in `/api/admin/openapi.yaml` if applicable (per Constitution Principle IV). Not applicable: the Admin API does not change.
 - [ ] T021 [P] Get user/stakeholder confirmation for admin API design (if applicable). Not applicable: the Admin API does not change.
@@ -127,13 +127,13 @@ and a comment with the scenario number. The tasks T031 to T035 change the same f
 XIV (Specification by Example & Reviewable Journeys)
 
 **Required Tasks**:
-- [ ] T029 Extend the test support: a `CELOPA` rule constructor in `tests/e2e/fixtures/impersonation_rules.go`, `cel+opa` authorization in `tests/e2e/opa_token_exchange_harness_test.go`, and an OPA evaluation count for both harnesses from the existing evaluation metric (SC-004). Do not add a production API for tests.
+- [ ] T029 Extend the test support: a `CELOPA` rule constructor in `tests/e2e/fixtures/impersonation_rules.go`, `cel+opa` authorization in `tests/e2e/opa_token_exchange_harness_test.go`, and an OPA evaluation count for both harnesses from the existing evaluation metric (SC-004). Use the literal value `"cel+opa"`, because the constant does not exist before T048. Do not add a production API for tests.
 - [ ] T030 Review Journeys 1 to 4 in spec.md against `contracts/outcomes.md`, `contracts/configuration.yaml` and `api/enduser/openapi.yaml` (Principle XIV). Correct only a contradiction, and tell the user about it. Depends on T018.
-- [ ] T031 Write Scenarios 1.1 to 1.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 1). In 1.2, also use an unregistered resource, which must return the CEL denial and not `invalid_target`. In 1.3, compare the full responses with and without a grant. Depends on T029.
+- [ ] T031 Write Scenarios 1.1 to 1.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 1). In 1.2, also use an unregistered resource, which must return the CEL denial and not `invalid_target` (SR-002). In 1.3, compare the full responses with and without a grant (SR-002). In 1.5, keep the CEL expression unchanged (SC-001). Depends on T029.
 - [ ] T032 Write Scenarios 2.1 to 2.4 in `tests/e2e/cel_opa_policy_test.go` (User Story 2). In 2.4, deny create and sync by each stage and assert that no approval exists. Depends on T031.
 - [ ] T033 Write Scenarios 3.1 to 3.6 in `tests/e2e/cel_opa_policy_test.go` (User Story 3). In 3.4, cover the unsigned subject and each role without an audience. Depends on T032.
 - [ ] T034 Write Scenarios 4.1 to 4.3 in `tests/e2e/cel_opa_policy_test.go` (User Story 4), at both policy points. In 4.3, include a request with two rules without a match: CEL rejects rule 1, OPA denies rule 2, and the record names rule 1 and `cel` without a policy revision. Depends on T033.
-- [ ] T035 Write Scenarios 5.1 to 5.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 5), at both policy points. In 5.3, assert that the message lists the three values. Depends on T034.
+- [ ] T035 Write Scenarios 5.1 to 5.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 5), at both policy points. In 5.3, assert that the message lists the three values. In each failing case, assert that the broker serves no request (SC-006). Depends on T034.
 - [ ] T036 Map each acceptance scenario from spec.md to one `It()` block in E2E tests. Use the [scenario mapping](plan.md#end-to-end-e2e-acceptance-tests) for all 23 scenarios.
 - [ ] T037 Use Ginkgo/Gomega framework following patterns in `tests/e2e/README.md`. Applies to `tests/e2e/cel_opa_policy_test.go`.
 - [ ] T038 Organize tests hierarchically: `Describe` (feature) → `Context` (preconditions) → `It` (scenario). Applies to `tests/e2e/cel_opa_policy_test.go`.
@@ -231,7 +231,7 @@ instrument has an observability contract entry (if applicable)
 ### Implementation for User Story 3
 
 - [ ] T065 [US3] Add `celOPAAuthorization` to `internal/domain/impersonation/authorizer.go` (internal-contracts.md section 3; data-model.md `compiledRule.authz` and data-model.md `compiledRule.opa`). It runs CEL, then OPA, delegates `bindsSubjectField` only to CEL, and returns the last engine; it returns a revision only if the OPA stage was reached (FR-002, FR-003, FR-010, FR-015). Update `authorizationFor` in `rule.go`: a rule with both a predicate and an OPA reference returns `celOPAAuthorization`, never `opaAuthorization`. Complete this before T066 accepts the type. Depends on T063 and T064.
-- [ ] T066 [US3] Accept `cel+opa` in `ValidateAuthorization`, and compile the predicate and the OPA reference independently in `compileRule`, in `internal/domain/impersonation/rule.go` (FR-010 to FR-013; data-model.md `ImpersonationAuthorizationConfig.Type`, data-model.md `compiledRule.authz` and data-model.md `compiledRule.opa`). The existing binding checks must run for the predicate. List the three values in the type error. Depends on T062 and T065.
+- [ ] T066 [US3] Accept `cel+opa` in `ValidateAuthorization`, and compile the predicate and the OPA reference independently in `compileRule`, in `internal/domain/impersonation/rule.go` (FR-010 to FR-013; data-model.md `ImpersonationAuthorizationConfig.Type`, data-model.md `compiledRule.authz` and data-model.md `compiledRule.opa`). The existing binding checks must run for the predicate. The CEL timeout of a `cel+opa` rule also limits its claim extraction, as in a `cel` rule (research.md R3; FR-004); add a test for it to `rule_test.go` first. List the three values in the type error. Depends on T062 and T065.
 - [ ] T067 [US3] Add cases to `internal/config/impersonation_validator_test.go`, then make `internal/config/validator.go` count `cel+opa` rules as OPA rules and require their expression (FR-011, FR-012). Depends on T066.
 - [ ] T068 [US3] Make Scenarios 3.1 to 3.6 pass in `tests/e2e/cel_opa_policy_test.go`, and run the existing impersonation suites without changed expectations (SC-007). Depends on T067.
 
@@ -247,7 +247,7 @@ instrument has an observability contract entry (if applicable)
 
 ### Tests for User Story 4
 
-- [ ] T069 [P] [US4] Add fault cases for `cel+opa` rules to `internal/domain/impersonation/opa_failure_test.go`: a CEL runtime error and timeout, an undefined, malformed, failing and slow OPA decision, and a malformed query (FR-003, FR-009; outcomes.md). For several rules without a match, assert that engine and revision belong to the first rule whose failure has the returned code (FR-015).
+- [ ] T069 [P] [US4] Add the fault variants that the matrix of T064 does not distinguish, and their audit records, for `cel+opa` rules to `internal/domain/impersonation/opa_failure_test.go`: a CEL runtime error and timeout, an undefined, malformed, failing and slow OPA decision, and a malformed query (FR-003, FR-009; outcomes.md). For several rules without a match, assert that engine and revision belong to the first rule whose failure has the returned code (FR-015).
 - [ ] T070 [P] [US4] Add cases to `internal/adapters/http/enduser/policy_audit_test.go` and `oauth2_token_test.go`: the engine and revision attributes for each row of the decision table in outcomes.md, and no claims, expression or policy content in the records (FR-015, SR-003, SC-005).
 
 ### Implementation for User Story 4
@@ -268,14 +268,14 @@ instrument has an observability contract entry (if applicable)
 
 - [ ] T072 [P] [US5] Add tests to `internal/config/token_exchange_opa_test.go` and `cmd/agentic-identity-broker/token_exchange_opa_test.go` that load `cel+opa` from file, environment and flag, and cover every token-exchange row of `startup_errors` in configuration.yaml (CFG-002, FR-012, FR-013).
 - [ ] T073 [P] [US5] Add cases to `tests/integration/helm_chart_test.go`: both policy points render both blocks, a missing expression or policy source fails the schema, no default `"true"` appears for `cel+opa`, and `cel` and `opa` output is unchanged (CFG-003).
-- [ ] T074 [P] [US5] Add cases to `internal/adapters/policy/opa/examples_test.go` that the policies of T014 and T015 compile and decide as documented (CFG-004).
+- [ ] T074 [P] [US5] Add cases to `internal/adapters/policy/opa/examples_test.go` that the policies of T014 and T015 compile and decide as documented (CFG-004). Load both example files in `tests/integration/config_test.go`, each merged with a base configuration if it is an overlay, and assert that validation accepts them.
 
 ### Implementation for User Story 5
 
 - [ ] T075 [US5] Correct each gap that T072 finds in `internal/config/validator.go` and `internal/config/loader.go` (FR-012, FR-013, CFG-002). Depends on T072.
 - [ ] T076 [US5] Extend `charts/agentic-identity-broker/values.schema.json` for both policy points: the token-exchange value with its required settings, and a third `oneOf` branch for rules (CFG-003). Depends on T073.
 - [ ] T077 [US5] Render both blocks for `cel+opa` in `charts/agentic-identity-broker/templates/configmap.yaml`, without a default expression, and update the comments in `values.yaml` and the chart `README.md` (CFG-003). State that values carried over from an older chart version can contain an explicit `cel.expression: "true"`, which is then a valid CEL stage that allows every caller. Depends on T076.
-- [ ] T078 [US5] Make Scenarios 5.1 to 5.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run `just helm-lint` and `just test-integration`. Depends on T071, T074, T075 and T077.
+- [ ] T078 [US5] Make Scenarios 5.1 to 5.5 pass in `tests/e2e/cel_opa_policy_test.go`, and run `just helm-lint` and `just test-integration` (SC-006). Depends on T071, T074, T075 and T077.
 
 **Checkpoint**: All 23 scenarios pass.
 
@@ -393,7 +393,7 @@ instrument has an observability contract entry (if applicable)
 ## Dependencies & Execution Order
 
 ```text
-Phase 0 (T001-T005) → Phase 1 (T006) → Phase 2 (T007-T047) → Phase 2.5 (T048)
+Phase 1 (T001) → Phase 0 (T002-T006) → Phase 2 (T007-T047) → Phase 2.5 (T048)
                                                                   ├→ US1 (T049-T057) → US2 (T058-T061) ─┐
                                                                   └→ US3 (T062-T068) ───────────────────┴→ US4 (T069-T071) → US5 (T072-T078) → Phase N
 ```
@@ -420,8 +420,8 @@ After T048, one developer can take US1 and US2 while another takes US3.
 
 ## Implementation Strategy
 
-1. **Refactoring**: Complete Phase 0 in separate commits with green suites.
-2. **Design**: Complete Phases 1, 2 and 2.5. Both policy points still reject `cel+opa`.
+1. **Setup and refactoring**: Complete Phase 1, then Phase 0 in separate commits with green suites.
+2. **Design**: Complete Phases 2 and 2.5. Both policy points still reject `cel+opa`.
 3. **MVP**: Complete US1 and validate it. Then complete US2 before any release, because the same setting also controls the delegation check and the approvals.
 4. **Impersonation**: Complete US3.
 5. **Hardening**: Complete US4 and US5, then Phase N.
