@@ -27,6 +27,7 @@ token_exchange:
 
 # Migration from cel to opa:
 #   1. Change only the type to cel+opa and add an OPA policy that always allows
-#      (default result := {"action": "allow"}). Access does not change.
-#   2. Publish the restricting policy, for example opa/token-exchange-cel-opa/local/governance.rego.
+#      (default result := {"action": "allow"}). Policy decisions do not change.
+#   2. Test the restricting policy, for example opa/token-exchange-cel-opa/local/governance.rego,
+#      and then publish it.
 #   3. Optional: move the gateway check to Rego, select type opa and remove the cel block.

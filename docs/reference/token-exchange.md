@@ -1034,7 +1034,8 @@ another registered agent's UUID is still a rejected cross-agent request.
 authorize the request, so apply a universal governance restriction to every rule that could
 permit the request. A request that falls through several rules can wait up to the sum of their
 `evaluation_timeout` values; a `cel+opa` rule adds both of its values. All OPA decisions of one
-request use the same revision.
+request use the same revision. These sums cover policy evaluation only: principal extraction,
+credential validation and other work add time.
 
 **Managed revisions.** After each bundle activation the broker builds a candidate revision from
 the activated policy and data, checks the built-ins, requires every configured bundle in the

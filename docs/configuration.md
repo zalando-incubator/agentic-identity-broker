@@ -1426,14 +1426,17 @@ Use this type permanently to keep simple caller checks in CEL and governance dat
 to migrate from `cel` to `opa`:
 
 1. Change only the type to `cel+opa`, keep the CEL expression, and add an OPA policy that always
-   allows (`default result := {"action": "allow"}`). Access does not change. The policy then runs
-   with production requests, so you can find missing data or evaluation errors.
-2. Publish the policy that restricts access. It can only remove access that CEL allows.
+   allows (`default result := {"action": "allow"}`). Policy decisions do not change. This step only
+   shows that the broker loads and evaluates the bundle. A request can now also fail in the OPA
+   stage, for example if the broker cannot read the canonical IDs for the OPA input.
+2. Test the policy that restricts access, for example with `opa test`, and then publish it. It can
+   only remove access that CEL allows. An evaluation error fails the request.
 3. Optional: move the CEL checks to Rego, select type `opa` and remove the `cel` block. Until then,
    do not use the policy with type `opa`: it does not contain the checks that CEL makes.
 
-A configuration without an explicit `cel.expression` allows every caller with type `cel`. Type
-`cel+opa` does not use that default. Set `cel.expression: "true"` only if the CEL stage must allow
+With type `cel` and no explicit `cel.expression`, token exchange stays disabled, and approval
+create and sync use the default `true`, which allows every verified caller. Type `cel+opa` does not
+use that default. Set `cel.expression: "true"` only if the CEL stage must allow
 every caller.
 
 #### Sources and precedence

@@ -145,6 +145,9 @@ are rejected. An upgrade that keeps values from an earlier chart (for example
 `cel.evaluationTimeout: "100ms"` as explicit values, so set both to `""` when switching to `opa`.
 With `cel+opa`, such a carried-over `cel.expression: "true"` is a valid CEL stage that allows every
 caller, so set the expression that you intend.
+Select `cel+opa` in the chart values, not with an environment variable or a CLI flag. For type `cel`
+without an expression, the chart writes `expression: "true"`, and the broker cannot distinguish that
+value from an explicit one.
 OPA defaults apply in the broker at use; omitted settings remain absent in the ConfigMap,
 and explicit `0s` is preserved and selects the effective default, never an unbounded deadline.
 Type `opa` leaves the CEL block empty, so set `broker.tokenExchange.claimExtraction.evaluationTimeout`
