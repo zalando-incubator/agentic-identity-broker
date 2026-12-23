@@ -18,13 +18,31 @@ const (
 )
 
 func TestBuilderWiring(t *testing.T) {
-	for _, variant := range []string{"wired", "duplicate", "funcvalue", "absent", "factory", "declared", "nofactory", "otherfile"} {
+	for _, variant := range []string{"wired", "duplicate", "funcvalue", "absent", "factory", "declared", "nofactory", "reassigned", "otherfile"} {
 		t.Run(variant, func(t *testing.T) {
 			analysistest.Run(t, analysistest.TestData(), repolint.BuilderWiring, brokerModule+"/builderwiring/"+variant+"/internal/app")
 		})
 	}
-	// internal/app of the routing fixtures has no builder.go.
-	analysistest.Run(t, analysistest.TestData(), repolint.BuilderWiring, brokerInternal+"/app")
+	t.Run("missing builder.go in production internal/app", func(t *testing.T) {
+		dir, cleanup, err := analysistest.WriteFiles(map[string]string{
+			brokerInternal + "/app/wire.go": "package app // want `^internal/app does not contain builder\\.go; keep local OAuth2 wiring in builder\\.go so that builderwiring checks it \\(constitution Principle XII, tools/repolint/builderwiring\\.go\\)$`\n",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		analysistest.Run(t, dir, repolint.BuilderWiring, brokerInternal+"/app")
+	})
+	t.Run("fixture internal/app without builder.go is skipped", func(t *testing.T) {
+		dir, cleanup, err := analysistest.WriteFiles(map[string]string{
+			brokerModule + "/tools/lintrules/testdata/handlercomment/internal/app/app.go": "package app\n",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		analysistest.Run(t, dir, repolint.BuilderWiring, brokerModule+"/tools/lintrules/testdata/handlercomment/internal/app")
+	})
 }
 
 func TestErrorText(t *testing.T) {

@@ -53,7 +53,8 @@ builder.go of internal/app, that the two modes share one wiring:
     than one time, and the analyzer cannot count these calls
   - the function buildLocalProvider, and each function literal in it, does not reference
     oauth2server.NewSigningKeyService or oauth2server.NewClientAuthService. buildLocalProvider is
-    a function declaration, a method, or a variable with a function literal as its value
+    a function declaration, a method, or a variable with a function literal as its value; any
+    assignment of a non-literal value to buildLocalProvider is rejected
   - builder.go declares buildLocalProvider
 
 A second call gives one mode its own instance, and the modes then drift apart (constitution
@@ -62,8 +63,8 @@ analyzer counts constructor calls. It does not check which instance a consumer r
 diagnostic for a constructor that builder.go does not call, and for an absent buildLocalProvider,
 is at the package clause of builder.go.
 
-The other files of internal/app and test files are not checked. A package without builder.go is
-not checked.`,
+The other files of internal/app and test files are not checked. Production internal/app must
+contain builder.go; test fixture packages without builder.go are not checked.`,
 	Run: runBuilderWiring,
 }
 
@@ -71,17 +72,34 @@ func runBuilderWiring(pass *analysis.Pass) (any, error) {
 	if rel, ok := internalPath(pass.Pkg.Path()); !ok || rel != "app" {
 		return nil, nil
 	}
+	var first *ast.File
+	found := false
 	for _, file := range pass.Files {
+		if isTestFile(pass, file) {
+			continue
+		}
+		if first == nil {
+			first = file
+		}
 		if filepath.Base(pass.Fset.File(file.Pos()).Name()) == builderFile {
+			found = true
 			checkBuilderWiring(pass, file)
 		}
+	}
+	if !found && first != nil && pass.Pkg.Path() == brokerModule+"/internal/app" {
+		pass.Reportf(first.Name.Pos(), "internal/app does not contain %s; keep local OAuth2 wiring in %s so that builderwiring checks it (%s)",
+			builderFile, builderFile, builderWiringSource)
 	}
 	return nil, nil
 }
 
 func checkBuilderWiring(pass *analysis.Pass, file *ast.File) {
-	factories := localProviderFactories(file)
-	if len(factories) == 0 {
+	factories, nonLiterals := localProviderFactories(file)
+	for _, value := range nonLiterals {
+		pass.Reportf(value.Pos(), "%s assigns a value that is not a function literal to %s; declare %s as a function, method, or function literal so that local and hybrid mode share one inspectable wiring (%s)",
+			builderFile, localProviderFactory, localProviderFactory, builderWiringSource)
+	}
+	if len(factories) == 0 && len(nonLiterals) == 0 {
 		pass.Reportf(file.Name.Pos(), "%s does not declare the function %s; local and hybrid mode build the local provider with this one function (%s)",
 			builderFile, localProviderFactory, builderWiringSource)
 	}
@@ -149,21 +167,26 @@ func checkBuilderWiring(pass *analysis.Pass, file *ast.File) {
 }
 
 // localProviderFactories returns the body of each function of file with the name of the local
-// provider factory: a function declaration, a method, or a variable with a function literal as its
-// value.
-func localProviderFactories(file *ast.File) []*ast.BlockStmt {
-	var bodies []*ast.BlockStmt
+// provider factory (a function declaration, a method, or a variable with a function literal as its
+// value) and any non-literal value assigned to that name.
+func localProviderFactories(file *ast.File) (bodies []*ast.BlockStmt, nonLiterals []ast.Node) {
 	bind := func(names, values []ast.Expr) {
-		if len(names) != len(values) {
+		if len(values) == 0 {
 			return
 		}
 		for i, name := range names {
-			ident, ok := name.(*ast.Ident)
+			ident, ok := ast.Unparen(name).(*ast.Ident)
 			if !ok || ident.Name != localProviderFactory {
+				continue
+			}
+			if len(names) != len(values) {
+				nonLiterals = append(nonLiterals, ident)
 				continue
 			}
 			if lit, ok := ast.Unparen(values[i]).(*ast.FuncLit); ok {
 				bodies = append(bodies, lit.Body)
+			} else {
+				nonLiterals = append(nonLiterals, values[i])
 			}
 		}
 	}
@@ -184,7 +207,7 @@ func localProviderFactories(file *ast.File) []*ast.BlockStmt {
 		}
 		return true
 	})
-	return bodies
+	return bodies, nonLiterals
 }
 
 // sharedConstructorIndex returns the index of fn in sharedConstructors, or -1.

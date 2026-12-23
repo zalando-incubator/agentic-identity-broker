@@ -1,4 +1,4 @@
-// Package app assigns the provider factory a value that is not a function literal.
+// Package app does not declare buildLocalProvider.
 package app // want `^builder\.go does not declare the function buildLocalProvider; local and hybrid mode build the local provider with this one function \(constitution Principle XII, tools/repolint/builderwiring\.go\)$`
 
 import (
@@ -12,17 +12,12 @@ type App struct {
 	Provider          *oauth2server.Provider
 }
 
-func providerFactory() func(*oauth2server.SigningKeyService) *oauth2server.Provider {
-	return oauth2server.NewProvider
-}
-
 func Build() *App {
-	buildLocalProvider := providerFactory()
 	signingKeyService := oauth2server.NewSigningKeyService()
 	clientAuthService := oauth2server.NewClientAuthService()
 	return &App{
 		ClientCredentials: admin.NewClientCredentialsHandler(oauth2server.NewCredentialService(clientAuthService)),
 		SigningKeys:       admin.NewSigningKeysHandler(signingKeyService),
-		Provider:          buildLocalProvider(signingKeyService),
+		Provider:          oauth2server.NewProvider(signingKeyService),
 	}
 }
