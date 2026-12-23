@@ -348,6 +348,13 @@ result := {"action":"approval_required"} if { input.operation != %q }`, operatio
 			Expect(unchanged.Header.Get("ETag")).To(Equal(etag))
 			j.expectPolicyCalls(7)
 
+			By("a query the policy cannot be shown is a request error, not a denial")
+			malformed := j.Request(ctx, http.MethodGet, "/api/approvals?principal="+url.QueryEscape(fixtures.OPACallerPolicyPrincipal)+"&x=%zz", "", nil, helpers.ApprovalSyncHeaders(j.assertion))
+			Expect(malformed.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(malformed.Body).To(Equal(map[string]any{"error": "invalid_request", "message": "malformed query string"}))
+			Expect(malformed.Header.Get("ETag")).To(BeEmpty())
+			j.expectPolicyCalls(7)
+
 			By("consume authenticates only the human subject even when caller policy denies")
 			approved := j.Request(ctx, http.MethodPost, "/api/approvals/"+approvalID+"/approve", "application/json", strings.NewReader(`{"persistence":"once"}`), map[string]string{"X-Remote-User": fixtures.OPACallerPolicyPrincipal})
 			Expect(approved.StatusCode).To(Equal(http.StatusOK))

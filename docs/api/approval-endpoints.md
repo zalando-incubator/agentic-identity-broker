@@ -29,10 +29,13 @@ Sync has empty `subject_token` claims; neither operation loads Service, Agent or
 policy input. A default-deny policy needs an explicit approval branch (see the
 [example policy](../../examples/config/opa/token-exchange/local/governance.rego)). Deny preserves
 401 `unauthorized` / `client assertion not authorized`; policy unavailability preserves 503.
+Under OPA, create and sync reject a query string that cannot be decoded with 400
+`invalid_request` / `malformed query string` before the policy runs, because the policy could not
+be shown the whole request. The CEL policy does not read the query, so it is unaffected.
 Consume remains human subject-token-only with no client assertion or caller-policy evaluation;
 ownership checks and existing 401/403/503 outcomes are unchanged.
 
-This caller-policy selection is available in End-User API 3.2.0, with no approval
+This caller-policy selection is available in End-User API 3.3.0, with no approval
 request/response wire change. See the [complete policy input and governance example](../reference/token-exchange.md#opa-third-party-caller-policy).
 
 For example, after validating a sync assertion, a representative sanitized policy input contains:
@@ -230,7 +233,7 @@ All error responses use the `ApprovalError` schema:
 |---|---|---|
 | `unauthorized` | 401 | Missing or invalid authentication |
 | `bad_request` | 400 | Invalid request body or parameters |
-| `invalid_request` | 400 | Supplied `tool_pattern` or another invalid request field |
+| `invalid_request` | 400 | Supplied `tool_pattern` or another invalid request field, or a query string that cannot be decoded under the OPA caller policy |
 | `forbidden` | 403 | Principal does not match approval owner |
 | `not_found` | 404 | Approval not found |
 | `gone` | 410 | Approval has expired |

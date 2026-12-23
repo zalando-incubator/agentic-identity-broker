@@ -3,6 +3,7 @@ package tokenexchange
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -533,4 +534,45 @@ func TestOPAResolverAgentSubjectPolicyInput(t *testing.T) {
 	assert.Equal(t, int64(2), grant["version"])
 	assert.Equal(t, []any{"read:repo"}, ctx["resource"].(map[string]any)["scopes"])
 	assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "an agent subject reads no human grant")
+}
+
+func TestOPAResolverAgentSubjectHeldFailures(t *testing.T) {
+	cases := []struct {
+		name   string
+		setup  func(*agentSubjectFixture)
+		detail FailureDetail
+	}{
+		{name: "agent grant missing", setup: func(f *agentSubjectFixture) { f.grants.grant = nil }, detail: DetailGrantMissing},
+		{name: "account link missing", setup: func(f *agentSubjectFixture) { f.links.links = map[id.ServiceID]id.ServiceAccountID{} }, detail: DetailAccountLinkMissing},
+	}
+	for _, tc := range cases {
+		for _, action := range []ports.PolicyAction{ports.PolicyAllow, ports.PolicyDeny} {
+			t.Run(fmt.Sprintf("%s/%s", tc.name, action), func(t *testing.T) {
+				f := newAgentSubjectFixture(t)
+				f.celExpr = "false"
+				tc.setup(f)
+				rev := &callerRevision{action: action}
+				r := f.resolver(t).WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: rev}}, f.canonical)
+				_, err := r.Resolve(t.Context(), GrantResolutionRequest{
+					SubjectToken: f.selfToken(t, nil), ClientAssertion: f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+					Resource: evaluationResource, GrantType: TokenExchangeGrantType, Operation: "exchange", RequireCallingPeer: true,
+				})
+
+				require.Len(t, rev.inputs, 1, "the policy decides once even when the agent's resolution already failed")
+				ctx := rev.inputs[0]["context"].(map[string]any)
+				assert.Equal(t, "agent", ctx["subject_category"])
+				assert.NotContains(t, ctx, "principal")
+				assert.NotContains(t, ctx, "grant", "a failed resolution shows the policy no delegation")
+				var tokenErr *TokenExchangeError
+				require.ErrorAs(t, err, &tokenErr)
+				assert.Equal(t, id.SubjectCategoryAgent, tokenErr.Authorization().SubjectCategory)
+				if action == ports.PolicyDeny {
+					assert.Equal(t, DetailClientPolicyDenied, tokenErr.Diagnostic().Detail(), "deny hides the agent failure")
+				} else {
+					assert.Equal(t, tc.detail, tokenErr.Diagnostic().Detail(), "allow releases the held agent failure")
+				}
+				assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "an agent subject reads no human grant")
+			})
+		}
+	}
 }

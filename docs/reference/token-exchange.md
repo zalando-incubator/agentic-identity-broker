@@ -302,7 +302,7 @@ holds the first failure unchanged, skips subsequent resolution steps, and evalua
 
 Deny/fault hides post-Service failures regardless of whether a grant exists; this is response-content
 non-disclosure, not a constant-time guarantee. No provider credentials are accessed before allow.
-CEL-only ordering is unchanged. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-320).
+CEL-only ordering is unchanged. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-330).
 
 ### Exchange/evaluation authority and parity
 
@@ -362,7 +362,7 @@ automatically revoke issued tokens, including provider credentials already deliv
 
 ### Coordinated ExtProc compatibility
 
-Use an ExtProc version that recognizes the End-User API 3.2.0 caller-policy-denial variant when
+Use an ExtProc version that recognizes the End-User API 3.3.0 caller-policy-denial variant when
 enabling this broker OPA policy with grant context. Older consumers may treat its no-consent
 denial as an invalid response/503 rather than the intended terminal 403; it is not consent recovery.
 On both header-only and body-bearing paths, updated ExtProc recognizes exactly

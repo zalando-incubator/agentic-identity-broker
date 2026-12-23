@@ -103,6 +103,10 @@ func (s *ApprovalAuthorizationService) Authorize(ctx context.Context, req Approv
 		Type: "tool_approval", Operation: operation, HTTP: req.HTTP, ClientClaims: clientClaims,
 		SubjectClaims: subjectClaims, Request: request,
 	})
+	if errors.Is(err, policyenvelope.ErrMalformedQuery) {
+		// A query the policy cannot be shown is the caller's mistake, not a policy decision.
+		return ApprovalIdentity{}, &ApprovalAuthorizationError{Status: 400, Code: "invalid_request", Message: "malformed query string", Cause: err}
+	}
 	if err != nil {
 		authErr := approvalCredentialError(err, "client assertion not authorized", "client assertion authorization is unavailable")
 		s.auditPolicyFailure(ctx, operation, identity, decision, err, authErr.Status)

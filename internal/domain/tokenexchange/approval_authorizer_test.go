@@ -360,6 +360,31 @@ func TestApprovalAuthorizer_AllowWritesNoPolicyAuditRecord(t *testing.T) {
 	}
 }
 
+func TestApprovalAuthorizer_MalformedQueryIsARequestError(t *testing.T) {
+	for _, operation := range []string{"approval_create", "approval_sync"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newApprovalAuthorizerFixture(t, "opa", operation)
+			if operation == "approval_sync" {
+				f.req.SubjectToken = ""
+				f.req.HTTP.Method, f.req.PrincipalFilter = "GET", "review"
+			}
+			f.req.HTTP.RawQuery = "principal=review&x=%zz"
+			source := &callerSource{}
+			service := NewApprovalAuthorizationService(f.validator, f.extraction, &opaCallerPolicy{source: source}, slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+
+			identity, err := service.Authorize(f.ctx, f.req)
+			var authErr *ApprovalAuthorizationError
+			require.ErrorAs(t, err, &authErr)
+			assert.Equal(t, ApprovalIdentity{}, identity)
+			assert.Equal(t, 400, authErr.Status)
+			assert.Equal(t, "invalid_request", authErr.Code)
+			assert.Equal(t, "malformed query string", authErr.Message)
+			assert.Zero(t, source.currents, "the policy is never evaluated")
+			assert.Empty(t, f.records(t), "a request error is not a caller-policy denial")
+		})
+	}
+}
+
 func TestApprovalAuthorizer_RequiresLogger(t *testing.T) {
 	f := newApprovalAuthorizerFixture(t, "opa", "approval_create")
 	_, err := NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, nil).Authorize(f.ctx, f.req)

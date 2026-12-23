@@ -20,7 +20,7 @@
 | Telemetry reference | `just telemetry-doc` | `docs/reference/telemetry.md` lists the new span, metrics and attributes |
 
 `just check` checks Go formatting, vet and lint; it is not an OpenAPI validator. Review the
-`3.2.0` schema delta against the HTTP contract tests and rendered `docs/api/` examples.
+`3.3.0` schema delta against the HTTP contract tests and rendered `docs/api/` examples.
 
 ## Manual walkthrough (local broker)
 
