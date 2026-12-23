@@ -320,6 +320,133 @@ End-User API `3.0.0` is a breaking change. A user session stops working when the
 
 Response shapes do not change. Clients that already treat `invalid_grant` with an `error_uri` as a request for browser action need no change.
 
+## Agent Icons
+
+Agent artwork is optional display data added in the End-User API `3.2.0` contract.
+The existing `2.3.0` granted-capabilities contract remains unchanged.
+Operators manage exact SVG source through the existing Admin Agent definition writes;
+clients do not fetch an image URL or a separate asset endpoint.
+
+| Response | Optional member | Meaning |
+| --- | --- | --- |
+| `GET /api/consent/agents` → `data[]` | `iconSvg` | Current icon of each delegated Agent |
+| `GET /api/consent/agents/{agent-id}` → `data.agent` | `icon_svg` | Current icon of this Agent |
+| `GET /api/approvals/{id}` → `data` | `agent_icon_svg` | Current icon of the requesting Agent; single detail only |
+
+### Canonical concept and wire aliases
+
+| Canonical domain concept | End-User 3.2.0 wire alias | Read model |
+| --- | --- | --- |
+| Agent Icon (`Agent.IconSVG`) | `iconSvg` | `AgentDelegation` |
+| Agent Icon (`Agent.IconSVG`) | `icon_svg` | `AgentDetail` |
+| Agent Icon (`Agent.IconSVG`) | `agent_icon_svg` | `ToolApprovalSingleDetail` |
+
+These are projections of one current Agent Icon, not three artwork sources. The
+compatibility target is to align all three projections on `agent_icon_svg` as part
+of the End-User API `4.0.0` `logoUrl` removal. No member is renamed or removed in
+`3.2.0`; clients continue to use the wire aliases above.
+
+All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
+publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
+are compatible wrappers with unchanged effective constraints.
+
+`AgentDetail` is a mixed-casing compatibility object: `icon_svg` follows current
+snake_case Agent metadata such as `display_name` and `governance_url`, while the legacy
+`logoUrl` member remains camelCase. Unrelated existing schema/wire casing drift is unchanged.
+
+These members contain the exact accepted SVG document, not a URL and not a grant or
+approval snapshot. The server omits absent source. Clients must accept either omission
+or `null` and replace earlier icon state on fresh data, rather than merge stale source
+back into the view. A replacement source gets a new image-load attempt after an earlier
+failure; removal restores the initial. Existing cache and refresh lifetimes do not change.
+
+Existing principal authentication applies: unauthenticated requests return `401` without
+icon bytes. The delegation overview includes only the principal's delegated Agents;
+Agent detail display data is available to authenticated principals. Approval detail
+requires the approval owner (`403` for another principal). If its Agent lookup fails,
+both `agent_display_name` and `agent_icon_svg` are absent, preserving the existing name
+fallback. There is no public image resource, SVG document route, or fetch proxy.
+
+### Delegation overview example
+
+`GET /api/consent/agents`:
+
+```json
+{
+  "data": [{
+    "agentId": "550e8400-e29b-41d4-a716-446655440000",
+    "displayName": "Research Assistant",
+    "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "activeGrantCount": 1,
+    "lastModifiedAt": "2026-12-08T10:00:00Z"
+  }]
+}
+```
+
+### Agent detail example (excerpt)
+
+`GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000`:
+
+```json
+{
+  "data": {
+    "agent": {
+      "agentId": "550e8400-e29b-41d4-a716-446655440000",
+      "display_name": "Research Assistant",
+      "description": "Helps with academic research",
+      "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>"
+    }
+  }
+}
+```
+
+### Approval detail example (excerpt)
+
+`GET /api/approvals/0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b`:
+
+```json
+{
+  "data": {
+    "id": "0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+    "agent_display_name": "Research Assistant",
+    "agent_icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "tool_name": "read_document",
+    "status": "pending"
+  }
+}
+```
+
+Only this single-detail response uses `ToolApprovalSingleDetail`, an `allOf` extension
+of `ToolApprovalDetail`. `GET /api/approvals/pending` and `GET /api/approvals/permanent`
+retain the base schema and never include `agent_icon_svg`; approval list cards keep
+their initial.
+
+### Image-only display and compatibility
+
+Use URI-encoded exact source in `<img alt="" src="data:image/svg+xml;charset=utf-8,...">`.
+Treat the image as decorative, hide it from assistive technology, and add no focus
+target. Never insert source into the page DOM as inline SVG or use `object`, `embed`,
+`iframe`, or active-document delivery. Accepted source is not certified safe outside
+browser image mode. The shared [service-icon acceptance policy](#service-icons) applies;
+the 65,536-decoded-UTF-8-byte limit is not a browser rendering-resource budget.
+
+Keep the visible Agent name as the accessible identity and retain working controls.
+On the delegation card, Agent header, and approval detail, use only operator SVG or
+the existing initial while absent, loading, or failed. Preserve the existing sizes
+(`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
+Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
+are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
+throughout 3.x; removal targets End-User API `4.0.0`, not `3.2.0`. They are neither
+SVG-source aliases nor browser fallbacks.
+
+`CIMDMetadata.logo_uri` (`cimd_metadata.logo_uri`) remains optional, client-asserted
+informational URI metadata, without deprecation or removal. Its type and value
+delivery are unchanged. It is never Agent identity artwork: it cannot override
+operator SVG or supply an absent, loading, or failed icon fallback. The separate
+CIMD information section displays no artwork from `logoUrl`, `logo_uri`, or Agent
+SVG; its non-artwork information is unchanged.
+
 ## Service Icons
 
 The approved icon contract extends existing service, consent, and session JSON responses.

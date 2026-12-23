@@ -1,9 +1,10 @@
 import { Avatar } from '@design-system/components/primitives/Avatar';
-import type { ToolApprovalDetail } from '../../types/approval';
+import { AgentIcon } from '@components/icons/AgentIcon';
+import type { ToolApprovalSingleDetail } from '../../types/approval';
 import { RiskBadge } from './RiskBadge';
 
 interface ApprovalRequestSummaryProps {
-  approval: ToolApprovalDetail;
+  approval: ToolApprovalSingleDetail;
   showExpiry?: boolean;
   showSessionContext?: boolean;
 }
@@ -31,10 +32,16 @@ export function ApprovalRequestSummary({
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Avatar
-            initials={agentName.charAt(0).toUpperCase()}
-            shape="rounded"
-            size="sm"
+          <AgentIcon
+            iconSvg={approval.agent_icon_svg}
+            className="w-8 h-8 rounded-md overflow-hidden"
+            fallback={
+              <Avatar
+                initials={agentName.charAt(0).toUpperCase()}
+                shape="rounded"
+                size="sm"
+              />
+            }
           />
           <div className="space-y-0.5">
             <p className="text-xs font-medium uppercase tracking-wide text-neutral-400">
