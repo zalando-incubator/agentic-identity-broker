@@ -493,14 +493,14 @@ Content-Type: application/json
 { "error": "invalid_grant", "error_description": "Invalid JWT Signature." }
 ```
 
-The broker answers the gateway with a server error. The description is constant and names no provider text:
+The broker answers the gateway with a server error. The description is the constant text of every server error of the token endpoint **(merged contract)** and names no provider text:
 
 ```http
 HTTP/1.1 500 Internal Server Error
 Content-Type: application/json
 Cache-Control: no-store
 
-{ "error": "server_error", "error_description": "failed to obtain the service-account token" }
+{ "error": "server_error", "error_description": "internal server error during token exchange" }
 ```
 
 The broker's audit record of the exchange carries `subject_category: agent`, `agent_id`, `service_account_id: 990e8400-e29b-41d4-a716-446655440050`, the diagnostic detail `provider_rejected`, the dependency `provider` and the provider's error code `invalid_grant`. It carries neither the assertion nor the provider's description. Nothing is cached.
