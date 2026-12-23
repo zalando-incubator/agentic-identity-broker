@@ -487,6 +487,13 @@ func init() {
 
 	// Third-party OAuth2 client registration configuration
 	rootCmd.PersistentFlags().String("third_party_oauth2.client_name", "", "broker or platform name for dynamic client registration and hosted CIMD documents")
+	for _, name := range []string{"type", "opa.policy.config_file", "opa.policy.path", "opa.package", "opa.decision"} {
+		rootCmd.PersistentFlags().String("token_exchange.authorization."+name, "", "token-exchange caller-policy setting (defaults apply at use)")
+	}
+	for _, name := range []string{"startup_timeout", "evaluation_timeout"} {
+		rootCmd.PersistentFlags().String("token_exchange.authorization.opa."+name, "", "token-exchange OPA duration (zero selects the bounded default)")
+	}
+	rootCmd.PersistentFlags().String("token_exchange.claim_extraction.evaluation_timeout", "", "claim-extraction CEL timeout, 10ms to 5s (zero uses the CEL authorization timeout, else 100ms)")
 	rootCmd.PersistentFlags().String("token_exchange.claim_extraction.agent_subject_expression", "", "replacing CEL agent-subject detector; must reference subject_token.sub (empty uses guarded sub == agent_id)")
 
 	// Request security-context configuration flags

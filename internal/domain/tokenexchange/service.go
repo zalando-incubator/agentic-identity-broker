@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -40,6 +41,8 @@ import (
 // Thread-safe: All methods are safe for concurrent use. The service maintains
 // no mutable state, only dependency references.
 type TokenExchangeService struct {
+	callerPolicy CallerPolicy
+	canonicalIDs ServiceCanonicalIDReader
 	capabilities capability.Resolver
 	// jwtValidator validates JWT signatures and claims
 	jwtValidator *JWTValidator
@@ -118,7 +121,7 @@ func NewTokenExchangeService(
 	if config == nil {
 		return nil, fmt.Errorf("config cannot be nil")
 	}
-	if err := ValidateAuthorizationType(config.Authorization); err != nil {
+	if err := ValidateAuthorization(config.Authorization); err != nil {
 		return nil, err
 	}
 
@@ -134,18 +137,47 @@ func NewTokenExchangeService(
 	}, nil
 }
 
-// ValidateAuthorizationType accepts only CEL for ordinary third-party exchange, which has no OPA
-// engine; empty means the CEL default. OPA, in any letter case, is supported only on impersonation
-// rules, and every other value fails rather than being ignored.
-func ValidateAuthorizationType(cfg ports.AuthorizationConfig) error {
-	switch {
-	case cfg.Type == "" || cfg.Type == "cel":
+var authorizationRegoIdentifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// ValidateAuthorization checks raw caller-policy configuration without applying defaults.
+func ValidateAuthorization(cfg ports.AuthorizationConfig) error {
+	const base = "token_exchange.authorization."
+	switch cfg.Type {
+	case "", "cel":
+		if cfg.OPA != (ports.TokenExchangeOPAConfig{}) {
+			return errors.New(base + `opa: must be empty when type is "cel"`)
+		}
 		return nil
-	case strings.EqualFold(cfg.Type, "opa"):
-		return errors.New("token_exchange.authorization.type: OPA is supported only on impersonation rules")
+	case "opa":
 	default:
-		return errors.New(`token_exchange.authorization.type: must be "cel"`)
+		return errors.New(base + `type: must be "cel" or "opa"`)
 	}
+	if cfg.CEL != (ports.CELAuthorizationConfig{}) {
+		return errors.New(base + `cel: must be empty when type is "opa"`)
+	}
+	engine := ports.OPAEngineConfig{Policy: cfg.OPA.Policy, StartupTimeout: cfg.OPA.StartupTimeout}
+	if engine.Policy == (ports.OPAPolicyLocation{}) {
+		return errors.New(base + "opa.policy: exactly one of policy.config_file and policy.path")
+	}
+	if err := ports.ValidateOPAEngine(engine, true); err != nil {
+		return fmt.Errorf("%sopa.%w", base, err)
+	}
+	if timeout := cfg.OPA.EvaluationTimeout; timeout != 0 && (timeout < 10*time.Millisecond || timeout > 5*time.Second) {
+		return errors.New(base + "opa.evaluation_timeout: must be zero or a duration between 10ms and 5s")
+	}
+	pkg := cfg.OPA.EffectivePackage()
+	if strings.HasPrefix(pkg, "data.") {
+		return errors.New(base + "opa.package: must be dot-separated Rego identifiers without data. prefix")
+	}
+	for _, part := range strings.Split(pkg, ".") {
+		if !authorizationRegoIdentifier.MatchString(part) {
+			return errors.New(base + "opa.package: must be dot-separated Rego identifiers without data. prefix")
+		}
+	}
+	if !authorizationRegoIdentifier.MatchString(cfg.OPA.EffectiveDecision()) {
+		return errors.New(base + "opa.decision: must be one Rego identifier")
+	}
+	return nil
 }
 
 // WithCapabilities sets the capability resolver that grant resolution uses. Grant coverage
@@ -162,6 +194,13 @@ func (s *TokenExchangeService) WithAgentSubject(deps AgentSubjectDependencies) *
 	return s
 }
 
+// WithCallerPolicy selects caller authorization and its canonical-ID projection reader.
+func (s *TokenExchangeService) WithCallerPolicy(policy CallerPolicy, canonicalIDs ServiceCanonicalIDReader) *TokenExchangeService {
+	s.callerPolicy = policy
+	s.canonicalIDs = canonicalIDs
+	return s
+}
+
 // GrantResolver returns the resolver for exchange steps 2–9a over this service's
 // dependencies. It is stateless, so access evaluation and exchange resolve identically.
 func (s *TokenExchangeService) GrantResolver() *GrantResolver {
@@ -169,7 +208,13 @@ func (s *TokenExchangeService) GrantResolver() *GrantResolver {
 	if s.oauth2SessionService != nil {
 		consentBaseURL = s.oauth2SessionService.GetCallbackBaseURL()
 	}
+	callerPolicy := s.callerPolicy
+	if callerPolicy == nil && s.config != nil && s.config.Authorization.Type == "opa" {
+		callerPolicy = unwiredOPACallerPolicy{}
+	}
 	return &GrantResolver{
+		callerPolicy:         callerPolicy,
+		canonicalIDs:         s.canonicalIDs,
 		jwtValidator:         s.jwtValidator,
 		celEvaluator:         s.celEvaluator,
 		providerService:      s.providerService,
@@ -230,6 +275,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	var serviceRef ServiceRef
 	var serviceScope string
 	var authRef AuthorizationRef
+	var decision PolicyDecisionRecord
 	stage := StageRequestValidation
 	defer func() {
 		if err == nil {
@@ -250,7 +296,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		if serviceScope != "" && tokenErr.ErrorURI() != "" {
 			tokenErr = tokenErr.WithScope(serviceScope)
 		}
-		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef)
+		err = tokenErr.WithObservation(diagnostic, serviceRef, authRef).WithPolicyDecision(decision)
 	}()
 	if ctx.Err() != nil {
 		return nil, NewServerErrorWithCause("token exchange canceled", ctx.Err()).WithDiagnostic(NewDiagnostic(stage, DetailCallerCanceled))
@@ -268,16 +314,20 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 		Resource:        req.Resource,
 		GrantType:       req.GrantType,
 		Scope:           req.Scope,
+		HTTP:            req.HTTP,
+		Operation:       "exchange",
 	})
 	if err != nil {
 		var tokenErr *TokenExchangeError
 		if errors.As(err, &tokenErr) {
+			decision = tokenErr.PolicyDecision()
 			stage = tokenErr.Diagnostic().Stage()
 			serviceRef = tokenErr.Service()
 			authRef = tokenErr.Authorization()
 		}
 		return nil, err
 	}
+	decision = resolved.PolicyDecision
 	if resolved.SubjectCategory == id.SubjectCategoryAgent {
 		serviceRef = ServiceRef{ID: resolved.Service.ID}
 		authRef = agentAuthorizationRef(resolved.Agent.ID, agentSubjectObservation{grant: resolved.Grant, accountID: resolved.Account.ID})
@@ -359,6 +409,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, req *TokenExchangeR
 	response.SubjectCategory = id.SubjectCategoryHuman
 	response.Service = serviceRef
 	response.Authorization = authRef
+	response.PolicyDecision = decision
 
 	return response, nil
 }
@@ -422,6 +473,7 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	response.ExcessScopes = result.ExcessScopes
 	response.Service = serviceRef
 	response.Authorization = authRef
+	response.PolicyDecision = resolved.PolicyDecision
 	return response, nil
 }
 

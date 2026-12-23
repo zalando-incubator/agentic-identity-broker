@@ -25,10 +25,10 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-func loadLocalSource(t *testing.T, dir string, logger *slog.Logger) (ports.ImpersonationPolicySource, error) {
+func loadLocalSource(t *testing.T, dir string, logger *slog.Logger) (ports.PolicySource, error) {
 	t.Helper()
-	src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: dir}},
-		[]ports.ImpersonationPolicyDecisionRef{governedDecision}, requireDecisions("governed"), logger)
+	src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: dir}},
+		[]ports.PolicyDecisionRef{governedDecision}, requireDecisions("governed"), ImpersonationConsumer, logger)
 	if src != nil {
 		t.Cleanup(func() { src.Stop(context.Background()) })
 	}
@@ -48,13 +48,20 @@ func TestLocalBundleIsAdmittedOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, awaitReady(t, src, time.Second))
 	assert.Equal(t, "local=local-7", src.Current().Label())
-	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
 	assert.Equal(t, 1, strings.Count(logs.String(), "oauth2_server.impersonation_policy.local_mode"))
 	assert.NotContains(t, logs.String(), "allowed")
 
 	writeTree(t, dir, map[string]string{"governance/data.json": `{"allowed": false}`})
 	time.Sleep(100 * time.Millisecond)
-	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
+	restarted, err := loadLocalSource(t, dir, discardLogger())
+	require.NoError(t, err)
+	require.NoError(t, awaitReady(t, restarted, time.Second))
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, restarted.Current()), "a restart reads the changed data")
+	assert.Equal(t, src.Current().Label(), restarted.Current().Label(), "reusing a manifest label does not reuse an admission")
+	assert.NotEqual(t, src.Current().AdmissionID(), restarted.Current().AdmissionID())
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()), "the previous engine remains independent")
 
 	without := t.TempDir()
 	writeTree(t, without, map[string]string{"p.rego": allowPolicy, "data.json": `{"governance": {"allowed": true}}`})
@@ -80,7 +87,7 @@ func TestLocalBundleFromAKubernetesVolume(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, awaitReady(t, src, time.Second))
 	assert.Equal(t, "local=cm-1", src.Current().Label())
-	assert.Equal(t, ports.ImpersonationPolicyAllow, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyAllow, evaluate(t, src.Current()))
 }
 
 func TestLocalBundleReadIsRepeatedWhenTheVolumeSwitchesGenerations(t *testing.T) {
@@ -184,14 +191,13 @@ func TestLocalBundleRejections(t *testing.T) {
 		require.ErrorAs(t, err, &cfgErr)
 		assert.Equal(t, reasonFileTooLarge, cfgErr.reason)
 	})
-	t.Run("rejected candidate fails readiness immediately", func(t *testing.T) {
+	t.Run("rejected candidate fails construction immediately", func(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"p.rego": "package other\n\nimport rego.v1\n\nresult := 1\n"})
-		src, err := loadLocalSource(t, dir, discardLogger())
-		require.NoError(t, err)
 		start := time.Now()
-		err = awaitReady(t, src, 10*time.Second)
-		var notReady *ports.ImpersonationPolicyNotReadyError
+		src, err := loadLocalSource(t, dir, discardLogger())
+		assert.Nil(t, src)
+		var notReady *ports.PolicyNotReadyError
 		require.ErrorAs(t, err, &notReady)
 		assert.Equal(t, string(reasonDecisionAbsent), notReady.Reason)
 		assert.Less(t, time.Since(start), time.Second)
@@ -199,13 +205,13 @@ func TestLocalBundleRejections(t *testing.T) {
 }
 
 func TestInvalidEngineConfigurationLogsStartupFailure(t *testing.T) {
-	for reason, policy := range map[string]ports.ImpersonationOPAPolicyLocation{
+	for reason, policy := range map[string]ports.OPAPolicyLocation{
 		"bootstrap_invalid":    {ConfigFile: filepath.Join(t.TempDir(), "missing.yaml")},
 		"local_bundle_invalid": {Path: filepath.Join(t.TempDir(), "missing")},
 	} {
 		var logs bytes.Buffer
-		_, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{Policy: policy},
-			[]ports.ImpersonationPolicyDecisionRef{governedDecision}, admitAll, slog.New(slog.NewJSONHandler(&logs, nil)))
+		_, err := NewPolicySource(ports.OPAEngineConfig{Policy: policy},
+			[]ports.PolicyDecisionRef{governedDecision}, admitAll, ImpersonationConsumer, slog.New(slog.NewJSONHandler(&logs, nil)))
 		require.Error(t, err)
 		assert.Contains(t, logs.String(), `"event":"oauth2_server.impersonation_policy.startup_failed"`)
 		assert.Contains(t, logs.String(), `"reason":"`+reason+`"`)

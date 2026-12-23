@@ -822,8 +822,8 @@ func TestImpersonate_VerificationReuseRespectsRuleTrust(t *testing.T) {
 
 func TestNewServiceStartsTheSharedEngineWithoutWaiting(t *testing.T) {
 	h := newOPAHarness(t)
-	var engine ports.ImpersonationOPAEngineConfig
-	var refs []ports.ImpersonationPolicyDecisionRef
+	var engine ports.OPAEngineConfig
+	var refs []ports.PolicyDecisionRef
 	var deadline time.Duration
 	awaited := false
 	h.source.ready = func(ctx context.Context) error {
@@ -834,11 +834,11 @@ func TestNewServiceStartsTheSharedEngineWithoutWaiting(t *testing.T) {
 		return nil
 	}
 	cfg := &ports.ImpersonationConfig{AudiencePrefix: "https://broker/impersonation", Rules: []ports.ImpersonationRuleConfig{opaRule("governed"), celRule("cel", "true")}}
-	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: "/etc/opa/bootstrap.yaml"}}
+	cfg.OPA = ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{ConfigFile: "/etc/opa/bootstrap.yaml"}}
 	svc, err := NewService(cfg, func(ports.TrustedTokenIssuerConfig) (tokenexchange.JWKSProvider, error) {
 		return configurableJWKSProvider{set: h.keyset}, nil
 	}, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com",
-		func(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef, _ ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error) {
+		func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, _ ports.PolicyAdmission) (ports.PolicySource, error) {
 			engine, refs = cfg, decisions
 			return h.source, nil
 		}, "https://broker.example.com")
@@ -848,8 +848,8 @@ func TestNewServiceStartsTheSharedEngineWithoutWaiting(t *testing.T) {
 	require.NoError(t, svc.AwaitPolicyEngine(context.Background()))
 	assert.Equal(t, 30*time.Second, engine.StartupTimeout, "startup_timeout defaults at use")
 	assert.InDelta(t, (30 * time.Second).Seconds(), deadline.Seconds(), 1)
-	assert.Equal(t, []ports.ImpersonationPolicyDecisionRef{{
-		Rule: "governed", Package: "aib.broker.impersonation", Decision: "result", EvaluationTimeout: 100 * time.Millisecond,
+	assert.Equal(t, []ports.PolicyDecisionRef{{
+		Name: "governed", Package: "aib.broker.impersonation", Decision: "result", EvaluationTimeout: 100 * time.Millisecond,
 	}}, refs, "package, decision, and evaluation_timeout default at use")
 
 	require.NoError(t, svc.Close(context.Background()))
@@ -891,7 +891,7 @@ func TestTheEngineRunsWithoutAnOPARule(t *testing.T) {
 func TestAwaitPolicyEngineFailsAndStopsTheEngineWhenNotReady(t *testing.T) {
 	h := newOPAHarness(t)
 	h.source.ready = func(context.Context) error {
-		return &ports.ImpersonationPolicyNotReadyError{Reason: "decision_absent", Rule: "second"}
+		return &ports.PolicyNotReadyError{Reason: "decision_absent", Name: "second"}
 	}
 	svc, err := h.service(opaRule("first"), opaRule("second"))
 	require.NoError(t, err)
@@ -906,7 +906,7 @@ func TestAwaitPolicyEngineReturnsTheCallerCancellation(t *testing.T) {
 	h := newOPAHarness(t)
 	h.source.ready = func(ctx context.Context) error {
 		<-ctx.Done()
-		return &ports.ImpersonationPolicyNotReadyError{}
+		return &ports.PolicyNotReadyError{}
 	}
 	svc := h.mustService(opaRule("governed"))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -923,12 +923,12 @@ func TestNewServiceRequiresAnEngineForOPARules(t *testing.T) {
 	_, err := NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", sourceFactory(h.source), "https://broker.example.com")
 	require.ErrorContains(t, err, `oauth2_authorization_server.impersonation.opa: must be present when a rule selects authorization.type "opa"`)
 
-	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
+	cfg.OPA = ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: "/policy"}}
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com", nil, "https://broker.example.com")
 	require.ErrorContains(t, err, "no policy engine is available", "a nil factory with an engine fails closed")
 
 	_, err = NewService(cfg, jwks, stubAgentRepository{}, h.issuer, 0, nil, h.verifier, "https://broker.example.com",
-		func(ports.ImpersonationOPAEngineConfig, []ports.ImpersonationPolicyDecisionRef, ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error) {
+		func(ports.OPAEngineConfig, []ports.PolicyDecisionRef, ports.PolicyAdmission) (ports.PolicySource, error) {
 			return nil, assert.AnError
 		}, "https://broker.example.com")
 	require.ErrorIs(t, err, assert.AnError)
@@ -958,7 +958,7 @@ func TestImpersonateWithAnOPARule(t *testing.T) {
 	})
 	t.Run("a governance deny is access_denied without delegation", func(t *testing.T) {
 		h := newOPAHarness(t)
-		h.source.set(decidingRevision("bundle=r1", func(string) (ports.ImpersonationPolicyAction, error) { return ports.ImpersonationPolicyDeny, nil }))
+		h.source.set(decidingRevision("bundle=r1", func(string) (ports.PolicyAction, error) { return ports.PolicyDeny, nil }))
 		svc := h.mustService(opaRule("governed"))
 		outcome, err := svc.Impersonate(context.Background(), h.request(h.signed("alice@example.com", nil)), h.target)
 		assert.Equal(t, "access_denied", exchangeError(t, err).Code())

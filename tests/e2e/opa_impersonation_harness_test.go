@@ -115,8 +115,8 @@ func (j *opaImpersonation) config(rules ...ports.ImpersonationRuleConfig) *ports
 
 // managed adds the shared engine in managed mode with a bootstrap for the named bundles.
 func (j *opaImpersonation) managed(config *ports.Config, startupTimeout time.Duration, bundleNames ...string) *ports.Config {
-	config.OAuth2AuthServer.Impersonation.OPA = ports.ImpersonationOPAEngineConfig{
-		Policy:         ports.ImpersonationOPAPolicyLocation{ConfigFile: j.writeBootstrap("", bundleNames...)},
+	config.OAuth2AuthServer.Impersonation.OPA = ports.OPAEngineConfig{
+		Policy:         ports.OPAPolicyLocation{ConfigFile: j.writeBootstrap("", bundleNames...)},
 		StartupTimeout: startupTimeout,
 	}
 	return config

@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
@@ -32,7 +33,7 @@ type Service struct {
 	serviceScopes    *servicescope.Resolver
 	serviceEvaluator *servicescope.Evaluator
 	logger           *slog.Logger
-	policies         ports.ImpersonationPolicySource
+	policies         ports.PolicySource
 	opaRules         bool
 	startupTimeout   time.Duration
 	ruleIndex        map[string]int
@@ -49,7 +50,7 @@ func NewService(
 	logger *slog.Logger,
 	consentChecker ports.ConsentChecker,
 	consentBaseURL string,
-	policySources PolicySourceFactory,
+	policySources ports.PolicySourceFactory,
 	publicURL string,
 ) (*Service, error) {
 	if cfg == nil {
@@ -108,8 +109,8 @@ const (
 // startPolicyEngine starts the shared OPA engine when its block is configured, whether or not a
 // rule selects OPA yet, so the engine can be rolled out before any rule depends on it. It never
 // waits: AwaitPolicyEngine bounds the first admission once the servers serve.
-func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySources PolicySourceFactory, publicURL string) error {
-	var decisions []ports.ImpersonationPolicyDecisionRef
+func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySources ports.PolicySourceFactory, publicURL string) error {
+	var decisions []ports.PolicyDecisionRef
 	var names []string
 	index := map[string]int{}
 	for i, rule := range s.rules {
@@ -123,7 +124,7 @@ func (s *Service) startPolicyEngine(cfg *ports.ImpersonationConfig, policySource
 	if err := ValidateOPAEngine(engine, len(decisions) > 0); err != nil {
 		return under(opaEngineField, err)
 	}
-	if engine == (ports.ImpersonationOPAEngineConfig{}) {
+	if engine == (ports.OPAEngineConfig{}) {
 		return nil
 	}
 	if engine.StartupTimeout == 0 {
@@ -168,14 +169,14 @@ func (s *Service) AwaitPolicyEngine(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	var notReady *ports.ImpersonationPolicyNotReadyError
+	var notReady *ports.PolicyNotReadyError
 	if errors.As(err, &notReady) {
 		if notReady.Reason == "" {
 			return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s", opaEngineField, s.startupTimeout)
 		}
 		rule := ""
-		if notReady.Rule != "" {
-			rule = fmt.Sprintf(" for rules[%d] (%s)", s.ruleIndex[notReady.Rule], notReady.Rule)
+		if notReady.Name != "" {
+			rule = fmt.Sprintf(" for rules[%d] (%s)", s.ruleIndex[notReady.Name], notReady.Name)
 		}
 		return fmt.Errorf("%s.startup_timeout: no admissible policy revision within %s (last rejection: %s%s)",
 			opaEngineField, s.startupTimeout, notReady.Reason, rule)
@@ -245,7 +246,7 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 	}
 
 	// Every OPA rule of this request decides on the same revision, read once before the first rule.
-	var revision ports.ImpersonationPolicyRevision
+	var revision ports.PolicyRevision
 	if s.opaRules {
 		revision = s.policies.Current()
 		if revision == nil {
@@ -254,7 +255,7 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 			return &Outcome{Audit: failureAudit(target.Agent.ID.String(), nil, err)}, err
 		}
 	}
-	agent := agentContext(target.Agent)
+	agent := policyenvelope.NewAgentContext(target.Agent)
 
 	results := make([]*ruleResult, 0, len(s.rules))
 	validationCache := verifiedCredentialCache{}
@@ -319,7 +320,7 @@ func authorizationFailureDetail(err error) tokenexchange.FailureDetail {
 	}
 }
 
-func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *policyAgent, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
+func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz authorization, req *Request, request requestContext, agent *policyenvelope.AgentContext, targetAgent *storage.Agent, validationCache *verifiedCredentialCache) *ruleResult {
 	res := &ruleResult{ruleName: rule.name}
 
 	clientClaims, _, err := s.validateCredential(ctx, rule, ports.CredentialRoleClientAssertion, req.ClientAssertion, validationCache)
@@ -436,7 +437,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		http:              req.HTTP,
 		agent:             agent,
 	})
-	if errors.Is(err, errMalformedQuery) {
+	if errors.Is(err, policyenvelope.ErrMalformedQuery) {
 		res.abort = invalidRequest("malformed query string")
 		return res
 	}

@@ -42,9 +42,13 @@ export interface ToolApprovalDetail {
   expires_at: string;
 }
 
+export interface ToolApprovalSingleDetail extends ToolApprovalDetail {
+  agent_icon_svg?: string | null;
+}
+
 /** Response wrapper for GET /api/approvals/:id */
 export interface ApprovalDetailResponse {
-  data: ToolApprovalDetail;
+  data: ToolApprovalSingleDetail;
 }
 
 /** Request body for POST /api/approvals/:id/approve */

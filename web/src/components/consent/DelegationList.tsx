@@ -89,17 +89,25 @@ export const DelegationList = memo(
       return false;
     }
 
-    // Check if delegation IDs changed
     for (let i = 0; i < prevProps.delegations.length; i++) {
+      const prev = prevProps.delegations[i];
+      const next = nextProps.delegations[i];
       if (
-        prevProps.delegations[i].agentId !== nextProps.delegations[i].agentId
+        prev.agentId !== next.agentId ||
+        prev.displayName !== next.displayName ||
+        prev.iconSvg !== next.iconSvg ||
+        prev.lastModifiedAt !== next.lastModifiedAt ||
+        prev.activeGrantCount !== next.activeGrantCount ||
+        prev.expiresAt !== next.expiresAt
       ) {
         return false;
       }
     }
 
-    // Re-render if onRevoke callback reference changed
-    if (prevProps.onRevoke !== nextProps.onRevoke) {
+    if (
+      prevProps.onDelegationClick !== nextProps.onDelegationClick ||
+      prevProps.onRevoke !== nextProps.onRevoke
+    ) {
       return false;
     }
 
