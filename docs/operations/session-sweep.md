@@ -6,7 +6,7 @@ If the access token is still valid, the broker returns it without waiting for a 
 
 If the access token has expired, the exchange waits for an on-demand refresh before responding. If the refresh succeeds, the broker updates the existing session and returns the new token. An absent refresh token, or one the provider has already rejected, requires the user to reconnect. A provider response with 4xx `invalid_grant` (other than `429`) also requires reconnection, and the broker records it as a rejection. Other provider errors, including `429` and `5xx`, return `server_error` without requiring user reconnection. The broker does not return the expired access token as a fallback.
 
-A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
+A sweep selects all sessions due within the lookahead window, including sessions with active exchanges. It also reaches inactive sessions that do not trigger background refresh. Sessions without a recorded access-token expiry are not included. Sessions that stopped working after a client-ID change are not included either. They appear in no count, and the broker does not contact the provider until the user reconnects. The broker itself does not schedule sweeps. Run them on demand, enable the [chart-managed schedule](#use-the-chart-managed-schedule), or schedule them with another external job.
 
 ## Before you run a sweep
 
@@ -48,13 +48,16 @@ CAUTION: Sending `{}` starts a real sweep with the configured lookahead and page
 A completed sweep returns a count-only response:
 
 ```json
-{"refreshed":42,"skipped":3,"failed":1,"total_evaluated":46,"dry_run":false}
+{"refreshed":42,"skipped":3,"failed":1,"total_evaluated":46,"service_account_sessions_removed":0,"dry_run":false}
 ```
 
 - `refreshed`: Sessions with a saved refresh. In a dry run, sessions eligible for refresh, with no provider call or saved change.
-- `skipped`: Candidates that no longer require a refresh at evaluation time.
+- `skipped`: Candidates that no longer require a refresh at evaluation time. This includes a candidate whose session stopped working after a client-ID change while the sweep ran.
 - `failed`: Candidates with no usable refresh token, or a provider error during a real sweep. A dry run cannot detect provider errors.
+
+For a candidate of a filesystem service, a real sweep first reads the client-ID file. If the file contains a different client ID than the one that obtained the session's tokens, the sweep counts the candidate as `failed` and sends no provider request. This applies with or without a refresh token. The session stops working, later sweeps exclude it, and the user must reconnect the service. A dry run reads no client-ID file. It classifies candidates by their recorded state, so it does not report a file change that no request has detected yet.
 - `total_evaluated`: Sum of `refreshed`, `skipped`, and `failed`. Sessions outside the window do not contribute.
+- `service_account_sessions_removed`: Service-account tokens the broker obtained for agents and removed because the agent has no grant, its grant has expired, or it no longer links the account the token came from. In a dry run, the tokens that would be removed. These sessions are never refresh candidates and do not count in `total_evaluated`. This pass uses `page_size` and ignores `lookahead_duration`. A changed credential or ceiling removes nothing here; the next exchange obtains the current state.
 
 If every refresh fails but the sweep finishes, the endpoint still returns `200`. Alert on `failed`, not only on HTTP status. If the sweep stops with a server error or a timeout, earlier successful refreshes remain saved. Do not retry without reviewing the audit event and session state.
 
@@ -161,7 +164,7 @@ If metrics are enabled, use the exported OpenTelemetry instruments. The broker d
 | `oauth2session.sweep.duration{outcome, dry_run}` | Histogram | Duration of each sweep request with an operator principal. `outcome` is `completed`, `rejected`, `aborted`, or `canceled`. Its count series counts runs. |
 | `oauth2session.sweep.refreshed{service_id}` | Counter | Sessions refreshed by real sweeps. |
 | `oauth2session.sweep.skipped` | Counter | Candidates a real sweep skipped because another refresh renewed them or they were deleted. |
-| `oauth2session.sweep.failed{service_id, failure_detail}` | Counter | Candidates that failed during real sweeps. `failure_detail` is the detail code that `session.oauth2.refresh_failed` logs, for example `refresh_rejected` or `access_token_expired`. |
+| `oauth2session.sweep.failed{service_id, failure_detail}` | Counter | Candidates that failed during real sweeps. `failure_detail` is the detail code that `session.oauth2.refresh_failed` logs, for example `refresh_rejected`, `access_token_expired`, or `client_id_invalidated`. |
 | `oauth2session.proactive_refresh.triggered{service_id}` | Counter | Background refresh attempts accepted during token exchange. |
 | `oauth2session.proactive_refresh.dropped` | Counter | Background refresh attempts dropped under load. |
 | `oauth2session.proactive_refresh.failed{service_id, failure_detail}` | Counter | Accepted background refresh attempts that failed, with the same `failure_detail` codes. |

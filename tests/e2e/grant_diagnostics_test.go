@@ -121,10 +121,11 @@ func newGrantDiagnosticsFixture() *grantDiagnosticsFixture {
 	Expect(f.Storage.Agents().Create(ctx, f.Agent)).To(Succeed())
 	validUntil := now.Add(time.Hour)
 	f.Grant = &storagedomain.UserGrant{
-		ID:         id.NewGrantID(),
-		Principal:  f.Principal,
-		AgentID:    f.Agent.ID,
-		ValidUntil: &validUntil,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewGrantID(),
+		Principal:     f.Principal,
+		AgentID:       f.Agent.ID,
+		ValidUntil:    &validUntil,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(f.PermissionSet.ID, f.S1.ID, f.S2.ID, f.S0.ID),
 		},
@@ -369,8 +370,8 @@ func (f *grantDiagnosticsFixture) LifecycleRecords() []map[string]any {
 		"consent.grant.created":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets",
 		"consent.grant.updated":                "principal agent_id grant_id valid_until created_at updated_at granted_permission_sets previous_observed_valid_until previous_observed_updated_at previous_observed_granted_permission_sets",
 		"consent.grant.revoked":                "principal agent_id grant_id valid_until updated_at granted_permission_sets revoked_at references references_truncated",
-		"agents.agent.created":                 "agent_id permission_sets service_requirements",
-		"agents.agent.updated":                 "agent_id permission_sets service_requirements previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
+		"agents.agent.created":                 "agent_id permission_sets service_requirements service_account_links",
+		"agents.agent.updated":                 "agent_id permission_sets service_requirements service_account_links previous_observed_service_account_links previous_observed_permission_sets previous_observed_service_requirements previous_observed_updated_at",
 		"agents.agent.deleted":                 "agent_id",
 		"permissionset.permission_set.created": "operator_principal permission_set_id capabilities",
 		"permissionset.permission_set.updated": "operator_principal permission_set_id capabilities previous_observed_capabilities previous_observed_updated_at",
@@ -432,7 +433,7 @@ func (f *grantDiagnosticsFixture) PostConsent(validUntil *time.Time, services []
 		"valid_until":             validUntil,
 		"granted_permission_sets": map[string][]string{f.PermissionSet.ID.String(): serviceIDs},
 	}, http.StatusCreated)
-	grant, err := f.Storage.UserGrants().FindByPrincipalAndAgent(context.Background(), f.Principal, f.Agent.ID)
+	grant, err := f.Storage.UserGrantQueries().FindByPrincipalAndAgent(context.Background(), f.Principal, f.Agent.ID)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(grant).NotTo(BeNil())
 	data, ok := body["data"].(map[string]any)
@@ -492,7 +493,7 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		for key := range body {
 			keys = append(keys, key)
 		}
-		expectedKeys := []string{"access_token", "token_type", "issued_token_type", "expires_in", "principal", "agent_id", "granted_permission_sets"}
+		expectedKeys := []string{"access_token", "token_type", "issued_token_type", "expires_in", "principal", "agent_id", "subject_category", "granted_permission_sets"}
 		if service.ID != f.S0.ID {
 			expectedKeys = append(expectedKeys, "scope")
 		}
@@ -513,6 +514,7 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		provenance := make(map[string][]string, len(grant.GrantedPermissionSets))
 		for _, entry := range grant.GrantedPermissionSets {
 			included, err := fixtures.IncludedServices(context.Background(), f.Storage, &storagedomain.UserGrant{
+				PrincipalKind:         id.PrincipalKindHuman,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{entry},
 			})
 			Expect(err).NotTo(HaveOccurred())
@@ -564,7 +566,7 @@ var _ = Describe("Grant Denial Classification", func() {
 	DescribeTable("[GD-C1] preserves the OAuth denial and classifies the authorization limit before session retrieval",
 		func(configure func(*grantDiagnosticsFixture), detail string) {
 			configure(fixture)
-			sessions, err := fixture.Storage.UserSessions().ListByPrincipal(context.Background(), fixture.Principal)
+			sessions, err := fixture.Storage.UserSessionQueries().ListByPrincipal(context.Background(), fixture.Principal)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(sessions).To(BeEmpty(), "denial fixture deliberately has no token-vault sessions")
 
@@ -638,7 +640,7 @@ var _ = Describe("Grant Observation Context", func() {
 				for key := range body {
 					keys = append(keys, key)
 				}
-				Expect(keys).To(ConsistOf("access_token", "token_type", "issued_token_type", "expires_in", "scope", "principal", "agent_id", "granted_permission_sets"), "authorization context must not add fields to the established JSON response")
+				Expect(keys).To(ConsistOf("access_token", "token_type", "issued_token_type", "expires_in", "scope", "principal", "agent_id", "subject_category", "granted_permission_sets"), "authorization context must not add fields to the established JSON response")
 				accessToken, ok := body["access_token"].(string)
 				Expect(ok && accessToken == "token-"+fixture.S1.ID.String()).To(BeTrue(), "the existing encrypted session token must be returned without printing it")
 				Expect(body["token_type"]).To(Equal("Bearer"))
@@ -706,10 +708,10 @@ var _ = Describe("Grant Observation Context", func() {
 		Entry("expired grant denial retains metadata for the grant actually found", func(f *grantDiagnosticsFixture) {
 			validUntil := time.Now().Add(-time.Hour).In(time.FixedZone("grant-fixture", -3*60*60))
 			f.Grant.ValidUntil = &validUntil
-			Expect(f.Storage.UserGrants().Update(context.Background(), f.Grant)).To(Succeed())
+			Expect(bootstrap.SetGrantValidUntil(context.Background(), f.Storage, f.Grant.ID, validUntil)).To(Succeed())
 		}, http.StatusForbidden, "grant_expired", true, true),
 		Entry("missing session retains all previously resolved grant context", func(f *grantDiagnosticsFixture) {
-			sessions, err := f.Storage.UserSessions().ListByPrincipal(context.Background(), f.Principal)
+			sessions, err := f.Storage.UserSessionQueries().ListByPrincipal(context.Background(), f.Principal)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(sessions).To(BeEmpty())
 		}, http.StatusBadRequest, "session_missing", true, true),
@@ -905,6 +907,8 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(record["service_requirements"]).To(Equal(grantDiagnosticJSONValue(afterAgent.ServiceRequirements)))
 		Expect(record["previous_observed_permission_sets"]).To(Equal(grantDiagnosticJSONValue(beforeAgent.PermissionSets)))
 		Expect(record["previous_observed_service_requirements"]).To(Equal(grantDiagnosticJSONValue(beforeAgent.ServiceRequirements)))
+		Expect(record).To(HaveKeyWithValue("service_account_links", BeEmpty()))
+		Expect(record).To(HaveKeyWithValue("previous_observed_service_account_links", BeEmpty()))
 		Expect(record["previous_observed_updated_at"]).To(Equal(beforeAgent.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 		fixture.AssertLifecycleExchange(fixture.S2, grant, "grant_service_requirement_excluded")
 
@@ -918,6 +922,8 @@ var _ = Describe("Grant Diagnostic Lifecycle", func() {
 		Expect(record["permission_sets"]).To(Equal(grantDiagnosticJSONValue(restored.PermissionSets)))
 		Expect(record["previous_observed_permission_sets"]).To(Equal(grantDiagnosticJSONValue(afterAgent.PermissionSets)))
 		Expect(record["previous_observed_service_requirements"]).To(Equal(grantDiagnosticJSONValue(afterAgent.ServiceRequirements)))
+		Expect(record).To(HaveKeyWithValue("service_account_links", BeEmpty()))
+		Expect(record).To(HaveKeyWithValue("previous_observed_service_account_links", BeEmpty()))
 		Expect(record["previous_observed_updated_at"]).To(Equal(afterAgent.UpdatedAt.UTC().Format(time.RFC3339Nano)))
 		fixture.AssertLifecycleExchange(fixture.S2, grant, "")
 

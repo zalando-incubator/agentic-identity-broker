@@ -607,7 +607,7 @@
             "enabled": {
               "type": "boolean",
               "default": false,
-              "description": "Enable ledger writes and retention; disabling leaves existing rows unchanged"
+              "description": "Enable ledger writes, retention, and the activity API (GET /api/me/activity); disabling leaves existing rows unchanged"
             },
             "writeTimeout": {
               "type": "string",
@@ -649,7 +649,7 @@
           "properties": {
             "clientName": {
               "type": "string",
-              "description": "Optional broker or platform name mapped to third_party_oauth2.client_name. An absent or whitespace-only name blocks DCR registration, not startup, manual services, or hosted CIMD."
+              "description": "Optional broker or platform name mapped to third_party_oauth2.client_name. Hosted CIMD documents publish it as client_name. An absent or whitespace-only name blocks DCR registration, not startup, manual services, or hosted CIMD."
             },
             "jweSigningKey": {
               "type": "string",
@@ -1345,7 +1345,7 @@
               "properties": {
                 "agentSubjectExpression": {
                   "type": "string",
-                  "description": "Optional replacing CEL detector. Empty uses guarded sub == agent_id. Must reference subject_token.sub or startup fails. Preserve broker-token matching; a non-matching override removes categorical rejection and same-text human credential isolation. Evaluation failures fail closed."
+                  "description": "Optional replacing CEL detector. Empty uses guarded sub == agent_id. Must reference subject_token.sub or startup fails. Matches take the agent-subject path (agent grant, account link and ceiling decide). Preserve broker-token matching; a non-matching override sends those tokens down the human path and removes same-text human credential isolation. Evaluation failures fail closed."
                 },
                 "principalExpression": {
                   "type": "string",

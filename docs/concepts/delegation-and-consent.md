@@ -78,6 +78,21 @@ There is one session for each user and service. Every agent with a delegation us
 session. Ending the session deletes its tokens and removes access from all dependent agents.
 The broker shows the affected agents before it ends the session.
 
+### Agent grant and account link
+
+An agent can also act for itself, without a user. Two administrator choices govern that:
+
+- **Agent grant** — the capabilities an administrator selected for the agent's own use (the
+  agent's self-grant). Like a user's grant it can expire, and it becomes stale when the agent's
+  declaration changes underneath it.
+- **Account link** — the service account the agent uses at one service. The account carries a
+  machine credential the service issued and a scope ceiling.
+
+Nobody consents for an agent, so an agent never receives a consent link, and agents never
+obtain human approval for a tool. When an agent's request is refused, an administrator repairs
+the grant, the link or the account. A human grant or session is never used for an agent, even
+when a human's principal text equals the agent's UUID.
+
 ## Mandatory vs optional requirements
 
 An agent can require some services or permission sets. Each declared requirement is one of
@@ -136,6 +151,14 @@ sure that the principal has an active grant for the agent and service. It then r
 appropriate third-party token. An agent does not hold the provider credential. Each exchange
 identifies a user, agent, and resource.
 
+An agent acting for itself follows the same path with its own records. On every request the
+broker checks that the agent grant exists, has not expired and still fits the agent's
+declaration, that it covers the resource, that the agent links a service account at the service,
+and that the account is ready and its ceiling contains the requested scopes. It then returns the
+account's stored credential unchanged. The response and the gateway policy input state
+`subject_category: agent`. The delegation check does not open the account's credential, so it
+can permit an agent whose stored credential has expired; the exchange that follows refuses it.
+
 ## Revoking a delegation
 
 Users stay in control through two independent levers:
@@ -144,6 +167,12 @@ Users stay in control through two independent levers:
   removes all agent access.
 - **Terminate a session** — delete the stored tokens for a third-party service. This affects
   each agent that uses the session. The broker lists these agents before it proceeds.
+
+Administrators withdraw an agent's own access by deleting or rewriting its agent grant or
+removing its account link; the broker refuses the next exchange. A gateway can keep using its
+[cached token](/docs/reference/extproc-token-cache#agent-subjects) until that lapses. A session
+sweep removes the stored service-account tokens that no longer have a grant or a link behind
+them.
 
 Administrators can delete an agent. This removes its grants. Administrators can also delete
 a service when no grant references it. This prevents delegations that point to a missing

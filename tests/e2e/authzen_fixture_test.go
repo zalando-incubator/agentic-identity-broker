@@ -121,7 +121,8 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	Expect(f.Storage.Agents().Create(ctx, f.OtherAgent)).To(Succeed())
 
 	f.Grant = &storagedomain.UserGrant{
-		ID: id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(f.Reader.ID, f.Repo.ID),
 			fixtures.GrantEntry(f.Writer.ID, f.Repo.ID, f.Wiki.ID),
@@ -393,8 +394,9 @@ func (f *authzenFixture) ExpectDenial(resp *helpers.AuthZENResponse, code string
 	Expect(resp.Body).To(Equal(map[string]any{
 		"decision": false,
 		"context": map[string]any{
-			"reason_admin": map[string]any{"code": code},
-			"reason_user":  map[string]any{"consent_url": f.ConsentURL()},
+			"subject_category": "human",
+			"reason_admin":     map[string]any{"code": code},
+			"reason_user":      map[string]any{"consent_url": f.ConsentURL()},
 		},
 	}))
 }

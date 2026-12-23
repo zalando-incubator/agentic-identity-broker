@@ -7,26 +7,47 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/lib/pq"
 )
 
-const userSessionColumns = `id, principal, service_id, callback_id, upstream_client_id,
+// clientIdentitySupersededExpression is the SQL projection of storage.ClientIdentitySuperseded
+// for the user_sessions row in scope. It reads the service and its change history without locks.
+const clientIdentitySupersededExpression = `EXISTS (
+	SELECT 1 FROM thirdparty_oauth2_services svc
+	WHERE svc.id = user_sessions.service_id
+		AND ((svc.credential_source = 'stored' AND user_sessions.upstream_client_id IS NOT NULL
+				AND svc.client_id IS DISTINCT FROM user_sessions.upstream_client_id)
+			OR EXISTS (
+				SELECT 1 FROM service_client_identity_changes h
+				WHERE h.service_id = user_sessions.service_id
+					AND h.epoch > COALESCE(user_sessions.client_identity_epoch, 0)
+					AND h.client_id IS DISTINCT FROM user_sessions.upstream_client_id)))`
+
+// clientIdentityCurrentPredicate holds for a session without a Client-ID Invalidation.
+const clientIdentityCurrentPredicate = `(user_sessions.client_id_invalidated_at IS NULL AND NOT ` + clientIdentitySupersededExpression + `)`
+
+const userSessionColumns = `id, principal_kind, principal, service_id, callback_id, upstream_client_id,
 encrypted_access_token, encrypted_refresh_token, token_type, access_token_expires_at,
-refresh_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at`
+refresh_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at,
+COALESCE(client_identity_epoch, 0) AS client_identity_epoch, client_id_invalidated_at,
+` + clientIdentitySupersededExpression + ` AS client_identity_superseded`
 
 const listExpiringSessionsFirstPageQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
-WHERE access_token_expires_at IS NOT NULL
+WHERE principal_kind = 'human' AND access_token_expires_at IS NOT NULL
   AND access_token_expires_at <= $1
   AND refresh_token_expires_at IS NULL
+  AND ` + clientIdentityCurrentPredicate + `
 ORDER BY access_token_expires_at, id
 LIMIT $2`
 
 const listExpiringSessionsAfterCursorQuery = `SELECT ` + userSessionColumns + ` FROM user_sessions
-WHERE access_token_expires_at IS NOT NULL
+WHERE principal_kind = 'human' AND access_token_expires_at IS NOT NULL
   AND access_token_expires_at <= $1
   AND refresh_token_expires_at IS NULL
+  AND ` + clientIdentityCurrentPredicate + `
   AND (access_token_expires_at, id) > ($2, $3)
 ORDER BY access_token_expires_at, id
 LIMIT $4`
@@ -39,14 +60,17 @@ const countSessionsByExpiryQuery = `SELECT service_id,
             WHEN access_token_expires_at > $2 THEN 'due'
             ELSE 'expired' END AS access_expiry,
        (COALESCE(octet_length(encrypted_refresh_token), 0) > 0
-        AND refresh_token_expires_at IS NULL) AS refresh_usable,
+        AND refresh_token_expires_at IS NULL
+        AND ` + clientIdentityCurrentPredicate + `) AS refresh_usable,
        COUNT(*) AS session_count
 FROM user_sessions
+WHERE principal_kind = 'human'
 GROUP BY 1, 2, 3`
 
 // SQL projection of NOT storage.RequiresReauthentication; both active-session reads share this
 // predicate. refresh_token_expires_at holds the provider rejection time, never a predicted expiry.
 const usableSessionPredicate = `(refresh_token_expires_at IS NULL
+	AND ` + clientIdentityCurrentPredicate + `
 	AND (access_token_expires_at IS NULL OR access_token_expires_at > NOW()
 		OR COALESCE(octet_length(encrypted_refresh_token), 0) > 0))`
 
@@ -56,6 +80,7 @@ const usableSessionPredicate = `(refresh_token_expires_at IS NULL
 // returns TEXT[] as a string literal ("{val1,val2}") which []string cannot absorb.
 type userSessionRecord struct {
 	ID                    id.SessionID              `db:"id"`
+	PrincipalKind         id.PrincipalKind          `db:"principal_kind"`
 	Principal             id.Principal              `db:"principal"`
 	ServiceID             id.ServiceID              `db:"service_id"`
 	CallbackID            string                    `db:"callback_id"`
@@ -70,6 +95,18 @@ type userSessionRecord struct {
 	InitiatedAt           time.Time                 `db:"initiated_at"`
 	CreatedAt             time.Time                 `db:"created_at"`
 	UpdatedAt             time.Time                 `db:"updated_at"`
+	ClientIdentityEpoch   int64                     `db:"client_identity_epoch"`
+	ClientIDInvalidatedAt *time.Time                `db:"client_id_invalidated_at"`
+	Superseded            bool                      `db:"client_identity_superseded"`
+}
+
+// lockedUserSessionRecord is the post-lock read of WithLockedSession: the session and the
+// service state that a file-detected comparison depends on.
+type lockedUserSessionRecord struct {
+	userSessionRecord
+	ServiceVersion          int64   `db:"service_version"`
+	ServiceCredentialSource string  `db:"service_credential_source"`
+	ServiceCanonicalID      *string `db:"service_canonical_id"`
 }
 
 type userSessionSummaryRecord struct {
@@ -81,11 +118,13 @@ type userSessionSummaryRecord struct {
 	AccessTokenExpiresAt *time.Time     `db:"access_token_expires_at"`
 	RefreshRejectedAt    *time.Time     `db:"refresh_token_expires_at"`
 	HasRefreshToken      bool           `db:"has_refresh_token"`
+	ClientIDInvalidated  bool           `db:"client_id_invalidated"`
 }
 
 func recordToSession(r *userSessionRecord) *storage.UserSession {
 	s := &storage.UserSession{
 		ID:                    r.ID,
+		PrincipalKind:         r.PrincipalKind,
 		Principal:             r.Principal,
 		ServiceID:             r.ServiceID,
 		CallbackID:            r.CallbackID,
@@ -99,6 +138,10 @@ func recordToSession(r *userSessionRecord) *storage.UserSession {
 		InitiatedAt:           r.InitiatedAt,
 		CreatedAt:             r.CreatedAt,
 		UpdatedAt:             r.UpdatedAt,
+
+		ClientIdentityEpoch:      r.ClientIdentityEpoch,
+		ClientIDInvalidatedAt:    r.ClientIDInvalidatedAt,
+		ClientIdentitySuperseded: r.Superseded,
 	}
 	if r.UpstreamClientID != nil {
 		clientID := id.ClientID(*r.UpstreamClientID)
@@ -162,6 +205,9 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 	if session == nil {
 		return nil, rejectInput(errors.New("session cannot be nil"))
 	}
+	if session.PrincipalKind != id.PrincipalKindHuman {
+		return nil, storage.NewStorageError("Create", storage.ErrorKindValidation, nil, "session principal kind must be human")
+	}
 	if err := session.Validate(); err != nil {
 		return nil, rejectInput(err)
 	}
@@ -179,18 +225,19 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 	// which take the service row's exclusive lock before counting sessions.
 	const insertQuery = `
 		INSERT INTO user_sessions (
-			id, principal, service_id, encrypted_access_token, encrypted_refresh_token,
+			id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token,
 			token_type, access_token_expires_at, refresh_token_expires_at, scope,
-			encryption_context, initiated_at, created_at, updated_at, callback_id, upstream_client_id
+			encryption_context, initiated_at, created_at, updated_at, callback_id, upstream_client_id,
+			client_identity_epoch, client_id_invalidated_at
 		)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+		SELECT $1, 'human', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $18, $19
 		FROM thirdparty_oauth2_services AS service
 		WHERE service.id = $3
 			AND ((service.resource_url IS NULL AND $16::text = '' AND $17::text = '')
 				OR (service.resource_url IS NOT NULL AND $16::text <> '' AND $17::text <> ''
 					AND service.issuer_uri = $16::text AND service.authorization_params ->> 'resource' = $17::text))
 		FOR SHARE OF service
-		ON CONFLICT (principal, service_id)
+		ON CONFLICT (principal_kind, principal, service_id)
 	`
 	query := insertQuery + `DO NOTHING`
 	if replace {
@@ -204,6 +251,8 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 			scope = EXCLUDED.scope,
 			encryption_context = EXCLUDED.encryption_context,
 			callback_id = EXCLUDED.callback_id,
+			client_identity_epoch = EXCLUDED.client_identity_epoch,
+			client_id_invalidated_at = EXCLUDED.client_id_invalidated_at,
 			updated_at = NOW()
 	`
 	}
@@ -217,6 +266,7 @@ func (r *PostgresUserSessionRepository) create(ctx context.Context, session *sto
 		pq.Array(session.Scope), session.EncryptionContext,
 		session.InitiatedAt, session.CreatedAt, session.UpdatedAt,
 		session.CallbackID, upstreamClientID, session.ExpectedIssuerURI, session.ExpectedResource,
+		session.ClientIdentityEpoch, session.ClientIDInvalidatedAt,
 	)
 	if err != nil {
 		return nil, r.wrapError(err, "Create")
@@ -277,7 +327,7 @@ func (r *PostgresUserSessionRepository) Get(ctx context.Context, sessionID id.Se
 	}
 
 	var rec userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE id = $1`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND id = $1`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -301,7 +351,7 @@ func (r *PostgresUserSessionRepository) FindByPrincipalAndService(ctx context.Co
 	}
 
 	var rec userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal = $1 AND service_id = $2`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND service_id = $2`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -352,15 +402,28 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	}
 	defer conn.Close() //nolint:errcheck // the close returns the connection to the pool
 
-	tx, err := conn.BeginTxx(lockCtx, nil)
+	tx, err := conn.BeginTxx(lockCtx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, r.wrapError(err, "WithLockedSession")
 	}
 	defer tx.Rollback() //nolint:errcheck // the rollback is a no-op after a commit, and the returned error reports the failure
 
-	var rec userSessionRecord
+	var rec *lockedUserSessionRecord
+	// The lock and the read are separate statements: under READ COMMITTED, the second statement
+	// takes a new snapshot after the lock is held, so it sees every client-identity change that
+	// committed while this call waited for the row.
+	var lockedRow userSessionRecord
 	readCtx, cancel := context.WithTimeout(lockCtx, r.adapter.timeouts.Read)
-	err = tx.GetContext(readCtx, &rec, `SELECT `+userSessionColumns+` FROM user_sessions WHERE principal = $1 AND service_id = $2 FOR UPDATE`, principal, serviceID)
+	err = tx.GetContext(readCtx, &lockedRow, `SELECT id FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND service_id = $2 FOR UPDATE OF user_sessions`, principal, serviceID)
+	if err == nil {
+		var locked lockedUserSessionRecord
+		err = tx.GetContext(readCtx, &locked, `SELECT `+userSessionColumns+`,
+			(SELECT version FROM thirdparty_oauth2_services WHERE id = user_sessions.service_id) AS service_version,
+			(SELECT credential_source FROM thirdparty_oauth2_services WHERE id = user_sessions.service_id) AS service_credential_source,
+			(SELECT canonical_id FROM thirdparty_oauth2_services WHERE id = user_sessions.service_id) AS service_canonical_id
+			FROM user_sessions WHERE id = $1`, lockedRow.ID)
+		rec = &locked
+	}
 	cancel()
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -371,16 +434,28 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 	lockSpanEnded = true
 	endLockSpan(nil)
 
-	session := recordToSession(&rec)
+	session := recordToSession(&rec.userSessionRecord)
+	session.LockedService = &storage.LockedServiceState{
+		Version: rec.ServiceVersion, CredentialSource: model.CredentialSource(rec.ServiceCredentialSource), CanonicalID: rec.ServiceCanonicalID,
+	}
 	upstreamClientID := session.UpstreamClientID
 	updated, err := refresh(ctx, session)
 	if err != nil {
 		return nil, err
 	}
-	if session.CallbackID == rec.CallbackID {
+	if session.PrincipalKind != id.PrincipalKindHuman || session.ID != rec.ID || session.Principal != rec.Principal || session.ServiceID != rec.ServiceID {
+		return nil, storage.NewStorageError("WithLockedSession", storage.ErrorKindValidation, nil, "locked session ownership cannot change")
+	}
+	newGeneration := session.CallbackID != rec.CallbackID
+	if !newGeneration {
 		session.UpstreamClientID = upstreamClientID
 		if upstreamClientID != nil {
 			*upstreamClientID = id.ClientID(*rec.UpstreamClientID)
+		}
+		session.ClientIdentityEpoch = rec.ClientIdentityEpoch
+		if rec.ClientIDInvalidatedAt != nil {
+			storedAt := *rec.ClientIDInvalidatedAt
+			session.ClientIDInvalidatedAt = &storedAt
 		}
 	}
 	if updated {
@@ -395,10 +470,15 @@ func (r *PostgresUserSessionRepository) WithLockedSession(ctx context.Context, p
 		writeCtx, cancel := context.WithTimeout(commitCtx, r.adapter.timeouts.Write)
 		_, err = tx.ExecContext(writeCtx, `UPDATE user_sessions SET encrypted_access_token = $1, encrypted_refresh_token = $2,
 			access_token_expires_at = $3, refresh_token_expires_at = $4, token_type = $5, scope = $6,
-			encryption_context = $7, updated_at = $8, callback_id = $9, upstream_client_id = $10 WHERE id = $11`,
+			encryption_context = $7, updated_at = $8, callback_id = $9, upstream_client_id = $10,
+			client_identity_epoch = $11, client_id_invalidated_at = $12 WHERE principal_kind = 'human' AND id = $13`,
 			session.EncryptedAccessToken, session.EncryptedRefreshToken, session.AccessTokenExpiresAt,
 			session.RefreshRejectedAt, session.TokenType, pq.Array(session.Scope), session.EncryptionContext,
-			session.UpdatedAt, session.CallbackID, session.UpstreamClientID, session.ID)
+			session.UpdatedAt, session.CallbackID, session.UpstreamClientID,
+			session.ClientIdentityEpoch, session.ClientIDInvalidatedAt, session.ID)
+		if err == nil && newGeneration {
+			err = tx.GetContext(writeCtx, &session.ClientIdentitySuperseded, `SELECT `+clientIdentitySupersededExpression+` FROM user_sessions WHERE id = $1`, session.ID)
+		}
 		cancel()
 		if err != nil {
 			return nil, r.wrapError(err, "WithLockedSession")
@@ -421,7 +501,7 @@ func (r *PostgresUserSessionRepository) ListByPrincipal(ctx context.Context, pri
 	}
 
 	var records []*userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal = $1 ORDER BY created_at DESC`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 ORDER BY created_at DESC`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -448,8 +528,9 @@ func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Con
 	var records []userSessionSummaryRecord
 	err = r.adapter.db.SelectContext(queryCtx, &records, `SELECT id, service_id, token_type, scope, initiated_at,
 		access_token_expires_at, refresh_token_expires_at,
-		COALESCE(octet_length(encrypted_refresh_token), 0) > 0 AS has_refresh_token
-		FROM user_sessions WHERE principal = $1 ORDER BY created_at DESC`, principal)
+		COALESCE(octet_length(encrypted_refresh_token), 0) > 0 AS has_refresh_token,
+		NOT `+clientIdentityCurrentPredicate+` AS client_id_invalidated
+		FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 ORDER BY created_at DESC`, principal)
 	if err != nil {
 		return nil, r.wrapError(err, "ListSummariesByPrincipal")
 	}
@@ -465,7 +546,7 @@ func (r *PostgresUserSessionRepository) ListSummariesByPrincipal(ctx context.Con
 		}
 		summary := storage.NewUserSessionSummary(&session, "", 0)
 		summary.HasRefreshToken = record.HasRefreshToken
-		summary.SetRequiresReauthentication(storage.RequiresReauthentication(record.AccessTokenExpiresAt, record.RefreshRejectedAt != nil, record.HasRefreshToken))
+		summary.SetRequiresReauthentication(storage.RequiresReauthentication(record.AccessTokenExpiresAt, record.RefreshRejectedAt != nil, record.ClientIDInvalidated, record.HasRefreshToken))
 		summaries = append(summaries, summary)
 	}
 	return summaries, nil
@@ -481,7 +562,7 @@ func (r *PostgresUserSessionRepository) ListActiveServiceIDsByPrincipal(ctx cont
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
 	ids := make([]id.ServiceID, 0)
-	err = r.adapter.db.SelectContext(queryCtx, &ids, `SELECT service_id FROM user_sessions WHERE principal = $1
+	err = r.adapter.db.SelectContext(queryCtx, &ids, `SELECT service_id FROM user_sessions WHERE principal_kind = 'human' AND principal = $1
 		AND `+usableSessionPredicate+` ORDER BY created_at DESC`, principal)
 	if err != nil {
 		return nil, r.wrapError(err, "ListActiveServiceIDsByPrincipal")
@@ -500,7 +581,7 @@ func (r *PostgresUserSessionRepository) ListActiveByPrincipal(ctx context.Contex
 	}
 
 	var records []*userSessionRecord
-	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal = $1 AND ` + usableSessionPredicate + ` ORDER BY created_at DESC`
+	query := `SELECT ` + userSessionColumns + ` FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND ` + usableSessionPredicate + ` ORDER BY created_at DESC`
 
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -556,7 +637,7 @@ func (r *PostgresUserSessionRepository) Delete(ctx context.Context, sessionID id
 		return rejectInput(errors.New("session ID cannot be empty"))
 	}
 
-	query := `DELETE FROM user_sessions WHERE id = $1`
+	query := `DELETE FROM user_sessions WHERE principal_kind = 'human' AND id = $1`
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 	_, err = r.adapter.db.ExecContext(execCtx, query, sessionID)
@@ -575,7 +656,7 @@ func (r *PostgresUserSessionRepository) DeleteByPrincipalAndService(ctx context.
 		return rejectInput(errors.New("principal and serviceID required"))
 	}
 
-	query := `DELETE FROM user_sessions WHERE principal = $1 AND service_id = $2`
+	query := `DELETE FROM user_sessions WHERE principal_kind = 'human' AND principal = $1 AND service_id = $2`
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 	_, err = r.adapter.db.ExecContext(execCtx, query, principal, serviceID)

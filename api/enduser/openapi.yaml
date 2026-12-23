@@ -108,7 +108,45 @@ info:
     holds. The change is additive. Every other permit member, the denial codes, the consent API
     and the token-exchange response are unchanged.
 
-  version: 2.3.0
+    ## Activity (End-User API 2.4.0)
+
+    `GET /api/me/activity` returns the signed-in user's own activity from the domain event
+    ledger, newest first, in pages. This version returns the event `consent.grant.revoked`. The
+    operation returns `404` when the deployment does not offer activity. The change is additive.
+    Existing operations and schemas are unchanged.
+
+    ## CIMD Client Name (End-User API 2.5.0)
+
+    Both hosted Client ID Metadata Document variants carry `client_name` when the deployment
+    sets `third_party_oauth2.client_name`, and omit it otherwise, so the schema marks it optional.
+    The MCP authorization specification requires `client_name`, and authorization servers that
+    follow it reject a document without one. It identifies the broker or its platform, never a
+    service. The change is additive.
+
+    ## Client-ID Session Invalidation (End-User API 3.0.0)
+
+    Replaces `2.5.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
+    established with another client ID: third-party token exchange returns `400 invalid_grant` with
+    the service-specific recovery `error_uri` even when the stored access token has not expired, and
+    `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. On first
+    detection of a changed filesystem client-ID file, and after an Admin client-ID change on a
+    shared-secret service, it returned `500 internal_error` in `2.x`. Response shapes do not change.
+
+    ## Agent-Subject Token Exchange (End-User API 3.1.0)
+
+    An agent that holds a broker token for itself (an agent-subject token) can exchange it for
+    the token of the service account an administrator linked to it, and the delegation check
+    answers such a token with a permit or a denial instead of `400`
+    (ADR `20261218-132438-agent-subject-token-exchange`). Permits, delegation denials and
+    third-party exchange responses gain `subject_category` (`human` or `agent`). An agent permit
+    carries no `subject`, the agent as `agent.id` and `grant.version`. An agent-subject
+    exchange response carries no `principal` and no `scope`. An agent denial carries no consent
+    link: no `reason_user` on the delegation check, no `error_uri` and no `scope` on the
+    exchange, whose error body carries `subject_category: agent`. New denial codes:
+    `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`,
+    `account_kind_unsupported`. Human responses change only by `subject_category: human`.
+
+  version: 3.1.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -338,6 +376,248 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /api/me/activity:
+    get:
+      operationId: listMyActivity
+      summary: List the current user's activity
+      description: |
+        Returns the authenticated user's activity, newest first, one bounded page at a time.
+
+        The user comes from the authenticated request only. The operation has no input that
+        selects a user.
+
+        Activity is offered only while the domain event ledger is enabled
+        (`domain_events.enabled`) and the principal policy is owner-matchable. Otherwise every
+        authenticated request returns `404` (before query validation; authentication still runs
+        first). A client uses this response to learn whether activity is offered.
+
+        **Caching**: Every response that the activity handler writes (`200`, `404`, `500`, and
+        the handler's `400`) has `Cache-Control: no-store`. A response is for one user and one
+        moment. Do not store it in a shared cache.
+
+        **Compatibility**:
+
+        - An entry can gain optional members, and `attributes` can gain members. Ignore members
+          that you do not know.
+        - The operation can return event identifiers that you do not know. Show a generic entry
+          or skip it. Do not fail.
+        - A reference can have a `type` that you do not know. Ignore that reference.
+        - An entry describes the past. It does not state whether a related object still exists,
+          and it has no logo and no icon. A page is enough to show a timeline. Read the current
+          state of a related object from that object's own operation, and only for an entry that
+          the user opens or follows.
+        - `next_cursor` is opaque. Do not read or build it. Discard it when you change any
+          parameter other than `limit`. A later version can bind a cursor to its filter values.
+        - The operation can gain query parameters. A version rejects query parameters that it
+          does not define.
+        - An entry has no outcome member in this version. The event identifier gives the meaning
+          of `consent.grant.revoked`.
+        - `occurred_at` is an instant. The operation does not group entries and takes no time
+          zone.
+      tags:
+        - User
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of entries, written in decimal digits without a sign or leading zeros. Any other value or spelling is rejected.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page. Omit it for the newest entries.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: One page of activity
+          headers:
+            Cache-Control:
+              description: Always `no-store`. A page is for the authenticated user only.
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityPage"
+              examples:
+                oneRevocation:
+                  summary: One revocation with its references
+                  value:
+                    data:
+                      - id: 01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:15:00.123456Z"
+                        attributes:
+                          agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          grant_id: 990e8400-e29b-41d4-a716-446655440020
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 550e8400-e29b-41d4-a716-446655440000
+                              display_name: Data Analysis Assistant
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+                fullPage:
+                  summary: A full page of two entries with a cursor for the next page (limit=2)
+                  value:
+                    data:
+                      - id: 01a23649-4375-7a3b-8e4f-5a6b7c8d9e0f
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:25:00.789Z"
+                        attributes:
+                          agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          grant_id: 990e8400-e29b-41d4-a716-446655440022
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 550e8400-e29b-41d4-a716-446655440000
+                              display_name: Data Analysis Assistant
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+                      - id: 01a23644-ae48-7b2c-8d3e-4f5a6b7c8d9e
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:20:00.456Z"
+                        attributes:
+                          agent_id: 660e8400-e29b-41d4-a716-446655440001
+                          grant_id: 990e8400-e29b-41d4-a716-446655440021
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 660e8400-e29b-41d4-a716-446655440001
+                              display_name: Document Processor
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+                    next_cursor: AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yNng
+                noActivity:
+                  summary: The user has no activity
+                  value:
+                    data: []
+                cursorOfAnotherUser:
+                  summary: A cursor that another user received gives the reader's own older entries only
+                  value:
+                    data:
+                      - id: 01a23642-d8ba-7f01-a2b3-c4d5e6f7a8b9
+                        event: consent.grant.revoked
+                        occurred_at: "2026-12-02T10:18:00.25Z"
+                        attributes:
+                          agent_id: 550e8400-e29b-41d4-a716-446655440000
+                          grant_id: 990e8400-e29b-41d4-a716-446655440030
+                          granted_permission_sets:
+                            - permission_set_id: 770e8400-e29b-41d4-a716-446655440001
+                          references:
+                            - type: agent
+                              id: 550e8400-e29b-41d4-a716-446655440000
+                              display_name: Data Analysis Assistant
+                            - type: permission_set
+                              id: 770e8400-e29b-41d4-a716-446655440001
+                              display_name: GitHub Read Access
+                            - type: service
+                              id: 880e8400-e29b-41d4-a716-446655440002
+                              display_name: GitHub Production
+        "400":
+          description: |
+            The request is not valid: `limit` is not an integer from 1 to 100 written in decimal
+            without a sign or leading zeros, `cursor` is not a cursor of this operation, `limit` or
+            `cursor` is repeated or empty, the request has a query parameter that this operation
+            does not define, or the query string cannot be decoded. The shared authentication
+            middleware can also return `400` with `{"error": "<reason>"}` (no `message`) before
+            the handler runs (for example for an over-long principal).
+
+            A message does not repeat a value of the request. The message for a query parameter
+            that this operation does not define, or for a query string that cannot be decoded,
+            does not name the parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalidCursor:
+                  summary: The cursor is not valid, is empty, or is repeated
+                  value:
+                    error: bad request
+                    message: cursor is not valid
+                invalidLimit:
+                  summary: The limit is not valid, is empty, or is repeated
+                  value:
+                    error: bad request
+                    message: limit must be between 1 and 100
+                unsupportedQueryParameter:
+                  summary: A query parameter that this operation does not define, or an undecodable query string
+                  value:
+                    error: bad request
+                    message: query parameter is not supported
+        "401":
+          description: |
+            No authenticated user. Produced by the shared authentication middleware with
+            `{"error": "<reason>"}` and no `message` member (for example
+            `{"error": "missing or empty principal"}` in header mode).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: missing or empty principal
+        "404":
+          description: Activity is not offered by this deployment. Takes precedence over query validation (`400`) on authenticated requests.
+          headers:
+            Cache-Control:
+              description: Always `no-store`, so that the answer does not outlive a change of the deployment.
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: not found
+                message: activity is not available
+        "500":
+          description: The read failed. The response holds no entry.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: internal server error
+                message: an unexpected error occurred
+        "503":
+          description: |
+            Authentication dependency unavailable (for example the JWT key set cannot be reached).
+            Produced by the shared authentication middleware with `{"error": "<reason>"}` and no
+            `message` member.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/consent/agents:
     get:
       summary: List agents with active delegations
@@ -1443,9 +1723,11 @@ paths:
         "409":
           description: |
             The session cannot be refreshed. `refresh_unavailable` means no refresh token is
-            stored. `refresh_rejected` means the provider already rejected the stored refresh
-            token with `invalid_grant`; the broker does not contact the provider again and the
-            user must log in to the service again.
+            stored, or the session was invalidated by a service client-ID change (no provider
+            refresh request is sent even if a refresh token is stored; reconnect the service to
+            obtain a new session). `refresh_rejected` means the provider already rejected the stored
+            refresh token with `invalid_grant`; the broker does not contact the provider again and
+            the user must log in to the service again.
           content:
             application/json:
               schema:
@@ -1468,61 +1750,6 @@ paths:
               example:
                 error: refresh_failed
                 message: failed to refresh token with the third-party provider
-        "500":
-          $ref: "#/components/responses/InternalError"
-  /api/third-party/{serviceId}/session/affected-agents:
-    get:
-      operationId: getAffectedAgents
-      summary: Get agents affected by session termination
-      description: |
-        Returns a list of agents that would lose access if the user terminates their session with this third-party service. 
-        Used to populate the termination warning dialog.
-      tags:
-        - Third-Party Sessions
-      security:
-        - preAuth: []
-      parameters:
-        - name: serviceId
-          in: path
-          required: true
-          description: UUID of the third-party OAuth2 service
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: List of affected agents
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - data
-                properties:
-                  data:
-                    type: object
-                    required:
-                      - affected_agents
-                    properties:
-                      affected_agents:
-                        type: array
-                        items:
-                          $ref: "#/components/schemas/AffectedAgent"
-              example:
-                data:
-                  affected_agents:
-                    - agent_id: 770e8400-e29b-41d4-a716-446655440000
-                      display_name: Code Assistant
-                    - agent_id: 770e8400-e29b-41d4-a716-446655440001
-                      display_name: PR Reviewer
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          description: Session not found for this service
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/InternalError"
   /oauth2/authorize:
@@ -2010,23 +2237,29 @@ paths:
         remains policy-owned. Issuer, signing, lifetime, scope and audience policy are unchanged.
 
         #### Third-party exchange of agent-subject tokens
-        After validating credentials and extracting the principal, before agent-ID extraction,
-        authorization, resources, grants or sessions, third-party exchange evaluates
+        After validating credentials and extracting the principal, before authorization,
+        resources, grants or sessions, third-party exchange evaluates
         `token_exchange.claim_extraction.agent_subject_expression`. Its guarded default is
         `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`.
-        A match returns `403 access_denied` with description
-        `agent-subject tokens cannot be exchanged for third-party service tokens`, no `error_uri`,
-        and no human grant, session or provider access, including same-text human state.
-        Default detection also rejects equal-claim legacy, mapped/unsigned human and trusted
-        external issuer tokens. An evaluation error, timeout or dynamic non-boolean output
-        returns `500 server_error` without consent recovery or human-state access, never false.
+        A match takes the agent-subject path (End-User API 3.1.0). The owner is the registered
+        agent from the token; no human grant, session or provider access happens, including
+        same-text human state. In this order the broker requires: an agent grant that exists
+        and has not expired; a grant that still matches the agent's declaration (not stale);
+        coverage of the requested service; an account link for that service; effective scopes
+        within the linked account's ceiling; and a linked account whose status is `ready`. It
+        then returns the account's token, for a stored-JWT account the stored JWT unchanged,
+        with `subject_category: agent`, the agent UUID as `agent_id`, no `principal` and no
+        `scope`. Every refusal is `403 access_denied` with a constant description, no
+        `error_uri`, no `scope` and `subject_category: agent` on the error body. An evaluation
+        error, timeout or dynamic non-boolean output returns `500 server_error` without consent
+        recovery or human-state access, never false.
 
         A configured expression replaces the default entirely, with no additional built-in check.
         It must reference `subject_token.sub`; otherwise the broker refuses to start, so `false`
         cannot be configured. Operators must retain broker agent-token matching, for example by
-        preserving the default as a disjunct. A non-matching result continues existing checks,
+        preserving the default as a disjunct. A non-matching result continues the human path,
         which may read matching human grants/sessions and return consent errors. Such overrides
-        remove categorical rejection and same-text human-credential isolation.
+        remove the agent-subject path and same-text human-credential isolation for those tokens.
       operationId: tokenExchange
       tags:
         - OAuth2 Token
@@ -2144,6 +2377,24 @@ paths:
                     token_type: "Bearer"
                     issued_token_type: "urn:ietf:params:oauth:token-type:access_token"
                     expires_in: 3600
+                    principal: alice@example.com
+                    agent_id: 550e8400-e29b-41d4-a716-446655440000
+                    subject_category: human
+                agent-subject-exchange:
+                  summary: Agent-subject exchange returns the linked account's stored JWT unchanged
+                  description: |
+                    No `principal` and no `scope`. `expires_in` counts to the stored JWT's `exp` and is
+                    omitted when it states none.
+                  value:
+                    access_token: "eyJ…triage-v1"
+                    token_type: "Bearer"
+                    issued_token_type: "urn:ietf:params:oauth:token-type:access_token"
+                    expires_in: 2642395
+                    granted_permission_sets:
+                      770e8400-e29b-41d4-a716-446655440001:
+                        - 880e8400-e29b-41d4-a716-446655440010
+                    agent_id: 550e8400-e29b-41d4-a716-446655440000
+                    subject_category: agent
                 impersonation_agent_subject_success:
                   summary: Agent-subject impersonation response
                   description: |
@@ -2287,7 +2538,10 @@ paths:
                     error: "invalid_client"
                     error_description: "client assertion is not trusted for impersonation"
         "403":
-          description: Forbidden - User has not granted access or CEL authorization failed
+          description: |
+            Forbidden - User has not granted access, CEL authorization failed, or the agent-subject
+            path refused an agent-subject token. Agent-subject refusals carry no `error_uri` and no
+            `scope`, and their error body carries `subject_category: agent`.
           content:
             application/json:
               schema:
@@ -2315,11 +2569,54 @@ paths:
                   value:
                     error: "access_denied"
                     error_description: "impersonation not permitted"
-                agent_subject_third_party_exchange:
-                  summary: Third-party exchange - detector matches an agent-subject token
+                agent_subject_grant_missing:
+                  summary: Agent subject - no agent grant
                   value:
                     error: "access_denied"
-                    error_description: "agent-subject tokens cannot be exchanged for third-party service tokens"
+                    error_description: "the agent holds no grant for its own use"
+                    subject_category: agent
+                agent_subject_grant_expired:
+                  summary: Agent subject - agent grant expired
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent's grant has expired"
+                    subject_category: agent
+                agent_subject_grant_stale:
+                  summary: Agent subject - agent grant no longer matches the declaration
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent's grant no longer matches the agent's declaration"
+                    subject_category: agent
+                agent_subject_service_not_covered:
+                  summary: Agent subject - grant does not cover the service
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent's grant does not cover the requested service"
+                    subject_category: agent
+                agent_subject_account_link_missing:
+                  summary: Agent subject - no account link for the service
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent links no service account for the requested service"
+                    subject_category: agent
+                agent-subject-denial-ceiling:
+                  summary: Agent subject - granted access exceeds the account's ceiling
+                  value:
+                    error: "access_denied"
+                    error_description: "the granted access exceeds the ceiling of the linked service account"
+                    subject_category: agent
+                agent_subject_account_kind_unsupported:
+                  summary: Agent subject - account kind not supported
+                  value:
+                    error: "access_denied"
+                    error_description: "the kind of the linked service account is not supported"
+                    subject_category: agent
+                agent_subject_account_not_ready:
+                  summary: Agent subject - linked account not ready (exchange only)
+                  value:
+                    error: "access_denied"
+                    error_description: "the linked service account is not ready"
+                    subject_category: agent
         "500":
           description: Internal Server Error; consent-check repository failures have no recovery URI
           content:
@@ -2988,6 +3285,8 @@ paths:
         the end-user public URL as its base and contains no private key material or secrets.
         A CIMD public service returns the document without a CIMD client-authentication key.
         Its document has no `jwks_uri` or `token_endpoint_auth_signing_alg`.
+        Both documents include `client_name` when the deployment-wide `third_party_oauth2.client_name`
+        is set, and omit it otherwise.
       operationId: getCIMDClientMetadata
       tags:
         - OAuth2 Discovery
@@ -3018,6 +3317,7 @@ paths:
                   summary: CIMD confidential service
                   value:
                     client_id: https://broker.example.com/.well-known/oauth-client/550e8400-e29b-41d4-a716-446655440000
+                    client_name: Example Platform
                     redirect_uris:
                       - https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/callback
                     grant_types:
@@ -3032,6 +3332,7 @@ paths:
                   summary: CIMD public service without a client-authentication key
                   value:
                     client_id: https://broker.example.com/.well-known/oauth-client/770e8400-e29b-41d4-a716-446655440002
+                    client_name: Example Platform
                     redirect_uris:
                       - https://broker.example.com/api/third-party/770e8400-e29b-41d4-a716-446655440002/oauth2/callback
                     grant_types:
@@ -3223,10 +3524,13 @@ paths:
           description: Token exchange is not configured.
   /access/v1/evaluation:
     post:
-      summary: AuthZEN Access Evaluation for a user delegation
+      summary: AuthZEN Access Evaluation for a user or agent delegation
       description: |
         Evaluates whether the verified user's delegation to the agent identified by the subject
-        token covers one protected resource. The evaluation uses the same authoritative resolution
+        token covers one protected resource. For an agent-subject token it evaluates the agent's
+        own agent grant, account link and the linked account's ceiling (End-User API 3.1.0); it
+        never reads the account's credential or status, so an account that the exchange refuses
+        as not ready can still be permitted here. The evaluation uses the same authoritative resolution
         as RFC 8693 token exchange (subject and caller validation, the unchanged
         `token_exchange.authorization.cel.expression` with
         `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and an empty
@@ -3237,7 +3541,8 @@ paths:
 
         - A permit returns `decision: true` with a Grant Context and
           `Cache-Control: private, max-age=<0..60>`, bounded by the grant expiry.
-        - A grant denial returns `decision: false` with the diagnostic code and the consent URL.
+        - A grant denial returns `decision: false` with the diagnostic code and, for a human
+          subject, the consent URL. An agent-subject denial carries no consent URL.
         - Request, authentication, caller-policy and dependency failures return an
           `ErrorResponse` and never a decision.
 
@@ -3296,6 +3601,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3325,6 +3631,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3351,6 +3658,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3378,6 +3686,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3409,15 +3718,51 @@ paths:
                   value:
                     decision: false
                     context:
+                      subject_category: human
                       reason_admin:
                         code: grant_missing
                       reason_user:
                         consent_url: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000
+                agent-permit:
+                  summary: Permit for an agent acting as itself; no subject, the agent is agent.id
+                  value:
+                    decision: true
+                    context:
+                      subject_category: agent
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                        canonical_id: triage-bot
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        canonical_id: platform
+                        resource_uri: https://mcp.platform.example.com/issues
+                        scopes: ["read"]
+                      grant:
+                        id: aa0e8400-e29b-41d4-a716-446655440030
+                        version: 1
+                        updated_at: "2026-12-18T09:00:00Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440001
+                          canonical_id: platform-reader
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              canonical_id: platform
+                              scopes: ["read"]
+                      granted_capabilities:
+                        - id: 660e8400-e29b-41d4-a716-446655440001
+                          canonical_id: platform-read
+                agent-denial-grant-missing:
+                  summary: Agent without an agent grant; no consent URL
+                  value:
+                    decision: false
+                    context:
+                      subject_category: agent
+                      reason_admin:
+                        code: grant_missing
         "400":
           description: |
             Malformed or oversized body, missing or unsupported member, invalid or expired
-            subject token, an agent-subject token (ADR 045), `context.agent` mismatch, or
-            unregistered resource.
+            subject token, `context.agent` mismatch, or unregistered resource.
           headers:
             Cache-Control:
               $ref: "#/components/headers/AuthZENNoStore"
@@ -3652,8 +3997,10 @@ components:
           enum: [false]
         context:
           type: object
-          required: [reason_admin, reason_user]
+          required: [subject_category, reason_admin]
           properties:
+            subject_category:
+              $ref: "#/components/schemas/SubjectCategory"
             reason_admin:
               type: object
               required: [code]
@@ -3664,6 +4011,14 @@ components:
                     `grant_service_definition_missing` is no longer returned since End-User API
                     2.3.0, because a service that a grant includes is always defined by one of its
                     capabilities. It stays in the enumeration for compatibility.
+
+                    An agent-subject denial carries `grant_missing`, `grant_expired`,
+                    `grant_stale`, a coverage code (`grant_empty`, `grant_service_omitted`,
+                    `grant_service_requirement_excluded`, `grant_scope_intersection_empty`),
+                    `account_link_missing`, `account_ceiling_exceeded` or
+                    `account_kind_unsupported`. `grant_permission_set_undeclared` and
+                    `grant_permission_set_missing` are not returned for an agent; `grant_stale`
+                    covers them.
                   enum:
                     - grant_missing
                     - grant_expired
@@ -3674,8 +4029,13 @@ components:
                     - grant_service_definition_missing
                     - grant_service_requirement_excluded
                     - grant_scope_intersection_empty
+                    - grant_stale
+                    - account_link_missing
+                    - account_ceiling_exceeded
+                    - account_kind_unsupported
             reason_user:
               type: object
+              description: Present exactly when `subject_category` is `human`; omitted for an agent subject.
               required: [consent_url]
               properties:
                 consent_url:
@@ -3706,13 +4066,25 @@ components:
           minLength: 1
           maxLength: 128
           description: The capability's canonical ID, the key that policies match.
+    SubjectCategory:
+      type: string
+      enum: [human, agent]
+      description: |
+        Outcome of agent-subject detection (`token_exchange.claim_extraction.agent_subject_expression`)
+        for the subject token: `agent` for an agent acting as itself, otherwise `human`.
     GrantContext:
       type: object
-      description: Credential-free grant context. Optional members are omitted when unset, never null.
-      required: [subject, agent, resource, grant, permission_sets, granted_capabilities]
+      description: |
+        Credential-free grant context. Optional members are omitted when unset, never null. For an
+        agent subject it projects the agent's own agent grant: `subject` is omitted, the agent is
+        `agent.id`, and `grant.version` is present.
+      required: [subject_category, agent, resource, grant, permission_sets, granted_capabilities]
       properties:
+        subject_category:
+          $ref: "#/components/schemas/SubjectCategory"
         subject:
           type: object
+          description: Present exactly when `subject_category` is `human`; omitted for an agent subject.
           required: [id]
           properties:
             id:
@@ -3749,9 +4121,18 @@ components:
             id:
               type: string
               format: uuid
+            version:
+              type: integer
+              format: int64
+              minimum: 1
+              description: |
+                Version of the agent grant's Grant Revision. Present exactly when
+                `subject_category` is `agent`; together with `id` it identifies the revision a
+                permit belongs to.
             updated_at:
               type: string
               format: date-time
+              description: Last change of the grant; a timestamp, not a revision.
             valid_until:
               type: string
               format: date-time
@@ -4778,6 +5159,14 @@ components:
           type: string
           format: uri
           description: Retrieval URL for this Client ID Metadata Document.
+        client_name:
+          type: string
+          minLength: 1
+          description: |
+            Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
+          example: Example Platform
         redirect_uris:
           type: array
           minItems: 1
@@ -4835,6 +5224,14 @@ components:
           type: string
           format: uri
           description: Retrieval URL for this Client ID Metadata Document.
+        client_name:
+          type: string
+          minLength: 1
+          description: |
+            Deployment-wide broker or platform name from `third_party_oauth2.client_name`.
+            Present only when that setting is non-blank. Authorization servers that follow
+            the MCP authorization specification require it.
+          example: Example Platform
         redirect_uris:
           type: array
           minItems: 1
@@ -4981,6 +5378,105 @@ components:
                 example: "AQAB"
 
     # Error Response Schemas
+    ActivityPage:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          description: Entries ordered by `occurred_at` descending, then `id` descending.
+          items:
+            $ref: "#/components/schemas/ActivityEntry"
+        next_cursor:
+          type: string
+          description: Present only when older entries exist. Opaque.
+    ActivityEntry:
+      type: object
+      required:
+        - id
+        - event
+        - occurred_at
+        - attributes
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable identifier of the entry. Canonical lowercase UUID.
+        event:
+          type: string
+          description: |
+            Event identifier. This version returns `consent.grant.revoked`. Later versions add
+            identifiers.
+          example: consent.grant.revoked
+        occurred_at:
+          type: string
+          format: date-time
+          description: The instant of the event in UTC.
+        attributes:
+          type: object
+          description: |
+            Members depend on `event`. A member is absent when the broker did not record it or
+            could not validate it. For `consent.grant.revoked`, see `GrantRevokedActivityAttributes`.
+          additionalProperties: true
+    GrantRevokedActivityAttributes:
+      type: object
+      description: Attributes of a `consent.grant.revoked` entry. Every member is optional.
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+          description: The agent that lost access. Canonical lowercase UUID.
+        grant_id:
+          type: string
+          format: uuid
+          description: The revoked grant. The grant no longer exists. Canonical lowercase UUID.
+        granted_permission_sets:
+          type: array
+          description: |
+            The permission sets that the grant held when it was revoked. Later versions can add
+            members to an element. The `service` references name the services that lost access.
+          items:
+            type: object
+            required:
+              - permission_set_id
+            properties:
+              permission_set_id:
+                type: string
+                format: uuid
+                description: Canonical lowercase UUID.
+        references:
+          type: array
+          maxItems: 64
+          description: |
+            Names of related objects as they were when the event happened. A later rename or
+            deletion does not change them. Select a reference by `type` and `id`. The position has
+            no meaning. An ID in this entry can have no reference.
+          items:
+            $ref: "#/components/schemas/EventReference"
+    EventReference:
+      type: object
+      required:
+        - type
+        - id
+        - display_name
+      properties:
+        type:
+          type: string
+          description: The kind of object. Later versions add values.
+          enum:
+            - agent
+            - permission_set
+            - service
+        id:
+          type: string
+          format: uuid
+          description: Canonical lowercase UUID.
+        display_name:
+          type: string
+          maxLength: 255
+          description: Operator-defined name of at most 255 bytes. Plain text. Never render it as markup.
     ErrorResponse:
       type: object
       required:
@@ -5043,10 +5539,15 @@ components:
           type: boolean
           description: |
             True when the broker cannot obtain another access token for this session: the
-            provider rejected the stored refresh token with `invalid_grant`, or the access token
-            expired and no refresh token is stored. A recorded rejection takes effect even while
-            the stored access token has not expired. An expired access token with a stored,
-            not-rejected refresh token does not require reauthentication.
+            provider rejected the stored refresh token with `invalid_grant`, the access token
+            expired and no refresh token is stored, or the broker recorded that the service's
+            client ID changed after the session was established. A credential-file change is
+            recorded when the session is next used (token request, refresh, or sweep). A recorded
+            rejection or client-ID change takes effect even while the stored access token has not
+            expired. A client-ID change stays in effect if the client ID later changes back. An
+            expired access token with a stored, not-rejected
+            refresh token does not require reauthentication. Connect the service again to clear
+            this state.
         is_expired:
           type: boolean
           deprecated: true
@@ -5375,13 +5876,21 @@ components:
             after the ExtProc grant-context resolver ships.
         principal:
           type: string
-          description: Verified subject-token principal; omitted when unresolved.
+          description: Verified subject-token principal; omitted when unresolved and for an agent subject.
           example: alice@example.com
         agent_id:
           type: string
           format: uuid
           description: Resolved canonical agent ID from the verified subject token; omitted when unresolved.
           example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        subject_category:
+          allOf:
+            - $ref: "#/components/schemas/SubjectCategory"
+          description: |
+            Present on every third-party exchange response; absent on impersonation and other
+            grant responses. For `agent` the access token is the linked service account's token,
+            `principal` and `scope` are omitted, and `granted_permission_sets` is built from the
+            agent grant.
     OAuth2Error:
       type: object
       required:
@@ -5419,6 +5928,13 @@ components:
             by one of its declared permission sets. Never present on unresolved or non-recoverable
             errors. Gateways may use it in an insufficient_scope challenge.
           example: https://broker.example.com/sessions/github
+        subject_category:
+          type: string
+          enum: [agent]
+          description: |
+            Present only on a refusal of the agent-subject path of third-party exchange, with
+            `error: access_denied` and without `error_uri` and `scope`. A human error body never
+            carries it. Gateways use it to answer the caller with `403`.
 
     # ---- Tool Approval Schemas ----
     ApprovalError:

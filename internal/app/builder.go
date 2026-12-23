@@ -26,6 +26,7 @@ import (
 	encryptionnoop "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/encryption/noop"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/enduser"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/activity"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/admin"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/handlers/consent"
@@ -39,16 +40,19 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
 	postgresstorage "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage/postgres"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
+	domainactivity "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/activity"
 	agentsservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/agents"
 	domainapproval "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/cimdclient"
 	consentservice "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent/retention"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	domjwtauth "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtauth"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	oauth2service "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	domaincimd "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/cimd"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -72,11 +76,24 @@ type Storage interface {
 	HealthCheck(ctx context.Context) error
 	Users() ports.UserRepository
 	Agents() ports.AgentRepository
+	AgentGrantAgents() ports.AgentGrantAgentReader
+	AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
+	AgentDefinitions() ports.AgentDefinitionSnapshotReader
+	AgentGrants() ports.AgentGrantRepository
+	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
+	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
+	ServiceAccountSessions() ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository
 	UserGrants() ports.UserGrantRepository
 	UserSessions() ports.UserSessionRepository
+	UserGrantQueries() ports.UserGrantQueryRepository
+	UserSessionQueries() ports.UserSessionQueryRepository
+	ServiceSessionReferences() ports.ServiceSessionReferenceCounter
+	PermissionSetGrantReferences() ports.PermissionSetGrantReferenceCounter
+	CapabilityGrantReferences() ports.CapabilityGrantReferenceCounter
 	SessionRefresh() ports.UserSessionRefreshRepository
 	SessionExpiry() ports.UserSessionExpiryRepository
 	SessionHealth() ports.UserSessionHealthRepository
@@ -99,6 +116,7 @@ type Storage interface {
 	DomainEvents() ports.DomainEventAppender
 	DomainEventRetention() ports.DomainEventRetention
 	DomainEventReferences() ports.DomainEventReferenceReader
+	DomainEventOwners() ports.DomainEventOwnerReader
 }
 
 var _ Storage = (*storage.Adapter)(nil)
@@ -560,7 +578,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	if b.storage.PermissionSets() != nil {
 		app.PermissionSetService = permissionset.NewPermissionSetService(
 			b.storage.PermissionSets(),
-			b.storage.UserGrants(),
+			b.storage.PermissionSetGrantReferences(),
 			b.logger,
 		)
 		// Stop the background eviction goroutine on graceful shutdown.
@@ -591,22 +609,21 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.logger,
 		).WithCIMDPublicURL(b.config.Server.EndUser.PublicURL).
 			WithDCRClientName(b.config.ThirdPartyOAuth2.ClientName).
-			WithUserSessions(b.storage.UserSessions()).
+			WithUserSessions(b.storage.ServiceSessionReferences()).
 			WithDiscoveryStatusWriter(b.storage.DiscoveryStatusWriter()).
 			WithServiceAccounts(b.storage.ServiceAccounts())
 	}
 
-	// The capability service owns capability groups and is the one cached capability resolver
-	// injected into every consumer of the capability rules.
+	// Runtime readers share the capability cache; coordinated writers validate against storage.
 	if app.ProviderService != nil && app.PermissionSetService != nil {
 		app.CapabilityService = capability.NewService(
 			b.storage.CapabilityGroups(),
 			b.storage.Capabilities(),
-			b.storage.UserGrants(),
+			b.storage.CapabilityGrantReferences(),
 			app.ProviderService,
 			b.logger,
 		).WithWriteLock(b.storage.CapabilityModelWriteLock())
-		app.PermissionSetService.WithCapabilities(app.CapabilityService, b.storage.AgentPermissionSetReferences()).
+		app.PermissionSetService.WithCapabilities(b.storage.Capabilities(), b.storage.AgentPermissionSetReferences()).
 			WithWriteLock(b.storage.CapabilityModelWriteLock())
 	}
 
@@ -622,7 +639,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	app.CIMDKeyService = cimdKeyService
 	app.CIMDKeyReadiness = cimdKeyService
 	app.CIMDAssertionSigner = cimdclient.NewAssertionSigner(cimdKeyService)
-	app.CIMDMetadataProvider = cimdclient.NewMetadataService(app.ProviderService, cimdKeyService, cimdKeyService, b.config.Server.EndUser.PublicURL)
+	app.CIMDMetadataProvider = cimdclient.NewMetadataService(app.ProviderService, cimdKeyService, cimdKeyService, b.config.Server.EndUser.PublicURL).
+		WithClientName(b.config.ThirdPartyOAuth2.ClientName)
 	if app.ProviderService != nil {
 		app.ProviderService.WithCIMDKeyReadiness(cimdKeyService)
 	}
@@ -659,12 +677,15 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			b.storage.Agents(),
 			app.ProviderService,
 			b.storage.UserGrants(),
+			b.storage.UserGrantQueries(),
 			b.storage.UserSessions(),
+			b.storage.UserSessionQueries(),
 			b.storage.RefreshTokenSessions(),
 			app.PermissionSetService,
 			b.logger,
 		).WithEventReferenceReader(b.storage.DomainEventReferences()).
 			WithCapabilities(app.CapabilityService).
+			WithCurrentCapabilities(b.storage.Capabilities()).
 			WithWriteLock(b.storage.CapabilityModelWriteLock(), b.storage.PermissionSets())
 	}
 
@@ -808,7 +829,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		}
 
 		authorizationService = oauth2service.NewAuthorizationService(
-			b.storage.UserGrants(),
+			b.storage.UserGrantQueries(),
 			b.storage.UserSessions(),
 			clientResolver,
 			oauth2Config,
@@ -888,8 +909,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	app.OAuth2SessionService = oauth2session.NewOAuth2SessionService(
 		app.ProviderService,
 		b.storage.UserSessions(),
+		b.storage.UserSessionQueries(),
 		b.storage.SessionRefresh(),
-		b.storage.UserGrants(),
+		b.storage.UserGrantQueries(),
 		b.storage.Agents(),
 		encryptor,
 		upstreamClient,
@@ -922,7 +944,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.logger,
 		ov.multiAgentClient.Enabled,
 		b.storage.PermissionSets(),
-	).WithCapabilities(app.CapabilityService).
+	).WithCapabilities(b.storage.Capabilities()).
+		WithServiceAccounts(b.storage.ServiceAccounts()).
+		WithServiceAccountLinks(b.storage.AgentServiceAccountLinks()).
 		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
@@ -1135,19 +1159,25 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	}
 
 	// Admin handlers
+	agentGrantService := consentservice.NewAgentGrantService(b.storage.AgentGrants(), b.storage.AgentGrantAgents(), b.logger).
+		WithDefinitions(b.storage.PermissionSets(), b.storage.Capabilities(), b.storage.ServiceAccountCeilings(), b.storage.CapabilityModelWriteLock()).
+		WithClock(time.Now)
 	app.AdminHandlers = &AdminHandlers{
+		AgentSelfGrant:     admin.NewAgentSelfGrantHandler(agentGrantService, b.logger).WithReferences(app.PermissionSetService, app.CapabilityService),
 		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
-			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), thirdparty.NoServiceAccountBindings{}, time.Now, b.logger),
+			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), b.storage.ServiceAccountLinks(), time.Now, b.logger),
 			app.ProviderService, b.logger),
 		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
 		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
 		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
-		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
+		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger).
+			WithServiceAccountSessions(b.storage.ServiceAccountSessionSweep(), b.storage.AgentGrants(),
+				b.storage.AgentServiceAccountLinks(), time.Now), b.logger)
 
 	agentDetailHandler := consent.NewAgentDetailHandler(app.ConsentService, b.logger, app.SessionTokenService)
 
@@ -1490,6 +1520,29 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		tokenExchangeService.WithCapabilities(app.CapabilityService)
+		storedJWTSource, err := oauth2session.NewStoredJWTSource(encryptor)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create stored JWT source: %w", err)
+		}
+		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
+			b.storage.ServiceAccountSessions(),
+			b.storage.ServiceAccounts(),
+			b.storage.AgentServiceAccountLinks(),
+			encryptor,
+			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
+			time.Now,
+			b.logger,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create service-account session service: %w", err)
+		}
+		tokenExchangeService.WithAgentSubject(tokenexchange.AgentSubjectDependencies{
+			Grants:      b.storage.AgentGrants(),
+			Definitions: b.storage.AgentDefinitions(),
+			Ceilings:    b.storage.ServiceAccountCeilings(),
+			Tokens:      serviceAccountSessions,
+			Now:         time.Now,
+		})
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)
@@ -1506,8 +1559,14 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		Service: app.OAuth2Service,
 	}
 
+	activityHandler, err := b.newActivityHandler(telemetry.PrincipalPolicy())
+	if err != nil {
+		return nil, err
+	}
+
 	app.EnduserHandlers = &EnduserHandlers{
 		UserInfo:       consent.NewUserInfoHandler(b.logger),
+		Activity:       activityHandler,
 		Agents:         consent.NewAgentsHandler(app.ConsentService, b.logger),
 		AgentDetail:    agentDetailHandler,
 		Grants:         consent.NewGrantsHandler(app.ConsentService, b.logger, app.SessionTokenService),
@@ -1710,6 +1769,22 @@ func impersonationSourceKeyOf(issuer ports.TrustedTokenIssuerConfig) impersonati
 
 func impersonationIssuerPath(rule, issuer int) string {
 	return fmt.Sprintf("oauth2_authorization_server.impersonation.rules[%d].trusted_issuers[%d]", rule, issuer)
+}
+
+// newActivityHandler builds the activity read path over the principal policy that renders the
+// stored principals.
+func (b *Builder) newActivityHandler(policy ports.PrincipalPolicy) (*activity.ListHandler, error) {
+	service, err := domainactivity.NewService(
+		b.storage.DomainEventOwners(), policy, domainevent.Definitions(), b.config.DomainEvents.Enabled)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create activity service: %w", err)
+	}
+	if b.config.DomainEvents.Enabled && !policy.OwnerMatchable() {
+		b.logger.WarnContext(context.Background(), "activity is unavailable",
+			"event", "activity.read.disabled",
+			"reason", "principal_policy")
+	}
+	return activity.NewListHandler(service, b.logger), nil
 }
 
 // newImpersonationJWKSFactory returns the prebuilt provider of a local key source, and otherwise

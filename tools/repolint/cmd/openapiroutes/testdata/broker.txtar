@@ -1,0 +1,141 @@
+A broker module whose routes and OpenAPI documents agree. The test adds the chi stub of the
+repolint fixtures as the module in chi/.
+
+-- go.mod --
+module github.com/agentic-identity-broker/agentic-identity-broker
+
+go 1.23
+
+require github.com/go-chi/chi/v5 v5.0.0
+
+replace github.com/go-chi/chi/v5 => ./chi
+-- chi/go.mod --
+module github.com/go-chi/chi/v5
+
+go 1.23
+-- internal/adapters/http/routing/routing.go --
+package routing
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+type Handlers struct {
+	Agents http.HandlerFunc
+	Keys   http.HandlerFunc
+	SPA    http.Handler
+}
+
+func middleware(next http.Handler) http.Handler { return next }
+
+func SetupAdminRoutes(r chi.Router, h *Handlers) {
+	r.Route("/api", func(r chi.Router) {
+		r.Use(middleware)
+		r.Route("/agents", func(r chi.Router) {
+			r.Get("/", h.Agents)
+			r.With(middleware).Post("/", h.Agents)
+			r.Route("/{id}", func(r chi.Router) {
+				r.Get("/", h.Agents)
+				r.Delete("/", h.Agents)
+				r.Put("/files/{file:.*}", h.Agents)
+			})
+		})
+		if h.Keys != nil {
+			r.Route("/keys", func(r chi.Router) {
+				r.With(middleware).Put("/{kid}/current", h.Keys)
+			})
+		}
+	})
+}
+
+func SetupEnduserRoutes(r chi.Router, h *Handlers) {
+	r.Route("/api", func(r chi.Router) {
+		r.Route("/", func(authenticated chi.Router) {
+			authenticated.Get("/me", h.Agents)
+			registerSessions(authenticated.With(middleware), h)
+		})
+	})
+	r.Route("/health", func(chi.Router) {})
+	r.Route("/ready", func(chi.Router) {})
+	if h.SPA != nil {
+		r.Method(http.MethodGet, "/*", h.SPA)
+		r.Method(http.MethodHead, "/*", h.SPA)
+	}
+}
+
+func registerSessions(r chi.Router, h *Handlers) {
+	r.Get("/sessions/{service}", h.Agents)
+}
+-- api/admin/openapi.yaml --
+openapi: 3.0.3
+info:
+  title: Admin API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: OK
+  /api/agents:
+    get:
+      responses:
+        "200":
+          description: OK
+    post:
+      responses:
+        "201":
+          description: Created
+  /api/agents/{agent-id}:
+    parameters:
+      - name: agent-id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      responses:
+        "200":
+          description: OK
+    delete:
+      responses:
+        "204":
+          description: No Content
+  /api/agents/{agent-id}/files/{file}:
+    put:
+      responses:
+        "204":
+          description: No Content
+  /api/keys/{kid}/current:
+    put:
+      responses:
+        "204":
+          description: No Content
+-- api/enduser/openapi.yaml --
+openapi: 3.0.3
+info:
+  title: End-User API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: OK
+  /ready:
+    get:
+      responses:
+        "200":
+          description: OK
+  /api/me:
+    get:
+      responses:
+        "200":
+          description: OK
+  /api/sessions/{service}:
+    get:
+      responses:
+        "200":
+          description: OK

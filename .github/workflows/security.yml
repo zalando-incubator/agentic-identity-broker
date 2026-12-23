@@ -8,6 +8,8 @@
 #   - on pushes to main that touch dependency manifests or the scanner itself.
 # A failing run is the signal to open a fix PR — that PR then passes CI
 # because CI only checks its own diff (see ci.yml → dependency-review).
+# A failure on main therefore opens a tracking issue and starts Repo Assist,
+# which opens that PR; the next passing run on main closes the issue.
 #
 # PR-time protection against *newly introduced* vulnerable dependencies is
 # handled by actions/dependency-review-action in ci.yml.
@@ -66,7 +68,7 @@ jobs:
       # Scheduled failures only notify the last editor of this file. Keep one
       # self-updating tracking issue instead so a red main is never missed.
       - name: Open or update tracking issue on failure
-        if: failure()
+        if: failure() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -82,3 +84,31 @@ jobs:
             gh label create security-scan --repo "$REPO" --color B60205 --description "Automated security scan failures" --force
             gh issue create --repo "$REPO" --title "$title" --label security-scan --body "$body"
           fi
+
+      - name: Close tracking issue once main passes
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          for number in $(gh issue list --repo "$REPO" --label security-scan --state open --json number --jq '.[].number'); do
+            gh issue close "$number" --repo "$REPO" --reason completed --comment "The security scan passes on main again: $RUN_URL"
+          done
+
+  # Repo Assist (repo-assist.md) puts fixing the scan first on this event.
+  request-fix:
+    name: Start Repo Assist
+    needs: scan
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # required by POST /repos/{owner}/{repo}/dispatches
+    steps:
+      - name: Send security-scan-failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api --method POST "repos/$REPO/dispatches" -f event_type=security-scan-failed

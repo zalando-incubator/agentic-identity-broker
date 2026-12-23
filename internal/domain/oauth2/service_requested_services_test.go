@@ -109,7 +109,7 @@ func newRequestedFixture(t *testing.T, cfg *OAuth2Config, covered bool) *request
 	}
 	require.NoError(t, agents.Create(context.Background(), agent))
 	grants := NewMockGrantRepository()
-	grant := &storage.UserGrant{ID: id.NewGrantID(), Principal: requestedPrincipal, AgentID: agent.ID}
+	grant := &storage.UserGrant{ID: id.NewGrantID(), PrincipalKind: id.PrincipalKindHuman, Principal: requestedPrincipal, AgentID: agent.ID}
 	if covered {
 		grant.GrantedPermissionSets = []storage.GrantedPermissionSetEntry{testCapabilities.Grant(requestedReadSet, requestedGitHubID)}
 	} else {

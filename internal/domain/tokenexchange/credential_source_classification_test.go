@@ -143,7 +143,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 
 			agentID, svcID, psID := id.NewAgentID(), id.NewServiceID(), id.NewPermissionSetID()
 			canonicalID := "filesystem-provider"
-			repo := &resolvingServiceRepository{MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
+			repo := &resolvingServiceRepository{MockServiceRepository: MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
 				ID: svcID, CanonicalID: &canonicalID, DisplayName: "Example Service",
 				CredentialSource: model.CredentialSourceFilesystem, Secret: model.NewAbsentSecret(),
 				ProtectedResources: []string{"https://api.example.com/resource"},
@@ -157,7 +157,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			now := time.Now()
 			future, past := now.Add(time.Hour), now.Add(-time.Hour)
 			grantRepo := &MockGrantRepository{grant: &storagedomain.UserGrant{
-				ID: id.NewGrantID(), AgentID: agentID, Principal: "user@example.com", ValidUntil: &future,
+				ID: id.NewGrantID(), AgentID: agentID, PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ValidUntil: &future,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{testCapabilities.Grant(psID, svcID)},
 			}}
 			psRepo := &MockPermissionSetRepository{psMap: map[id.PermissionSetID]*storagedomain.PermissionSet{psID: {
@@ -168,13 +168,22 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				establishedID = id.ClientID(establishedClient)
 			}
 			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
-				ID: id.NewSessionID(), Principal: "user@example.com", ServiceID: svcID, UpstreamClientID: &establishedID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: "user@example.com", ServiceID: svcID, UpstreamClientID: &establishedID,
 				EncryptedAccessToken: []byte(expiredAccessToken), EncryptedRefreshToken: []byte(refreshToken),
 				TokenType: "Bearer", Scope: []string{"repo"}, AccessTokenExpiresAt: &past,
 				EncryptionContext: storagedomain.EncryptionContext{ServiceID: svcID},
 			}}
 			if tc.missingIdentity {
 				sessionRepo.session.UpstreamClientID = nil
+			}
+			sessionRepo.binding = &storagedomain.LockedServiceState{CredentialSource: model.CredentialSourceFilesystem, CanonicalID: &canonicalID}
+			// Token release reads the client-ID file and compares it before it refreshes, so
+			// client-ID file failures and identity differences stop at release (FR-005).
+			identityChanged := tc.missingIdentity || tc.mismatchedIdentity
+			atRelease := identityChanged || tc.sourceReason == model.CredentialSourceReasonMissingBinding || strings.HasPrefix(tc.fileProblem, "client_id")
+			wantStage, wantOperation, wantEventOperation := StageRefresh, oauth2session.OperationRefresh, "refresh"
+			if atRelease {
+				wantStage, wantOperation, wantEventOperation = StageSessionLookup, oauth2session.OperationSessionLookup, "token_release"
 			}
 			config := oauth2session.DefaultConfig()
 			config.CallbackBaseURL = "https://broker.example.com"
@@ -186,7 +195,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			var logs strings.Builder
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			thirdpartyService := newTestProviderService(repo)
-			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, nil, nil,
+			sessionService := oauth2session.NewOAuth2SessionService(thirdpartyService, sessionRepo, sessionRepo, sessionRepo, nil, nil,
 				&MockEncryption{}, &http.Client{Timeout: time.Second}, nil, config, logger).WithCredentialFileReader(credentialfile.New())
 			jwtValidator, err := NewJWTValidator(&MockJWKSProvider{keySet: keySet}, "https://auth.example.com", "agentic-identity-broker", 60)
 			require.NoError(t, err)
@@ -199,7 +208,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				capabilities: testCapabilities,
 				jwtValidator: jwtValidator, celEvaluator: celEvaluator, providerService: thirdpartyService,
 				oauth2SessionService: sessionService, agentRepository: agentRepo,
-				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, nil, nil, nil, logger),
+				consentService:       consent.NewService(agentRepo, thirdpartyService, grantRepo, grantRepo, nil, nil, nil, nil, logger),
 				permissionSetService: permissionset.NewPermissionSetService(psRepo, grantRepo, logger),
 			}
 			claims := map[string]interface{}{
@@ -250,12 +259,20 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				}
 				diagnostic := tokenErr.Diagnostic()
 				assert.Equal(t, wantDetail, diagnostic.Detail())
-				assert.Equal(t, StageRefresh, diagnostic.Stage())
+				assert.Equal(t, wantStage, diagnostic.Stage())
 				assert.Equal(t, wantOutcome, diagnostic.Outcome())
 				assert.Equal(t, wantAction, diagnostic.RecoveryAction())
 				assert.Equal(t, wantTarget, diagnostic.RecoveryTarget())
 				assert.Equal(t, ExchangeThirdParty, diagnostic.ExchangeKind())
-				if tc.sourceReason != "" {
+				if identityChanged {
+					require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+					require.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+					var operationErr *oauth2session.OperationError
+					require.ErrorAs(t, err, &operationErr)
+					assert.Equal(t, wantOperation, operationErr.Metadata().Operation())
+					assert.Equal(t, oauth2session.DetailClientIDInvalidated, operationErr.Metadata().Detail())
+					assert.NotNil(t, sessionRepo.session.ClientIDInvalidatedAt, "a file-detected difference is persisted")
+				} else if tc.sourceReason != "" {
 					require.ErrorIs(t, err, model.ErrCredentialSourceUnavailable)
 					require.NotErrorIs(t, err, oauth2session.ErrRefreshFailed)
 					require.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
@@ -265,7 +282,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 					}
 					var operationErr *oauth2session.OperationError
 					require.ErrorAs(t, err, &operationErr)
-					assert.Equal(t, oauth2session.OperationRefresh, operationErr.Metadata().Operation())
+					assert.Equal(t, wantOperation, operationErr.Metadata().Operation())
 					assert.Equal(t, oauth2session.DetailCredentialSourceUnavailable, operationErr.Metadata().Detail())
 					assert.Equal(t, oauth2session.KindInfrastructure, operationErr.Metadata().Kind())
 					assert.Equal(t, oauth2session.DependencyCredentialSource, operationErr.Metadata().Dependency())
@@ -318,7 +335,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				}
 				eventNames = append(eventNames, event)
 				assert.Equal(t, svcID.String(), entry["service_id"])
-				assert.Equal(t, "refresh", entry["operation"])
+				assert.Equal(t, wantEventOperation, entry["operation"])
 				switch event {
 				case "session.oauth2.credential_files_used":
 					assert.Equal(t, "used", entry["outcome"])

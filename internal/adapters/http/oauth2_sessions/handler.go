@@ -602,6 +602,9 @@ func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 				"error":   "refresh_unavailable",
 				"message": "no valid refresh token available for this session",
 			})
+		case errors.Is(err, oauth2session.ErrSessionChanged):
+			// The service logged the reconnect race; a retry uses the new session.
+			writeJSONError(w, http.StatusInternalServerError, "internal_error", "failed to refresh session")
 		case errors.Is(err, oauth2session.ErrRefreshFailed):
 			h.logSessionFailure(ctx, "force refresh failed at upstream", principalValue, serviceIDStr, err)
 			w.Header().Set("Content-Type", "application/json")
@@ -625,19 +628,6 @@ func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": summary})
-}
-
-// RegisterRoutes registers all OAuth2 session routes with the router.
-// Routes are relative to /api (e.g., "/third-party/sessions" becomes "/api/third-party/sessions")
-func (h *Handler) RegisterRoutes(router chi.Router) {
-	router.Get("/third-party/sessions", h.ListSessions)
-	router.Get("/third-party/sessions/{service}", h.GetServiceSessionDetail)
-	router.Get("/third-party/{serviceId}/oauth2/authorize", h.InitiateFlow)
-	router.With(http.NewCrossOriginProtection().Handler).Post("/third-party/{serviceId}/oauth2/authorize", h.InitiateFlow)
-	router.Get("/third-party/{serviceId}/oauth2/callback", h.HandleCallback)
-	router.Get("/third-party/{serviceId}/session", h.GetSessionDetails)
-	router.Delete("/third-party/{serviceId}/session", h.TerminateSession)
-	router.Post("/third-party/{serviceId}/session/refresh", h.RefreshSession)
 }
 
 // logSessionFailure logs a session operation failure at the provider boundary as typed

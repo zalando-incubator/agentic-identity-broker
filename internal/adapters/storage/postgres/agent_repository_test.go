@@ -5,6 +5,7 @@ package postgres
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -1453,6 +1454,281 @@ func TestAgentRepositoryConcurrentDeleteOutcome(t *testing.T) {
 	assert.Equal(t, 1, deletedCount)
 	_, err := repo.Get(ctx, unrelated.ID)
 	require.NoError(t, err)
+}
+
+func TestAgentRepository_ServiceAccountLinks_ReadForms(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	firstAccount, secondAccount := newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter)
+	otherAccount := serviceAccountIntegrationFixture(firstAccount.ServiceID, "other-account")
+	require.NoError(t, NewServiceAccountRepository(adapter).Create(ctx, otherAccount))
+	first := newLinkTestAgent(t, adapter, "linked proxy")
+	first.CanonicalID = ptr.To("linked-proxy")
+	first.ExternalID = ptr.To(id.ExternalID("linked-external"))
+	first.ClientID = ptr.To(id.ClientID("linked-client"))
+	second := newLinkTestAgent(t, adapter, "linked CIMD")
+	second.ClientURIs = []string{"https://client.example.test/client.json", "https://client.example.test/clients/*"}
+	second.PermissionSets = first.PermissionSets
+	empty := newLinkTestAgent(t, adapter, "no automatic account")
+	empty.PermissionSets = first.PermissionSets
+	for _, agent := range []*storage.Agent{first, second, empty} {
+		require.NoError(t, repo.Create(ctx, agent))
+	}
+	first.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{
+		firstAccount.ServiceID: firstAccount.ID, secondAccount.ServiceID: secondAccount.ID,
+	}
+	second.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{firstAccount.ServiceID: otherAccount.ID}
+	seedAgentAccountLinks(t, adapter, first.ID, first.ServiceAccountLinks)
+	seedAgentAccountLinks(t, adapter, second.ID, second.ServiceAccountLinks)
+	for _, tc := range []struct {
+		name string
+		read func() (*storage.Agent, error)
+		want *storage.Agent
+	}{
+		{"Get", func() (*storage.Agent, error) { return repo.Get(ctx, first.ID) }, first},
+		{"GetByCanonicalID", func() (*storage.Agent, error) { return repo.GetByCanonicalID(ctx, *first.CanonicalID) }, first},
+		{"GetByExternalID", func() (*storage.Agent, error) { return repo.GetByExternalID(ctx, *first.ExternalID) }, first},
+		{"GetByClientID", func() (*storage.Agent, error) { return repo.GetByClientID(ctx, *first.ClientID) }, first},
+		{"GetByClientURI exact", func() (*storage.Agent, error) { return repo.GetByClientURI(ctx, second.ClientURIs[0]) }, second},
+		{"GetByClientURI pattern", func() (*storage.Agent, error) {
+			return repo.GetByClientURI(ctx, "https://client.example.test/clients/one")
+		}, second},
+		{"Get without links", func() (*storage.Agent, error) { return repo.Get(ctx, empty.ID) }, empty},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.read()
+			require.NoError(t, err)
+			require.Equal(t, tc.want.ID, got.ID)
+			assert.Empty(t, got.ServiceAccountLinks, "agent reads do not query account links")
+			require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{got}))
+			assert.NotNil(t, got.ServiceAccountLinks)
+			assert.True(t, maps.Equal(tc.want.ServiceAccountLinks, got.ServiceAccountLinks), "want links %v, got %v", tc.want.ServiceAccountLinks, got.ServiceAccountLinks)
+			if len(got.ServiceAccountLinks) > 0 {
+				delete(got.ServiceAccountLinks, firstAccount.ServiceID)
+				fresh, err := tc.read()
+				require.NoError(t, err)
+				require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{fresh}))
+				assert.Equal(t, tc.want.ServiceAccountLinks, fresh.ServiceAccountLinks, "loads are independent")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		read func() ([]*storage.Agent, error)
+		want []*storage.Agent
+	}{
+		{"List", func() ([]*storage.Agent, error) { return repo.List(ctx) }, []*storage.Agent{first, second, empty}},
+		{"ListByPermissionSet", func() ([]*storage.Agent, error) {
+			return repo.ListByPermissionSet(ctx, first.PermissionSets[0].PermissionSetID)
+		}, []*storage.Agent{first, second, empty}},
+		{"GetByIDs", func() ([]*storage.Agent, error) {
+			return repo.GetByIDs(ctx, []id.AgentID{second.ID, id.NewAgentID(), empty.ID, first.ID, second.ID})
+		}, []*storage.Agent{second, empty, first}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.read()
+			require.NoError(t, err)
+			require.Len(t, got, len(tc.want))
+			for _, agent := range got {
+				assert.Empty(t, agent.ServiceAccountLinks, "agent reads do not query account links")
+			}
+			require.NoError(t, repo.LoadServiceAccountLinks(ctx, got))
+			byID := map[id.AgentID]*storage.Agent{}
+			for i, agent := range got {
+				byID[agent.ID] = agent
+				if tc.name == "GetByIDs" {
+					assert.Equal(t, tc.want[i].ID, agent.ID)
+				}
+			}
+			for _, want := range tc.want {
+				require.Contains(t, byID, want.ID)
+				assert.True(t, maps.Equal(want.ServiceAccountLinks, byID[want.ID].ServiceAccountLinks), "agent %s: want links %v, got %v", want.ID, want.ServiceAccountLinks, byID[want.ID].ServiceAccountLinks)
+			}
+		})
+	}
+}
+
+func TestAgentRepository_GetWithServiceAccountLinksReadsOneCommittedState(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	firstAccount, secondAccount := newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter)
+	linked := newLinkTestAgent(t, adapter, "linked definition")
+	empty := newLinkTestAgent(t, adapter, "unlinked definition")
+	empty.PermissionSets = linked.PermissionSets
+	for _, agent := range []*storage.Agent{linked, empty} {
+		require.NoError(t, repo.Create(ctx, agent))
+	}
+	linked.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{
+		firstAccount.ServiceID: firstAccount.ID, secondAccount.ServiceID: secondAccount.ID,
+	}
+	seedAgentAccountLinks(t, adapter, linked.ID, linked.ServiceAccountLinks)
+
+	got, err := repo.GetWithServiceAccountLinks(ctx, linked.ID)
+	require.NoError(t, err)
+	assert.Equal(t, linked.ID, got.ID)
+	assert.Equal(t, linked.PermissionSets, got.PermissionSets)
+	assert.Equal(t, linked.ServiceRequirements, got.ServiceRequirements)
+	assert.True(t, maps.Equal(linked.ServiceAccountLinks, got.ServiceAccountLinks), "want links %v, got %v", linked.ServiceAccountLinks, got.ServiceAccountLinks)
+
+	got, err = repo.GetWithServiceAccountLinks(ctx, empty.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, got.ServiceAccountLinks)
+	assert.Empty(t, got.ServiceAccountLinks)
+
+	_, err = repo.GetWithServiceAccountLinks(ctx, id.NewAgentID())
+	require.ErrorIs(t, err, ports.ErrNotFound)
+
+	// A link replaced in one agent update is seen together with that update's declaration.
+	updated := linked.Copy()
+	updated.Description = "replaced together with its links"
+	updated.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{secondAccount.ServiceID: secondAccount.ID}
+	updated.UpdatedAt = time.Now().UTC()
+	require.NoError(t, repo.Update(ctx, updated))
+	got, err = repo.GetWithServiceAccountLinks(ctx, linked.ID)
+	require.NoError(t, err)
+	assert.Equal(t, updated.Description, got.Description)
+	assert.Equal(t, updated.ServiceAccountLinks, got.ServiceAccountLinks)
+}
+
+func TestAgentRepository_ServiceAccountLinks_CreateAndReplace(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	first, second, third := newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter)
+	alternate := serviceAccountIntegrationFixture(first.ServiceID, "replacement-account")
+	require.NoError(t, NewServiceAccountRepository(adapter).Create(ctx, alternate))
+	t.Run("create persists the exact explicit choices", func(t *testing.T) {
+		agent := newLinkTestAgent(t, adapter, "created with links")
+		agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{first.ServiceID: first.ID, second.ServiceID: second.ID}
+		require.NoError(t, repo.Create(ctx, agent))
+		assert.Equal(t, agent.ServiceAccountLinks, storedAgentAccountLinks(t, adapter, agent.ID))
+		got, err := repo.Get(ctx, agent.ID)
+		require.NoError(t, err)
+		require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{got}))
+		assert.Equal(t, agent.ServiceAccountLinks, got.ServiceAccountLinks)
+	})
+	for _, tc := range []struct {
+		name  string
+		links map[id.ServiceID]id.ServiceAccountID
+	}{
+		{"replace switches removes and adds", map[id.ServiceID]id.ServiceAccountID{first.ServiceID: alternate.ID, third.ServiceID: third.ID}},
+		{"nil clears", nil},
+		{"empty clears", map[id.ServiceID]id.ServiceAccountID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := newLinkTestAgent(t, adapter, "before replacement")
+			require.NoError(t, repo.Create(ctx, agent))
+			seedAgentAccountLinks(t, adapter, agent.ID, map[id.ServiceID]id.ServiceAccountID{first.ServiceID: first.ID, second.ServiceID: second.ID})
+			agent.DisplayName = "after replacement"
+			agent.ServiceAccountLinks = tc.links
+			require.NoError(t, repo.Update(ctx, agent))
+			stored := storedAgentAccountLinks(t, adapter, agent.ID)
+			assert.Len(t, stored, len(tc.links))
+			for serviceID, accountID := range tc.links {
+				assert.Equal(t, accountID, stored[serviceID])
+			}
+			got, err := repo.Get(ctx, agent.ID)
+			require.NoError(t, err)
+			require.NoError(t, repo.LoadServiceAccountLinks(ctx, []*storage.Agent{got}))
+			assert.Equal(t, agent.DisplayName, got.DisplayName)
+			assert.Len(t, got.ServiceAccountLinks, len(tc.links))
+			for serviceID, accountID := range tc.links {
+				assert.Equal(t, accountID, got.ServiceAccountLinks[serviceID])
+			}
+		})
+	}
+}
+
+func TestAgentRepository_ServiceAccountLinks_InvalidWriteRollback(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	first, second := newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter)
+	for _, invalid := range []struct {
+		name      string
+		serviceID id.ServiceID
+		accountID id.ServiceAccountID
+	}{
+		{"missing account", second.ServiceID, id.NewServiceAccountID()},
+		{"foreign service", second.ServiceID, first.ID},
+		{"missing service", id.NewServiceID(), second.ID},
+	} {
+		for _, update := range []bool{false, true} {
+			operation := "create"
+			if update {
+				operation = "update"
+			}
+			t.Run(operation+"/"+invalid.name, func(t *testing.T) {
+				agent := newLinkTestAgent(t, adapter, "before failed link write")
+				agent.ClientURIs = []string{"https://client.example.test/" + agent.ID.String()}
+				before := agent.Copy()
+				oldLinks := map[id.ServiceID]id.ServiceAccountID{first.ServiceID: first.ID, second.ServiceID: second.ID}
+				if update {
+					require.NoError(t, repo.Create(ctx, agent))
+					seedAgentAccountLinks(t, adapter, agent.ID, oldLinks)
+				}
+				agent.DisplayName = "must roll back"
+				agent.ClientURIs = []string{"https://client.example.test/replacement/" + agent.ID.String()}
+				agent.UpdatedAt = agent.UpdatedAt.Add(time.Minute)
+				agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{first.ServiceID: first.ID, invalid.serviceID: invalid.accountID}
+				var err error
+				if update {
+					err = repo.Update(ctx, agent)
+				} else {
+					err = repo.Create(ctx, agent)
+				}
+				assert.ErrorIs(t, err, ports.ErrServiceAccountLinkInvalid)
+				var storageErr *storage.StorageError
+				if assert.ErrorAs(t, err, &storageErr) {
+					assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+				}
+				got, err := repo.Get(ctx, agent.ID)
+				if update {
+					require.NoError(t, err)
+					assert.Equal(t, before.DisplayName, got.DisplayName)
+					assert.Equal(t, before.ClientURIs, got.ClientURIs)
+					assert.True(t, before.UpdatedAt.Equal(got.UpdatedAt))
+					assert.Equal(t, oldLinks, storedAgentAccountLinks(t, adapter, agent.ID))
+				} else {
+					assert.True(t, ports.IsNotFoundErr(err), "failed create must leave no agent")
+					assert.Empty(t, storedAgentAccountLinks(t, adapter, agent.ID))
+					var uriCount int
+					require.NoError(t, adapter.db.GetContext(ctx, &uriCount, `SELECT COUNT(*) FROM agent_client_uris WHERE agent_id = $1`, agent.ID))
+					assert.Zero(t, uriCount, "failed create must leave no client URI")
+				}
+			})
+		}
+	}
+}
+
+func TestAgentRepository_ServiceAccountLinks_DeleteCascade(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	account, other := newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter)
+	first, second := newLinkTestAgent(t, adapter, "deleted owner"), newLinkTestAgent(t, adapter, "surviving owner")
+	for _, agent := range []*storage.Agent{first, second} {
+		require.NoError(t, repo.Create(ctx, agent))
+	}
+	seedAgentAccountLinks(t, adapter, first.ID, map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID, other.ServiceID: other.ID})
+	secondLinks := map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID}
+	seedAgentAccountLinks(t, adapter, second.ID, secondLinks)
+	deleted, err := repo.Delete(ctx, first.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	assert.Empty(t, storedAgentAccountLinks(t, adapter, first.ID))
+	assert.Equal(t, secondLinks, storedAgentAccountLinks(t, adapter, second.ID))
+	for serviceID, accountID := range map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID, other.ServiceID: other.ID} {
+		_, err := NewServiceAccountRepository(adapter).Get(ctx, serviceID, accountID)
+		require.NoError(t, err, "agent cascade must not delete accounts")
+	}
 }
 
 func TestAgentRepository_ListByPermissionSet(t *testing.T) {

@@ -109,6 +109,141 @@ func insertClientURIs(ctx context.Context, tx *sql.Tx, agentID id.AgentID, uris 
 	return nil
 }
 
+func replaceAgentServiceAccountLinks(ctx context.Context, tx *sql.Tx, agent *storage.Agent) error {
+	const operation = "replaceAgentServiceAccountLinks"
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_service_account_links WHERE agent_id = $1`, agent.ID); err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to delete existing service account links")
+	}
+	for serviceID, accountID := range agent.ServiceAccountLinks {
+		_, err := tx.ExecContext(ctx, `INSERT INTO agent_service_account_links
+			(agent_id, service_id, service_account_id) VALUES ($1, $2, $3)`, agent.ID, serviceID, accountID)
+		if err != nil {
+			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
+				return storage.NewStorageError(operation, storage.ErrorKindValidation, errors.Join(ports.ErrServiceAccountLinkInvalid, err), "service account link is invalid")
+			}
+			return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to insert service account link")
+		}
+	}
+	return nil
+}
+
+// GetWithServiceAccountLinks reads the agent's definition and its account links in one statement,
+// which PostgreSQL evaluates against one snapshot, so both come from the same committed state.
+// Client URIs are not read.
+func (r *AgentRepository) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (_ *storage.Agent, err error) {
+	const operation = "GetAgentWithServiceAccountLinks"
+	ctx, endSpan := startStorageSpan(ctx, "storage.get_with_links.agent", "GetAgentWithServiceAccountLinks")
+	defer func() { endSpan(err) }()
+	if r.adapter.db == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, nil, "database not initialized")
+	}
+	if agentID.IsZero() {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "agent ID cannot be empty")
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+
+	var serviceReqsJSON, permissionSetsJSON, labelsJSON, annotationsJSON, linksJSON []byte
+	agent := &storage.Agent{}
+	err = r.adapter.db.QueryRowContext(queryCtx,
+		`SELECT a.id, a.canonical_id, a.client_id, a.external_id, a.display_name, a.description,
+		        a.governance_url, a.user_documentation_url, a.agent_interface_url,
+		        a.service_requirements, a.permission_sets, a.redirect_uris, a.allowed_scopes, a.labels, a.annotations,
+		        a.created_at, a.updated_at,
+		        COALESCE((SELECT jsonb_object_agg(l.service_id::text, l.service_account_id::text)
+		                  FROM agent_service_account_links l WHERE l.agent_id = a.id), '{}'::jsonb)
+	 FROM agents a
+	 WHERE a.id = $1`,
+		agentID,
+	).Scan(
+		&agent.ID, &agent.CanonicalID, &agent.ClientID, &agent.ExternalID,
+		&agent.DisplayName, &agent.Description,
+		&agent.GovernanceURL, &agent.UserDocumentationURL, &agent.AgentInterfaceURL,
+		&serviceReqsJSON, &permissionSetsJSON,
+		pq.Array(&agent.RedirectURIs), pq.Array(&agent.AllowedScopes),
+		&labelsJSON, &annotationsJSON,
+		&agent.CreatedAt, &agent.UpdatedAt, &linksJSON,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindTimeout, err, "operation exceeded timeout")
+		}
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to get agent")
+	}
+	if len(serviceReqsJSON) > 0 {
+		if err := json.Unmarshal(serviceReqsJSON, &agent.ServiceRequirements); err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to unmarshal service_requirements from JSON")
+		}
+	}
+	if len(permissionSetsJSON) > 0 {
+		if err := json.Unmarshal(permissionSetsJSON, &agent.PermissionSets); err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to unmarshal permission_sets from JSON")
+		}
+	}
+	if agent.ObjectMetadata, err = restoreObjectMetadata(operation, labelsJSON, annotationsJSON); err != nil {
+		return nil, err
+	}
+	links := map[string]string{}
+	if err := json.Unmarshal(linksJSON, &links); err != nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "failed to unmarshal service account links")
+	}
+	agent.ServiceAccountLinks = make(map[id.ServiceID]id.ServiceAccountID, len(links))
+	for serviceText, accountText := range links {
+		serviceID, err := id.ParseServiceID(serviceText)
+		if err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "invalid linked service ID")
+		}
+		accountID, err := id.ParseServiceAccountID(accountText)
+		if err != nil {
+			return nil, storage.NewStorageError(operation, storage.ErrorKindUnknown, err, "invalid linked service account ID")
+		}
+		agent.ServiceAccountLinks[serviceID] = accountID
+	}
+	return agent.Copy(), nil
+}
+
+// LoadServiceAccountLinks fills the account links of the given agents in one query. Agent reads do
+// not load links, so OAuth2 client lookups and runtime reads pay no extra query.
+func (r *AgentRepository) LoadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) (err error) {
+	ctx, endSpan := startStorageSpan(ctx, "storage.load_links.agent", "LoadAgentServiceAccountLinks")
+	defer func() { endSpan(err) }()
+	const operation = "loadAgentServiceAccountLinks"
+	if len(agents) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
+	defer cancel()
+	agentIDs := make([]id.AgentID, len(agents))
+	byID := make(map[id.AgentID]*storage.Agent, len(agents))
+	for i, agent := range agents {
+		agentIDs[i] = agent.ID
+		byID[agent.ID] = agent
+		agent.ServiceAccountLinks = make(map[id.ServiceID]id.ServiceAccountID)
+	}
+	rows, err := r.adapter.db.QueryContext(ctx, `SELECT agent_id, service_id, service_account_id
+		FROM agent_service_account_links WHERE agent_id = ANY($1::uuid[])`, pq.Array(agentIDs))
+	if err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to query service account links")
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var agentID id.AgentID
+		var serviceID id.ServiceID
+		var accountID id.ServiceAccountID
+		if err := rows.Scan(&agentID, &serviceID, &accountID); err != nil {
+			return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "failed to scan service account link")
+		}
+		byID[agentID].ServiceAccountLinks[serviceID] = accountID
+	}
+	if err := rows.Err(); err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindConnection, err, "error iterating service account link rows")
+	}
+	return nil
+}
+
 // Create creates a new agent entity in PostgreSQL.
 // Generates a UUID for the agent if ID is empty.
 // Returns StorageError with Kind=Conflict if agent ID, client_id, or a client_uri already exists.
@@ -240,6 +375,10 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 	}
 
 	if err := insertClientURIs(execCtx, tx, agent.ID, agent.ClientURIs); err != nil {
+		return err
+	}
+
+	if err := replaceAgentServiceAccountLinks(execCtx, tx, agent); err != nil {
 		return err
 	}
 
@@ -563,6 +702,10 @@ func (r *AgentRepository) Update(ctx context.Context, agent *storage.Agent) (err
 		if err = verifyServiceExistenceInTx(execCtx, tx, serviceIDs); err != nil {
 			return err
 		}
+	}
+
+	if err := replaceAgentServiceAccountLinks(execCtx, tx, agent); err != nil {
+		return err
 	}
 
 	if err = tx.Commit(); err != nil {

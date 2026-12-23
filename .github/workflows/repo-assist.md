@@ -24,6 +24,11 @@ on:
         default: ""
   slash_command:
     name: repo-assist
+  # security.yml sends this event when the scan on main fails, so the fix does not wait for the schedule.
+  repository_dispatch:
+    types: [security-scan-failed]
+  # security.yml sends the event with its GITHUB_TOKEN. gh-aw authorizes an allowlisted bot without a collaborator entry only for repository_dispatch.
+  bots: ["github-actions[bot]"]
   # The App holds no Discussions permission, so the reaction and status comment skip discussions.
   reaction:
     type: eyes
@@ -38,7 +43,11 @@ on:
     repositories: ["${{ github.repository }}"]
 
 concurrency:
-  job-discriminator: ${{ github.event_name == 'schedule' && 'scheduled' || github.run_id }}
+  # A dispatched security run queues with scheduled runs, so the later run sees the earlier run's fix PR.
+  # Other events keep the compiler's default group.
+  group: "gh-aw-${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && 'scheduled' || contains(github.actor, '[bot]') && github.run_id || github.event.issue.number || github.event.pull_request.number || github.run_id }}"
+  queue: max
+  job-discriminator: ${{ (github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && 'scheduled' || github.run_id }}
 
 timeout-minutes: 60
 
@@ -69,6 +78,8 @@ network:
   - java
   - go
   - github
+  - api.osv.dev
+  - vuln.go.dev
 
 checkout:
   fetch: ["*"]     # fetch all remote branches to allow working on PR branches
@@ -253,19 +264,26 @@ jobs:
           const fs = require("node:fs");
           const { execFileSync } = require("node:child_process");
           const outputs = JSON.parse(fs.readFileSync(process.env.OUTPUT_FILE, "utf8"));
-          const requested = outputs.items.filter(item => item.type === "create_pull_request").length;
-          if (requested > 0) {
-            const response = execFileSync("gh", [
-              "api", "--hostname", new URL(process.env.GITHUB_SERVER_URL).host, "--paginate",
-              `repos/${process.env.GITHUB_REPOSITORY}/pulls?state=open&per_page=100`,
-              "--jq", ".[] | .title | @json",
-            ], { encoding: "utf8" });
-            const titles = response.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
-            const open = titles.filter(title => title.startsWith("[repo-assist]")).length;
-            if (open + requested > 8) {
+          const pullRequests = outputs.items.filter(item => item.type === "create_pull_request");
+          if (pullRequests.length > 0) {
+            const api = path => execFileSync("gh", [
+              "api", "--hostname", new URL(process.env.GITHUB_SERVER_URL).host, "--paginate", path,
+              "--jq", ".[] | @json",
+            ], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+            const repository = process.env.GITHUB_REPOSITORY;
+            const open = api(`repos/${repository}/pulls?state=open&per_page=100`)
+              .filter(pr => pr.title.startsWith("[repo-assist]")).length;
+            // One PR that closes an open security-scan issue is outside the cap: a failing scan on main outranks the backlog.
+            const securityIssues = api(`repos/${repository}/issues?state=open&labels=security-scan&per_page=100`)
+              .filter(issue => !issue.pull_request).map(issue => issue.number);
+            const closesSecurityIssue = item => securityIssues.some(number =>
+              new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?) #${number}\\b`, "i").test(item.body ?? ""));
+            const exempt = Math.min(1, pullRequests.filter(closesSecurityIssue).length);
+            const requested = pullRequests.length - exempt;
+            if (requested > 0 && open + requested > 8) {
               throw new Error(`Repo Assist PR capacity exceeded: ${open} open + ${requested} requested; maximum 8. Maintain existing PRs instead.`);
             }
-            console.log(`Repo Assist PR capacity: ${open} open, ${requested} requested; outputs allowed.`);
+            console.log(`Repo Assist PR capacity: ${open} open, ${requested} requested, ${exempt} security fix exempt; outputs allowed.`);
           } else {
             console.log("No new PRs requested; maintenance and triage outputs allowed.");
           }
@@ -348,6 +366,7 @@ steps:
       node "$VALIDATOR" || echo "::warning::Repo memory does not match the schema yet; the agent must repair notes.json before pushing it"
 
   - name: Fetch repo data for task weighting
+    id: task-selection
     env:
       GH_TOKEN: ${{ github.token }}
       REPO_ASSIST_COMMAND: ${{ needs.activation.outputs.text || inputs.command }}
@@ -362,6 +381,10 @@ steps:
       gh api --hostname "${GITHUB_SERVER_URL#https://}" --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
         --jq '.[] | {number, title}' | jq -s . > /tmp/gh-aw/prs.json
 
+      # The latest completed security scan on main decides whether Task 0 leads this run.
+      gh api --hostname "${GITHUB_SERVER_URL#https://}" "repos/$GITHUB_REPOSITORY/actions/workflows/security.yml/runs?branch=main&status=completed&per_page=1" \
+        --jq '.workflow_runs[0] // {} | {id, conclusion, html_url, event, created_at}' > /tmp/gh-aw/security_run.json
+
       # Compute task weights and select three tasks for this run
       python3 - << 'EOF'
       import json, random, os
@@ -370,13 +393,18 @@ steps:
           issues = json.load(f)
       with open('/tmp/gh-aw/prs.json') as f:
           prs = json.load(f)
+      with open('/tmp/gh-aw/security_run.json') as f:
+          security_run = json.load(f)
 
       open_issues     = len(issues)
       unlabelled      = sum(1 for i in issues if not i.get('labels'))
       repo_assist_prs = sum(1 for p in prs if p['title'].startswith('[repo-assist]'))
       maintenance_only = os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and repo_assist_prs >= 8
+      security_issues  = sorted(i['number'] for i in issues if any(l.get('name') == 'security-scan' for l in i.get('labels', [])))
+      security_failing = security_run.get('conclusion') == 'failure'
 
       task_names = {
+          0:  'Fix Failing Security Scan on Main',
           1:  'Issue Labelling',
           2:  'Issue Investigation then Resolve, Fix, Seek Clarification or Comment',
           3:  'Issue Investigation and Fix',
@@ -422,6 +450,9 @@ steps:
       if maintenance_only:
           chosen = [6, 1, 2]
 
+      if security_failing:
+          chosen = [0] + chosen
+
       command_mode = bool(os.environ.get('REPO_ASSIST_COMMAND', '').strip())
       generic_fallback_tasks = [] if command_mode or maintenance_only else [t for t in [9, 8, 10, 7, 4, 5] if t not in chosen]
 
@@ -430,12 +461,15 @@ steps:
       print(f'Unlabelled issues : {unlabelled}')
       print(f'Repo Assist PRs   : {repo_assist_prs}')
       print(f'Mode              : {"maintenance-only" if maintenance_only else "normal"}')
+      print(f'Security scan     : {security_run.get("conclusion") or "unknown"} {security_run.get("html_url") or ""}')
       print()
       print('Task weights:')
       for t, w in weights.items():
           tag = ' <-- SELECTED' if t in chosen else ''
           print(f'  Task {t:2d} ({task_names[t]}): weight {w:6.1f}{tag}')
       print()
+      if security_failing:
+          print('Task  0 (Fix Failing Security Scan on Main): forced first <-- SELECTED')
       print(f'Selected tasks for this run: ' + ', '.join(f'Task {c} ({task_names[c]})' for c in chosen))
       print('Generic fallback tasks if no actionable work is found: ' + ', '.join(
           f'Task {t} ({task_names[t]})' for t in generic_fallback_tasks))
@@ -445,6 +479,11 @@ steps:
           'repo_assist_prs': repo_assist_prs,
           'maintenance_only': maintenance_only,
           'new_pr_limit': max(0, min(4, 8 - repo_assist_prs)) if os.environ.get('GITHUB_EVENT_NAME') == 'schedule' else 4,
+          'security_scan': {
+              'failing': security_failing,
+              'run': security_run or None,
+              'issues': security_issues,
+          },
           'task_names': task_names,
           'weights': {str(k): round(v, 2) for k, v in weights.items()},
           'selected_tasks': chosen,
@@ -452,7 +491,22 @@ steps:
       }
       with open('/tmp/gh-aw/task_selection.json', 'w') as f:
           json.dump(result, f, indent=2)
+      with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+          f.write(f'security_failing={"true" if security_failing else "false"}\n')
       EOF
+
+  # Compiling the scanners exceeds the agent sandbox's memory, so the runner builds them. The agent
+  # runs this default-branch copy of the scan, so a fix branch cannot change the scan that judges it.
+  - name: Build security scanners
+    if: steps.task-selection.outputs.security_failing == 'true'
+    run: |
+      scan_dir=/tmp/gh-aw/security-scan
+      mkdir -p "$scan_dir/scripts"
+      cp scripts/security-scan.sh scripts/install-security-tools.sh "$scan_dir/scripts/"
+      if [ -f osv-scanner.toml ]; then cp osv-scanner.toml "$scan_dir/"; fi
+      bash "$scan_dir/scripts/install-security-tools.sh" "$scan_dir/bin"
+      echo "SECURITY_SCAN_TOOLS_DIR=$scan_dir/bin" >> "$GITHUB_ENV"
+      echo "SECURITY_SCAN_SCRIPT=$scan_dir/scripts/security-scan.sh" >> "$GITHUB_ENV"
 
 engine: pi
 model: copilot/gpt-6.1-sol
@@ -480,6 +534,8 @@ You are Repo Assist for `${{ github.repository }}`. Your job is to make forward 
 ### Scheduled PR capacity
 
 Read `maintenance_only` and `new_pr_limit` in `/tmp/gh-aw/task_selection.json`. Scheduled runs with eight or more open `[repo-assist]` PRs use **maintenance-only mode**: execute Tasks 6, 1, and 2, maintaining existing PRs, labelling, and investigating issues without creating any new PRs. Task 2 and all fallbacks remain investigation/triage-only in this mode; record fix candidates in memory instead of opening PRs. Continue normal memory updates and Task 11 reporting after substantive work.
+
+Task 0 is the one exception to both rules: when it is selected, its single fix PR may be created even in maintenance-only mode and does not count toward `new_pr_limit`. The safe-output check exempts one PR whose body closes an open `security-scan` issue.
 
 Below capacity, do not create more than `new_pr_limit` PRs. A final safe-output check recounts live PRs and rejects a batch that would exceed eight; existing-PR updates and triage remain allowed even above capacity. Manual dispatches and command-mode runs retain their existing behaviour and are not restricted by this scheduled-run cap.
 
@@ -514,9 +570,9 @@ After every change to `notes.json`, run `node /tmp/gh-aw/repo-assist/validate-me
 
 ## Workflow
 
-Each run, the deterministic pre-step collects live repo data (open issue count, unlabelled issue count, and open Repo Assist PRs), computes a **weighted probability** for each task, and selects **three tasks** for this run using a seeded random draw. The weights and selected tasks are printed in the workflow logs. You will find the selection in `/tmp/gh-aw/task_selection.json`.
+Each run, the deterministic pre-step collects live repo data (open issue count, unlabelled issue count, and open Repo Assist PRs), computes a **weighted probability** for each task, and selects **three tasks** for this run using a seeded random draw. When the latest completed security scan on `main` failed, it also puts Task 0 first, ahead of the drawn tasks. The weights and selected tasks are printed in the workflow logs. You will find the selection in `/tmp/gh-aw/task_selection.json`.
 
-**Read the task selection**: at the start of your run, read `/tmp/gh-aw/task_selection.json` and confirm the three selected tasks in your opening reasoning. Start with **those three tasks**. If a selected task is not applicable to the current repo state, substitute its fallback task. The selection is a starting allocation, not a restriction on which tasks you may perform. If no actionable work emerges, perform the generic fallback sweep below before concluding with `noop`. Do Task 11 after substantive work and record any substitutions in its run history entry.
+**Read the task selection**: at the start of your run, read `/tmp/gh-aw/task_selection.json` and confirm the selected tasks in your opening reasoning. If Task 0 is selected, finish it before any other task. Then continue with **the drawn tasks**. If a selected task is not applicable to the current repo state, substitute its fallback task. The selection is a starting allocation, not a restriction on which tasks you may perform. If no actionable work emerges, perform the generic fallback sweep below before concluding with `noop`. Do Task 11 after substantive work and record any substitutions in its run history entry.
 
 | Selected task | Not applicable when… | Fallback |
 |---|---|---|
@@ -554,6 +610,17 @@ The weighting scheme naturally adapts to repo state:
 **Progress Imperative**: Your primary purpose is to make forward progress on the repository. A "no action taken" outcome should follow concrete assessment of the selected tasks, their local fallbacks, and the bounded generic sweep, not merely an empty issue queue. Act on applicable memory backlog items; respect recorded blockers and maintainer decisions rather than manufacturing work.
 
 Always do Task 11 (Update Monthly Activity Summary Issue) after performing work in non-command mode, including when manually dispatched without a command. Command-mode and no-op runs do not update the issue. In all comments and PR descriptions, identify yourself as "Repo Assist".
+
+### Task 0: Fix Failing Security Scan on Main
+
+Selected only when `security_scan.failing` in `/tmp/gh-aw/task_selection.json` is true. A failing scan on `main` blocks every contributor, so it outranks all other work.
+
+1. **Find the findings.** Read the failed run named in `security_scan.run`, using the GitHub tools for its jobs and logs. Note each finding: the scanner (gosec, govulncheck, or osv-scanner), the advisory or rule ID, and the affected module, package, or lockfile.
+2. **Check for existing work.** Look for an open PR, from anyone, that already addresses these findings, and check memory's `fixes`. If one exists, do not open another. If it is a Repo Assist PR with failing checks, fix it as in Task 6. Otherwise, comment on the `security-scan` issue only if it does not link that PR yet.
+3. **Fix the cause.** Make the smallest change that clears the findings, normally a patch or minor update of the vulnerable dependency, including transitive updates in `web/package-lock.json`, `assets/docusaurus/package-lock.json`, or `tools/wireloom/package-lock.json`, or a code change for a gosec finding. Create a fresh branch `repo-assist/fix-security-scan-<desc>` off the default branch. Never add an `osv-scanner.toml` ignore, a govulncheck exception, a `#nosec` or `//nolint` comment, or any other suppression. If no fixed version exists or the only fix is a major upgrade, do not open a PR: comment on the `security-scan` issue with the advisory, the affected path, and the options, so a maintainer can decide.
+4. **Verify.** From the repository root, run `bash "$SECURITY_SCAN_SCRIPT" .`. The runner built this default-branch copy of the scan before your session; do not build the scanners yourself. Then run `just check` and the tests that the change affects. If a scanner cannot reach its vulnerability database, say which scanner could not be rerun and what the fix is based on.
+5. **Open a draft PR** titled after the advisory or finding. Its body must start with `Closes #N` for each open issue in `security_scan.issues`, and give the failed run, each finding with the version change that clears it, and a Test Status section with the scan result. Post a single brief comment on the `security-scan` issue linking to the PR.
+6. **Update memory**: record the attempt in `fixes`, keyed by the `security-scan` issue number.
 
 ### Task 1: Issue Labelling
 

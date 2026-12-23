@@ -4,6 +4,101 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
+## Activity
+
+API version 2.4.0 adds `GET /api/me/activity`. A signed-in user reads the record of what happened to their own access. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
+
+This version returns one kind of entry: `consent.grant.revoked`. It shows that the user's grant for an agent was revoked. The entry stays after the grant is gone.
+
+```http
+GET /api/me/activity?limit=2 HTTP/1.1
+Host: broker.example.com
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "01a23640-191b-7c1e-9d2a-3f4b5c6d7e8f",
+      "event": "consent.grant.revoked",
+      "occurred_at": "2026-12-02T10:15:00.123456Z",
+      "attributes": {
+        "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+        "grant_id": "990e8400-e29b-41d4-a716-446655440020",
+        "granted_permission_sets": [
+          {"permission_set_id": "770e8400-e29b-41d4-a716-446655440001"}
+        ],
+        "references": [
+          {"type": "agent", "id": "550e8400-e29b-41d4-a716-446655440000", "display_name": "Data Analysis Assistant"},
+          {"type": "permission_set", "id": "770e8400-e29b-41d4-a716-446655440001", "display_name": "GitHub Read Access"},
+          {"type": "service", "id": "880e8400-e29b-41d4-a716-446655440002", "display_name": "GitHub Production"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+### What an entry contains
+
+| Member | Meaning |
+| --- | --- |
+| `id` | Stable identifier of the entry. |
+| `event` | The kind of entry. Later versions add kinds. Show a generic entry for a kind that you do not know, or skip it. |
+| `occurred_at` | The instant of the event in UTC. |
+| `attributes` | Details that depend on `event`. A member is absent when the broker did not record it or could not validate it. |
+
+For `consent.grant.revoked`, `attributes` can contain these members:
+
+| Member | Meaning |
+| --- | --- |
+| `agent_id` | The agent that lost access. |
+| `grant_id` | The revoked grant. The grant no longer exists. |
+| `granted_permission_sets` | The permission sets that the grant held when it was revoked. Each element has a `permission_set_id`. |
+| `references` | The names of the agent, the permission sets, and the services at the time of the event. |
+
+A reference has a `type` (`agent`, `permission_set`, or `service`), an `id`, and a `display_name`. Select a reference by `type` and `id`. The position in the list has no meaning. An ID in the entry can have no reference. A `display_name` is plain text. Do not render it as markup.
+
+An entry describes the past. A later rename or deletion of an agent, a permission set, or a service does not change it. To show the current state of an object, read that object from its own operation.
+
+### Whose activity
+
+The broker takes the user from the authenticated request only. The operation has no parameter that selects a user. A user gets only their own entries.
+
+### Pages
+
+The entries are ordered from the newest to the oldest.
+
+- `limit` sets the maximum number of entries of a page. It is an integer from 1 to 100. The default is 50. Write it in decimal digits without a sign or leading zeros.
+- `next_cursor` is present when older entries exist. Send its value as `cursor` to read the next page. When `next_cursor` is absent, you have the last page.
+- A page that you read with a cursor can be empty. Then no older entries remain. Keep the entries that you show.
+- A cursor is opaque. Do not read it or build it. You can change `limit` between pages.
+- An entry that is stored while you read does not move the entries of later pages. The pages of one pass do not repeat or skip an older entry. An entry that is newer than your first page is not in that pass. Read again without `cursor` to get it.
+
+```http
+GET /api/me/activity?limit=2&cursor=AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yNng HTTP/1.1
+Host: broker.example.com
+```
+
+### Errors
+
+| Status | `message` | Cause |
+| --- | --- | --- |
+| `400` | `limit must be between 1 and 100` | `limit` is not an integer from 1 to 100 in the form above, is empty, or is repeated. |
+| `400` | `cursor is not valid` | `cursor` is not a cursor of this operation, is empty, or is repeated. |
+| `400` | `query parameter is not supported` | The request has a query parameter other than `limit` and `cursor`, or the query string cannot be decoded. |
+| `401` | | The request has no authenticated user. |
+| `404` | `activity is not available` | This deployment does not offer activity. |
+
+An empty `data` list has two meanings:
+
+- On the first page (a request without `cursor`), the user has no visible activity.
+- On a page that you read with a cursor, no older entries remain. Keep the entries that you show.
+
+A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
+
+The responses of this operation have `Cache-Control: no-store`. Do not store them in a shared cache.
+
 ## Authorization Redirect URIs
 
 For an opaque Agent, an HTTPS callback registration may use `*` within one or more subdomain labels. A wildcard matches characters in one label only; it does not match a dot. Keep the public suffix and effective registrable domain literal. The scheme, port, path, and query must match the registration.
@@ -153,16 +248,35 @@ Content-Type: application/json
 {"error":"access_denied","error_description":"impersonation not permitted"}
 ```
 
-For an otherwise valid third-party exchange using the issued token as `subject_token`, resource `https://api.thirdparty.example.com`, and a fresh valid third-party client assertion, default detection rejects before agent extraction, authorization or human grant/session/provider access. A matching compliant override has the same result:
+### Agent-subject token exchange
+
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{"access_token":"eyJ…triage-v1","token_type":"Bearer",
+ "issued_token_type":"urn:ietf:params:oauth:token-type:access_token","expires_in":2642395,
+ "granted_permission_sets":{"770e8400-e29b-41d4-a716-446655440001":["880e8400-e29b-41d4-a716-446655440010"]},
+ "agent_id":"550e8400-e29b-41d4-a716-446655440000","subject_category":"agent"}
+```
+
+The response has no `principal` and no `scope`. `expires_in` is omitted when the stored JWT states no `exp`. A human exchange response gains `"subject_category":"human"` and is otherwise unchanged.
+
+Every refusal is `403 access_denied` with a constant description, no `error_uri`, no `scope` and `subject_category: agent`:
 
 ```http
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
 
-{"error":"access_denied","error_description":"agent-subject tokens cannot be exchanged for third-party service tokens"}
+{"error":"access_denied","error_description":"the granted access exceeds the ceiling of the linked service account","subject_category":"agent"}
 ```
 
-There is no `error_uri`: human consent cannot recover this denial. Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output instead return `500 server_error`, also without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) removes categorical rejection and same-text human-credential isolation. Existing checks may then consult human grants/sessions or return consent errors; this is not support for third-party agent identity or guaranteed exchange success.
+The descriptions are `the agent holds no grant for its own use`, `the agent's grant has expired`, `the agent's grant no longer matches the agent's declaration`, `the agent's grant does not cover the requested service`, `the agent links no service account for the requested service`, `the granted access exceeds the ceiling of the linked service account`, `the kind of the linked service account is not supported` and `the linked service account is not ready`. Human consent cannot recover these refusals; an administrator repairs them.
+
+Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output return `500 server_error`, without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path, which removes the agent-subject path and same-text human-credential isolation for them.
 
 See the [exchange concepts](../concepts/token-exchange.md#agent-subject-boundary), [diagnostic reference](../reference/token-exchange.md#agent-subject-boundary), and [detector example](../../examples/config/token-exchange.yaml).
 
@@ -195,6 +309,16 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 - `POST /oauth2/token`: recoverable token-exchange errors include `scope` when the agent may request the service. Local responses and JWT `scope` claims include granted virtual scopes. Refresh never widens: adding a scope returns `invalid_scope`. Narrowing applies to the access token only; the refresh token keeps its original scope. A virtual scope the refresh names is checked again: one that is no longer satisfied returns `invalid_scope`, and unverifiable usability of a selected service returns `server_error`. A named service the grant no longer selects returns `invalid_scope` even when its usability is unverifiable. None of these rotate the refresh token. Proxy refresh validates broker-prefixed syntax, current service existence and agent eligibility before forwarding: `400 invalid_scope` (`requested service scope is not permitted`) or lookup-failure `500 server_error` makes no upstream call. Valid virtual scopes are removed; ordinary-only requests add no lookup, and upstream response/rotation remain unchanged. No session-usability or grant-coverage check runs.
 - `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
 - `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
+
+## Client-ID Invalidation (End-User API 3.0.0)
+
+End-User API `3.0.0` is a breaking change. A user session stops working when the client ID that obtained its tokens is no longer current for its service. This happens after an Admin API change of the service's client ID, or when a filesystem service's client-ID file holds a different value. A revert does not restore the session.
+
+- `POST /oauth2/token`: an exchange for such a session returns `400 invalid_grant` with the service-specific reconnection `error_uri` and, when the agent may request the service, `scope`, even when the access token has not expired. These fields are the client contract. Earlier versions released the unexpired access token. The diagnostic `credential_identity_changed` is in broker logs and traces only, not in the response body.
+- `POST /api/third-party/{serviceId}/session/refresh`: returns `409 refresh_unavailable` and sends no provider request, even when a refresh token is stored. For a changed client-ID file, earlier versions returned `500 internal_error`.
+- Session listings report `requires_reauthentication: true` for such a session. The user reconnects the service to restore access.
+
+Response shapes do not change. Clients that already treat `invalid_grant` with an `error_uri` as a request for browser action need no change.
 
 ## Service Icons
 

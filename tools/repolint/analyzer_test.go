@@ -1,6 +1,8 @@
 package repolint_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/golangci/plugin-module-register/register"
@@ -40,6 +42,72 @@ func TestPortBypass(t *testing.T) {
 func TestRoutingWiring(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.RoutingWiring,
 		brokerInternal+"/adapters/http/routing", brokerInternal+"/domain/agents", brokerInternal+"/app")
+}
+
+// routeReport reports the result of RouteTable as diagnostics, so that a fixture states each
+// extracted route in a want comment at its registration.
+var routeReport = &analysis.Analyzer{
+	Name:     "routereport",
+	Doc:      "report the result of routetable",
+	Requires: []*analysis.Analyzer{repolint.RouteTable},
+	Run: func(pass *analysis.Pass) (any, error) {
+		routes, ok := pass.ResultOf[repolint.RouteTable].(*repolint.Routes)
+		if !ok {
+			return nil, fmt.Errorf("routetable returned %T", pass.ResultOf[repolint.RouteTable])
+		}
+		for _, setup := range routes.Setups {
+			for _, route := range setup.Routes {
+				path := route.Path
+				if route.TrailingSlash {
+					path += " (also with a trailing slash)"
+				}
+				pass.Reportf(route.Pos, "%s: %s %s", setup.Name, route.Method, path)
+			}
+			for _, unextracted := range setup.Unextracted {
+				pass.Reportf(unextracted.Pos, "%s: unextracted: %s", setup.Name, unextracted.Reason)
+			}
+		}
+		return nil, nil
+	},
+}
+
+func routesTestData() string {
+	return filepath.Join(analysistest.TestData(), "routes")
+}
+
+func TestRouteTable(t *testing.T) {
+	analysistest.Run(t, routesTestData(), routeReport, "routetable")
+}
+
+func TestRouteShape(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "simple parameter", path: "/api/agents/{id}", want: "/api/agents/{}"},
+		{name: "wildcard matcher", path: "/api/files/{resource:.*}", want: "/api/files/{}"},
+		{name: "nested brace matcher", path: "/items/{id:[0-9]{4}}", want: "/items/{}"},
+		{name: "nested brace matcher with suffix", path: "/items/{id:[0-9]{2,4}}/detail", want: "/items/{}/detail"},
+		{name: "trailing slash", path: "/api/agents/{id}/", want: "/api/agents/{}/"},
+		{name: "double trailing slash", path: "/api/items//", want: "/api/items//"},
+		{name: "root path", path: "/", want: "/"},
+		{name: "empty path", path: "", want: "/"},
+		{name: "catch-all wildcard", path: "/*", want: "/*"},
+		{name: "literal colon segment", path: "/api/:health", want: "/api/:health"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := repolint.RouteShape(test.path); got != test.want {
+				t.Fatalf("RouteShape(%q) = %q, want %q", test.path, got, test.want)
+			}
+		})
+	}
+}
+
+func TestHandlerComment(t *testing.T) {
+	analysistest.Run(t, routesTestData(), repolint.HandlerComment,
+		brokerInternal+"/adapters/http/routing", brokerInternal+"/adapters/http/handlers/admin", brokerInternal+"/app")
 }
 
 func TestTestCanFail(t *testing.T) {
@@ -85,7 +153,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] || !names["idconversion"] || !names["mustparseid"] ||
+	if len(names) != len(analyzers) || !names["errortext"] || !names["handlercomment"] || !names["idconversion"] || !names["mustparseid"] ||
 		!names["portbypass"] || !names["routingwiring"] || !names["sqlprojection"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}

@@ -117,7 +117,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 
 func (f *sweepFixture) resetService(config oauth2session.Config, encryption ports.EncryptionPort) {
 	f.service = oauth2session.NewOAuth2SessionService(
-		f.providers, f.repo, f.refresh, nil, nil, encryption,
+		f.providers, f.repo, f.repo, f.refresh, nil, nil, encryption,
 		&http.Client{Timeout: 10 * time.Second}, nil, config,
 		slog.New(slog.NewJSONHandler(f.logs, nil)),
 	)
@@ -143,7 +143,7 @@ func (f *sweepFixture) seed(n int, accessExpiry, refreshRejectedAt *time.Time, h
 		require.NoError(f.t, err)
 	}
 	session := &storage.UserSession{
-		ID: sweepSessionID(n), Principal: id.Principal(fmt.Sprintf("user-%d@example.com", n)), ServiceID: f.serviceID,
+		ID: sweepSessionID(n), PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal(fmt.Sprintf("user-%d@example.com", n)), ServiceID: f.serviceID,
 		EncryptedAccessToken: access, EncryptedRefreshToken: refresh, TokenType: "Bearer",
 		AccessTokenExpiresAt: accessExpiry, RefreshRejectedAt: refreshRejectedAt,
 		EncryptionContext: storage.EncryptionContext{ServiceID: f.serviceID}, InitiatedAt: time.Now(), CreatedAt: time.Now(),
@@ -1009,9 +1009,10 @@ func assertSweepLogMetadata(t *testing.T, logs, event, level string, detail oaut
 
 // sweepMetricKeys lists the only attributes each sweep counter may carry (FR-027 to FR-029).
 var sweepMetricKeys = map[string][]string{
-	"oauth2session.sweep.refreshed": {"triggered_by", "service_id"},
-	"oauth2session.sweep.failed":    {"triggered_by", "service_id", "failure_detail"},
-	"oauth2session.sweep.skipped":   {"triggered_by"},
+	"oauth2session.sweep.refreshed":                        {"triggered_by", "service_id"},
+	"oauth2session.sweep.failed":                           {"triggered_by", "service_id", "failure_detail"},
+	"oauth2session.sweep.skipped":                          {"triggered_by"},
+	"oauth2session.sweep.service_account_sessions_removed": {"triggered_by"},
 }
 
 func sweepMetrics(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
