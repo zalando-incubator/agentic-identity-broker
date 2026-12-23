@@ -592,3 +592,90 @@ func TestReferencedIDs(t *testing.T) {
 	got := ReferencedIDs([]*storage.PermissionSet{ps, nil}, []storage.GrantedPermissionSetEntry{{GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.post.ID}}})
 	assert.Equal(t, []id.CapabilityID{f.view.ID, f.edit.ID, f.post.ID}, got)
 }
+
+func TestAgentGrantStale(t *testing.T) {
+	type state struct {
+		agent   *storage.Agent
+		sets    map[id.PermissionSetID]*storage.PermissionSet
+		defs    Definitions
+		entries []storage.GrantedPermissionSetEntry
+	}
+	setup := func() (fixture, *storage.PermissionSet, *storage.PermissionSet, state) {
+		f := newFixture()
+		reader := set(entry(f.view, optional), entry(f.edit, optional))
+		poster := set(entry(f.post, optional))
+		agent := &storage.Agent{ID: id.NewAgentID(), PermissionSets: []storage.AgentPermissionSetEntry{
+			{PermissionSetID: reader.ID, RequirementType: mandatory},
+			{PermissionSetID: poster.ID, RequirementType: optional},
+		}}
+		return f, reader, poster, state{
+			agent: agent,
+			sets:  map[id.PermissionSetID]*storage.PermissionSet{reader.ID: reader, poster.ID: poster},
+			defs:  f.defs,
+			entries: []storage.GrantedPermissionSetEntry{
+				{PermissionSetID: reader.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}},
+			},
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(f fixture, reader, poster *storage.PermissionSet, s *state)
+		want   bool
+	}{
+		{"matching grant", func(fixture, *storage.PermissionSet, *storage.PermissionSet, *state) {}, false},
+		{"matching grant with an optional set", func(f fixture, _ *storage.PermissionSet, poster *storage.PermissionSet, s *state) {
+			s.entries = append(s.entries, storage.GrantedPermissionSetEntry{PermissionSetID: poster.ID, GrantedCapabilityIDs: []id.CapabilityID{f.post.ID}})
+		}, false},
+		{"omitted agent capability list grants from every set entry", func(f fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.agent.PermissionSets[0].Capabilities = nil
+			s.entries[0].GrantedCapabilityIDs = []id.CapabilityID{f.view.ID, f.edit.ID}
+		}, false},
+		{"set no longer declared", func(_ fixture, _ *storage.PermissionSet, poster *storage.PermissionSet, s *state) {
+			s.entries = append(s.entries, storage.GrantedPermissionSetEntry{PermissionSetID: poster.ID})
+			s.agent.PermissionSets = s.agent.PermissionSets[:1]
+		}, true},
+		{"capability outside the agent's effective capabilities", func(f fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{entry(f.edit, optional)}
+		}, true},
+		{"capability no longer in its set", func(f fixture, reader *storage.PermissionSet, _ *storage.PermissionSet, _ *state) {
+			reader.Capabilities = []storage.CapabilityEntry{entry(f.edit, optional)}
+		}, true},
+		{"declared mandatory set missing from the grant", func(f fixture, _ *storage.PermissionSet, poster *storage.PermissionSet, s *state) {
+			s.entries = []storage.GrantedPermissionSetEntry{{PermissionSetID: poster.ID, GrantedCapabilityIDs: []id.CapabilityID{f.post.ID}}}
+		}, true},
+		{"set made mandatory after the grant", func(_ fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.agent.PermissionSets[1].RequirementType = mandatory
+		}, true},
+		{"mandatory capability of a granted set missing", func(f fixture, reader *storage.PermissionSet, _ *storage.PermissionSet, _ *state) {
+			reader.Capabilities[1] = entry(f.edit, mandatory)
+		}, true},
+		{"capability made mandatory by the agent entry", func(f fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.agent.PermissionSets[0].Capabilities = []storage.CapabilityEntry{entry(f.view, optional), entry(f.edit, mandatory)}
+		}, true},
+		{"granted set definition missing", func(_ fixture, reader *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			delete(s.sets, reader.ID)
+		}, true},
+		{"granted capability definition missing", func(f fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.defs = NewDefinitions([]storage.Capability{f.edit, f.post})
+		}, true},
+		{"empty grant entries with a mandatory set", func(_ fixture, _ *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.entries = nil
+		}, true},
+		{"declaration and set order changed after the grant", func(f fixture, reader *storage.PermissionSet, poster *storage.PermissionSet, s *state) {
+			s.entries = []storage.GrantedPermissionSetEntry{
+				{PermissionSetID: poster.ID, GrantedCapabilityIDs: []id.CapabilityID{f.post.ID}},
+				{PermissionSetID: reader.ID, GrantedCapabilityIDs: []id.CapabilityID{f.edit.ID, f.view.ID}},
+			}
+			s.agent.PermissionSets[0], s.agent.PermissionSets[1] = s.agent.PermissionSets[1], s.agent.PermissionSets[0]
+		}, false},
+		{"duplicate set entry", func(f fixture, reader *storage.PermissionSet, _ *storage.PermissionSet, s *state) {
+			s.entries = append(s.entries, storage.GrantedPermissionSetEntry{PermissionSetID: reader.ID, GrantedCapabilityIDs: []id.CapabilityID{f.view.ID}})
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, reader, poster, s := setup()
+			tc.mutate(f, reader, poster, &s)
+			assert.Equal(t, tc.want, AgentGrantStale(s.agent, s.sets, s.defs, s.entries))
+		})
+	}
+}

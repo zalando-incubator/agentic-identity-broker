@@ -35,7 +35,7 @@ var _ = Describe("CIMD public third-party authentication", func() {
 	adminPrincipal := fixtures.AdminPrincipal().String()
 	logger := bootstrap.TestLogger(slog.LevelWarn)
 
-	start := func(mode string, seededAtStartup bool) *journey {
+	start := func(mode string, seededAtStartup bool, configure ...func(*ports.Config)) *journey {
 		j := &journey{}
 		storageFactory := bootstrap.NewStorageFactory(logger)
 		var err error
@@ -62,6 +62,9 @@ var _ = Describe("CIMD public third-party authentication", func() {
 			}
 		default:
 			Fail("unsupported OAuth server mode")
+		}
+		for _, apply := range configure {
+			apply(config)
 		}
 
 		var brokerHTTPClient *http.Client
@@ -157,6 +160,31 @@ var _ = Describe("CIMD public third-party authentication", func() {
 		Expect(request.SecretAuthenticationReject).To(BeFalse())
 		Expect(request.AssertionValidated).To(BeFalse())
 	}
+
+	Context("when the broker has a client name configured", func() {
+		var j *journey
+		BeforeEach(func() {
+			j = start("local", false, func(config *ports.Config) {
+				config.ThirdPartyOAuth2.ClientName = "Example Platform"
+			})
+		})
+
+		// US8-S9 from specs/046-cimd-upstream-client/spec.md
+		It("should publish the configured broker client name as a sixth member", Label("cimd-upstream-client", "cimd-client-name"), func() {
+			response, err := j.enduser.PublicGET("/.well-known/oauth-client/" + j.service.ID.String())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(response.StatusCode).To(Equal(http.StatusOK))
+			Expect(response.Header.Get("Cache-Control")).To(Equal("public, max-age=300"))
+			Expect(decodeJSON[map[string]any](response)).To(Equal(map[string]any{
+				"client_id":                  j.service.ClientID.String(),
+				"client_name":                "Example Platform",
+				"redirect_uris":              []any{fixtures.CIMDCallbackURL(j.service.ID)},
+				"grant_types":                []any{"authorization_code", "refresh_token"},
+				"response_types":             []any{"code"},
+				"token_endpoint_auth_method": "none",
+			}))
+		})
+	})
 
 	Context("when the broker uses a keyless public registration", func() {
 		var j *journey

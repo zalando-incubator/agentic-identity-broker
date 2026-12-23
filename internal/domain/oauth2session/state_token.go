@@ -36,6 +36,11 @@ type OAuth2StateTokenClaims struct {
 	// Nil denotes a legacy context, not permission to infer the current identity.
 	UpstreamClientID *id.ClientID `json:"upstream_client_id,omitempty"`
 
+	// UpstreamClientIDHash binds the callbacks of the other service kinds to the unpadded
+	// base64url SHA-256 digest of their initiating client ID. Its fixed size keeps long public
+	// client IDs within the state size limit.
+	UpstreamClientIDHash string `json:"upstream_client_id_hash,omitempty"`
+
 	// RedirectURI is where to redirect after flow completes.
 	// Must be same-origin with the authorize request.
 	RedirectURI string `json:"redirect_uri"`
@@ -70,6 +75,9 @@ func (c *OAuth2StateTokenClaims) Validate() error {
 	}
 	if c.UpstreamClientID != nil && c.UpstreamClientID.IsZero() {
 		return model.NewCredentialSourceError(model.CredentialSourceReasonIdentityMissing)
+	}
+	if c.UpstreamClientID != nil && c.UpstreamClientIDHash != "" {
+		return errors.New("upstream_client_id and upstream_client_id_hash are mutually exclusive")
 	}
 	if c.RedirectURI == "" {
 		return errors.New("redirect_uri is required")

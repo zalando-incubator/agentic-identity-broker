@@ -114,6 +114,68 @@ func TestMetadataService_MetadataContainsExactCIMDConfidentialFields(t *testing.
 	}, metadata)
 }
 
+func TestMetadataService_MetadataCarriesConfiguredClientName(t *testing.T) {
+	serviceID := id.MustParseServiceID("00000000-0000-0000-0000-000000000108")
+	publicKeys := &cimdMetadataPublicKeyProvider{publicJWKSetFn: func(context.Context) (jwk.Set, error) {
+		return cimdMetadataJWKSet(t, cimdMetadataPublicJWK(t, elliptic.P256(), "cimd-current", jwa.ES256())), nil
+	}}
+	confidential := map[string]any{
+		"client_id":                       cimdMetadataClientID(serviceID),
+		"redirect_uris":                   []any{cimdMetadataCallbackURL(serviceID)},
+		"grant_types":                     []any{"authorization_code", "refresh_token"},
+		"response_types":                  []any{"code"},
+		"token_endpoint_auth_method":      "private_key_jwt",
+		"token_endpoint_auth_signing_alg": "ES256",
+		"jwks_uri":                        cimdMetadataClientID(serviceID) + "/jwks.json",
+	}
+	public := map[string]any{
+		"client_id":                  cimdMetadataClientID(serviceID),
+		"redirect_uris":              []any{cimdMetadataCallbackURL(serviceID)},
+		"grant_types":                []any{"authorization_code", "refresh_token"},
+		"response_types":             []any{"code"},
+		"token_endpoint_auth_method": "none",
+	}
+	withName := func(document map[string]any, name string) map[string]any {
+		named := make(map[string]any, len(document)+1)
+		for key, value := range document {
+			named[key] = value
+		}
+		named["client_name"] = name
+		return named
+	}
+
+	tests := []struct {
+		name       string
+		method     string
+		clientName string
+		want       map[string]any
+	}{
+		{name: "confidential with a name", method: "private_key_jwt", clientName: "Example Platform", want: withName(confidential, "Example Platform")},
+		{name: "public with a name", method: "none", clientName: "Example Platform", want: withName(public, "Example Platform")},
+		{name: "confidential with a blank name", method: "private_key_jwt", clientName: " \t ", want: confidential},
+		{name: "public with a blank name", method: "none", clientName: " \t ", want: public},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reader := &cimdMetadataServiceReader{getCIMDClientServiceFn: func(context.Context, id.ServiceID) (*ports.CIMDClientServiceProjection, error) {
+				projection := cimdMetadataServiceProjection(serviceID)
+				projection.TokenEndpointAuthMethod = tt.method
+				return projection, nil
+			}}
+			service := NewMetadataService(reader, publicKeys, cimdMetadataReadiness{}, cimdMetadataTestPublicURL).
+				WithClientName(tt.clientName)
+
+			metadata, err := service.Metadata(context.Background(), serviceID)
+			require.NoError(t, err)
+			encoded, err := json.Marshal(metadata)
+			require.NoError(t, err)
+			var document map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &document))
+			assert.Equal(t, tt.want, document)
+		})
+	}
+}
+
 func TestMetadataService_JWKSetPublishesOnlyPublicES256P256SigningKeys(t *testing.T) {
 	serviceID := id.MustParseServiceID("00000000-0000-0000-0000-000000000102")
 	currentKey := cimdMetadataPublicJWK(t, elliptic.P256(), "cimd-current", jwa.ES256())

@@ -302,6 +302,17 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storag
 	return result, nil
 }
 
+// Forget drops the cached definitions of ids, so the next read loads them from the repository.
+// A load that started before it is not cached, because it may hold the older definitions.
+func (s *Service) Forget(ids []id.CapabilityID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, capabilityID := range ids {
+		delete(s.cache, capabilityID)
+	}
+	s.generation++
+}
+
 // invalidate drops every cached definition. A group mutation clears the whole cache because the
 // group it read before writing may lack a capability that a concurrent update added since.
 func (s *Service) invalidate() {

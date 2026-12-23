@@ -1,6 +1,7 @@
 package oauth2session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,6 +21,9 @@ func TestErrorMetadataBoundsAndClassification(t *testing.T) {
 		{DetailSessionMissing, KindSession, DependencySessionRepository},
 		{DetailAccessTokenExpired, KindSession, DependencySessionRepository},
 		{DetailRefreshUnavailable, KindSession, DependencySessionRepository},
+		{DetailClientIDInvalidated, KindSession, DependencySessionRepository},
+		{DetailSessionChanged, KindSession, DependencyNone},
+		{DetailRefreshedTokenExpired, KindSession, DependencyNone},
 		{DetailRefreshRejected, KindProvider, DependencyProvider},
 		{DetailProviderClientRejected, KindConfiguration, DependencyProvider},
 		{DetailProviderRejected, KindProvider, DependencyProvider},
@@ -101,5 +105,22 @@ func TestRefreshRejectedErrorDistinguishesTransientStatus(t *testing.T) {
 		} else {
 			assert.NotErrorIs(t, err, ErrRefreshRejected)
 		}
+	}
+}
+
+func TestClientIDInvalidatedErrorJoinsReauthenticationSentinels(t *testing.T) {
+	for _, operation := range []Operation{OperationSessionLookup, OperationRefresh} {
+		t.Run(string(operation), func(t *testing.T) {
+			err := clientIDInvalidatedError(context.Background(), operation)
+			require.ErrorIs(t, err, ErrClientIDInvalidated)
+			require.ErrorIs(t, err, ErrReauthenticationRequired)
+			require.ErrorIs(t, err, ErrRefreshNotAvailable, "forced refresh maps it to 409 refresh_unavailable")
+			require.NotErrorIs(t, err, ErrRefreshRejected)
+			metadata := sessionFailureMetadata(err)
+			assert.Equal(t, operation, metadata.Operation())
+			assert.Equal(t, DetailClientIDInvalidated, metadata.Detail())
+			assert.Equal(t, KindSession, metadata.Kind())
+			assert.NotContains(t, err.Error(), "client_id=", "the message carries no client ID")
+		})
 	}
 }

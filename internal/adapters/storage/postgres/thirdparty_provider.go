@@ -25,7 +25,7 @@ const providerColumns = `
 	s.token_endpoint, s.authorize_endpoint, s.scopes,
 	COALESCE((SELECT array_agg(pr.resource_uri ORDER BY pr.resource_uri)
 	          FROM service_protected_resources pr WHERE pr.service_id = s.id), ARRAY[]::text[]),
-	s.authorization_params, s.created_at, s.updated_at, s.version, s.credential_source, s.credential_source_transitioned, s.client_registration, s.icon_svg, s.labels, s.annotations`
+	s.authorization_params, s.created_at, s.updated_at, s.version, s.credential_source, s.credential_source_transitioned, s.client_registration, s.icon_svg, s.labels, s.annotations, s.client_identity_epoch`
 
 type PostgresThirdpartyOAuth2ProviderRepository struct{ adapter *Adapter }
 
@@ -198,7 +198,27 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) GetCanonicalIDs(ctx context
 	return canonicalIDs, nil
 }
 
-func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) (err error) {
+func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
+	return r.update(ctx, entity, expectedVersion, nil)
+}
+
+// UpdateWithClientIdentityChange applies Update and, in the same transaction, increments the
+// service's Client Identity Epoch and appends one change-history row with current. It writes no
+// session row and takes no session lock.
+func (r *PostgresThirdpartyOAuth2ProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	if current.IsZero() {
+		return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindValidation, nil, "changed client ID is required")
+	}
+	return r.update(ctx, entity, &expectedVersion, &clientIdentityChangeInput{clientID: current, changedAt: changedAt})
+}
+
+// clientIdentityChangeInput is the history row that an update with a client-identity change appends.
+type clientIdentityChangeInput struct {
+	clientID  id.ClientID
+	changedAt time.Time
+}
+
+func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64, change *clientIdentityChangeInput) (err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.update.thirdparty_provider", "UpdateThirdpartyOAuth2Provider")
 	defer func() { endSpan(err) }()
 
@@ -293,18 +313,20 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 		canonical_id=CASE WHEN $21 THEN NULL WHEN $22 THEN canonical_id ELSE $23 END,
 		credential_source_transitioned=credential_source_transitioned OR credential_source IS DISTINCT FROM $25,
 		credential_source=$25, client_registration=$26, icon_svg=$27, labels=$28, annotations=$29,
-		updated_at=$24, version=version+1 WHERE id=$1
+		updated_at=$24, version=version+1,
+		client_identity_epoch=client_identity_epoch + CASE WHEN $30 THEN 1 ELSE 0 END WHERE id=$1
 		AND ($10::text IS NULL OR resource_url IS NULL OR discovery_last_attempt_at < $13)`
 	args := []any{record.ID, record.DisplayName, record.ClientID, record.SecretCiphertext, record.TokenEndpointAuthMethod, record.Flavor, record.IssuerURI,
 		record.EnableDiscovery, record.MetadataURL, record.ResourceURL, record.ClientMethod, record.ResourceExplicit,
 		record.DiscoveryLastAttemptAt, record.DiscoveryLastSuccessAt, record.DiscoveryFailureReason,
 		record.TokenEndpoint, record.AuthorizeEndpoint, record.Scopes,
-		retainParams, record.AuthorizationParams, entity.ClearCanonicalID, canonicalIDOmitted, record.CanonicalID, record.UpdatedAt, record.CredentialSource, record.ClientRegistration, record.IconSVG, record.Labels, record.Annotations}
+		retainParams, record.AuthorizationParams, entity.ClearCanonicalID, canonicalIDOmitted, record.CanonicalID, record.UpdatedAt, record.CredentialSource, record.ClientRegistration, record.IconSVG, record.Labels, record.Annotations,
+		change != nil}
 	if expectedVersion != nil {
-		query += ` AND version=$30`
+		query += ` AND version=$31`
 		args = append(args, *expectedVersion)
 	}
-	query += ` RETURNING created_at, authorization_params, version, canonical_id, resource_explicit, credential_source, credential_source_transitioned, icon_svg`
+	query += ` RETURNING created_at, authorization_params, version, canonical_id, resource_explicit, credential_source, credential_source_transitioned, icon_svg, client_identity_epoch`
 	var createdAt time.Time
 	var authorizationParams providerAuthorizationParams
 	var version int64
@@ -313,7 +335,8 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 	var source string
 	var transitioned bool
 	var iconSVG *string
-	err = tx.QueryRowContext(execCtx, query, args...).Scan(&createdAt, &authorizationParams, &version, &canonicalID, &resourceExplicit, &source, &transitioned, &iconSVG)
+	var clientIdentityEpoch int64
+	err = tx.QueryRowContext(execCtx, query, args...).Scan(&createdAt, &authorizationParams, &version, &canonicalID, &resourceExplicit, &source, &transitioned, &iconSVG, &clientIdentityEpoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		if expectedVersion != nil || record.ResourceURL != nil {
 			var exists bool
@@ -345,10 +368,17 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Update(ctx context.Context,
 			}
 		}
 	}
+	if change != nil {
+		if _, err = tx.ExecContext(execCtx, `INSERT INTO service_client_identity_changes (service_id, epoch, client_id, changed_at) VALUES ($1, $2, $3, $4)`,
+			record.ID, clientIdentityEpoch, change.clientID.String(), change.changedAt); err != nil {
+			return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to record client identity change")
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to commit transaction")
 	}
 	entity.CreatedAt, entity.UpdatedAt, entity.Version = createdAt, record.UpdatedAt, version
+	entity.ClientIdentityEpoch = clientIdentityEpoch
 	entity.CanonicalID = canonicalID
 	entity.IconSVG = iconSVG
 	entity.AuthorizationParams = maps.Clone(map[string]string(authorizationParams))
@@ -633,7 +663,7 @@ func scanProvider(scanner providerRowScanner) (*ThirdpartyOAuth2ProviderRecord, 
 		&record.Scopes, pq.Array(&record.ProtectedResources), &record.AuthorizationParams,
 		&record.CreatedAt, &record.UpdatedAt, &record.Version,
 		&record.CredentialSource, &record.CredentialSourceTransitioned, &record.ClientRegistration, &record.IconSVG,
-		&record.Labels, &record.Annotations,
+		&record.Labels, &record.Annotations, &record.ClientIdentityEpoch,
 	)
 	return &record, err
 }

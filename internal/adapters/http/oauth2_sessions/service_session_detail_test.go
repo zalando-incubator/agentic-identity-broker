@@ -45,3 +45,29 @@ func TestServiceDetailDataContract(t *testing.T) {
 	assert.Equal(t, "GitHub Production", decoded.Session["service_display_name"])
 	assert.Equal(t, float64(1), decoded.Session["dependent_agent_count"])
 }
+
+func TestServiceDetailDataCurrentServiceIcon(t *testing.T) {
+	first := `<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8"/></svg>`
+	service := &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), DisplayName: "GitHub Production", IconSVG: &first}
+	detail := &oauth2session.ServiceSessionDetail{
+		Service: service,
+		Session: &storage.UserSession{ID: id.NewSessionID(), Scope: []string{"repo"}},
+	}
+	sessionData := func() map[string]any {
+		t.Helper()
+		encoded, err := json.Marshal(toServiceDetailData(detail))
+		require.NoError(t, err)
+		var response struct {
+			Session map[string]any `json:"session"`
+		}
+		require.NoError(t, json.Unmarshal(encoded, &response))
+		return response.Session
+	}
+
+	assert.Equal(t, first, sessionData()["service_icon_svg"])
+	replacement := `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h24v24H0z"/></svg>`
+	service.IconSVG = &replacement
+	assert.Equal(t, replacement, sessionData()["service_icon_svg"])
+	service.IconSVG = nil
+	assert.NotContains(t, sessionData(), "service_icon_svg")
+}

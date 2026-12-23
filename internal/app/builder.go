@@ -52,6 +52,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	domjwtauth "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtauth"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	oauth2service "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	domaincimd "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/cimd"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -77,12 +78,15 @@ type Storage interface {
 	Agents() ports.AgentRepository
 	AgentGrantAgents() ports.AgentGrantAgentReader
 	AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
+	AgentDefinitions() ports.AgentDefinitionSnapshotReader
 	AgentGrants() ports.AgentGrantRepository
 	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
 	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
+	ServiceAccountSessions() ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository
 	UserGrants() ports.UserGrantRepository
 	UserSessions() ports.UserSessionRepository
 	UserGrantQueries() ports.UserGrantQueryRepository
@@ -635,7 +639,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	app.CIMDKeyService = cimdKeyService
 	app.CIMDKeyReadiness = cimdKeyService
 	app.CIMDAssertionSigner = cimdclient.NewAssertionSigner(cimdKeyService)
-	app.CIMDMetadataProvider = cimdclient.NewMetadataService(app.ProviderService, cimdKeyService, cimdKeyService, b.config.Server.EndUser.PublicURL)
+	app.CIMDMetadataProvider = cimdclient.NewMetadataService(app.ProviderService, cimdKeyService, cimdKeyService, b.config.Server.EndUser.PublicURL).
+		WithClientName(b.config.ThirdPartyOAuth2.ClientName)
 	if app.ProviderService != nil {
 		app.ProviderService.WithCIMDKeyReadiness(cimdKeyService)
 	}
@@ -1170,7 +1175,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
-		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
+		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger).
+			WithServiceAccountSessions(b.storage.ServiceAccountSessionSweep(), b.storage.AgentGrants(),
+				b.storage.AgentServiceAccountLinks(), time.Now), b.logger)
 
 	agentDetailHandler := consent.NewAgentDetailHandler(app.ConsentService, b.logger, app.SessionTokenService)
 
@@ -1513,6 +1520,29 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		tokenExchangeService.WithCapabilities(app.CapabilityService)
+		storedJWTSource, err := oauth2session.NewStoredJWTSource(encryptor)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create stored JWT source: %w", err)
+		}
+		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
+			b.storage.ServiceAccountSessions(),
+			b.storage.ServiceAccounts(),
+			b.storage.AgentServiceAccountLinks(),
+			encryptor,
+			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
+			time.Now,
+			b.logger,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create service-account session service: %w", err)
+		}
+		tokenExchangeService.WithAgentSubject(tokenexchange.AgentSubjectDependencies{
+			Grants:      b.storage.AgentGrants(),
+			Definitions: b.storage.AgentDefinitions(),
+			Ceilings:    b.storage.ServiceAccountCeilings(),
+			Tokens:      serviceAccountSessions,
+			Now:         time.Now,
+		})
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)

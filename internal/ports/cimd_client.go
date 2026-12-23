@@ -68,6 +68,7 @@ type CIMDClientServiceReader interface {
 // CIMDClientMetadata contains the public Client ID Metadata Document fields.
 type CIMDClientMetadata struct {
 	ClientID                     string   `json:"client_id"`
+	ClientName                   string   `json:"client_name,omitempty"`
 	RedirectURIs                 []string `json:"redirect_uris"`
 	GrantTypes                   []string `json:"grant_types"`
 	ResponseTypes                []string `json:"response_types"`
