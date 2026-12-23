@@ -2,7 +2,7 @@
 
 **Input**: `specs/20261123-194542-decision-model-tool-approvals/` — `spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. `decision-model-research.md` gives the guidance about decision models.
 
-**Status**: No production code exists. The verification of D-02, D-03, D-07, D-14, and D-15 is complete (`research.md`, "Verification record"). The stakeholder approved the three contracts, re-confirmed the post-approval amendments, and explicitly approved the scoped Principle VII exception for YAML-only `questions` on 2026-12-12 (T020). The amendment of `contracts/policy-assessment.md` of 2026-12-22 (the policy function of D-01) waits for the re-confirmation of T132. The ADR is a part of the pull request and has the status Accepted (T014).
+**Status**: No production code exists. The verification of D-02, D-03, D-07, D-14, and D-15 is complete (`research.md`, "Verification record"). The stakeholder approved the three contracts, re-confirmed the post-approval amendments, and explicitly approved the scoped Principle VII exception for YAML-only `questions` on 2026-12-12 (T020). The amendment of `contracts/policy-assessment.md` of 2026-12-22 (the policy function of D-01) was re-confirmed on 2026-12-23 (T132). The ADR is a part of the pull request and has the status Accepted (T014).
 
 **Tests**: The spec and Constitution Principles VIII and XIII require tests. Write each test before its behavior. A test must compile and must fail on a realistic assertion. Do not use pending or skipped cases.
 
@@ -89,7 +89,7 @@ Phase 2e (design system) of the task template has no task, because the feature c
 
 - [ ] T122 [P] Make sure that the contracts add no endpoint and no field to `api/enduser/openapi.yaml` and `api/admin/openapi.yaml`. Make sure that the pending lookup of D-07 uses only a field that the sync response has today (`arguments_hash`). If a contract needs an API change, stop and ask the stakeholder (API-001, API-005, Principles IV and X).
 - [x] T020 Get stakeholder re-confirmation for the post-approval amendments to `contracts/policy-assessment.md`, `contracts/decision-request.md`, and `contracts/assessment-configuration.md` (initially approved 2026-12-12), and explicit maintainer approval for the scoped Principle VII exception keeping `authorization.assessment.questions` YAML-only. Record the confirmation in the "Approval status" line of each contract (API-006, Principles VII and X; confirmed and approved on 2026-12-12).
-- [ ] T132 Get stakeholder re-confirmation for the amendment of `contracts/policy-assessment.md` of 2026-12-22: the policy function `aib.assessment()` replaces the input key `assessment`, the statuses `not_required`, `not_applicable`, and `disabled` are new, an evaluation failure denies the call in each evaluation, and the condition on a policy or data change is removed (D-01, D-05). Record the confirmation in the "Approval status" line of the contract and in the PR description (API-006, Principle X).
+- [x] T132 Get stakeholder re-confirmation for the amendment of `contracts/policy-assessment.md` of 2026-12-22: the policy function `aib.assessment()` replaces the input key `assessment`, the statuses `not_required`, `not_applicable`, and `disabled` are new, an evaluation failure denies the call in each evaluation, and the condition on a policy or data change is removed (D-01, D-05). Record the confirmation in the "Approval status" line of the contract and in the PR description (API-006, Principle X; confirmed on 2026-12-23).
 
 ### Phase 2d: Database Design (Principle IX)
 
@@ -322,15 +322,15 @@ T118 and T088 use different files and can run at the same time. T088b follows T0
 
 One pull request delivers the full feature. Do the phases in this sequence:
 
-1. Complete Phase 0, Phase 1, and Phase 2 (T020 contract re-confirmation and Principle VII exception approval are complete; T132 is open).
+1. Complete Phase 0, Phase 1, and Phase 2 (T020 contract re-confirmation and Principle VII exception approval, and the T132 re-confirmation are complete).
 2. Complete the foundations.
 3. Complete US2, then US3, then US1, then US4.
 4. Complete Phase 7, and do the ten steps of `quickstart.md`.
 
 The stakeholder approved the three contracts of API-006, re-confirmed their post-approval
 amendments, and explicitly approved the scoped Principle VII exception on 2026-12-12 (T020).
-The amendment of the policy contract of 2026-12-22 needs the re-confirmation of T132 before the
-implementation of the policy function starts.
+The stakeholder re-confirmed the amendment of the policy contract of 2026-12-22 on 2026-12-23
+(T132).
 The ADR of T014 has the status Accepted.
 
 Automatic approval is a part of the delivery. It stays disabled by default.

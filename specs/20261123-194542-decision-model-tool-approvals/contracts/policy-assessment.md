@@ -6,7 +6,7 @@
 re-confirmation of post-approval amendments (optional finite `score` and `confidence` with
 `confidence` in 0 to 1) on 2026-12-12 (T020). On 2026-12-22, the stakeholder asked for the
 amendment that replaces the input key `assessment` with the policy function `aib.assessment()`,
-after a review of the pull request (D-01). The re-confirmation of this text is T132.
+after a review of the pull request (D-01), and re-confirmed this text on 2026-12-23 (T132).
 
 This contract extends `specs/020-extproc-opa-authorization/contracts/opa-input-schema.md` and
 `specs/026-extproc-approval-sync/contracts/opa-input-approval.md`. All existing input keys and
