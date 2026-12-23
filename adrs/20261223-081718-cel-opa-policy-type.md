@@ -18,16 +18,18 @@ rewritten in Rego as soon as one check needs governance data.
 
 ## Decision
 
-1. **Third type.** Both policy points accept `cel+opa`. Both engine blocks are then required, and
-   the CEL expression must be explicit and nonempty. `cel` and `opa` do not change. The value is
+1. **Third type.** Both policy points accept `cel+opa`. The CEL expression and an OPA policy source
+   are then required, and the expression must be explicit and nonempty. The decision settings of a
+   rule keep their defaults. `cel` and `opa` do not change. The value is
    exact; `opa+cel` is not an alias.
 2. **Ordered conjunction.** The CEL stage runs first. The OPA stage runs only if CEL allows. The
    policy allows only if both allow. A CEL rejection or fault is final without an OPA decision. An
    OPA denial or fault is final without a CEL fallback.
 3. **Each stage keeps its position.** At token exchange and in the delegation check, the CEL stage
    runs before resource resolution, and the OPA stage runs after resolution with held failures. The
-   approval endpoints run both stages in sequence. In an impersonation rule, both stages run at the
-   existing authorization step.
+   creation and synchronization of approvals run both stages in sequence; consumption of an approval
+   has no caller policy. In an impersonation rule, both stages run at the existing authorization
+   step.
 4. **Each stage keeps its responses.** No response format is added. A CEL rejection is answered as
    under `cel` and an OPA denial as under `opa`, including the difference in the delegation check
    (`403` error or `200 decision: false`).

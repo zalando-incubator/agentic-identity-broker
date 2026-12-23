@@ -412,8 +412,8 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 	if extractor := subjectRole.email; res.category == SubjectCategoryHuman && extractor != nil {
 		// FR-006a: a caller-controlled unverified-subject email is mintable only when the rule's
 		// authorization binds subject_token.email: a CEL predicate that references it, or the
-		// decision of an OPA-only rule, whose policy is then the only control. A signed-subject email (from a verified
-		// issuer) requires no such binding.
+		// decision of an OPA-only rule, whose policy is then the only control. A signed-subject
+		// email (from a verified issuer) requires no such binding.
 		if !subjectUnverified || authz.bindsSubjectField("email") {
 			value, err := extractor.extract(ctx, subjectClaims)
 			if err != nil {
