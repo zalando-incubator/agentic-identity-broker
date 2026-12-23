@@ -64,7 +64,7 @@ just test-integration-postgres
 
 Expected:
 
-- Migration `059` applies, rolls back and applies again. After the up migration every existing
+- Migration `066` applies, rolls back and applies again. After the up migration every existing
   row has `credential_changed_at IS NULL`, and `client_secret_encrypted`,
   `credential_source_transitioned` and session `upstream_client_id` are byte-identical to their
   values before it (DB-003).

@@ -275,8 +275,8 @@ Body rules (FR-011 to FR-015):
 
 Effects of an accepted write: the seven credential columns are replaced; `credential_changed_at`
 is the request time; `credential_source_transitioned` becomes true when the source changes and is
-never reset; the version increases by one. Session rows are not touched, so `upstream_client_id`
-keeps its value (SR-006).
+never reset; the version increases by one. A changed effective stored client ID is recorded as R16a
+states. Session rows are not touched, so `upstream_client_id` keeps its value (SR-006).
 
 **Rationale**: The order makes `428` independent of the body, keeps secrets of unauthenticated or
 unconditional requests unprocessed, and matches the service-account precedent of
@@ -465,7 +465,7 @@ a credential change with no accountable principal fails Principle I.
 
 ## R16 — Stored time of the last credential change
 
-**Decision**: Migration `059_add_service_credential_changed_at` adds the nullable column
+**Decision**: Migration `066_add_service_credential_changed_at` adds the nullable column
 `credential_changed_at TIMESTAMPTZ` to `thirdparty_oauth2_services`, with no default and no
 backfill. The down migration drops it. It is set by service create, by each accepted credential
 write, and by a discovery write that stores a new client. No other schema change is needed: the
@@ -478,6 +478,32 @@ rewrite rows or read secrets. The migration follows the lock and timeout convent
 
 **Alternatives considered**: *Backfill from `updated_at`.* Rejected by DB-001: it would present a
 configuration change as a credential change.
+
+## R16a — Reconciliation with `main` after the contract was confirmed
+
+**Decision**: The following facts on `main` are newer than the design documents. Each has one answer that keeps the
+confirmed contract:
+
+| Fact on `main` | Effect on this feature |
+|---|---|
+| Migrations `059` to `065` exist | The new pair has the next free number, `066`. The Review Item keeps its ID, DB-059. |
+| The Admin API is at `4.4.0` | The delta is stated against `4.4.0`. The target stays `5.0.0`. |
+| `20261212-221836-client-id-session-invalidation` is accepted | A credential write that changes the effective stored client ID also increments `client_identity_epoch` and appends one row to `service_client_identity_changes`, in the same transaction. |
+| The same decision: a refresh reads the service inside the transaction that stays open across the provider call | Migration `066` takes its exclusive lock with the bounded retry of `062`, not with the single `NOWAIT` attempt of `058`. |
+
+`model.EffectiveClientIDChange` stays the one rule for such a change, and the domain service applies
+it to the entity whose version it writes at. `ReplaceCredential` of the scoped writer takes the
+change as an argument, and the adapter assigns the epoch. The discovery-backed configuration write
+(R9) keeps `UpdateWithClientIdentityChange` for a new registration. A configuration write of an
+operator-managed service changes no client ID, so it records nothing. The write touches no session
+row: a session of an earlier client ID becomes invalid through the derived rule of that ADR, and its
+`upstream_client_id` keeps its value (SR-006).
+
+**Rationale**: Principle II. Without the epoch, a credential write would restore a session after an
+A → B → A change of the client ID, against decision 3 of that ADR.
+
+**Alternatives considered**: *Let the adapter detect the change from the locked row.* Rejected: the
+rule belongs to the domain, and `UpdateWithClientIdentityChange` already divides the work this way.
 
 ## R17 — Errors
 

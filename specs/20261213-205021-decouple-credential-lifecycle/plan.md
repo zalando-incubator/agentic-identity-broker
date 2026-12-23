@@ -13,7 +13,7 @@ Today one `PUT` replaces a service's configuration and its credential together, 
 configuration work can overwrite or erase a production secret. This feature gives each entity
 that holds secret material two writes: a configuration write that cannot touch a secret, and a
 credential write on a `credential` resource. Reads show non-secret credential metadata and no
-placeholder. The Admin API moves from `4.1.0` to `5.0.0`.
+placeholder. The Admin API moves from `4.4.0` to `5.0.0`.
 
 - **Two operations in the existing domain service.** `ThirdpartyOAuth2ProviderService` gets a
   configuration write and a credential write in place of `Update`. The entity keeps its flat
@@ -44,7 +44,7 @@ placeholder. The Admin API moves from `4.1.0` to `5.0.0`.
 - **Service accounts follow the rule.** The update loses `credential`; a credential-only
   operation reuses the present validation, encryption and no-change detection. No schema change
   ([R13](./research.md#r13--service-accounts)).
-- **One new column.** Migration `059` adds the nullable `credential_changed_at`
+- **One new column.** Migration `066` adds the nullable `credential_changed_at`
   ([R16](./research.md#r16--stored-time-of-the-last-credential-change)).
 - **Two typed audit records.** `service.thirdparty.credential_changed` and
   `service.thirdparty.credential_rejected` enter the domain event ledger when it is enabled; two
@@ -62,7 +62,7 @@ placeholder. The Admin API moves from `4.1.0` to `5.0.0`.
 existing `internal/domain/domainevent` package. No new dependency.
 
 **Storage**: PostgreSQL. One new nullable column, `thirdparty_oauth2_services.credential_changed_at`,
-in migration `059_add_service_credential_changed_at.{up,down}.sql`. `service_accounts` is
+in migration `066_add_service_credential_changed_at.{up,down}.sql`. `service_accounts` is
 unchanged.
 
 **Testing**: Go unit tests with testify (model, domain service, handlers); PostgreSQL integration
@@ -110,7 +110,7 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
 - [x] **Config Examples**: No new keys. `examples/config/README.md` changes only the sentence that
   describes the registration request.
 - [x] **Helm Deployment Contract**: No values or template change. The existing migration Job
-  applies `059`. `charts/agentic-identity-broker/README.md` changes two sentences that describe
+  applies `066`. `charts/agentic-identity-broker/README.md` changes two sentences that describe
   Admin API requests.
 - [x] **API Design First**:
   [contracts/admin-credential-openapi.yaml](./contracts/admin-credential-openapi.yaml) defines
@@ -119,8 +119,8 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
 - [ ] **API Changes**: Open until the maintainer confirms the contract and the
   [Review Items](#review-items) in writing (spec API-005). This is required before
   implementation, not before planning; the new ADR records the confirmation.
-- [x] **Database Design**: `059_add_service_credential_changed_at.{up,down}.sql`, go-migrate
-  naming, atomic ([schema](./data-model.md#postgresql-schema--migration-059_add_service_credential_changed_at)).
+- [x] **Database Design**: `066_add_service_credential_changed_at.{up,down}.sql`, go-migrate
+  naming, atomic ([schema](./data-model.md#postgresql-schema--migration-066_add_service_credential_changed_at)).
 - [x] **E2E Acceptance Tests**: Planned for all 58 scenarios before implementation
   ([Testing Strategy](#testing-strategy)).
 - [x] **E2E Test Mapping**: One `It()` per scenario ([Scenario Mapping](#scenario-mapping)).
@@ -153,7 +153,7 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
   describes the new contract and the migration from 4.x (FR-031); the pages listed in
   [R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository) are corrected.
   `docs/` gets no operational or implementation content.
-- [x] **Migration Testing**: Integration tests cover apply, rollback and reapply of `059`, and
+- [x] **Migration Testing**: Integration tests cover apply, rollback and reapply of `066`, and
   that it changes no secret, marker or session column.
 - [x] **Hexagonal Architecture**: Rules, guards, comparison and audit are in `internal/domain`.
   Handlers parse input, detect member presence and map errors. The new port is implemented by the
@@ -229,8 +229,8 @@ adrs/040-protected-resource-discovery-and-dcr.md                 # partly supers
 adrs/20261125-154231-service-accounts-stored-jwt.md              # partly superseded note
 
 migrations/
-├── 059_add_service_credential_changed_at.up.sql
-└── 059_add_service_credential_changed_at.down.sql
+├── 066_add_service_credential_changed_at.up.sql
+└── 066_add_service_credential_changed_at.down.sql
 
 internal/
 ├── domain/
@@ -302,7 +302,7 @@ one test file changes; no production code there changes.
 |-------|---------|------------------|
 | **Phase 0** | Pre-implementation refactoring | Split configuration validation from credential validation; no behaviour change |
 | **Phase 1** | Setup | None beyond the branch; no dependency |
-| **Phase 2** | Design Preconditions | Stakeholder confirmation; new ADR and supersession notes; glossary; `api/admin/openapi.yaml` `5.0.0`; migration `059` with its tests; the 58 E2E tests in the red phase |
+| **Phase 2** | Design Preconditions | Stakeholder confirmation; new ADR and supersession notes; glossary; `api/admin/openapi.yaml` `5.0.0`; migration `066` with its tests; the 58 E2E tests in the red phase |
 | **Phase 2.5** | Foundational infrastructure | `CredentialChangedAt` and `ServiceCredentialMetadata`; the scoped-writer port and its two statements; non-decrypting reads; the new response shape and create with nested `credential`; fixtures and scripts on the new contract |
 | **Phase 3** | User Story 1 (P1) | Configuration write keeps the credential for every mode and refuses a credential member with `400`, so that no phase accepts and ignores one |
 | **Phase 4** | User Story 2 (P1) | Echo rule, destination rule and conversion rules (`409`); the refused members are complete from Phase 3 |
@@ -435,8 +435,8 @@ unit test.
   `credential`), `fixtures.ServiceAccountUpdateBody` (no credential).
 - New fixtures: `fixtures.ServiceCredentialWrite(mode, ...)` for each credential mode, and a
   service-account credential document builder. A service "set before this feature" (US4.6 / SC-008)
-  is seeded at schema `058` through `bootstrap.NewPostgresFixtureAtVersion(ctx, 58)` and upgraded
-  with `fixture.MigrateTo(59)` before booting the E2E server.
+  is seeded at schema `065` through `bootstrap.NewPostgresFixtureAtVersion(ctx, 65)` and upgraded
+  with `fixture.MigrateTo(66)` before booting the E2E server.
 - Synthetic values only; the secrets under test are distinct strings so that the absence checks
   are exact.
 

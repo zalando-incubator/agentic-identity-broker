@@ -21,6 +21,7 @@ change through different writes.
 | Filesystem binding key | `CanonicalID` of a service with source `filesystem` | credential write with source `filesystem` (FR-035); the configuration write for every other service |
 | Flavor boundary | `Flavor` to or from `google` | credential write |
 | Bookkeeping | `ID`, `Version`, `CreatedAt`, `UpdatedAt` | every accepted write |
+| Client identity history | `ClientIdentityEpoch` and its change rows (`20261212-221836-client-id-session-invalidation`) | credential write and discovery write that change the effective stored client ID |
 
 New field:
 
@@ -195,7 +196,9 @@ Accepted write, by what the request states:
 | any operator credential on a discovery-backed service | discovery source, DCR credential and discovery timestamps are cleared |
 
 Always: `CredentialChangedAt` is the request time, `Version` increases by one, `UpdatedAt` is the
-request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
+request time, and `CredentialSourceTransitioned` is `stored OR source changed`. When
+`model.EffectiveClientIDChange` reports a change, the write also records it in the client identity
+history.
 
 ### Service-account configuration write (`PUT .../service-accounts/{service-account-id}`)
 
@@ -225,15 +228,15 @@ request time, and `CredentialSourceTransitioned` is `stored OR source changed`.
 | Method | Contract |
 |---|---|
 | `UpdateConfiguration(ctx, entity, expectedVersion)` | Writes configuration columns, `updated_at` and `version + 1` when the stored version equals `expectedVersion`. Replaces protected resources under the present rule. Keeps the present session-count conflicts. Never writes a credential column. |
-| `ReplaceCredential(ctx, entity, expectedVersion)` | Writes the credential columns, `credential_changed_at`, `updated_at`, `version + 1`, and the destination, flavor, binding-key (`canonical_id`) and discovery columns that the write changes, when the stored version equals `expectedVersion`. For a Google-flavor entity it always writes the key-defined client ID and token endpoint and the validated issuer (retained when nonempty, derived when empty). Keeps the present session-count conflicts. Never writes another configuration column. |
+| `ReplaceCredential(ctx, entity, expectedVersion, identityChange)` | Writes the credential columns, `credential_changed_at`, `updated_at`, `version + 1`, and the destination, flavor, binding-key (`canonical_id`) and discovery columns that the write changes, when the stored version equals `expectedVersion`. For a Google-flavor entity it always writes the key-defined client ID and token endpoint and the validated issuer (retained when nonempty, derived when empty). Keeps the present session-count conflicts. When `identityChange` is set, increments `client_identity_epoch` and appends the change row in the same transaction ([R16a](./research.md#r16a--reconciliation-with-main-after-the-contract-was-confirmed)). Never writes another configuration column. |
 
 Errors are `storage.StorageError` values: `not_found`, and `conflict` that wraps the present
 version and session sentinels. The interface is marked `//repolint:drivenport`.
 
 `ThirdpartyOAuth2ProviderRepository` is unchanged in shape. Its `Create`, its read methods and
-its full-row `Update` also carry `credential_changed_at`. Its `Update` stays for the
-discovery-backed configuration write only, and writes the client columns and
-`credential_changed_at` in one conditional statement (FR-036).
+its full-row `Update` and `UpdateWithClientIdentityChange` also carry `credential_changed_at`. The
+full-row writes stay for the discovery-backed configuration write only, and write the client columns
+and `credential_changed_at` in one conditional statement (FR-036).
 
 `ServiceAccountRepository` is unchanged.
 
@@ -252,22 +255,21 @@ Removed: `requestsStoredSecretRetention`, `retainStoredClientSecret`,
 
 The names are working names for the tasks; the contracts above are what the plan fixes.
 
-## PostgreSQL schema — migration `059_add_service_credential_changed_at`
+## PostgreSQL schema — migration `066_add_service_credential_changed_at`
 
-Up, in one transaction, with the lock convention of `058_capability_metadata`:
+Up, in one transaction, with the bounded lock retry of `062_client_identity_epoch`:
 
 ```sql
-SET LOCAL statement_timeout = '1s';
+LOCK TABLE thirdparty_oauth2_services IN ACCESS EXCLUSIVE MODE NOWAIT;  -- up to 40 attempts, 250 ms apart
 
-DO $migration$
-BEGIN
-    LOCK TABLE thirdparty_oauth2_services IN ACCESS EXCLUSIVE MODE NOWAIT;
-
-    ALTER TABLE thirdparty_oauth2_services
-        ADD COLUMN credential_changed_at TIMESTAMPTZ;
-END
-$migration$;
+ALTER TABLE thirdparty_oauth2_services
+    ADD COLUMN credential_changed_at TIMESTAMPTZ;
 ```
+
+A token refresh reads the service in a transaction that stays open across the provider call
+(`20261212-221836-client-id-session-invalidation`, decision 6), so a single `NOWAIT` attempt, as in
+`058_capability_metadata`, would often fail. The retry never queues an exclusive lock behind live
+traffic.
 
 Down drops the column under the same lock. There is no default, no backfill and no index: the
 column is read with its row and never filtered on. The migration reads no row, so it cannot touch

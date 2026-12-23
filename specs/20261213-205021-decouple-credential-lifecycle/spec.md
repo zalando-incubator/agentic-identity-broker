@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-13
 
-**Status**: Draft
+**Status**: Approved on 2026-12-23 by a core maintainer in pull request #737 (`adrs/20261223-153900-separate-credential-writes.md`, Confirmation)
 
 **Input**: Issue #694, "Rework Admin API to decouple service credential lifecycle from PUT /api/services/{service-id}", and its scope comment that adds service accounts and asks for one symmetric rule.
 

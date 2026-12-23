@@ -1,6 +1,6 @@
 # Keep the Stored Client Secret on Service PUT
 
-**Status**: Accepted
+**Status**: Superseded by [20261223-153900-separate-credential-writes](20261223-153900-separate-credential-writes.md)
 **Date**: 2026-12-02
 
 ## Context

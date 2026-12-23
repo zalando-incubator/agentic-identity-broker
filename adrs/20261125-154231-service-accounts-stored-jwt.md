@@ -3,6 +3,8 @@
 **Status**: Accepted
 **Date**: 2026-11-25
 
+**Superseded in part**: [20261223-153900-separate-credential-writes](20261223-153900-separate-credential-writes.md) removes the credential from the service-account update (decision 7). A credential write replaces it, addressed by UUID and with a required `If-Match`. Everything else stays in force.
+
 ## Context
 
 Third-party services hold only a user-facing OAuth client. Issue #478 designs agents acting on their own behalf in seven steps. Its first step, issue #471, adds a service account: a provider-issued machine credential attached to one service, with a scope ceiling, that agents can later be bound to (#472) and that token exchange later hands out (#473).
