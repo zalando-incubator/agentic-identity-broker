@@ -127,16 +127,25 @@ func (c *checker) run() {
 		}
 	}
 	c.report = true
+	flow := c.valueFlow(files)
 	var spread map[ast.Expr][]sliceSpan
 	if !c.isPrincipalLogExempt() {
-		spread = c.spreadSlices(files)
+		var spreads []ast.Expr
+		for _, f := range files {
+			for node := range ast.Preorder(f) {
+				if call, ok := node.(*ast.CallExpr); ok && call.Ellipsis.IsValid() && c.callsSlog(call) {
+					spreads = append(spreads, call.Args[len(call.Args)-1])
+				}
+			}
+		}
+		spread = flow.sources(spreads...)
 	}
 	for _, f := range files {
 		c.walkFile(f)
 		if spread != nil {
-			c.checkPrincipalLogs(f, spread)
+			c.checkPrincipalLogs(f, flow, spread)
 		}
-		c.checkEventKeys(f)
+		c.checkEventKeys(f, flow)
 	}
 }
 
@@ -462,23 +471,32 @@ func (c *checker) checkCredential(ctx *funcCtx, arg ast.Expr) {
 // derives reports whether expr is a value of the target type, a conversion of one, the result of
 // one of its methods, or a concatenation or fmt.Sprint* formatting that includes one.
 func (c *checker) derives(expr ast.Expr, target qualifiedType) bool {
+	return c.derivesThrough(expr, target, nil)
+}
+
+// derivesThrough is derives that also asks variable, when it is not nil, about each variable that
+// is not of the target type.
+func (c *checker) derivesThrough(expr ast.Expr, target qualifiedType, variable func(*ast.Ident) bool) bool {
 	expr = ast.Unparen(expr)
 	if t := c.info.TypeOf(expr); t != nil && isNamed(t, target.path, target.name) {
 		return true
 	}
+	if name, ok := expr.(*ast.Ident); ok {
+		return variable != nil && variable(name)
+	}
 	if bin, ok := expr.(*ast.BinaryExpr); ok {
-		return c.derives(bin.X, target) || c.derives(bin.Y, target)
+		return c.derivesThrough(bin.X, target, variable) || c.derivesThrough(bin.Y, target, variable)
 	}
 	call, ok := expr.(*ast.CallExpr)
 	if !ok {
 		return false
 	}
 	if tv, ok := c.info.Types[call.Fun]; ok && tv.IsType() {
-		return len(call.Args) == 1 && c.derives(call.Args[0], target)
+		return len(call.Args) == 1 && c.derivesThrough(call.Args[0], target, variable)
 	}
 	if fn, _ := typeutil.Callee(c.info, call).(*types.Func); fn != nil && isFunc(fn, pkgFmt, "") && strings.HasPrefix(fn.Name(), "Sprint") {
 		for _, arg := range call.Args {
-			if c.derives(arg, target) {
+			if c.derivesThrough(arg, target, variable) {
 				return true
 			}
 		}
@@ -486,7 +504,7 @@ func (c *checker) derives(expr ast.Expr, target qualifiedType) bool {
 	}
 	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
 		if s := c.info.Selections[sel]; s != nil && s.Kind() == types.MethodVal {
-			return c.derives(sel.X, target)
+			return c.derivesThrough(sel.X, target, variable)
 		}
 	}
 	return false
