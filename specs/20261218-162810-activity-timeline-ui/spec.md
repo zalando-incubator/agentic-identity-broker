@@ -284,8 +284,8 @@ reduced-motion preference set.
   (US4.3).
 - The browser cannot keep the choice (storage is blocked or full): the flag stays off, and the
   web UI shows no error.
-- The stored choice has a value other than "on" (for example, after a manual edit): the flag is
-  off.
+- The stored text is not exactly the text that the web UI writes for "on" (for example, after a
+  manual edit): the flag is off.
 - The user clears the browser data, or uses a private window or another browser profile: the
   flag is off there.
 - Several people use one browser profile: the flag applies to all of them. It holds no personal
@@ -1010,8 +1010,9 @@ activity to show. She does not see an error that asks her to try again.
 - **FR-023**: When the last response has a continuation cursor and the page has fewer entries
   than the limit of FR-028, the page MUST show the control "Load older activity" below the
   entries. Otherwise the page MUST NOT show it.
-- **FR-024**: While a request for older activity is pending, the entries MUST stay, and the
-  control MUST be disabled and MUST show "Loading older activity".
+- **FR-024**: While a request for older activity is pending, the entries MUST stay. The control
+  MUST show "Loading older activity", MUST be exposed as disabled to assistive technology, MUST
+  ignore activation, and MUST keep keyboard focus.
 - **FR-025**: When a request for older activity fails, the entries MUST stay in place, and the
   page MUST show "Older activity could not be loaded." and the control "Try again" where the load
   control was. "Try again" MUST send the same request again.
@@ -1168,7 +1169,9 @@ sequenceDiagram
   assistive technology can reach from the list.
 - **FE-004**: All controls MUST work with the keyboard and MUST have a visible focus indicator.
 - **FE-005**: After older entries are added, keyboard focus MUST be on the first newly added
-  entry. After a failed request for older activity, focus MUST be on "Try again". Focus MUST
+  entry. After a failed request for older activity, focus MUST be on "Try again".
+  When a response adds no entry, focus MUST stay on the control, or move to the text that replaces
+  it. After "Try again" for the first request, focus MUST move to the timeline region. Focus MUST
   never move to the start of the page because of a load.
 - **FE-006**: The page MUST announce results and failures to assistive technology without moving
   focus for the announcement: "N older events loaded" as a status message, and failures as an
@@ -1260,6 +1263,7 @@ sequenceDiagram
 - **Narrow navigation**: The existing navigation is hidden below a width threshold and has no
   replacement there. This feature adds the Activity link to the existing navigation and does not
   add navigation for narrow widths (issue #131). The page itself works at 320 CSS pixels.
+  The feature makes the shared header fit that width, because the page cannot do so otherwise.
 - **E2E means**: Each browser test starts with a new browser profile, so the flag is off. A test
   switches it on by a visit with the parameter. Tests make single activity requests slow or
   failing by intercepting them in the browser, as existing browser tests do. They store many

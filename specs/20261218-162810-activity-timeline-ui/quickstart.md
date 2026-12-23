@@ -72,6 +72,10 @@ just web-dev    # web UI on port 3000; the proxy signs you in as dev@example.com
 | 8 | Open `http://localhost:3000/activity?feature.activity=off` | "Page Not Found", no Activity link, the address is `/activity` |
 | 9 | Stop the broker, set `domain_events.enabled: false`, start it, and repeat step 3. Select **Activity** | "Activity is not available." without a "Try again" control |
 
+**Times**: Use the built web UI without network throttling. In step 3, the Activity link is visible
+less than 5 seconds after you enter the address (SC-001). In step 5, the first entry is visible
+within 2 seconds after you select **Activity** (SC-002). Report both times.
+
 In the development server, React StrictMode sends the first activity request two times
 ([research R9](./research.md#r9--timeline-state-and-request-rules)). Do not check request counts
 there. The browser acceptance tests check them with the built web UI.

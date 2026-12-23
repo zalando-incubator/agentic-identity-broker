@@ -63,10 +63,8 @@ parameter. The value `on` stores the text `true`. The value `off` removes the en
   nothing in the default state (FR-005, SR-005).
 - One name for the parameter and the stored key makes the flag easy to find in the browser tools.
 
-**Note on the spec**: An edge case of the spec says "the stored choice has a value other than
-`on`". This plan reads `on` there as the state of the flag, not as the stored text. The stored
-text for that state is `true`. A manual edit to any other text, `on` included, gives the state
-off. Approval item STORE in [plan.md](./plan.md#approval-items).
+A manual edit to any other text, `on` included, gives the state off. Approval item STORE in
+[plan.md](./plan.md#approval-items).
 
 **Alternatives considered**:
 
@@ -191,8 +189,11 @@ schemas `ActivityPage`, `ActivityEntry`, and `EventReference` of `api/enduser/op
 - The service does not use `apiCache` (SR-005, FR-031).
 - The service sends no parameter other than `limit` and `cursor` (FR-012). The broker rejects
   every other query parameter with `400`.
-- The existing response interceptor turns an error into an `ApiError` with the status. The page
-  reads only the status. It never shows the message of a response (FR-021, SR-007).
+- The existing response interceptor turns `401`, `403`, `404`, `409`, `410`, `5xx`, and a missing
+  response into an `ApiError` with a status (`0` without a response). For `400` it rejects with the
+  response body, which has no `status`. The page needs only the status `404`. It handles every
+  other value, and an absent one, as a failed request. It never shows the message of a response
+  (FR-021, SR-007).
 
 **Rationale**: This is the pattern of `sessions.ts` and `approvals.ts`. The interceptor already
 gives the status `404` that FR-022 needs.
@@ -278,8 +279,9 @@ character as one space.
   activity, focus moves to "Try again".
 - One `role="status"` region, which stays in the page, announces "Loading activity" and
   "N older events loaded" ("1 older event loaded" for one). Failures are `role="alert"` (FE-006).
-- The control for older activity is a design-system `Button`. While the request is pending it is
-  disabled and has the label "Loading older activity" (FR-024).
+- The control for older activity is a design-system `Button`. While the request is pending it has
+  `aria-disabled="true"`, ignores activation, and has the label "Loading older activity" (FR-024).
+  It does not use the native `disabled` attribute: a browser removes focus from a disabled button.
 
 **Rationale**: A live region that is in the page before its text changes is announced reliably.
 Focus on the first new entry keeps a keyboard user at the reading position (US3.4).
@@ -315,6 +317,13 @@ activity API (Constitution XI, spec "Component Classification").
   `prefers-reduced-motion: reduce`. The rule also applies to the other pages. This is the minimum
   correction for the feature path (Constitution, Feature Scope). Approval item MOTION in
   [plan.md](./plan.md#approval-items).
+
+**Header at 320 CSS pixels** (FE-007, US5.1): the `Header` function of `AppLayout.tsx` is about
+650 pixels wide in a 320 pixel viewport. Its title renders larger than its `text-base` class, and
+its user block does not shrink. Below `md`, the feature hides the name and email, removes the
+padding and border of the user block, reduces the gap, and applies the `text-base` size to the
+title. This is the minimum correction for the feature path. Approval item HEADER in
+[plan.md](./plan.md#approval-items).
 
 **Alternative considered**: Leave the page animation and limit US5.2 to elements inside the
 timeline. Rejected: the user sees the timeline move, and FE-008 allows no animation of it.

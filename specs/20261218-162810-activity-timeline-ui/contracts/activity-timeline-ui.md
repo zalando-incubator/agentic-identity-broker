@@ -21,8 +21,9 @@ those of the spec. A change of a text here needs a change of the spec first.
 main
 ├── h1 "Activity"
 ├── p  "What happened on your account, newest first."
-├── status region (role="status", always in the page)
-├── one of: loading placeholders | empty state | error state | not-available state | list
+├── status region (role="status", data-testid="activity-status", always in the page):
+│   "Loading activity" | empty state | not-available state | "N older events loaded" | no text
+├── one of: loading placeholders | error state | list | nothing
 │   └── ol (role="list", data-testid="activity-timeline")
 │       └── li (data-testid="activity-entry", tabindex="-1"), one for each entry
 │           ├── title (text)
@@ -30,6 +31,9 @@ main
 │           └── dl, one dt/dd pair for each reference group
 └── footer area (data-testid="activity-footer"), only below a list
 ```
+
+`EmptyState` is inside the status region and gets `role={undefined}` and `aria-live={undefined}`, so
+the page has one status region. Its title stays an `h3`, as on the other pages.
 
 **Entry** (FR-013 to FR-018):
 
@@ -55,7 +59,7 @@ main
 | First request failed | "Activity could not be loaded." | alert | button "Try again" |
 | Not available | "Activity is not available." and "This installation does not offer activity." | status | none |
 | Entries, older exist | the list | — | button "Load older activity" |
-| Loading older | the list | — | disabled button "Loading older activity" |
+| Loading older | the list | — | button "Loading older activity" with `aria-disabled="true"` |
 | Older request failed | the list and "Older activity could not be loaded." | alert | button "Try again" |
 | End of history | the list and "No older activity" | — | none |
 | Limit reached | the list and "Showing your 200 most recent events. Older activity is not shown." | — | none |
@@ -74,14 +78,20 @@ main
 | Older entries added | on the first new entry (`li`) | status "N older events loaded"; "1 older event loaded" for one |
 | Older request failed | on "Try again" in the footer area | the alert text |
 | First request failed | not moved | the alert text |
-| A response adds no entry | not moved | none |
+| A response adds no entry, control stays | stays on the control | none |
+| A response adds no entry, control is removed | on the text that replaces it (`tabindex="-1"`) | none |
+| "Try again" after a failed first request | on the timeline region (`tabindex="-1"`) | status "Loading activity" |
+
+The states `ready`, `loadingOlder`, and `olderFailed` use the same button element with a different
+label, so focus survives the change. The button never has the native `disabled` attribute. The
+timeline region is the root element of `ActivityTimeline`.
 
 Focus never moves to the start of the page because of a load (FE-005). Every control works with
 the Tab, Enter, and Space keys and has the focus indicator of the design system (FE-004).
 
 ## Layout rules
 
-- At a viewport width of 320 CSS pixels the document has no horizontal scrolling (FE-007).
+- At a viewport width of 320 CSS pixels the document and `<main>` have no horizontal scrolling (FE-007).
 - A title, a time, and a name wrap inside the entry. No text is cut off or replaced by an
   ellipsis.
 - With `prefers-reduced-motion: reduce`, no animation runs on the timeline, on an element inside

@@ -46,10 +46,11 @@ below are the decisions of this plan that the maintainer must confirm before Pha
 |---|---|---|---|
 | LIB | Add four OpenFeature packages to `web/package.json` (Apache-2.0, 9.4 kB gzip). The `localStorage` provider has a version below `1.0.0`. | [research R1](./research.md#r1--flag-library) | Open. Recommended |
 | ADR | Add one ADR with the slug `web-ui-preview-flags`. It extends `006-frontend-stack` and records the mechanism, the library, the rule "never an access control", and the removal of a flag. | [research R15](./research.md#r15--one-adr-for-the-preview-flag-mechanism) | Open. Recommended |
-| STORE | The stored key is `feature.activity`. The stored text for "on" is `true`; "off" removes the entry. The edge case "a value other than `on`" of the spec then means the state, not the stored text. | [research R2](./research.md#r2--flag-type-stored-key-and-stored-value) | Open. Recommended |
+| STORE | The stored key is `feature.activity`. The stored text for "on" is `true`; "off" removes the entry. | [research R2](./research.md#r2--flag-type-stored-key-and-stored-value) | Open. Recommended |
 | PARAM | A parameter that FR-006 ignores stays in the address. Only an applied parameter is removed. | [research R4](./research.md#r4--reading-the-parameter-and-changing-the-address) | Open. Recommended |
 | A11Y | The automated accessibility check of FR-032 and SC-008 is a Vitest run of the stories. It does not measure color contrast. Contrast is checked one time in the accessibility panel of Storybook. No Storybook job is added to CI. | [research R13](./research.md#r13--storybook-story-and-its-accessibility-check) | Open. Recommended |
 | MOTION | One CSS rule switches off the page entry animation of `AppLayout` for the reduced-motion preference. The rule applies to every page, not only to `/activity`. | [research R12](./research.md#r12--design-system) | Open. Recommended |
+| HEADER | Below the `md` width, the shared header hides the user's name and email, keeps the avatar, and uses a smaller title and gap. This applies to every page. Without it, each page is wider than 320 CSS pixels. Navigation at narrow widths stays with #131. | [research R12](./research.md#r12--design-system) | Open. Recommended |
 | RED-US2.1 | US2.1 describes the default state (no link, no page, no request). This is also the state before the feature, so its test passes before the implementation. | [Complexity Tracking](#complexity-tracking) | Open. Recommended to accept |
 
 No approval is inferred. The feature changes no API, so Principle X needs no API confirmation.
@@ -158,7 +159,7 @@ web/src/components/activity/                            # new
 ├── ActivityTimeline.stories.test.tsx                   # stories as tests, accessibility
 └── *.test.ts, *.test.tsx
 web/src/pages/ActivityPage.tsx                          # new: lazy route component
-web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on
+web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on; header fits 320 pixels
 web/src/styles/index.css                                # reduced-motion rule for the entry animation
 tests/e2e/frontend/activity_timeline_test.go            # new: 22 scenarios
 tests/e2e/pages/activity_page.go                        # new: page object
@@ -201,7 +202,7 @@ exercise.
 | **Phase 8** | Story and documents | Customizable | Storybook story with its test (FR-032), end-user page (FR-033) |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** | Documents of research R16, `just check`, the full gate |
 
-- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, and one CSS rule.
+- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link and the narrow-width classes of the header to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, and one CSS rule.
 - [x] Phase 2.7 (entity boilerplate): skip. The feature adds no domain entity, no port, no repository, and no handler.
 
 ## Detailed Implementation Phases
@@ -304,7 +305,8 @@ an error body in the output, and no state change after unmount.
 
 Check the wrap rules of the entry and the footer area at 320 pixels. Add the `motion-reduce`
 variants to the placeholders and the reduced-motion rule for the entry animation in
-`web/src/styles/index.css` (approval item MOTION).
+`web/src/styles/index.css` (approval item MOTION). Make the shared header fit 320 pixels below the
+`md` width (approval item HEADER).
 
 **Exit**: US5.1 and US5.2 pass.
 
@@ -379,7 +381,7 @@ precondition (ledger on, ledger off) → one `It` for each scenario. Each `It` h
 | US4.2 | `It("should keep the entries when a request for older activity fails")` | 30 seeded; request for older activity answered with `500`, then continued | `activity_older_request_failed`, `activity_older_request_retried` |
 | US4.3 | `It("should show that activity is not available when the ledger is off")` | Broker with `domain_events.enabled: false`; request counter | `activity_not_available` |
 | US4.4 | `It("should ignore a response that arrives after the user left the page")` | Held first request, then `500` after the user selected "Agent Delegations" | `activity_left_page_no_error` |
-| US5.1 | `It("should work at a viewport width of 320 CSS pixels")` | 30 seeded; viewport 320 pixels; document and entry scroll widths | `activity_narrow_viewport` |
+| US5.1 | `It("should work at a viewport width of 320 CSS pixels")` | 30 seeded; viewport 320 pixels; scroll widths of the document, `<main>`, the footer area, and each entry | `activity_narrow_viewport` |
 | US5.2 | `It("should run no animation with the reduced-motion preference")` | 30 seeded; `EmulateMedia`; `document.getAnimations()` | `activity_reduced_motion` |
 
 **Red Phase Requirements**: As in the plan template. No `XIt`, `PIt`, or `Skip()`. Assertions

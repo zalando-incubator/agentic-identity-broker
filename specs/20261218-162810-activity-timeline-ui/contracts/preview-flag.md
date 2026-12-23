@@ -122,7 +122,9 @@ export function usePreviewFlag(name: PreviewFlagName): boolean;
 
 - `web/src/main.tsx` calls `startPreviewFlags()` one time, before it renders.
 - `web/src/App.tsx` renders `OpenFeatureProvider` and `PreviewFlagsProvider` above the router.
-- No component imports from `@openfeature/*` except `PreviewFlagsProvider`. No component reads
-  `localStorage` or the query string for a flag.
+- Only `PreviewFlagsProvider` uses a flag hook of `@openfeature/react-sdk`. `App.tsx` imports only
+  `OpenFeatureProvider` from it, and `bootstrap.ts` imports the Web SDK and the provider package. No
+  other production module imports from `@openfeature/*`. No component reads `localStorage` or the
+  query string for a flag.
 - A component test sets a flag with `OpenFeatureTestProvider` of the React SDK around
   `PreviewFlagsProvider`.
