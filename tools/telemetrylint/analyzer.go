@@ -127,9 +127,15 @@ func (c *checker) run() {
 		}
 	}
 	c.report = true
+	var spread map[ast.Expr][]sliceSpan
+	if !c.isPrincipalLogExempt() {
+		spread = c.spreadSlices(files)
+	}
 	for _, f := range files {
 		c.walkFile(f)
-		c.checkPrincipalLogs(f)
+		if spread != nil {
+			c.checkPrincipalLogs(f, spread)
+		}
 		c.checkEventKeys(f)
 	}
 }

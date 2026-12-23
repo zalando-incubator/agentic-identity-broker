@@ -175,6 +175,12 @@ func appendCompletesEventPair(ctx context.Context, logger *slog.Logger, definiti
 	args = append(args, "event")
 	args = append(args, definition)
 	logger.InfoContext(ctx, "record", args...)
+	paren := []any{"event"}
+	(paren) = append((paren), definition)
+	logger.InfoContext(ctx, "record", paren...)
+	badParen := []any{"action"}
+	(badParen) = append((badParen), definition) // want `event-key: a domainevent.Definition value is logged`
+	logger.InfoContext(ctx, "record", badParen...)
 }
 
 func wrappedValue(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
@@ -222,6 +228,17 @@ func spreadGroup(ctx context.Context, logger *slog.Logger, definition domaineven
 	logger.InfoContext(ctx, "record", slog.Group("details", args...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
 	logger.InfoContext(ctx, "record", slog.Group("", args...))
 	logger.InfoContext(ctx, "record", args...)
+	appended := []any{}
+	appended = append(appended, "event", definition)
+	logger.InfoContext(ctx, "record", slog.Group("details", appended...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	appendedAttr := []slog.Attr{}
+	appendedAttr = append(appendedAttr, slog.Any("event", definition))
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", appendedAttr...))                              // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("details", append([]any{"count", 1}, "event", definition)...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	replaced := []any{}
+	replaced = append(replaced, "event", definition)
+	replaced = []any{"count", 1}
+	logger.InfoContext(ctx, "record", slog.Group("details", replaced...))
 }
 
 func inlineGroup(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {

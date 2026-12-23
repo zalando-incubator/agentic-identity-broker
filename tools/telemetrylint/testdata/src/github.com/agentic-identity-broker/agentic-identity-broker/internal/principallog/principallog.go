@@ -76,16 +76,20 @@ func aligned(ctx context.Context, logger *slog.Logger, raw string, dynamic any) 
 
 // rendered holds a principal that is a string under a key that is not reserved.
 func rendered(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
-	logger.InfoContext(ctx, "owner", slog.String("owner", p.String()))        // want `principal-log: a principal is logged as a string; log the id.Principal value under a reserved key \(LOGGING.md section 5.1\)`
-	logger.InfoContext(ctx, "owner", slog.String(ownerKey, string(p)))        // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", "owner", p.String())                     // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", "owner", label(p))                       // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", "owner", "user:"+string(p))              // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", "owner", fmt.Sprintf("user:%s", p))      // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", slog.Group("grant", "owner", string(p))) // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", "owner", slog.StringValue(p.String()))   // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", "owner", p.LogValue())                   // want `principal-log: a principal is logged as a string`
-	logger.InfoContext(ctx, "owner", slog.Any("owner", (&p).LogValue()))      // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", slog.String("owner", p.String()))                                  // want `principal-log: a principal is logged as a string; log the id.Principal value under a reserved key \(LOGGING.md section 5.1\)`
+	logger.InfoContext(ctx, "owner", slog.String(ownerKey, string(p)))                                  // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", p.String())                                               // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", label(p))                                                 // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", "user:"+string(p))                                        // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", fmt.Sprintf("user:%s", p))                                // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", slog.Group("grant", "owner", string(p)))                           // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", slog.StringValue(p.String()))                             // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", "owner", p.LogValue())                                             // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "owner", slog.Any("owner", (&p).LogValue()))                                // want `principal-log: a principal is logged as a string`
+	logger.LogAttrs(ctx, slog.LevelInfo, "attr logvalue", slog.Attr{Key: "owner", Value: p.LogValue()}) // want `principal-log: a principal is logged as a string`
+	logger.LogAttrs(ctx, slog.LevelInfo, "positional attr logvalue", slog.Attr{"owner", p.LogValue()})  // want `principal-log: a principal is logged as a string`
+	logVal := p.LogValue()
+	logger.LogAttrs(ctx, slog.LevelInfo, "var attr logvalue", slog.Attr{Key: "owner", Value: logVal}) // want `principal-log: a principal is logged as a string`
 	logger.InfoContext(ctx, "owner", "owner", p)
 	logger.InfoContext(ctx, "owner", "owner", slog.AnyValue(p))
 	logger.InfoContext(ctx, "owner", "has_owner", p.IsZero())
@@ -134,6 +138,19 @@ func spreadRendered(ctx context.Context, logger *slog.Logger, p id.Principal, ra
 	logger.InfoContext(ctx, "direct append", append(base, "delegate", p.String())...) // want `principal-log: a principal is logged as a string`
 	derived := append(base, "agent_id", raw)
 	logger.InfoContext(ctx, "derived", derived[:2]...)
+	src := []any{"owner", p.String()} // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "ellipsis append", append([]any{"agent_id", raw}, src...)...)
+	bounded := []any{"component", "broker", "label", p.String()}
+	logger.InfoContext(ctx, "subslice prefix", bounded[:2]...)
+	boundedTail := []any{"label", p.String(), "component", "broker"}
+	logger.InfoContext(ctx, "subslice suffix", boundedTail[2:]...)
+	boundedNested := []any{"a", "b", "c", p.String()}
+	logger.InfoContext(ctx, "subslice nested", boundedNested[1:4][:2]...)
+	boundedInRange := []any{"component", "broker", "label", p.String()} // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "subslice in range", boundedInRange[2:]...)
+	n := len(raw)
+	boundedDynamic := []any{"component", "broker", "label", p.String()} // want `principal-log: a principal is logged as a string`
+	logger.InfoContext(ctx, "subslice dynamic", boundedDynamic[:n]...)
 	reserved := []any{"principal", p.String()} // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not p.String\(\)`
 	logger.InfoContext(ctx, "reserved", reserved...)
 	typed := []any{"owner", p, "has_owner", p.IsZero(), "label", raw}
@@ -234,12 +251,14 @@ log:
 }
 
 var shared []any
+var crossFileShared []any
 
 // logShared spreads a package-level slice: a different function can assign it at each time.
 func logShared(ctx context.Context, logger *slog.Logger, raw string) {
 	shared = []any{"agent_id", raw}
 	runQuery(raw)
 	logger.InfoContext(ctx, "shared", shared...)
+	logger.InfoContext(ctx, "cross file shared", crossFileShared...)
 }
 
 func setShared(p id.Principal) {
@@ -247,10 +266,22 @@ func setShared(p id.Principal) {
 }
 
 // splitPair holds a reserved key and its value in two consecutive statements.
-func splitPair(ctx context.Context, logger *slog.Logger, p id.Principal, raw string) {
+func splitPair(ctx context.Context, logger *slog.Logger, p id.Principal, raw string, dynamic any) {
 	args := []any{"principal"}
 	args = append(args, raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
 	logger.InfoContext(ctx, "split pair", args...)
+	paren := []any{"principal"}
+	(paren) = append((paren), raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	logger.InfoContext(ctx, "parenthesized split pair", paren...)
+	pairedValue := []any{"field", "principal"}
+	pairedValue = append(pairedValue, "count", 1)
+	logger.InfoContext(ctx, "paired value before append", pairedValue...)
+	pairedAcross := []any{"field"}
+	pairedAcross = append(pairedAcross, "principal", "count", 1)
+	logger.InfoContext(ctx, "paired value across append", pairedAcross...)
+	dynamicPrefix := []any{dynamic, "principal"}
+	dynamicPrefix = append(dynamicPrefix, raw) // want `principal-log: key "principal" is reserved for principals; log the id.Principal value, not raw`
+	logger.InfoContext(ctx, "unalignable prefix", dynamicPrefix...)
 	typed := []any{"agent_id", raw}
 	typed = append(typed, "principal")
 	typed = append(typed, p, "actor")

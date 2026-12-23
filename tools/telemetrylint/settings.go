@@ -2,8 +2,10 @@ package telemetrylint
 
 import (
 	"fmt"
+	"go/token"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Settings is the telemetrylint configuration in .golangci.yml. An empty field takes its default.
@@ -170,5 +172,9 @@ func parseQualifiedType(s string) (qualifiedType, error) {
 	if dot <= 0 || dot < slash || dot == len(s)-1 {
 		return qualifiedType{}, fmt.Errorf("telemetrylint: %q is not a qualified type \"<import path>.<name>\"", s)
 	}
-	return qualifiedType{path: s[:dot], name: s[dot+1:]}, nil
+	path, name := s[:dot], s[dot+1:]
+	if strings.ContainsFunc(path, unicode.IsSpace) || !token.IsIdentifier(name) || token.IsKeyword(name) {
+		return qualifiedType{}, fmt.Errorf("telemetrylint: %q is not a qualified type \"<import path>.<name>\"", s)
+	}
+	return qualifiedType{path: path, name: name}, nil
 }
