@@ -292,9 +292,17 @@ type AgentCanonicalIDRepository interface {
 //
 //repolint:drivenport
 type AgentGrantRepository interface {
-	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
+	AgentGrantReader
 	Save(ctx context.Context, grant *storage.UserGrant, expected *storage.GrantRevision) (created bool, err error)
 	Delete(ctx context.Context, agentID id.AgentID, expected *storage.GrantRevision) (*storage.UserGrant, error)
+}
+
+// AgentGrantReader reads an agent's own grant (agent-kind UserGrant) by agent UUID, without
+// mutations. The agent-subject branch of token exchange and the session sweep read through it.
+//
+//repolint:drivenport
+type AgentGrantReader interface {
+	Get(ctx context.Context, agentID id.AgentID) (*storage.UserGrant, error)
 }
 
 // AgentGrantAgentReader reads Agent definitions without exposing mutations.
@@ -312,6 +320,16 @@ type AgentGrantAgentReader interface {
 //repolint:drivenport
 type AgentServiceAccountLinkLoader interface {
 	LoadServiceAccountLinks(ctx context.Context, agents []*storage.Agent) error
+}
+
+// AgentDefinitionSnapshotReader reads an Agent's definition together with its account links in
+// one statement, so the declaration and the links come from one committed state. Client URIs are
+// not read. Agent-subject authorization reads through it, so the declaration it checks and the
+// link it follows were never committed separately.
+//
+//repolint:drivenport
+type AgentDefinitionSnapshotReader interface {
+	GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
 }
 
 // ServiceAccountCeilingReader reads all linked ceilings in one database snapshot,
@@ -566,6 +584,35 @@ type UserSessionExpiryRepository interface {
 	// No matches return an empty slice and no error. Failures return domain
 	// storage.StorageError values.
 	ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
+}
+
+// ServiceAccountSessionRepository serves agent-kind sessions (Service Account Sessions) only.
+// The owner is always the agent; kind is fixed to agent and never inferred from principal text.
+//
+//repolint:drivenport
+type ServiceAccountSessionRepository interface {
+	// FindByAgentAndService returns the agent's session for the service, or a not_found
+	// StorageError. The session carries its encrypted tokens.
+	FindByAgentAndService(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID) (*storage.UserSession, error)
+	// WithLockedServiceAccountSession serializes replacement per (agent, service) with a
+	// transaction-scoped advisory lock over kind, agent and service. replace receives the current
+	// session or nil and returns the session to store, or nil to keep the current one. A stored
+	// replacement keeps the current session's ID. The result is the stored or kept session.
+	WithLockedServiceAccountSession(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID,
+		replace func(context.Context, *storage.UserSession) (*storage.UserSession, error)) (*storage.UserSession, error)
+}
+
+// ServiceAccountSessionSweepRepository lists and removes agent-kind sessions for the session sweep.
+// It never selects token columns.
+//
+//repolint:drivenport
+type ServiceAccountSessionSweepRepository interface {
+	// ListServiceAccountSessions returns at most limit sessions with an ID greater than after, in
+	// ID order, without tokens. A zero after starts at the first session. limit must be in [1, 1000].
+	ListServiceAccountSessions(ctx context.Context, after id.SessionID, limit int) ([]*storage.UserSession, error)
+	// DeleteUnchanged removes the session only if it still has the given updated_at, and reports
+	// whether it removed it.
+	DeleteUnchanged(ctx context.Context, sessionID id.SessionID, updatedAt time.Time) (bool, error)
 }
 
 // UserSessionHealthRepository counts human-kind sessions for session-health metrics.

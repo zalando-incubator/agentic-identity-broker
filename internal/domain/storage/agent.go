@@ -378,3 +378,16 @@ func (a *Agent) ValidatePermissionSets() error {
 
 	return nil
 }
+
+// LinkedAccount returns the service account the agent links at the service. The links must be
+// loaded; unloaded links report none.
+func (a *Agent) LinkedAccount(serviceID id.ServiceID) (id.ServiceAccountID, bool) {
+	accountID, ok := a.ServiceAccountLinks[serviceID]
+	return accountID, ok
+}
+
+// LinksAccount reports whether the agent links exactly this account at the service.
+func (a *Agent) LinksAccount(serviceID id.ServiceID, accountID id.ServiceAccountID) bool {
+	linked, ok := a.LinkedAccount(serviceID)
+	return ok && linked == accountID
+}

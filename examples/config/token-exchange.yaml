@@ -57,15 +57,19 @@ token_exchange:
     #   (has(subject_token.sub) && has(subject_token.agent_id) &&
     #    subject_token.sub == subject_token.agent_id) ||
     #   (has(subject_token.token_use) && subject_token.token_use == 'machine')
-    # Matches: 403 access_denied, no consent error_uri and no human-state access.
+    # Matches take the agent-subject path: the agent's own grant, account link and the
+    # linked service account's ceiling decide; no human state is read and denials carry
+    # no consent error_uri. An override must keep matching broker self tokens.
     # Compile errors/static non-boolean output fail startup. Runtime errors/timeouts
     # or dynamic non-boolean output fail closed with 500 server_error, never false.
-    # The default also rejects colliding legacy/mapped/unsigned human tokens and
-    # trusted external issuer tokens with equal sub/agent_id. Correct human identity
-    # mappings and explicitly reestablish consent; do not rewrite stored grants.
-    # WARNING: a non-matching override that references sub removes categorical rejection
-    # AND protection against same-text human grant/session access. Existing checks
-    # then apply, possibly reading human credentials or returning consent errors.
+    # The default also matches colliding legacy/mapped/unsigned human tokens and
+    # trusted external issuer tokens with equal sub/agent_id. They take the agent-subject
+    # path and receive nothing without an agent grant and an account link. Correct human
+    # identity mappings and explicitly reestablish consent; do not rewrite stored grants.
+    # WARNING: a non-matching override that references sub sends those tokens down the
+    # human path and removes protection against same-text human grant/session access.
+    # Existing checks then apply, possibly reading human credentials or returning consent
+    # errors; such a token never receives a service-account token.
 
     # agent_id_expression extracts the agent/application client ID from subject_token.
     # Expression MUST return the agent's internal UUID (agent.id), NOT the upstream client_id string.

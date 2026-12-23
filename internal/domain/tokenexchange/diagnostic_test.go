@@ -106,6 +106,59 @@ func TestDiagnosticClassificationContract(t *testing.T) {
 	assert.Equal(t, TargetNone, success.RecoveryTarget())
 }
 
+func TestAgentSubjectDiagnosticClassification(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		detail  FailureDetail
+		stage   FailureStage
+		outcome Outcome
+		action  RecoveryAction
+		target  RecoveryTarget
+	}{
+		{DetailGrantStale, StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation},
+		{DetailAccountLinkMissing, StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation},
+		{DetailAccountCeilingExceeded, StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation},
+		{DetailAccountKindUnsupported, StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation},
+		{DetailAccountNotReady, StageSessionLookup, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetServiceAccount},
+		{DetailAccountRepositoryUnavailable, StageGrantAuthorization, OutcomeInfrastructureError, RecoveryRetry, TargetNone},
+		{DetailAccountRepositoryUnavailable, StageSessionLookup, OutcomeInfrastructureError, RecoveryRetry, TargetNone},
+		{DetailAccountDecryptionFailed, StageSessionLookup, OutcomeInfrastructureError, RecoveryFixConfiguration, TargetBrokerConfiguration},
+	} {
+		t.Run(string(tc.detail)+"/"+string(tc.stage), func(t *testing.T) {
+			for _, category := range []id.SubjectCategory{id.SubjectCategoryAgent, id.SubjectCategoryHuman} {
+				d := NewDiagnosticFor(category, tc.stage, tc.detail)
+				assert.Equal(t, tc.detail, d.Detail())
+				assert.Equal(t, tc.stage, d.Stage())
+				assert.Equal(t, tc.outcome, d.Outcome())
+				assert.Equal(t, tc.action, d.RecoveryAction())
+				assert.Equal(t, tc.target, d.RecoveryTarget())
+				assert.Equal(t, ExchangeThirdParty, d.ExchangeKind())
+			}
+		})
+	}
+}
+
+func TestAgentSubjectGrantDenialsAreRepairedByAnAdministrator(t *testing.T) {
+	t.Parallel()
+	for _, detail := range []FailureDetail{DetailGrantMissing, DetailGrantExpired, DetailGrantEmpty, DetailGrantServiceOmitted,
+		DetailGrantServiceRequirementExcluded, DetailGrantScopeIntersectionEmpty} {
+		t.Run(string(detail), func(t *testing.T) {
+			agent := NewDiagnosticFor(id.SubjectCategoryAgent, StageGrantAuthorization, detail)
+			assert.Equal(t, detail, agent.Detail())
+			assert.Equal(t, StageGrantAuthorization, agent.Stage())
+			assert.Equal(t, OutcomeAuthorizationDenied, agent.Outcome())
+			assert.Equal(t, RecoveryFixConfiguration, agent.RecoveryAction())
+			assert.Equal(t, TargetAgentDelegation, agent.RecoveryTarget())
+			human := NewDiagnosticFor(id.SubjectCategoryHuman, StageGrantAuthorization, detail)
+			assert.Equal(t, NewDiagnostic(StageGrantAuthorization, detail), human, "a human denial keeps its consent recovery")
+			assert.Equal(t, NewDiagnostic(StageGrantAuthorization, detail), NewDiagnosticFor("", StageGrantAuthorization, detail))
+		})
+	}
+	assert.Equal(t, NewDiagnostic(StageGrantAuthorization, DetailGrantRepositoryUnavailable),
+		NewDiagnosticFor(id.SubjectCategoryAgent, StageGrantAuthorization, DetailGrantRepositoryUnavailable),
+		"an infrastructure failure keeps its classification")
+}
+
 func TestSessionDiagnosticPreservesOriginAndCause(t *testing.T) {
 	for _, tc := range []struct {
 		detail oauth2session.ErrorDetail

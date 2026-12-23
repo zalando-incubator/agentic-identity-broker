@@ -48,7 +48,7 @@ CAUTION: Sending `{}` starts a real sweep with the configured lookahead and page
 A completed sweep returns a count-only response:
 
 ```json
-{"refreshed":42,"skipped":3,"failed":1,"total_evaluated":46,"dry_run":false}
+{"refreshed":42,"skipped":3,"failed":1,"total_evaluated":46,"service_account_sessions_removed":0,"dry_run":false}
 ```
 
 - `refreshed`: Sessions with a saved refresh. In a dry run, sessions eligible for refresh, with no provider call or saved change.
@@ -57,6 +57,7 @@ A completed sweep returns a count-only response:
 
 For a candidate of a filesystem service, a real sweep first reads the client-ID file. If the file contains a different client ID than the one that obtained the session's tokens, the sweep counts the candidate as `failed` and sends no provider request. This applies with or without a refresh token. The session stops working, later sweeps exclude it, and the user must reconnect the service. A dry run reads no client-ID file. It classifies candidates by their recorded state, so it does not report a file change that no request has detected yet.
 - `total_evaluated`: Sum of `refreshed`, `skipped`, and `failed`. Sessions outside the window do not contribute.
+- `service_account_sessions_removed`: Service-account tokens the broker obtained for agents and removed because the agent has no grant, its grant has expired, or it no longer links the account the token came from. In a dry run, the tokens that would be removed. These sessions are never refresh candidates and do not count in `total_evaluated`. This pass uses `page_size` and ignores `lookahead_duration`. A changed credential or ceiling removes nothing here; the next exchange obtains the current state.
 
 If every refresh fails but the sweep finishes, the endpoint still returns `200`. Alert on `failed`, not only on HTTP status. If the sweep stops with a server error or a timeout, earlier successful refreshes remain saved. Do not retry without reviewing the audit event and session state.
 

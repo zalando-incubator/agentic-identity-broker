@@ -289,6 +289,12 @@ const (
 	// TargetBrokerConfiguration means the broker configuration or an agent or service registration, which an
 	// operator must fix.
 	TargetBrokerConfiguration RecoveryTarget = "broker_configuration"
+	// TargetAgentDelegation means the agent's own grant, its declaration, its account link or the linked account's
+	// ceiling, which an administrator repairs for an agent subject; nobody can consent for an agent.
+	TargetAgentDelegation RecoveryTarget = "agent_delegation"
+	// TargetServiceAccount means the linked service account itself, such as its expired stored credential, which an
+	// administrator replaces.
+	TargetServiceAccount RecoveryTarget = "service_account"
 
 	// ExchangeThirdParty means the caller exchanged a subject token for the user's stored access token to a
 	// registered service.
@@ -304,9 +310,47 @@ const (
 	// agent, or the subject is a different registered agent.
 	DetailSubjectCategoryIneligible FailureDetail = "subject_category_ineligible"
 	// DetailSubjectCategoryUnsupported means the agent-subject expression matched, so the subject token is an
-	// agent's own token, which third-party exchange and access evaluation reject.
+	// agent's own token, which the approval endpoints reject.
 	DetailSubjectCategoryUnsupported FailureDetail = "subject_category_unsupported"
 )
+
+const (
+	// DetailGrantStale means the agent's own grant names a permission set or capability that the agent no longer
+	// declares, or misses one that is now mandatory, so an administrator must rewrite the grant.
+	DetailGrantStale FailureDetail = "grant_stale"
+	// DetailAccountLinkMissing means the agent links no service account for the requested service.
+	DetailAccountLinkMissing FailureDetail = "account_link_missing"
+	// DetailAccountCeilingExceeded means the agent's effective scopes for the service are not within the linked
+	// service account's ceiling.
+	DetailAccountCeilingExceeded FailureDetail = "account_ceiling_exceeded"
+	// DetailAccountKindUnsupported means the linked service account's kind cannot be used in this release.
+	DetailAccountKindUnsupported FailureDetail = "account_kind_unsupported"
+	// DetailAccountNotReady means the linked service account's status is not ready, for example because its stored
+	// JWT has expired. Only the exchange checks it.
+	DetailAccountNotReady FailureDetail = "account_not_ready"
+	// DetailAccountRepositoryUnavailable means the broker could not read the agent's account link or the linked
+	// service account.
+	DetailAccountRepositoryUnavailable FailureDetail = "account_repository_unavailable"
+	// DetailAccountDecryptionFailed means the broker could not decrypt the linked service account's credential, so
+	// check the encryption keys.
+	DetailAccountDecryptionFailed FailureDetail = "account_decryption_failed"
+)
+
+// NewDiagnosticFor classifies a failure for a subject of the given category. For an agent subject a grant denial
+// that would ask a user to consent asks an administrator to repair the agent's delegation instead; every other
+// classification, and every classification for a human or an unclassified subject, is that of NewDiagnostic.
+func NewDiagnosticFor(category id.SubjectCategory, stage FailureStage, detail FailureDetail) Diagnostic {
+	d := NewDiagnostic(stage, detail)
+	if category == id.SubjectCategoryAgent && d.action == RecoveryReconsent {
+		d.action, d.target = RecoveryFixConfiguration, TargetAgentDelegation
+	}
+	if category == id.SubjectCategoryAgent && detail == DetailAgentMissing {
+		// An agent subject naming an agent that is not registered, for example one an
+		// administrator removed, is a refusal like a missing grant, not a broker misconfiguration.
+		d.stage, d.outcome, d.action, d.target = StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation
+	}
+	return d
+}
 
 func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 	d := Diagnostic{outcome: OutcomeInfrastructureError, stage: boundedStage(stage), detail: detail,
@@ -349,6 +393,14 @@ func NewDiagnostic(stage FailureStage, detail FailureDetail) Diagnostic {
 		d.stage, d.outcome, d.action, d.target = StageScopeValidation, OutcomeAuthorizationDenied, RecoveryReconsent, TargetConsent
 	case DetailGrantRepositoryUnavailable:
 		d.stage = StageGrantAuthorization
+	case DetailGrantStale, DetailAccountLinkMissing, DetailAccountCeilingExceeded, DetailAccountKindUnsupported:
+		d.stage, d.outcome, d.action, d.target = StageGrantAuthorization, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetAgentDelegation
+	case DetailAccountNotReady:
+		d.stage, d.outcome, d.action, d.target = StageSessionLookup, OutcomeAuthorizationDenied, RecoveryFixConfiguration, TargetServiceAccount
+	case DetailAccountDecryptionFailed:
+		d.stage, d.action, d.target = StageSessionLookup, RecoveryFixConfiguration, TargetBrokerConfiguration
+	case DetailAccountRepositoryUnavailable:
+		// Read at grant authorization by the resolver and at session lookup by the exchange; retain the origin's stage.
 	case DetailSessionMissing:
 		d.stage, d.outcome, d.action, d.target = StageSessionLookup, OutcomeReauthRequired, RecoveryReauthenticate, TargetProviderSession
 	case DetailAccessTokenExpired, DetailRefreshUnavailable, DetailCredentialIdentityChanged:

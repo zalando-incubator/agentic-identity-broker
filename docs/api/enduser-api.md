@@ -248,16 +248,35 @@ Content-Type: application/json
 {"error":"access_denied","error_description":"impersonation not permitted"}
 ```
 
-For an otherwise valid third-party exchange using the issued token as `subject_token`, resource `https://api.thirdparty.example.com`, and a fresh valid third-party client assertion, default detection rejects before agent extraction, authorization or human grant/session/provider access. A matching compliant override has the same result:
+### Agent-subject token exchange
+
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{"access_token":"eyJ…triage-v1","token_type":"Bearer",
+ "issued_token_type":"urn:ietf:params:oauth:token-type:access_token","expires_in":2642395,
+ "granted_permission_sets":{"770e8400-e29b-41d4-a716-446655440001":["880e8400-e29b-41d4-a716-446655440010"]},
+ "agent_id":"550e8400-e29b-41d4-a716-446655440000","subject_category":"agent"}
+```
+
+The response has no `principal` and no `scope`. `expires_in` is omitted when the stored JWT states no `exp`. A human exchange response gains `"subject_category":"human"` and is otherwise unchanged.
+
+Every refusal is `403 access_denied` with a constant description, no `error_uri`, no `scope` and `subject_category: agent`:
 
 ```http
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
 
-{"error":"access_denied","error_description":"agent-subject tokens cannot be exchanged for third-party service tokens"}
+{"error":"access_denied","error_description":"the granted access exceeds the ceiling of the linked service account","subject_category":"agent"}
 ```
 
-There is no `error_uri`: human consent cannot recover this denial. Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output instead return `500 server_error`, also without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) removes categorical rejection and same-text human-credential isolation. Existing checks may then consult human grants/sessions or return consent errors; this is not support for third-party agent identity or guaranteed exchange success.
+The descriptions are `the agent holds no grant for its own use`, `the agent's grant has expired`, `the agent's grant no longer matches the agent's declaration`, `the agent's grant does not cover the requested service`, `the agent links no service account for the requested service`, `the granted access exceeds the ceiling of the linked service account`, `the kind of the linked service account is not supported` and `the linked service account is not ready`. Human consent cannot recover these refusals; an administrator repairs them.
+
+Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output return `500 server_error`, without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path, which removes the agent-subject path and same-text human-credential isolation for them.
 
 See the [exchange concepts](../concepts/token-exchange.md#agent-subject-boundary), [diagnostic reference](../reference/token-exchange.md#agent-subject-boundary), and [detector example](../../examples/config/token-exchange.yaml).
 
@@ -303,7 +322,7 @@ Response shapes do not change. Clients that already treat `invalid_grant` with a
 
 ## Agent Icons
 
-Agent artwork is optional display data added in the End-User API `3.1.0` contract.
+Agent artwork is optional display data added in the End-User API `3.2.0` contract.
 The existing `2.3.0` granted-capabilities contract remains unchanged.
 Operators manage exact SVG source through the existing Admin Agent definition writes;
 clients do not fetch an image URL or a separate asset endpoint.
@@ -316,7 +335,7 @@ clients do not fetch an image URL or a separate asset endpoint.
 
 ### Canonical concept and wire aliases
 
-| Canonical domain concept | End-User 3.1.0 wire alias | Read model |
+| Canonical domain concept | End-User 3.2.0 wire alias | Read model |
 | --- | --- | --- |
 | Agent Icon (`Agent.IconSVG`) | `iconSvg` | `AgentDelegation` |
 | Agent Icon (`Agent.IconSVG`) | `icon_svg` | `AgentDetail` |
@@ -325,7 +344,7 @@ clients do not fetch an image URL or a separate asset endpoint.
 These are projections of one current Agent Icon, not three artwork sources. The
 compatibility target is to align all three projections on `agent_icon_svg` as part
 of the End-User API `4.0.0` `logoUrl` removal. No member is renamed or removed in
-`3.1.0`; clients continue to use the wire aliases above.
+`3.2.0`; clients continue to use the wire aliases above.
 
 All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
 publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
@@ -418,7 +437,7 @@ the existing initial while absent, loading, or failed. Preserve the existing siz
 (`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
 Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
 are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
-throughout 3.x; removal targets End-User API `4.0.0`, not `3.1.0`. They are neither
+throughout 3.x; removal targets End-User API `4.0.0`, not `3.2.0`. They are neither
 SVG-source aliases nor browser fallbacks.
 
 `CIMDMetadata.logo_uri` (`cimd_metadata.logo_uri`) remains optional, client-asserted
