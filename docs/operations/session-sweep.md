@@ -185,7 +185,7 @@ Every replica reports the same `oauth2session.sessions` totals, so aggregate the
 
 Dry runs do not increment the refreshed, skipped, or failed counters. The duration histogram records them with `dry_run="true"`, so alert on completed runs with `dry_run="false"`. The sweep audit event records the operator, counts, duration, and outcome without token values. The response also contains no tokens or user identities.
 
-Example queries, in PromQL. They use the names that the Prometheus OTLP receiver produces by default: dots become underscores, counters end in `_total`, and the duration histogram ends in `_seconds`.
+Example queries, in PromQL. They use the names that the Prometheus OTLP receiver produces by default: dots become underscores, counters end in `_total`, and the duration histogram ends in `_seconds`. They cover every broker that reports to the backend. If more than one installation does, add a label selector for one installation to each query, such as its namespace, and alert per installation. Otherwise the sweeps of one installation hide a stopped sweep in another.
 
 ```promql
 # Sessions per service, expiry class, and refreshability
@@ -234,12 +234,14 @@ sum by (service_id, failure_detail) (
 ) or vector(0)) == 0
 ```
 
-If your cluster runs kube-state-metrics, the CronJob status gives a second signal that does not depend on the broker:
+The completed-sweep alert counts manual sweeps too, so it cannot tell whether the schedule itself still runs. Alert on the scheduler as well. If your cluster runs kube-state-metrics, the CronJob status gives a second signal that does not depend on the broker:
 
 ```promql
 time() - kube_cronjob_status_last_successful_time{cronjob=~".*-session-sweep"} > 3 * 3600
 kube_job_status_failed{job_name=~".*-session-sweep-.*"} > 0
 ```
+
+With another scheduler, alert on its missed or failed runs.
 
 If `failed` persists across sweeps, examine the refresh failure logs and provider health. A session without a refresh token cannot recover through another sweep. A 4xx provider `invalid_grant` response (other than `429`) also requires user reconnection; the broker records the rejection, and later sweeps skip that session instead of counting it again. Provider rate limits and outages can cause failures without requiring reconnection. Resolve those provider errors before you ask users to reconnect.
 
