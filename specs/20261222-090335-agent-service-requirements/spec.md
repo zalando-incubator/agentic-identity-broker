@@ -8,6 +8,13 @@
 
 **Input**: User description: "we need a targeted per-agent service_requirements CRUD sub-resource. see https://github.com/zalando-incubator/agentic-identity-broker/issues/771"
 
+## Clarifications
+
+### Session 2026-12-23
+
+- Q: Must this feature offer a way to replace the whole requirement set of an agent in one step? → A: No. The existing full agent replacement covers the cases that cannot be done one service at a time. The API description and the administrator guide explain this.
+- Q: Must a change to one requirement be rejected because a different, unchanged requirement of the same agent names a scope that no longer exists? → A: No. Service and scope checks apply only to the requirement being written. The permission-set rules (FR-013 and FR-014) still apply to the complete resulting set.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The actor in every story is an administrator, or automation that acts for one, on the Admin API. Each numbered scenario maps to one E2E test in `tests/e2e/`.
@@ -95,7 +102,8 @@ The targeted operations apply the same rules as a full agent replacement, so the
 2. **Given** an agent, **When** an administrator sends a requirement with an unknown requirement type, an empty scope name, or both a scope list and "require all scopes", **Then** the request is rejected and nothing changes.
 3. **Given** an agent whose permission sets do not cover a service, **When** an administrator adds or sets a requirement for that service, **Then** the request is rejected with a message that identifies the uncovered service.
 4. **Given** an agent with a mandatory permission set whose only capability needs service A, and requirements for services A and B, **When** an administrator removes the requirement for A, **Then** the request is rejected with a message that identifies the permission set, and both requirements remain.
-5. **Given** an agent without service requirements and with two mandatory permission sets that need different services, **When** an administrator adds a requirement for only one of the services, **Then** the request is rejected, because the other mandatory permission set could never be granted, and the agent still has no requirements.
+5. **Given** an agent without service requirements and with two mandatory permission sets that need different services, **When** an administrator adds a requirement for only one of the services, **Then** the request is rejected, because the other mandatory permission set could never be granted, and the agent still has no requirements. A full agent replacement that sets both requirements at once is accepted.
+6. **Given** an agent with a requirement whose scope the service no longer defines, **When** an administrator adds, changes, or removes a valid requirement for a different service, **Then** the change is accepted and the outdated requirement stays as it is. Setting the outdated requirement again with the same scope is rejected, and setting it with a valid scope is accepted.
 
 ---
 
@@ -116,15 +124,16 @@ An auditor can see who changed a requirement and what it was before. Clients tha
 ### Edge Cases
 
 - **First requirement**: An agent without requirements lets every service of its permission sets through. The first requirement turns this into a restriction: capabilities that need any other service become unavailable to users. Rejection follows User Story 5, Scenario 5.
-- **Services that depend on each other**: If a mandatory permission set needs services A and B together, or two mandatory permission sets need A and B separately, an administrator cannot go from no requirements to both, or from both to none, one service at a time. Each intermediate state breaks a rule. [NEEDS CLARIFICATION: Must this feature offer a way to replace the whole requirement set of an agent in one step, or is the existing full agent replacement sufficient for this case?]
+- **Services that depend on each other**: If a mandatory permission set needs services A and B together, or two mandatory permission sets need A and B separately, an administrator cannot go from no requirements to both, or from both to none, one service at a time. Each intermediate state breaks a rule. The administrator uses the existing full agent replacement for this case.
 - **Last requirement**: Removing the last requirement widens access, because the permission sets alone then limit it. The operation is allowed, as it is with a full replacement. The API description and the administrator guide must state this effect.
-- **Older invalid requirements**: A service can drop a scope that an agent still requires, so an agent can hold a requirement that is no longer valid. [NEEDS CLARIFICATION: Must a change to one requirement be rejected because a different, unchanged requirement of the same agent names a scope that no longer exists?]
+- **Older invalid requirements**: A service can drop a scope that an agent still requires, so an agent can hold an outdated requirement. It does not block changes to other requirements, so an administrator can repair several outdated requirements one at a time. A full agent replacement still checks every requirement.
 - **Removal of an invalid requirement**: An administrator can remove a requirement whose own scopes are no longer valid, if the remaining set satisfies the rules.
 - **Shared coverage**: A capability can need several services. Removing one of them can leave another requirement without a covering capability. The removal is then rejected.
 - **Scope-less service**: A requirement for a service without scopes is valid with no scope list or an empty one. No list and an empty list are the same state.
 - **Scope order**: The order of a scope list is stored as sent. A request that changes only the order is a change, as it is for External ID reconciliation.
 - **Agent deleted during a change**: The change reports "not found" and does not recreate the agent.
-- **Existing user grants**: A requirement change does not modify stored grants or account links. The new requirements apply to later authorization decisions exactly as they do after a full agent replacement, and a user may need to consent again.
+- **Existing grants**: A requirement change does not modify stored grants or account links. The new requirements apply to later authorization decisions exactly as they do after a full agent replacement, and a user may need to consent again.
+- **An agent's own grant**: A requirement change can alter which capabilities an agent's self-grant must or may contain. The self-grant can then stop matching the agent's definition, and the broker refuses its use until an administrator writes it again (`adrs/20261218-132438-agent-subject-token-exchange.md` on `main`). A full agent replacement has the same effect. The targeted change is still accepted, and the administrator guide must mention this effect.
 - **Full replacement during a targeted change**: The two are applied one after the other. A full replacement still overwrites the whole set, so a client that sends an old copy of the agent can still undo a targeted change.
 
 ## Concrete Example Journeys *(mandatory)*
@@ -487,6 +496,108 @@ Vary: Prefer
 
 **Observable result**: The agent no longer has service requirements. Users can now grant every capability of its three permission sets, including those for Jira and PagerDuty. This is the existing behavior of an agent without requirements.
 
+### Journey 4 — Work with states that one targeted change cannot reach or must not block (User Story 5; Scenarios 5.5, 5.6)
+
+**Step 1 — 12:00:00: Morgan starts to restrict a new agent.** Agent On-call bot (`oncall-bot`, `550e8400-e29b-41d4-a716-446655440001`) has no service requirements. It declares two mandatory permission sets: Code triage, which needs GitHub, and Incident triage, which needs PagerDuty.
+
+```http
+POST /api/agents/oncall-bot/service-requirements HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "service_id": "github-prod",
+  "requirement_type": "mandatory",
+  "required_scopes": ["repo"]
+}
+
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+  "error": "validation failed",
+  "message": "permission_sets[1]: mandatory permission set 770e8400-e29b-41d4-a716-446655440003 has no capability whose services are all among the service requirements, so consent could never grant it"
+}
+```
+
+**Step 2 — 12:02:00: Morgan sets both requirements with the existing full agent replacement**
+
+```http
+PUT /api/agents/oncall-bot HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "display_name": "On-call bot",
+  "description": "Supports the on-call engineer",
+  "permission_sets": [
+    {"permission_set_id": "code-triage", "requirement_type": "mandatory"},
+    {"permission_set_id": "incident-triage", "requirement_type": "mandatory"}
+  ],
+  "service_requirements": [
+    {"service_id": "github-prod", "requirement_type": "mandatory", "required_scopes": ["repo"]},
+    {"service_id": "pagerduty-prod", "requirement_type": "mandatory", "required_scopes": ["incidents.read"]}
+  ]
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "id": "550e8400-e29b-41d4-a716-446655440001",
+  ...
+}
+```
+
+**Step 3 — 13:00:00: GitHub's scope definition changes.** Another administrator replaces the scope `repo` of the GitHub service, and the capability that uses it, with `contents:read`. The GitHub requirement of On-call bot still names `repo` and is now outdated.
+
+**Step 4 — 13:05:00: Morgan makes PagerDuty optional.** The outdated GitHub requirement does not block this change.
+
+```http
+PUT /api/agents/oncall-bot/service-requirements/pagerduty-prod HTTP/1.1
+Host: admin.broker.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "requirement_type": "optional",
+  "required_scopes": ["incidents.read"]
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Vary: Prefer
+
+{
+  "service_requirement": {
+    "service_id": "880e8400-e29b-41d4-a716-446655440012",
+    "service_name": "PagerDuty",
+    "requirement_type": "optional",
+    "required_scopes": ["incidents.read"]
+  },
+  "service_requirements": [
+    {
+      "service_id": "880e8400-e29b-41d4-a716-446655440010",
+      "service_name": "GitHub",
+      "requirement_type": "mandatory",
+      "required_scopes": ["repo"]
+    },
+    {
+      "service_id": "880e8400-e29b-41d4-a716-446655440012",
+      "service_name": "PagerDuty",
+      "requirement_type": "optional",
+      "required_scopes": ["incidents.read"]
+    }
+  ]
+}
+```
+
+**Step 5 — 13:06:00: Morgan repairs the GitHub requirement.** A request that sets `repo` again returns `400 Bad Request` with `scope repo not found in service GitHub`. The same request with `contents:read` returns `200 OK`.
+
+**Observable result**: On-call bot has a mandatory GitHub requirement with `contents:read` and an optional PagerDuty requirement. Only the first setup needed the full agent definition.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -510,9 +621,9 @@ Vary: Prefer
 
 **Rules**
 
-- **FR-012**: Each targeted change MUST apply the rules that a full agent replacement applies to service requirements: the service exists, each required scope is defined by the service, the requirement type is valid, no scope name is empty, and a scope list is not combined with "require all scopes".
+- **FR-012**: Adding or setting a requirement MUST apply to that requirement the rules that a full agent replacement applies to each service requirement: the service exists, each required scope is defined by the service, the requirement type is valid, no scope name is empty, and a scope list is not combined with "require all scopes". A scope in another, unchanged requirement that its service no longer defines MUST NOT cause a rejection.
 - **FR-013**: A change MUST be rejected if a requirement in the resulting set is for a service that no effective, grantable capability of the agent's permission sets needs.
-- **FR-014**: A change MUST be rejected if the resulting set is not empty and leaves a mandatory permission set without a grantable capability. This rule applies to add, set, and remove.
+- **FR-014**: A change MUST be rejected if the resulting set is not empty and leaves a mandatory permission set without a grantable capability. This rule and FR-013 apply to add, set, and remove, and always to the complete resulting set.
 - **FR-015**: Removing the last requirement MUST be allowed. The agent MUST then behave as an agent without service requirements.
 - **FR-016**: A rejected change MUST leave the agent unchanged. Its message MUST identify the service, scope, or permission set that caused it, and MUST NOT contain internal operation names.
 
@@ -581,7 +692,7 @@ flowchart TD
 - **API-002**: The operations MUST use the existing Admin API error envelope, authentication, and server-error and timeout responses.
 - **API-003**: The list response MUST carry `service_requirements`. Responses to `POST`, `PUT`, and `DELETE` MUST carry `service_requirement` and `service_requirements`. A `201` response MUST carry a `Location` with UUIDs. The add request MUST use the existing `ServiceRequirementRequest` schema.
 - **API-004**: The change MUST be additive and ship in a minor version of the Admin API. No operation for renaming is offered, because another service is another requirement.
-- **API-005**: The API description and the administrator guide MUST explain the effect of the first requirement and of removing the last one, and what to do when a rule prevents a change of one service at a time.
+- **API-005**: The API description and the administrator guide MUST explain the effect of the first requirement and of removing the last one, and that the full agent replacement is the way to make changes that cannot be done one service at a time.
 - **API-006**: The maintainer MUST approve the contract before implementation begins (Constitution Principle X).
 
 ### Database Requirements *(if applicable)*
@@ -611,7 +722,7 @@ flowchart TD
 - **SC-001**: An administrator can add, change, or remove one service requirement with one request that contains only that requirement.
 - **SC-002**: In a test with 50 parallel targeted changes to different services of one agent, 100% of the accepted changes are present in the final state.
 - **SC-003**: In every lifecycle test, all agent fields other than the service requirements and the update time are identical before and after a targeted change.
-- **SC-004**: Every change to service requirements that a full agent replacement rejects for an otherwise valid agent is also rejected as a targeted change, and leaves the agent unchanged.
+- **SC-004**: For an agent whose other requirements are valid, every change that a full agent replacement rejects is also rejected as a targeted change, and leaves the agent unchanged.
 - **SC-005**: Repeating an identical set request 10 times produces one stored change at most and one audit record at most.
 - **SC-006**: Every accepted change can be reconstructed from its audit record alone: who made it, and the complete requirement set before and after.
 - **SC-007**: All existing acceptance tests for agent creation, replacement, and reconciliation pass without modification.
@@ -620,7 +731,7 @@ flowchart TD
 
 - Issue [zalando-incubator/agentic-identity-broker#771](https://github.com/zalando-incubator/agentic-identity-broker/issues/771) is the source of scope. Its endpoint list, status codes, and storage decision are taken as given.
 - The issue describes the grantability rule only for removing and changing a requirement. This specification also applies it to adding one, because a full agent replacement does so.
-- Targeted changes and full agent replacements share one set of rules. [zalando-incubator/agentic-identity-broker#691](https://github.com/zalando-incubator/agentic-identity-broker/issues/691), which would reject an empty scope list for a service that has scopes, is open and stays separate. Until it is resolved, both paths accept this input. Afterwards, both reject it.
+- Targeted changes and full agent replacements share one set of rules. The only difference is that a targeted change does not check the scopes of unchanged requirements again. [zalando-incubator/agentic-identity-broker#691](https://github.com/zalando-incubator/agentic-identity-broker/issues/691), which would reject an empty scope list for a service that has scopes, is open and stays separate. Until it is resolved, both paths accept this input. Afterwards, both reject it.
 - Clean messages (FR-016) and logs without request values (FR-020) apply to the new operations from the start. Correcting the existing agent operations stays with [zalando-incubator/agentic-identity-broker#704](https://github.com/zalando-incubator/agentic-identity-broker/issues/704) and [zalando-incubator/agentic-identity-broker#430](https://github.com/zalando-incubator/agentic-identity-broker/issues/430).
 - The existing coordination of agent, permission-set, and capability changes is used as it is. Its known gap when a database session ends early belongs to [zalando-incubator/agentic-identity-broker#688](https://github.com/zalando-incubator/agentic-identity-broker/issues/688).
-- Out of scope: a separate table for service requirements, version-based conditional requests on agents, different treatment of absent fields in full agent replacement, equivalent sub-resources for other agent fields, and any user interface.
+- Out of scope: an operation that replaces the whole requirement set, a separate table for service requirements, version-based conditional requests on agents, different treatment of absent fields in full agent replacement, equivalent sub-resources for other agent fields, and any user interface.
