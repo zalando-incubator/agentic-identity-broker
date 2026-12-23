@@ -23,7 +23,7 @@ import (
 const credentialMaxBodyBytes = 512 << 10
 
 const (
-	invalidCredentialMember = "credential must be one JSON object with known members of the documented types"
+	invalidCredentialMember = "credential must be one JSON object with known members of the documented types" // #nosec G101 -- error text, not a credential.
 	refusedOnUpdate         = " is not accepted here; use PUT /api/services/{service-id}/credential"
 	refusedOnCreate         = " is not accepted here; use the credential member"
 )

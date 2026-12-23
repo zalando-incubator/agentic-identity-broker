@@ -13,7 +13,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-const operationCredentialWrite = "credential_write"
+const operationCredentialWrite = "credential_write" // #nosec G101 -- operation name, not a credential.
 
 // ReplaceCredential replaces the complete credential of the stored service and returns the new
 // state with its secret encrypted. It ends discovery management, keeps every configuration member

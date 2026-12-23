@@ -15,21 +15,21 @@ const secretPlaceholder = "REDACTED"
 type ServiceCredentialRejectionReason string
 
 const (
-	ServiceCredentialSourceRequired         ServiceCredentialRejectionReason = "credential_source_required"
+	ServiceCredentialSourceRequired         ServiceCredentialRejectionReason = "credential_source_required" // #nosec G101 -- rejection reason code, not a credential.
 	ServiceCredentialModeInvalid            ServiceCredentialRejectionReason = "mode_invalid"
-	ServiceCredentialClientIDRequired       ServiceCredentialRejectionReason = "client_id_required"
+	ServiceCredentialClientIDRequired       ServiceCredentialRejectionReason = "client_id_required" // #nosec G101 -- rejection reason code, not a credential.
 	ServiceCredentialSecretRequired         ServiceCredentialRejectionReason = "secret_required"
-	ServiceCredentialMemberNotAccepted      ServiceCredentialRejectionReason = "member_not_accepted"
+	ServiceCredentialMemberNotAccepted      ServiceCredentialRejectionReason = "member_not_accepted" // #nosec G101 -- rejection reason code, not a credential.
 	ServiceCredentialSecretPlaceholder      ServiceCredentialRejectionReason = "secret_placeholder"
-	ServiceCredentialCanonicalIDRequired    ServiceCredentialRejectionReason = "canonical_id_required"
+	ServiceCredentialCanonicalIDRequired    ServiceCredentialRejectionReason = "canonical_id_required" // #nosec G101 -- rejection reason code, not a credential.
 	ServiceCredentialGoogleKeyInvalid       ServiceCredentialRejectionReason = "google_key_invalid"
 	ServiceCredentialDestinationNotAccepted ServiceCredentialRejectionReason = "destination_not_accepted"
 	ServiceCredentialDestinationRequired    ServiceCredentialRejectionReason = "destination_required"
 	ServiceCredentialCanonicalIDNotAccepted ServiceCredentialRejectionReason = "canonical_id_not_accepted"
-	ServiceCredentialCanonicalIDInvalid     ServiceCredentialRejectionReason = "canonical_id_invalid"
+	ServiceCredentialCanonicalIDInvalid     ServiceCredentialRejectionReason = "canonical_id_invalid" // #nosec G101 -- rejection reason code, not a credential.
 	ServiceCredentialDestinationInvalid     ServiceCredentialRejectionReason = "destination_invalid"
-	ServiceCredentialFlavorNotAccepted      ServiceCredentialRejectionReason = "flavor_not_accepted"
-	ServiceCredentialCIMDKeyUnavailable     ServiceCredentialRejectionReason = "cimd_key_unavailable"
+	ServiceCredentialFlavorNotAccepted      ServiceCredentialRejectionReason = "flavor_not_accepted"  // #nosec G101 -- rejection reason code, not a credential.
+	ServiceCredentialCIMDKeyUnavailable     ServiceCredentialRejectionReason = "cimd_key_unavailable" // #nosec G101 -- rejection reason code, not a credential.
 	ServiceCredentialSessionsExist          ServiceCredentialRejectionReason = "sessions_exist"
 )
 

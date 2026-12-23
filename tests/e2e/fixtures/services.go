@@ -266,7 +266,7 @@ func ServiceCredentialWrite(mode CredentialMode, clientID, clientSecret string) 
 	case CredentialModeStaticPublic:
 		return map[string]any{"credential_source": "stored", "client_registration": "static", "token_endpoint_auth_method": "none", "client_id": clientID}
 	case CredentialModeCIMDConfidential:
-		return map[string]any{"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "private_key_jwt"}
+		return map[string]any{"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "private_key_jwt"} // #nosec G101 -- mode identifiers, not a credential.
 	case CredentialModeCIMDPublic:
 		return map[string]any{"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "none"}
 	case CredentialModeGoogle:
