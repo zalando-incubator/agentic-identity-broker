@@ -963,6 +963,75 @@ func TestTokenExchanger_ExpiredCache_AuthoritativeError_PropagatesError(t *testi
 	})
 }
 
+// Spec: An authoritative rejection without error_uri, such as an agent-subject denial, ends
+// the stale fallback for that request: a later transient failure must not restore the token
+// the broker has refused.
+func TestTokenExchanger_AuthoritativeDenialEndsStaleFallback(t *testing.T) {
+	mocks := newMockServers()
+	defer mocks.Close()
+
+	synctest.Test(t, func(t *testing.T) {
+		shortExpiry := 1
+		mocks.exchangeExpiry = &shortExpiry
+		exchanger, err := server.NewTokenExchanger(configForMocks(mocks), testLogger())
+		require.NoError(t, err)
+		defer exchanger.Shutdown()
+
+		const subjectToken = "denied-then-transient-token"
+		const resourceURI = "http://mcp-server:9003/mcp"
+		_, err = exchanger.Exchange(context.Background(), subjectToken, resourceURI)
+		require.NoError(t, err)
+		time.Sleep(1100 * time.Millisecond)
+
+		mocks.exchangeStatus = http.StatusForbidden
+		mocks.exchangeErrCode = "access_denied"
+		_, err = exchanger.Exchange(context.Background(), subjectToken, resourceURI)
+		var brokerErr *server.BrokerExchangeError
+		require.ErrorAs(t, err, &brokerErr)
+		require.Equal(t, http.StatusForbidden, brokerErr.StatusCode)
+
+		mocks.exchangeStatus = http.StatusServiceUnavailable
+		mocks.exchangeErrCode = "server_error"
+		_, err = exchanger.Exchange(context.Background(), subjectToken, resourceURI)
+		require.ErrorAs(t, err, &brokerErr, "the refused token must not be served after a denial")
+		assert.Equal(t, http.StatusServiceUnavailable, brokerErr.StatusCode)
+	})
+}
+
+// Spec: A rejection other than access_denied, such as a refused gateway assertion, keeps the
+// cached token, so a later transient failure still serves it as on main.
+func TestTokenExchanger_NonDenialRejectionKeepsStaleFallback(t *testing.T) {
+	mocks := newMockServers()
+	defer mocks.Close()
+
+	synctest.Test(t, func(t *testing.T) {
+		shortExpiry := 1
+		mocks.exchangeExpiry = &shortExpiry
+		exchanger, err := server.NewTokenExchanger(configForMocks(mocks), testLogger())
+		require.NoError(t, err)
+		defer exchanger.Shutdown()
+
+		const subjectToken = "rejected-assertion-then-transient-token"
+		const resourceURI = "http://mcp-server:9003/mcp"
+		first, err := exchanger.Exchange(context.Background(), subjectToken, resourceURI)
+		require.NoError(t, err)
+		time.Sleep(1100 * time.Millisecond)
+
+		mocks.exchangeStatus = http.StatusUnauthorized
+		mocks.exchangeErrCode = "invalid_client"
+		_, err = exchanger.Exchange(context.Background(), subjectToken, resourceURI)
+		var brokerErr *server.BrokerExchangeError
+		require.ErrorAs(t, err, &brokerErr)
+		require.Equal(t, http.StatusUnauthorized, brokerErr.StatusCode)
+
+		mocks.exchangeStatus = http.StatusServiceUnavailable
+		mocks.exchangeErrCode = "server_error"
+		stale, err := exchanger.Exchange(context.Background(), subjectToken, resourceURI)
+		require.NoError(t, err, "a refused assertion does not withdraw the user's access")
+		assert.Equal(t, first, stale)
+	})
+}
+
 // Spec: A 5xx response that carries error_uri must NOT overwrite the success cache with
 // a reAuthErr entry. 5xx is always transient; the stale cached token must be served
 // and the re-auth recovery URL must not be surfaced for transient server errors.

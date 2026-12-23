@@ -165,6 +165,16 @@ func (s *Service) Create(ctx context.Context, ps *storage.PermissionSet) error {
 	return nil
 }
 
+// Forget drops the cached definitions of ids, so the next read loads them from the repository.
+// A reader that found a definition that may predate a recent write calls it before reading again.
+func (s *Service) Forget(ids []id.PermissionSetID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, psID := range ids {
+		delete(s.cache, psID)
+	}
+}
+
 // Get retrieves a permission set by ID.
 // Results are cached with TTL.
 func (s *Service) Get(ctx context.Context, psID id.PermissionSetID) (*storage.PermissionSet, error) {

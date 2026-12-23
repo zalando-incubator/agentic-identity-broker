@@ -33,13 +33,20 @@ type credentialReaderSpy struct {
 	pairs      int
 	beforePair func(int) error
 	afterPair  func() error
+	afterID    func()
 }
 
 func (r *credentialReaderSpy) ReadClientID(path string) (string, error) {
 	r.mu.Lock()
 	r.ids++
+	afterID := r.afterID
+	r.afterID = nil
 	r.mu.Unlock()
-	return r.reader.ReadClientID(path)
+	clientID, err := r.reader.ReadClientID(path)
+	if afterID != nil {
+		afterID()
+	}
+	return clientID, err
 }
 
 func (r *credentialReaderSpy) ReadPair(clientIDPath, secretPath string) (string, string, error) {
@@ -60,6 +67,13 @@ func (r *credentialReaderSpy) ReadPair(clientIDPath, secretPath string) (string,
 		return "", "", err
 	}
 	return clientID, secret, nil
+}
+
+// onNextID runs fn once, after the next ReadClientID call reads the file.
+func (r *credentialReaderSpy) onNextID(fn func()) {
+	r.mu.Lock()
+	r.afterID = fn
+	r.mu.Unlock()
 }
 
 func (r *credentialReaderSpy) counts() (int, int) {
@@ -258,6 +272,13 @@ func (h *credentialSessionHarness) seedSession(t *testing.T, principal id.Princi
 	return session
 }
 
+func assertClientIDInvalidated(t *testing.T, err error) {
+	t.Helper()
+	require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+	require.ErrorIs(t, err, oauth2session.ErrReauthenticationRequired)
+	assert.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+}
+
 func assertCredentialSourceReason(t *testing.T, err error, reason model.CredentialSourceReason) {
 	t.Helper()
 	require.ErrorIs(t, err, model.ErrCredentialSourceUnavailable)
@@ -345,7 +366,7 @@ func TestCredentialSelection_FilesystemUsesExactPairAndPersistsOnlyVerifiedSessi
 		assert.Equal(t, "file secret", request.secret)
 	}
 	ids, pairs = h.reader.counts()
-	assert.Equal(t, 1, ids)
+	assert.Equal(t, 4, ids, "each refresh and each release also reads the client-ID file (FR-005)")
 	assert.Equal(t, 3, pairs)
 	after, err := h.records.Get(context.Background(), provider.ID)
 	require.NoError(t, err)

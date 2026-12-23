@@ -70,6 +70,11 @@ func (m *MockRepository) Update(ctx context.Context, entity *model.ThirdpartyOAu
 	return args.Error(0)
 }
 
+func (m *MockRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	args := m.Called(ctx, entity, expectedVersion, current, changedAt)
+	return args.Error(0)
+}
+
 func (m *MockRepository) Delete(ctx context.Context, serviceID id.ServiceID) error {
 	args := m.Called(ctx, serviceID)
 	return args.Error(0)
@@ -162,6 +167,8 @@ type functionFieldProviderRepository struct {
 	getFn    func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error)
 	updateFn func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) error
 	listFn   func(context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error)
+
+	updateWithClientIdentityChangeFn func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error
 }
 
 func (m *functionFieldProviderRepository) Create(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
@@ -183,6 +190,16 @@ func (m *functionFieldProviderRepository) Update(ctx context.Context, entity *mo
 		return errors.New("unexpected repository Update call")
 	}
 	return m.updateFn(ctx, entity, expectedVersion)
+}
+
+func (m *functionFieldProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	if m.updateWithClientIdentityChangeFn == nil {
+		if m.updateFn == nil {
+			return errors.New("unexpected repository UpdateWithClientIdentityChange call")
+		}
+		return m.updateFn(ctx, entity, &expectedVersion)
+	}
+	return m.updateWithClientIdentityChangeFn(ctx, entity, expectedVersion, current, changedAt)
 }
 
 func (m *functionFieldProviderRepository) List(ctx context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
@@ -1674,7 +1691,7 @@ func TestThirdpartyOAuth2ProviderService_Update_WithNewSecret(t *testing.T) {
 	ctx := context.Background()
 	svcID := id.NewServiceID()
 	entity := minimalValidEntity(svcID, model.NewPlaintextSecret("new-secret"))
-	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
+	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, ClientID: entity.ClientID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
 
 	mockEnc.On("Encrypt", ctx, []byte("new-secret"), map[string]string{"service_id": svcID.String()}).
 		Return([]byte("new-encrypted"), nil)
@@ -1704,7 +1721,7 @@ func TestThirdpartyOAuth2ProviderService_Update_ProvisionsBranchKey(t *testing.T
 	ctx := context.Background()
 	svcID := id.NewServiceID()
 	entity := minimalValidEntity(svcID, model.NewPlaintextSecret("new-secret"))
-	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
+	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, ClientID: entity.ClientID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
 
 	var callSeq atomic.Int32 // incremented by each call; used to verify ordering
 
@@ -1747,7 +1764,7 @@ func TestThirdpartyOAuth2ProviderService_Update_BranchKeyProvisioningFailure_Abo
 	ctx := context.Background()
 	svcID := id.NewServiceID()
 	entity := minimalValidEntity(svcID, model.NewPlaintextSecret("new-secret"))
-	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
+	mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{ID: svcID, ClientID: entity.ClientID, CredentialSource: model.CredentialSourceStored, Version: 1}, nil)
 
 	mockBKM.On("Create", ctx, serviceSubject(svcID)).Return("", fmt.Errorf("DynamoDB unavailable"))
 
@@ -3914,4 +3931,85 @@ func TestThirdpartyOAuth2ProviderService_DiscoveredBranchKeyFailureAuditsSafely(
 	require.NoError(t, json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &entry))
 	assert.Equal(t, "internal_failure", entry["failure_code"])
 	assert.NotContains(t, logs.String(), marker)
+}
+
+func TestGetWithoutSecretNeverDecryptsTheClientSecret(t *testing.T) {
+	serviceID := id.NewServiceID()
+	stored := &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, Secret: model.NewEncryptedSecret([]byte("ciphertext"))}
+	repo := &functionFieldProviderRepository{getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) { return stored, nil }}
+	encryption := &functionFieldEncryption{decryptFn: func(context.Context, []byte, map[string]string) ([]byte, error) {
+		t.Fatal("GetWithoutSecret must not decrypt the client secret")
+		return nil, nil
+	}}
+	service := NewThirdpartyOAuth2ProviderService(repo, encryption, newNoopBranchKeyManager(), nil, false, slog.Default())
+	result, err := service.GetWithoutSecret(context.Background(), serviceID)
+	require.NoError(t, err)
+	assert.Same(t, stored, result)
+	assert.True(t, result.Secret.IsEncrypted())
+}
+
+func TestGetWithoutSecretRejectsAMissingOrMismatchedEntity(t *testing.T) {
+	requested := id.NewServiceID()
+	for name, entity := range map[string]*model.ThirdpartyOAuth2ProviderEntity{
+		"nil entity":  nil,
+		"mismatch ID": {ID: id.NewServiceID(), Secret: model.NewPlaintextSecret("secret")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &functionFieldProviderRepository{getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) { return entity, nil }}
+			service := NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, newNoopBranchKeyManager(), nil, false, slog.Default())
+			_, err := service.GetWithoutSecret(context.Background(), requested)
+			assert.ErrorIs(t, err, ErrProviderConfiguration)
+		})
+	}
+}
+
+func TestThirdpartyOAuth2ProviderService_Update_CIMDStaleVersionAuditsTheRejection(t *testing.T) {
+	for _, client := range []struct {
+		name   string
+		method model.TokenEndpointAuthMethod
+	}{
+		{name: "public", method: model.TokenEndpointAuthMethodNone},
+		{name: "confidential", method: model.TokenEndpointAuthMethodPrivateKeyJWT},
+	} {
+		t.Run(client.name, func(t *testing.T) {
+			ctx := context.Background()
+			serviceID := id.NewServiceID()
+			stored := minimalValidCIMDProvider(serviceID, "", client.method)
+			stored.ClientRegistration = model.ClientRegistrationCIMD
+			stored.ClientID = brokerHostedCIMDClientID(serviceID)
+			stored.Version = 4
+			writes := 0
+			repo := &functionFieldProviderRepository{
+				getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+					return stored.Copy(), nil
+				},
+				updateFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) error {
+					writes++
+					return nil
+				},
+				updateWithClientIdentityChangeFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error {
+					writes++
+					return nil
+				},
+			}
+			logs := new(bytes.Buffer)
+			service := NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, newNoopBranchKeyManager(), nil, false, slog.New(slog.NewJSONHandler(logs, nil))).
+				WithCIMDPublicURL("https://broker.example").WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
+			replacement := minimalValidCIMDProvider(serviceID, "", client.method)
+			replacement.ClientRegistration = model.ClientRegistrationCIMD
+			replacement.ClientRegistrationProvided = true
+			replacement.ProtectedResources = []string{"https://api.example.com/replaced"}
+			stale := stored.Version - 1
+
+			err := service.Update(ctx, replacement, &stale)
+
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
+			assert.Zero(t, writes, "a stale version writes neither the provider nor a client-identity change")
+			assertCIMDProviderAuditEvent(t, logs, serviceID, "update", "rejected", client.name)
+			assert.Equal(t, 1, strings.Count(logs.String(), cimdProviderAuditEvents[client.name+"/update/rejected"]))
+			assert.NotContains(t, logs.String(), cimdProviderAuditEvents[client.name+"/update/success"])
+		})
+	}
 }

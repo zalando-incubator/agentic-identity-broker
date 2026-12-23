@@ -1,6 +1,8 @@
 package oauth2session
 
 import (
+	"golang.org/x/sync/singleflight"
+
 	"context"
 	"errors"
 	"fmt"
@@ -107,7 +109,7 @@ func newOperationTestService(t *testing.T, logs io.Writer) (*OAuth2SessionServic
 		return provider, nil
 	}}, operationEncryption{}, operationBranchKeyManager{}, nil, false, logger)
 	service := &OAuth2SessionService{
-		providerService: providerService, sessionRepo: repository, encryption: operationEncryption{},
+		providerService: providerService, sessionRepo: repository, encryption: operationEncryption{}, refreshGroup: &singleflight.Group{},
 		logger: logger, config: Config{MaxRetries: 3, RetryBaseDelay: time.Nanosecond, StateTokenTTL: 10 * time.Minute, PKCEVerifierLength: 32},
 		httpClient: &http.Client{Transport: operationTransport(func(*http.Request) (*http.Response, error) {
 			return operationTokenResponse(200, `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`), nil
@@ -383,7 +385,7 @@ func TestExchangeAndRefreshLogsOmitURLAndCredentialMaterial(t *testing.T) {
 				service.config.MaxRetries = 2
 				service.config.RetryBaseDelay = time.Nanosecond
 				cfg := &oauth2.Config{ClientID: provider.ClientID.String(), Endpoint: oauth2.Endpoint{TokenURL: endpoint, AuthStyle: oauth2.AuthStyleInParams}}
-				_, err = service.exchangeCodeWithRetry(context.Background(), cfg, provider, nil, "sentinel-code", "sentinel-verifier", nil)
+				_, _, err = service.exchangeCodeWithRetry(context.Background(), cfg, provider, nil, "", "sentinel-code", "sentinel-verifier", nil)
 				require.ErrorIs(t, err, cause)
 				assert.NotContains(t, err.Error(), "sentinel-")
 			} else {
