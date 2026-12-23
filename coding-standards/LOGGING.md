@@ -238,7 +238,7 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 
 ## 11. Lint Enforcement
 
-`just check` runs `golangci-lint` with `.golangci.yml` and the `telemetrylint` module plugin (`tools/telemetrylint`, built from `.custom-gcl.yml` by `scripts/golangci-lint-custom.sh`). `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when a rule does not report its violation. The lint rules apply to `cmd/` and `internal/`. Test code and `tests/` may use the default logger and capitalized messages.
+`just check` runs `golangci-lint` with `.golangci.yml` and the `telemetrylint` module plugin (`tools/telemetrylint`, built from `.custom-gcl.yml` by `scripts/golangci-lint-custom.sh`). `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when a rule does not report its violation. The lint rules apply to all non-test, non-generated Go files in the repository, except where `.golangci.yml` excludes a path. Test code and `tests/` may use the default logger and capitalized messages.
 
 The lint rules do not check a generated file, which has a `// Code generated ... DO NOT EDIT.` comment. If a generator writes a `log/slog` call, review the call in the generator template against this standard.
 
@@ -254,13 +254,13 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 | Sensitive types implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer` | — | All. Add the type to `credential-types` in `.golangci.yml`. |
 | A test asserts that credentials are not in the logs | — | All |
 
-`principal-log` checks these places in the production code of `cmd/` and `internal/`:
+`principal-log` checks these places in all non-test, non-generated Go files of the repository (except the ExtProc packages in `principal-log-exempt-packages`):
 
 - The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
   A principal as a string includes the result of `Principal.LogValue()`. The rule also reads a variable as its first assigned value, if no later statement assigns the variable before the call. It treats a reassigned variable that a closure captures as unknown.
 - The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
   The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
-  It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
+  It rejects a principal as a string only in a list that a `log/slog` call in the same package spreads.
   It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
   It ignores an assignment after the last call that spreads the variable.
   It also ignores an assignment when a later statement assigns a new literal to the variable before the call. That statement must be in the block of the call, or in a block around it.
@@ -271,7 +271,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 
 `principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.
 
-`event-key` checks the same places. It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
+`event-key` checks the same places across all non-test, non-generated Go files of the repository, including ExtProc (it has no package exemptions). It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
 A definition in `slog.AnyValue` is a definition: the rule rejects it under a different key.
 The rule also rejects a definition under `event` in a `slog.Group` or `slog.GroupAttrs` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted at the top level, but not in a group with a name. The rule also reads a slice literal that the call spreads, and a variable in the arguments of the call as its first assigned value. It does not read a group that `slog.GroupValue` makes.
 
