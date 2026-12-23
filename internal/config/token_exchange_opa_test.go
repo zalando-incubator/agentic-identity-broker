@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -385,6 +386,7 @@ func TestTokenExchangeClaimExtractionTimeoutWithOPA(t *testing.T) {
 const combinedAuthorizationDocument = "token_exchange:\n  authorization:\n    type: cel+opa\n    cel: {expression: client_assertion.sub == 'private-value', evaluation_timeout: 200ms}\n    opa:\n      policy: {path: /bundle}\n"
 
 func TestTokenExchangeCombinedTypeSources(t *testing.T) {
+	evidence.ForTest(t, "configuration.policy.type-from-each-layer")
 	want := ports.AuthorizationConfig{
 		Type: "cel+opa",
 		CEL:  ports.CELAuthorizationConfig{Expression: "client_assertion.sub == 'private-value'", EvaluationTimeout: 200 * time.Millisecond},

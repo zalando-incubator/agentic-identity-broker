@@ -17,9 +17,9 @@ names its type: "e2e test" for an acceptance scenario on a running broker, "inte
 received. `just living-docs` runs the comparison and fails when the page and the broker disagree.
 UUIDs and timestamps are synthetic. The check compares timestamps by shape and UUIDs by which of
 them are equal.
-The scenarios record the evaluation call as an outcome, not as an exchange. The JSON documents,
-the configuration, and the policy below are illustrations built from the test fixtures. The check
-compares only the blocks that show a request line.
+Most scenarios record the evaluation call as an outcome, not as an exchange. The JSON documents
+without a request line, the configuration, and the policies below are illustrations built from
+the test fixtures. The check compares only the blocks that show a request line.
 :::
 
 ## The cast
@@ -75,8 +75,9 @@ the action, which is always the token-exchange grant type; and the protected res
 ```
 
 The broker verifies both credentials and takes Alice and the agent from the subject token. The
-caller policy that guards token exchange also guards this call, with the same grant type value.
+Caller Policy that guards token exchange also guards this call, with the same grant type value.
 A gateway that may exchange a token for a resource may also ask about it. `example:delegation-lookup.permit.context`
+[The Caller Policy guards the lookup](#the-caller-policy-guards-the-lookup) shows this policy.
 
 Alice's grant covers the resource, so the answer is
 [`200`](assert:delegation-lookup.permit.context "facts.permit_status") OK with
@@ -376,8 +377,8 @@ ExtProc answers and forwards.
 
 ## A denial is not a failure
 
-A denial is an answer about Alice's grant. When the broker cannot answer, it does not send a
-decision at all. The status is not `200`, the body has an `error` member and no `decision`, and
+A denial is an answer about Alice's grant or, with an OPA Caller Policy, about the gateway. When
+the broker cannot answer, it does not send a decision at all. The status is not `200`, the body has an `error` member and no `decision`, and
 `Cache-Control` is
 [`no-store`](assert:delegation-lookup.failure.subject-token "facts.cache_control").
 
@@ -389,7 +390,7 @@ decision at all. The status is not `200`, the body has an `error` member and no 
 | The resource is not registered `example:delegation-lookup.failure.unregistered-resource` | [400](assert:delegation-lookup.failure.unregistered-resource "facts.status") | [`invalid_request`](assert:delegation-lookup.failure.unregistered-resource "facts.error") |
 | No ClientAssertion `example:delegation-lookup.failure.missing-assertion` | [401](assert:delegation-lookup.failure.missing-assertion "facts.status") | [`unauthorized`](assert:delegation-lookup.failure.missing-assertion "facts.error") |
 | The ClientAssertion is expired or signed with an untrusted key `example:delegation-lookup.failure.untrusted-assertion` | [401](assert:delegation-lookup.failure.untrusted-assertion "facts.status") | [`unauthorized`](assert:delegation-lookup.failure.untrusted-assertion "facts.error") |
-| The caller policy rejects this gateway `example:delegation-lookup.failure.caller-policy` | [403](assert:delegation-lookup.failure.caller-policy "facts.status") | [`forbidden`](assert:delegation-lookup.failure.caller-policy "facts.error") |
+| The CEL Expression of the Caller Policy rejects this gateway `example:delegation-lookup.failure.caller-policy` | [403](assert:delegation-lookup.failure.caller-policy "facts.status") | [`forbidden`](assert:delegation-lookup.failure.caller-policy "facts.error") |
 | The broker cannot read grants `example:delegation-lookup.failure.repository-outage` | 500 | `server_error` |
 
 Two rules follow from this table. A gateway cannot name a user without proof: only a verified
@@ -400,10 +401,207 @@ A [`401`](assert:delegation-lookup.failure.missing-assertion "facts.status") car
 [`WWW-Authenticate: Bearer`](assert:delegation-lookup.failure.missing-assertion "'WWW-Authenticate: ' + facts.challenge")
 challenge and reveals nothing about the grant. `example:delegation-lookup.failure.missing-assertion`
 
-The [`403`](assert:delegation-lookup.failure.caller-policy "facts.status") comes from the caller policy that the two operations share. The same gateway gets
+The [`403`](assert:delegation-lookup.failure.caller-policy "facts.status") comes from the Caller Policy that the two operations share. The same gateway gets
 [`403`](assert:delegation-lookup.failure.caller-policy "response.status where request.path == '/oauth2/token'") with
 [`access_denied`](assert:delegation-lookup.failure.caller-policy "response.body.error where request.path == '/oauth2/token'")
 from a token exchange for the same resource. `example:delegation-lookup.failure.caller-policy`
+The Caller Policy of this scenario is a CEL Expression. An OPA policy that denies the gateway
+gives a decision, not this error; the next section shows it.
+
+## The Caller Policy guards the lookup
+
+The Caller Policy of token exchange decides which gateways may ask.
+[Token exchange](token-exchange.md#a-policy-decides-which-gateways-may-exchange) describes its
+three types, `cel`, `opa`, and `cel+opa`, with the settings and the policies of the scenarios.
+The examples here use the cast of that section: Alice (`alice@example.com`), the agent
+`inventory-assistant`, the service `company-platform` with the protected resource
+`https://mcp.platform.example.com/`, and a gateway whose ClientAssertion has the subject
+`system:serviceaccount:gateway:agentgateway`. The type decides which answer a rejected gateway
+gets:
+
+| The policy | A gateway that the policy rejects gets |
+|---|---|
+| A CEL Expression | The error [`forbidden`](assert:delegation-lookup.caller-policy.cel-opa-cel-rejects "response.body.error") with status [`403`](assert:delegation-lookup.caller-policy.cel-opa-cel-rejects "response.status"), and no decision |
+| An OPA policy | A decision: [`200`](assert:delegation-lookup.caller-policy.opa-denied "response.status where request.path == '/access/v1/evaluation'") OK with the code [`client_policy_denied`](assert:delegation-lookup.caller-policy.opa-denied "response.body.context.reason_admin.code where request.path == '/access/v1/evaluation'") |
+
+### An OPA policy sees the same delegation as for an exchange
+
+With `type: opa`, the broker finds the service, the agent, and the grant first. It then asks the
+policy one time for each request. The OPA policy of the scenario allows the gateway, and Alice's
+grant covers the resource: `example:delegation-lookup.caller-policy.opa-permit`
+
+```http example="delegation-lookup.caller-policy.opa-permit"
+POST /access/v1/evaluation HTTP/1.1
+Authorization: …
+Content-Type: application/json
+
+{
+  "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
+  "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
+  "resource": {"type": "protected_resource", "id": "https://mcp.platform.example.com/"}
+}
+
+HTTP/1.1 200 OK
+Cache-Control: private, max-age=60
+
+{
+  "decision": true,
+  "context": {
+    "subject_category": "human",
+    "subject": {"id": "alice@example.com"},
+    "agent": {"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "inventory-assistant"},
+    "resource": {"service_id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "company-platform",
+      "resource_uri": "https://mcp.platform.example.com", "scopes": ["platform.read"]},
+    "grant": {"id": "990e8400-e29b-41d4-a716-446655440020", "updated_at": "2026-12-01T09:00:00Z",
+      "valid_until": "2027-03-01T00:00:00Z"},
+    "permission_sets": [
+      {"id": "770e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-reader", "services": [
+        {"id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "company-platform", "scopes": ["platform.read"]}
+      ]}
+    ],
+    "granted_capabilities": [
+      {"id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "platform-read"}
+    ]
+  }
+}
+```
+
+The policy of this scenario allows only when the `context` of its input is exactly the document
+that [Token exchange](token-exchange.md#what-the-policy-sees) shows. It gets that document for
+the lookup and for an exchange of the same token and resource. The policy also sees the labels
+of the service and the agent. The permit does not hold them. `example:delegation-lookup.caller-policy.opa-permit`
+
+### A denial by the policy is a decision
+
+Suppose the data of the policy gives the agent's application the status `blocked`. The policy
+denies the gateway: `example:delegation-lookup.caller-policy.opa-denied`
+
+```http example="delegation-lookup.caller-policy.opa-denied"
+POST /access/v1/evaluation HTTP/1.1
+Authorization: …
+Content-Type: application/json
+
+{
+  "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
+  "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
+  "resource": {"type": "protected_resource", "id": "https://mcp.platform.example.com/"}
+}
+
+HTTP/1.1 200 OK
+Cache-Control: no-store
+
+{
+  "decision": false,
+  "context": {
+    "subject_category": "human",
+    "reason_admin": {"code": "client_policy_denied"}
+  }
+}
+```
+
+The denial has no `reason_user`, because Alice cannot repair it: her consent does not change the
+policy. The scenario asks one time while Alice has a grant and one time after the grant is
+deleted, and the answer is the same. A gateway that the policy denies cannot learn whether a
+user has a grant. A token exchange for the same resource answers
+[`403`](assert:delegation-lookup.caller-policy.opa-denied "response.status where request.path == '/oauth2/token'") with
+[`access_denied`](assert:delegation-lookup.caller-policy.opa-denied "response.body.error where request.path == '/oauth2/token'").
+
+An allow does not replace the grant. When the policy allows and Alice has no grant, the answer
+is the denial of
+[When the delegation does not cover the request](#when-the-delegation-does-not-cover-the-request):
+the code [`grant_missing`](assert:delegation-lookup.caller-policy.opa-allowed-without-grant "response.body.context.reason_admin.code") and the consent URL
+[`https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000`](assert:delegation-lookup.caller-policy.opa-allowed-without-grant "response.body.context.reason_user.consent_url"). `example:delegation-lookup.caller-policy.opa-allowed-without-grant`
+
+### A policy that cannot decide gives no decision
+
+The policy can give no result for a request, or a result that is not an object with the
+`action` `allow` or `deny`. The broker then sends no decision: `example:delegation-lookup.caller-policy.opa-fault`
+
+```http example="delegation-lookup.caller-policy.opa-fault"
+POST /access/v1/evaluation HTTP/1.1
+Authorization: …
+Content-Type: application/json
+
+{
+  "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
+  "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
+  "resource": {"type": "protected_resource", "id": "https://mcp.platform.example.com/"}
+}
+
+HTTP/1.1 503 Service Unavailable
+Cache-Control: no-store
+
+{
+  "error": "server_error",
+  "message": "access evaluation failed"
+}
+```
+
+The status of the lookup is not the status of the token exchange, which answers
+[`500`](assert:delegation-lookup.caller-policy.opa-fault "response.status where request.path == '/oauth2/token'") for the same fault.
+
+### The policy can tell the lookup from the exchange
+
+The `context` is the same for both operations, and the rest of the input is not. `operation` is
+`evaluation` for the lookup and `exchange` for the token exchange, and the members that describe
+the HTTP request name the endpoint. A policy that reads them can give two different answers.
+The scenario shows both directions, and neither answer changes the other:
+
+- A policy that allows only the token endpoint, or only the operation `exchange`, lets the
+  exchange succeed. The lookup gets the denial of the Caller Policy.
+- A policy that allows only the operation `evaluation` gives a permit to the lookup. The
+  exchange is refused.
+- A policy that allows one operation and gives no usable answer for the other fails only the
+  other one. `example:delegation-lookup.caller-policy.operation`
+
+A policy that decides on `context` alone gives both operations the same answer.
+
+### With both stages, each stage keeps its answer
+
+With `type: cel+opa`, the Caller Policy is a **Combined Policy** with two stages. The CEL
+Expression runs first, and the OPA policy runs only when the expression allows. When both allow and Alice's grant covers the resource, the gateway gets the
+permit, with the status
+[`200`](assert:delegation-lookup.caller-policy.cel-opa-permit "response.status") and the decision
+[`true`](assert:delegation-lookup.caller-policy.cel-opa-permit "string(response.body.decision)"). The broker asks the OPA policy one time. `example:delegation-lookup.caller-policy.cel-opa-permit`
+
+A workload with the subject `system:serviceaccount:sandbox:test-client` has a valid
+ClientAssertion, and the expression rejects it. The broker does not ask the OPA policy: `example:delegation-lookup.caller-policy.cel-opa-cel-rejects`
+
+```http example="delegation-lookup.caller-policy.cel-opa-cel-rejects"
+POST /access/v1/evaluation HTTP/1.1
+Authorization: …
+Content-Type: application/json
+
+{
+  "subject": {"type": "urn:ietf:params:oauth:token-type:jwt", "id": "…"},
+  "action": {"name": "urn:ietf:params:oauth:grant-type:token-exchange"},
+  "resource": {"type": "protected_resource", "id": "https://mcp.platform.example.com/"}
+}
+
+HTTP/1.1 403 Forbidden
+Cache-Control: no-store
+
+{
+  "error": "forbidden",
+  "message": "caller is not authorized for access evaluation"
+}
+```
+
+When the expression allows the gateway and the OPA policy denies it, the answer is the decision
+of the section before:
+[`200`](assert:delegation-lookup.caller-policy.cel-opa-opa-denies "response.status") OK with the code
+[`client_policy_denied`](assert:delegation-lookup.caller-policy.cel-opa-opa-denies "response.body.context.reason_admin.code") and
+[no `reason_user`](assert:delegation-lookup.caller-policy.cel-opa-opa-denies "!('reason_user' in response.body.context)"), with and without a grant of Alice. `example:delegation-lookup.caller-policy.cel-opa-opa-denies`
+
+A stage that cannot decide gives no decision, and the other stage does not decide alone:
+
+- The expression fails or needs too much time. The answer is
+  [`500`](assert:delegation-lookup.caller-policy.cel-opa-cel-fault "response.status where request.path == '/access/v1/evaluation'") with
+  [`server_error`](assert:delegation-lookup.caller-policy.cel-opa-cel-fault "response.body.error where request.path == '/access/v1/evaluation'"), and the broker does not ask the OPA policy. `example:delegation-lookup.caller-policy.cel-opa-cel-fault`
+- The expression allows, and the OPA policy gives no usable answer, fails, or is too slow. The
+  answer is
+  [`503`](assert:delegation-lookup.caller-policy.cel-opa-opa-fault "response.status where request.path == '/access/v1/evaluation'") with
+  [`server_error`](assert:delegation-lookup.caller-policy.cel-opa-opa-fault "response.body.error where request.path == '/access/v1/evaluation'"). `example:delegation-lookup.caller-policy.cel-opa-opa-fault`
 
 ## ExtProc asks before every policy decision
 
@@ -460,6 +658,9 @@ A permit only informs the policy. Each of three checks can stop a request:
 - **The delegation.** When the broker denies, ExtProc answers
   [`403`](assert:delegation-lookup.resolver.denial "facts.denied_status") with
   [`access_denied`](assert:delegation-lookup.resolver.denial "facts.denied_error") and the consent URL as `error_uri`. The policy does not run, and nothing reaches the tool server. `example:delegation-lookup.resolver.denial`
+  A denial by the broker's Caller Policy has no consent URL.
+  [Gateway token exchange](gateway-token-exchange.md#when-the-brokers-caller-policy-denies-the-gateway)
+  shows what ExtProc answers then.
 - **The policy.** The delegation covers the resource, but the policy denies the request. ExtProc
   answers [`403`](assert:delegation-lookup.resolver.policy-denies "facts.status") and
   [does not exchange a token](assert:delegation-lookup.resolver.policy-denies "facts.exchange_count == 0"). `example:delegation-lookup.resolver.policy-denies`
@@ -566,8 +767,14 @@ A policy author who turns the resolver on can move a policy from `granted_permis
   a valid permit for ExtProc. Unit tests in `internal/extproc/grantcontext/client_test.go` prove
   that ExtProc rejects such a permit and does not keep it. No test shows the answer that the
   gateway then gets.
-- No scenario records the evaluation exchange itself or runs ExtProc against a PDP identifier
-  with a path prefix. The page shows illustrations and unit-test claims for them.
+- No scenario runs ExtProc against a PDP identifier with a path prefix. The page shows
+  unit-test claims for it.
+- An agent that acts as itself under an OPA Caller Policy. The decision gives such a denial the
+  `subject_category` `agent`. No acceptance scenario shows it.
+- A request that the gateway ends while the OPA policy runs, and a policy that raises an error
+  or is too slow without a CEL Expression before it. Scenarios cover them; the page leaves
+  them out.
+- What ExtProc answers when the CEL Expression of the Caller Policy rejects its lookup.
 
 ## Sources
 
@@ -579,6 +786,11 @@ come from `specs/20261127-140720-capability-model/spec.md` and
 The answers for an agent that acts as itself and the `subject_category` member come from
 `specs/20261218-123735-agent-token-exchange/spec.md` and
 `adrs/20261218-132438-agent-subject-token-exchange.md`.
+The Caller Policy comes from `specs/20261211-123753-opa-token-exchange/spec.md` and
+`specs/20261223-080512-cel-opa-policy-type/spec.md`, with
+`adrs/20261211-131810-opa-token-exchange-authorization.md` and
+`adrs/20261223-081718-cel-opa-policy-type.md`; its scenarios are in
+`tests/e2e/opa_token_exchange_authorization_test.go` and `tests/e2e/cel_opa_policy_test.go`.
 The contract is `api/enduser/openapi.yaml`. The settings are in `docs/configuration.md` and
 `examples/config/extproc-grant-context.yaml`. The scenarios are in
 `tests/e2e/authzen_delegation_*_test.go`, `tests/e2e/grant_context_journey_test.go`,

@@ -59,7 +59,7 @@ type OPATokenExchangeHarness struct {
 
 func NewOPATokenExchangeHarness() *OPATokenExchangeHarness {
 	GinkgoHelper()
-	j := &OPATokenExchangeHarness{now: time.Now().UTC(), client: &http.Client{Timeout: 10 * time.Second}}
+	j := &OPATokenExchangeHarness{now: time.Now().UTC(), client: &http.Client{Timeout: 10 * time.Second, Transport: bootstrap.ObserveTransport(http.DefaultTransport)}}
 	var err error
 	j.dir, err = os.MkdirTemp("", "opa-token-exchange-")
 	Expect(err).NotTo(HaveOccurred())

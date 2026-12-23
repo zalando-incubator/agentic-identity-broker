@@ -170,6 +170,58 @@ ingress:
     enabled: false
 ```
 
+### Authorization policies in the values
+
+The broker has two places where a policy authorizes a Privileged Client: the Caller Policy of
+token exchange and each Impersonation Rule. Each one selects CEL, OPA, or both with a `type`.
+The page "Configuration" describes these settings. The chart writes them into the broker
+configuration file and checks them when it renders.
+
+The Caller Policy is in `broker.tokenExchange.authorization`. With default values, the chart
+renders the type [`cel`](assert:deployment.policy.token-exchange-defaults "facts.default_policy.type") with the expression
+[`true`](assert:deployment.policy.token-exchange-defaults "facts.default_policy.cel.expression") and the evaluation timeout
+[`100ms`](assert:deployment.policy.token-exchange-defaults "facts.default_policy.cel.evaluation_timeout"), and [no `opa` block](assert:deployment.policy.token-exchange-defaults "!('opa' in facts.default_policy)"). `example:deployment.policy.token-exchange-defaults`
+
+```yaml
+# Illustration: values for a Caller Policy with both stages
+broker:
+  tokenExchange:
+    authorization:
+      type: cel+opa
+      cel:
+        expression: client_assertion.sub == 'gateway'
+      opa:
+        policy:
+          path: /etc/opa/bundle   # or configFile: a bootstrap file
+```
+
+With the type `opa`, the chart renders the policy source and nothing else. It adds no CEL
+default that would be in conflict with the type, and it leaves the other OPA settings to the
+defaults of the broker. `example:deployment.policy.token-exchange-opa`
+
+With the values of the illustration, the chart renders the type
+[`cel+opa`](assert:deployment.policy.token-exchange-cel-opa "facts.combined_policy.type"), the expression
+[`client_assertion.sub == 'gateway'`](assert:deployment.policy.token-exchange-cel-opa "facts.combined_policy.cel.expression"), and the policy source
+[`/etc/opa/bundle`](assert:deployment.policy.token-exchange-cel-opa "facts.combined_policy.opa.policy.path"). The chart never supplies the expression of a `cel+opa` policy: the
+default `true` is for the type `cel` only. `example:deployment.policy.token-exchange-cel-opa`
+
+The operator mounts the bootstrap file or the bundle directory with `broker.extraVolumes` and
+`broker.extraVolumeMounts`. The chart puts such a mount into the broker pod next to the policy
+settings. `example:deployment.policy.token-exchange-mounts`
+
+The chart refuses values that the broker would refuse at startup. The mistake then shows when
+the chart renders, and not in a pod that does not start. For the Caller Policy
+it refuses, among others, `cel+opa` without an expression or with an expression of only white
+space, `cel+opa` or `opa` without a policy source or with two, a policy source that is not an
+absolute path, the type `opa+cel`, an `opa` block with the type `cel`, a `cel` block with the
+type `opa`, and a key that it does not know. `example:deployment.policy.token-exchange-invalid`
+
+The Impersonation Rules are in `broker.oauth2AuthorizationServer.impersonation`, in the form of
+the broker configuration. The chart renders the `authorization` block of a rule as the operator
+wrote it, for the types `cel`, `opa`, and `cel+opa`, and adds no value to it. `example:deployment.policy.impersonation-rule`
+It refuses a `cel+opa` rule without an expression, the type `opa+cel`, a policy source in a
+rule, and a block that the type of the rule does not use. `example:deployment.policy.impersonation-rule-invalid`
+
 ### Storage choice
 
 The broker stores its data in PostgreSQL. `storage.type` has one supported value, `postgres`.
@@ -272,6 +324,8 @@ sweep pod. `example:deployment.sweep.outside-service`
 - The optional `components` member of the health response belongs to the page "Trust anchors".
 - Autoscaling, the PodDisruptionBudget, IRSA, release verification, and the ExtProc service are
   not described here.
+- For authorization policies, no test installs the chart with a mounted bootstrap file or bundle
+  directory and starts a broker pod from it. The tests render the configuration file only.
 
 ## Sources
 
@@ -279,6 +333,8 @@ The behavior on this page was decided in `specs/003-dual-port-server/spec.md`,
 `specs/010-docker-setup/spec.md`, `specs/014-helm-charts/spec.md`, and the CronJob part of
 `specs/053-session-auto-refresh/spec.md`, and in `adrs/004-dual-server-isolation.md`,
 `adrs/009-separate-migration-docker-image.md`, and `adrs/038-proactive-token-refresh.md`. The
+policy values were decided in `specs/20261211-123753-opa-token-exchange/spec.md` and
+`specs/20261223-080512-cel-opa-policy-type/spec.md`. The
 deployment contract is `charts/agentic-identity-broker/` and the Dockerfiles under
 `build/docker/`. Guides are in `docs/deployment/` and `docs/guides/deploy-on-kubernetes.md`.
 The tests are in `cmd/agentic-identity-broker/root_test.go`, `tests/integration/server_test.go`,

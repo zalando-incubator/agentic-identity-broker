@@ -438,12 +438,95 @@ A session approval lives in the cache only while its agent session is active. Af
 configured idle time without a call in that session, the gateway forgets the approval, and the
 next call gets an approval link again. `example:tool-approvals.gateway.idle-session` `example:tool-approvals.gateway.idle-eviction`
 
+## The Caller Policy guards the gateway's calls
+
+A valid client assertion is not enough for the two calls that the gateway makes with it: the
+creation of a ToolApproval and the read of the snapshot. The **Caller Policy** of token exchange
+must also allow the gateway. The page
+[Token exchange](token-exchange.md#a-policy-decides-which-gateways-may-exchange) describes this
+policy, its three types, and the cast of the examples here: Alice (`alice@example.com`), the
+agent `inventory-assistant`, and a gateway whose client assertion has the subject
+`system:serviceaccount:gateway:agentgateway`.
+
+The broker of the first example has the type `cel+opa`. The CEL Expression allows only this
+gateway, and the Open Policy Agent (OPA) policy denies every request. The gateway asks for a
+ToolApproval: `example:tool-approvals.caller-policy.both-stages`
+
+```http example="tool-approvals.caller-policy.both-stages"
+POST /api/approvals HTTP/1.1
+Authorization: …
+X-Client-Assertion: …
+Content-Type: application/json
+
+{
+  "metadata": {
+    "description": "Read inventory",
+    "tool_invocation_id": "denied-by-opa"
+  },
+  "tool_name": "inventory.read",
+  "arguments": {},
+  "risk_level": "low"
+}
+
+HTTP/1.1 401 Unauthorized
+
+{
+  "error": "unauthorized",
+  "message": "client assertion not authorized"
+}
+```
+
+The read of the snapshot gets the same answer. An administrator then publishes a policy that
+allows approval requests. A workload with a valid client assertion and the subject
+`system:serviceaccount:sandbox:test-client` makes the two calls. The CEL Expression rejects it,
+and both calls get the same
+[`401`](assert:tool-approvals.caller-policy.both-stages "response.status where 'error' in response.body") with
+[`unauthorized`](assert:tool-approvals.caller-policy.both-stages "response.body.error where 'error' in response.body"). The answer does not say which stage of the policy
+rejected the call.
+
+No rejected call creates a ToolApproval. The first snapshot that the gateway reads after the
+new policy has
+[0](assert:tool-approvals.caller-policy.both-stages "response.body.data.pairs.size() where response.status == 200 && response.headers.etag.contains('v1')")
+pairs. The gateway then creates a ToolApproval and gets
+[`201`](assert:tool-approvals.caller-policy.both-stages "response.status where request.method == 'POST' && !('error' in response.body)"), and the next snapshot holds this
+ToolApproval and no other.
+
+### What an OPA policy sees for these calls
+
+An approval call names no service, and the broker reads no grant for it. The input of the OPA
+policy has the `type` `tool_approval`, not `token_exchange`. Its `operation` is `create` or
+`sync`. Its `context` has three members: `client_assertion`, `subject_token`, and `request`. For
+the snapshot call, `subject_token` is empty. A policy therefore needs a rule for this type. The
+policy of the scenario allows only this input, and the gateway creates a ToolApproval and reads
+the snapshot. `example:tool-approvals.caller-policy.opa`
+
+The administrator then publishes a policy that allows only the type `token_exchange`. The
+creation and the read of the snapshot are refused with the error
+[`unauthorized`](assert:tool-approvals.caller-policy.opa "response.body.error where request.path == '/api/approvals' && response.status == 401"). The read gets its answer at once, also when it
+asks the broker to wait for a change. After the first policy is back, the snapshot and its
+`ETag` are the same as before the denials. `example:tool-approvals.caller-policy.opa`
+
+The Caller Policy does not guard the consumption of a one-time approval. That call proves
+Alice's subject token and nothing about the gateway. With a policy that denies every request,
+the gateway still consumes the ToolApproval that Alice approved, and the answer shows `consumed`
+as
+[`true`](assert:tool-approvals.caller-policy.opa "string(response.body.data.consumed) where last"). `example:tool-approvals.caller-policy.opa`
+
+### A policy that cannot decide
+
+When a stage of the policy fails, gives no usable answer, or needs too much time, the broker
+does not treat this as a denial. The creation and the read of the snapshot get
+[`503`](assert:tool-approvals.caller-policy.fault "response.status where request.path == '/api/approvals'") with the error
+[`service_unavailable`](assert:tool-approvals.caller-policy.fault "response.body.error where request.path == '/api/approvals'"), and the broker creates nothing. `example:tool-approvals.caller-policy.fault`
+
 ## Not yet on this page
 
 - The `429` answer of the broker itself when a creation limit is reached. Tests prove the limit
   inside the broker and the gateway's reaction to a `429`, not the HTTP answer.
 - Permanent denials on the "Tool Authorizations" page.
 - How several broker instances wake each other's waiting requests.
+- What the gateway does when the broker's Caller Policy rejects its approval calls. The
+  scenarios call the broker directly.
 
 ## Sources
 
@@ -452,6 +535,12 @@ The behavior on this page was decided in `specs/024-approval-api-ui/spec.md` and
 `specs/020-extproc-opa-authorization/spec.md`. The binding decisions are
 `adrs/018-approval-endpoint-auth-boundaries.md`, `adrs/035-shared-tool-pattern-matching.md`,
 `adrs/036-extproc-approval-cache-and-gate.md`, and `adrs/014-long-poll-listen-notify.md`. The
+Caller Policy of the gateway's calls comes from
+`specs/20261211-123753-opa-token-exchange/spec.md` and
+`specs/20261223-080512-cel-opa-policy-type/spec.md`, with
+`adrs/20261211-131810-opa-token-exchange-authorization.md` and
+`adrs/20261223-081718-cel-opa-policy-type.md`; its scenarios are in
+`tests/e2e/opa_token_exchange_authorization_test.go` and `tests/e2e/cel_opa_policy_test.go`. The
 contract is `api/enduser/openapi.yaml`. The scenarios are in `tests/e2e/approval_api_test.go`,
 `tests/e2e/extproc_approval_journey_test.go`, `tests/e2e/extproc/approval_sync_test.go`,
 `tests/e2e/frontend/approval_ui_test.go`, and `tests/e2e/frontend/tool_authorizations_test.go`.

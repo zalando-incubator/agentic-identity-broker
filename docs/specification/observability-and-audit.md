@@ -269,7 +269,14 @@ authorization code in the query string, an `Authorization` header, and a cookie 
 the three values in any log record or in the context. The recorded target is [`/oauth2/token`](assert:observability-and-audit.secrets.not-recorded "facts.request_target"),
 without the query. `example:observability-and-audit.secrets.not-recorded`
 
-The binding logging standard forbids more than this scenario checks: tokens, client secrets, key
+The input of an Open Policy Agent (OPA) policy holds more than a log may hold: the claims of
+both tokens and the labels of the service and the agent. The scenario gives the agent and the
+service labels with marker values and sends marker values as credentials. After a permitted
+exchange, a denial, three policy faults, and a rejected bundle revision, no log record, span, or
+metric of the broker holds a marker, a token, or the address of the bundle server. An input that
+reaches a log call prints as a fixed placeholder, not as its content. `example:observability-and-audit.policy.input-not-recorded`
+
+The binding logging standard forbids more than these scenarios check: tokens, client secrets, key
 material, request bodies, and end-user profile data. See "Sources".
 
 ## Audit records
@@ -339,6 +346,24 @@ Each generate, promote, and remove of a CIMD client-authentication key writes a 
 [`cimd.client_key.generated`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records[0].event"), or
 [`cimd.client_key.generate_rejected`](assert:observability-and-audit.audit.cimd-key-lifecycle "facts.lifecycle_records[4].event") for a refused
 attempt. The record holds no key material. `example:observability-and-audit.audit.cimd-key-lifecycle`
+
+The record of a token exchange names the stage of the **Caller Policy** that the broker asked last.
+With a policy of the type `cel+opa`, the CEL Expression runs first and the OPA policy second;
+see [Token exchange](token-exchange.md#a-policy-decides-which-gateways-may-exchange). The field
+`authorization_engine` is
+[`cel`](assert:observability-and-audit.audit.policy-engine "facts.stopped_by_cel.authorization_engine") when the expression rejects the caller, and also
+[`cel`](assert:observability-and-audit.audit.policy-engine "facts.ended_before_opa.authorization_engine") when the expression allows and the exchange ends before the
+broker asks the OPA policy, here with the `token_exchange.failure_detail`
+[`resource_unregistered`](assert:observability-and-audit.audit.policy-engine "facts.ended_before_opa['token_exchange.failure_detail']"). These records have
+[no `policy_label` and no `policy_admission_id`](assert:observability-and-audit.audit.policy-engine "['policy_label', 'policy_admission_id'].all(k, !(k in facts.stopped_by_cel) && !(k in facts.ended_before_opa))").
+The field is
+[`opa`](assert:observability-and-audit.audit.policy-engine "facts.stopped_by_opa.authorization_engine") when the OPA policy denies, and
+[`opa`](assert:observability-and-audit.audit.policy-engine "facts.passed_both.authorization_engine") when both stages allow and the event is
+[`token_exchange.token.exchanged`](assert:observability-and-audit.audit.policy-engine "facts.passed_both.event"). These records name the revision of the
+policy bundle that decided: `policy_label` is
+[`token-exchange=initial`](assert:observability-and-audit.audit.policy-engine "facts.stopped_by_opa.policy_label") for the denial and
+[`token-exchange=approved`](assert:observability-and-audit.audit.policy-engine "facts.passed_both.policy_label") after a new revision, and each has a
+[`policy_admission_id`](assert:observability-and-audit.audit.policy-engine "'policy_admission_id' in facts.stopped_by_opa && 'policy_admission_id' in facts.passed_both"). `example:observability-and-audit.audit.policy-engine`
 
 The `impersonation.decision.recorded` audit event is on [Impersonation](impersonation.md). The
 audit event for protected resources is on [Third-party service registration](third-party-service-registration.md).
@@ -654,6 +679,11 @@ who must act from a system that is broken. The span never carries the requested 
 - The latency that the ledger adds to a revocation. A separate measurement compares the two
   settings; it is not part of this check.
 - Principals on spans. The standard reserves the rule; the mechanism does not exist yet.
+- The span, the metrics, and the bundle log events of the OPA policy for token exchange.
+  Scenarios in `tests/e2e/opa_token_exchange_authorization_test.go` assert the span
+  `tokenexchange.token_exchange.opa_evaluate` and the events for an admitted and a rejected
+  revision. `docs/reference/telemetry.md` lists the names.
+- The `authorization_engine` field of the delegation lookup and of the approval calls.
 
 ## Sources
 
@@ -661,7 +691,11 @@ The behavior on this page was decided in `specs/017-opentelemetry-support/spec.m
 `specs/027-extproc-otel/spec.md`, `specs/033-request-security-context/spec.md`, the metrics
 part of `specs/053-session-auto-refresh/spec.md`, `specs/20261118-125900-domain-event-ledger/spec.md`, and
 `specs/20261202-084134-activity-read-path/spec.md`. The audit records for capabilities come from
-`specs/20261127-140720-capability-model/spec.md`. The decisions are
+`specs/20261127-140720-capability-model/spec.md`. The policy fields of the token-exchange record
+and the rule for the policy input come from `specs/20261211-123753-opa-token-exchange/spec.md`
+and `specs/20261223-080512-cel-opa-policy-type/spec.md`, with
+`adrs/20261211-131810-opa-token-exchange-authorization.md` and
+`adrs/20261223-081718-cel-opa-policy-type.md`. The decisions are
 `adrs/011-opentelemetry-provider-pattern.md`, `adrs/027-extproc-telemetry-shared-dependency.md`,
 `adrs/20261118-125900-domain-events-as-typed-log-records.md`,
 `adrs/20261202-115313-domain-event-references.md`,
@@ -672,7 +706,8 @@ options are in `docs/configuration.md`. The scenarios are in `tests/e2e/telemetr
 `tests/e2e/request_security_context_test.go`, `tests/e2e/session_metrics_test.go`,
 `tests/e2e/extproc/telemetry_test.go`, `tests/e2e/extproc/request_trace_context_test.go`,
 `tests/e2e/extproc/agentgateway_otel_e2e_test.go`, `tests/e2e/grant_diagnostics_test.go`,
-`tests/e2e/domain_event_ledger_test.go`, `tests/e2e/activity_read_path_test.go`, and `tests/integration/grant_lifecycle_audit_test.go`.
+`tests/e2e/domain_event_ledger_test.go`, `tests/e2e/activity_read_path_test.go`,
+`tests/e2e/opa_token_exchange_authorization_test.go`, `tests/e2e/cel_opa_policy_test.go`, and `tests/integration/grant_lifecycle_audit_test.go`.
 The activity operation is in `api/enduser/openapi.yaml`.
 The ledger and activity scenarios use the embedded PostgreSQL server of the suite. Unit tests under `internal/` prove the child
 spans, the telemetry configuration, the key audit records, and the ledger's configuration,

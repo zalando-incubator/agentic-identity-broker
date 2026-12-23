@@ -158,11 +158,13 @@ content-type: application/json
 ```
 
 The body is the same for every ordinary failure. It does not repeat the broker's error, so a
-caller learns nothing about grants or sessions from it. Two refusals get another answer. One
+caller learns nothing about grants or sessions from it. Three refusals get another answer. One
 sends the user to the provider again; see
 [When the user must sign in to the provider again](#when-the-user-must-sign-in-to-the-provider-again).
-The other is the refusal for an agent that calls as itself; see
+The second is the refusal for an agent that calls as itself; see
 [When an agent calls as itself](#when-an-agent-calls-as-itself).
+The third is a denial by the broker's Caller Policy that the delegation lookup reports; see
+[When the broker's Caller Policy denies the gateway](#when-the-brokers-caller-policy-denies-the-gateway).
 
 The ExtProc service waits for the broker no longer than `oauth2.exchange_timeout`. A broker that
 does not answer in that time is a failed exchange. `example:gateway-token-exchange.exchange.timeout`
@@ -437,6 +439,51 @@ through the Admin API, and the stored version of the same grant goes up. After t
 first permit, a call of `triage-bot` leads to a second exchange at the broker, and the stored
 JWT is forwarded again. `example:gateway-token-exchange.agent-subject.grant-rewritten`
 
+## When the broker's Caller Policy denies the gateway
+
+The broker has a **Caller Policy** that decides which gateways may exchange tokens and ask about
+delegations. It can be an Open Policy Agent (OPA) policy of the broker; the pages
+[Token exchange](token-exchange.md#a-policy-decides-which-gateways-may-exchange) and
+[Delegation lookup](delegation-lookup.md#the-caller-policy-guards-the-lookup) describe it. This
+policy is not the policy that the ExtProc service runs itself.
+
+In this scenario the ExtProc service runs with the grant-context resolver, with its own policy,
+and with tool approvals. The broker's OPA policy denies the lookup of this gateway. The lookup
+answers with a denial that has the code `client_policy_denied` and no consent URL. The ExtProc
+service then ends the request with HTTP
+[403](assert:gateway-token-exchange.policy-denial.terminal "facts.status"): `example:gateway-token-exchange.policy-denial.terminal`
+
+```text
+HTTP/1.1 403 Forbidden
+content-type: application/json
+cache-control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+- The error is
+  [`access_denied`](assert:gateway-token-exchange.policy-denial.terminal "facts.body.error") with the description
+  [`privileged client authorization failed`](assert:gateway-token-exchange.policy-denial.terminal "facts.body.error_description"), and the body has
+  [no other member](assert:gateway-token-exchange.policy-denial.terminal "facts.body.size() == 2"). `Cache-Control` is
+  [`no-store`](assert:gateway-token-exchange.policy-denial.terminal "facts.cache_control").
+- The answer has
+  [no `WWW-Authenticate` header](assert:gateway-token-exchange.policy-denial.terminal "facts.challenge == ''") and no link. A user cannot repair this refusal by
+  consent or by a new sign-in.
+- The ExtProc service
+  [sets no `Authorization` header](assert:gateway-token-exchange.policy-denial.terminal "facts.authorization_header == ''"), and nothing reaches the MCP server. It
+  [does not run its own policy](assert:gateway-token-exchange.policy-denial.terminal "facts.local_policy_calls == 0") and
+  [creates no ToolApproval](assert:gateway-token-exchange.policy-denial.terminal "facts.approvals_created == 0").
+- The ExtProc service does not keep the denial. A second request leads to a second lookup at
+  the broker, and it gets the same answer.
+
+The answer is the same for a request without a body and for a tool call with a body, and with
+and without a grant of the user. On a request with a body, the ExtProc service asks the lookup
+and exchanges the token at the same time. The broker's policy can allow the exchange and deny
+the lookup. The exchange then returns a token, or a refusal with a consent link when the user
+has no grant. The ExtProc service still gives the answer above. It forwards no token and does
+not show the consent link of the exchange. On a request without a body, the denial comes first,
+and the ExtProc service does not start an exchange.
+
 ## Starting the ExtProc service
 
 Each setting can come from an environment variable with the prefix `EXTPROC_` or from a
@@ -486,8 +533,11 @@ metrics, and logs are described in "Observability and audit".
 - For an agent without the grant-context resolver: no test shows that an Agent Grant which
   was removed or rewritten stops a token that is still in the cache.
 - The log record that the ExtProc service writes for a refused agent, and the answer when the
-  broker's caller policy refuses the gateway on a request of an agent. Unit tests in
+  broker's Caller Policy refuses the gateway on a request of an agent. Unit tests in
   `internal/extproc/server/agent_subject_test.go` cover the log record.
+- A denial by the broker's Caller Policy without the grant-context resolver, where only the
+  exchange reports it, and a Caller Policy that rejects the lookup with an error and no
+  decision. No scenario shows the answer of the ExtProc service for them.
 
 ## Sources
 
@@ -496,7 +546,9 @@ circuit breaker), `specs/043-extproc-metadata-input/spec.md` (input and rejectio
 `specs/023-extproc-mcp-elicitation/spec.md` and
 `specs/055-incremental-service-authorization/spec.md` (challenge). An agent that calls as itself
 comes from User Story 3 of `specs/20261218-123735-agent-token-exchange/spec.md` and
-`adrs/20261218-132438-agent-subject-token-exchange.md`. The other decisions are
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The answer to a denial by the broker's
+Caller Policy comes from User Story 2 of `specs/20261211-123753-opa-token-exchange/spec.md` and
+`adrs/20261211-131810-opa-token-exchange-authorization.md`. The other decisions are
 `adrs/011-extproc-standalone-binary.md`, `adrs/012-extproc-in-memory-token-cache.md`,
 `adrs/036-extproc-metadata-token-exchange-input.md`,
 `adrs/044-service-specific-session-recovery-url.md`,
@@ -507,7 +559,8 @@ comes from User Story 3 of `specs/20261218-123735-agent-token-exchange/spec.md` 
 `tests/e2e/extproc/reauth_challenge_test.go`, `tests/e2e/extproc/agentgateway_e2e_test.go`,
 `tests/e2e/extproc/agentgateway_metadata_e2e_test.go`,
 `tests/e2e/incremental_authorization_gateway_test.go`,
-`tests/e2e/extproc/agent_subject_gateway_test.go`, and
+`tests/e2e/extproc/agent_subject_gateway_test.go`,
+`tests/e2e/extproc/opa_token_exchange_denial_test.go`, and
 `tests/e2e/agent_subject_gateway_journey_test.go`. Cache timing, the circuit breaker, and the
 request to the broker are proven by the tests in `internal/extproc/server/`. The start is proven
 by the tests in `internal/extproc/config/loader_test.go`,

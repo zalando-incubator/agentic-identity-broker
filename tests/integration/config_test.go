@@ -98,20 +98,21 @@ func loadBrokerExampleOverlay(t *testing.T, relativePath string) *ports.Config {
 }
 
 func TestCombinedAuthorizationExamplesLoad(t *testing.T) {
+	evidence.ForTest(t, "configuration.policy.examples-load")
 	t.Run("token-exchange-cel-opa.yaml", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
 		authorization := loadBrokerExampleOverlay(t, "examples/config/token-exchange-cel-opa.yaml").TokenExchange.Authorization
-		assert.Equal(t, ports.AuthorizationTypeCELOPA, authorization.Type)
+		assert.Equal(t, ports.AuthorizationTypeCELOPA, evidence.Fact(t, "token_exchange_type", authorization.Type))
 		assert.Contains(t, authorization.CEL.Expression, "client_assertion.sub")
-		assert.Equal(t, "/etc/aib/opa/token-exchange-bootstrap.yaml", authorization.OPA.Policy.ConfigFile)
+		assert.Equal(t, "/etc/aib/opa/token-exchange-bootstrap.yaml", evidence.Fact(t, "token_exchange_config_file", authorization.OPA.Policy.ConfigFile))
 	})
 	t.Run("impersonation-cel-opa.yaml", func(t *testing.T) {
 		cfg, _ := loadBrokerExampleConfig(t, "examples/config/impersonation-cel-opa.yaml", nil)
 		rule := cfg.OAuth2AuthServer.Impersonation.Rules[0]
-		assert.Equal(t, ports.AuthorizationTypeCELOPA, rule.Authorization.Type)
+		assert.Equal(t, ports.AuthorizationTypeCELOPA, evidence.Fact(t, "rule_type", rule.Authorization.Type))
 		assert.NotEmpty(t, rule.Authorization.CEL.Expression)
-		assert.Equal(t, "company.impersonation", rule.Authorization.OPA.Package)
-		assert.Equal(t, "/etc/aib/opa/impersonation-bootstrap.yaml", cfg.OAuth2AuthServer.Impersonation.OPA.Policy.ConfigFile)
+		assert.Equal(t, "company.impersonation", evidence.Fact(t, "rule_package", rule.Authorization.OPA.Package))
+		assert.Equal(t, "/etc/aib/opa/impersonation-bootstrap.yaml", evidence.Fact(t, "impersonation_config_file", cfg.OAuth2AuthServer.Impersonation.OPA.Policy.ConfigFile))
 	})
 }
 

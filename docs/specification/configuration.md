@@ -13,7 +13,8 @@ when a setting is wrong. It describes the mechanism. The list of settings is in 
 :::note How to read this page
 This is a living specification. A badge after a sentence links to the test that proves it and names its type:
 "e2e test" for an acceptance scenario, "integration test", or "unit test". `just living-docs` runs the tests and fails when the page and the broker disagree.
-The tests behind this page are plain Go tests, so the page shows no recorded HTTP exchanges. The
+Most tests behind this page are plain Go tests, which record no HTTP exchanges. The section about
+authorization policies also cites acceptance scenarios and shows one recorded exchange. The
 configuration snippets are illustrations copied from test fixtures and from `examples/config/`.
 All values are synthetic.
 :::
@@ -164,6 +165,153 @@ Some settings have no default, and the broker does not start without them. The p
 describes credential files. The page "Deployment" describes how Helm values become this
 configuration.
 
+## Authorization policies: CEL, OPA, or both
+
+Two settings select a policy that authorizes a Privileged Client. Each one is a **Policy Point**:
+
+| Policy Point | Setting | Described on the page |
+|---|---|---|
+| **Caller Policy** | `token_exchange.authorization` | "Token exchange" |
+| One **Impersonation Rule** | `authorization` of an entry in `oauth2_authorization_server.impersonation.rules` | "Impersonation" |
+
+Each Policy Point has a `type`. `cel` selects a CEL expression, `opa` selects a decision of an
+Open Policy Agent (OPA) policy, and `cel+opa` selects a **Combined Policy**: the CEL expression
+first and then the OPA decision, and both must allow. This section describes only what the broker
+checks when it starts. The two pages in the table describe the decisions.
+
+The example files `examples/config/token-exchange-cel-opa.yaml` and
+`examples/config/impersonation-cel-opa.yaml` show a Combined Policy at each Policy Point. The
+block that follows is an illustration made from the two files:
+
+```yaml
+token_exchange:
+  authorization:
+    type: cel+opa
+    cel:
+      expression: client_assertion.sub == "system:serviceaccount:gateway:agentgateway"
+    opa:
+      policy:
+        config_file: /etc/aib/opa/token-exchange-bootstrap.yaml   # or path: a local bundle directory
+oauth2_authorization_server:
+  impersonation:
+    opa:
+      policy:
+        config_file: /etc/aib/opa/impersonation-bootstrap.yaml
+    rules:
+      - name: governed-inventory
+        authorization:
+          type: cel+opa
+          cel:
+            expression: client_assertion.sub == "gateway-1" && actor_token.sub == "automation-worker"
+          opa:
+            package: company.impersonation
+            decision: result
+```
+
+Both files load. The first gives the Caller Policy the type
+[`cel+opa`](assert:configuration.policy.examples-load "facts.token_exchange_type") and the policy source
+[`/etc/aib/opa/token-exchange-bootstrap.yaml`](assert:configuration.policy.examples-load "facts.token_exchange_config_file"). The second gives its first rule the type
+[`cel+opa`](assert:configuration.policy.examples-load "facts.rule_type") with the package [`company.impersonation`](assert:configuration.policy.examples-load "facts.rule_package"), and the engine the policy source
+[`/etc/aib/opa/impersonation-bootstrap.yaml`](assert:configuration.policy.examples-load "facts.impersonation_config_file"). `example:configuration.policy.examples-load`
+
+The type of the Caller Policy follows the four layers like each other setting. The YAML file,
+the environment variable `IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_TYPE`, and the flag
+`--token_exchange.authorization.type` can each set `cel+opa`, and the more specific layer wins
+over a file or a variable that names another type. `example:configuration.policy.type-from-each-layer`
+
+A configuration that does not use `cel+opa` needs no change. A Caller Policy without `type` is a
+`cel` policy, and the broker makes no OPA decision for it. The types `cel` and `opa` start and
+decide at both Policy Points as before. `example:configuration.policy.existing-unchanged`
+
+### Two OPA engines that do not share anything
+
+The broker has one OPA engine for each kind of Policy Point. The **Token-Exchange OPA Engine**
+is configured in `token_exchange.authorization.opa`. The **Impersonation OPA Engine** is
+configured in `oauth2_authorization_server.impersonation.opa` and serves every rule that has an
+OPA stage. Each engine has its own policy source, its own `startup_timeout`, and its own
+policies and data.
+
+The acceptance suite gives the two engines different bundle servers. Each bundle allows only
+with the data of its own engine. When both engines have admitted a first revision, `/ready`
+answers [`200`](assert:configuration.policy.independent-engines "response.status where request.path == '/ready'") OK, and a token exchange and an impersonation request both get a token. The
+operator then publishes a new token-exchange bundle that allows only with the data of the other
+engine. The token exchange now gets
+[`access_denied`](assert:configuration.policy.independent-engines "response.body.error where request.path == '/oauth2/token' && 'resource' in request.body && response.status != 200"), and the impersonation request still gets
+[`200`](assert:configuration.policy.independent-engines "response.status where last") OK. The Impersonation OPA Engine admitted no new revision, and neither engine
+downloaded the bundle of the other. `example:configuration.policy.independent-engines`
+
+### An incomplete Combined Policy stops the broker
+
+A broker that is configured for two stages never runs with one. At both Policy Points, the broker
+does not start with the type `cel+opa` and:
+
+- a CEL expression that is absent, empty, or only white space. The error names
+  `token_exchange.authorization.cel.expression`, or `authorization.cel.expression` of the rule.
+  The broker does not use `true` in place of the absent expression;
+- no OPA policy source. For the Caller Policy, the error names
+  `token_exchange.authorization.opa.policy`. The same error is given when the block has both
+  `config_file` and `path`. For a rule, the error names
+  `oauth2_authorization_server.impersonation.opa`.
+
+The error about the policy source does not repeat the CEL expression. `example:configuration.policy.incomplete`
+
+The type is exact, and the order of the two names is fixed. The values `opa+cel`, `CEL+OPA`,
+`cel + opa`, and `cel,opa` stop the broker. The error names the `type` setting and lists `cel`,
+`opa`, and `cel+opa`. `example:configuration.policy.unsupported-type`
+
+### Settings of an engine that is not selected
+
+The broker does not ignore a block that the type does not use. With the type `cel` and an `opa`
+block, the error names the `opa` block. With the type `opa` and a `cel` block, the error names
+the `cel` block. This is the same at both Policy Points. `example:configuration.policy.unselected-engine`
+An operator who changes a type must therefore remove the block of the other engine in the same
+change.
+
+### The settings of the Token-Exchange OPA Engine
+
+With the type `opa`, the broker checks each setting below `token_exchange.authorization.opa`
+before it downloads a bundle. It does not start with:
+
+- no policy source, or with both `policy.config_file` and `policy.path`;
+- a policy source that is not an absolute path;
+- a key that it does not know, below `opa` or below `opa.policy`. This includes the former keys
+  `opa.policy_url` and `opa.policy_path`, also with an empty value;
+- a `package` that starts with `data.` or that is not a list of Rego identifiers with dots
+  between them, or a `decision` that is not one Rego identifier;
+- a `startup_timeout` shorter than `1s` or longer than `5m`, or an `evaluation_timeout` shorter
+  than `10ms` or longer than `5s`.
+
+Each error names the full key, such as `token_exchange.authorization.opa.startup_timeout`, and
+does not repeat the wrong value. `example:configuration.policy.engine-settings`
+
+### Ready only after each engine has a policy
+
+A policy source of the kind `config_file` tells an engine where to download its bundles. The
+broker opens its ports before the first download ends. Until each engine with such a source has
+admitted a first revision, `/health` answers [`200`](assert:configuration.policy.readiness "response.status where request.path == '/health'") OK and `/ready` answers
+[`503`](assert:configuration.policy.readiness "response.status where request.path == '/ready' && response.body.status == 'starting'") Service Unavailable: `example:configuration.policy.readiness`
+
+```http example="configuration.policy.readiness"
+GET /ready HTTP/1.1
+
+HTTP/1.1 503 Service Unavailable
+Content-Type: application/json
+
+{
+  "status": "starting",
+  "…": "…"
+}
+```
+
+The acceptance suite configures a Combined Policy at both Policy Points and holds back the bundle
+of one engine. When the bundle arrives in time, `/ready` answers
+[`200`](assert:configuration.policy.readiness "response.status where request.path == '/ready' && response.body.status == 'healthy'") OK, and a token exchange and an impersonation request both get a token. When the
+bundle does not arrive within the `startup_timeout` of that engine, the start fails. The error
+names `token_exchange.authorization.opa.startup_timeout` or
+`oauth2_authorization_server.impersonation.opa.startup_timeout`, so the operator sees which
+engine has no policy. `/ready` still refuses after the failed start, and the broker made no
+policy decision.
+
 ## Log level and format
 
 Two settings control the broker's own log. `log.level` accepts
@@ -207,6 +355,12 @@ No test backs the following parts of the capability, so the page does not state 
 - The effect of `log.level` and `log.format` on the log output.
 - Default values in a reference, nested references, the rejection of circular references, and
   the rejection of shell command patterns in a value.
+- For authorization policies: the environment variables and flags of the settings below
+  `token_exchange.authorization.opa`, and the default values of `package`, `decision`, and the two
+  timeouts. Unit tests cover them, and this page cites none of them.
+- For authorization policies: the limits of the `evaluation_timeout` settings of an Impersonation
+  Rule and of the `startup_timeout` of the Impersonation OPA Engine. The page "Impersonation"
+  describes what the engine does when its policy source is wrong.
 
 The list of settings, their environment variables, and their defaults is in the
 [configuration reference](../configuration.md).
@@ -214,8 +368,14 @@ The list of settings, their environment variables, and their defaults is in the
 ## Sources
 
 The behavior on this page was decided in `specs/002-flexible-configuration/spec.md` and
-`adrs/002-configuration-libraries.md`. The operator reference is `docs/configuration.md`, with
+`adrs/002-configuration-libraries.md`. The section about authorization policies was decided in
+`specs/20261211-123753-opa-token-exchange/spec.md`,
+`adrs/20261211-131810-opa-token-exchange-authorization.md`,
+`specs/20261223-080512-cel-opa-policy-type/spec.md`, and
+`adrs/20261223-081718-cel-opa-policy-type.md`. The operator reference is `docs/configuration.md`, with
 examples in `examples/config/`. The tests are in `tests/integration/config_test.go`,
 `internal/config/loader_test.go`, `internal/config/loader_trust_anchor_test.go`,
-`internal/config/validator_test.go`, `internal/config/redactor_test.go`, and
-`cmd/agentic-identity-broker/root_test.go`.
+`internal/config/validator_test.go`, `internal/config/redactor_test.go`,
+`internal/config/token_exchange_opa_test.go`, and
+`cmd/agentic-identity-broker/root_test.go`. The scenarios are in
+`tests/e2e/cel_opa_policy_test.go` and `tests/e2e/opa_token_exchange_authorization_test.go`.

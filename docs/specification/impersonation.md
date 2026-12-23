@@ -75,9 +75,10 @@ oauth2_authorization_server:
 ```
 
 A rule names the issuers that can sign each credential, says how to read an identity from each
-credential, and ends with exactly one authorization: a CEL predicate, as here, or an OPA decision.
-The section "A rule can ask an OPA policy" describes the second kind. The page "Trust anchors"
-describes where an issuer's keys come from.
+credential, and ends with one authorization. Its `type` is `cel` for a CEL predicate, as here,
+`opa` for an OPA decision, or `cel+opa` for both. The section "A rule can ask an OPA policy"
+describes the second type, and the section "A rule can ask CEL first and OPA second" describes
+the third. The page "Trust anchors" describes where an issuer's keys come from.
 
 The broker checks the rules before it accepts traffic. It does not start when a trusted issuer
 has no `allowed_algorithms`, `example:impersonation.config.allowed-algorithms-required` when
@@ -310,8 +311,8 @@ The exception has firm bounds:
   subject token with [`invalid_request`](assert:impersonation.unsigned-subject.signed-rule-rejects "response.body.error"). `example:impersonation.unsigned-subject.signed-rule-rejects`
 - The CEL predicate of such a rule must reference `subject_token`. Otherwise the broker does not
   start. `example:impersonation.unsigned-subject.predicate-must-bind` The predicate is the only
-  control over which subjects the gateway can assert, so it cannot be left open. A rule with an
-  OPA decision has no such check, as the section about OPA policies says.
+  control over which subjects the gateway can assert, so it cannot be left open. A rule of type
+  `opa` has no such check, as the section about OPA policies says.
 - The user delegation is still required. An asserted user without a UserGrant gets the same
   [`400`](assert:impersonation.unsigned-subject.delegation-missing "response.status") [`invalid_grant`](assert:impersonation.unsigned-subject.delegation-missing "response.body.error") answer with [the consent link](assert:impersonation.unsigned-subject.delegation-missing "response.body.error_uri.endsWith('/agents/' + request.body.audience.substring(request.body.audience.lastIndexOf('/') + 1))"). `example:impersonation.unsigned-subject.delegation-missing`
 
@@ -476,11 +477,14 @@ The engine gets its policies and data from one of two places:
 
 The same policy gives the same answer from both places. `example:impersonation.opa.allow`
 
-A rule must select exactly one authorization. The broker does not start with an unknown
-`authorization.type`, with both a `cel` and an `opa` block on one rule, with an unsupported key
-in the `opa` block of a rule, or with an OPA rule and no `impersonation.opa` block. OPA exists
-only for Impersonation Rules: the broker also does not start when
-`token_exchange.authorization.type` is `opa`. `example:impersonation.opa.config`
+The blocks of a rule must fit its type. The broker does not start with an unknown
+`authorization.type`, with a `cel` block on a rule of type `opa`, with an `opa` block on a rule
+of type `cel`, with an unsupported key in the `opa` block of a rule, or with an OPA rule and no
+`impersonation.opa` block. The Impersonation OPA Engine belongs to the Impersonation Rules only.
+The policy for an ordinary token exchange has its own setting,
+`token_exchange.authorization`, and its own policy source: the broker also does not start when
+that setting has the type `opa` and names no policy source. `example:impersonation.opa.config`
+The page "Configuration" describes the two engines.
 
 An operator can configure the engine before any rule uses it. The broker then loads the
 policies, reports [`200`](assert:impersonation.opa.engine-without-rule "facts.ready_status") OK on `/ready`, and the CEL rules decide as before. `example:impersonation.opa.engine-without-rule`
@@ -662,12 +666,13 @@ unreachable, when the bundle does not define the decision of a rule, and when a 
 
 ### Unsigned subjects: the policy is the only control
 
-A rule with an OPA decision can also set `verification: none` on its subject role. For a CEL
+A rule of type `opa` can also set `verification: none` on its subject role. For a CEL
 rule, the broker checks at startup that the predicate reads `subject_token`, and it puts an
 unverified email in the token only when the predicate reads `subject_token.email`. The broker
 makes no such check on an OPA rule. `example:impersonation.opa.no-static-binding-checks` It does not inspect the policy. The operator's policy alone
 decides which subjects, emails, and agents the gateway can assert, so it must constrain
-`input.context.subject_token`.
+`input.context.subject_token`. A rule of type `cel+opa` has a CEL predicate and keeps these
+checks, as the next section shows.
 
 The policy in the acceptance suite allows Alice only with an email that ends in `@example.com`.
 The gateway asserts her with `alice@example.com`, and the token carries the `email` claim
@@ -679,6 +684,198 @@ that accepts `agent`. The policy allows it and the broker issues [an Agent-Subje
 broker itself still refuses the UUID of another registered agent, even though the policy would
 allow it. The answer is [`403`](assert:impersonation.opa.unsigned-agent-subject "response.status where last") Forbidden with [`access_denied`](assert:impersonation.opa.unsigned-agent-subject "response.body.error where last"), the description
 [`impersonation not permitted`](assert:impersonation.opa.unsigned-agent-subject "response.body.error_description where last") and [no `error_uri`](assert:impersonation.opa.unsigned-agent-subject "!('error_uri' in response.body) where last"). `example:impersonation.opa.unsigned-agent-subject`
+
+## A rule can ask CEL first and OPA second
+
+An operator with CEL rules in production can add an OPA policy and keep each predicate as it is.
+For this case a rule sets `authorization.type` to `cel+opa` and has both blocks. The broker
+evaluates the CEL predicate first. It asks the OPA policy only when the predicate returns true.
+The rule matches only when both permit the request. The policy can therefore restrict a rule
+further, but it cannot permit a request that the predicate refuses. Such an authorization is a
+**Combined Policy**. It has two **Policy Stages**: the CEL stage and then the OPA stage.
+
+The examples use the cast of the section about OPA policies: the Inventory Assistant,
+`gateway-1`, `automation-worker`, and Alice as `alice@example.com` with a UserGrant. The
+acceptance suite uses the equivalent of this configuration. The block is an illustration; the
+check does not compare it.
+
+```yaml
+oauth2_authorization_server:
+  mode: local
+  impersonation:
+    audience_prefix: https://broker.example.com/impersonation
+    opa:
+      policy:
+        config_file: /etc/broker/opa/bootstrap.yaml
+    rules:
+      - name: governed-inventory
+        # roles and trusted_issuers as in the first example
+        authorization:
+          type: cel+opa
+          cel:
+            expression: client_assertion.sub == "gateway-1" && actor_token.sub == "automation-worker"
+          opa:
+            package: company.impersonation
+            decision: result
+      - name: permissive
+        # roles and trusted_issuers as in the first example
+        authorization:
+          type: cel
+          cel:
+            expression: "true"
+```
+
+A `cel+opa` rule uses the Impersonation OPA Engine, as an OPA rule does. The second rule,
+`permissive`, is present only in the examples that show how the broker goes on to the next rule.
+
+### Both stages permit
+
+The predicate is true for the gateway and the actor, and the governance data lists the Inventory
+Assistant as `approved`. The broker issues the same token as for a rule of another type: `example:impersonation.cel-opa.both-allow`
+
+```http example="impersonation.cel-opa.both-allow"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&audience=https%3A%2F%2Fbroker.example.com%2Fimpersonation%2F7c9e6679-7425-40de-944b-e07fc1f90ae7
+&scope=read
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&actor_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&subject_token=…
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "access_token": "…",
+  "token_type": "Bearer",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "scope": "read"
+}
+```
+
+In the token, `sub` is [`alice@example.com`](assert:impersonation.cel-opa.both-allow "jwt(response.body.access_token).sub") and `scope` is [`read`](assert:impersonation.cel-opa.both-allow "jwt(response.body.access_token).scope"). The broker asked the policy
+[`1`](assert:impersonation.cel-opa.both-allow "facts.rule_opa_decisions") time for this rule, and the audit event names the rule
+[`governed-inventory`](assert:impersonation.cel-opa.both-allow "facts.audit_rule").
+
+### A stage that refuses sends the request to the next rule
+
+A predicate that returns false and a policy that answers `{"action": "deny"}` have the same
+result: the rule does not match, and the broker goes on to the next rule.
+
+- The predicate of `governed-inventory` requires the actor `other-worker`, and the gateway sends
+  `automation-worker`. The broker asks the policy [`0`](assert:impersonation.cel-opa.cel-false "facts.opa_decisions") times. The rule `permissive` then
+  issues the token, and the audit event names the rule [`permissive`](assert:impersonation.cel-opa.cel-false "facts.audit_rule"). `example:impersonation.cel-opa.cel-false`
+- The predicate is true, and the governance data lists the Inventory Assistant as `unregistered`.
+  The broker asks the policy [`1`](assert:impersonation.cel-opa.opa-deny "facts.rule_opa_decisions") time, and the policy denies. The rule [`permissive`](assert:impersonation.cel-opa.opa-deny "facts.audit_rule") then
+  issues the token. `example:impersonation.cel-opa.opa-deny`
+
+Without the rule `permissive`, no rule is left after the deny. The gateway gets the answer of a
+request that no rule permits, with [no `error_uri`](assert:impersonation.cel-opa.opa-deny "!('error_uri' in response.body) where last"): `example:impersonation.cel-opa.opa-deny`
+
+```http example="impersonation.cel-opa.opa-deny"
+POST /oauth2/token HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
+&audience=https%3A%2F%2Fbroker.example.com%2Fimpersonation%2F7c9e6679-7425-40de-944b-e07fc1f90ae7
+&scope=read
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=…
+&actor_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&actor_token=…
+&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
+&subject_token=…
+
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{
+  "error": "access_denied",
+  "error_description": "token exchange is not authorized"
+}
+```
+
+### A stage that fails stops the request
+
+A stage that cannot decide is not a refusal. The broker stops and does not try the rule
+`permissive`, which would permit every request.
+
+- The CEL predicate fails: it reads a claim that the client assertion does not have, or it runs
+  longer than its `evaluation_timeout`. The answer is
+  [`500`](assert:impersonation.cel-opa.cel-fault "response.status where request.path == '/oauth2/token' && 'audience' in request.body") Internal Server Error with
+  [`server_error`](assert:impersonation.cel-opa.cel-fault "response.body.error where request.path == '/oauth2/token' && 'audience' in request.body"). The broker does not ask the policy. The audit event names the
+  rule `governed-inventory` and has `authorization_engine`: `cel` and no `policy_label`. `example:impersonation.cel-opa.cel-fault`
+- The predicate is true and the OPA decision fails: the policy gives no decision for the request,
+  returns an `action` that the broker does not know, raises an error, or runs longer than its
+  `evaluation_timeout`. The answer is
+  [`500`](assert:impersonation.cel-opa.opa-fault "response.status where request.path == '/oauth2/token' && 'audience' in request.body") Internal Server Error with
+  [`server_error`](assert:impersonation.cel-opa.opa-fault "response.body.error where request.path == '/oauth2/token' && 'audience' in request.body") in each of the four cases. The true result of the predicate does not
+  replace the missing decision. `example:impersonation.cel-opa.opa-fault`
+
+### The audit event names the stage that decided
+
+`authorization_engine` in the audit event is the last engine that the broker evaluated for the
+rule that the event names: `opa` when the request reached the OPA policy, and `cel` when the
+predicate ended the evaluation. Only an event with `opa` names a revision. In this example the
+predicate of `governed-inventory` requires only the client `gateway-1`, and the policy requires
+also the actor `automation-worker`: `example:impersonation.cel-opa.audit-engine`
+
+| Request | `outcome` | `authorization_engine` | `policy_label` |
+|---|---|---|---|
+| Both stages permit | [`success`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_passed_both.outcome") | [`opa`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_passed_both.authorization_engine") | [`impersonation=r1`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_passed_both.policy_label") |
+| The actor is `other-worker`: the policy denies | [`access_denied`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_stopped_by_opa.outcome") | [`opa`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_stopped_by_opa.authorization_engine") | [`impersonation=r1`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_stopped_by_opa.policy_label") |
+| The client is `gateway-2`: the predicate is false | [`access_denied`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_stopped_by_cel.outcome") | [`cel`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_stopped_by_cel.authorization_engine") | [absent](assert:impersonation.cel-opa.audit-engine "!('policy_label' in facts.impersonation_stopped_by_cel) && !('policy_admission_id' in facts.impersonation_stopped_by_cel)") |
+
+A request can try several rules and match none. The broker writes one audit event for it, and
+the event describes one rule. Suppose `governed-inventory` is followed by a second `cel+opa`
+rule, `second`, whose predicate requires `gateway-2`. The gateway `gateway-2` sends a request
+that the policy denies. The predicate of the first rule is false, and the policy denies on the
+second rule after [`1`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_second_rule_opa_decisions") decision. The audit event names the first rule,
+[`governed-inventory`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_no_rule_matched.rule"), with the engine of that rule,
+[`cel`](assert:impersonation.cel-opa.audit-engine "facts.impersonation_no_rule_matched.authorization_engine"), and [no `policy_label`](assert:impersonation.cel-opa.audit-engine "!('policy_label' in facts.impersonation_no_rule_matched)"). `example:impersonation.cel-opa.audit-engine`
+
+### The predicate keeps the checks of a CEL rule
+
+A `cel+opa` rule has a CEL predicate, so the broker applies each check that it applies to a CEL
+rule. The OPA policy cannot satisfy them.
+
+- A rule with `verification: none` on its subject role, or with `audience_requirement: absent`
+  on a role, needs a predicate that references the credential of that role. Otherwise the broker
+  does not start, and the error names the rule. A policy that reads every credential does not
+  change this. `example:impersonation.cel-opa.binding-checks`
+- The broker puts an unverified email in the token only when the predicate reads
+  `subject_token.email`. With a predicate that reads only `subject_token.sub`, the token for an
+  unsigned subject has [no `email` claim](assert:impersonation.cel-opa.unbound-email "!('email' in jwt(response.body.access_token))"), although the policy reads the email and allows the request. With a
+  predicate that reads `subject_token.email`, the token carries
+  [`alice@example.com`](assert:impersonation.cel-opa.unbound-email "jwt(response.body.access_token).email"). `example:impersonation.cel-opa.unbound-email`
+
+An operator who changes a rule from `opa` to `cel+opa` therefore gets these startup checks for
+the new predicate.
+
+### Rules of the three types in one list
+
+One rule list can hold `cel`, `cel+opa`, and `opa` rules. The acceptance suite configures one
+rule of each type, in this order, and sends one request for each rule. Each request gets a token
+from its own rule. The request on the `cel` rule causes no OPA decision and its audit event
+names no revision. The audit events of the `cel+opa` rule and of the `opa` rule name the same
+`policy_admission_id`: both rules use the one Impersonation OPA Engine, which admitted one
+revision. `example:impersonation.cel-opa.mixed-rules`
+
+### An incomplete `cel+opa` rule stops the broker at startup
+
+The broker does not start with a `cel+opa` rule whose `authorization.cel.expression` is absent,
+empty, or only white space. It supplies no default predicate. It also does not start with a
+`cel+opa` rule and no `impersonation.opa` block. `example:impersonation.cel-opa.config-incomplete`
+The type is exact. The values `opa+cel`, `CEL+OPA`, `cel + opa`, and `cel,opa` stop the broker
+with an error that names `authorization.type` of the rule and lists `cel`, `opa`, and `cel+opa`. `example:impersonation.cel-opa.config-type`
+The page "Configuration" shows the same checks for the policy of an ordinary token exchange.
 
 ## Not yet on this page
 
@@ -707,6 +904,11 @@ These parts of the capability have no test that this page can cite:
   instances that admit a new revision at different times.
 - For OPA rules: the answer to a gateway that closes the connection while the policy runs. The
   scenario checks a trace span and the audit events, not an HTTP answer.
+- For `cel+opa` rules: an agent subject, signed or unsigned, and the check that the predicate
+  binds `subject_token.sub` for an unsigned agent subject. The scenarios use a user as subject.
+- For `cel+opa` rules: a request that arrives while the engine has no admitted revision, a
+  policy revision that changes between two requests, and the default values and limits of the
+  two `evaluation_timeout` settings of one rule.
 
 ## Sources
 
@@ -719,12 +921,15 @@ The behavior on this page was decided in `specs/037-oauth2-user-impersonation/sp
 `adrs/20261120-145501-human-impersonation-consent-status.md`,
 `specs/20261120-153502-opa-impersonation-authorization/spec.md`,
 `adrs/20261121-061324-opa-impersonation-authorization.md`,
-`specs/20261218-123735-agent-token-exchange/spec.md`, and
-`adrs/20261218-132438-agent-subject-token-exchange.md`. The contract is `api/enduser/openapi.yaml`. An example
-configuration is `examples/config/impersonation-agent-subject.yaml`, and
-`examples/config/impersonation-opa.yaml` shows a rule with an OPA decision. The scenarios are in
+`specs/20261218-123735-agent-token-exchange/spec.md`,
+`adrs/20261218-132438-agent-subject-token-exchange.md`,
+`specs/20261223-080512-cel-opa-policy-type/spec.md`, and
+`adrs/20261223-081718-cel-opa-policy-type.md`. The contract is `api/enduser/openapi.yaml`. An example
+configuration is `examples/config/impersonation-agent-subject.yaml`.
+`examples/config/impersonation-opa.yaml` shows a rule with an OPA decision, and
+`examples/config/impersonation-cel-opa.yaml` shows a `cel+opa` rule. The scenarios are in
 `tests/e2e/impersonation_test.go`, `tests/e2e/agent_subject_impersonation_test.go`,
-`tests/e2e/agent_subject_exchange_isolation_test.go`, and
-`tests/e2e/opa_impersonation_authorization_test.go`. Unit tests
+`tests/e2e/agent_subject_exchange_isolation_test.go`,
+`tests/e2e/opa_impersonation_authorization_test.go`, and `tests/e2e/cel_opa_policy_test.go`. Unit tests
 in `internal/config/`, `internal/domain/impersonation/`, and `internal/adapters/http/enduser/`
 prove the remaining configuration and audit claims.

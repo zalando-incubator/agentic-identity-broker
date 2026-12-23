@@ -35,7 +35,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 
 	Context("Story 1", func() {
 		// Scenario 1.1 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 1)
-		It("exchanges after exactly one allowing decision for an approved application", func(ctx SpecContext) {
+		It("exchanges after exactly one allowing decision for an approved application", example("token-exchange.opa.permit"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "approved", false)
 			response := j.Exchange(ctx, j.ExchangeForm())
 			expectOPAExchangeToken(response)
@@ -53,7 +53,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 		})
 
 		// Scenario 1.3 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 1)
-		It("returns the policy denial, not a consent error, when no grant exists and the policy denies", func(ctx SpecContext) {
+		It("returns the policy denial, not a consent error, when no grant exists and the policy denies", example("token-exchange.opa.denied"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "blocked", false)
 			present := j.Exchange(ctx, j.ExchangeForm())
 			expectOPAExchangeDenied(present)
@@ -67,7 +67,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 		})
 
 		// Scenario 1.4 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 1)
-		It("returns the missing-grant error with consent link when the policy allows", func(ctx SpecContext) {
+		It("returns the missing-grant error with consent link when the policy allows", example("token-exchange.opa.allowed-without-grant"), func(ctx SpecContext) {
 			Expect(j.storage.UserGrants().Delete(ctx, j.grant.ID)).To(Succeed())
 			j.bootGovernance(ctx, "approved", false)
 			expectOPAMissingGrant(j.Exchange(ctx, j.ExchangeForm()))
@@ -76,7 +76,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 		})
 
 		// Scenario 1.5 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 1)
-		It("returns invalid_target before any policy decision for an unregistered resource", func(ctx SpecContext) {
+		It("returns invalid_target before any policy decision for an unregistered resource", example("token-exchange.opa.unregistered-resource"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "blocked", false)
 			form := j.ExchangeForm()
 			form.Set("resource", "https://unregistered.example.com/")
@@ -93,7 +93,7 @@ var _ = Describe("OPA token-exchange authorization", func() {
 		})
 
 		// Scenario 1.6 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 1)
-		It("hides agent and grant failures behind deny and releases them on allow", func(ctx SpecContext) {
+		It("hides agent and grant failures behind deny and releases them on allow", example("token-exchange.opa.held-failures"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "blocked", false)
 			originalSubject := j.subject
 			originalUntil := j.grant.ValidUntil
@@ -167,7 +167,7 @@ result := {"action":"allow"}`, nil)
 
 	Context("Story 2", func() {
 		// Scenario 2.1 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-		It("evaluates equal context once per path and permits with the Grant Context", func(ctx SpecContext) {
+		It("evaluates equal context once per path and permits with the Grant Context", example("token-exchange.opa.policy-input"), example("delegation-lookup.caller-policy.opa-permit"), func(ctx SpecContext) {
 			expected := j.expectedPolicyContext()
 			policy := `package aib.broker.token_exchange
 import rego.v1
@@ -207,7 +207,7 @@ result := {"action":"allow"} if { input.type == "token_exchange"; input.context 
 		})
 
 		// Scenario 2.2 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-		It("returns client_policy_denied decisions without consent URL for present and missing grants", func(ctx SpecContext) {
+		It("returns client_policy_denied decisions without consent URL for present and missing grants", example("delegation-lookup.caller-policy.opa-denied"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "blocked", false)
 			for _, missing := range []bool{false, true} {
 				if missing {
@@ -221,7 +221,7 @@ result := {"action":"allow"} if { input.type == "token_exchange"; input.context 
 		})
 
 		// Scenario 2.3 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-		It("returns the grant denial and consent URL when the policy allows without a grant", func(ctx SpecContext) {
+		It("returns the grant denial and consent URL when the policy allows without a grant", example("delegation-lookup.caller-policy.opa-allowed-without-grant"), func(ctx SpecContext) {
 			Expect(j.storage.UserGrants().Delete(ctx, j.grant.ID)).To(Succeed())
 			j.bootGovernance(ctx, "approved", false)
 			response := j.Evaluate(ctx)
@@ -233,7 +233,7 @@ result := {"action":"allow"} if { input.type == "token_exchange"; input.context 
 		})
 
 		// Scenario 2.4 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-		It("denies evaluation for a policy keyed on the token endpoint path", func(ctx SpecContext) {
+		It("denies evaluation for a policy keyed on the token endpoint path", example("delegation-lookup.caller-policy.operation"), func(ctx SpecContext) {
 			j.bootPolicy(ctx, opaOperationPolicy(`input.parsed_path == ["oauth2", "token"]`), nil)
 			predicates := []string{`input.parsed_path == ["oauth2", "token"]`, `input.operation == "exchange"`, `input.operation == "evaluation"`}
 			for index, predicate := range predicates {
@@ -272,7 +272,7 @@ result := {"action":"approval_required"} if { input.operation != %q }`, operatio
 		})
 
 		// Scenario 2.5 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-		It("authorizes approval create and sync with the approval input type", func(ctx SpecContext) {
+		It("authorizes approval create and sync with the approval input type", example("tool-approvals.caller-policy.opa"), func(ctx SpecContext) {
 			j.bootPolicy(ctx, opaApprovalPolicy(), nil)
 			var approvalID, etag string
 			var snapshot map[string]any
@@ -379,7 +379,7 @@ result := {"action":"approval_required"} if { input.operation != %q }`, operatio
 	})
 	Context("Story 3", func() {
 		// Scenario 3.1 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 3)
-		It("fails with opa_decision_invalid and 503 for every invalid decision variant", func(ctx SpecContext) {
+		It("fails with opa_decision_invalid and 503 for every invalid decision variant", example("token-exchange.opa.invalid-decision"), example("delegation-lookup.caller-policy.opa-fault"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "approved", false)
 			variants := []struct{ name, rule string }{
 				{"undefined", `result := {"action":"allow"} if { input.type == "never" }`},
@@ -414,7 +414,7 @@ result contains {"action":"deny"}`},
 		})
 
 		// Scenario 3.2 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 3)
-		It("fails with opa_evaluation_failed and 503 for errors and timeouts without fallback", func(ctx SpecContext) {
+		It("fails with opa_evaluation_failed and 503 for errors and timeouts without fallback", example("token-exchange.opa.evaluation-failed"), func(ctx SpecContext) {
 			j.bootPolicyWithTimeout(ctx, opaResultPolicy(`result := {"action":"allow"}`), nil, 10*time.Millisecond)
 			for index, variant := range []struct{ name, rule string }{
 				{"strict builtin error", `result := {"action":"allow"} if { to_number(input.context.client_assertion.sub) > 0 }`},
@@ -490,7 +490,7 @@ result contains {"action":"deny"}`},
 		})
 
 		// Scenario 3.4 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 3)
-		It("ignores extra decision members and never exports them", func(ctx SpecContext) {
+		It("ignores extra decision members and never exports them", example("token-exchange.opa.extra-members"), func(ctx SpecContext) {
 			j.bootPolicy(ctx, opaResultPolicy(`result := {"action":"allow","reasons":["synthetic-private-value"],"nested":{"credential":"synthetic-private-value"}}`), nil)
 			response := j.Exchange(ctx, j.ExchangeForm())
 			expectOPAExchangeToken(response)
@@ -508,7 +508,7 @@ result contains {"action":"deny"}`},
 
 	Context("Story 4", func() {
 		// Scenario 4.1 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
-		It("keeps token-exchange and impersonation engines independent", func(ctx SpecContext) {
+		It("keeps token-exchange and impersonation engines independent", example("token-exchange.opa.own-engine"), example("configuration.policy.independent-engines"), func(ctx SpecContext) {
 			impersonationBundles := helpers.NewOPABundleServer()
 			DeferCleanup(impersonationBundles.Close)
 			Expect(impersonationBundles.Publish("impersonation", helpers.OPABundle{Revision: "imp-1", Modules: map[string]string{"impersonation.rego": `package independent.impersonation
@@ -538,7 +538,7 @@ result := {"action":"allow"} if { data.owner == "impersonation"; input.type == "
 		})
 
 		// Scenario 4.2 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
-		It("rejects a candidate without the exact decision rule and keeps the previous revision", func(ctx SpecContext) {
+		It("rejects a candidate without the exact decision rule and keeps the previous revision", example("token-exchange.opa.candidate-rejected"), func(ctx SpecContext) {
 			j.bootGovernance(ctx, "approved", false)
 			expectOPAExchangeToken(j.Exchange(ctx, j.ExchangeForm()))
 			for index, candidate := range []struct {
@@ -635,7 +635,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 		})
 
 		// Scenario 4.4 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
-		It("fails startup naming the key for invalid engine configuration", func(ctx SpecContext) {
+		It("fails startup naming the key for invalid engine configuration", example("configuration.policy.engine-settings"), func(ctx SpecContext) {
 			const marker = "SYNTHETIC-CONFIG-CONTENT"
 			variants := []struct {
 				name, key string
@@ -777,7 +777,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 		})
 
 		// Scenario 4.6 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
-		It("admits a local bundle at startup and ignores later edits until restart", func(ctx SpecContext) {
+		It("admits a local bundle at startup and ignores later edits until restart", example("token-exchange.opa.local-bundle"), func(ctx SpecContext) {
 			local := filepath.Join(j.dir, "local")
 			j.WriteFile("local/policy.rego", opaOperationPolicy(`data.owner == "local"`))
 			j.WriteFile("local/data.json", `{"owner":"local"}`)
@@ -811,7 +811,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 		})
 
 		// Scenario 4.7 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
-		It("keeps CEL-only deployments unchanged with no OPA engine", func(ctx SpecContext) {
+		It("keeps CEL-only deployments unchanged with no OPA engine", example("token-exchange.policy.cel-default"), func(ctx SpecContext) {
 			for _, explicit := range []bool{false, true} {
 				authorization := map[string]any{"cel": map[string]any{"expression": `client_assertion.sub == "system:serviceaccount:gateway:agentgateway"`, "evaluation_timeout": "100ms"}}
 				if explicit {
@@ -848,7 +848,7 @@ result := {"action":"allow"}`}})).To(Succeed())
 		})
 
 		// Scenario 4.8 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 4)
-		It("excludes credentials and labels from envelope and signals and redacts the input", func(ctx SpecContext) {
+		It("excludes credentials and labels from envelope and signals and redacts the input", example("token-exchange.opa.input-envelope"), example("observability-and-audit.policy.input-not-recorded"), func(ctx SpecContext) {
 			const agentLabel, serviceLabel, annotation, credential = "synthetic-agent-label", "synthetic-service-label", "SYNTHETIC-ANNOTATION", "SYNTHETIC-CREDENTIAL-MARKER"
 			j.agent.ObjectMetadata = model.RestoreObjectMetadata(map[string]string{"agent-marker": agentLabel}, map[string]string{"private": annotation})
 			j.service.ObjectMetadata = model.RestoreObjectMetadata(map[string]string{"service-marker": serviceLabel}, map[string]string{"private": annotation})
