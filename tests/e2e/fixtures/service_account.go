@@ -199,3 +199,8 @@ func ServiceAccountUpdateBody(scopes []string, jwt string) map[string]any {
 	}
 	return body
 }
+
+// ServiceAccountCredentialBody returns the credential document of an account's credential resource.
+func ServiceAccountCredentialBody(jwt string) map[string]any {
+	return map[string]any{"format": "signed_jwt", "use": "access_token", "jwt": jwt}
+}

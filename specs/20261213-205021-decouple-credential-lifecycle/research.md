@@ -473,8 +473,8 @@ credential columns exist, and service accounts need nothing.
 
 **Rationale**: DB-001 to DB-003. `updated_at` cannot serve, because configuration writes change
 it. A metadata-only `ALTER TABLE ... ADD COLUMN` of a nullable column is atomic and does not
-rewrite rows or read secrets. The migration follows the lock and timeout convention of
-`058_capability_metadata`.
+rewrite rows or read secrets. The migration takes its lock with the bounded retry of
+`062_client_identity_epoch` (R16a).
 
 **Alternatives considered**: *Backfill from `updated_at`.* Rejected by DB-001: it would present a
 configuration change as a credential change.

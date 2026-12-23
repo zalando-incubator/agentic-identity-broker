@@ -350,64 +350,64 @@ through the mock provider and reading the client ID and secret that the provider
 
 | Spec Scenario | E2E Test Location | Test Description |
 |---------------|-------------------|------------------|
-| US1.1 | `tests/e2e/service_configuration_write_test.go` | `It("keeps the stored client secret when a read response with a new icon is sent back")` |
-| US1.2 | `tests/e2e/service_configuration_write_test.go` | `It("adds a scope to a Google-flavor service without its JSON key")` |
-| US1.3 | `tests/e2e/service_configuration_write_test.go` | `It("changes the display name of a filesystem service without reading a credential file")` |
-| US1.4 | `tests/e2e/service_configuration_write_test.go` | `It("keeps a CIMD public service public when no registration or method is stated")` |
-| US1.5 | `tests/e2e/service_configuration_write_test.go` | `It("keeps the discovery-selected client on a protected-resource refresh")` |
-| US1.6 | `tests/e2e/service_configuration_write_test.go` | `It("changes the ETag and not changed_at when only labels are replaced")` |
-| US1.7 | `tests/e2e/service_configuration_write_test.go` | `It("registers a new DCR client on an issuer change and reports its changed_at")` |
-| US2.1 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a client_secret and names the credential resource")` |
-| US2.2 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses the placeholder REDACTED as a client_secret")` |
-| US2.3 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a null or empty client_secret")` |
-| US2.4 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses each top-level credential member")` |
-| US2.5 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("names the refused member without the submitted value")` |
-| US2.6 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a changed issuer or token endpoint of a service with a stored secret")` |
-| US2.7 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses conversion to a discovery-backed client before any discovery request")` |
-| US2.8 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a change of oauth2_flavor to or from google")` |
-| US2.9 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses top-level credential members on create and creates no service")` |
-| US2.10 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses an echoed credential block that differs from the stored credential")` |
-| US2.11 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses to leave discovery management without a credential write")` |
-| US2.12 | `tests/e2e/service_configuration_write_refusal_test.go` | `It("refuses a rename or destination change of a filesystem service")` |
-| US3.1 | `tests/e2e/service_credential_write_test.go` | `It("rotates the client secret, leaves the configuration unchanged and refreshes with the new secret")` |
-| US3.2 | `tests/e2e/service_credential_write_test.go` | `It("replaces the JSON key of a Google-flavor service and stores its token endpoint")` |
-| US3.3 | `tests/e2e/service_credential_write_test.go` | `It("moves a stored service to filesystem credentials and removes the stored secret")` |
-| US3.4 | `tests/e2e/service_credential_write_test.go` | `It("moves a filesystem service to a stored credential and requires both members")` |
-| US3.5 | `tests/e2e/service_credential_write_test.go` | `It("makes a confidential client public and erases the stored secret")` |
-| US3.6 | `tests/e2e/service_credential_write_test.go` | `It("changes a static service to CIMD registration and back")` |
-| US3.7 | `tests/e2e/service_credential_write_test.go` | `It("binds a supplied secret to a new issuer and token endpoint in one write")` |
-| US3.8 | `tests/e2e/service_credential_write_test.go` | `It("replaces a discovery-backed client with an operator client")` |
-| US3.9 | `tests/e2e/service_credential_write_test.go` | `It("converts a standard-flavor service to Google flavor with a JSON key")` |
-| US3.10 | `tests/e2e/service_credential_write_test.go` | `It("refuses the placeholder, a missing secret and a secret-only body")` |
-| US3.11 | `tests/e2e/service_credential_write_test.go` | `It("refuses a combination that the registration and source rules do not allow")` |
-| US3.12 | `tests/e2e/service_credential_write_test.go` | `It("answers 404 for the credential resource of an unknown service")` |
-| US3.13 | `tests/e2e/service_credential_write_test.go` | `It("creates a service with a nested credential and uses it at the provider")` |
-| US3.14 | `tests/e2e/service_credential_write_test.go` | `It("converts a Google-flavor service to a standard client with a new destination")` |
-| US3.15 | `tests/e2e/service_credential_write_test.go` | `It("rebinds a filesystem service to another canonical ID")` |
-| US4.1 | `tests/e2e/service_credential_read_test.go` | `It("reads a stored confidential service without client_secret or a placeholder")` |
-| US4.2 | `tests/e2e/service_credential_read_test.go` | `It("lists services of every credential mode with the credential block of the single read")` |
-| US4.3 | `tests/e2e/service_credential_read_test.go` | `It("shows no client ID, path or value for a filesystem service")` |
-| US4.4 | `tests/e2e/service_credential_read_test.go` | `It("reports a DCR client as managed by discovery")` |
-| US4.5 | `tests/e2e/service_credential_read_test.go` | `It("returns the credential block and the service ETag from the credential resource")` |
-| US4.6 | `tests/e2e/service_credential_read_test.go` | `It("reports changed_at null until the first credential write")` |
-| US5.1 | `tests/e2e/service_account_credential_test.go` | `It("changes scopes, name and metadata without changing the credential summary")` |
-| US5.2 | `tests/e2e/service_account_credential_test.go` | `It("refuses a credential member in a configuration write")` |
-| US5.3 | `tests/e2e/service_account_credential_test.go` | `It("replaces the JWT and keeps ID, name, ceiling and metadata")` |
-| US5.4 | `tests/e2e/service_account_credential_test.go` | `It("refuses a JWT that breaks a stored-JWT rule")` |
-| US5.5 | `tests/e2e/service_account_credential_test.go` | `It("keeps the ETag when the stored JWT is sent again")` |
-| US5.6 | `tests/e2e/service_account_credential_test.go` | `It("returns the credential summary and the account ETag from the credential resource")` |
-| US5.7 | `tests/e2e/service_account_credential_test.go` | `It("makes a failed account ready with a valid new JWT")` |
-| US5.8 | `tests/e2e/service_account_credential_test.go` | `It("answers 404 for the credential resource of an unknown account")` |
-| US6.1 | `tests/e2e/credential_write_concurrency_test.go` | `It("requires a current If-Match on a service credential write")` |
-| US6.2 | `tests/e2e/credential_write_concurrency_test.go` | `It("keeps a rotation when a configuration write from an earlier read follows without If-Match")` |
-| US6.3 | `tests/e2e/credential_write_concurrency_test.go` | `It("refuses a credential write with the ETag from before a configuration write")` |
-| US6.4 | `tests/e2e/credential_write_concurrency_test.go` | `It("requires a current If-Match on a service-account credential write")` |
-| US6.5 | `tests/e2e/credential_write_concurrency_test.go` | `It("leaves credential, configuration and ETag unchanged after a refused credential write")` |
-| US6.6 | `tests/e2e/credential_write_concurrency_test.go` | `It("refuses a configuration write built before the client became public")` |
-| US6.7 | `tests/e2e/credential_write_concurrency_test.go` | `It("does not let a reused canonical ID receive a credential write meant for the earlier entity")` |
-| US7.1 | `tests/e2e/service_credential_audit_test.go` | `It("records one credential change with operator, service and metadata and no secret")` |
-| US7.2 | `tests/e2e/service_credential_audit_test.go` | `It("records one rejection with the failed rule and no submitted value")` |
-| US7.3 | `tests/e2e/service_credential_audit_test.go` | `It("records no credential change for a configuration write")` |
+| US1.1 | `tests/e2e/service_configuration_write_test.go:29` | `It("keeps the stored client secret when a read response with a new icon is sent back")` |
+| US1.2 | `tests/e2e/service_configuration_write_test.go:64` | `It("adds a scope to a Google-flavor service without its JSON key")` |
+| US1.3 | `tests/e2e/service_configuration_write_test.go:92` | `It("changes the display name of a filesystem service without reading a credential file")` |
+| US1.4 | `tests/e2e/service_configuration_write_test.go:112` | `It("keeps a CIMD public service public when no registration or method is stated")` |
+| US1.5 | `tests/e2e/service_configuration_write_test.go:133` | `It("keeps the discovery-selected client on a protected-resource refresh")` |
+| US1.6 | `tests/e2e/service_configuration_write_test.go:45` | `It("changes the ETag and not changed_at when only labels are replaced")` |
+| US1.7 | `tests/e2e/service_configuration_write_test.go:145` | `It("registers a new DCR client on an issuer change and reports its changed_at")` |
+| US2.1 | `tests/e2e/service_configuration_write_refusal_test.go:38` | `It("refuses a client_secret and names the credential resource")` |
+| US2.2 | `tests/e2e/service_configuration_write_refusal_test.go:45` | `It("refuses the placeholder REDACTED as a client_secret")` |
+| US2.3 | `tests/e2e/service_configuration_write_refusal_test.go:52` | `It("refuses a null or empty client_secret")` |
+| US2.4 | `tests/e2e/service_configuration_write_refusal_test.go:62` | `It("refuses each top-level credential member")` |
+| US2.5 | `tests/e2e/service_configuration_write_refusal_test.go:77` | `It("names the refused member without the submitted value")` |
+| US2.6 | `tests/e2e/service_configuration_write_refusal_test.go:94` | `It("refuses a changed issuer or token endpoint of a service with a stored secret")` |
+| US2.7 | `tests/e2e/service_configuration_write_refusal_test.go:139` | `It("refuses conversion to a discovery-backed client before any discovery request")` |
+| US2.8 | `tests/e2e/service_configuration_write_refusal_test.go:159` | `It("refuses a change of oauth2_flavor to or from google")` |
+| US2.9 | `tests/e2e/service_configuration_write_refusal_test.go:184` | `It("refuses top-level credential members on create and creates no service")` |
+| US2.10 | `tests/e2e/service_configuration_write_refusal_test.go:111` | `It("refuses an echoed credential block that differs from the stored credential")` |
+| US2.11 | `tests/e2e/service_configuration_write_refusal_test.go:219` | `It("refuses to leave discovery management without a credential write")` |
+| US2.12 | `tests/e2e/service_configuration_write_refusal_test.go:251` | `It("refuses a rename or destination change of a filesystem service")` |
+| US3.1 | `tests/e2e/service_credential_write_test.go:66` | `It("rotates the client secret, leaves the configuration unchanged and refreshes with the new secret")` |
+| US3.2 | `tests/e2e/service_credential_write_test.go:189` | `It("replaces the JSON key of a Google-flavor service and stores its token endpoint")` |
+| US3.3 | `tests/e2e/service_credential_write_test.go:85` | `It("moves a stored service to filesystem credentials and removes the stored secret")` |
+| US3.4 | `tests/e2e/service_credential_write_test.go:255` | `It("moves a filesystem service to a stored credential and requires both members")` |
+| US3.5 | `tests/e2e/service_credential_write_test.go:100` | `It("makes a confidential client public and erases the stored secret")` |
+| US3.6 | `tests/e2e/service_credential_write_test.go:286` | `It("changes a static service to CIMD registration and back")` |
+| US3.7 | `tests/e2e/service_credential_write_test.go:114` | `It("binds a supplied secret to a new issuer and token endpoint in one write")` |
+| US3.8 | `tests/e2e/service_credential_write_test.go:318` | `It("replaces a discovery-backed client with an operator client")` |
+| US3.9 | `tests/e2e/service_credential_write_test.go:143` | `It("converts a standard-flavor service to Google flavor with a JSON key")` |
+| US3.10 | `tests/e2e/service_credential_write_test.go:154` | `It("refuses the placeholder, a missing secret and a secret-only body")` |
+| US3.11 | `tests/e2e/service_credential_write_test.go:165` | `It("refuses a combination that the registration and source rules do not allow")` |
+| US3.12 | `tests/e2e/service_credential_write_test.go:177` | `It("answers 404 for the credential resource of an unknown service")` |
+| US3.13 | `tests/e2e/service_credential_write_test.go:343` | `It("creates a service with a nested credential and uses it at the provider")` |
+| US3.14 | `tests/e2e/service_credential_write_test.go:215` | `It("converts a Google-flavor service to a standard client with a new destination")` |
+| US3.15 | `tests/e2e/service_credential_write_test.go:270` | `It("rebinds a filesystem service to another canonical ID")` |
+| US4.1 | `tests/e2e/service_credential_read_test.go:30` | `It("reads a stored confidential service without client_secret or a placeholder")` |
+| US4.2 | `tests/e2e/service_credential_read_test.go:85` | `It("lists services of every credential mode with the credential block of the single read")` |
+| US4.3 | `tests/e2e/service_credential_read_test.go:46` | `It("shows no client ID, path or value for a filesystem service")` |
+| US4.4 | `tests/e2e/service_credential_read_test.go:124` | `It("reports a DCR client as managed by discovery")` |
+| US4.5 | `tests/e2e/service_credential_read_test.go:61` | `It("returns the credential block and the service ETag from the credential resource")` |
+| US4.6 | `tests/e2e/service_credential_read_test.go:153` | `It("reports changed_at null until the first credential write")` |
+| US5.1 | `tests/e2e/service_account_credential_test.go:79` | `It("changes scopes, name and metadata without changing the credential summary")` |
+| US5.2 | `tests/e2e/service_account_credential_test.go:101` | `It("refuses a credential member in a configuration write")` |
+| US5.3 | `tests/e2e/service_account_credential_test.go:115` | `It("replaces the JWT and keeps ID, name, ceiling and metadata")` |
+| US5.4 | `tests/e2e/service_account_credential_test.go:137` | `It("refuses a JWT that breaks a stored-JWT rule")` |
+| US5.5 | `tests/e2e/service_account_credential_test.go:153` | `It("keeps the ETag when the stored JWT is sent again")` |
+| US5.6 | `tests/e2e/service_account_credential_test.go:172` | `It("returns the credential summary and the account ETag from the credential resource")` |
+| US5.7 | `tests/e2e/service_account_credential_test.go:212` | `It("makes a failed account ready with a valid new JWT")` |
+| US5.8 | `tests/e2e/service_account_credential_test.go:188` | `It("answers 404 for the credential resource of an unknown account")` |
+| US6.1 | `tests/e2e/credential_write_concurrency_test.go:42` | `It("requires a current If-Match on a service credential write")` |
+| US6.2 | `tests/e2e/credential_write_concurrency_test.go:58` | `It("keeps a rotation when a configuration write from an earlier read follows without If-Match")` |
+| US6.3 | `tests/e2e/credential_write_concurrency_test.go:84` | `It("refuses a credential write with the ETag from before a configuration write")` |
+| US6.4 | `tests/e2e/credential_write_concurrency_test.go:140` | `It("requires a current If-Match on a service-account credential write")` |
+| US6.5 | `tests/e2e/credential_write_concurrency_test.go:153` | `It("leaves credential, configuration and ETag unchanged after a refused credential write")` |
+| US6.6 | `tests/e2e/credential_write_concurrency_test.go:99` | `It("refuses a configuration write built before the client became public")` |
+| US6.7 | `tests/e2e/credential_write_concurrency_test.go:175` | `It("does not let a reused canonical ID receive a credential write meant for the earlier entity")` |
+| US7.1 | `tests/e2e/service_credential_audit_test.go:69` | `It("records one credential change with operator, service and metadata and no secret")` |
+| US7.2 | `tests/e2e/service_credential_audit_test.go:97` | `It("records one rejection with the failed rule and no submitted value")` |
+| US7.3 | `tests/e2e/service_credential_audit_test.go:137` | `It("records no credential change for a configuration write")` |
 
 *Line numbers are added to this table when the tests are written in Phase 2.*
 
