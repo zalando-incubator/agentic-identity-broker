@@ -390,14 +390,14 @@ through the mock provider and reading the client ID and secret that the provider
 | US4.4 | `tests/e2e/service_credential_read_test.go:124` | `It("reports a DCR client as managed by discovery")` |
 | US4.5 | `tests/e2e/service_credential_read_test.go:61` | `It("returns the credential block and the service ETag from the credential resource")` |
 | US4.6 | `tests/e2e/service_credential_read_test.go:153` | `It("reports changed_at null until the first credential write")` |
-| US5.1 | `tests/e2e/service_account_credential_test.go:79` | `It("changes scopes, name and metadata without changing the credential summary")` |
-| US5.2 | `tests/e2e/service_account_credential_test.go:101` | `It("refuses a credential member in a configuration write")` |
-| US5.3 | `tests/e2e/service_account_credential_test.go:115` | `It("replaces the JWT and keeps ID, name, ceiling and metadata")` |
-| US5.4 | `tests/e2e/service_account_credential_test.go:137` | `It("refuses a JWT that breaks a stored-JWT rule")` |
-| US5.5 | `tests/e2e/service_account_credential_test.go:153` | `It("keeps the ETag when the stored JWT is sent again")` |
-| US5.6 | `tests/e2e/service_account_credential_test.go:172` | `It("returns the credential summary and the account ETag from the credential resource")` |
-| US5.7 | `tests/e2e/service_account_credential_test.go:212` | `It("makes a failed account ready with a valid new JWT")` |
-| US5.8 | `tests/e2e/service_account_credential_test.go:188` | `It("answers 404 for the credential resource of an unknown account")` |
+| US5.1 | `tests/e2e/service_account_credential_test.go:82` | `It("changes scopes, name and metadata without changing the credential summary")` |
+| US5.2 | `tests/e2e/service_account_credential_test.go:104` | `It("refuses a credential member in a configuration write")` |
+| US5.3 | `tests/e2e/service_account_credential_test.go:118` | `It("replaces the JWT and keeps ID, name, ceiling and metadata")` |
+| US5.4 | `tests/e2e/service_account_credential_test.go:140` | `It("refuses a JWT that breaks a stored-JWT rule")` |
+| US5.5 | `tests/e2e/service_account_credential_test.go:156` | `It("keeps the ETag when the stored JWT is sent again")` |
+| US5.6 | `tests/e2e/service_account_credential_test.go:175` | `It("returns the credential summary and the account ETag from the credential resource")` |
+| US5.7 | `tests/e2e/service_account_credential_test.go:215` | `It("makes a failed account ready with a valid new JWT")` |
+| US5.8 | `tests/e2e/service_account_credential_test.go:191` | `It("answers 404 for the credential resource of an unknown account")` |
 | US6.1 | `tests/e2e/credential_write_concurrency_test.go:42` | `It("requires a current If-Match on a service credential write")` |
 | US6.2 | `tests/e2e/credential_write_concurrency_test.go:58` | `It("keeps a rotation when a configuration write from an earlier read follows without If-Match")` |
 | US6.3 | `tests/e2e/credential_write_concurrency_test.go:84` | `It("refuses a credential write with the ETag from before a configuration write")` |

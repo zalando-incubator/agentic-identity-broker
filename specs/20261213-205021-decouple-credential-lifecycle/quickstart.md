@@ -78,7 +78,7 @@ Expected:
   the ciphertext and `credential_changed_at` byte-identical. A re-registration commits all three
   with the configuration at one new version; a refused or failed one keeps the active
   configuration, client ID, ciphertext, `credential_changed_at` and version unchanged while
-  preserving the ADR 040 status-only discovery failure columns (DB-004, FR-036).
+  preserving the `040-protected-resource-discovery-and-dcr` status-only discovery failure columns (DB-004, FR-036).
 - Two writes that race on one row end with one accepted and one refused, or with both applied to
   their own columns; no run restores an earlier credential or earlier configuration (SC-007).
 - The process-level tests `internal/config/credential_files_runtime_test.go` and

@@ -164,7 +164,7 @@ new dynamic registration returned. A new registration writes the new client ID, 
 `credential_changed_at` in the same conditional statement as the configuration, and increments
 the version once. A refresh that keeps the client leaves those three columns byte-identical. A
 refused or failed registration leaves the active configuration, client ID, ciphertext,
-`credential_changed_at` and version unchanged while preserving the ADR 040 status-only discovery
+`credential_changed_at` and version unchanged while preserving the `040-protected-resource-discovery-and-dcr` status-only discovery
 failure write (`RecordDiscoveryFailure`) (FR-036).
 
 An omitted `oauth2_flavor` keeps the stored flavor; it is not inferred from the token endpoint.

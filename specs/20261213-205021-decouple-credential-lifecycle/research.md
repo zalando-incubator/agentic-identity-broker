@@ -298,7 +298,7 @@ holds one state and a `PUT` of that state is idempotent in form and matches the 
   the version increases once. A refresh that keeps the client writes the stored client ID,
 ciphertext and time back unchanged. A refused or failed registration leaves the active
 configuration, client ID, ciphertext, `credential_changed_at` and version unchanged while
-preserving the ADR 040 status-only discovery failure write (`RecordDiscoveryFailure`). The path
+preserving the `040-protected-resource-discovery-and-dcr` status-only discovery failure write (`RecordDiscoveryFailure`). The path
 never decrypts a stored secret; it encrypts only the secret of a newly registered client. It
 keeps `service.thirdparty.discovered_service_updated` and writes no `credential_changed` record:
 the configuration write has no operator principal (R15), and the client was issued to the broker,
@@ -432,7 +432,7 @@ or the request lost a race. Encryption and storage failures keep their present `
 A configuration write emits no credential record (FR-029); the present
 `service.thirdparty.provider_updated` (manual) and `service.thirdparty.discovered_service_updated`
 (discovery-backed, including FR-036 re-registration) records stay. `ReplaceCredential` also keeps
-the ADR 044 CIMD lifecycle records (`service.thirdparty.cimd_confidential_service_updated`,
+the `044-client-registration-independent-of-authentication` CIMD lifecycle records (`service.thirdparty.cimd_confidential_service_updated`,
 `cimd_confidential_service_update_rejected`, `cimd_public_service_updated`,
 `cimd_public_service_update_rejected`) when updating or rejecting a CIMD service.
 
