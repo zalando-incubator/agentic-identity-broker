@@ -66,6 +66,8 @@ rewritten in Rego as soon as one check needs governance data.
 - An impersonation rule that changes from `opa` to `cel+opa` can fail at startup until its CEL
   predicate meets the binding controls.
 - The longest policy time is the sum of both evaluation timeouts.
+- A token exchange that changes from `cel` to `cel+opa` also depends on the canonical-ID read for the
+  OPA input, as with `opa`. If this read fails, the exchange fails closed even if OPA allows.
 
 ## Alternatives Considered
 
