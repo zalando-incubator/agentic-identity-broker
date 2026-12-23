@@ -4,6 +4,74 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
+## Third-party caller policy (End-User API 3.3.0)
+
+Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
+policy with `token_exchange.authorization.type`: CEL by default, or a dedicated OPA engine.
+This does not change impersonation policy ownership, credential verification, claim extraction,
+request shapes, Admin API or the third-party token response.
+
+For OPA exchange, an unregistered resource returns `invalid_target` before policy. After Service
+resolution, the broker attempts Agent/delegation resolution, holds the first failure unchanged and
+skips later resolution steps, then evaluates once. Deny returns the following response regardless
+of grant state; it has no `error_uri` or scope hint:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+Only allow releases the original Agent/grant/coverage error (including its recovery URI); allow
+never bypasses delegation, session usability or later exchange checks. Undefined/malformed decisions,
+evaluation failures, timeouts and cancellation return `500 server_error`, with no policy-produced
+text or consent recovery. CEL ordering and non-OPA statuses remain unchanged.
+
+[AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-330) describes the
+OPA-only HTTP 200 denial variant and HTTP 503 faults. Evaluation and exchange can intentionally
+differ when policies use their actual endpoint envelopes. Each decision authorizes only its own
+operation; ExtProc requires both a valid permit and successful compatible exchange. Its terminal
+403 caller-policy denial is a downstream immediate response, not a broker route. See also
+[approval authentication](approval-endpoints.md#authentication) and the
+[configuration overlay](../../examples/config/token-exchange-opa.yaml).
+
+For example, the default-deny [bundled-governance policy](../reference/token-exchange.md#default-deny-governance-policy)
+allows a trusted gateway accessing a production Service only when the loaded Agent's application
+label selects an approved record in `data.cmdb.applications`. Changing that record to blocked in
+a newly admitted bundle gives the 403 above, even if the user's grant is missing. Restoring
+policy approval without restoring the grant instead releases the existing consent error:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"access_denied","error_description":"user has not granted permission for this agent to access the requested service","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
+```
+
+Both responses deny issuance, but only the second offers consent recovery. An allow still needs
+a usable provider session. Policy faults instead return a non-recoverable server error:
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"server_error","error_description":"internal server error during token exchange"}
+```
+
+See the [complete closed policy input](../reference/token-exchange.md#closed-policy-input),
+[operation authority and parity](../reference/token-exchange.md#exchangeevaluation-authority-and-parity)
+and [coordinated ExtProc compatibility](../reference/token-exchange.md#coordinated-extproc-compatibility).
+A permit may remain reusable until its original expiry (at most 60 seconds) after a denying
+policy/label change; neither update automatically revokes issued tokens. Existing
+permit/consent-denial schemas and request shapes are preserved in
+[the canonical OpenAPI 3.3.0](../../api/enduser/openapi.yaml).
+
 ## Activity
 
 API version 2.4.0 adds `GET /api/me/activity`. A signed-in user reads the record of what happened to their own access. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
@@ -98,7 +166,6 @@ An empty `data` list has two meanings:
 A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
 
 The responses of this operation have `Cache-Control: no-store`. Do not store them in a shared cache.
-
 ## Authorization Redirect URIs
 
 For an opaque Agent, an HTTPS callback registration may use `*` within one or more subdomain labels. A wildcard matches characters in one label only; it does not match a dot. Keep the public suffix and effective registrable domain literal. The scheme, port, path, and query must match the registration.
@@ -296,7 +363,7 @@ A detection failure returns `503 service_unavailable`. `GET /api/approvals` auth
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
 ## Health and Readiness
 
-`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine that loads managed bundles, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. A local bundle (`policy.path`) is admitted before the server starts. Point readiness probes at `/ready` and liveness probes at `/health`.
+`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until every configured managed OPA engine (token exchange and/or impersonation) admits its first complete policy revision. Each engine has its own startup deadline; exceeding either stops the broker. The token-exchange engine defaults to a bounded 30 seconds, including when its timeout is explicitly zero. A local bundle (`policy.path`) is admitted before the server starts, and invalid contents fail startup. Point readiness probes at `/ready` and liveness probes at `/health`.
 
 ## Incremental Service Authorization
 

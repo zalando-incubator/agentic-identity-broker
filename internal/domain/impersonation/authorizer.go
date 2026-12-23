@@ -4,14 +4,9 @@ import (
 	"context"
 	"net/url"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
-
-// PolicySourceFactory starts the shared impersonation OPA engine without blocking on readiness.
-// It is supplied by the app builder so the domain starts no adapter itself (Principle VI).
-type PolicySourceFactory func(cfg ports.ImpersonationOPAEngineConfig,
-	decisions []ports.ImpersonationPolicyDecisionRef,
-	admit ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error)
 
 // authorization is one rule's authorization decision. CEL rules hold a static implementation
 // compiled at startup.
@@ -33,8 +28,8 @@ type policyInputs struct {
 	// subjectCategory is the final classification; only the OPA input carries it.
 	subjectCategory SubjectCategory
 	request         map[string]any
-	http            RequestAttributes
-	agent           *policyAgent
+	http            policyenvelope.RequestAttributes
+	agent           *policyenvelope.AgentContext
 }
 
 // Authorization engine values, recorded as the audit authorization_engine.
@@ -48,7 +43,7 @@ const (
 // may use the unverified subject's sub and email.
 type opaAuthorization struct {
 	rule      string
-	revision  ports.ImpersonationPolicyRevision
+	revision  ports.PolicyRevision
 	publicURL *url.URL
 }
 
@@ -67,5 +62,5 @@ func (a opaAuthorization) evaluate(ctx context.Context, in policyInputs) (bool, 
 	if err != nil {
 		return false, err
 	}
-	return action == ports.ImpersonationPolicyAllow, nil
+	return action == ports.PolicyAllow, nil
 }

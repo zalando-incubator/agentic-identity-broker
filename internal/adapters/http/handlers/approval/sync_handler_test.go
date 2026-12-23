@@ -273,6 +273,27 @@ func TestSyncHandler_LongPollTimeout(t *testing.T) {
 	})
 }
 
+func TestSyncHandler_StaleNotification(t *testing.T) {
+	syncState := newTestSyncStateRepo(5)
+	broadcaster := domainapproval.NewApprovalSyncBroadcaster(0)
+	syncState.afterGet = broadcaster.Broadcast
+	handler := NewSyncHandler(newTestSyncService(&testQueryRepo{}, syncState, broadcaster), slog.New(slog.DiscardHandler))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
+	req.Header.Set("If-None-Match", `"v5"`)
+	req.Header.Set("X-Long-Poll-Timeout", "1")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 after a notification for an already observed version, got %d", rec.Code)
+	}
+	if rec.Body.Len() != 0 || rec.Header().Get("ETag") != "" {
+		t.Fatalf("unchanged state must not include a body or ETag: %s, %v", rec.Body.String(), rec.Header())
+	}
+}
+
 func TestSyncHandler_WakeOnChange(t *testing.T) {
 	t.Run("returns 200 when broadcaster wakes handler", func(t *testing.T) {
 		syncState := newTestSyncStateRepo(5)

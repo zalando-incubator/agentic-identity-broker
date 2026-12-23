@@ -3,6 +3,8 @@ package tokenexchange
 
 import (
 	"fmt"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 )
 
 // TokenExchangeRequest represents an RFC 8693 token exchange request.
@@ -31,6 +33,8 @@ import (
 // - SubjectToken and ClientAssertion must not be empty strings
 // - Resource must not be empty
 type TokenExchangeRequest struct {
+	HTTP policyenvelope.RequestAttributes
+
 	// GrantType is the RFC 8693 grant type parameter.
 	// Must be exactly "urn:ietf:params:oauth:grant-type:token-exchange".
 	// Immutable after creation.

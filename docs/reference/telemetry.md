@@ -43,7 +43,7 @@ Error status: whether the span can end with status `Error`.
 | [`encryption.encrypt`](#encryptionencrypt) | Client | `encryption` | Yes | Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
 | [`extproc.approval.gate`](#extprocapprovalgate) | Internal | `extproc` | No | Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval. |
 | [`extproc.client_assertion.refresh`](#extprocclient_assertionrefresh) | Internal | `extproc` | Yes | Obtains a new client assertion through the client credentials grant. |
-| [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. |
+| [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery. |
 | [`extproc.grant_context.resolve`](#extprocgrant_contextresolve) | Internal | `extproc` | Yes | Returns the delegation permit for the subject token and the requested resource, from ExtProc's permit cache or from the broker. With `grant_context.enabled`, ExtProc resolves it once per request, in the headers phase, and uses it for every OPA decision of the request, including each message of an MCP batch. A permit that expires before a decision fails the request; ExtProc does not resolve it again. |
 | [`extproc.opa.evaluate`](#extprocopaevaluate) | Internal | `extproc` | No | Evaluates the OPA policy for a request. |
 | [`extproc.token_exchange`](#extproctoken_exchange) | Server | `extproc` | Yes | Handles the request headers of one gateway request in ExtProc. It validates the request metadata and gets an exchanged token from ExtProc's cache or from the broker. For a request with a body, the OPA decision on the body comes after the span ends. |
@@ -205,6 +205,7 @@ Error status: whether the span can end with status `Error`.
 | [`tokenexchange.impersonation`](#tokenexchangeimpersonation) | Internal | `tokenexchange` | Yes | RFC 8693 impersonation request in the broker. |
 | [`tokenexchange.impersonation.opa_evaluate`](#tokenexchangeimpersonationopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request. |
 | [`tokenexchange.resolve_agent_grant`](#tokenexchangeresolve_agent_grant) | Internal | `tokenexchange` | Yes | Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential. |
+| [`tokenexchange.token_exchange.opa_evaluate`](#tokenexchangetoken_exchangeopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed. |
 | [`tokenexchange.verify_agent_access`](#tokenexchangeverify_agent_access) | Internal | `tokenexchange` | Yes | Checks that the principal has an active grant for the agent. |
 
 ## Metrics
@@ -232,6 +233,10 @@ Error status: whether the span can end with status `Error`.
 | [`tokenexchange.impersonation_opa.bundle_downloads`](#tokenexchangeimpersonation_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Impersonation policy bundle download attempts by bundle and outcome |
 | [`tokenexchange.impersonation_opa.revision_age`](#tokenexchangeimpersonation_oparevision_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since the active impersonation policy revision was admitted |
 | [`tokenexchange.impersonation_opa.revisions`](#tokenexchangeimpersonation_oparevisions) | Int64Counter | `{revision}` | `tokenexchange` | Candidate impersonation policy revisions by outcome and reason |
+| [`tokenexchange.token_exchange_opa.bundle_download_age`](#tokenexchangetoken_exchange_opabundle_download_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since each token exchange policy bundle was last downloaded successfully |
+| [`tokenexchange.token_exchange_opa.bundle_downloads`](#tokenexchangetoken_exchange_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Token exchange policy bundle download attempts by bundle and outcome |
+| [`tokenexchange.token_exchange_opa.revision_age`](#tokenexchangetoken_exchange_oparevision_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since the active token exchange policy revision was admitted |
+| [`tokenexchange.token_exchange_opa.revisions`](#tokenexchangetoken_exchange_oparevisions) | Int64Counter | `{revision}` | `tokenexchange` | Candidate token exchange policy revisions by outcome and reason |
 
 ## Span attributes
 
@@ -410,7 +415,7 @@ Started in `internal/extproc/server/exchanger.go`.
 
 ### extproc.grant_context.evaluate
 
-Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource.
+Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery.
 
 Started in `internal/extproc/grantcontext/client.go`.
 
@@ -2549,6 +2554,18 @@ Started in `internal/domain/tokenexchange/agent_subject_grant.go`.
 |---|---|
 | `error.type` | [`internal/domain/tokenexchange.FailureDetail`](#internaldomaintokenexchangefailuredetail) |
 
+### tokenexchange.token_exchange.opa_evaluate
+
+Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
+
+Started in `internal/adapters/policy/opa/revision.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | [`internal/adapters/policy/opa.evaluationErrorType`](#internaladapterspolicyopaevaluationerrortype) |
+| `token_exchange.authorization.action` | [`internal/adapters/policy/opa.evaluationAction`](#internaladapterspolicyopaevaluationaction) |
+| `token_exchange.policy.input_type` | `token_exchange`, `tool_approval` |
+
 ### tokenexchange.verify_agent_access
 
 Checks that the principal has an active grant for the agent.
@@ -2744,11 +2761,43 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `outcome` | `admitted`, `rejected` |
 | `reason` | `none`, [`internal/adapters/policy/opa.revisionReason`](#internaladapterspolicyoparevisionreason) |
 
+### tokenexchange.token_exchange_opa.bundle_download_age
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `bundle` | any `string` |
+
+### tokenexchange.token_exchange_opa.bundle_downloads
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `bundle` | any `string` |
+| `outcome` | [`internal/adapters/policy/opa.downloadOutcome`](#internaladapterspolicyopadownloadoutcome) |
+
+### tokenexchange.token_exchange_opa.revision_age
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+No attributes.
+
+### tokenexchange.token_exchange_opa.revisions
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `outcome` | `admitted`, `rejected` |
+| `reason` | `none`, [`internal/adapters/policy/opa.revisionReason`](#internaladapterspolicyoparevisionreason) |
+
 ## Attributes
 
 | Attribute | Description |
 |---|---|
-| `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`. |
+| `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant, or a caller-policy denial without consent recovery. `error` is a failed request, with the status in `http.response.status_code`. |
 | `access_evaluation.max_age` | Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry. |
 | `agent_id` | ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent. |
 | `approval.agent_id` | ID of the agent that asked to call the tool. |
@@ -2770,7 +2819,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `authorization.result_code` | How the policy evaluation ended: `ok` when the policy returned a supported action, otherwise the reason why it did not. |
 | `authorization.target_server_name` | Name of the MCP server that the request targets. |
 | `authorization.tool_name` | Name of the MCP tool that the request calls. |
-| `bundle` | Name of an impersonation policy bundle, from the bundles of the configured OPA bootstrap. |
+| `bundle` | Operator-configured bundle name from the OPA engine's bootstrap. Each engine's bundle-name set bounds this metric dimension; it is never a URL or caller input. |
 | `db.operation` | Name of the storage operation, such as `GetAgent`. |
 | `db.system` | Database that the storage call uses. |
 | `dry_run` | Whether the sweep is a dry run. |
@@ -2789,11 +2838,12 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `oauth2.refresh.outcome` | Result of the background refresh: `refreshed` when it stored new tokens, `not_due` when no refresh was needed or the session no longer exists, `failed` otherwise. |
 | `oauth2.refresh.triggered_by` | Always `background`, because a token exchange started the refresh. |
 | `outcome` | Result of the operation that the metric records. Each metric has its own values. |
-| `reason` | Why a candidate impersonation policy revision was rejected, or `none` when it was admitted. |
+| `reason` | Candidate OPA revision classification: none for admission; compile_failed, prohibited_builtin, decision_absent, snapshot_failed or bundles_incomplete for rejection. The instrument identifies the engine; manifest labels and admission IDs are not metric dimensions. |
 | `refreshable` | Whether the stored session can be refreshed. |
 | `service_id` | Canonical ID of the service when one is set, otherwise its UUID. |
 | `storage.outcome` | Result of a storage call that failed in a way the caller handles: `not_found`, `conflict`, `validation` or `canceled`. Absent on success. The span status stays unset. |
 | `token_exchange.agent.id` | ID of the agent that the exchange or the access evaluation is for. Set on third-party exchanges and on access evaluations, after the broker resolves a registered agent. |
+| `token_exchange.authorization.action` | Bounded outcome of the third-party caller policy evaluation (allow, deny, invalid, error or caller-canceled). Invalid decisions and evaluation failures fail closed; cancellation is not a span error. |
 | `token_exchange.broker_status_code` | HTTP status code of the broker's response. Set when the broker answered with a status other than 200. |
 | `token_exchange.dependency` | Dependency that the operation used: ExtProc itself (`local`), the broker, or the OAuth provider. |
 | `token_exchange.exchange_kind` | Kind of exchange: a third-party service token or user impersonation. ExtProc always sets `unknown`. |
@@ -2806,6 +2856,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `token_exchange.oauth_error_code` | OAuth error code of the response that rejected the operation, such as `invalid_grant`. A missing code, or one that is not on the allowlist, is `unknown`. `extproc.client_assertion.refresh` also sets it on success, as `unknown`. |
 | `token_exchange.operation` | ExtProc operation that failed. `extproc.client_assertion.refresh` also sets it on success, as `assertion_refresh`. The `extproc.grant_context.*` spans always set `grant_resolution`, and `tokenexchange.access_evaluation` always sets `access_evaluation`. |
 | `token_exchange.outcome` | Result class of the exchange, the access evaluation or the grant context resolution, such as `success`, `authorization_denied` or `reauth_required`. |
+| `token_exchange.policy.input_type` | Broker-selected policy input family. Token exchange and AuthZEN evaluation use `token_exchange`; approval create and sync use `tool_approval`. |
 | `token_exchange.recovery_action` | Recommended way to repair the failure. It is a diagnostic hint, and no component acts on it. |
 | `token_exchange.recovery_target` | What the recovery action applies to, such as the consent or the provider session. |
 | `token_exchange.service.id` | UUID of the registered service. Unlike the metric attribute `service_id`, it is never the canonical ID. |
@@ -2834,7 +2885,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `allow` | Set when the decision allowed the request. |
 | `canceled` | Set when the caller canceled the request during evaluation. |
-| `deny` | Set when the decision explicitly denied the request; later rules still run. |
+| `deny` | Set when the decision explicitly denied the request; for impersonation, later rules still run. |
 | `error` | Set when evaluation failed or timed out; the request failed with server_error. |
 | `invalid` | Set when the decision was undefined, malformed, or an unsupported action; the request failed with server_error. |
 
@@ -3030,8 +3081,8 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `jwks_unavailable` | The broker could not fetch the signing keys that it needs to verify the subject token, an actor token or the client assertion. |
 | `jwt_configuration` | The token validation settings, such as issuers, audience or clock skew, are invalid, which stops the broker at startup instead of failing a request. |
 | `none` | The exchange or access evaluation succeeded, and broker spans and logs then leave out the failure detail. |
-| `opa_decision_invalid` | An impersonation rule's OPA decision was undefined for the request or was not exactly one allow or deny object. Give the policy a default decision. Later rules are not tried. |
-| `opa_evaluation_failed` | An impersonation rule's OPA policy failed, raised a built-in error, or timed out while it ran. The request fails without trying later rules. |
+| `opa_decision_invalid` | An OPA decision was undefined for the request or was not exactly one allow or deny object during third-party caller authorization or impersonation. Give the policy a default decision. Impersonation does not try later rules. |
+| `opa_evaluation_failed` | An OPA policy failed, raised a built-in error, or timed out during third-party caller authorization or impersonation. The request fails closed; impersonation does not try later rules. |
 | `provider_client_rejected` | The provider answered the refresh with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the service. |
 | `provider_rejected` | The provider refused the refresh with a 4xx error that is neither a client rejection nor `invalid_grant`. |
 | `provider_response_invalid` | The provider answered the refresh with a success status but a malformed or oversized body, or one without an access token. |
@@ -3156,7 +3207,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `configuration` | ExtProc's own configuration is unusable: it could not build the request to the broker, or the client assertion type is neither `id_token` nor `access_token`. |
 | `consent_required` | The broker answered `access_denied` with an `error_uri`, and ExtProc returned that URL to the client in a 403 `insufficient_scope` challenge. |
 | `credential_rejected` | The broker answered `invalid_grant` without an `error_uri`, which it does only when the subject token fails validation, or the OAuth provider did so during refresh. The client gets no sign-in URL. |
-| `grant_context_denied` | The broker's grant context evaluation denied the delegation, and ExtProc answered 403 `access_denied`: with the consent URL as `error_uri` for a human subject, and without one for an agent subject. |
+| `grant_context_denied` | The broker denied delegation or caller policy, and ExtProc answered 403 `access_denied`: a human consent denial carries the consent URL as `error_uri`; an agent-subject denial and a caller-policy denial carry none. |
 | `grant_context_unavailable` | ExtProc had no usable delegation permit and answered 503: the broker evaluation failed or could not run, the request was canceled meanwhile, the permit expired or was invalid, or the exchange result did not match it. |
 | `internal_unclassified` | ExtProc could not classify the failure, such as an unexpected error or an OAuth error code that it does not map to a detail. |
 | `none` | Nothing failed; metrics of successful requests and successful `extproc.grant_context.*` spans carry it, while other successful spans and logs leave out the failure detail. |
@@ -3211,7 +3262,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `fix_configuration` | An operator should fix ExtProc's configuration or the gateway's metadata, or an administrator an agent's grant, account link or service account; ExtProc suggests it for `configuration`, `policy_configuration` and an agent `grant_context_denied`. |
 | `none` | ExtProc suggests no recovery: the request succeeded or was canceled, or no listed action fits, as for rejected credentials and policy denials. |
 | `reauthenticate` | The user should sign in again at the `error_uri` that ExtProc returned; ExtProc suggests it only for `session_reauth_required`. |
-| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and a human `grant_context_denied`. |
+| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and a human consent denial in `grant_context_denied`. |
 | `retry` | The failure may be temporary and a later request may succeed; ExtProc suggests it for every `infrastructure_error` outcome. |
 
 ### internal/extproc/server.RecoveryTarget
