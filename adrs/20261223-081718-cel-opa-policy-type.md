@@ -37,8 +37,8 @@ rewritten in Rego as soon as one check needs governance data.
    CEL allowed.
 7. **Audit names the last evaluated engine.** `authorization_engine` keeps the values `cel` and
    `opa`. It is `opa` if the OPA stage was reached, otherwise `cel`. Policy revision attributes
-   appear only with `opa`. For impersonation, these values describe the rule that the record names.
-   The selection of that rule does not change.
+   appear only if the OPA stage was reached and a revision was available. For impersonation, these
+   values describe the rule that the record names. The selection of that rule does not change.
 
 ## Consequences
 

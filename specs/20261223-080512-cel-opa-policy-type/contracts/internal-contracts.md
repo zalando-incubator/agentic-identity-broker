@@ -55,7 +55,7 @@ type authorization interface {
 type authorizationDecision struct {
     allowed bool
     engine  string               // cel or opa: the stage that ran last
-    revision ports.PolicyRevision // nil unless the OPA stage ran
+    revision ports.PolicyRevision // nil unless the OPA stage was reached
 }
 
 type celOPAAuthorization struct {

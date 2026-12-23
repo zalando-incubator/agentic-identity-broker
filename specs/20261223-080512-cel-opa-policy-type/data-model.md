@@ -4,7 +4,8 @@
 
 ## Authorization Type
 
-Value of `authorization.type` at both policy points.
+Value of `authorization.type` at both policy points: `AuthorizationConfig.Type` for token exchange
+and `ImpersonationAuthorizationConfig.Type` for an impersonation rule.
 
 | Value | Uses CEL | Uses OPA | Required blocks | Forbidden blocks |
 | --- | --- | --- | --- | --- |
@@ -18,8 +19,8 @@ An empty value means `cel` at token exchange and is invalid in an impersonation 
 
 | Field | Meaning |
 | --- | --- |
-| Before-resolution stage | CEL; set for `cel` and `cel+opa` |
-| After-resolution stage | OPA; set for `opa` and `cel+opa` |
+| `CallerPolicy.beforeResolution` | CEL; set for `cel` and `cel+opa` |
+| `CallerPolicy.afterResolution` | OPA; set for `opa` and `cel+opa` |
 
 **Invariants**: At least one stage is set. The order is fixed. Every operation with a caller policy
 runs each configured stage, unless an earlier step ends the request.
@@ -28,8 +29,8 @@ runs each configured stage, unless an earlier step ends the request.
 
 | Field | Meaning |
 | --- | --- |
-| CEL predicate | Compiled at startup; set for `cel` and `cel+opa`; owns the binding controls if set |
-| OPA decision reference | Set for `opa` and `cel+opa`; takes part in revision admission |
+| `compiledRule.authz` | CEL predicate. Compiled at startup; set for `cel` and `cel+opa`; owns the binding controls if set |
+| `compiledRule.opa` | OPA decision reference. Set for `opa` and `cel+opa`; takes part in revision admission |
 
 **Invariant**: If a CEL predicate exists, only that predicate decides whether `subject_token.sub` and
 `subject_token.email` are bound.
@@ -38,8 +39,9 @@ runs each configured stage, unless an earlier step ends the request.
 
 | Field | CEL stage was last | OPA stage was last |
 | --- | --- | --- |
-| Engine | `cel` | `opa` |
-| Policy label, admission ID | empty | from the revision, if one was used |
+| `PolicyDecisionRecord.Engine` | `cel` | `opa` |
+| `PolicyDecisionRecord.PolicyLabel` | empty | from the revision, if one was available |
+| `PolicyDecisionRecord.PolicyAdmissionID` | empty | from the revision, if one was available |
 
 ## Stage results
 

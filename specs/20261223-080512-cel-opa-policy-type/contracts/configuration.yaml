@@ -50,11 +50,14 @@ startup_errors:
     field: oauth2_authorization_server.impersonation.rules[i] (<name>)
   - when: a cel+opa rule with audience_requirement absent whose CEL predicate does not reference that role's token
     field: oauth2_authorization_server.impersonation.rules[i] (<name>)
+  - when: token exchange cel+opa with a nonzero cel.evaluation_timeout outside 10ms to 5s
+    field: token_exchange.authorization.cel.evaluation_timeout
 unchanged_startup_errors:
   - cel with a nonempty opa block
   - opa with a nonempty cel block
   - unknown or legacy keys below opa
-  - values outside the timeout ranges of either block
+  - OPA timeouts outside their ranges
+  - impersonation rule CEL timeouts outside 10ms to 5s
 
 helm:
   token_exchange:

@@ -11,9 +11,11 @@ Every response in this file exists today. The tables state which one applies.
 | allows | not reached, because an earlier step failed | that failure | 0 | `cel` |
 | allows | denies | denied | 1 | `opa` |
 | allows | fault | fault | 1, or 0 without an admitted revision | `opa` |
+| allows | malformed query (impersonation) | `400 invalid_request` | 0 | `opa`, with revision |
 | allows | allows | allowed | 1 | `opa` |
 
-`policy_label` and `policy_admission_id` identify a revision only if the OPA stage used one.
+`policy_label` and `policy_admission_id` identify a revision only if the request
+reached the OPA stage and a revision was available.
 
 An impersonation request writes one audit record. If no rule matches, the record describes the first
 rule whose failure has the returned error code, as today. The engine and revision are those of that
