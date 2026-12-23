@@ -394,7 +394,12 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 				principal string
 				serviceID id.ServiceID
 			}{{j.Principal, fileService}, {j.Principal, storedService}, {clientIDThirdPrincipal, storedService}} {
-				j.rewriteSession(session.principal, session.serviceID, func(stored *storagedomain.UserSession) { stored.AccessTokenExpiresAt = &due })
+				// A one-hour token, so the sweep's keep-alive interval doesn't hold the session back.
+				// The session is stored anew, because an update sets updated_at to the current time.
+				stored := *j.session(session.principal, session.serviceID)
+				stored.AccessTokenExpiresAt, stored.UpdatedAt = &due, due.Add(-time.Hour)
+				Expect(j.Storage.UserSessions().DeleteByPrincipalAndService(context.Background(), id.Principal(session.principal), session.serviceID)).To(Succeed())
+				Expect(j.Storage.UserSessions().Create(context.Background(), &stored)).To(Succeed())
 			}
 			tokenRequests := j.tokenRequestCount()
 
