@@ -256,6 +256,87 @@ func groupedVariable(ctx context.Context, logger *slog.Logger, definition domain
 	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", other))
 }
 
+func savedGroup(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	attr := slog.Any("event", definition)
+	inline := slog.Group("", attr)
+	second := inline
+	attr = slog.Int("count", 1)
+	func() {
+		logger.InfoContext(ctx, "record", slog.Group("details", inline)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+		logger.InfoContext(ctx, "record", slog.Group("details", second)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+		logger.InfoContext(ctx, "record", slog.Group("details", attr))
+	}()
+	logger.InfoContext(ctx, "record", slog.Group("details", inline)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("details", attr))
+}
+
+func appendedGroup(ctx context.Context, logger *slog.Logger, definition domainevent.Definition, extra bool) {
+	args := []any{"count", 1}
+	args = append(args, "event", definition)
+	logger.InfoContext(ctx, "record", slog.Group("details", args...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("", args...))
+	logger.InfoContext(ctx, "record", args...)
+	split := []any{"event"}
+	split = append(split, definition)
+	logger.InfoContext(ctx, "record", slog.Group("details", split...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	branched := []any{"count", 1}
+	if extra {
+		branched = append(branched, slog.Any("event", definition))
+	}
+	logger.InfoContext(ctx, "record", slog.Group("details", slog.Group("", branched...))) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.InfoContext(ctx, "record", slog.Group("details", append(args, "count", 2)...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	attrs := []slog.Attr{slog.Int("count", 1)}
+	attrs = append(attrs, slog.Any("event", definition))
+	logger.InfoContext(ctx, "record", slog.GroupAttrs("details", attrs...)) // want `event-key: a domainevent.Definition value is logged in the group "details"`
+	logger.LogAttrs(ctx, slog.LevelInfo, "record", attrs...)
+	replaced := []any{"event", definition}
+	logger.InfoContext(ctx, "record", replaced...)
+	replaced = []any{"count", 1}
+	logger.InfoContext(ctx, "record", slog.Group("details", replaced...))
+	// The group holds the slice that holds the group.
+	var nested []any
+	for range 2 {
+		nested = append(nested, slog.Group("", nested...))
+	}
+	logger.InfoContext(ctx, "record", slog.Group("details", nested...))
+}
+
+// sharedGroup holds groups that each use the one before it two times.
+func sharedGroup(ctx context.Context, logger *slog.Logger) {
+	a0 := slog.Int("count", 1)
+	a1 := slog.Group("", a0, a0)
+	a2 := slog.Group("", a1, a1)
+	a3 := slog.Group("", a2, a2)
+	a4 := slog.Group("", a3, a3)
+	a5 := slog.Group("", a4, a4)
+	a6 := slog.Group("", a5, a5)
+	a7 := slog.Group("", a6, a6)
+	a8 := slog.Group("", a7, a7)
+	a9 := slog.Group("", a8, a8)
+	a10 := slog.Group("", a9, a9)
+	a11 := slog.Group("", a10, a10)
+	a12 := slog.Group("", a11, a11)
+	a13 := slog.Group("", a12, a12)
+	a14 := slog.Group("", a13, a13)
+	a15 := slog.Group("", a14, a14)
+	a16 := slog.Group("", a15, a15)
+	a17 := slog.Group("", a16, a16)
+	a18 := slog.Group("", a17, a17)
+	a19 := slog.Group("", a18, a18)
+	a20 := slog.Group("", a19, a19)
+	a21 := slog.Group("", a20, a20)
+	a22 := slog.Group("", a21, a21)
+	a23 := slog.Group("", a22, a22)
+	a24 := slog.Group("", a23, a23)
+	a25 := slog.Group("", a24, a24)
+	a26 := slog.Group("", a25, a25)
+	a27 := slog.Group("", a26, a26)
+	a28 := slog.Group("", a27, a27)
+	a29 := slog.Group("", a28, a28)
+	a30 := slog.Group("", a29, a29)
+	logger.InfoContext(ctx, "record", slog.Group("details", a30))
+}
+
 func nonlogDefinition(definition domainevent.Definition) {
 	_ = definition
 }

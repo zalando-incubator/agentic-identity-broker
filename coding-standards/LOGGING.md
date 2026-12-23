@@ -257,7 +257,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 `principal-log` checks these places in the production code of `cmd/` and `internal/`:
 
 - The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
-  A principal as a string includes the result of `Principal.LogValue()`. The rule also reads a variable as its first assigned value, if no later statement assigns the variable before the call. It treats a reassigned variable that a closure captures as unknown.
+  A principal as a string includes the result of `Principal.LogValue()`. The rule also reads a variable as its first assigned value, if no later statement assigns the variable before the call. It follows such a value through other variables, and through a concatenation, a conversion, or a `fmt.Sprint*` call. It treats a reassigned variable that a closure captures as unknown.
 - The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
   The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
   It rejects a principal as a string only in a list that a `log/slog` call in the same file spreads.
@@ -273,7 +273,7 @@ The lint rules do not check a generated file, which has a `// Code generated ...
 
 `event-key` checks the same places. It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
 A definition in `slog.AnyValue` is a definition: the rule rejects it under a different key.
-The rule also rejects a definition under `event` in a `slog.Group` or `slog.GroupAttrs` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted at the top level, but not in a group with a name. The rule also reads a slice literal that the call spreads, and a variable in the arguments of the call as its first assigned value. It does not read a group that `slog.GroupValue` makes.
+The rule also rejects a definition under `event` in a `slog.Group` or `slog.GroupAttrs` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted at the top level, but not in a group with a name. The rule also reads a variable in the arguments of the call as its first assigned value. It follows a slice that the call spreads as `principal-log` does, which includes each `append` call. It does not read a group that `slog.GroupValue` makes.
 
 `forbidigo` also rejects `fmt.Print*`, the `log` package, and `*log.Logger` methods outside `cmd/` and `tools/` (section 7).
 
