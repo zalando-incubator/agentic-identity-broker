@@ -42,7 +42,7 @@ For example, `opa.policy.config_file` maps to
 
 | Key | Default | Form/range |
 | --- | --- | --- |
-| `type` | `cel` | `cel` or `opa`; empty selects CEL. |
+| `type` | `cel` | `cel`, `opa` or `cel+opa`; empty selects CEL. |
 | `opa.policy.config_file` | unset | Absolute managed-bootstrap path; exactly one policy source. |
 | `opa.policy.path` | unset | Absolute local bundle-directory path; exactly one policy source. |
 | `opa.startup_timeout` | `30s` | `0s` (use default), or `1s`–`5m` inclusive; validated for both sources, deadline applies only to managed startup. |
@@ -53,8 +53,8 @@ For example, `opa.policy.config_file` maps to
 Explicit flag > environment variable > file > use-time default, per key. Explicit `0s` overrides
 a lower-priority positive duration and selects the bounded default, never an unlimited wait.
 Unset bindings do not create an OPA block. The same rules apply to programmatic configuration.
-With OPA omit CEL (nonempty `cel.expression` or nonzero `cel.evaluation_timeout` is rejected);
-with CEL omit OPA or leave all its known values empty/zero. CEL keeps its existing defaults
+With `opa` omit CEL (nonempty `cel.expression` or nonzero `cel.evaluation_timeout` is rejected);
+with `cel` omit OPA or leave all its known values empty/zero. CEL keeps its existing defaults
 (`expression: "true"`, `evaluation_timeout: 100ms`, range `10ms`–`5s`). Changing `type` alone
 does not clear other keys. Empty inactive blocks are accepted; nonempty inactive blocks are not.
 
@@ -65,7 +65,7 @@ Replace them with a supported nested policy source; do not keep both alternative
 
 The Helm mapping is `broker.tokenExchange.authorization.type` and
 `broker.tokenExchange.authorization.opa.{policy.configFile,policy.path,startupTimeout,package,decision,evaluationTimeout}`.
-Only the selected engine block renders; unknown keys and legacy `policyUrl`/`policyPath` are
+Only the blocks that the selected type uses render; unknown keys and legacy `policyUrl`/`policyPath` are
 rejected. Mount files with `extraVolumes`/`extraVolumeMounts`. Neither these settings nor their
 source bindings change impersonation settings. Both configured broker engines must become ready;
 a managed engine that exceeds its effective startup deadline stops the broker.
@@ -92,6 +92,20 @@ Admin Agent/Service writers influence label-based authorization. Use context-onl
 exchange/evaluation decisions; actual endpoint envelopes may differ. Neither allow overrides the
 other operation's deny or fault, and existing ExtProc permits retain their original expiry (at most
 60 seconds) after policy/label updates. See [the API guidance](../../docs/api/authzen-evaluation.md).
+
+### `token-exchange-cel-opa.yaml`
+
+The [broker overlay](token-exchange-cel-opa.yaml) selects `type: cel+opa` for the token-exchange caller
+policy. The CEL expression runs first and the OPA policy runs only if CEL allows; both must allow. It
+suits a migration from `cel` to `opa`, or permanent use with simple checks in CEL.
+
+- `cel.expression` must be explicit and nonempty. The `"true"` default of type `cel` does not apply.
+- Exactly one OPA policy source is required, as with type `opa`. Other keys keep their defaults and ranges.
+- The CEL evaluation timeout must be `0s` (use default) or `10ms`–`5s`. The longest policy time is the sum of both evaluation timeouts.
+
+The [managed bootstrap](opa/token-exchange-cel-opa/bootstrap.yaml) and the
+[local bundle](opa/token-exchange-cel-opa/local/) hold the governance check only, because the CEL stage
+already checks the gateway. Do not reuse that policy with type `opa`.
 
 ### `domain-events.yaml`
 
@@ -594,7 +608,7 @@ Omitting `allowed_subject_categories` means `[human]`; signed exact-target colli
 
 ### `impersonation-opa.yaml` — OPA Governance Policies for Impersonation Rules
 
-Complete local-mode configuration for [the OPA impersonation feature](../../specs/20261120-153502-opa-impersonation-authorization/spec.md) ([ADR `20261121-061324-opa-impersonation-authorization`](../../adrs/20261121-061324-opa-impersonation-authorization.md)). Each rule selects `authorization.type: cel` or `opa`; every OPA rule shares the one engine under `oauth2_authorization_server.impersonation.opa`. The example shows a governed signed rule, an unverified-subject rule, an audience-absent rule, and a later CEL rule.
+Complete local-mode configuration for [the OPA impersonation feature](../../specs/20261120-153502-opa-impersonation-authorization/spec.md) ([ADR `20261121-061324-opa-impersonation-authorization`](../../adrs/20261121-061324-opa-impersonation-authorization.md)). Each rule selects `authorization.type: cel`, `opa` or `cel+opa`; every rule with an OPA stage shares the one engine under `oauth2_authorization_server.impersonation.opa`. The example shows a governed signed rule, an unverified-subject rule, an audience-absent rule, and a later CEL rule.
 
 - `impersonation.opa.policy.config_file` — managed bundles through the restricted bootstrap [`opa/impersonation/bootstrap.yaml`](opa/impersonation/bootstrap.yaml), with the `aib_bearer_token_file` credential plugin that re-reads a mounted token before every bundle request
 - `impersonation.opa.policy.path` — local bundle directory [`opa/impersonation/local/`](opa/impersonation/local/) (`governance.rego`, `exceptional-modes.rego`, `data.json`, `.manifest`), read once at startup
@@ -605,6 +619,20 @@ Every policy defines a `default` decision: an undefined decision is a terminal `
 
 ```bash
 ./agentic-identity-broker --config ./examples/config/impersonation-opa.yaml
+```
+
+### `impersonation-cel-opa.yaml` — CEL and OPA in one Impersonation Rule
+
+Complete local-mode configuration with one rule of type `cel+opa`. The rule matches only if its CEL predicate and then its OPA decision allow. If the predicate is false, no OPA decision is made and the broker tries the next rule.
+
+- `rules[].authorization.cel.expression` — required, explicit and nonempty
+- `rules[].authorization.opa` — optional; keeps the defaults of type `opa`
+- `impersonation.opa` — the shared engine; its policy is in [`opa/impersonation-cel-opa/`](opa/impersonation-cel-opa/)
+
+The CEL predicate keeps the startup checks of a `cel` rule for unsigned subjects and roles without an audience. A rule that changes from `opa` to `cel+opa` gets these checks.
+
+```bash
+./agentic-identity-broker --config ./examples/config/impersonation-cel-opa.yaml
 ```
 
 ### `trust-anchor-local-jwks.yaml` — Inline and File-Based Trust Anchor Key Sets

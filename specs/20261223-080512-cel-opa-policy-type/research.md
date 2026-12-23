@@ -104,11 +104,11 @@ this feature takes the next patch version.
 
 ## R8 — Telemetry
 
-**Finding**: OPA spans and metrics are created by the OPA adapter per evaluation. Audit attributes are
+**Finding**: The OPA adapter creates one span per evaluation; its metrics cover revisions and downloads only. Audit attributes are
 `authorization_engine`, `policy_label` and `policy_admission_id`.
 
 **Decision**: No new signal, attribute or value. The absence of an OPA evaluation for CEL-stopped
-requests is visible in the existing evaluation metric and is used by the E2E tests (SC-004).
+requests is visible in the existing `opa_evaluate` spans, which the E2E tests count (SC-004).
 
 ## R9 — Dependency on the base branch
 

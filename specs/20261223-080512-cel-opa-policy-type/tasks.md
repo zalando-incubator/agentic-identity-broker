@@ -58,11 +58,11 @@ design before implementation
 **Constitution Reference**: Principles II (Architecture Documentation), V (Domain-Driven Design & Glossary Management)
 
 **Required Tasks**:
-- [ ] T007 Identify all entities, aggregates, and value objects for this feature. Confirm that `data-model.md` lists them: two value objects, and no entity or aggregate.
-- [ ] T008 Document domain model (entities, aggregates, value objects, domain events). The model is in `data-model.md`; there is no domain event. Correct it if T001 changes the base.
-- [ ] T009 [P] Add *Combined Policy*, *Policy Point* and *Policy Stage* to the glossary in `ARCHITECTURE.md`, and update the terms listed in data-model.md, Glossary changes. Update the token-exchange and impersonation flow text, including "Each rule selects exactly one engine"; keep "OPA rule" for type `opa`. In section 10, add a row for `adrs/20261223-081718-cel-opa-policy-type.md`, mark the ADRs that it partly supersedes, and link it from the caller-policy and impersonation sections (Principles II and V).
-- [ ] T010 [P] Change and add the rows that data-model.md, Glossary changes, names for `AGENTS.md`, and check that its ADR index entry agrees with `adrs/20261223-081718-cel-opa-policy-type.md` (Principles II and V).
-- [ ] T011 Document invariants and consistency rules for key aggregates. The invariants are in `data-model.md`; check them against FR-002, FR-003 and FR-010.
+- [X] T007 Identify all entities, aggregates, and value objects for this feature. Confirm that `data-model.md` lists them: two value objects, and no entity or aggregate.
+- [X] T008 Document domain model (entities, aggregates, value objects, domain events). The model is in `data-model.md`; there is no domain event. Correct it if T001 changes the base.
+- [X] T009 [P] Add *Combined Policy*, *Policy Point* and *Policy Stage* to the glossary in `ARCHITECTURE.md`, and update the terms listed in data-model.md, Glossary changes. Update the token-exchange and impersonation flow text, including "Each rule selects exactly one engine"; keep "OPA rule" for type `opa`. In section 10, add a row for `adrs/20261223-081718-cel-opa-policy-type.md`, mark the ADRs that it partly supersedes, and link it from the caller-policy and impersonation sections (Principles II and V).
+- [X] T010 [P] Change and add the rows that data-model.md, Glossary changes, names for `AGENTS.md`, and check that its ADR index entry agrees with `adrs/20261223-081718-cel-opa-policy-type.md` (Principles II and V).
+- [X] T011 Document invariants and consistency rules for key aggregates. The invariants are in `data-model.md`; check them against FR-002, FR-003 and FR-010.
 
 **Checkpoint**: Domain model complete and documented
 
@@ -71,12 +71,12 @@ design before implementation
 **Constitution Reference**: Principle VII (Configuration-Driven Design)
 
 **Required Tasks**:
-- [ ] T012 Identify all configuration parameters needed for this feature. Confirm that `contracts/configuration.yaml` covers both settings and that no key is added (CFG-001).
-- [ ] T013 Create example YAML showing all new config options with defaults. Take the `valid_example` blocks of `contracts/configuration.yaml` as the source for T014 and T015.
-- [ ] T014 [P] Create `examples/config/token-exchange-cel-opa.yaml` and its policy files under `examples/config/opa/token-exchange-cel-opa/`, from Journey 1 (CFG-004; configuration.yaml). The Rego policy allows approvals and checks governance data, without a repeated gateway check.
-- [ ] T015 [P] Create `examples/config/impersonation-cel-opa.yaml` and its policy files under `examples/config/opa/impersonation-cel-opa/`, from Journey 3 (CFG-004; configuration.yaml).
-- [ ] T016 Reference both examples in `examples/config/README.md`, and state that the CEL expression must be explicit (CFG-004; FR-012). Depends on T014 and T015.
-- [ ] T017 Check the `helm` section of `contracts/configuration.yaml` against `values.schema.json`, `values.yaml` and `templates/configmap.yaml` in `charts/agentic-identity-broker/` (CFG-003; Principle VII). T076 and T077 implement it.
+- [X] T012 Identify all configuration parameters needed for this feature. Confirm that `contracts/configuration.yaml` covers both settings and that no key is added (CFG-001).
+- [X] T013 Create example YAML showing all new config options with defaults. Take the `valid_example` blocks of `contracts/configuration.yaml` as the source for T014 and T015.
+- [X] T014 [P] Create `examples/config/token-exchange-cel-opa.yaml` and its policy files under `examples/config/opa/token-exchange-cel-opa/`, from Journey 1 (CFG-004; configuration.yaml). The Rego policy allows approvals and checks governance data, without a repeated gateway check.
+- [X] T015 [P] Create `examples/config/impersonation-cel-opa.yaml` and its policy files under `examples/config/opa/impersonation-cel-opa/`, from Journey 3 (CFG-004; configuration.yaml).
+- [X] T016 Reference both examples in `examples/config/README.md`, and state that the CEL expression must be explicit (CFG-004; FR-012). Depends on T014 and T015.
+- [X] T017 Check the `helm` section of `contracts/configuration.yaml` against `values.schema.json`, `values.yaml` and `templates/configmap.yaml` in `charts/agentic-identity-broker/` (CFG-003; Principle VII). T076 and T077 implement it.
 
 **Checkpoint**: Configuration requirements designed with YAML examples and the applicable deployment contract documented
 
@@ -85,10 +85,10 @@ design before implementation
 **Constitution Reference**: Principles IV (API Documentation & OpenAPI Transparency), X (API-First Development)
 
 **Required Tasks**:
-- [ ] T018 Apply `contracts/openapi-enduser-delta.yaml` to `api/enduser/openapi.yaml`: version 3.2.1 and descriptions only (API-001, API-002; approval item API-DOC). Include the "`type: cel` only" text of the delegation-check 403. Run `just openapi-validate`. If the base branch uses 3.2.1, take the next patch version. Add an End-User API 3.2.1 paragraph to `ARCHITECTURE.md` after the 3.2.0 entry. It states that only descriptions changed, for the type `cel+opa` (Principle IV). The Admin API does not change. Depends on T001.
-- [ ] T019 [P] Get user/stakeholder confirmation for end-user API design. Confirmed by the user on 2026-12-23 (API-DOC, API-CFG). Get a new confirmation if T018 deviates.
-- [ ] T020 [P] Design admin API in `/api/admin/openapi.yaml` if applicable (per Constitution Principle IV). Not applicable: the Admin API does not change.
-- [ ] T021 [P] Get user/stakeholder confirmation for admin API design (if applicable). Not applicable: the Admin API does not change.
+- [X] T018 Apply `contracts/openapi-enduser-delta.yaml` to `api/enduser/openapi.yaml`: version 3.2.1 and descriptions only (API-001, API-002; approval item API-DOC). Include the "`type: cel` only" text of the delegation-check 403. Run `just openapi-validate`. If the base branch uses 3.2.1, take the next patch version. Add an End-User API 3.2.1 paragraph to `ARCHITECTURE.md` after the 3.2.0 entry. It states that only descriptions changed, for the type `cel+opa` (Principle IV). The Admin API does not change. Depends on T001.
+- [X] T019 [P] Get user/stakeholder confirmation for end-user API design. Confirmed by the user on 2026-12-23 (API-DOC, API-CFG). Get a new confirmation if T018 deviates.
+- [X] T020 [P] Design admin API in `/api/admin/openapi.yaml` if applicable (per Constitution Principle IV). Not applicable: the Admin API does not change.
+- [X] T021 [P] Get user/stakeholder confirmation for admin API design (if applicable). Not applicable: the Admin API does not change.
 
 **Checkpoint**: APIs designed and confirmed by user/stakeholder
 
@@ -99,9 +99,9 @@ design before implementation
 Read `adrs/20261204-150000-postgres-only-storage.md` for the backend and test requirements.
 
 **Required Tasks**:
-- [ ] T022 Confirm that no file in `migrations/` and no repository in `internal/adapters/storage/postgres/` needs a change (Principle IX; data-model.md).
-- [ ] T023 If the schema changes, create `[NNN]_[description].up.sql` and `.down.sql` files in `migrations/`. Not applicable: no schema, migration or repository changes.
-- [ ] T024 [P] Document all schema changes (tables, indexes, constraints). Not applicable: no schema, migration or repository changes.
+- [X] T022 Confirm that no file in `migrations/` and no repository in `internal/adapters/storage/postgres/` needs a change (Principle IX; data-model.md).
+- [X] T023 If the schema changes, create `[NNN]_[description].up.sql` and `.down.sql` files in `migrations/`. Not applicable: no schema, migration or repository changes.
+- [X] T024 [P] Document all schema changes (tables, indexes, constraints). Not applicable: no schema, migration or repository changes.
 
 **Checkpoint**: PostgreSQL schema and migration plan documented, or no schema change required
 
@@ -110,10 +110,10 @@ Read `adrs/20261204-150000-postgres-only-storage.md` for the backend and test re
 **Constitution Reference**: Principle XI (Design System Compliance & Consistency)
 
 **Required Tasks** (if feature includes frontend components):
-- [ ] T025 Review [web/src/design-system/docs/INDEX.md](../../web/src/design-system/docs/INDEX.md) for component selection. Not applicable: the feature has no user interface.
-- [ ] T026 [P] Identify which design system components to use (consult DECISION_TREES.md). Not applicable: the feature has no user interface.
-- [ ] T027 [P] Identify universal components that should be added to design system. Not applicable: the feature has no user interface.
-- [ ] T028 Document semantic token usage (trust-deep, success-primary, neutral-*). Not applicable: the feature has no user interface.
+- [X] T025 Review [web/src/design-system/docs/INDEX.md](../../web/src/design-system/docs/INDEX.md) for component selection. Not applicable: the feature has no user interface.
+- [X] T026 [P] Identify which design system components to use (consult DECISION_TREES.md). Not applicable: the feature has no user interface.
+- [X] T027 [P] Identify universal components that should be added to design system. Not applicable: the feature has no user interface.
+- [X] T028 Document semantic token usage (trust-deep, success-primary, neutral-*). Not applicable: the feature has no user interface.
 
 **Checkpoint**: Design system usage planned (if applicable)
 
@@ -127,21 +127,21 @@ and a comment with the scenario number. The tasks T031 to T035 change the same f
 XIV (Specification by Example & Reviewable Journeys)
 
 **Required Tasks**:
-- [ ] T029 Extend the test support: a `CELOPA` rule constructor in `tests/e2e/fixtures/impersonation_rules.go`, `cel+opa` authorization in `tests/e2e/opa_token_exchange_harness_test.go`, and an OPA evaluation count for both harnesses from the existing evaluation metric (SC-004). Use the literal value `"cel+opa"`, because the constant does not exist before T048. Do not add a production API for tests.
-- [ ] T030 Review Journeys 1 to 4 in spec.md against `contracts/outcomes.md`, `contracts/configuration.yaml` and `api/enduser/openapi.yaml` (Principle XIV). Correct only a contradiction, and tell the user about it. Depends on T018.
-- [ ] T031 Write Scenarios 1.1 to 1.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 1). In 1.2, also use an unregistered resource, which must return the CEL denial and not `invalid_target` (SR-002). In 1.3, compare the full responses with and without a grant (SR-002). In 1.5, keep the CEL expression unchanged (SC-001). Depends on T029.
-- [ ] T032 Write Scenarios 2.1 to 2.4 in `tests/e2e/cel_opa_policy_test.go` (User Story 2). In 2.4, deny create and sync by each stage and assert that no approval exists. Depends on T031.
-- [ ] T033 Write Scenarios 3.1 to 3.6 in `tests/e2e/cel_opa_policy_test.go` (User Story 3). In 3.4, cover the unsigned subject and each role without an audience. Depends on T032.
-- [ ] T034 Write Scenarios 4.1 to 4.3 in `tests/e2e/cel_opa_policy_test.go` (User Story 4), at both policy points. In 4.3, include a request with two rules without a match: CEL rejects rule 1, OPA denies rule 2, and the record names rule 1 and `cel` without a policy revision. Depends on T033.
-- [ ] T035 Write Scenarios 5.1 to 5.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 5), at both policy points. In 5.3, assert that the message lists the three values. In each failing case, assert that the broker serves no request (SC-006). Depends on T034.
-- [ ] T036 Map each acceptance scenario from spec.md to one `It()` block in E2E tests. Use the [scenario mapping](plan.md#end-to-end-e2e-acceptance-tests) for all 23 scenarios.
-- [ ] T037 Use Ginkgo/Gomega framework following patterns in `tests/e2e/README.md`. Applies to `tests/e2e/cel_opa_policy_test.go`.
-- [ ] T038 Organize tests hierarchically: `Describe` (feature) → `Context` (preconditions) → `It` (scenario). Applies to `tests/e2e/cel_opa_policy_test.go`.
-- [ ] T039 Add comment references to spec scenarios in E2E test files. Applies to `tests/e2e/cel_opa_policy_test.go`.
-- [ ] T040 Run `ginkgo -v --label-filter="!performance && !docker" --focus="Combined CEL and OPA policy" ./tests/e2e/` after `just web-build` and `just postgres-prefetch`, and check that new behavior in `tests/e2e/cel_opa_policy_test.go` fails for the expected reason (Principle XIII). Scenarios 5.2 and 5.5 can pass. Do not use pending or skip markers. Depends on T035.
-- [ ] T041 [IF FRONTEND] Add/amend Playwright E2E tests in `tests/e2e/frontend/` for all UI scenarios. Not applicable: the feature has no user interface.
-- [ ] T042 [IF FRONTEND] Use existing page objects in `tests/e2e/pages/` and Playwright harness. Not applicable: the feature has no user interface.
-- [ ] T043 [IF FRONTEND] Verify frontend Playwright tests capture screenshots to `tests/e2e/screenshots/` using descriptive filenames for each meaningful UI state. Not applicable: the feature has no user interface.
+- [X] T029 Extend the test support: a `CELOPA` rule constructor in `tests/e2e/fixtures/impersonation_rules.go`, `cel+opa` authorization in `tests/e2e/opa_token_exchange_harness_test.go`, and an OPA evaluation count for both harnesses from the existing evaluation spans (SC-004). Use the literal value `"cel+opa"`, because the constant does not exist before T048. Do not add a production API for tests.
+- [X] T030 Review Journeys 1 to 4 in spec.md against `contracts/outcomes.md`, `contracts/configuration.yaml` and `api/enduser/openapi.yaml` (Principle XIV). Correct only a contradiction, and tell the user about it. Depends on T018.
+- [X] T031 Write Scenarios 1.1 to 1.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 1). In 1.2, also use an unregistered resource, which must return the CEL denial and not `invalid_target` (SR-002). In 1.3, compare the full responses with and without a grant (SR-002). In 1.5, keep the CEL expression unchanged (SC-001). Depends on T029.
+- [X] T032 Write Scenarios 2.1 to 2.4 in `tests/e2e/cel_opa_policy_test.go` (User Story 2). In 2.4, deny create and sync by each stage and assert that no approval exists. Depends on T031.
+- [X] T033 Write Scenarios 3.1 to 3.6 in `tests/e2e/cel_opa_policy_test.go` (User Story 3). In 3.4, cover the unsigned subject and each role without an audience. Depends on T032.
+- [X] T034 Write Scenarios 4.1 to 4.3 in `tests/e2e/cel_opa_policy_test.go` (User Story 4), at both policy points. In 4.3, include a request with two rules without a match: CEL rejects rule 1, OPA denies rule 2, and the record names rule 1 and `cel` without a policy revision. Depends on T033.
+- [X] T035 Write Scenarios 5.1 to 5.5 in `tests/e2e/cel_opa_policy_test.go` (User Story 5), at both policy points. In 5.3, assert that the message lists the three values. In each failing case, assert that the broker serves no request (SC-006). Depends on T034.
+- [X] T036 Map each acceptance scenario from spec.md to one `It()` block in E2E tests. Use the [scenario mapping](plan.md#end-to-end-e2e-acceptance-tests) for all 23 scenarios.
+- [X] T037 Use Ginkgo/Gomega framework following patterns in `tests/e2e/README.md`. Applies to `tests/e2e/cel_opa_policy_test.go`.
+- [X] T038 Organize tests hierarchically: `Describe` (feature) → `Context` (preconditions) → `It` (scenario). Applies to `tests/e2e/cel_opa_policy_test.go`.
+- [X] T039 Add comment references to spec scenarios in E2E test files. Applies to `tests/e2e/cel_opa_policy_test.go`.
+- [X] T040 Run `ginkgo -v --label-filter="!performance && !docker" --focus="Combined CEL and OPA policy" ./tests/e2e/` after `just web-build` and `just postgres-prefetch`, and check that new behavior in `tests/e2e/cel_opa_policy_test.go` fails for the expected reason (Principle XIII). Scenarios 5.2 and 5.5 can pass. Do not use pending or skip markers. Depends on T035.
+- [X] T041 [IF FRONTEND] Add/amend Playwright E2E tests in `tests/e2e/frontend/` for all UI scenarios. Not applicable: the feature has no user interface.
+- [X] T042 [IF FRONTEND] Use existing page objects in `tests/e2e/pages/` and Playwright harness. Not applicable: the feature has no user interface.
+- [X] T043 [IF FRONTEND] Verify frontend Playwright tests capture screenshots to `tests/e2e/screenshots/` using descriptive filenames for each meaningful UI state. Not applicable: the feature has no user interface.
 
 **Checkpoint**: Concrete spec journeys reviewed against scenarios and applicable configuration,
 HTTP, Wireloom UI, and JWT examples; E2E tests written before implementation and, where they run
@@ -153,10 +153,10 @@ frontend Playwright tests added/amended and screenshots configured (if applicabl
 **Constitution Reference**: Principle XV (Binding Coding Standards)
 
 **Required Tasks** (if the feature adds or changes log events, spans, or metric instruments):
-- [ ] T044 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, then list the log events (`event` identifiers), spans, span attributes, and metric instruments the feature adds or changes. Document each span attribute family and its value set in the feature's reference document or observability contract (`OPENTELEMETRY.md` section 4.2). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
-- [ ] T045 [P] List each new metric instrument in `specs/[###-feature-name]/contracts/observability.md` with its name, kind, unit, scope, attribute value sets, and when it changes (`OPENTELEMETRY.md` section 5.4). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
-- [ ] T046 [P] Add each new span attribute namespace to the table in `OPENTELEMETRY.md` section 4.1, and state that change to the standard and its rationale in the PR description (Principle XV). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
-- [ ] T047 Identify each credential-handling path and each logged or span principal that needs a safety test (`LOGGING.md` section 9, `OPENTELEMETRY.md` section 7). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
+- [X] T044 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`, then list the log events (`event` identifiers), spans, span attributes, and metric instruments the feature adds or changes. Document each span attribute family and its value set in the feature's reference document or observability contract (`OPENTELEMETRY.md` section 4.2). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
+- [X] T045 [P] List each new metric instrument in `specs/[###-feature-name]/contracts/observability.md` with its name, kind, unit, scope, attribute value sets, and when it changes (`OPENTELEMETRY.md` section 5.4). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
+- [X] T046 [P] Add each new span attribute namespace to the table in `OPENTELEMETRY.md` section 4.1, and state that change to the standard and its rationale in the PR description (Principle XV). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
+- [X] T047 Identify each credential-handling path and each logged or span principal that needs a safety test (`LOGGING.md` section 9, `OPENTELEMETRY.md` section 7). Not applicable: no log event, span, metric, attribute or value is added (research.md R8).
 
 **Checkpoint**: Observability design is listed against the binding coding standards, and each new
 instrument has an observability contract entry (if applicable)
