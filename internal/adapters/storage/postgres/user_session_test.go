@@ -902,7 +902,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 			expiry := written.Add(item.lifetime)
 			// INSERT keeps the given updated_at; every UPDATE stamps NOW() through a trigger.
 			session := &storage.UserSession{
-				ID: sessionID, Principal: id.Principal(sessionID.String() + "@example.com"), ServiceID: serviceID,
+				ID: sessionID, PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal(sessionID.String() + "@example.com"), ServiceID: serviceID,
 				EncryptedAccessToken: []byte{1}, EncryptedRefreshToken: []byte{2}, TokenType: "Bearer",
 				AccessTokenExpiresAt: &expiry, Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 				InitiatedAt: written, CreatedAt: written, UpdatedAt: written,
@@ -947,7 +947,7 @@ func TestUserSessionListExpiringSessions(t *testing.T) {
 		written := now.Add(-time.Hour)
 		expiry := written.Add(2 * time.Hour)
 		session := &storage.UserSession{
-			ID: expiryTestID(1), Principal: id.Principal(expiryTestID(1).String() + "@example.com"), ServiceID: serviceID,
+			ID: expiryTestID(1), PrincipalKind: id.PrincipalKindHuman, Principal: id.Principal(expiryTestID(1).String() + "@example.com"), ServiceID: serviceID,
 			EncryptedAccessToken: []byte{1}, EncryptedRefreshToken: []byte{2}, TokenType: "Bearer",
 			AccessTokenExpiresAt: &expiry, Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 			InitiatedAt: written, CreatedAt: written, UpdatedAt: written,
