@@ -290,7 +290,7 @@ func CIMDClientID(publicURL string, serviceID id.ServiceID) (id.ClientID, error)
 // Validate performs basic validation on the entity.
 // It checks that required fields are present and the secret is in a valid state.
 func (e *ThirdpartyOAuth2ProviderEntity) Validate() error {
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	if err := e.validateCredentialSource(); err != nil {
@@ -480,7 +480,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateDiscoveryRequest() error {
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	if e.ClientRegistrationProvided || e.ClientRegistration != "" {
@@ -666,7 +666,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForCreate(skipHTTPSValidation b
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	e.CredentialSourceTransitioned = false
@@ -781,7 +781,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	if err := e.validateDiscoverySelection(); err != nil {

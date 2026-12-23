@@ -89,9 +89,10 @@ type TokenExchangeResponse struct {
 	SubjectCategory id.SubjectCategory `json:"subject_category,omitempty"`
 	// ExcessScopes are the scopes a handed-out service-account token carries beyond the effective
 	// scopes; recorded in the audit record, never rendered.
-	ExcessScopes  []string         `json:"-"`
-	Service       ServiceRef       `json:"-"`
-	Authorization AuthorizationRef `json:"-"`
+	ExcessScopes   []string             `json:"-"`
+	Service        ServiceRef           `json:"-"`
+	Authorization  AuthorizationRef     `json:"-"`
+	PolicyDecision PolicyDecisionRecord `json:"-"`
 }
 
 // NewTokenExchangeResponse creates a new token exchange response.

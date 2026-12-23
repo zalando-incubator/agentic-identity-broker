@@ -994,6 +994,7 @@ type AgentDelegation struct {
 	AgentID          id.AgentID `json:"agentId"`
 	DisplayName      string     `json:"displayName"`
 	LogoURL          *string    `json:"logoUrl,omitempty"`
+	IconSVG          *string    `json:"iconSvg,omitempty"`
 	ActiveGrantCount int        `json:"activeGrantCount"`
 	LastModifiedAt   time.Time  `json:"lastModifiedAt"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
@@ -1100,7 +1101,8 @@ func (s *Service) GetAgentDelegations(ctx context.Context, principal id.Principa
 			delegation = &AgentDelegation{
 				AgentID:          grant.AgentID,
 				DisplayName:      agent.DisplayName,
-				LogoURL:          nil, // TODO: add logo_url field to Agent entity
+				IconSVG:          agent.IconSVG,
+				LogoURL:          nil, // Deprecated: logoUrl stays unpopulated in 3.x in favor of IconSVG; removal targeted at 4.0.0.
 				ActiveGrantCount: 0,
 				LastModifiedAt:   grant.UpdatedAt,
 				ExpiresAt:        grant.ValidUntil,

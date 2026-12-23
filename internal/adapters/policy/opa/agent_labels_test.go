@@ -23,16 +23,16 @@ func TestAgentLabelsAcceptancePolicy(t *testing.T) {
 			if application != "" {
 				labels["application"] = application
 			}
-			input := ports.ImpersonationPolicyInput{"context": map[string]any{
+			input := ports.PolicyInput{"context": map[string]any{
 				"client_assertion": map[string]any{"sub": "gateway-1"},
 				"actor_token":      map[string]any{"sub": "automation-worker"},
 				"agent":            map[string]any{"labels": labels},
 			}}
 			action, err := revision.Evaluate(context.Background(), "labelled", input)
 			require.NoError(t, err)
-			want := ports.ImpersonationPolicyDeny
+			want := ports.PolicyDeny
 			if application == "inventory-api" {
-				want = ports.ImpersonationPolicyAllow
+				want = ports.PolicyAllow
 			}
 			assert.Equal(t, want, action)
 		})

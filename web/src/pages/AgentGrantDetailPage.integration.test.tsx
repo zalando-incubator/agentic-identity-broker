@@ -322,4 +322,155 @@ describe('AgentGrantDetailPage - Integration', () => {
     expect(screen.getByRole('switch', { name: 'Exclude Birch Files' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Specific end date' })).toBeEnabled();
   });
+
+  it.each([undefined, null])('keeps the 80px initial tile, name and controls for absent icon %s', async (iconSvg) => {
+    vi.mocked(consentApi.getAgentDetail).mockResolvedValueOnce({
+      agent: { ...mockAgent, displayName: 'Research Assistant', logoUrl: undefined, iconSvg },
+      services: [],
+    });
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible(),
+    );
+
+    expect(screen.getByText('R').parentElement).toHaveClass('w-20', 'h-20', 'rounded-lg');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+  });
+
+  it('renders exact decorative Agent artwork at 80px and keeps links and grant controls', async () => {
+    const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="9000" height="1"><text>Å &amp; 雲</text></svg>';
+    vi.mocked(consentApi.getAgentDetail).mockResolvedValueOnce({
+      agent: { ...mockAgent, displayName: 'Research Assistant', logoUrl: undefined, iconSvg },
+      services: [],
+    });
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible(),
+    );
+
+    const image = screen.getByAltText('');
+    expect(image).toHaveAttribute('src', 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg));
+    expect(image.parentElement).toHaveClass('w-20', 'h-20');
+    expect(screen.getByText('R').parentElement).toHaveClass('rounded-lg');
+    fireEvent.load(image);
+    await waitFor(() => expect(image).toBeVisible());
+    expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(image).toHaveProperty('tabIndex', -1);
+    expect(screen.queryByRole('img', { name: /Research Assistant/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
+    expect(screen.getByRole('link', { name: /Governance/ })).toHaveAttribute('href', mockAgent.governanceUrl);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'End Date' })).toBeVisible();
+  });
+
+  it.each([undefined, null])('drops previous header artwork on a fresh read without source %s', async (iconSvg) => {
+    const initialIcon = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8z"/></svg>';
+    vi.mocked(consentApi.getAgentDetail)
+      .mockResolvedValueOnce({
+        agent: { ...mockAgent, displayName: 'Research Assistant', logoUrl: undefined, iconSvg: initialIcon },
+        services: mockServices,
+      })
+      .mockResolvedValueOnce({
+        agent: { ...mockAgent, displayName: 'Research Assistant', logoUrl: undefined, iconSvg },
+        services: mockServices,
+      });
+    vi.mocked(consentApi.createOrUpdateGrant).mockResolvedValue({ kind: 'created', grant: mockGrant });
+
+    renderPage();
+    const image = await screen.findByAltText('');
+    fireEvent.load(image);
+    await waitFor(() => expect(image).toBeVisible());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('R')).toBeVisible());
+    expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
+  });
+
+  it('uses only operator SVG or the initial through failure, recovery and removal while preserving CIMD details and actions', async () => {
+    const source = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8z"/></svg>';
+    const replacement = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>';
+    const cimdMeta = {
+      client_id_url: 'https://client.example.com/metadata',
+      redirect_uri: 'https://client.example.com/callback',
+      verified_domain: 'client.example.com',
+      requested_scopes: ['read:user'],
+      logo_uri: 'https://client.example.com/untrusted.png',
+    };
+    const agentFor = (iconSvg?: string | null): AgentDetail => ({
+      ...mockAgent,
+      displayName: 'Research Assistant',
+      iconSvg,
+    });
+    vi.mocked(consentApi.getAgentDetail)
+      .mockResolvedValueOnce({ agent: agentFor(source), services: mockServices, cimd_metadata: cimdMeta })
+      .mockResolvedValueOnce({ agent: agentFor(replacement), services: mockServices, cimd_metadata: cimdMeta })
+      .mockResolvedValueOnce({ agent: agentFor(null), services: mockServices, cimd_metadata: cimdMeta })
+      .mockResolvedValueOnce({ agent: agentFor(undefined), services: mockServices, cimd_metadata: cimdMeta });
+    const grantWithSets: UserGrant = {
+      ...mockGrant,
+      granted_permission_sets: { 'ps-id-1': ['github'] },
+    };
+    vi.mocked(consentApi.getAgentGrants).mockResolvedValue(grantWithSets);
+    vi.mocked(consentApi.createOrUpdateGrant).mockResolvedValue({ kind: 'created', grant: grantWithSets });
+
+    const { container } = renderPage();
+    await waitFor(() => expect(screen.getByText('R')).toBeVisible());
+
+    const assertIdentity = () => {
+      const heading = screen.getByRole('heading', { name: 'Research Assistant', level: 1 });
+      expect(heading).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+      const header = heading.closest('.flex.items-start.gap-6')!;
+      expect(header).not.toBeNull();
+      expect(header.querySelector('img[src^="https:"]')).toBeNull();
+      expect(container.querySelector(`img[src="${cimdMeta.logo_uri}"]`)).toBeNull();
+      expect(container.querySelector(`img[src="${mockAgent.logoUrl}"]`)).toBeNull();
+      const summary = screen.getByText(/wants to access/).parentElement!;
+      expect(summary).toHaveTextContent('Research Assistant');
+      expect(summary).toHaveTextContent('GitHub');
+      expect(summary).toHaveTextContent('client.example.com');
+      expect(summary.parentElement!.querySelector('img')).toBeNull();
+      expect(summary.parentElement!.querySelector('img[src^="data:"]')).toBeNull();
+      expect(screen.getByText('Advanced Details')).toBeVisible();
+    };
+
+    assertIdentity();
+    const first = screen.getByAltText('');
+    expect(first).not.toBeVisible();
+    fireEvent.error(first);
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
+    expect(screen.getByText('R')).toBeVisible();
+    assertIdentity();
+
+    fireEvent.click(screen.getByRole('button', { name: /revoke all access for research assistant/i }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Fresh read with replacement icon via Save -> useAgentGrants refetch.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(2));
+    const next = await screen.findByAltText('');
+    expect(next).not.toBe(first);
+    expect(next).not.toBeVisible();
+    expect(next).toHaveAttribute('src', `data:image/svg+xml;charset=utf-8,${encodeURIComponent(replacement)}`);
+    expect(screen.getByText('R')).toBeVisible();
+    fireEvent.load(next);
+    await waitFor(() => expect(next).toBeVisible());
+    expect(screen.queryByText('R')).not.toBeInTheDocument();
+    assertIdentity();
+
+    // Fresh reads with explicit null and omitted iconSvg return to initial fallback.
+    for (const expectedCalls of [3, 4]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(expectedCalls));
+      await waitFor(() => expect(screen.getByText('R')).toBeVisible());
+      expect(screen.queryByAltText('')).not.toBeInTheDocument();
+      assertIdentity();
+    }
+  });
 });
