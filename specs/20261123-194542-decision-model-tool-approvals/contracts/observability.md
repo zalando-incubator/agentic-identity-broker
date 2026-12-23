@@ -167,7 +167,7 @@ constructor.
 | Instrument | Kind | Unit | Attributes | Recorded |
 |---|---|---|---|---|
 | `extproc.assessment.requests` | Counter | `{assessment}` | `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason` (only when `assessment.status` is `unavailable`) | One time for each assessed call |
-| `extproc.assessment.model_request.duration` | Histogram | `s` | `assessment.status` | One time for each model request |
+| `extproc.assessment.model_request_duration` | Histogram | `s` | `assessment.status` | One time for each model request |
 | `extproc.assessment.tool_definitions` | Gauge | `{definition}` | none | The number of definitions in the store |
 | `extproc.assessment.listings` | Counter | `{listing}` | `assessment.listing_result` | One time for each observed `tools/list` response |
 
@@ -216,6 +216,19 @@ Useful signals for an operator:
 - A high share of `timeout` or `unavailable` with `assessment.unavailable_reason=endpoint` shows a problem with the decision endpoint.
 - A high share of `unavailable` with `assessment.unavailable_reason=concurrency_limited` shows saturation of the local limit of 64 parallel model requests.
 - A high share of `definition_missing` after a start shows that agents do not list tools through this instance.
+
+## Safety tests of the signals
+
+These signals need a safety test (section 9 of `coding-standards/LOGGING.md` and section 7 of
+`coding-standards/OPENTELEMETRY.md`):
+
+| Rule | Signals | Test |
+|---|---|---|
+| The bearer credential of the model request is in no signal | Log records and spans | `TestAttempt_Telemetry` in `internal/extproc/assessment/` (spans) and `tests/e2e/extproc/assessment_signals_test.go` (log records, spans, and metrics) |
+| No tool name, no principal, no argument, no definition text, no question text, and no response body is in a signal of the feature | The span `extproc.assessment`, the span of the model request, and each instrument | `TestAttempt_Telemetry` and `tests/e2e/extproc/assessment_signals_test.go` |
+| Each instrument has only the attributes of this contract | `extproc.assessment.requests`, `extproc.assessment.model_request_duration`, `extproc.assessment.listings`, `extproc.assessment.tool_definitions` | `TestAttempt_Telemetry` and `TestListingTelemetry` |
+| The decision record has only the answers and the names of this contract | `opa authorization decision` | `TestAssessment_LogValue` and `tests/e2e/extproc/assessment_signals_test.go` |
+| The mask removes the arguments from each decision log entry of the policy engine | The decision log of the policy engine | `TestDecisionLogMask_RemovesTheArgumentsFromEachEvaluation` in `internal/extproc/authorization/` |
 
 ## Broker
 

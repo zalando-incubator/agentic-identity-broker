@@ -176,8 +176,10 @@ capabilities file for the OPA release of the repository (D-05).
 
 ## 6. Example
 
-The policy of [spec.md](../spec.md), Journey 1, step 3, is the reference example. The test
-`TestPolicyFunctionVerification` of `internal/extproc/authorization/` shows the stop, the
-evaluation with the assessment, and the unit-test method with a function of the same form (D-01,
-"Evidence"). It also evaluates the example policy of the spec against the inputs and the
-assessments of journeys 1 to 3. T088 replaces that check for the published example file.
+The policy of [spec.md](../spec.md), Journey 1, step 3, is the reference example. The published
+file `examples/config/assessment-policy.rego` contains it. These tests of
+`internal/extproc/assessment/` prove this contract:
+
+- `TestPolicyFunction` shows the stop and the evaluation with the assessment.
+- `TestExamplePolicy_Journeys` evaluates the published policy against the inputs and the assessments of journeys 1 to 3.
+- `TestExamplePolicy_UnitTestsPassWithTheCapabilitiesFile` runs the published unit tests with the published capabilities file.
