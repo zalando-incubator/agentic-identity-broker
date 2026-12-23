@@ -91,6 +91,22 @@ approved exception. It builds the index for session expiry without a transaction
 not block writes to a live session table. It also applies, rolls back, and applies again with
 the session rows intact. `example:storage-and-encryption.migrations.session-expiry-index`
 
+A migration that only adds a column keeps the stored rows. Migration `065` adds the column for
+the **Agent Icon** to the table of agents; see
+[An icon for the agent](agent-registration.md#an-icon-for-the-agent). The agents and their client
+metadata document URLs are identical before and after it, and no existing agent gets an icon.
+The down migration removes the column:
+[it is gone](assert:storage-and-encryption.migrations.agent-icon-column "facts.column_after_down == false") afterwards,
+and every stored icon with it. The other data of the agents does not change. The migration then
+applies again, and the schema version is
+[65](assert:storage-and-encryption.migrations.agent-icon-column "facts.schema_version") and
+[not dirty](assert:storage-and-encryption.migrations.agent-icon-column "facts.schema_dirty == false"). `example:storage-and-encryption.migrations.agent-icon-column`
+The database itself refuses an empty icon and an icon of more than 65,536 bytes of UTF-8 text.
+It does not examine whether the text is an SVG document; the broker does that before it stores
+an icon. `example:storage-and-encryption.migrations.agent-icon-size`
+When the up migration or the down migration fails at a later statement, the database keeps
+nothing of its earlier statements. `example:storage-and-encryption.migrations.agent-icon-atomic`
+
 ### A migration that finds bad data stops and changes nothing
 
 A migration can add a rule that old data breaks. The migration that makes each agent's
@@ -327,6 +343,55 @@ the upgrade. `example:storage-and-encryption.migrations.principal-kind-rollback`
 The checklist `docs/operations/deployment-checklist.md` gives the steps of the upgrade and of
 the rollback. It also describes the planned interruption that the upgrade needs.
 
+### The upgrade for service-account sessions keeps the sessions of users
+
+An agent that acts for itself reaches a service with the token of a **Service Account** that
+it links. The broker keeps that token in a **Service Account Session**, which is a UserSession
+of the kind `agent`. Migration `064` prepares the table of sessions for it. The migration adds
+three columns: the service account that the token came from, the version of that account, and
+the scopes that the token was obtained for.
+
+Suppose the database at schema version 63 holds the service *Platform* with one service
+account, and the agent *Session owner*. Two users have a session at Platform. One is Alice. The
+principal of the other is the same text as the UUID of the agent.
+
+Migration `064` does not change the sessions of users. Each column from before the migration
+is identical afterwards, and
+[no session of a user names a service account](assert:storage-and-encryption.migrations.service-account-sessions-user-rows "facts.user_sessions_without_account == 'true'"). `example:storage-and-encryption.migrations.service-account-sessions-user-rows`
+
+A session of the kind `agent` from before the migration names no service account, so nothing
+says where its token came from. The migration deletes such a session:
+[0](assert:storage-and-encryption.migrations.service-account-sessions-earlier-agent-sessions "facts.agent_sessions_after_up")
+sessions of the agent remain, and the sessions of the users stay. `example:storage-and-encryption.migrations.service-account-sessions-earlier-agent-sessions`
+
+After the migration, the database refuses a session that has the wrong form: `example:storage-and-encryption.migrations.service-account-sessions-rules`
+
+- A session of the kind `agent` must name a service account, a version of that account that is
+  1 or more, and the scopes that the token was obtained for. The list of scopes can be empty.
+  The database then stores the empty list
+  [`{}`](assert:storage-and-encryption.migrations.service-account-sessions-rules "facts.empty_requested_scopes"), not a
+  missing value.
+- A session of the kind `agent` cannot hold a refresh token.
+- The service account must belong to the service of the session.
+- A session of a user cannot hold any of the three new values.
+
+A Service Account Session does not outlive its source or its owner. When the service account
+is deleted,
+[0](assert:storage-and-encryption.migrations.service-account-sessions-account-deleted "facts.agent_sessions_after_account_delete")
+sessions of the agent remain. `example:storage-and-encryption.migrations.service-account-sessions-account-deleted`
+When the agent is deleted,
+[0](assert:storage-and-encryption.migrations.service-account-sessions-agent-deleted "facts.agent_sessions_after_agent_delete")
+of its sessions remain. The sessions of the two users stay in both cases, also the session
+whose principal is the same text as the UUID of the agent. `example:storage-and-encryption.migrations.service-account-sessions-agent-deleted`
+
+The down migration of `064` does not refuse, and it does not turn a Service Account Session
+into the session of a user. It deletes the Service Account Sessions:
+[0](assert:storage-and-encryption.migrations.service-account-sessions-rollback "facts.agent_sessions_after_down") remain. The
+three columns are gone, and the schema and the sessions of the users are identical to their
+state at version 63. `example:storage-and-encryption.migrations.service-account-sessions-rollback`
+The migration then applies again, and the database accepts a Service
+Account Session as before. `example:storage-and-encryption.migrations.service-account-sessions-reapply`
+
 ## Encryption at rest
 
 ### What is encrypted
@@ -458,9 +523,11 @@ The broker fails closed in both directions.
   that has only converted data.
 - The upgrade for agents that act for themselves: an old broker version on the new schema,
   and the schema version that the migration tool records when the down migration of `059`
-  refuses. The tests run the refused down migration in a transaction of their own. No test
-  shows a session of the kind `agent` that the broker made, because the broker has no flow yet
-  that makes one.
+  refuses. The tests run the refused down migration in a transaction of their own.
+- The upgrade for service-account sessions: a migration `064` that does not get its lock in
+  time, and an old broker version on the new schema. The tests of this migration put a Service
+  Account Session into the database themselves. The pages "Service accounts" and "Third-party
+  sessions" describe the sessions that a running broker makes.
 - Post-quantum algorithms, the size of the connection pool, and a query that runs longer than
   the read or write timeout.
 - The Helm migration Job and the migration image: see the page "Deployment".
@@ -471,13 +538,17 @@ The behavior on this page was decided in `specs/004-persistence-layer/spec.md`,
 `specs/012-aws-encryption-vault/spec.md`, and User Story 3 of
 `specs/055-agent-external-id-upsert/spec.md`, User Story 2 of
 `specs/20261127-140720-capability-model/spec.md`, User Story 4 of
-`specs/20261211-122920-agent-grants-account-links/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
+`specs/20261211-122920-agent-grants-account-links/spec.md`, the database requirements of
+`specs/20261218-123735-agent-token-exchange/spec.md`, the storage requirements of
+`specs/20261208-105237-agent-icons/spec.md`, and in `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`,
 `adrs/008-encryption-context-optimization.md`, `adrs/009-envelope-encryption-design.md`,
 `adrs/009-separate-migration-docker-image.md`, `adrs/012-encryption-layer-separation.md`,
 `adrs/039-concurrent-session-expiry-index.md`,
 `adrs/047-unique-agent-external-id-reconcile.md`,
-`adrs/20261127-190555-capability-model.md`, and
-`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`. The configuration contract is
+`adrs/20261127-190555-capability-model.md`,
+`adrs/20261210-150016-agent-icons-image-mode.md`, and
+`adrs/20261211-130600-agent-self-grants-and-service-account-links.md`, with
+`adrs/20261218-132438-agent-subject-token-exchange.md` for migration `064`. The configuration contract is
 `internal/ports/config.go`, described in `docs/configuration.md`.
 
 The tests are in `tests/e2e/encryption_vault_raw_test.go`,

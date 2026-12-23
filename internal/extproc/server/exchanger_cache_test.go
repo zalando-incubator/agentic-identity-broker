@@ -973,6 +973,7 @@ func TestTokenExchanger_ExpiredCache_AuthoritativeError_PropagatesError(t *testi
 // the stale fallback for that request: a later transient failure must not restore the token
 // the broker has refused.
 func TestTokenExchanger_AuthoritativeDenialEndsStaleFallback(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.cache.denial-ends-fallback")
 	mocks := newMockServers()
 	defer mocks.Close()
 
@@ -1000,13 +1001,14 @@ func TestTokenExchanger_AuthoritativeDenialEndsStaleFallback(t *testing.T) {
 		mocks.exchangeErrCode = "server_error"
 		_, err = exchanger.Exchange(context.Background(), subjectToken, resourceURI)
 		require.ErrorAs(t, err, &brokerErr, "the refused token must not be served after a denial")
-		assert.Equal(t, http.StatusServiceUnavailable, brokerErr.StatusCode)
+		assert.Equal(t, http.StatusServiceUnavailable, evidence.Fact(t, "status_after_denial", brokerErr.StatusCode))
 	})
 }
 
 // Spec: A rejection other than access_denied, such as a refused gateway assertion, keeps the
 // cached token, so a later transient failure still serves it as on main.
 func TestTokenExchanger_NonDenialRejectionKeepsStaleFallback(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.cache.rejected-assertion-keeps-fallback")
 	mocks := newMockServers()
 	defer mocks.Close()
 

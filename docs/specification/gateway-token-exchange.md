@@ -8,7 +8,8 @@ description: Living specification of how the ExtProc service beside a gateway re
 An agent must never hold a provider credential. The **ExtProc service** runs beside an
 Envoy-compatible gateway and, on each request, replaces the caller's token with the third-party
 token for the resource behind the gateway. This page describes that behavior in the order a
-platform operator meets it: input, exchange, cache, outage, recovery, and the settings at start.
+platform operator meets it: input, exchange, cache, outage, recovery, a request that an agent
+makes for itself, and the settings at start.
 
 :::note How to read this page
 This is a living specification. A badge after a sentence links to the test that proves it and
@@ -157,7 +158,11 @@ content-type: application/json
 ```
 
 The body is the same for every ordinary failure. It does not repeat the broker's error, so a
-caller learns nothing about grants or sessions from it.
+caller learns nothing about grants or sessions from it. Two refusals get another answer. One
+sends the user to the provider again; see
+[When the user must sign in to the provider again](#when-the-user-must-sign-in-to-the-provider-again).
+The other is the refusal for an agent that calls as itself; see
+[When an agent calls as itself](#when-an-agent-calls-as-itself).
 
 The ExtProc service waits for the broker no longer than `oauth2.exchange_timeout`. A broker that
 does not answer in that time is a failed exchange. `example:gateway-token-exchange.exchange.timeout`
@@ -210,6 +215,17 @@ the fallback ends and [the failure reaches the caller](assert:gateway-token-exch
 
 The fallback is for outages only. When the broker answers the renewal with a clear refusal such
 as [`403`](assert:gateway-token-exchange.cache.rejection-not-masked "facts.propagated_status") `access_denied`, the old token is not used and the request fails. `example:gateway-token-exchange.cache.rejection-not-masked`
+
+Such a refusal also ends the fallback for later requests. Suppose the broker refuses the
+renewal with `403 access_denied` and no `error_uri`, and then starts to answer 503. The next
+request does not continue with the old token. It fails with the
+[503](assert:gateway-token-exchange.cache.denial-ends-fallback "facts.status_after_denial") of the outage. `example:gateway-token-exchange.cache.denial-ends-fallback`
+The broker refuses an agent that calls as itself in this way. An outage therefore cannot give
+back an access that the broker took away.
+
+A refusal of the ExtProc service's own client assertion is different. `401 invalid_client`
+says nothing about the caller. When an outage follows it, the request continues with the old
+token. `example:gateway-token-exchange.cache.rejected-assertion-keeps-fallback`
 
 ## The circuit breaker
 
@@ -326,6 +342,101 @@ passes the 403, the header, and the body to the client unchanged. `example:gatew
 An MCP client that supports step-up authorization follows the challenge, obtains a new token, and
 its retried call succeeds. `example:gateway-token-exchange.reauth.step-up-retry`
 
+## When an agent calls as itself
+
+The caller is not always the agent of a user. An agent can call the gateway for itself. Its
+bearer token then names the agent as its own subject; this is an **Agent-Subject Token**. The
+broker does not use the grant or the session of a user for such a token. It uses the **Agent
+Grant**, which an administrator wrote for the agent, and the **Service Account** that the agent
+links at the service. The exchange returns the token of that account. The page "Token exchange"
+describes the broker's rules.
+
+A second cast shows this. The operator runs the gateway in front of an MCP server at
+`https://mcp.platform.example.com/issues`. That server belongs to the service *Platform*. The
+agent `triage-bot` holds an Agent Grant with the capability `platform-read`. It links the
+service account `platform-triage-bot`, which holds a JWT that the company's identity provider
+signed. The agent `planner-bot` holds an Agent Grant too and links an account of its own.
+
+### The request continues with the token of the linked account
+
+`triage-bot` obtains its token from the broker with the `client_credentials` grant. It then
+calls the tool `issues.list` through the gateway. With a real broker behind the ExtProc service,
+the broker records
+[1](assert:gateway-token-exchange.agent-subject.stored-jwt "facts.broker_exchanges") exchange. The
+ExtProc service sets the `Authorization` header to `Bearer` followed by the stored JWT of
+`platform-triage-bot`, and the call continues to the MCP server. `example:gateway-token-exchange.agent-subject.stored-jwt`
+
+The scenario runs the ExtProc service with the grant-context resolver, which
+[Delegation lookup](delegation-lookup.md) describes.
+
+### A refusal has no recovery link
+
+Nobody can consent for an agent, and nobody can sign in for it. The ExtProc service therefore
+sends an agent no consent link and no challenge of the kind that the section before this one
+shows. An administrator must repair the grant, the link, or the account.
+
+Suppose an agent holds no Agent Grant and calls `issues.list`. The answer is HTTP
+[403](assert:gateway-token-exchange.agent-subject.no-grant "facts.refusal_status") with the error
+[`access_denied`](assert:gateway-token-exchange.agent-subject.no-grant "facts.refusal_error") and
+[no `WWW-Authenticate` header](assert:gateway-token-exchange.agent-subject.no-grant "facts.refusal_challenge == ''").
+The body has the members `error` and `error_description` and nothing else. Nothing reaches the
+MCP server. The answer is the same with the grant-context resolver and without it. Only the
+description differs. `example:gateway-token-exchange.agent-subject.no-grant`
+
+With the resolver, the delegation lookup denies first, and the description names the reason
+code of the broker:
+[`delegation denied: grant_missing`](assert:gateway-token-exchange.agent-subject.delegation-denial-body "facts.body.substring(46, 78)"). `example:gateway-token-exchange.agent-subject.delegation-denial-body`
+
+```text
+HTTP/1.1 403 Forbidden
+content-type: application/json
+
+{"error":"access_denied","error_description":"delegation denied: grant_missing"}
+```
+
+Without the resolver, the broker refuses the exchange, and the description is the text of the
+broker, for example "the linked service account is not ready". The broker marks such a refusal
+with `subject_category: agent`. A refused exchange without that mark and without a recovery
+link gets the fixed `500` answer of
+[On failure, no credential is forwarded](#on-failure-no-credential-is-forwarded). `example:gateway-token-exchange.agent-subject.exchange-denial-body`
+
+### The lookup can permit while the exchange refuses
+
+With the resolver, the ExtProc service asks the broker two questions: what the grant covers,
+and which token to forward. The first answer does not promise the second. Suppose the lookup
+permits, and the broker refuses the exchange because the linked service account is not ready.
+The ExtProc service asked the lookup
+[1](assert:gateway-token-exchange.agent-subject.account-not-ready "facts.evaluations") time and got
+a permit. It still answers
+[403](assert:gateway-token-exchange.agent-subject.account-not-ready "facts.refusal_status") with
+[`access_denied`](assert:gateway-token-exchange.agent-subject.account-not-ready "facts.refusal_error"),
+[without a challenge](assert:gateway-token-exchange.agent-subject.account-not-ready "facts.refusal_challenge == ''"),
+and forwards nothing. `example:gateway-token-exchange.agent-subject.account-not-ready`
+
+### A rewritten grant ends the reuse of an exchanged token
+
+The token of a service account can stay in the cache for as long as `cache.max_ttl` allows.
+With the resolver, a rewritten grant ends its reuse sooner. The ExtProc service ties each
+exchange result to the **Grant Revision** of the permit: the ID of the Agent Grant and its
+version.
+
+`planner-bot` calls `issues.list`. The ExtProc service exchanges
+[1](assert:gateway-token-exchange.agent-subject.grant-revision "facts.exchanges_before_rewrite")
+time and forwards the token. An administrator then rewrites the Agent Grant, and the next
+permit shows version 2 of the same grant. When the time of the first permit is over, the agent
+calls again. The ExtProc service asks the lookup again, which makes
+[2](assert:gateway-token-exchange.agent-subject.grant-revision "facts.evaluations") evaluations.
+It does not reuse the result of version 1. It exchanges once more, which makes
+[2](assert:gateway-token-exchange.agent-subject.grant-revision "facts.exchanges_after_rewrite")
+exchanges, and forwards the token of that exchange. `example:gateway-token-exchange.agent-subject.grant-revision`
+
+A real broker gives the same result. The broker records
+[1](assert:gateway-token-exchange.agent-subject.grant-rewritten "facts.broker_exchanges_before_rewrite")
+exchange for the first call of `triage-bot`. The administrator saves the Agent Grant again
+through the Admin API, and the stored version of the same grant goes up. After the time of the
+first permit, a call of `triage-bot` leads to a second exchange at the broker, and the stored
+JWT is forwarded again. `example:gateway-token-exchange.agent-subject.grant-rewritten`
+
 ## Starting the ExtProc service
 
 Each setting can come from an environment variable with the prefix `EXTPROC_` or from a
@@ -351,8 +462,9 @@ A path that does not exist stops the start. `example:gateway-token-exchange.tls.
 ## Related capabilities
 
 The same ExtProc service can ask an OPA policy whether a request is allowed; see "Gateway policy
-authorization". It can hold a tool call until a person approves it; see "Tool approvals". Its
-traces, metrics, and logs are described in "Observability and audit".
+authorization". That page shows what a policy sees for an agent that calls as itself. The
+service can hold a tool call until a person approves it; see "Tool approvals". Its traces,
+metrics, and logs are described in "Observability and audit".
 
 ## Not yet on this page
 
@@ -366,13 +478,25 @@ traces, metrics, and logs are described in "Observability and audit".
 - How the broker builds the recovery link. That belongs to "Third-party sessions".
 - The warning that the ExtProc service logs for an invalid `resource_metadata_url`, and the
   challenge header that a denied delegation gets when the grant-context lookup is enabled.
+- An agent that calls as itself through a real agentgateway. The scenarios run the ExtProc
+  service without a gateway in front of it.
+- For an agent: how long a token stays in the cache, and when a replaced credential or a new
+  link reaches the MCP server. The cache rules above apply, but no test shows them for the
+  token of a service account. The page "Service accounts" has the broker's side.
+- For an agent without the grant-context resolver: no test shows that an Agent Grant which
+  was removed or rewritten stops a token that is still in the cache.
+- The log record that the ExtProc service writes for a refused agent, and the answer when the
+  broker's caller policy refuses the gateway on a request of an agent. Unit tests in
+  `internal/extproc/server/agent_subject_test.go` cover the log record.
 
 ## Sources
 
 The behavior on this page was decided in `specs/015-extproc-token-exchange/spec.md` (cache and
 circuit breaker), `specs/043-extproc-metadata-input/spec.md` (input and rejections), and
 `specs/023-extproc-mcp-elicitation/spec.md` and
-`specs/055-incremental-service-authorization/spec.md` (challenge). The decisions are
+`specs/055-incremental-service-authorization/spec.md` (challenge). An agent that calls as itself
+comes from User Story 3 of `specs/20261218-123735-agent-token-exchange/spec.md` and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The other decisions are
 `adrs/011-extproc-standalone-binary.md`, `adrs/012-extproc-in-memory-token-cache.md`,
 `adrs/036-extproc-metadata-token-exchange-input.md`,
 `adrs/044-service-specific-session-recovery-url.md`,
@@ -381,8 +505,10 @@ circuit breaker), `specs/043-extproc-metadata-input/spec.md` (input and rejectio
 `adrs/20261122-103452-virtual-service-scopes-revision-2.md`. The scenarios are in
 `tests/e2e/extproc/token_exchange_test.go`, `tests/e2e/extproc/metadata_input_test.go`,
 `tests/e2e/extproc/reauth_challenge_test.go`, `tests/e2e/extproc/agentgateway_e2e_test.go`,
-`tests/e2e/extproc/agentgateway_metadata_e2e_test.go`, and
-`tests/e2e/incremental_authorization_gateway_test.go`. Cache timing, the circuit breaker, and the
+`tests/e2e/extproc/agentgateway_metadata_e2e_test.go`,
+`tests/e2e/incremental_authorization_gateway_test.go`,
+`tests/e2e/extproc/agent_subject_gateway_test.go`, and
+`tests/e2e/agent_subject_gateway_journey_test.go`. Cache timing, the circuit breaker, and the
 request to the broker are proven by the tests in `internal/extproc/server/`. The start is proven
 by the tests in `internal/extproc/config/loader_test.go`,
 `cmd/extproc-token-exchange/root_lifecycle_test.go`, and `internal/extproc/server/tls_test.go`.

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const (
@@ -94,6 +95,7 @@ func assertSQLConstraint(t *testing.T, err error, code, constraint string) {
 }
 
 func TestServiceAccountSessionsMigrationKeepsHumanRows(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-user-rows")
 	f := serviceAccountSessionsMigrationFixture(t)
 	before := serviceAccountSessionsHumanRows(t, f)
 	require.NoError(t, f.Up(t, 64))
@@ -101,7 +103,7 @@ func TestServiceAccountSessionsMigrationKeepsHumanRows(t *testing.T) {
 	nulls, err := f.QuerySQL(t, `SELECT bool_and(service_account_id IS NULL AND service_account_version IS NULL AND requested_scopes IS NULL)
 		FROM user_sessions WHERE principal_kind = 'human'`)
 	require.NoError(t, err)
-	assert.Equal(t, "true", nulls)
+	assert.Equal(t, "true", evidence.Fact(t, "user_sessions_without_account", nulls))
 	constraints, err := f.QuerySQL(t, `SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
 		WHERE conrelid = 'user_sessions'::regclass AND conname IN ('chk_user_sessions_service_account_source',
 		'chk_user_sessions_service_account_no_refresh_token', 'fk_user_sessions_service_account')`)
@@ -114,6 +116,7 @@ func TestServiceAccountSessionsMigrationKeepsHumanRows(t *testing.T) {
 }
 
 func TestServiceAccountSessionsMigrationRemovesSourcelessAgentSessions(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-earlier-agent-sessions")
 	f := serviceAccountSessionsMigrationFixture(t)
 	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO user_sessions (principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token, encryption_context)
 		VALUES ('agent', '`+sasMigrationAgent+`', '`+sasMigrationService+`', decode('99','hex'), decode('88','hex'), '{"service_id":"`+sasMigrationService+`"}')`))
@@ -121,12 +124,13 @@ func TestServiceAccountSessionsMigrationRemovesSourcelessAgentSessions(t *testin
 	require.NoError(t, f.Up(t, 64))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
-	assert.Zero(t, count)
+	assert.Zero(t, evidence.Fact(t, "agent_sessions_after_up", count))
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f))
 	assertGrantMigrationVersion(t, f, 64)
 }
 
 func TestServiceAccountSessionsMigrationConstraintMatrix(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-rules")
 	f := serviceAccountSessionsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 64))
 	const source = "chk_user_sessions_service_account_source"
@@ -159,10 +163,11 @@ func TestServiceAccountSessionsMigrationConstraintMatrix(t *testing.T) {
 	require.NoError(t, f.ExecuteSQL(t, serviceAccountSessionInsertSQL("'"+sasMigrationAccount+"'", sasMigrationService, "3", "ARRAY[]::text[]", "NULL")))
 	scopes, err := f.QuerySQL(t, `SELECT requested_scopes::text FROM user_sessions WHERE principal_kind = 'agent'`)
 	require.NoError(t, err)
-	assert.Equal(t, "{}", scopes, "an empty requested scope set is stored, not NULL")
+	assert.Equal(t, "{}", evidence.Fact(t, "empty_requested_scopes", scopes), "an empty requested scope set is stored, not NULL")
 }
 
 func TestServiceAccountSessionsCascadeWithTheirAccount(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-account-deleted")
 	f := serviceAccountSessionsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 64))
 	before := serviceAccountSessionsHumanRows(t, f)
@@ -170,11 +175,12 @@ func TestServiceAccountSessionsCascadeWithTheirAccount(t *testing.T) {
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM service_accounts WHERE id = '`+sasMigrationAccount+`'`))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
-	assert.Zero(t, count)
+	assert.Zero(t, evidence.Fact(t, "agent_sessions_after_account_delete", count))
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f))
 }
 
 func TestServiceAccountSessionsCascadeWithTheirAgent(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-agent-deleted")
 	f := serviceAccountSessionsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 64))
 	before := serviceAccountSessionsHumanRows(t, f)
@@ -182,11 +188,12 @@ func TestServiceAccountSessionsCascadeWithTheirAgent(t *testing.T) {
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM agents WHERE id = '`+sasMigrationAgent+`'`))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
-	assert.Zero(t, count)
+	assert.Zero(t, evidence.Fact(t, "agent_sessions_after_agent_delete", count))
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f), "the same-text human session survives")
 }
 
 func TestServiceAccountSessionsMigrationDown(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-rollback")
 	f := serviceAccountSessionsMigrationFixture(t)
 	schemaAt63 := agentGrantsOwnershipSchema(t, f)
 	before := serviceAccountSessionsHumanRows(t, f)
@@ -195,7 +202,7 @@ func TestServiceAccountSessionsMigrationDown(t *testing.T) {
 	require.NoError(t, f.Down(t, 63))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
-	assert.Zero(t, count, "down removes service-account sessions instead of changing their kind")
+	assert.Zero(t, evidence.Fact(t, "agent_sessions_after_down", count), "down removes service-account sessions instead of changing their kind")
 	assert.Equal(t, before, serviceAccountSessionsHumanRows(t, f))
 	assert.Equal(t, schemaAt63, agentGrantsOwnershipSchema(t, f))
 	for _, column := range []string{"service_account_id", "service_account_version", "requested_scopes"} {
@@ -207,6 +214,7 @@ func TestServiceAccountSessionsMigrationDown(t *testing.T) {
 }
 
 func TestServiceAccountSessionsMigrationRepeats(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.service-account-sessions-reapply")
 	f := serviceAccountSessionsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 64))
 	require.NoError(t, f.Down(t, 63))

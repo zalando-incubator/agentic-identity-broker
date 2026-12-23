@@ -83,7 +83,8 @@ it as `input`. The document has four parts:
   method, path, headers, and the raw body, plus `input.parsed_body`.
 - `input.type`, which tells the policy what kind of request this is.
 - `input.mcp`, the MCP part.
-- `input.context`, what the broker said about the user's grant.
+- `input.context`, what the broker said about the grant: the grant of a user, or the grant of
+  an agent that acts as itself.
 
 The gateway tells ExtProc which protocol a route carries. ExtProc does not guess it from the
 body. For the protocol `mcp`, the kind of request decides the shape of `input.mcp`:
@@ -281,6 +282,113 @@ tool whose permission set the user granted, and it denies a tool whose permissio
 did not grant with
 [`403`](assert:gateway-policy-authorization.capabilities.permission-sets-policy "facts.policy_denied_status"). `example:gateway-policy-authorization.capabilities.permission-sets-policy`
 
+### Whether the subject is a user or an agent
+
+An agent can call a tool for itself, without a user. The page "Gateway token exchange" shows
+such a request. The broker then answers about the **Agent Grant**, which an administrator
+wrote for the agent. `input.context.subject_category` tells the policy which case it has:
+`human` for the agent of a user, and `agent` for an agent that acts as itself. ExtProc copies
+the value from the broker's answer. It does not derive the value, and it sets no default.
+
+A third cast shows this. The gateway stands in front of an issues MCP server of the service
+*Platform*. An administrator defined the capabilities `platform-read` and `platform-write`.
+The agent `triage-bot` holds an Agent Grant with `platform-read`. The agent `planner-bot` holds
+an Agent Grant with both capabilities. Alex (`alex@example.com`) also uses `planner-bot` as a
+user and granted it both capabilities.
+
+The operator has one policy for users and agents. It maps each tool to one capability, and it
+keeps the tool `issues.triage_queue` for agents. This is a shortened extract of the test
+fixture; the check does not compare it.
+
+```rego
+tool_capabilities := {
+	"issues.list": "platform-read",
+	"issues.triage_queue": "platform-read",
+	"issues.close": "platform-write",
+	"issues.delete": "platform-write",
+}
+
+agent_only_tools := {"issues.triage_queue"}
+
+allow if {
+	not tool in agent_only_tools
+	tool != "issues.delete"
+	granted(tool_capabilities[tool])
+}
+
+allow if {
+	tool in agent_only_tools
+	input.context.subject_category == "agent"
+	granted(tool_capabilities[tool])
+}
+
+needs_approval if {
+	tool == "issues.delete"
+	granted("platform-write")
+}
+```
+
+**With the grant-context resolver**, the members come from the broker's permit for the Agent
+Grant. `triage-bot` calls `issues.triage_queue`. The policy input has the `subject_category`
+[`agent`](assert:gateway-policy-authorization.agent-subject.capability "facts.subject_category"),
+the UUID of `triage-bot` as `agent.id`, and
+[no `principal`](assert:gateway-policy-authorization.agent-subject.capability "facts.has_principal == false").
+`granted_capabilities` has
+[1](assert:gateway-policy-authorization.agent-subject.capability "facts.granted_capabilities.size()")
+entry,
+[`platform-read`](assert:gateway-policy-authorization.agent-subject.capability "facts.granted_capabilities[0].canonical_id").
+The call is forwarded with the exchanged token. A call of `issues.close` needs
+`platform-write`, which the Agent Grant does not hold. The policy denies it, and ExtProc
+answers [`403`](assert:gateway-policy-authorization.agent-subject.capability "facts.refusal_status") with
+[`access_denied`](assert:gateway-policy-authorization.agent-subject.capability "facts.refusal_error"),
+the reason of the policy, and
+[no `WWW-Authenticate` header](assert:gateway-policy-authorization.agent-subject.capability "facts.refusal_challenge == ''"). `example:gateway-policy-authorization.agent-subject.capability`
+
+This is `input.context` for the first call, shortened. The UUIDs are synthetic, and the check
+does not compare the document.
+
+```json
+{
+  "context": {
+    "subject_category": "agent",
+    "agent": {"id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "triage-bot"},
+    "grant": {"id": "aa0e8400-e29b-41d4-a716-446655440030", "updated_at": "2026-12-18T09:00:00Z"},
+    "granted_capabilities": [
+      {"id": "660e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-read"}
+    ]
+  }
+}
+```
+
+A scenario with a real broker shows that these members are those of the broker's permit. Its
+policy allows a call only when four things are true: the `subject_category` is `agent`, there
+is no `principal`, `agent.id` and `grant.id` are equal to two values that the test sends in
+request headers, and the grant holds `platform-read`. With the UUID of `triage-bot` and the ID
+of its Agent Grant in the headers, the call of `triage-bot` is forwarded, and the broker records
+[1](assert:gateway-policy-authorization.agent-subject.broker-permit "facts.broker_exchanges") exchange. With the UUID of
+`planner-bot` in the header, the same call gets
+[`403`](assert:gateway-policy-authorization.agent-subject.broker-permit "facts.other_agent_status"). `example:gateway-policy-authorization.agent-subject.broker-permit`
+The agent in the input is thus the agent of the permit, not an agent that a request names.
+
+**Without the resolver**, the members come from the token exchange. For a tool call of
+`planner-bot`, the policy input has the `subject_category`
+[`agent`](assert:gateway-policy-authorization.agent-subject.resolver-off "facts.subject_category"),
+[the availability flag](assert:gateway-policy-authorization.agent-subject.resolver-off "facts.granted_permission_sets_available == true"),
+the `granted_permission_sets` of the Agent Grant, and no `principal`. A request without a body
+is different. The policy runs before the exchange there, so the input has
+[no `subject_category`](assert:gateway-policy-authorization.agent-subject.resolver-off "facts.header_only_has_subject_category == false"). `example:gateway-policy-authorization.agent-subject.resolver-off`
+A rule that needs `subject_category == "agent"` does not match such a request. A policy must
+not read a missing `subject_category` as `human`.
+
+**A request of a user keeps every member that it had.** It only gains the `subject_category`
+[`human`](assert:gateway-policy-authorization.agent-subject.human-unchanged "facts.subject_category").
+With the resolver, the input for Alex has the `principal`
+[`alex@example.com`](assert:gateway-policy-authorization.agent-subject.human-unchanged "facts.principal"),
+the agent, and the grant. Without the resolver, it has
+[3](assert:gateway-policy-authorization.agent-subject.human-unchanged "facts.resolver_off_members")
+members: the availability flag, `granted_permission_sets`, and `subject_category`. In both
+cases Alex's call of `issues.close` is forwarded with the token of Alex's own session. `example:gateway-policy-authorization.agent-subject.human-unchanged`
+
 ## What the policy answers
 
 ExtProc reads one document from the policy, by default `result` in the package
@@ -299,6 +407,19 @@ The body of a denial is JSON with the error code [`access_denied`](assert:gatewa
 For `approval_required`, the gateway does not forward the call. It creates a pending
 [**ToolApproval**](assert:gateway-policy-authorization.decisions.approval-required "facts.approvals_created == 1") at the broker and answers the agent itself. `example:gateway-policy-authorization.decisions.approval-required`
 The page "Tool approvals" describes that answer and the rest of the flow. It needs the tool approval settings of ExtProc.
+
+An approval needs a user who can give it. An agent that acts as itself has none. In the cast
+of [Whether the subject is a user or an agent](#whether-the-subject-is-a-user-or-an-agent), the
+policy answers `approval_required` for `issues.delete`. `planner-bot` calls that tool for
+itself, and the policy input has the `subject_category`
+[`agent`](assert:gateway-policy-authorization.agent-subject.no-approval "facts.subject_category").
+ExtProc answers [`403`](assert:gateway-policy-authorization.agent-subject.no-approval "facts.refusal_status") with
+[`access_denied`](assert:gateway-policy-authorization.agent-subject.no-approval "facts.refusal_error")
+and [no `WWW-Authenticate` header](assert:gateway-policy-authorization.agent-subject.no-approval "facts.refusal_challenge == ''"),
+creates
+[0](assert:gateway-policy-authorization.agent-subject.no-approval "facts.approvals_created")
+approvals, and forwards nothing. `example:gateway-policy-authorization.agent-subject.no-approval`
+A rule that requires an approval therefore needs no condition on `subject_category`.
 Without them, `approval_required` is denied with [`403`](assert:gateway-policy-authorization.decisions.approval-without-gate "facts.status") and the reason
 "[approval_required is not yet supported](assert:gateway-policy-authorization.decisions.approval-without-gate "facts.body.contains('approval_required is not yet supported')")". `example:gateway-policy-authorization.decisions.approval-without-gate`
 
@@ -363,17 +484,27 @@ from the request. `example:gateway-policy-authorization.audit.no-request-content
   see "Gateway token exchange".
 - Two examples need Docker and a real gateway: the default deny for an unmatched tool and the
   denial when the broker omits the granted permission sets.
+- For an agent that acts as itself: a request without a body when the grant-context resolver
+  is on, and a broker answer with a `subject_category` that ExtProc does not know. Unit tests
+  in `internal/extproc/server/agent_subject_test.go` and
+  `internal/extproc/grantcontext/agent_subject_test.go` cover the second case; no scenario
+  shows the answer that the gateway then gives.
+- An answer from a broker version that sends no `subject_category`.
 
 ## Sources
 
 The behavior on this page was decided in `specs/020-extproc-opa-authorization/spec.md`,
 `specs/044-extproc-opa-mcp-target-server/spec.md`, `specs/026-extproc-approval-sync/spec.md`,
 `specs/019-permission-sets/spec.md`, `specs/20261127-140720-capability-model/spec.md`,
-`adrs/028-opa-extproc-authorization.md`, and `adrs/20261127-190555-capability-model.md`. The
+User Story 3 of `specs/20261218-123735-agent-token-exchange/spec.md`,
+`adrs/028-opa-extproc-authorization.md`, `adrs/20261127-190555-capability-model.md`, and
+`adrs/20261218-132438-agent-subject-token-exchange.md`. The
 configuration example is `examples/config/extproc-opa-authorization.yaml`. The scenarios are in
 `tests/e2e/extproc/opa_authorization_test.go`, `tests/e2e/extproc/approval_sync_test.go`,
-`tests/e2e/extproc/opa_agentgateway_e2e_test.go`, and
-`tests/e2e/capability_policy_journey_test.go`. The tests are in
+`tests/e2e/extproc/opa_agentgateway_e2e_test.go`,
+`tests/e2e/capability_policy_journey_test.go`,
+`tests/e2e/extproc/agent_subject_gateway_test.go`, and
+`tests/e2e/agent_subject_gateway_journey_test.go`. The tests are in
 `internal/extproc/server/server_test.go`, `internal/extproc/authorization/authorizer_test.go`,
 `internal/extproc/authorization/input_builder_test.go`, and
 `internal/extproc/authorization/authorizer_safety_test.go`. The policy fixtures are in

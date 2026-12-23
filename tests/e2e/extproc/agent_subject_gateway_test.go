@@ -103,11 +103,13 @@ func expectForwarded(call agentSubjectCall, token string) {
 // link or a re-authentication challenge, and that nothing was forwarded.
 func expectAccessDenied(call agentSubjectCall, description string) {
 	Expect(call.refusal).NotTo(BeNil(), "the request was forwarded with %q", call.forwarded)
-	Expect(helpers.ExtractImmediateResponseStatus(call.refusal)).To(Equal(uint32(http.StatusForbidden)), helpers.ExtractImmediateResponseBody(call.refusal))
+	Expect(fact("refusal_status", helpers.ExtractImmediateResponseStatus(call.refusal))).To(Equal(uint32(http.StatusForbidden)), helpers.ExtractImmediateResponseBody(call.refusal))
 	var body map[string]any
 	Expect(json.Unmarshal([]byte(helpers.ExtractImmediateResponseBody(call.refusal)), &body)).To(Succeed())
-	Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": description}))
-	Expect(helpers.ExtractImmediateResponseHeader(call.refusal, "www-authenticate")).To(BeEmpty())
+	Expect(body).To(HaveLen(2))
+	Expect(fact("refusal_error", body["error"])).To(Equal("access_denied"))
+	Expect(body["error_description"]).To(Equal(description))
+	Expect(fact("refusal_challenge", helpers.ExtractImmediateResponseHeader(call.refusal, "www-authenticate"))).To(BeEmpty())
 }
 
 var _ = Describe("Agent-subject gateway decisions", func() {
@@ -132,66 +134,68 @@ var _ = Describe("Agent-subject gateway decisions", func() {
 
 	Context("with grant context enabled", func() {
 		// Scenario 3.1 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("decides by subject category and capability with grant context enabled and forwards the stored JWT", func() {
+		It("decides by subject category and capability with grant context enabled and forwards the stored JWT", example("gateway-policy-authorization.agent-subject.capability"), func() {
 			expectForwarded(enabled.toolCall(fixtures.AgentSubjectTriageSelfToken, "issues.triage_queue"), fixtures.AgentSubjectTriageJWT)
 			input := enabled.lastContext()
-			Expect(input).To(HaveKeyWithValue("subject_category", "agent"))
+			Expect(fact("subject_category", input["subject_category"])).To(Equal("agent"))
 			Expect(input["agent"]).To(HaveKeyWithValue("id", fixtures.AgentSubjectTriageID))
-			Expect(input).NotTo(HaveKey("principal"))
-			Expect(input["granted_capabilities"]).To(Equal([]any{map[string]any{"id": fixtures.AgentSubjectReadCapabilityID, "canonical_id": "platform-read"}}))
+			_, hasPrincipal := input["principal"]
+			Expect(fact("has_principal", hasPrincipal)).To(BeFalse())
+			Expect(fact("granted_capabilities", input["granted_capabilities"])).To(Equal([]any{map[string]any{"id": fixtures.AgentSubjectReadCapabilityID, "canonical_id": "platform-read"}}))
 
 			expectAccessDenied(enabled.toolCall(fixtures.AgentSubjectTriageSelfToken, "issues.close"), fixtures.AgentSubjectPolicyDenial)
 		})
 
 		// Scenario 3.5 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("forwards nothing when the check permits and the exchange refuses an expired account", func() {
+		It("forwards nothing when the check permits and the exchange refuses an expired account", example("gateway-token-exchange.agent-subject.account-not-ready"), func() {
 			broker.SetExchange(fixtures.AgentSubjectTriageSelfToken, fixtures.AgentSubjectRefusalReply("the linked service account is not ready"))
 
 			expectAccessDenied(enabled.toolCall(fixtures.AgentSubjectTriageSelfToken, "issues.list"), "the linked service account is not ready")
-			Expect(broker.EvaluationCount(fixtures.AgentSubjectTriageSelfToken)).To(Equal(1), "the check permits")
+			Expect(fact("evaluations", broker.EvaluationCount(fixtures.AgentSubjectTriageSelfToken))).To(Equal(1), "the check permits")
 			Expect(broker.ExchangeCount(fixtures.AgentSubjectTriageSelfToken)).To(BeNumerically(">=", 1), "the exchange refuses")
 		})
 
 		// Scenario 3.6 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("does not reuse an exchange result bound to an earlier grant revision", func() {
+		It("does not reuse an exchange result bound to an earlier grant revision", example("gateway-token-exchange.agent-subject.grant-revision"), func() {
 			broker.SetEvaluation(fixtures.AgentSubjectPlannerSelfToken, fixtures.AgentSubjectPermitReply(fixtures.AgentSubjectPlannerID, 1, 1))
 			expectForwarded(enabled.toolCall(fixtures.AgentSubjectPlannerSelfToken, "issues.list"), fixtures.AgentSubjectPlannerJWT)
 			forwardedAt := time.Now()
-			Expect(broker.ExchangeCount(fixtures.AgentSubjectPlannerSelfToken)).To(Equal(1))
+			Expect(fact("exchanges_before_rewrite", broker.ExchangeCount(fixtures.AgentSubjectPlannerSelfToken))).To(Equal(1))
 
 			broker.SetEvaluation(fixtures.AgentSubjectPlannerSelfToken, fixtures.AgentSubjectPermitReply(fixtures.AgentSubjectPlannerID, 2, 1))
 			Eventually(func() time.Duration { return time.Since(forwardedAt) }, 3*time.Second, 25*time.Millisecond).
 				Should(BeNumerically(">", 1100*time.Millisecond), "the permit's freshness lapses")
 
 			expectForwarded(enabled.toolCall(fixtures.AgentSubjectPlannerSelfToken, "issues.list"), fixtures.AgentSubjectPlannerJWT)
-			Expect(broker.EvaluationCount(fixtures.AgentSubjectPlannerSelfToken)).To(Equal(2))
-			Expect(broker.ExchangeCount(fixtures.AgentSubjectPlannerSelfToken)).To(Equal(2), "the result bound to grant version 1 is not reused for version 2")
+			Expect(fact("evaluations", broker.EvaluationCount(fixtures.AgentSubjectPlannerSelfToken))).To(Equal(2))
+			Expect(fact("exchanges_after_rewrite", broker.ExchangeCount(fixtures.AgentSubjectPlannerSelfToken))).To(Equal(2), "the result bound to grant version 1 is not reused for version 2")
 			Expect(enabled.lastContext()["grant"]).To(HaveKeyWithValue("id", fixtures.AgentSubjectPlannerGrantID))
 		})
 
 		// Scenario 3.7 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("refuses a tool that requires approval for an agent and creates no approval", func() {
+		It("refuses a tool that requires approval for an agent and creates no approval", example("gateway-policy-authorization.agent-subject.no-approval"), func() {
 			expectAccessDenied(enabled.toolCall(fixtures.AgentSubjectPlannerSelfToken, "issues.delete"), "approval identity unavailable")
 			input := enabled.lastContext()
-			Expect(input).To(HaveKeyWithValue("subject_category", "agent"))
+			Expect(fact("subject_category", input["subject_category"])).To(Equal("agent"))
 			Expect(input).NotTo(HaveKey("principal"))
-			Expect(broker.ApprovalCreateCount()).To(BeZero())
+			Expect(fact("approvals_created", broker.ApprovalCreateCount())).To(BeZero())
 		})
 	})
 
 	Context("with grant context disabled", func() {
 		// Scenario 3.2 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("passes subject category from the exchange response with grant context disabled and none on a header-only request", func() {
+		It("passes subject category from the exchange response with grant context disabled and none on a header-only request", example("gateway-policy-authorization.agent-subject.resolver-off"), func() {
 			expectForwarded(disabled.toolCall(fixtures.AgentSubjectPlannerSelfToken, "issues.triage_queue"), fixtures.AgentSubjectPlannerJWT)
 			input := disabled.lastContext()
-			Expect(input).To(HaveKeyWithValue("subject_category", "agent"))
-			Expect(input).To(HaveKeyWithValue("granted_permission_sets_available", true))
+			Expect(fact("subject_category", input["subject_category"])).To(Equal("agent"))
+			Expect(fact("granted_permission_sets_available", input["granted_permission_sets_available"])).To(BeTrue())
 			Expect(input).To(HaveKeyWithValue("granted_permission_sets", fixtures.AgentSubjectGrantedPermissionSets(fixtures.AgentSubjectPlannerID)))
 			Expect(input).NotTo(HaveKey("principal"))
 
 			disabled.policy.Reset()
 			expectForwarded(disabled.headerOnly(fixtures.AgentSubjectPlannerSelfToken), fixtures.AgentSubjectPlannerJWT)
-			Expect(disabled.lastContext()).NotTo(HaveKey("subject_category"), "the policy runs before the exchange")
+			_, hasCategory := disabled.lastContext()["subject_category"]
+			Expect(fact("header_only_has_subject_category", hasCategory)).To(BeFalse(), "the policy runs before the exchange")
 		})
 	})
 
@@ -202,25 +206,25 @@ var _ = Describe("Agent-subject gateway decisions", func() {
 		})
 
 		// Scenario 3.3 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("answers 403 access_denied without consent link or challenge for an agent without a grant in both modes", func() {
+		It("answers 403 access_denied without consent link or challenge for an agent without a grant in both modes", example("gateway-token-exchange.agent-subject.no-grant"), func() {
 			expectAccessDenied(enabled.toolCall(fixtures.AgentSubjectUngrantedSelfToken, "issues.list"), "delegation denied: grant_missing")
 			expectAccessDenied(disabled.toolCall(fixtures.AgentSubjectUngrantedSelfToken, "issues.list"), "the agent holds no grant for its own use")
 		})
 
 		// Scenario 3.4 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("keeps a human request unchanged apart from subject category human in both modes", func() {
+		It("keeps a human request unchanged apart from subject category human in both modes", example("gateway-policy-authorization.agent-subject.human-unchanged"), func() {
 			expectForwarded(enabled.toolCall(fixtures.AgentSubjectHumanToken, "issues.close"), fixtures.AgentSubjectHumanSession)
 			input := enabled.lastContext()
-			Expect(input).To(HaveKeyWithValue("subject_category", "human"))
-			Expect(input).To(HaveKeyWithValue("principal", fixtures.AgentSubjectHuman))
+			Expect(fact("subject_category", input["subject_category"])).To(Equal("human"))
+			Expect(fact("principal", input["principal"])).To(Equal(fixtures.AgentSubjectHuman))
 			Expect(input["agent"]).To(HaveKeyWithValue("id", fixtures.AgentSubjectPlannerID))
 			Expect(input["grant"]).To(HaveKeyWithValue("id", fixtures.AgentSubjectHumanGrantID))
 
 			expectForwarded(disabled.toolCall(fixtures.AgentSubjectHumanToken, "issues.close"), fixtures.AgentSubjectHumanSession)
 			input = disabled.lastContext()
-			Expect(input).To(HaveKeyWithValue("subject_category", "human"))
+			Expect(fact("subject_category", input["subject_category"])).To(Equal("human"))
 			Expect(input).To(HaveKeyWithValue("granted_permission_sets", fixtures.AgentSubjectGrantedPermissionSets(fixtures.AgentSubjectPlannerID)))
-			Expect(input).To(HaveLen(3), "granted_permission_sets_available, granted_permission_sets and subject_category")
+			Expect(fact("resolver_off_members", len(input))).To(Equal(3), "granted_permission_sets_available, granted_permission_sets and subject_category")
 		})
 	})
 })
