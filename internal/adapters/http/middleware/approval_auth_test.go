@@ -101,7 +101,9 @@ func newApprovalRequestAuthenticatorForTest(t *testing.T, authorizationExpressio
 	})
 	require.NoError(t, err)
 
-	return NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(jwtValidator, celEvaluator, tokenexchange.NewCELCallerPolicy(celEvaluator), slog.New(slog.DiscardHandler))), privateKey
+	callerPolicy, err := tokenexchange.NewCallerPolicy(ports.AuthorizationConfig{}, tokenexchange.NewCELCallerPolicy(celEvaluator), nil)
+	require.NoError(t, err)
+	return NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(jwtValidator, celEvaluator, callerPolicy, slog.New(slog.DiscardHandler))), privateKey
 }
 
 func signApprovalJWT(t *testing.T, privateKey *rsa.PrivateKey, claims map[string]any) string {
@@ -333,7 +335,9 @@ func TestApprovalMiddleware_OPAFaults(t *testing.T) {
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, policy.Close(context.Background())) })
 				require.NoError(t, policy.AwaitReady(ctx))
-				auth := NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(validator, extractor, policy, slog.New(slog.DiscardHandler)))
+				callerPolicy, err := tokenexchange.NewCallerPolicy(ports.AuthorizationConfig{Type: "opa"}, nil, policy)
+				require.NoError(t, err)
+				auth := NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(validator, extractor, callerPolicy, slog.New(slog.DiscardHandler)))
 				nextCalls := 0
 				next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalls++ })
 				handler := RequireApprovalSubjectTokenAndClientAssertion(auth)(next)

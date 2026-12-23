@@ -19,7 +19,7 @@ type Request struct {
 	RequestedTokenType string
 	Scope              string
 	Scopes             []string
-	// HTTP holds the transport facts of the token request for OPA rules. The handler sets it
+	// HTTP holds the transport facts of the token request for the OPA input. The handler sets it
 	// after ParseRequest.
 	HTTP policyenvelope.RequestAttributes
 }
