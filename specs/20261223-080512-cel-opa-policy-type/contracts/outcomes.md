@@ -15,6 +15,10 @@ Every response in this file exists today. The tables state which one applies.
 
 `policy_label` and `policy_admission_id` identify a revision only if the OPA stage used one.
 
+An impersonation request writes one audit record. If no rule matches, the record describes the first
+rule whose failure has the returned error code, as today. The engine and revision are those of that
+rule, even if a later rule reached the OPA stage.
+
 ## Token-exchange caller policy
 
 | Result | `POST /oauth2/token` | `POST /access/v1/evaluation` | Approval create and sync |

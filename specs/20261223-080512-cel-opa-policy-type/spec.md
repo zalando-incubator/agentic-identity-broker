@@ -22,6 +22,12 @@ only if the CEL expression allows. The policy allows a request only if **both** 
 
 In this document, the **CEL stage** and the **OPA stage** are the two parts of one `cel+opa` policy.
 
+## Clarifications
+
+### Session 2026-12-23
+
+- Q: When a request tries several impersonation rules and none matches, which policy engine should its single audit record name? → A: The last engine that was evaluated for the rule that the record names. The choice of that rule does not change.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Add OPA to token exchange and keep the CEL rules (Priority: P1)
@@ -104,7 +110,7 @@ the audit record.
 
 1. **Given** a CEL expression that fails at runtime or exceeds its timeout, **When** a request reaches either policy point, **Then** the request fails with the existing CEL fault response and no OPA decision is made.
 2. **Given** a CEL stage that allows and an OPA stage that is undefined, malformed, failing or slower than its timeout, **When** a request reaches either policy point, **Then** the request fails with the existing OPA fault response, and the CEL result is not used as a fallback; an impersonation request does not continue to later rules.
-3. **Given** requests that stop at the CEL stage, stop at the OPA stage, and pass both, **When** the operator reads the audit records, **Then** each record names the last engine that was evaluated, and only records of requests that reached the OPA stage identify a policy revision.
+3. **Given** requests that stop at the CEL stage, stop at the OPA stage, and pass both, **When** the operator reads the audit records, **Then** each record names the last engine that was evaluated, and only records of requests that reached the OPA stage identify a policy revision; **and when** an impersonation request tries several rules without a match, **Then** the engine and the revision belong to the rule that the record names.
 
 ---
 
@@ -139,6 +145,7 @@ policy points or several variants checks each of them.
 - **Policy update during a request**: One request uses one admitted OPA revision. The CEL expression changes only with a restart.
 - **OPA revision unavailable at impersonation**: If any rule needs the OPA engine and no revision is admitted, the request fails before the first rule, as with `opa` today. The CEL stage does not change this.
 - **Different meaning of a stage result**: The OPA stage cannot turn a CEL rejection into an allow. An operator who needs "either engine allows" at impersonation uses two rules.
+- **Several impersonation rules without a match**: The one audit record describes one rule, selected as today: the first rule whose failure has the returned error code. If CEL rejects rule 1 and OPA denies rule 2, the record names rule 1 and `cel`, without a policy revision.
 - **Approval consume**: This operation has no caller policy today and gets none.
 
 ## Concrete Example Journeys *(mandatory)*
@@ -481,7 +488,7 @@ the first policy, and then succeeds.
 - **FR-012**: At startup, the system MUST reject `cel+opa` without a nonempty CEL expression or without the OPA configuration that `opa` requires at that policy point. It MUST NOT supply a default CEL expression. The error MUST name the setting and MUST NOT contain policy content.
 - **FR-013**: The system MUST continue to reject OPA settings with `cel`, CEL settings with `opa`, and every other type value. The type is case-sensitive, and `opa+cel` is not an alias.
 - **FR-014**: OPA engine startup, admission, readiness and updates MUST behave for `cel+opa` as they do for `opa`.
-- **FR-015**: Each audit record that names the authorization engine today MUST name the last engine that was evaluated: `opa` if the request reached the OPA stage, otherwise `cel`. This includes a request that CEL allowed but that ended before the OPA stage, for example with `invalid_target`. The record MUST identify the policy revision only if the OPA stage used one.
+- **FR-015**: Each audit record that names the authorization engine today MUST name the last engine that was evaluated: `opa` if the request reached the OPA stage, otherwise `cel`. This includes a request that CEL allowed but that ended before the OPA stage, for example with `invalid_target`. For impersonation, the engine and the policy revision MUST be those of the rule that the record names, not of another rule that the request tried; the selection of that rule MUST NOT change. The record MUST identify the policy revision only if the OPA stage used one.
 - **FR-016**: User documentation MUST describe the type, the evaluation order, the responses of each stage, the migration from `cel` through `cel+opa` to `opa`, and permanent use with simple checks in CEL. It MUST state that migration from `opa` to `cel+opa` on an impersonation rule adds the CEL startup checks of FR-010.
 
 ### Domain Model *(document before API or database design)*
@@ -541,7 +548,7 @@ No setting is added. One value is added to two existing settings:
 - **SC-002**: With an OPA policy that always allows, 100% of the access outcomes in the existing CEL acceptance journeys are unchanged after the switch to `cel+opa`.
 - **SC-003**: Across all combinations of allow, deny and fault for the two stages, access is granted in exactly one combination: both allow.
 - **SC-004**: 100% of requests that the CEL stage stops cause zero OPA decisions.
-- **SC-005**: For every denied or failed request, an operator can identify the responsible engine from one audit record.
+- **SC-005**: For every denied or failed request, an operator can identify the responsible engine from one audit record. For an impersonation request that tries several rules, this applies to the rule that the record names.
 - **SC-006**: 100% of incomplete or contradictory configurations stop startup before the broker serves a request.
 - **SC-007**: All existing acceptance journeys for `cel` and `opa` pass without changed expectations.
 
