@@ -115,8 +115,8 @@ Note: The service registration script has been moved to `scripts/register-mock-t
 
 **Service Registration**:
 - Registers with broker at `POST http://localhost:14000/api/services`
-- Service ID: `mock-oauth2-client-dev`
-- Service Secret: `mock-oauth2-secret-12345`
+- `credential.client_id`: `mock-oauth2-client-dev`
+- `credential.client_secret`: `mock-oauth2-secret-12345`
 
 ## Justfile Targets
 

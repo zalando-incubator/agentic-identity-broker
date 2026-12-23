@@ -181,7 +181,8 @@ Content-Type: application/json
 ```
 
 Include each field required by the canonical full-service schema. An omitted
-`protected_resources` value leaves the resource set unchanged.
+`protected_resources` value leaves the resource set unchanged. This endpoint does not change
+the credential of the service. Do not send a client secret.
 
 ## Status summary
 

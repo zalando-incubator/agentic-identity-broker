@@ -155,8 +155,9 @@ If the client-ID file cannot be read, the request fails with a server error, and
 Unknown-ID bindings create no services. Each filesystem service uses only its own exact canonical-ID binding.
 The broker infers no binding from a service UUID, display name, client ID, or filename.
 
-Register the service with `credential_source: "filesystem"`, a canonical ID, and neither inline credential field.
-See [source-specific administration](/docs/guides/manage-agents-and-services#register-and-update-a-filesystem-service) for complete create and PUT examples.
+Register the service with `credential: {"credential_source": "filesystem"}`, a canonical ID, and no inline client ID or secret.
+After registration, only a write to the `credential` resource of the service can change its canonical ID, because the ID selects the files.
+See [source-specific administration](/docs/guides/manage-agents-and-services#register-and-update-a-filesystem-service) for complete create and credential-write examples.
 Stored services ignore bindings, including unusable bindings. Filesystem services fail closed when their required binding or file is unavailable.
 Public, CIMD confidential, and Google services cannot select filesystem mode.
 

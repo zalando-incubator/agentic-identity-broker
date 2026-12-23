@@ -147,10 +147,12 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/services` | List services (bare array; secrets redacted). |
+| GET | `/api/services` | List services (bare array; no secrets). |
 | POST | `/api/services` | Register a third-party OAuth2 service. |
-| GET | `/api/services/{service-id}` | Get a service (secret redacted). |
-| PUT | `/api/services/{service-id}` | Update a service. |
+| GET | `/api/services/{service-id}` | Get a service (no secret; `credential` describes the credential). |
+| PUT | `/api/services/{service-id}` | Update the configuration of a service. The credential stays unchanged. |
+| GET | `/api/services/{service-id}/credential` | Read the credential metadata of a service (no secret). |
+| PUT | `/api/services/{service-id}/credential` | Replace the credential of a service (UUID only, `If-Match` required). |
 | DELETE | `/api/services/{service-id}` | Delete a service (`409 conflict` if grants reference it or it holds a service account). |
 | GET | `/api/services/{service-id}/discovery-status` | Read stored discovery status without contacting the provider. |
 | GET | `/api/services/{service-id}/protected-resources` | List the service's protected-resource URIs. |
@@ -161,15 +163,22 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | GET | `/api/services/{service-id}/service-accounts` | List the service's service accounts (bare array, ordered by `canonical_id`; no credentials). |
 | POST | `/api/services/{service-id}/service-accounts` | Attach a service account with a stored credential. |
 | GET | `/api/services/{service-id}/service-accounts/{service-account-id}` | Read one service account by UUID or `canonical_id`. |
-| PUT | `/api/services/{service-id}/service-accounts/{service-account-id}` | Rotate the credential, change the ceiling or rename (optional `If-Match`). |
+| PUT | `/api/services/{service-id}/service-accounts/{service-account-id}` | Change the ceiling, the name or the metadata (optional `If-Match`). The credential stays unchanged. |
+| GET | `/api/services/{service-id}/service-accounts/{service-account-id}/credential` | Read the credential summary of a service account (no JWT). |
+| PUT | `/api/services/{service-id}/service-accounts/{service-account-id}/credential` | Replace the credential of a service account (UUIDs only, `If-Match` required). |
 | DELETE | `/api/services/{service-id}/service-accounts/{service-account-id}` | Remove a service account and its credential (optional `If-Match`). |
 | GET | `/api/services/{service-id}/service-accounts/{service-account-id}/status` | Read whether the account is `ready` or `failed`. |
+
+A write to a service or service account never returns a secret. See
+[Update a service](/docs/guides/manage-agents-and-services#update-a-service) for the division
+between configuration and credential, and
+[the migration from Admin API 4.x](/docs/guides/manage-agents-and-services#migrate-administrative-consumers-to-admin-api-500).
 
 ### Protected-resource discovery
 
 The authenticated Admin `POST /api/services` creates a service from protected-resource metadata.
 Set `discovery.enable_discovery` to `true` and supply a public HTTPS `discovery.resource_url`.
-Omit manual endpoints, client credentials, `discovery.metadata_url`, `token_endpoint_auth_method`, and `client_registration`.
+Omit manual endpoints, `discovery.metadata_url`, and `credential`.
 The broker validates the resource and issuer before it selects hosted CIMD or DCR.
 It does not create a service when discovery or registration fails.
 
@@ -217,7 +226,7 @@ The broker derives one effective `authorization_params.resource` from verified m
 The explicit value must be a non-empty absolute URI without a fragment.
 This effective resource is distinct from `discovery.resource_url` and the `protected_resources` ownership set.
 The authenticated Admin `GET /api/services/{service-id}` returns the active service and its effective resource without a DCR secret.
-The same service representation appears in create, read, list, and update responses. It always reports `client_registration: cimd` for hosted CIMD or `static` for DCR; `discovery.client_method` remains the authoritative discovery selection.
+The same service representation appears in create, read, list, and update responses. Its `credential` always reports `client_registration: cimd` for hosted CIMD or `static` for DCR, and `managed_by: discovery`; `discovery.client_method` remains the authoritative discovery selection.
 Its `discovery.authorization_param_resource_strategy` is required, read-only, and nullable:
 
 | Value | Source of `authorization_params.resource` |
@@ -250,9 +259,15 @@ For example, a DCR create response can contain this service without a client sec
 {
   "id": "880e8400-e29b-41d4-a716-446655440003",
   "display_name": "Example MCP",
-  "client_id": "dcr-client-123",
-  "client_registration": "static",
-  "token_endpoint_auth_method": "client_secret_basic",
+  "credential": {
+    "credential_source": "stored",
+    "client_registration": "static",
+    "token_endpoint_auth_method": "client_secret_basic",
+    "client_id": "dcr-client-123",
+    "secret_stored": true,
+    "managed_by": "discovery",
+    "changed_at": "2026-10-06T10:00:00Z"
+  },
   "oauth2_flavor": "standard",
   "issuer_uri": "https://login-a.example.com",
   "discovery": {
@@ -273,9 +288,9 @@ For example, a DCR create response can contain this service without a client sec
 }
 ```
 
-A confidential DCR response can show `client_secret_basic` or `client_secret_post` as `token_endpoint_auth_method`.
-These DCR methods are response-only. Create and update requests cannot supply them.
-DCR responses omit `client_secret` even when the broker stores an encrypted secret.
+A confidential DCR response can show `client_secret_basic` or `client_secret_post` as `credential.token_endpoint_auth_method`.
+These DCR methods are response-only. A request cannot supply them.
+When the broker stores an encrypted DCR secret, `credential.secret_stored` is `true`. No response contains the secret.
 
 For DCR, configure the deployment-wide `third_party_oauth2.client_name` before registration.
 The broker uses that name for the registered client, not the service `display_name`.
@@ -310,8 +325,8 @@ An omitted `issuer_uri` retains the active issuer only when fresh metadata still
 A different issuer requires an explicit selection and no user sessions. The issuer conflict takes precedence when both the issuer and audience change.
 For an unchanged issuer, the broker keeps the client ID, client method, credential, and exact token authentication method.
 A callback from the prior issuer or audience cannot create a session after a session-free change.
-On a full manual replacement, omit `authorization_params` to retain the map or supply `{}` to clear it. The response strategy becomes `null` after conversion.
-If that conversion changes the audience while sessions exist, the broker returns the same `409` without a discovery-status write.
+A PUT that removes `discovery.resource_url` returns `409` without a discovery-status write. To convert the service to your own client, use `PUT /api/services/{service-id}/credential`.
+The conversion keeps `authorization_params`. The strategy in the response becomes `null`. A conversion that changes the issuer needs a service without user sessions.
 A rejected discovery-backed audience change or failed discovery attempt keeps active configuration, owned resources, sessions, and the service ETag unchanged.
 It writes only the stored attempt time and safe failure reason. For an audience conflict, that reason is `resource_change_requires_no_sessions`.
 An invalid request that stops before discovery does not write status.
@@ -375,20 +390,20 @@ Local storage or encryption errors return `500` without a discovery failure code
 
 ### Outbound CIMD client registration
 
-`client_registration` chooses the client ID source independently of `token_endpoint_auth_method`. This outbound client identity is separate from inbound agent CIMD resolution.
+`credential.client_registration` chooses the client ID source independently of `token_endpoint_auth_method`. This outbound client identity is separate from inbound agent CIMD resolution.
 
-| `client_registration` | `token_endpoint_auth_method` | Client ID | `client_secret` on read |
+| `client_registration` | `token_endpoint_auth_method` | Client ID | `secret_stored` on read |
 |---|---|---|---|
-| `static` | Omitted or `null` | Operator-provided (except existing Google/filesystem rules) | `REDACTED` for stored services |
-| `static` | `none` | Operator-provided | Omitted |
-| `cimd` | `private_key_jwt` | Broker-hosted HTTPS document URL | Omitted |
-| `cimd` | `none` | Broker-hosted HTTPS document URL | Omitted |
+| `static` | Omitted or `null` | Operator-provided (except existing Google/filesystem rules) | `true` for source `stored`, `false` for `filesystem` |
+| `static` | `none` | Operator-provided | `false` |
+| `cimd` | `private_key_jwt` | Broker-hosted HTTPS document URL | `false` |
+| `cimd` | `none` | Broker-hosted HTTPS document URL | `false` |
 
-For create and full-replacement `PUT`, omitted registration resolves to `cimd` only for `private_key_jwt` and to `static` otherwise. A CIMD public replacement must repeat `client_registration: cimd`. Explicit null, empty, or unknown registration values return JSON `400`. The pairs `static` + `private_key_jwt` and `cimd` + absent/null method also return `400` before discovery or provider traffic. Google flavor and filesystem source reject `cimd`.
+For create and for a credential write, omitted registration resolves to `cimd` only for `private_key_jwt` and to `static` otherwise. A CIMD public credential must state `client_registration: cimd`. Explicit null, empty, or unknown registration values return JSON `400`. The pairs `static` + `private_key_jwt` and `cimd` + absent/null method also return `400` before discovery or provider traffic. Google flavor and filesystem source reject `cimd`.
 
 For either CIMD mode, omit `client_id` and `client_secret` in the request. The broker assigns the client identifier URL after allocating the service ID. The anonymous end-user metadata route at that URL returns `200`, `application/json`, and `Cache-Control: public, max-age=300`. CIMD confidential publishes `private_key_jwt`, `ES256`, and a JWK URL after a usable key becomes available. CIMD public publishes `none` and neither key member, even if the CIMD key set is empty. Its `<client-id>/jwks.json` returns the uniform JSON `404`.
 
-Both public modes use PKCE S256 for authorization. They send `client_id` without client authentication in code exchange and refresh. CIMD confidential signs each token request with a fresh ES256 client assertion. The broker never changes authentication methods after a provider rejection. A CIMD-to-static switch ends document serving. Providers can retain the previous document for 300 seconds. Static replacement requires a caller `client_id`, and static confidential also requires a new secret.
+Both public modes use PKCE S256 for authorization. They send `client_id` without client authentication in code exchange and refresh. CIMD confidential signs each token request with a fresh ES256 client assertion. The broker never changes authentication methods after a provider rejection. A CIMD-to-static switch ends document serving. Providers can retain the previous document for 300 seconds. A credential write to `static` requires a caller `client_id`, and static confidential also requires a secret.
 
 ### Permission sets
 
