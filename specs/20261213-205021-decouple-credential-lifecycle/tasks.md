@@ -53,10 +53,10 @@ Phase Overview).
 
 **📝 REVIEW DISCIPLINE**: Commit this phase separately, ahead of the feature commits in the same PR.
 
-- [ ] T001 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md` and `tests/integration/AGENTS.md`. Then list every rule that `ValidateForCreate` and `ValidateForUpdate` in `internal/domain/model/thirdparty_oauth2_provider.go` apply, in call order, and classify each as configuration or credential state by the field groups of `data-model.md` §ThirdpartyOAuth2Service. Write the list to the `## Design notes` section of `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (R2; FR-006).
-- [ ] T002 Add characterisation tests to `internal/domain/model/thirdparty_oauth2_provider_test.go`: one table over the seven modes of `data-model.md` §Credential modes, for create and for update, that asserts the present result of `ValidateForCreate` and `ValidateForUpdate` (no error, or the exact error) for a valid case and for each credential rule of the list of T001. The tests pass before T003 (R2; plan §Unit & Integration Tests; Principle VIII).
-- [ ] T003 In `internal/domain/model/thirdparty_oauth2_provider.go`, split the validation into one function for configuration and one for credential state. `ValidateForCreate` and `ValidateForUpdate` call both in the present order. Change no exported identifier, no error text and no call site (R2).
-- [ ] T004 Run `just check` and `just test`. Confirm that no existing test changed except the additions of T002 in `internal/domain/model/thirdparty_oauth2_provider_test.go`, and commit Phase 0 on its own (R2; constitution, Task List Requirements).
+- [X] T001 Read `internal/AGENTS.md`, `internal/domain/AGENTS.md`, `internal/ports/AGENTS.md`, `internal/adapters/AGENTS.md`, `tests/AGENTS.md`, `tests/e2e/AGENTS.md` and `tests/integration/AGENTS.md`. Then list every rule that `ValidateForCreate` and `ValidateForUpdate` in `internal/domain/model/thirdparty_oauth2_provider.go` apply, in call order, and classify each as configuration or credential state by the field groups of `data-model.md` §ThirdpartyOAuth2Service. Write the list to the `## Design notes` section of `specs/20261213-205021-decouple-credential-lifecycle/tasks.md` (R2; FR-006).
+- [X] T002 Add characterisation tests to `internal/domain/model/thirdparty_oauth2_provider_test.go`: one table over the seven modes of `data-model.md` §Credential modes, for create and for update, that asserts the present result of `ValidateForCreate` and `ValidateForUpdate` (no error, or the exact error) for a valid case and for each credential rule of the list of T001. The tests pass before T003 (R2; plan §Unit & Integration Tests; Principle VIII).
+- [X] T003 In `internal/domain/model/thirdparty_oauth2_provider.go`, split the validation into one function for configuration and one for credential state. `ValidateForCreate` and `ValidateForUpdate` call both in the present order. Change no exported identifier, no error text and no call site (R2).
+- [X] T004 Run `just check` and `just test`. Confirm that no existing test changed except the additions of T002 in `internal/domain/model/thirdparty_oauth2_provider_test.go`, and commit Phase 0 on its own (R2; constitution, Task List Requirements).
 
 **Checkpoint**: Validation is split, all existing tests pass, no behaviour changed.
 
@@ -660,6 +660,35 @@ User Stories 1 to 3 together.
 
 Tasks T001, T008, T017, T029, T087 and T108 write
 their results here.
+
+### Validation rules in call order (T001)
+
+`ValidateForCreate` and `ValidateForUpdate` apply these rules in this order. "Configuration" and
+"credential state" follow the field groups of `data-model.md` §ThirdpartyOAuth2Service.
+
+| # | Rule | Class | Difference between create and update |
+|---|---|---|---|
+| 1 | `metadata` is valid | configuration | none |
+| 2 | `icon_svg` is valid | configuration | none |
+| 3 | `discovery.resource_url` source, and for a discovery-backed service the client method with its identity, issuer, endpoints and `resource` parameter | configuration, except the client-method identity (credential state set by discovery) | none |
+| 4 | `canonical_id` syntax | configuration | none |
+| 5 | the service ID is set | configuration | update only |
+| 6 | `display_name` is present, at most 255 characters | configuration | none |
+| 7 | `client_registration` agrees with method, flavor, source and discovery | credential state | none |
+| 8 | `credential_source` is known; `filesystem` needs a `canonical_id` and no inline credential | credential state | none |
+| 9 | `token_endpoint_auth_method` is known; the DCR methods need protected-resource DCR | credential state | none |
+| 10 | a CIMD client has no secret and no `client_id`; a public client has no secret and a `client_id`; another client has a secret | credential state | none |
+| 11 | `oauth2_flavor` is known | configuration | none |
+| 12 | a confidential client has a plaintext secret | credential state | update also accepts ciphertext of a DCR client or of a retained secret |
+| 13 | `google`: the key parses; `client_id`, endpoints and an empty issuer come from it; a given issuer has the host of `token_uri` | credential state | none |
+| 14 | `standard`, `github`: `client_id` is present, except for CIMD and `filesystem` | credential state | none |
+| 15 | `standard`, `github`: issuer and endpoints are present and use HTTPS | configuration | none |
+| 16 | `metadata_url`, scopes, `protected_resources` and `authorization_params` are valid | configuration | none |
+| 17 | a client without a secret has no client credential in `authorization_params` or in the token endpoint | credential state over configuration values | none |
+
+The split keeps this order, because the order decides which error a request with several faults
+gets. The configuration rules are therefore two functions, `validateIdentityConfiguration` (1 to 6)
+and `validateProviderConfiguration` (15 and 16), around `validateCredentialState` (7 to 14).
 
 ## Future Work
 
