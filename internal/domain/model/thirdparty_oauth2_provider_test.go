@@ -1459,3 +1459,76 @@ func TestThirdpartyOAuth2ProviderEntity_StoredClientRegistrationConsistency(t *t
 		})
 	}
 }
+
+func TestEffectiveClientIDChange(t *testing.T) {
+	serviceID := id.MustParseServiceID("880e8400-e29b-41d4-a716-446655440010")
+	cimdID, err := CIMDClientID("https://broker.example.test", serviceID)
+	require.NoError(t, err)
+	stored := func(clientID id.ClientID, mutate ...func(*ThirdpartyOAuth2ProviderEntity)) *ThirdpartyOAuth2ProviderEntity {
+		entity := &ThirdpartyOAuth2ProviderEntity{
+			ID:                 serviceID,
+			DisplayName:        "Acme CRM",
+			ClientID:           clientID,
+			Secret:             NewPlaintextSecret("secret-1"),
+			CredentialSource:   CredentialSourceStored,
+			ClientRegistration: ClientRegistrationStatic,
+			Scopes:             []OAuthScope{{ScopeValue: "crm.read"}},
+			Version:            3,
+		}
+		for _, apply := range mutate {
+			apply(entity)
+		}
+		return entity
+	}
+	filesystem := func() *ThirdpartyOAuth2ProviderEntity {
+		return &ThirdpartyOAuth2ProviderEntity{ID: serviceID, CredentialSource: CredentialSourceFilesystem, Secret: NewAbsentSecret()}
+	}
+	cimd := func(entity *ThirdpartyOAuth2ProviderEntity) {
+		entity.ClientRegistration = ClientRegistrationCIMD
+		entity.TokenEndpointAuthMethod = TokenEndpointAuthMethodPrivateKeyJWT
+		entity.Secret = NewAbsentSecret()
+	}
+
+	tests := []struct {
+		name        string
+		previous    *ThirdpartyOAuth2ProviderEntity
+		proposed    *ThirdpartyOAuth2ProviderEntity
+		wantChanged bool
+		wantCurrent id.ClientID
+	}{
+		{"stored A to B", stored("client-a"), stored("client-b"), true, "client-b"},
+		{"repeated client ID A", stored("client-a"), stored("client-a"), false, "client-a"},
+		{"static to cimd with a different derived client ID", stored("client-a"), stored(cimdID, cimd), true, cimdID},
+		{"cimd to static with a different operator client ID", stored(cimdID, cimd), stored("client-a"), true, "client-a"},
+		{"static already using the derived CIMD URL switched to cimd", stored(cimdID), stored(cimdID, cimd), false, cimdID},
+		{"filesystem to stored", filesystem(), stored("client-b"), true, "client-b"},
+		{"stored to filesystem", stored("client-a"), filesystem(), false, ""},
+		{"filesystem to filesystem", filesystem(), filesystem(), false, ""},
+		{"secret rotation", stored("client-a"), stored("client-a", func(e *ThirdpartyOAuth2ProviderEntity) { e.Secret = NewPlaintextSecret("secret-2") }), false, "client-a"},
+		{"icon change", stored("client-a"), stored("client-a", func(e *ThirdpartyOAuth2ProviderEntity) { icon := "<svg/>"; e.IconSVG = &icon }), false, "client-a"},
+		{"scope change", stored("client-a"), stored("client-a", func(e *ThirdpartyOAuth2ProviderEntity) { e.Scopes = []OAuthScope{{ScopeValue: "crm.write"}} }), false, "client-a"},
+		{"metadata change", stored("client-a"), stored("client-a", func(e *ThirdpartyOAuth2ProviderEntity) {
+			e.ObjectMetadata = RestoreObjectMetadata(map[string]string{"tier": "gold"}, nil)
+		}), false, "client-a"},
+		{"protected-resource change", stored("client-a"), stored("client-a", func(e *ThirdpartyOAuth2ProviderEntity) { e.ProtectedResources = []string{"https://api.example.test"} }), false, "client-a"},
+		{"discovery status change", stored("client-a"), stored("client-a", func(e *ThirdpartyOAuth2ProviderEntity) {
+			reason := "metadata_unavailable"
+			e.DiscoveryStatus = DiscoveryStatus{FailureReason: &reason}
+		}), false, "client-a"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			current, changed := EffectiveClientIDChange(tc.previous, tc.proposed)
+			assert.Equal(t, tc.wantChanged, changed)
+			if tc.wantChanged {
+				assert.Equal(t, tc.wantCurrent, current)
+			}
+		})
+	}
+}
+
+func TestThirdpartyOAuth2ProviderEntity_CopyKeepsClientIdentityEpoch(t *testing.T) {
+	entity := &ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), ClientIdentityEpoch: 3}
+
+	assert.Equal(t, int64(3), entity.Copy().ClientIdentityEpoch)
+}

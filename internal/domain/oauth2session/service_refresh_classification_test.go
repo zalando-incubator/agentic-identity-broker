@@ -65,7 +65,7 @@ func TestGetValidAccessToken_ClassifiesUnusableSessions(t *testing.T) {
 			require.NoError(t, err)
 			expired := time.Now().Add(-time.Hour)
 			session := &storage.UserSession{
-				ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+				ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 				EncryptedAccessToken: access, TokenType: "Bearer", AccessTokenExpiresAt: &expired,
 				Scope: []string{"repo"}, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 				InitiatedAt: time.Now(), CreatedAt: time.Now(),

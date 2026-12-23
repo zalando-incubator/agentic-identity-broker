@@ -35,6 +35,21 @@ description: A pre-deployment, deployment, and post-deployment checklist for run
 - [ ] If a migration fails, follow the runbook's recovery: check the dirty version and the schema, force the previous version, then run the upgrade again.
 - [ ] Upgrade ExtProc only after every broker pod runs the new version; a new ExtProc rejects permits from an older broker.
 
+### Admin API 4.2.0 / Agent Grants and account links upgrade
+
+Migrations 059–061 make the principal kind of grants and sessions required and change their unique keys. A broker of the previous version cannot write to that schema: its first-time grant and session writes fail. The upgrade therefore needs a planned interruption; old and new broker versions must not run against the same database.
+
+- [ ] Scale the broker Deployment to zero and wait until no broker pod or broker job is running.
+- [ ] Run the migration Job to 061, then start only broker pods of the new version.
+- [ ] If a migration fails, check the dirty version and the schema before you force a version or retry.
+
+To roll back to a broker version from before Admin API 4.2.0:
+
+- [ ] Scale the broker Deployment to zero again.
+- [ ] Delete every Agent Grant (`DELETE /api/agents/{agent-id}/self-grant` while the new broker still runs, or the agent-kind rows in `user_grants`). Migration 059 refuses to roll back while agent-kind rows exist.
+- [ ] Run the down migrations 061, 060 and 059 to reach version 058. Rolling back 061 removes every Agent account link.
+- [ ] Deploy the previous broker image only after the schema is at 058. An image-only rollback against schema 061 fails the same way as an old pod during the upgrade.
+
 ## Deployment Steps
 
 ### Kubernetes IRSA Deployment (Recommended)

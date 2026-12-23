@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.1.0
+  version: 4.4.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -33,6 +33,37 @@ info:
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
 
+    ### Agent Icons (Admin API 4.4.0)
+
+    Admin API 4.4.0 adds the optional nullable `icon_svg` member to Agent create, ID-addressed
+    update, External-ID reconciliation, detail, and list operations, using the shared owner-neutral
+    `IconSvg` policy. Omission preserves stored artwork on updates, explicit `null` removes it,
+    and reconciliation no-op comparisons include exact source. Agent `PUT` request bodies accept
+    up to 1 MiB while Capability Group writes retain their independent 512 KiB cap.
+
+    ### Service-Account Sessions in the Session Sweep (Admin API 4.3.0)
+
+    `POST /api/sessions/sweep` also removes service-account sessions, the tokens the broker
+    obtained for agents through their linked service accounts, when the agent has no agent
+    grant, its grant has expired, or it no longer links the account the session came from. The
+    result gains the required count `service_account_sessions_removed`. The change is additive.
+    Every other admin contract is unchanged.
+
+    ### Agent Self-Grants and Service-Account Links (Admin API 4.2.0)
+
+    Agents carry explicit `service_account_links` from service UUID to service-account UUID.
+    Links choose accounts but do not grant capabilities. Administrators manage saved selections
+    through `/api/agents/{agent-id}/self-grant`, with optional `If-Match` and opaque strong
+    ETags that identify both the grant incarnation and its committed version. Self-grant
+    responses always use saved UUIDs, ignoring canonical-reference preferences. These operations
+    use the existing admin authentication, Host checks and browser request protections on port
+    14000 only. The end-user API is unchanged. No response contains credential material.
+
+    On Agent create, replacement and reconciliation, a non-UUID link key or value returns
+    `400 validation failed` with message `service_account_links keys and values must be UUIDs`.
+    An account that does not exist or belongs to another service returns `400 validation failed`,
+    for example with message `service account 990e8400-e29b-41d4-a716-446655440020 is not an account of service 880e8400-e29b-41d4-a716-446655440010`.
+
     ### Capability Group and Capability Metadata (Admin API 4.1.0)
 
     Admin API 4.1.0 adds the optional `metadata` member (labels and annotations) to capability
@@ -40,8 +71,8 @@ info:
     `ObjectMetadata` rules of the other resources and has no runtime effect. A group `POST` or
     `PUT` replaces the group's metadata and every capability's metadata in full; an omitted
     member means empty. Permission-set capability entries and the End-User API do not carry
-    capability metadata. A capability-group request body is at most 512 KiB, as for Agent and
-    Service Account writes.
+    capability metadata. A capability-group request body is at most 512 KiB. This cap is
+    independent of the 1 MiB Agent `PUT` cap and of the 512 KiB Service Account cap.
 
     ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
@@ -425,6 +456,7 @@ paths:
                       permission_sets:
                         - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                           requirement_type: mandatory
+                      service_account_links: {}
                       created_at: '2025-12-01T10:00:00Z'
                       updated_at: '2025-12-01T10:00:00Z'
                     - id: 660e8400-e29b-41d4-a716-446655440001
@@ -435,6 +467,7 @@ paths:
                       permission_sets:
                         - permission_set_id: b2c3d4e5-f6a7-8901-bcde-f12345678901
                           requirement_type: mandatory
+                      service_account_links: {}
                       created_at: '2025-12-05T14:30:00Z'
                       updated_at: '2025-12-10T09:15:00Z'
                 empty_list:
@@ -470,6 +503,8 @@ paths:
       description: |
         Register a new AI agent in the identity broker system.
 
+        `service_account_links` sets the agent's explicit account choice per service.
+
         The `client_id` field is the upstream OAuth2 client ID used when proxying
         authorization requests to the upstream server.
 
@@ -491,6 +526,10 @@ paths:
         returns `409 conflict` with message `external_id is already held by another agent`.
         Omit `external_id` or send `null` for agents without one; any number of agents may omit it.
 
+        **Agent icon**: Optional `icon_svg` is exact SVG source, not a URL. Omission or null
+        creates no icon; a permitted string is stored exactly. Invalid source creates no Agent
+        and is never echoed in errors. POST body-read behavior is unchanged.
+
         **ID Generation**: System generates a UUID for the agent ID. `client_id` is not auto-generated — omit it for agents that do not need one.
       operationId: createAgent
       tags:
@@ -508,6 +547,15 @@ paths:
                   client_id: agent-simple-assistant
                   display_name: Simple Assistant
                   description: A basic AI assistant for general tasks
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
+              with_icon:
+                summary: Agent with operator artwork
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                   permission_sets:
                     - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                       requirement_type: mandatory
@@ -563,10 +611,12 @@ paths:
                 metadata:
                   labels:
                     deployment: local
+                service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T10:30:00Z'
+                icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          $ref: '#/components/responses/AgentWriteBadRequest'
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '500':
@@ -576,6 +626,10 @@ paths:
       summary: Reconcile the agent holding an external ID
       description: |
         Idempotently reconcile the agent identified by an external governance ID.
+
+        `service_account_links` sets the agent's explicit account choice per service.
+        Omitted, `null` or `{}` clears every link. Link-map equality participates in unchanged
+        replay: equal links and otherwise unchanged members preserve timestamps and emit no audit.
 
         - No agent holds `external_id`: create one and return `201 Created` with `Location`.
         - An agent holds it: update that agent and return `200 OK`. The selector never matches
@@ -600,11 +654,22 @@ paths:
         | --- | --- | --- | --- |
         | `client_id` | preserved | `400 validation failed` | replaced |
         | `canonical_id` | preserved | removed | replaced |
+        | `icon_svg` | preserved | removed | replaced exactly |
         | `governance_url`, `user_documentation_url`, `agent_interface_url` | removed | removed | replaced |
         | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | emptied | emptied | replaced |
         | `display_name`, `description`, `permission_sets` | `400` | `400` | replaced |
+        | `service_account_links` | emptied | emptied | replaced |
         | `metadata` | emptied | `400 validation failed` | replaced |
         | `metadata.labels`, `metadata.annotations` | emptied | emptied | replaced |
+
+        The no-op comparison includes exact `icon_svg` source. When the effective definition
+        is unchanged, omitting the icon, repeating the same source, or removing an already
+        absent icon writes nothing, records no mutation, and preserves `updated_at` and UUID.
+        On creation, omitted or null `icon_svg` creates no icon. Invalid source creates no
+        Agent and changes none; error messages never echo source. A non-string, non-null
+        icon uses the existing decode-error message under `400 invalid request body`.
+        The request body is at most 1 MiB (1,048,576 bytes). A larger body returns
+        `400 invalid request body` with `request body exceeds limit or cannot be read`.
 
         The no-op comparison treats `metadata.labels` and `metadata.annotations` as maps, so a
         replay that only reorders their keys writes nothing and emits no audit record.
@@ -632,6 +697,14 @@ paths:
             schema:
               $ref: '#/components/schemas/AgentCreateRequest'
             examples:
+              preserve_icon_replay:
+                summary: Omitted icon preserves current artwork; unchanged effective definition is a no-op
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
               desired_state:
                 summary: Desired agent definition
                 value:
@@ -663,6 +736,7 @@ paths:
                 permission_sets:
                   - permission_set_id: github-read
                     requirement_type: mandatory
+                service_account_links: {}
                 created_at: '2026-10-30T08:00:00Z'
                 updated_at: '2026-10-30T09:00:00Z'
         '201':
@@ -690,10 +764,11 @@ paths:
                 permission_sets:
                   - permission_set_id: github-read
                     requirement_type: mandatory
+                service_account_links: {}
                 created_at: '2026-10-30T08:00:00Z'
                 updated_at: '2026-10-30T08:00:00Z'
         '400':
-          description: Invalid selector, body external_id, or agent definition. No agent changes.
+          description: Invalid selector, body external_id, request body, or agent definition. Non-string, non-null icon values use the existing decode error under invalid request body; no Agent changes and no source is echoed.
           content:
             application/json:
               schema:
@@ -731,8 +806,195 @@ paths:
                   value:
                     error: validation failed
                     message: at least one permission set entry is required
+                invalid_icon_bytes:
+                  value:
+                    error: validation failed
+                    message: icon_svg must contain 1 to 65536 UTF-8 bytes
+                invalid_icon_document:
+                  value:
+                    error: validation failed
+                    message: icon_svg must be a well-formed SVG document
+                prohibited_icon_content:
+                  value:
+                    error: validation failed
+                    message: icon_svg contains prohibited content
+                body_too_large:
+                  value:
+                    error: invalid request body
+                    message: request body exceeds limit or cannot be read
         '409':
           $ref: '#/components/responses/AgentConflictError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/agents/{agent-id}/self-grant:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      summary: Read the agent's self-grant
+      description: |
+        Returns the capabilities an administrator has granted the agent for its own use, exactly
+        as saved, including the mandatory entries the broker added. An expired self-grant is
+        still returned with its `valid_until` until it is replaced or deleted. The body can be
+        sent back unchanged as a replacement while it is still valid against the current agent,
+        permission-set, capability, link and ceiling definitions. Responses always use saved UUID
+        references. `Prefer: reference-id=canonical` is not supported on this resource and is
+        ignored; no `Preference-Applied` or preference-related `Vary` header is returned.
+      operationId: getAgentSelfGrant
+      tags: [Agents]
+      responses:
+        '200':
+          description: The saved self-grant.
+          headers:
+            ETag:
+              $ref: '#/components/headers/AgentSelfGrantETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSelfGrant'
+        '401':
+          $ref: '#/components/responses/OperatorRequired'
+        '404':
+          description: The agent does not exist, or it has no self-grant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                no_grant:
+                  value: {error: not found, message: agent has no self-grant}
+                no_agent:
+                  value: {error: not found, message: agent not found}
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      summary: Create or replace the agent's self-grant
+      description: |
+        Replaces the whole selection. The broker adds every permission set the agent declares as
+        mandatory and every capability that is mandatory for the agent within each granted set.
+        Naming those entries again has no further effect. An optional set is granted only when
+        listed. Every granted set must end up with at least one capability; a set that would be
+        empty must name at least one of its eligible capabilities. The broker never selects an
+        optional capability by itself.
+
+        The write is refused with `400`, and nothing changes, when:
+        - a set is not declared by the agent, or a capability is not effective for the agent
+          within that set (including human-consent service-requirement eligibility);
+        - a set or a capability ID appears twice;
+        - a granted set would hold no capability;
+        - a capability that is mandatory in a granted set needs a service the agent has no
+          `service_account_links` entry for;
+        - a linked account has a kind that this release does not support, whether or not
+          the granted capabilities need its service (the message names the service);
+        - for a linked service, the scopes the granted capabilities need there are not all in
+          the linked account's ceiling (literal comparison for `jwt_bearer`; all scopes needed by
+          the selected capabilities are checked, even if the agent's required scopes are narrower);
+        - `valid_until` is not after the time of the request.
+
+        A capability that is optional for the agent may need an unlinked service; that service
+        gets no link and the selection is still saved, even when its Agent ServiceRequirement is
+        mandatory. Required links derive only from mandatory capabilities within granted sets.
+
+        An omitted `granted_permission_sets` selects no optional set. An omitted or `null`
+        `valid_until` means no expiry and clears a previous one.
+
+        These checks report whether the selection fits the definitions at validation time;
+        they do not guarantee continued validity. Later agent, link, ceiling or capability changes
+        are never refused because they make a saved self-grant stale; the saved selection is not
+        rewritten and stays readable.
+
+        `If-Match` is optional. A stale value, or any value when no self-grant exists, answers
+        `412` and nothing changes. Without it the last writer wins. An invalid request answers
+        `400` even when `If-Match` is stale. A request that yields the saved selection and
+        expiry writes nothing and answers `200` with the same ETag. Selection equality ignores
+        set/capability array order: reordering unchanged declarations or set entries retains the
+        original saved arrays, response bytes, timestamps and ETag after full validation. Expiry
+        equality compares instants, with absence equal only to absence. Treat the ETag as opaque:
+        deleting and recreating even an identical grant produces a new ETag, and conditional PUT
+        and DELETE using the earlier ETag fail `412`. An unconditional replacement can also return
+        `412` if contention prevents a safe write; nothing changes on that failure.
+
+        The request body is at most 64 KiB. Unknown members are refused.
+      operationId: putAgentSelfGrant
+      tags: [Agents]
+      parameters:
+        - $ref: '#/components/parameters/AgentSelfGrantIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentSelfGrantRequest'
+            examples:
+              optional_set_until_january:
+                value:
+                  granted_permission_sets:
+                    - permission_set_id: 770e8400-e29b-41d4-a716-446655440002
+                      granted_capability_ids: [660e8400-e29b-41d4-a716-446655440002]
+                  valid_until: '2027-01-11T09:01:00Z'
+              mandatory_only:
+                value: {}
+      responses:
+        '200':
+          description: The self-grant was replaced, or it was unchanged.
+          headers:
+            ETag:
+              $ref: '#/components/headers/AgentSelfGrantETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSelfGrant'
+        '201':
+          description: The self-grant was created.
+          headers:
+            Location:
+              schema: {type: string}
+              example: /api/agents/550e8400-e29b-41d4-a716-446655440000/self-grant
+            ETag:
+              $ref: '#/components/headers/AgentSelfGrantETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSelfGrant'
+        '400':
+          $ref: '#/components/responses/AgentSelfGrantValidationError'
+        '401':
+          $ref: '#/components/responses/OperatorRequired'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/AgentSelfGrantPreconditionFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      summary: Revoke the agent's self-grant
+      description: |
+        Deletes the self-grant. Account links on the agent and the service accounts are kept.
+        No human grant, session, refresh token or approval changes, even when a human principal
+        has the same text as the agent UUID. `If-Match` is optional, as on `PUT`.
+      operationId: deleteAgentSelfGrant
+      tags: [Agents]
+      parameters:
+        - $ref: '#/components/parameters/AgentSelfGrantIfMatch'
+      responses:
+        '204':
+          description: The self-grant was deleted.
+        '400':
+          description: Malformed `If-Match`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/OperatorRequired'
+        '404':
+          description: The agent does not exist, or it has no self-grant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          $ref: '#/components/responses/AgentSelfGrantPreconditionFailed'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -770,6 +1032,7 @@ paths:
                 permission_sets:
                   - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                     requirement_type: mandatory
+                service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T10:30:00Z'
         '400':
@@ -790,6 +1053,8 @@ paths:
       description: |
         Update configuration for an existing agent.
 
+        `service_account_links` follows the replacement rule: omitted or `null` clears it.
+
         When supplied, `external_id` must be non-empty and must not be held by another agent
         (`400 validation failed` / `409 conflict`). Retaining its own external ID is not a
         conflict. Canonical-ID, client-ID, and client-URI conflicts also return `409`.
@@ -797,7 +1062,9 @@ paths:
         **Update Semantics**:
         - PUT is a full replacement, not PATCH. Send every field you want to keep
         - Omitted or null `external_id`, `governance_url`, `user_documentation_url`, `agent_interface_url`, `service_requirements`, `redirect_uris`, `allowed_scopes`, and `client_uris` are cleared
-        - `canonical_id` and `client_id` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - `canonical_id`, `client_id`, and `icon_svg` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - A permitted `icon_svg` string replaces the source exactly; invalid source changes no Agent and is never echoed in errors
+        - The request body is at most 1 MiB (1,048,576 bytes); a larger body returns `400 invalid request body` with `request body exceeds limit or cannot be read`
         - `created_at` timestamp is preserved
         - `updated_at` timestamp is set to current time
 
@@ -832,6 +1099,24 @@ paths:
                   permission_sets:
                     - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                       requirement_type: mandatory
+              replace_icon:
+                summary: Replace artwork while preserving omitted canonical and client IDs
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
+              remove_icon:
+                summary: Remove artwork explicitly
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: null
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
               update_urls:
                 summary: Set documentation URLs on an agent with no other optional fields
                 value:
@@ -858,10 +1143,12 @@ paths:
                 permission_sets:
                   - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                     requirement_type: mandatory
+                service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T15:45:00Z'
+                icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          $ref: '#/components/responses/AgentWriteBadRequest'
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '404':
@@ -990,6 +1277,7 @@ paths:
                       issuer_uri: https://oauth.example.com
                       discovery:
                         enable_discovery: false
+                        authorization_param_resource_strategy: null
                       endpoints:
                         token_endpoint: https://oauth.example.com/token
                         authorize_endpoint: https://oauth.example.com/authorize
@@ -1183,6 +1471,7 @@ paths:
                     issuer_uri: https://atlas.example.com
                     discovery:
                       enable_discovery: false
+                      authorization_param_resource_strategy: null
                     endpoints:
                       authorize_endpoint: https://atlas.example.com/authorize
                       token_endpoint: https://atlas.example.com/token
@@ -1510,6 +1799,17 @@ paths:
         Existing service row-version checks remain active. Concurrent modification returns `409` without partial icon, credential, or metadata changes.
         The successful response returns the current strong ETag and exact source, or omits cleared source.
         Existing proxy administrator authorization, not-found errors, and response formats remain unchanged.
+
+        **Effect on user sessions**: When the update changes the service's stored client ID,
+        including a switch between `static` and `cimd` client registration or a change from
+        `filesystem` to `stored` credentials, every user session of this service that was not
+        established with the new client ID is invalid from that commit on. Affected
+        users must connect the service again; agents receive `invalid_grant` with a reconnection
+        `error_uri` until they do. A change back to an earlier client ID does not restore
+        invalidated sessions. A change to `filesystem` credentials invalidates nothing at commit;
+        the broker compares each session with the client-ID file when the session is next used.
+        Secret rotation, a repeated client ID, and changes to the icon, scopes, metadata, or
+        protected resources invalidate nothing. A rejected update invalidates nothing.
 
       operationId: updateService
       tags:
@@ -2328,8 +2628,8 @@ paths:
       summary: Remove a service account
       description: |
         Erases the account and its stored credential. `If-Match` is optional, as on update.
-        Removal is refused with `409` while an agent grant binds the account; no binding can
-        exist before agent grants are delivered (#472).
+        Removal is refused with `409` while any agent's `service_account_links` names the
+        account, whether or not that agent has a self-grant. Remove the link from every agent first.
       operationId: deleteServiceAccount
       tags: [Service Accounts]
       parameters:
@@ -2348,14 +2648,14 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
-          description: An agent grant binds the account.
+          description: An agent links the account
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
                 error: conflict
-                message: service account is bound by an agent grant
+                message: service account is linked by an agent
         '412':
           $ref: '#/components/responses/ServiceAccountPreconditionFailed'
         '500':
@@ -3131,6 +3431,7 @@ paths:
                 kid: key-2025-12-01-001
                 algorithm: ES256
                 is_current: true
+                activates_at: '2025-12-01T09:00:00Z'
                 created_at: '2025-12-01T09:00:00Z'
         '404':
           description: Signing key not found
@@ -3284,11 +3585,13 @@ paths:
         **Selection**: A session is a candidate when its access token has a recorded expiry at or
         before `now + lookahead_duration`. Sessions with no access-token expiry are never
         candidates. Healthy sessions outside the window are not evaluated and do not appear in any
-        count. A session whose access token lived shorter than `lookahead_duration`, from when the
-        session was last connected or refreshed to its expiry, is a candidate only when that was at
-        least its keep-alive interval ago: between half and the full
-        `token_refresh.sweep.keep_alive_interval` (default 24 hours), fixed by the session ID. Such a
-        session would otherwise be due again on every sweep.
+        count. Sessions that are client-ID invalidated, whether recorded or derived from a client-ID
+        change of their service, are not candidates. They appear in no count, and the provider is
+        not contacted until the user reconnects. A session whose access token lived shorter than
+        `lookahead_duration`, from when the session was last connected or refreshed to its expiry,
+        is a candidate only when that was at least its keep-alive interval ago: between half and the
+        full `token_refresh.sweep.keep_alive_interval` (default 24 hours), fixed by the session ID.
+        Such a session would otherwise be due again on every sweep.
 
         **Processing**: Candidates are read in pages of `page_size` and refreshed one at a time
         using each session's stored refresh token. Newly issued tokens are encrypted before they
@@ -3299,10 +3602,17 @@ paths:
         `invalid_grant` (other than `429`), the broker records the rejection and counts that
         attempt as `failed`. Later sweeps exclude the session from their candidates, so it
         contributes to no count and the provider is not contacted again until the user reconnects.
+        A candidate that becomes client-ID invalidated after it was selected (for example, by a
+        concurrent client-ID change or by a detection on another replica) is counted as `skipped`.
+        For a candidate of a `filesystem` service, the broker first reads the client-ID file. When
+        it differs from the client ID that established the session, the broker records client-ID
+        invalidation, counts the candidate as `failed`, and sends no provider request; later
+        sweeps exclude the session. This applies with or without a stored refresh token.
 
         **Dry run**: With `dry_run: true`, candidates are classified without calling any upstream
         provider and without writing. Candidates that would be refreshed are counted in
-        `refreshed`.
+        `refreshed`. A dry run reads no client-ID file. It classifies candidates by their recorded
+        state, so a client-ID file change that no request has detected yet is not reported.
 
         **Concurrency**: Safe to invoke concurrently on several broker replicas. Each session is
         refreshed under a row lock, so concurrent sweeps never refresh the same session twice and
@@ -3317,6 +3627,15 @@ paths:
         every candidate failed. `500` is returned if the sweep cannot continue because of an
         infrastructure failure or the request lacks an operator principal. The response contains
         only counts and never token material.
+
+        **Service-account sessions**: After the refresh pass, the sweep removes each
+        service-account session whose agent has no agent grant, whose agent grant has expired,
+        or whose agent no longer links the account the session came from. A grant that no longer
+        matches the agent's declaration removes nothing, and a stored-JWT session is otherwise
+        left as it is; the next exchange decides. Service-account sessions are never refresh
+        candidates and are counted only in `service_account_sessions_removed`. This pass pages
+        with `page_size`, ignores `lookahead_duration`, and with `dry_run: true` counts without
+        removing.
 
         Every invocation is audit-logged with the operator principal.
       operationId: sweepSessions
@@ -3360,6 +3679,7 @@ paths:
                     skipped: 3
                     failed: 1
                     total_evaluated: 46
+                    service_account_sessions_removed: 0
                     dry_run: false
                 all_failed:
                   summary: Every candidate failed (still 200)
@@ -3368,6 +3688,7 @@ paths:
                     skipped: 0
                     failed: 7
                     total_evaluated: 7
+                    service_account_sessions_removed: 0
                     dry_run: false
                 dry_run:
                   summary: Dry run
@@ -3376,7 +3697,17 @@ paths:
                     skipped: 0
                     failed: 4
                     total_evaluated: 124
+                    service_account_sessions_removed: 0
                     dry_run: true
+                service_account_sessions:
+                  summary: One human session refreshed, two service-account sessions removed
+                  value:
+                    refreshed: 1
+                    skipped: 0
+                    failed: 0
+                    total_evaluated: 1
+                    service_account_sessions_removed: 2
+                    dry_run: false
         '400':
           description: Invalid request body
           content:
@@ -3480,6 +3811,20 @@ paths:
 
 components:
   parameters:
+    AgentSelfGrantIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: |
+        The self-grant's current strong ETag. Optional. A stale value, or a value when no
+        self-grant exists, answers `412`; a weak or malformed value answers `400`.
+        Treat the value as opaque: copy the complete quoted ETag returned by GET or PUT without
+        parsing or constructing it. Recreating the grant never reuses a validator. A previously
+        issued ETag from a deleted grant is stale, not malformed.
+        This parameter accepts one validator, not a list or `*`.
+      schema:
+        type: string
+      example: '"aa0e8400-e29b-41d4-a716-446655440030:1"'
     ExternalIdSelector:
       name: external_id
       in: query
@@ -3612,6 +3957,11 @@ components:
       example: '"1"'
 
   headers:
+    AgentSelfGrantETag:
+      description: Opaque strong ETag. Changes with every committed change and every delete/recreate, even for an identical body. Unchanged replacements retain it. Clients must not parse or construct it.
+      schema:
+        type: string
+      example: '"aa0e8400-e29b-41d4-a716-446655440030:1"'
     PreferenceApplied:
       description: "Sent only when Prefer: reference-id=canonical was honored."
       schema:
@@ -3632,6 +3982,64 @@ components:
       example: '"1"'
 
   schemas:
+    ServiceAccountLinks:
+      type: object
+      description: |
+        The service account this agent uses at each service, chosen explicitly by an
+        administrator. Keys are service UUIDs and values are service-account UUIDs of that
+        service. At most one account per service. Canonical IDs are not accepted, and the
+        broker never selects an account by itself. A link does not grant any capability; the
+        agent's self-grant does. `Prefer: reference-id=canonical` does not change this map.
+      additionalProperties:
+        type: string
+        format: uuid
+      example:
+        880e8400-e29b-41d4-a716-446655440010: 990e8400-e29b-41d4-a716-446655440020
+    AgentSelfGrantEntry:
+      type: object
+      additionalProperties: false
+      required: [permission_set_id]
+      properties:
+        permission_set_id:
+          type: string
+          description: Requests accept a UUID or canonical ID of a permission set the agent declares; responses always use the saved UUID, ignoring canonical-reference preferences.
+        granted_capability_ids:
+          type: array
+          description: |
+            UUIDs or canonical IDs of capabilities effective for the agent within this set. In a
+            request, omitted or empty means only the set's mandatory capabilities. In a response
+            it is the complete saved UUID list and never empty, ignoring canonical-reference preferences.
+          items:
+            type: string
+          uniqueItems: true
+    AgentSelfGrantRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        granted_permission_sets:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentSelfGrantEntry'
+        valid_until:
+          type: string
+          format: date-time
+          nullable: true
+    AgentSelfGrant:
+      type: object
+      additionalProperties: false
+      required: [granted_permission_sets]
+      properties:
+        granted_permission_sets:
+          type: array
+          description: Saved UUID entries in stored order, with capability UUIDs in stored order; never re-sorted or re-resolved against current declarations or canonical names.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/AgentSelfGrantEntry'
+              - required: [granted_capability_ids]
+        valid_until:
+          type: string
+          format: date-time
+          description: Omitted when the self-grant has no expiry.
     HealthResponse:
       type: object
       required:
@@ -3676,7 +4084,10 @@ components:
         - description
         - created_at
         - updated_at
+        - service_account_links
       properties:
+        service_account_links:
+          $ref: '#/components/schemas/ServiceAccountLinks'
         id:
           type: string
           format: uuid
@@ -3835,6 +4246,13 @@ components:
           description: Timestamp when the agent was last updated (whole-second UTC RFC 3339 format)
           example: '2025-12-19T15:45:00Z'
           readOnly: true
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          readOnly: true
+          description: |
+            Exact accepted source in create, update, reconcile, detail, and list responses.
+            The server omits this member when no icon is configured.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -3845,6 +4263,18 @@ components:
         - description
         - permission_sets
       properties:
+        service_account_links:
+          type: object
+          nullable: true
+          description: |
+            Explicit service UUID to service-account UUID choices, at most one account per
+            service. Keys and values must be UUIDs, never canonical IDs. Each account must
+            belong to the key's service. The broker never selects an account automatically.
+            Omitted, null or {} means no links.
+            A link does not grant capabilities. Canonical-reference preferences do not change it.
+          additionalProperties:
+            type: string
+            format: uuid
         canonical_id:
           type: string
           nullable: true
@@ -3981,6 +4411,13 @@ components:
             format: uri
           example:
             - https://chatgpt.com/oauth/codex/*/client.json
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          description: |
+            Optional SVG source. On creation, including the creation branch of reconciliation,
+            omission or null creates no icon. On the update branch of reconciliation, omission
+            preserves the stored icon, null removes it, and a permitted string replaces it exactly.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -3991,6 +4428,18 @@ components:
         - description
         - permission_sets
       properties:
+        service_account_links:
+          type: object
+          nullable: true
+          description: |
+            Explicit service UUID to service-account UUID choices, at most one account per
+            service. Keys and values must be UUIDs, never canonical IDs. Each account must
+            belong to the key's service. The broker never selects an account automatically.
+            Omitted, null or {} means no links and clears every previous link.
+            A link does not grant capabilities. Canonical-reference preferences do not change it.
+          additionalProperties:
+            type: string
+            format: uuid
         canonical_id:
           type: string
           nullable: true
@@ -4135,6 +4584,11 @@ components:
             format: uri
           example:
             - https://chatgpt.com/oauth/codex/*/client.json
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          description: |
+            Omission preserves the stored icon. Null removes it. A permitted string replaces it exactly.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -4190,10 +4644,8 @@ components:
       properties:
         service_id:
           type: string
-          description: UUID or canonical identifier of the third-party OAuth2 service
-          examples:
-            uuid: { value: 550e8400-e29b-41d4-a716-446655440001 }
-            canonical: { value: github-prod }
+          description: UUID or canonical identifier of the third-party OAuth2 service, such as `github-prod`
+          example: 550e8400-e29b-41d4-a716-446655440001
         requirement_type:
           type: string
           enum:
@@ -4470,7 +4922,22 @@ components:
               nullable: true
               enum: [null]
 
+    AgentIconSvg:
+      allOf:
+        - $ref: '#/components/schemas/IconSvg'
+      description: |
+        Optional exact SVG document owned by an Agent, using the owner-neutral IconSvg acceptance policy.
+        Non-null source contains 1–65,536 decoded UTF-8 bytes and is retained exactly.
+        Render only as a URI-encoded image (an `<img>` data URI), never inline markup or a document.
+        A number, object, array, empty or whitespace-only string, URL, path, or data URI is invalid.
+      example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
+
     ServiceIconSvg:
+      allOf:
+        - $ref: '#/components/schemas/IconSvg'
+      description: Retained service-owned schema name; unchanged SVG Icon policy.
+
+    IconSvg:
       type: string
       nullable: true
       minLength: 1
@@ -5434,7 +5901,6 @@ components:
             Broker-issued client secret. Only returned on generation or rotation.
             Store securely — this value cannot be retrieved again.
           example: brk_sec_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6
-          writeOnly: true
         created_at:
           type: string
           format: date-time
@@ -5634,10 +6100,12 @@ components:
         - skipped
         - failed
         - total_evaluated
+        - service_account_sessions_removed
         - dry_run
       description: |
         Summary of one sweep. `refreshed + skipped + failed = total_evaluated`. Sessions outside
         the lookahead window are not evaluated and appear in no count.
+        `service_account_sessions_removed` is outside that invariant.
       properties:
         refreshed:
           type: integer
@@ -5648,17 +6116,25 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Candidates that no longer needed a refresh when evaluated (already refreshed by another request or replica, or deleted during the sweep).
+          description: Candidates that no longer needed a refresh when evaluated (already refreshed by another request or replica, deleted, or client-ID invalidated during the sweep).
         failed:
           type: integer
           format: int32
           minimum: 0
-          description: Candidates that needed a refresh but could not be refreshed (refresh token missing or expired, upstream error, provider misconfiguration). Their stored sessions are unchanged.
+          description: Candidates that needed a refresh but could not be refreshed (refresh token missing or expired, upstream error, provider misconfiguration, or first detection of a changed client-ID file on a `filesystem` service, which records client-ID invalidation so later sweeps exclude the session). Apart from these records, their stored sessions are unchanged.
         total_evaluated:
           type: integer
           format: int32
           minimum: 0
           description: Candidates evaluated in this sweep.
+        service_account_sessions_removed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |
+            Service-account sessions removed because the agent has no agent grant, its grant has
+            expired, or the agent no longer links the account the session came from. With
+            `dry_run: true`, the number a real run would remove.
         dry_run:
           type: boolean
           description: Whether this sweep was a dry run.
@@ -5850,10 +6326,8 @@ components:
       properties:
         permission_set_id:
           type: string
-          description: UUID on responses; UUID or canonical permission-set identifier on writes
-          examples:
-            uuid: { value: a1b2c3d4-e5f6-7890-abcd-ef1234567890 }
-            canonical: { value: github-read }
+          description: UUID on responses; UUID or canonical permission-set identifier on writes, such as `github-read`
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
         requirement_type:
           type: string
           enum:
@@ -5889,10 +6363,8 @@ components:
       properties:
         capability_id:
           type: string
-          description: UUID or capability canonical identifier on writes
-          examples:
-            uuid: { value: 9a7e0000-0000-4000-8000-000000000001 }
-            canonical: { value: google-calendar-view }
+          description: UUID or capability canonical identifier on writes, such as `google-calendar-view`
+          example: 9a7e0000-0000-4000-8000-000000000001
         requirement_type:
           type: string
           enum:
@@ -6293,6 +6765,78 @@ components:
         docs.example.com/runbook: 'Ask #platform before granting.'
 
   responses:
+    AgentWriteBadRequest:
+      description: |
+        Invalid request body or Agent validation failure; no Agent is created or changed.
+        Icon errors never echo source. On `POST` and ID-addressed `PUT`, a member with the
+        wrong JSON type, such as a non-string, non-null `icon_svg`, returns
+        `invalid request body` with `<member> has an invalid JSON type`, and a non-null,
+        non-object JSON body (such as an array or primitive) returns
+        `request body must be a JSON object`; these messages name no internal types. A
+        top-level JSON `null` body decodes as an empty definition and fails validation
+        (`validation failed`). External-ID reconciliation keeps its fixed decode message.
+        Size/UTF-8 (including malformed wire UTF-8 or unpaired UTF-16 surrogates in
+        `icon_svg`), document, and named-content failures use the fixed messages below.
+        Only Agent PUT bodies have the 1 MiB cap; POST body-read behavior is unchanged.
+        Other Agent validation errors are unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalid_icon_bytes:
+              value:
+                error: validation failed
+                message: icon_svg must contain 1 to 65536 UTF-8 bytes
+            invalid_icon_document:
+              value:
+                error: validation failed
+                message: icon_svg must be a well-formed SVG document
+            prohibited_icon_content:
+              value:
+                error: validation failed
+                message: icon_svg contains prohibited content
+            invalid_member_type:
+              summary: Member with the wrong JSON type on POST or ID-addressed PUT
+              value:
+                error: invalid request body
+                message: icon_svg has an invalid JSON type
+            body_too_large:
+              summary: Agent PUT body exceeds 1 MiB
+              value:
+                error: invalid request body
+                message: request body exceeds limit or cannot be read
+
+    AgentSelfGrantValidationError:
+      description: The self-grant was not written. The message names the affected permission set, capability or service.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            missing_link:
+              value: {error: validation failed, message: mandatory capability requires an account link for service 880e8400-e29b-41d4-a716-446655440010}
+            unsupported_account_kind:
+              value: {error: validation failed, message: linked service account for service 880e8400-e29b-41d4-a716-446655440010 has an unsupported kind}
+            ceiling:
+              value: {error: validation failed, message: granted scopes exceed account ceiling for service 880e8400-e29b-41d4-a716-446655440010}
+            empty_set:
+              value: {error: validation failed, message: select at least one capability for permission set 770e8400-e29b-41d4-a716-446655440001}
+            undeclared:
+              value: {error: validation failed, message: permission set 770e8400-e29b-41d4-a716-446655440003 is not declared by the agent}
+            not_effective:
+              value: {error: validation failed, message: capability 660e8400-e29b-41d4-a716-446655440009 is not effective for the agent in permission set 770e8400-e29b-41d4-a716-446655440002}
+            past_expiry:
+              value: {error: validation failed, message: valid_until must be in the future}
+    AgentSelfGrantPreconditionFailed:
+      description: The supplied `If-Match` does not equal the current ETag (including when no self-grant exists), or contention prevented a safe unconditional replacement. Nothing changed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: precondition failed
+            message: self-grant version does not match
     AgentConflictError:
       description: Another agent holds a requested unique identifier. No agent changes.
       content:

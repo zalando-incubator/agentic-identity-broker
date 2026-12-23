@@ -48,7 +48,7 @@ func (s *Service) RequestedServiceCoverage(ctx context.Context, principal id.Pri
 		return nil, fmt.Errorf("failed to get agent: %w", err)
 	}
 	var selection []storage.GrantedPermissionSetEntry
-	grant, err := s.grantRepo.FindByPrincipalAndAgent(ctx, principal, agentID)
+	grant, err := s.grantQueries.FindByPrincipalAndAgent(ctx, principal, agentID)
 	if err != nil && !errors.Is(err, ports.ErrNotFound) {
 		return nil, fmt.Errorf("failed to find existing grant: %w", err)
 	}
@@ -72,7 +72,7 @@ func (s *Service) RequestedServiceCoverage(ctx context.Context, principal id.Pri
 
 // validateRequestedServices rechecks the sealed bindings and evaluates the submitted selection
 // afresh before any grant is written.
-func (s *Service) validateRequestedServices(ctx context.Context, agent *storage.Agent, req *GrantRequest, granted []storage.GrantedPermissionSetEntry) error {
+func (s *Service) validateRequestedServices(ctx context.Context, req *GrantRequest, prepared *preparedGrant) error {
 	if len(req.RequestedServiceIDs) == 0 {
 		return nil
 	}
@@ -81,16 +81,22 @@ func (s *Service) validateRequestedServices(ctx context.Context, agent *storage.
 		return fmt.Errorf("%w: requested services cannot be evaluated", ErrRequestedServiceNotSatisfied)
 	}
 	if len(req.ServiceScopeBindings) > 0 {
-		if _, err := s.requestedServices.ResolveBindings(ctx, req.ServiceScopeBindings, agent); err != nil {
+		if _, err := s.requestedServices.ResolveBindings(ctx, req.ServiceScopeBindings, prepared.agent); err != nil {
 			if servicescope.IsPermissionFailure(err) {
 				return s.rejectRequestedServices(ctx, req, req.RequestedServiceIDs, submissionBindingMismatch)
 			}
 			return fmt.Errorf("failed to resolve requested services: %w", err)
 		}
 	}
-	outcomes, err := s.serviceEvaluator.Evaluate(ctx, req.Principal, agent, granted, req.RequestedServiceIDs)
-	if err != nil {
-		return fmt.Errorf("failed to evaluate requested services: %w", err)
+	var outcomes []servicescope.Outcome
+	if s.currentCapabilities != nil {
+		outcomes = s.serviceEvaluator.EvaluateResolved(ctx, req.Principal, prepared.agent, prepared.granted, req.RequestedServiceIDs, prepared.sets, prepared.defs)
+	} else {
+		var err error
+		outcomes, err = s.serviceEvaluator.Evaluate(ctx, req.Principal, prepared.agent, prepared.granted, req.RequestedServiceIDs)
+		if err != nil {
+			return fmt.Errorf("failed to evaluate requested services: %w", err)
+		}
 	}
 	var unsatisfied []id.ServiceID
 	for _, outcome := range outcomes {

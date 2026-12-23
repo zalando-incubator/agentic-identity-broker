@@ -27,11 +27,12 @@ type sessionSweepRequestBody struct {
 }
 
 type sessionSweepResponse struct {
-	Refreshed      int  `json:"refreshed"`
-	Skipped        int  `json:"skipped"`
-	Failed         int  `json:"failed"`
-	TotalEvaluated int  `json:"total_evaluated"`
-	DryRun         bool `json:"dry_run"`
+	Refreshed                     int  `json:"refreshed"`
+	Skipped                       int  `json:"skipped"`
+	Failed                        int  `json:"failed"`
+	TotalEvaluated                int  `json:"total_evaluated"`
+	ServiceAccountSessionsRemoved int  `json:"service_account_sessions_removed"`
+	DryRun                        bool `json:"dry_run"`
 }
 
 type SessionSweepHandler struct {
@@ -78,6 +79,7 @@ func (h *SessionSweepHandler) Sweep(w http.ResponseWriter, r *http.Request) {
 			"skipped", result.Skipped,
 			"failed", result.Failed,
 			"total_evaluated", result.TotalEvaluated,
+			"service_account_sessions_removed", result.ServiceAccountSessionsRemoved,
 			"duration_ms", time.Since(started).Milliseconds(),
 			"outcome", outcome)
 		h.duration.Record(r.Context(), time.Since(started).Seconds(), metric.WithAttributeSet(attribute.NewSet(
@@ -119,11 +121,12 @@ func (h *SessionSweepHandler) Sweep(w http.ResponseWriter, r *http.Request) {
 
 	outcome = "completed"
 	h.writeJSON(r.Context(), w, http.StatusOK, sessionSweepResponse{
-		Refreshed:      result.Refreshed,
-		Skipped:        result.Skipped,
-		Failed:         result.Failed,
-		TotalEvaluated: result.TotalEvaluated,
-		DryRun:         result.DryRun,
+		Refreshed:                     result.Refreshed,
+		Skipped:                       result.Skipped,
+		Failed:                        result.Failed,
+		TotalEvaluated:                result.TotalEvaluated,
+		ServiceAccountSessionsRemoved: result.ServiceAccountSessionsRemoved,
+		DryRun:                        result.DryRun,
 	})
 }
 

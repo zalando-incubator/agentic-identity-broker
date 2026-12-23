@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -27,6 +28,14 @@ type credentialSourceRepository struct {
 	creates  int
 	updates  int
 	afterGet func()
+	changes  []credentialSourceIdentityChange
+}
+
+type credentialSourceIdentityChange struct {
+	serviceID       id.ServiceID
+	expectedVersion int64
+	current         id.ClientID
+	changedAt       time.Time
 }
 
 func (r *credentialSourceRepository) Create(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
@@ -77,9 +86,20 @@ func (r *credentialSourceRepository) Update(_ context.Context, entity *model.Thi
 		return err
 	}
 	proposed.CreatedAt = previous.CreatedAt
+	proposed.ClientIdentityEpoch = previous.ClientIdentityEpoch
 	proposed.Version = previous.Version + 1
 	r.rows[entity.ID] = proposed.Copy()
 	*entity = proposed
+	return nil
+}
+
+func (r *credentialSourceRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	if err := r.Update(ctx, entity, &expectedVersion); err != nil {
+		return err
+	}
+	entity.ClientIdentityEpoch++
+	r.rows[entity.ID] = entity.Copy()
+	r.changes = append(r.changes, credentialSourceIdentityChange{serviceID: entity.ID, expectedVersion: expectedVersion, current: current, changedAt: changedAt})
 	return nil
 }
 

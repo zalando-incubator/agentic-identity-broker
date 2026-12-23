@@ -368,3 +368,35 @@ func insertTestRow[K comparable, V any](rows *map[K]V, key K, row V, operation s
 	(*rows)[key] = row
 	return nil
 }
+
+func (r *testGrantRepo) ListByPrincipalAndAgent(ctx context.Context, principal id.Principal, agentID id.AgentID) ([]*storage.UserGrant, error) {
+	panic("unexpected ListByPrincipalAndAgent")
+}
+
+func (r *testGrantRepo) ListByPrincipal(ctx context.Context, principal id.Principal) ([]storage.UserGrant, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *testGrantRepo) CountAgentsByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) (int, error) {
+	panic("unexpected CountAgentsByPrincipalAndServiceID")
+}
+
+func (r *testGrantRepo) ListByPrincipalAndServiceID(ctx context.Context, principal id.Principal, serviceID id.ServiceID) ([]id.AgentID, error) {
+	panic("unexpected ListByPrincipalAndServiceID")
+}
+
+func (r *testGrantRepo) CountGrantsReferencingPermissionSet(ctx context.Context, psID id.PermissionSetID) (int, error) {
+	panic("unexpected CountGrantsReferencingPermissionSet")
+}
+
+func (r *testConsentSessionRepo) ListByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSession, error) {
+	panic("unexpected ListByPrincipal")
+}
+
+func (r *testConsentSessionRepo) ListSummariesByPrincipal(ctx context.Context, principal id.Principal) ([]*storage.UserSessionSummary, error) {
+	panic("unexpected ListSummariesByPrincipal")
+}
+
+func (r *testConsentSessionRepo) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
+	panic("unexpected ListActiveServiceIDsByPrincipal")
+}

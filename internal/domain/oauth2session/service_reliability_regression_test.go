@@ -32,7 +32,7 @@ func seedExpiringSession(t *testing.T, sessions ports.UserSessionRepository, pri
 	access, err := enc.Encrypt(ctx, []byte("stored-access"), encContext)
 	require.NoError(t, err)
 	session := &storage.UserSession{
-		ID: id.NewSessionID(), Principal: principal, ServiceID: serviceID,
+		ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: principal, ServiceID: serviceID,
 		EncryptedAccessToken: access, TokenType: "Bearer", AccessTokenExpiresAt: &accessExpiresAt,
 		Scope: scope, EncryptionContext: storage.EncryptionContext{ServiceID: serviceID},
 		InitiatedAt: time.Now(), CreatedAt: time.Now(), UpdatedAt: time.Now(),

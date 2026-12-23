@@ -446,7 +446,7 @@ func setupTestService(t *testing.T) (*oauth2session.OAuth2SessionService, id.Ser
 
 	service := oauth2session.NewOAuth2SessionService(
 		providerService,
-		sessionRepo,
+		sessionRepo, sessionRepo,
 		sessionRepo,
 		grantRepo,
 		agentRepo,

@@ -6,6 +6,8 @@
 
 **Superseded in part**: [20261202-083036-service-put-keeps-stored-client-secret](20261202-083036-service-put-keeps-stored-client-secret.md) adds secret retention for eligible stored services without changing filesystem credential rules.
 
+**Superseded in part**: [20261212-221836-client-id-session-invalidation](20261212-221836-client-id-session-invalidation.md) records and compares the client ID that established a session for every service kind, checks it before token release, and makes a changed client-ID file block token release as well as refresh. The legacy rule for sessions without a recorded client ID stays in force.
+
 ## Context
 
 Mounted credentials can rotate independently of registered services. A hidden override behind a stored placeholder misrepresents the credential source and cannot safely change client identity.

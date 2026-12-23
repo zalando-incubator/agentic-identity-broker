@@ -53,7 +53,7 @@ const defaultCacheTTL = 60 * time.Second
 type Service struct {
 	groups       ports.CapabilityGroupRepository
 	capabilities ports.CapabilityRepository
-	grants       ports.UserGrantRepository
+	grants       ports.CapabilityGrantReferenceCounter
 	services     ServiceLookup
 	writeLock    ports.CapabilityModelWriteLock
 	logger       *slog.Logger
@@ -66,7 +66,7 @@ type Service struct {
 }
 
 // NewService creates a capability service.
-func NewService(groups ports.CapabilityGroupRepository, capabilities ports.CapabilityRepository, grants ports.UserGrantRepository, services ServiceLookup, logger *slog.Logger) *Service {
+func NewService(groups ports.CapabilityGroupRepository, capabilities ports.CapabilityRepository, grants ports.CapabilityGrantReferenceCounter, services ServiceLookup, logger *slog.Logger) *Service {
 	if groups == nil || capabilities == nil || grants == nil || services == nil || logger == nil {
 		panic("capability.NewService: dependencies must not be nil")
 	}
@@ -300,6 +300,17 @@ func (s *Service) GetByIDs(ctx context.Context, ids []id.CapabilityID) ([]storag
 		}
 	}
 	return result, nil
+}
+
+// Forget drops the cached definitions of ids, so the next read loads them from the repository.
+// A load that started before it is not cached, because it may hold the older definitions.
+func (s *Service) Forget(ids []id.CapabilityID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, capabilityID := range ids {
+		delete(s.cache, capabilityID)
+	}
+	s.generation++
 }
 
 // invalidate drops every cached definition. A group mutation clears the whole cache because the

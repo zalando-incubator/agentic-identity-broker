@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -50,6 +51,7 @@ type Agent struct {
 	ExternalID           *id.ExternalID            `json:"external_id,omitempty" db:"external_id"`
 	DisplayName          string                    `json:"display_name" db:"display_name"`
 	Description          string                    `json:"description" db:"description"`
+	IconSVG              *string                   `json:"-" db:"icon_svg"`
 	GovernanceURL        *string                   `json:"governance_url,omitempty" db:"governance_url"`
 	UserDocumentationURL *string                   `json:"user_documentation_url,omitempty" db:"user_documentation_url"`
 	AgentInterfaceURL    *string                   `json:"agent_interface_url,omitempty" db:"agent_interface_url"`
@@ -63,6 +65,8 @@ type Agent struct {
 	ObjectMetadata model.ObjectMetadata `json:"-" db:"-"`
 	CreatedAt      time.Time            `json:"created_at" db:"created_at"`
 	UpdatedAt      time.Time            `json:"updated_at" db:"updated_at"`
+
+	ServiceAccountLinks map[id.ServiceID]id.ServiceAccountID `json:"-" db:"-"`
 }
 
 // Validate performs validation on the Agent entity.
@@ -73,6 +77,15 @@ func (a *Agent) validateFields() error {
 	}
 	if err := a.ObjectMetadata.Validate(); err != nil {
 		return err
+	}
+	if err := model.ValidateIconSVG(a.IconSVG); err != nil {
+		return err
+	}
+
+	for serviceID, accountID := range a.ServiceAccountLinks {
+		if serviceID.IsZero() || accountID.IsZero() {
+			return errors.New("service_account_links keys and values must be nonzero UUIDs")
+		}
 	}
 
 	if a.ExternalID != nil {
@@ -239,6 +252,10 @@ func (a *Agent) Copy() *Agent {
 		canonicalID := *a.CanonicalID
 		copy.CanonicalID = &canonicalID
 	}
+	if a.IconSVG != nil {
+		iconSVG := *a.IconSVG
+		copy.IconSVG = &iconSVG
+	}
 
 	if a.ClientID != nil {
 		clientID := *a.ClientID
@@ -290,6 +307,7 @@ func (a *Agent) Copy() *Agent {
 	copy.RedirectURIs = slices.Clone(a.RedirectURIs)
 	copy.AllowedScopes = slices.Clone(a.AllowedScopes)
 	copy.ClientURIs = slices.Clone(a.ClientURIs)
+	copy.ServiceAccountLinks = maps.Clone(a.ServiceAccountLinks)
 
 	return copy
 }
@@ -359,4 +377,17 @@ func (a *Agent) ValidatePermissionSets() error {
 	}
 
 	return nil
+}
+
+// LinkedAccount returns the service account the agent links at the service. The links must be
+// loaded; unloaded links report none.
+func (a *Agent) LinkedAccount(serviceID id.ServiceID) (id.ServiceAccountID, bool) {
+	accountID, ok := a.ServiceAccountLinks[serviceID]
+	return accountID, ok
+}
+
+// LinksAccount reports whether the agent links exactly this account at the service.
+func (a *Agent) LinksAccount(serviceID id.ServiceID, accountID id.ServiceAccountID) bool {
+	linked, ok := a.LinkedAccount(serviceID)
+	return ok && linked == accountID
 }

@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/open-policy-agent/opa/v1/bundle"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/fscontain"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
 const (
@@ -28,7 +30,6 @@ const (
 // polled: a change needs a restart.
 func (s *source) loadLocal(dirPath string) error {
 	const field = "policy.path"
-	s.localMode = true
 	close(s.sdkReady)
 	dir, err := fscontain.OpenDir(dirPath)
 	if err != nil {
@@ -62,7 +63,11 @@ func (s *source) loadLocal(dirPath string) error {
 		configured: []string{localBundle},
 		activated:  []string{localBundle},
 	}) {
-		close(s.final)
+		s.mu.Lock()
+		rejected := s.lastRejection
+		s.mu.Unlock()
+		return fmt.Errorf("%s.policy.path: %w", s.consumer.ConfigField,
+			&ports.PolicyNotReadyError{Reason: string(rejected.reason), Name: rejected.rule})
 	}
 	return nil
 }

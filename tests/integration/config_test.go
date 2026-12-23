@@ -53,6 +53,67 @@ func loadBrokerExampleConfig(t *testing.T, relativePath string, envVars map[stri
 	return cfg, loader.GetSources()
 }
 
+func readExampleYAML(t *testing.T, relativePath string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(repoPath(t, relativePath))
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, yaml.Unmarshal(raw, &document))
+	return document
+}
+
+// loadBrokerExampleOverlay merges the overlay into the minimal standalone example and loads the
+// result through the production loader.
+func loadBrokerExampleOverlay(t *testing.T, relativePath string) *ports.Config {
+	t.Helper()
+	var merge func(base, overlay map[string]any)
+	merge = func(base, overlay map[string]any) {
+		for key, value := range overlay {
+			nested, isMap := value.(map[string]any)
+			existing, baseIsMap := base[key].(map[string]any)
+			if isMap && baseIsMap {
+				merge(existing, nested)
+				continue
+			}
+			base[key] = value
+		}
+	}
+	merged := readExampleYAML(t, "examples/config/config.minimal.yaml")
+	merge(merged, readExampleYAML(t, relativePath))
+	encoded, err := yaml.Marshal(merged)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), filepath.Base(relativePath))
+	require.NoError(t, os.WriteFile(path, encoded, 0o600))
+	t.Setenv("IDENTITY_BROKER_CONFIG_PATH", path)
+	t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", testJWESigningKey)
+	t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", testEncryptionKey)
+	t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
+	t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Admin-User")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cfg, err := config.NewLoader().GetConfig(ctx)
+	require.NoError(t, err, "the overlay must only use existing broker keys")
+	return cfg
+}
+
+func TestCombinedAuthorizationExamplesLoad(t *testing.T) {
+	t.Run("token-exchange-cel-opa.yaml", func(t *testing.T) {
+		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
+		authorization := loadBrokerExampleOverlay(t, "examples/config/token-exchange-cel-opa.yaml").TokenExchange.Authorization
+		assert.Equal(t, ports.AuthorizationTypeCELOPA, authorization.Type)
+		assert.Contains(t, authorization.CEL.Expression, "client_assertion.sub")
+		assert.Equal(t, "/etc/aib/opa/token-exchange-bootstrap.yaml", authorization.OPA.Policy.ConfigFile)
+	})
+	t.Run("impersonation-cel-opa.yaml", func(t *testing.T) {
+		cfg, _ := loadBrokerExampleConfig(t, "examples/config/impersonation-cel-opa.yaml", nil)
+		rule := cfg.OAuth2AuthServer.Impersonation.Rules[0]
+		assert.Equal(t, ports.AuthorizationTypeCELOPA, rule.Authorization.Type)
+		assert.NotEmpty(t, rule.Authorization.CEL.Expression)
+		assert.Equal(t, "company.impersonation", rule.Authorization.OPA.Package)
+		assert.Equal(t, "/etc/aib/opa/impersonation-bootstrap.yaml", cfg.OAuth2AuthServer.Impersonation.OPA.Policy.ConfigFile)
+	})
+}
+
 func requireYAMLSource(t *testing.T, relativePath string, sources []ports.ConfigSource) {
 	t.Helper()
 
@@ -551,46 +612,11 @@ func TestConfigurationParsesProxyUpstreamTimeoutFromYAML(t *testing.T) {
 // standalone example, loads it through the production loader and checks the Agentgateway route
 // example against the metadata contract (specs/055-incremental-service-authorization FR-017).
 func TestIncrementalAuthorizationExamplesMatchContract(t *testing.T) {
-	readYAML := func(relativePath string) map[string]any {
-		t.Helper()
-		raw, err := os.ReadFile(repoPath(t, relativePath))
-		require.NoError(t, err)
-		var document map[string]any
-		require.NoError(t, yaml.Unmarshal(raw, &document))
-		return document
-	}
-	var merge func(base, overlay map[string]any)
-	merge = func(base, overlay map[string]any) {
-		for key, value := range overlay {
-			nested, isMap := value.(map[string]any)
-			existing, baseIsMap := base[key].(map[string]any)
-			if isMap && baseIsMap {
-				merge(existing, nested)
-				continue
-			}
-			base[key] = value
-		}
-	}
-
-	merged := readYAML("examples/config/config.minimal.yaml")
-	merge(merged, readYAML("examples/config/incremental-authorization.yaml"))
-	encoded, err := yaml.Marshal(merged)
-	require.NoError(t, err)
-	path := filepath.Join(t.TempDir(), "incremental-authorization.yaml")
-	require.NoError(t, os.WriteFile(path, encoded, 0o600))
-	t.Setenv("IDENTITY_BROKER_CONFIG_PATH", path)
-	t.Setenv("IDENTITY_BROKER_JWE_SIGNING_KEY", testJWESigningKey)
-	t.Setenv("IDENTITY_BROKER_ENCRYPTION_MEMORY_RAW_KEY", testEncryptionKey)
-	t.Setenv("IDENTITY_BROKER_SERVER_ENDUSER_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Remote-User")
-	t.Setenv("IDENTITY_BROKER_SERVER_ADMIN_AUTHENTICATION_PREAUTH_PRINCIPAL_HEADER_NAME", "X-Admin-User")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cfg, err := config.NewLoader().GetConfig(ctx)
-	require.NoError(t, err, "the overlay must only use existing broker keys")
+	cfg := loadBrokerExampleOverlay(t, "examples/config/incremental-authorization.yaml")
 	assert.Equal(t, "https://broker.example.com", cfg.Server.EndUser.PublicURL)
 	assert.Equal(t, "local", string(cfg.OAuth2AuthServer.Mode))
 
-	route := readYAML("examples/config/incremental-authorization-agentgateway.yaml")
+	route := readExampleYAML(t, "examples/config/incremental-authorization-agentgateway.yaml")
 	policies := route["binds"].([]any)[0].(map[string]any)["listeners"].([]any)[0].(map[string]any)["routes"].([]any)[0].(map[string]any)["policies"].(map[string]any)
 	jwtAuth := policies["jwtAuth"].(map[string]any)
 	assert.Equal(t, "strict", jwtAuth["mode"])

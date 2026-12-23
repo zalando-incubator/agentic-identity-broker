@@ -79,10 +79,10 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	ctx := context.Background()
 	Expect(fixtures.SeedPlaceholderGrantData(ctx, storage)).To(Succeed())
 
-	f.Repo = fixtures.ServiceWithID(id.NewServiceID().String())
+	f.Repo = fixtures.ServiceWithID(id.NewServiceID())
 	f.Repo.CanonicalID = ptr.To("repo-api")
 	f.Repo.ProtectedResources = []string{authzenRepoResource}
-	f.Wiki = fixtures.ServiceWithID(id.NewServiceID().String())
+	f.Wiki = fixtures.ServiceWithID(id.NewServiceID())
 	f.Wiki.ProtectedResources = []string{authzenOtherResource}
 	for _, service := range []*model.ThirdpartyOAuth2ProviderEntity{f.Repo, f.Wiki} {
 		service.Endpoints.TokenEndpoint = f.Upstream.URL() + "/oauth/token"
@@ -121,7 +121,8 @@ func newAuthZENData(storage *storageadapter.Adapter) *authzenFixture {
 	Expect(f.Storage.Agents().Create(ctx, f.OtherAgent)).To(Succeed())
 
 	f.Grant = &storagedomain.UserGrant{
-		ID: id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
+		PrincipalKind: id.PrincipalKindHuman,
+		ID:            id.NewGrantID(), Principal: f.Principal, AgentID: f.Agent.ID,
 		GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 			fixtures.GrantEntry(f.Reader.ID, f.Repo.ID),
 			fixtures.GrantEntry(f.Writer.ID, f.Repo.ID, f.Wiki.ID),
@@ -332,7 +333,7 @@ func (f *authzenFixture) Exchange(resource string) (int, map[string]any) {
 }
 
 func (f *authzenFixture) SeedSession(service *model.ThirdpartyOAuth2ProviderEntity, scopes []string) {
-	session := fixtures.SessionForServiceWithScopes(f.Principal.String(), service.ID.String(), scopes)
+	session := fixtures.SessionForServiceWithScopes(f.Principal.String(), service.ID, scopes)
 	Expect(f.Storage.UserSessions().Create(context.Background(), session)).To(Succeed())
 }
 
@@ -393,8 +394,9 @@ func (f *authzenFixture) ExpectDenial(resp *helpers.AuthZENResponse, code string
 	Expect(resp.Body).To(Equal(map[string]any{
 		"decision": false,
 		"context": map[string]any{
-			"reason_admin": map[string]any{"code": code},
-			"reason_user":  map[string]any{"consent_url": f.ConsentURL()},
+			"subject_category": "human",
+			"reason_admin":     map[string]any{"code": code},
+			"reason_user":      map[string]any{"consent_url": f.ConsentURL()},
 		},
 	}))
 }

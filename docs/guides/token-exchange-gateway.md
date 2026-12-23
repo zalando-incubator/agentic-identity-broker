@@ -289,6 +289,12 @@ grant_context:
   enabled: true
 ```
 
+`input.context.subject_category` (`human` or `agent`) tells the policy whether the subject is a
+user or an agent acting as itself. With `grant_context.enabled: true` it comes from the broker's
+permit. With `grant_context.enabled: false` it comes from the broker's token-exchange response,
+so it is absent on a request that carries no MCP body, where the policy runs before the exchange.
+ExtProc never defaults or derives it.
+
 The sample policy
 [`examples/policies/capability-tool-map.rego`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/policies/capability-tool-map.rego)
 maps each tool to one capability canonical ID and denies by default:
@@ -352,6 +358,89 @@ sessions:
 ```
 
 The cache is warmed asynchronously at startup and then refreshed by one ETag long-poll loop. A failed refresh, malformed response, missing approval identity, or failed one-time consume denies the request. `ciba_required`, batches, and header-only requests never enter the approval elicitation flow.
+## Agents acting as themselves
+
+An agent can call an MCP with its own token, issued by `client_credentials` or by self-agent
+impersonation. The broker detects it as an agent subject and checks, on every exchange and every
+delegation check, the agent's grant, its coverage of the resource, the agent's service-account
+link and the account's ceiling. It never reads a human grant or session for it. On success the
+exchange returns the linked account's stored JWT, and the gateway forwards it like any other
+exchanged token.
+
+### What the policy sees
+
+Both modes set `input.context.subject_category` to `agent`:
+
+| Mode | Source | `principal` | Agent members |
+|---|---|---|---|
+| `grant_context.enabled: true` | The broker's permit | Absent | `agent.id` and the granted capabilities from the agent's grant |
+| `grant_context.enabled: false` | The exchange response | Absent | The granted permission sets from the exchange response |
+
+With grant context disabled, a request without an MCP body runs the policy before the exchange,
+so `subject_category` is absent there. Write rules that allow a tool for an agent by matching
+`subject_category == "agent"` and a granted capability; a human request keeps every member it
+had before and adds `subject_category: human`.
+
+### Refusals
+
+Nobody can consent for an agent, so the gateway never sends a consent link or a re-authentication
+challenge for one. Every agent-subject refusal is `403` with
+`{"error":"access_denied","error_description":"..."}`, no `WWW-Authenticate` header and no
+JSON-RPC elicitation, and nothing is forwarded. With grant context enabled, `error_description`
+is `delegation denied: <reason code>`, for example `delegation denied: grant_missing`; with it
+disabled, it is the broker's exchange description. The broker's `token_exchange.*` diagnostics
+name the same reason:
+
+| Reason | Repair |
+|---|---|
+| The agent has no grant, or its grant has expired | An administrator saves the agent's self-grant |
+| The grant no longer fits the agent's declaration | An administrator rewrites the self-grant |
+| The grant does not cover the resource or its scopes | An administrator selects a covering capability |
+| The agent links no account at the service | An administrator links a service account on the agent |
+| The account's ceiling does not contain the scopes | An administrator widens the ceiling or narrows the grant |
+| The account is not `ready`, or of an unsupported kind | An administrator replaces the account's credential |
+
+A broker refusal of the gateway's own client assertion by the privileged-client policy depends
+on the grant context mode. With grant context disabled, an agent receives `403 access_denied`
+with the broker's description, for example `privileged client authorization denied by CEL
+policy`, because the broker marks every refusal of an agent's request with
+`subject_category: agent`; for a human subject the same refusal is the generic
+`500 token_exchange_failed`. With grant context enabled, the delegation check refuses the gateway
+first. After a CEL rejection (type `cel` or `cel+opa`) the gateway answers `503 service_unavailable` (`grant context
+unavailable`) for both kinds of subject. After an OPA denial
+(`token_exchange.authorization.type: opa` or `cel+opa`) the refusal is a caller-policy denial, and the gateway
+answers it with a terminal `403 access_denied` for both kinds of subject, without consent
+recovery and without forwarding the request; see
+[OPA caller policy](../reference/token-exchange.md#coordinated-extproc-compatibility).
+Check the gateway's client configuration when an agent sees any of these.
+
+The delegation check does not decrypt the account, so it permits an agent whose account is
+present and whose ceiling fits even when the stored JWT has expired. The exchange then refuses,
+and the gateway forwards nothing. See
+[agent-subject denials](/docs/reference/token-exchange#agent-subject-denials) for the exact
+details and recovery targets.
+
+Agents never obtain human approval. A tool that the policy marks `approval_required` is refused
+for an agent; no approval is created and no token is forwarded.
+
+### Exchange-result reuse
+
+With grant context enabled, the gateway binds a reused exchange result for an agent to the
+agent, the scope set and the grant revision of the permit. After an administrator rewrites the
+grant, the next permit carries a new revision, and the gateway exchanges again instead of
+reusing the earlier result.
+
+### What the MCP receives
+
+The MCP receives the token its issuer signed for the agent, unchanged, so its validation does
+not change. It can tell agents apart only when each agent links its own service account. The
+broker adds no permission sets and no workload attribution to the token. A replaced credential
+or a new link reaches the MCP when the gateway next exchanges, at the latest when its cached
+result lapses after `cache.max_ttl`. With grant context enabled, an expired or withdrawn grant is
+refused once the permit's freshness of at most 60 seconds lapses, even while a cached result is
+fresh. See
+[what an MCP receives for an agent](/docs/concepts/token-exchange#what-an-mcp-receives-for-an-agent).
+
 ## Use a trusted Compose JWT
 
 The Compose gateway trusts upstream JWTs from `http://upstream-oauth2:9001` and broker-issued local JWTs from `http://localhost:3000`.

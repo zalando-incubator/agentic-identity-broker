@@ -36,6 +36,7 @@ type ThirdpartyOAuth2ProviderRecord struct {
 	ClientRegistration           string                      `db:"client_registration"`
 	CredentialSource             string                      `db:"credential_source"`
 	CredentialSourceTransitioned bool                        `db:"credential_source_transitioned"`
+	ClientIdentityEpoch          int64                       `db:"client_identity_epoch"`
 	Flavor                       string                      `db:"oauth2_flavor"`
 	IssuerURI                    string                      `db:"issuer_uri"`
 	EnableDiscovery              bool                        `db:"enable_discovery"`
@@ -293,6 +294,7 @@ func recordToEntity(record *ThirdpartyOAuth2ProviderRecord) (*model.ThirdpartyOA
 		AuthorizationParams: maps.Clone(map[string]string(record.AuthorizationParams)),
 		UpdatedAt:           record.UpdatedAt,
 		Version:             record.Version,
+		ClientIdentityEpoch: record.ClientIdentityEpoch,
 	}
 	if record.IconSVG != nil {
 		source := *record.IconSVG

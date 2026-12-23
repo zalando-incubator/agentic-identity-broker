@@ -1,0 +1,34 @@
+# Restricted managed bootstrap for the OPA stage of token-exchange-cel-opa.yaml.
+# Replace the synthetic endpoint and signer placeholder; mount a real token outside this repository.
+# Only services, bundles, keys, labels and plugins.aib_bearer_token_file are accepted.
+# No decision logs, OPA-native file references, persistence, discovery or policy-time networking.
+services:
+  governance:
+    url: https://policies.example.com
+    credentials:
+      plugin: aib_bearer_token_file
+plugins:
+  aib_bearer_token_file:
+    # Re-read per bundle request for rotation; contained in its own directory, at most 64 KiB.
+    path: /var/run/secrets/token-exchange-bundle/token
+    scheme: Bearer
+bundles:
+  token-exchange:
+    service: governance
+    resource: bundles/token-exchange.tar.gz
+    polling:
+      min_delay_seconds: 30
+      max_delay_seconds: 60
+    size_limit_bytes: 8388608
+    signing:
+      keyid: governance-signing
+keys:
+  governance-signing:
+    algorithm: RS256
+    key: |
+      -----BEGIN PUBLIC KEY-----
+      <replace with the bundle signer's public key>
+      -----END PUBLIC KEY-----
+labels:
+  app: agentic-identity-broker
+  consumer: token-exchange

@@ -1,0 +1,118 @@
+# OAuth2 User Impersonation with CEL and OPA in one rule (RFC 8693)
+#
+# A rule of type cel+opa matches only if its CEL predicate and then its OPA decision allow.
+#
+#   CEL false             the rule does not match, no OPA decision is made, the next rule is tried
+#   OPA deny              the rule does not match, the next rule is tried
+#   error in either one   500 server_error, later rules are not tried
+#
+# The CEL predicate keeps the startup checks and bindings of a cel rule: it must reference an
+# unsigned subject token and the token of each role without an audience, and an unverified email is
+# issued only if the predicate references subject_token.email. A reference in Rego does not count.
+# A rule that changes from opa to cel+opa therefore gets these startup checks.
+#
+# This example is a COMPLETE configuration. Replace the example trust URLs, mount the bootstrap and
+# its token file, and register the target Agents. See impersonation-opa.yaml for the engine and
+# bootstrap settings.
+
+# Logging
+log:
+  level: "info"
+  format: "json"
+
+# Dual-server architecture: end-user and admin on separate ports
+server:
+  enduser:
+    port: 8000
+    bind: "0.0.0.0"
+    public_url: "https://broker.example.com"
+    authentication:
+      preauth:
+        principal_header_name: "X-Remote-User"
+  admin:
+    port: 14000
+    bind: "0.0.0.0"
+    public_url: "https://broker.example.com:14000"
+    authentication:
+      preauth:
+        principal_header_name: "X-Remote-User"
+
+# Storage backend
+storage:
+  backend: postgres
+  postgres:
+    connection_url: "postgresql://broker:broker@localhost:5432/broker?sslmode=disable"
+
+# Encryption for signing key private material
+encryption:
+  memory:
+    # Base64-encoded 32-byte AES-256 key. Fixed dev key — never use in production.
+    # Generate a real one with: openssl rand -base64 32
+    raw_key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+# Third-party OAuth2 token vault. jwe_signing_key is required to seal ephemeral state tokens;
+# impersonation does not use the vault but the broker requires this key to start.
+third_party_oauth2:
+  # Base64-encoded 32-byte key. Fixed dev key — never use in production.
+  jwe_signing_key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+  state_token_ttl: "10m"
+  pkce_verifier_length: 32
+
+# OAuth2 authorization server configuration
+oauth2_authorization_server:
+  # Impersonation requires "local" mode; the broker mints its own tokens.
+  mode: "local"
+
+  # Local section: token issuance configuration (required in local mode).
+  local:
+    issuer_uri: "https://broker.example.com"
+    token_ttl: "1h"
+    # Existing local-token policy receives the audience-selected target as `agent` and owns aud.
+    token_claims_expression: |
+      principal.email == "" ? {"aud": "https://policy.example.com"} : {
+        "aud": "https://policy.example.com", "email": principal.email
+      }
+    signing_keys:
+      # Startup budget for initial signing-key bootstrap in local mode.
+      bootstrap_timeout: 90s
+
+  impersonation:
+    audience_prefix: "https://broker.example.com/impersonation"
+
+    # The shared OPA engine. Required when a rule has type opa or cel+opa.
+    opa:
+      policy:
+        # Exactly one of config_file (managed bundles) and path (local bundle directory).
+        config_file: "/etc/aib/opa/impersonation-bootstrap.yaml"
+        # Local alternative: opa/impersonation-cel-opa/local/ mounted at this path.
+        # path: "/etc/aib/opa/impersonation-bundle"
+
+    rules:
+      - name: "governed-inventory"
+        roles:
+          client_assertion:
+            expected_audience: "https://broker.example.com/oauth2/token"
+            principal_expression: "client_assertion.sub"
+          actor:
+            expected_audience: "broker-impersonation"
+            principal_expression: "actor_token.sub"
+          subject:
+            expected_audience: "broker-impersonation"
+            principal_expression: "subject_token.sub"
+        trusted_issuers:
+          - issuer_uri: "https://identity.example.com"
+            jwks_uri: "https://identity.example.com/jwks.json"
+            allowed_algorithms: ["RS256"]
+            signs_roles: ["client_assertion", "actor", "subject"]
+        authorization:
+          type: cel+opa
+          cel:
+            # Required and explicit. Runs first.
+            expression: 'client_assertion.sub == "gateway-1" && actor_token.sub == "automation-worker"'
+            evaluation_timeout: "100ms"
+          opa:
+            # Runs only if the predicate is true. Only the governance lookup remains in Rego:
+            # data.company.impersonation.result in opa/impersonation-cel-opa/local/governance.rego.
+            package: "company.impersonation"
+            decision: "result"
+            evaluation_timeout: "100ms"

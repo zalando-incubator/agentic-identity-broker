@@ -239,12 +239,18 @@ func expectCredentialSourceFailure(subject *credentialFailureSubject, operation,
 		expectCredentialFailureSafe(subject, string(encoded))
 	}
 	if operation == "automatic_refresh" {
+		// Token release reads the client-ID file before it refreshes, so an unavailable client-ID
+		// file fails at release (specs/20261202-140239-client-id-session-invalidation US2.3).
 		operation = "refresh"
+		stage := "refresh"
+		if subject.fileKey == "client_id_file" {
+			operation, stage = "token_release", "session_lookup"
+		}
 		records, err := subject.logs.Records()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(records).To(ContainElement(SatisfyAll(
 			HaveKeyWithValue("token_exchange.failure_detail", "credential_source_unavailable"),
-			HaveKeyWithValue("token_exchange.failure_stage", "refresh"),
+			HaveKeyWithValue("token_exchange.failure_stage", stage),
 			HaveKeyWithValue("token_exchange.outcome", "infrastructure_error"),
 		)))
 	}
@@ -329,7 +335,7 @@ func credentialFailureTokenExchange(subject *credentialFailureSubject) url.Value
 	Expect(fixtures.SeedPlaceholderGrantData(ctx, subject.journey.Storage, subject.serviceID)).To(Succeed())
 	agent := fixtures.ValidAgent()
 	Expect(subject.journey.Storage.Agents().Create(ctx, agent)).To(Succeed())
-	Expect(subject.journey.Storage.UserGrants().Create(ctx, fixtures.ActiveGrant(subject.journey.Principal, agent.ID.String(), subject.serviceID.String(), []string{"profile"}))).To(Succeed())
+	Expect(subject.journey.Storage.UserGrants().Create(ctx, fixtures.ActiveGrant(subject.journey.Principal, agent.ID, subject.serviceID, []string{"profile"}))).To(Succeed())
 	tokens, err := helpers.BuildTokenExchangeJWTs(subject.journey.Upstream.GetPrivateKeyPEM(), subject.journey.Upstream.URL(), "token-exchange-broker", subject.journey.Principal, agent.ID.String(), "failure-gateway", time.Now())
 	Expect(err).NotTo(HaveOccurred())
 	return url.Values{

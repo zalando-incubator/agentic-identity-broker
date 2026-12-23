@@ -15,6 +15,18 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- Never checks out or executes code from the test run.
     workflows: [Container tests]
     types: [completed]
+  # A pushed implementation chunk starts the next one with the App's token. The route job continues only the PR's latest
+  # result, the named partial chunk, for the maintainer who started the implementation.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Spec Kit pull request number
+        required: true
+        type: string
+      after:
+        description: ID of the partial implementation result to continue
+        required: true
+        type: string
 
 permissions: {}
 
@@ -23,7 +35,7 @@ env:
   AGENTIC_WORKFLOWS_APP_SLUG: ${{ vars.AGENTIC_WORKFLOWS_APP_SLUG }}
 
 concurrency:
-  group: speckit-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+  group: speckit-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || inputs.pr }}
   cancel-in-progress: false
   queue: max
 
@@ -42,7 +54,8 @@ jobs:
         startsWith(github.event.review.body, '/speckit-')) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' &&
         (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success') &&
-        startsWith(github.event.workflow_run.head_branch, 'speckit/issue-'))
+        startsWith(github.event.workflow_run.head_branch, 'speckit/issue-')) ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -58,7 +71,10 @@ jobs:
       review: ${{ steps.route.outputs.review }}
       proposal: ${{ steps.route.outputs.proposal }}
       validation: ${{ steps.route.outputs.validation }}
+      slot: ${{ steps.route.outputs.slot }}
       round: ${{ steps.route.outputs.round }}
+      continuation: ${{ steps.route.outputs.continuation }}
+      chunk: ${{ steps.route.outputs.chunk }}
       tests: ${{ steps.route.outputs.tests }}
       head: ${{ steps.route.outputs.head }}
       error: ${{ steps.route.outputs.error }}
@@ -80,6 +96,8 @@ jobs:
             try {
               const result = await route({ github, context });
               for (const [key, value] of Object.entries(result)) core.setOutput(key, value);
+              // Expressions have no modulo, so the PR or issue number picks one of the four agent slots here.
+              core.setOutput('slot', String(Number(result.pr || result.issue || 0) % 4));
               core.info(`Spec Kit route: ${result.action}`);
             } catch (error) {
               core.setOutput('error', error.message);
@@ -176,6 +194,7 @@ jobs:
     with:
       issue: ${{ fromJSON(needs.route.outputs.issue) }}
       comment: ${{ fromJSON(needs.route.outputs.comment || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -202,6 +221,7 @@ jobs:
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.action == 'clarify' && needs.route.outputs.comment || '0') }}
       review: ${{ fromJSON(needs.route.outputs.action == 'clarify' && needs.route.outputs.review || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -290,6 +310,7 @@ jobs:
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.action == 'plan' && needs.route.outputs.comment || '0') }}
       review: ${{ fromJSON(needs.route.outputs.action == 'plan' && needs.route.outputs.review || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -311,6 +332,7 @@ jobs:
     with:
       phase: tasks
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -344,6 +366,7 @@ jobs:
         data-model.md, contracts/, quickstart.md) and any ADR or API contract drafts. Judge each dimension by what the
         plan commits to build, and report gaps and contradictions in the design, not missing code. Phrase every
         recommended change as an edit to the planning artifacts.
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -365,6 +388,7 @@ jobs:
     with:
       phase: analyze
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -387,6 +411,7 @@ jobs:
     with:
       phase: remediate
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -408,6 +433,7 @@ jobs:
     with:
       phase: reanalyze
       pr: ${{ fromJSON(needs.specify.outputs.created_pr_number || needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -432,6 +458,8 @@ jobs:
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.comment || '0') }}
       validation: ${{ fromJSON(needs.route.outputs.validation || '0') }}
+      continuation: ${{ fromJSON(needs.route.outputs.continuation || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -451,6 +479,7 @@ jobs:
       pull-requests: read
     outputs:
       error: ${{ steps.verify.outputs.error }}
+      status: ${{ steps.verify.outputs.status }}
     steps:
       - name: Checkout trusted verifier only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -468,7 +497,8 @@ jobs:
           script: |
             const { verify } = require('./.github/scripts/speckit-automation.cjs');
             try {
-              await verify({ github, context, comment: process.env.RESULT_COMMENT, phase: process.env.RESULT_PHASE });
+              const result = await verify({ github, context, comment: process.env.RESULT_COMMENT, phase: process.env.RESULT_PHASE });
+              core.setOutput('status', result.status);
             } catch (error) {
               core.setOutput('error', error.message);
               throw error;
@@ -519,13 +549,15 @@ jobs:
             }
 
   # A completed implementation, or a maintainer's /architecture-review, gets the architectural review in this run.
-  # A CI repair does not: the implementation it repairs was already reviewed.
+  # A CI repair does not: the implementation it repairs was already reviewed. Nor does a partial chunk: the run that
+  # completes the implementation reviews all of it.
   review:
     needs: [route, implement, verify]
     if: >-
       always() && needs.route.result == 'success' &&
       (needs.route.outputs.action == 'review' ||
-        (needs.implement.result == 'success' && needs.verify.result == 'success' && needs.route.outputs.validation == ''))
+        (needs.implement.result == 'success' && needs.verify.result == 'success' &&
+          needs.verify.outputs.status == 'complete' && needs.route.outputs.validation == ''))
     permissions:
       actions: read
       checks: read
@@ -536,6 +568,7 @@ jobs:
     with:
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
       comment: ${{ fromJSON(needs.route.outputs.action == 'review' && needs.route.outputs.comment || '0') }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -599,6 +632,7 @@ jobs:
     with:
       phase: remediate-review
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -623,6 +657,7 @@ jobs:
       phase: apply-review
       pr: ${{ fromJSON(needs.route.outputs.pr) }}
       proposal: ${{ fromJSON(needs.route.outputs.proposal) }}
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -681,6 +716,7 @@ jobs:
       focus: >-
         Verify that the findings of the previous architecture review are resolved by the remediation commits,
         and check those commits for new concerns. Keep the review of unchanged code brief.
+      slot: ${{ fromJSON(needs.route.outputs.slot || '0') }}
     secrets:
       COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
       AGENTIC_WORKFLOWS_APP_PRIVATE_KEY: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
@@ -821,9 +857,73 @@ jobs:
               throw error;
             }
 
+  # A verified partial implementation chunk dispatches the next chunk, which queues behind this run.
+  continue:
+    needs: [route, implement, verify]
+    if: always() && needs.implement.result == 'success' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      chunk: ${{ steps.dispatch.outcome == 'success' && steps.target.outputs.chunk || '' }}
+      error: ${{ steps.dispatch.outputs.error || steps.target.outputs.error }}
+    steps:
+      - name: Checkout trusted automation only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Find the chunk to continue
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR: ${{ needs.route.outputs.pr }}
+        with:
+          script: |
+            const { chunkTarget } = require('./.github/scripts/speckit-automation.cjs');
+            try {
+              const target = await chunkTarget({ github, context, pr: process.env.PR });
+              core.setOutput('target', target ? JSON.stringify(target) : '');
+              core.setOutput('chunk', target ? String(target.chunk) : '');
+            } catch (error) {
+              core.setOutput('error', error.message);
+              throw error;
+            }
+      - name: Create an App token that may dispatch workflows
+        id: app
+        if: steps.target.outputs.target != ''
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.AGENTIC_WORKFLOWS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AGENTIC_WORKFLOWS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.repository }}
+          permission-actions: write
+      - name: Dispatch the next chunk
+        id: dispatch
+        if: steps.target.outputs.target != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGET: ${{ steps.target.outputs.target }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const { dispatchChunk } = require('./.github/scripts/speckit-automation.cjs');
+            try {
+              await dispatchChunk({ github, context, target: JSON.parse(process.env.TARGET) });
+            } catch (error) {
+              core.setOutput('error', error.message);
+              throw error;
+            }
+
   report:
     needs: [route, announce, specify, clarify, clarified, plan, tasks, analyze, remediate, reanalyze, implement, verify, approvals,
-      planreview, review, reviewed, fix, verified, apply, rereview, proposals, tests]
+      planreview, review, reviewed, fix, verified, apply, rereview, proposals, tests, continue]
     if: always() && needs.route.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5

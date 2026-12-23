@@ -54,10 +54,15 @@ Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add 
 `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 `just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
 
-Lint also enforces two call rules in production code with `repolint` analyzers:
+Lint also enforces these rules in production code with `repolint` analyzers:
 
 - `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
 - `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+- `handlercomment` (`tools/repolint/handlercomment.go`) rejects a comment of the form `handles <METHOD> <path>` that names a route that `internal/adapters/http/routing/` does not register. It reads the comments of routing and of the packages that routing imports. The diagnostic is at the first route setup function of routing and starts with the file and the line of the comment.
+
+`just lint` also runs `just openapi-routes` (`tools/repolint/cmd/openapiroutes`). It compares the method and the path of each route in `internal/adapters/http/routing/` with the operations of the OpenAPI document of that server, in both directions.
+It reads the routes from the source with the `routetable` analyzer (`tools/repolint/routetable.go`). It fails when a route setup function passes its router to a function outside routing, or uses `Handle`, `HandleFunc`, `Mount`, or a pattern that is not a constant, because it cannot read those routes.
+The exception list permits only the probe routes, which the server registers, and the SPA routes. Do not add an API operation to it.
 
 Domain logic in handlers and anemic domain services need judgment. Lint does not check them.
 
@@ -67,6 +72,7 @@ Paths in this map are relative to `internal/`.
 
 ```
 domain/
+  activity/        Owner-scoped activity entries from the domain event ledger: eligibility, projection, cursor
   agents/          Agent lifecycle and canonical-ID resolution
   approval/        Tool approval lifecycle, rate limiting, and sync
   canonical/       Canonical identifier validation
@@ -85,13 +91,14 @@ domain/
   oauth2server/    Broker OAuth2 authorization-server logic
   oauth2session/   OAuth2 session lifecycle and token vault
   permissionset/   Permission-set lifecycle and resolution
+  policyenvelope/  Shared credential-free HTTP envelope and Agent policy projection
   principal/       Principal context extraction
   security/        Request security context and audit identity
   server/          Server lifecycle configuration
   servicescope/    Virtual Service Scopes, requested services and shared grant coverage
   storage/         Domain data models and endpoint discovery
   thirdparty/      Third-party OAuth2 provider management
-  tokenexchange/   RFC 8693 token exchange, shared GrantResolver, AuthZEN AccessEvaluationService, CEL
+  tokenexchange/   RFC 8693 exchange, shared GrantResolver, AuthZEN evaluation, CEL/OPA caller policy, approval authorization
   trustanchor/     Trust-anchor key-source resolution and local key-set validation
   urivalidation/   Redirect and resource URI validation
 
@@ -100,7 +107,7 @@ ports/             Port contracts; read the `.go` files before editing
   cimd.go           CIMD fetch and client-resolution contracts
   cimd_client.go    Outbound CIMD key, metadata, and assertion contracts
   config.go         ConfigPort and Config
-  impersonation_policy.go  ImpersonationPolicySource and revisions
+  policy.go         Consumer-neutral PolicySource and immutable revisions
   encryption.go     EncryptionPort and branch-key contracts
   jwks.go           JWKSPort and JWKSHealthPort
   jwks_publisher.go JWKSPublisherPort and publisher health contracts
@@ -108,6 +115,7 @@ ports/             Port contracts; read the `.go` files before editing
   oauth2_mode_config.go  Resolved proxy, local, and hybrid OAuth2 config
   oauth2_token_proxy.go  Upstream token request and response contracts
   oauth2server.go   Signing-key and credential contracts
+  principal_policy.go  PrincipalPolicy
   server.go         HealthState
   storage.go        Repository and transaction contracts
   thirdparty_provider.go  ThirdpartyOAuth2ProviderRepository
@@ -120,14 +128,14 @@ adapters/
     noop/          Branch-key manager for the memory encryption backend
   http/
     enduser/       OAuth2 authorize, token, and metadata handlers
-    handlers/      SPA plus admin, approval, consent, and JWKS handlers
+    handlers/      SPA plus admin, activity, approval, consent, and JWKS handlers
     middleware/    Authentication, CORS, CSRF, and audit middleware
     oauth2_sessions/  OAuth2 session management handlers
     routing/       Route registration only
     upstream/      Upstream OAuth2 proxy integration
   jwks/            JWKS fetcher, published-JWKS, static (inline), and file key-set adapters
   jwtauth/         JWT authenticator
-  policy/opa/      Shared impersonation OPA engine and broker-admitted policy revisions
+  policy/opa/      Independent impersonation and token-exchange engines, broker-admitted policy revisions
   storage/
     factory.go     PostgreSQL storage adapter factory
     postgres/      PostgreSQL storage with sqlx and pgx v5
@@ -162,7 +170,7 @@ ptr/               Pointer helper
 
 **AdminHandlers**: `Agents`, `Services`, `ProtectedResources`, `ServiceAccounts`, `PermissionSets`, `ClientCredentials`, `SigningKeys`, `CIMDClientKeys`, `SessionSweep`.
 
-**EnduserHandlers**: consent, session, OAuth2, JWKS, CIMD metadata, approval, and SPA handlers.
+**EnduserHandlers**: consent, activity, session, OAuth2, JWKS, CIMD metadata, approval, and SPA handlers.
 
 ### Routing Signatures
 
@@ -230,6 +238,7 @@ Keep adapter records in adapter packages.
 | OAuth2 | `OAuth2Service`, `OAuth2ModeConfig` | `ports/oauth2*.go` |
 | OAuth2 Server | Signing-key and credential contracts | `ports/oauth2server.go` |
 | CEL | `CELCompilerPort` | `ports/cel.go` |
-| Impersonation Policy | `ImpersonationPolicySource` | `ports/impersonation_policy.go` |
+| Broker Policy | `PolicySource`, `PolicyRevision` | `ports/policy.go` |
 | Outbound CIMD | Key lifecycle, readiness, metadata, and assertion interfaces | `ports/cimd_client.go` |
 | Upstream Token Proxy | `OAuth2TokenProxy` | `ports/oauth2_token_proxy.go` |
+| Principal Policy | `PrincipalPolicy` | `ports/principal_policy.go` |

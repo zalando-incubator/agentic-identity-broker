@@ -55,6 +55,7 @@ Use `docs/ENCRYPTION_INTEGRATION_GUIDE.md` for integration details.
 | `internal/adapters/http/routing/admin.go` | Admin route registration |
 | `internal/adapters/http/routing/enduser.go` | End-user, approval, OAuth2, and SPA routes |
 | `internal/adapters/http/handlers/admin/` | Agents, services, protected resources, service accounts, permission sets, credentials, and key management |
+| `internal/adapters/http/handlers/activity/` | `GET /api/me/activity`: query parsing and the response form. Ownership, eligibility, availability, and attributes are rules of `internal/domain/activity`, not of the handler |
 | `internal/adapters/http/handlers/approval/` | Approval creation, lifecycle, synchronization, and lists |
 | `internal/adapters/http/handlers/consent/` | User info, agent delegation, details, and grants |
 | `internal/adapters/http/enduser/` | OAuth2 authorization, token, and metadata handlers |
@@ -111,9 +112,9 @@ Each instance has independent accepted media types, timeout, and response-size l
 |---|---|
 | `internal/adapters/jwks/` | Upstream refresh through `httprc`. `internal/adapters/jwks/published_adapter.go` serves the broker JWKS to in-process consumers |
 | `internal/adapters/jwtauth/` | Configurable end-user JWT authenticator |
-| `internal/adapters/policy/opa/` | Implements `ports.ImpersonationPolicySource`: the one shared impersonation OPA engine. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md`. Imports no other adapter and nothing from `internal/extproc` |
+| `internal/adapters/policy/opa/` | Implements `ports.PolicySource` for independent impersonation and token-exchange OPA engine instances. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md` and `adrs/20261211-131810-opa-token-exchange-authorization.md`. Imports no other adapter and nothing from `internal/extproc` |
 | `internal/adapters/outboundhttp/` | CIMD HTTP fetcher. Read `adrs/015-cimd-fetcher-architecture.md` for SSRF and redirect controls |
-| `internal/adapters/telemetry/` | OpenTelemetry providers and context-aware logging |
+| `internal/adapters/telemetry/` | OpenTelemetry providers, context-aware logging, and the principal policy with its owner-matchable declaration (`ports.PrincipalPolicy`). A change of the policy ships in two releases: the first only sets `principalPolicyOwnerMatchable` to `false`, the second changes the policy (ADR `20261216-071624-activity-owner-matching-and-pagination`) |
 | `internal/adapters/storage/factory.go` | Constructs the PostgreSQL adapter and returns the repository composite |
 | `internal/adapters/storage/postgres/` | PostgreSQL repositories with `sqlx` and `pgx` |
 
@@ -124,14 +125,15 @@ Its complete scope is in `adrs/031-unverified-subject-unsigned-jwt.md` and Const
 
 For storage changes, read `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`, and `internal/ports/storage.go`.
 Use `docs/STORAGE_EXTENSION_GUIDE.md` to find existing patterns.
-List SQL result columns explicitly. Do not use `SELECT *` or `RETURNING *` in storage adapters.
+List SQL result columns explicitly. Do not use `SELECT *`, `table.*`, or `RETURNING *` in storage adapters.
+Lint enforces this rule. The `sqlprojection` analyzer (`tools/repolint/sqlprojection.go`) rejects a wildcard projection in a constant SQL statement, also one built from concatenated constants, in production and test code.
 Additive schema changes must not break record scans.
 Put schema changes in `migrations/` with go-migrate names.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
 
 Domain-event append, retention, and reference reads live in `internal/adapters/storage/postgres/domain_event.go`.
 Read `specs/20261118-125900-domain-event-ledger/contracts/ports.md` and `adrs/20261202-115313-domain-event-references.md` before changes.
-All PostgreSQL methods use the connection pool, not a transaction from context. Keep ledger ports (`DomainEventAppender`, `DomainEventRetention`) write-only; `DomainEventReferenceReader` is read-only over catalog tables.
+All PostgreSQL methods use the connection pool, not a transaction from context. Keep `DomainEventAppender` and `DomainEventRetention` write-only. `DomainEventOwnerReader` is the only ledger read: it returns the occurrences of one stored principal and has no method that reads across principals. `DomainEventReferenceReader` is read-only over catalog tables. No adapter method updates an occurrence.
 Use explicit-column SQL for test assertions. Store rendered principal values unchanged, and add no principal attributes to storage spans.
 
 ## Tests

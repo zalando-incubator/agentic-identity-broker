@@ -93,10 +93,10 @@ func (j *opaImpersonation) registerAgent(canonicalID string, externalID *id.Exte
 // service, so human consent is ready.
 func (j *opaImpersonation) seedDelegation(principal string) {
 	Expect(j.storage.UserGrants().Create(context.Background(), fixtures.ActiveGrant(
-		principal, j.agent.ID.String(), fixtures.PlaceholderServiceID.String(), []string{"read"},
+		principal, j.agent.ID, fixtures.PlaceholderServiceID, []string{"read"},
 	))).To(Succeed())
 	Expect(j.storage.UserSessions().Create(context.Background(), fixtures.SessionForServiceWithScopes(
-		principal, fixtures.PlaceholderServiceID.String(), []string{"read"},
+		principal, fixtures.PlaceholderServiceID, []string{"read"},
 	))).To(Succeed())
 }
 
@@ -115,8 +115,8 @@ func (j *opaImpersonation) config(rules ...ports.ImpersonationRuleConfig) *ports
 
 // managed adds the shared engine in managed mode with a bootstrap for the named bundles.
 func (j *opaImpersonation) managed(config *ports.Config, startupTimeout time.Duration, bundleNames ...string) *ports.Config {
-	config.OAuth2AuthServer.Impersonation.OPA = ports.ImpersonationOPAEngineConfig{
-		Policy:         ports.ImpersonationOPAPolicyLocation{ConfigFile: j.writeBootstrap("", bundleNames...)},
+	config.OAuth2AuthServer.Impersonation.OPA = ports.OPAEngineConfig{
+		Policy:         ports.OPAPolicyLocation{ConfigFile: j.writeBootstrap("", bundleNames...)},
 		StartupTimeout: startupTimeout,
 	}
 	return config
@@ -212,6 +212,23 @@ func (j *opaImpersonation) buildWith(config *ports.Config, tp *sdktrace.TracerPr
 
 func (j *opaImpersonation) boot(config *ports.Config) {
 	Expect(j.build(config)).To(Succeed())
+}
+
+// bootObserved starts the broker and returns the count of its OPA evaluations for a rule, or for
+// every rule when the name is empty.
+func (j *opaImpersonation) bootObserved(config *ports.Config) func(rule string) int {
+	provider, spans := bootstrap.NewInMemoryTracerProvider()
+	DeferCleanup(func() { Expect(provider.Shutdown(context.Background())).To(Succeed()) })
+	Expect(j.buildWith(config, provider)).To(Succeed())
+	return func(rule string) int {
+		count := 0
+		for _, span := range spans.Ended() {
+			if span.Name() == opaEvaluateSpan && (rule == "" || spanAttribute(span, "impersonation.rule") == rule) {
+				count++
+			}
+		}
+		return count
+	}
 }
 
 func (j *opaImpersonation) targetAudience(agent *storage.Agent) string {
@@ -367,9 +384,9 @@ func (j *opaImpersonation) lastAudit() map[string]any {
 // agentHumanState counts the grants and sessions whose principal is the target agent's UUID.
 func (j *opaImpersonation) agentHumanState() int {
 	principal := id.Principal(j.agent.ID.String())
-	grants, err := j.storage.UserGrants().ListByPrincipalAndAgent(context.Background(), principal, j.agent.ID)
+	grants, err := j.storage.UserGrantQueries().ListByPrincipalAndAgent(context.Background(), principal, j.agent.ID)
 	Expect(err).NotTo(HaveOccurred())
-	sessions, err := j.storage.UserSessions().ListByPrincipal(context.Background(), principal)
+	sessions, err := j.storage.UserSessionQueries().ListByPrincipal(context.Background(), principal)
 	Expect(err).NotTo(HaveOccurred())
 	return len(grants) + len(sessions)
 }

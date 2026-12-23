@@ -56,10 +56,11 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			}
 			// Seed a stored grant independently of consent validation.
 			grant := &storagedomain.UserGrant{
-				ID:         id.NewGrantID(),
-				AgentID:    agentID,
-				Principal:  id.Principal("user@example.com"),
-				ValidUntil: &futureTime,
+				ID:            id.NewGrantID(),
+				AgentID:       agentID,
+				PrincipalKind: id.PrincipalKindHuman,
+				Principal:     id.Principal("user@example.com"),
+				ValidUntil:    &futureTime,
 				GrantedPermissionSets: []storagedomain.GrantedPermissionSetEntry{
 					testCapabilities.Grant(undeclaredSetID, requestedServiceID),
 				},
@@ -107,8 +108,8 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			consentSvc := consent.NewService(
 				agentRepo,
 				newTestProviderService(&MockServiceRepository{}),
-				grantRepo,
-				nil,
+				grantRepo, grantRepo,
+				nil, nil,
 				nil,
 				nil,
 				slog.Default(),
@@ -116,6 +117,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			sessionRepo := &MockSessionRepository{
 				session: &storagedomain.UserSession{
 					ID:                   id.NewSessionID(),
+					PrincipalKind:        id.PrincipalKindHuman,
 					Principal:            id.Principal("user@example.com"),
 					ServiceID:            requestedServiceID,
 					EncryptedAccessToken: []byte("access-token"),
@@ -126,7 +128,7 @@ func TestExchange_RejectsUndeclaredPermissionSets(t *testing.T) {
 			}
 			oauth2SessionService := oauth2session.NewOAuth2SessionService(
 				nil,
-				sessionRepo,
+				sessionRepo, sessionRepo,
 				nil,
 				nil,
 				nil,
@@ -229,7 +231,7 @@ func TestResolveEffectiveScopes_RejectsRemovedDeclaration(t *testing.T) {
 		capabilities:         testCapabilities,
 		permissionSetService: psService,
 		oauth2SessionService: oauth2session.NewOAuth2SessionService(
-			nil, nil, nil, nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			oauth2session.Config{CallbackBaseURL: "https://broker.example.com/"}, slog.New(slog.DiscardHandler),
 		),
 	}
