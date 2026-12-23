@@ -16,7 +16,7 @@ var (
 	errIconContent  = errors.New("icon_svg contains prohibited content")
 )
 
-func ValidateServiceIcon(source *string) error {
+func ValidateIconSVG(source *string) error {
 	if source == nil {
 		return nil
 	}
@@ -239,21 +239,37 @@ func iconXMLWord(value string) (string, string) {
 	return value, ""
 }
 
-func iconQuotedLiteral(value string) (string, bool) {
+func iconQuotedLiteral(value string) (string, string, bool) {
 	trimmed := strings.TrimLeft(value, iconXMLWhitespace)
 	if len(trimmed) == len(value) || len(trimmed) < 2 || trimmed[0] != '\'' && trimmed[0] != '"' {
-		return "", false
+		return "", "", false
 	}
 	end := strings.IndexByte(trimmed[1:], trimmed[0])
 	if end < 0 {
-		return "", false
+		return "", "", false
 	}
-	return trimmed[end+2:], true
+	return trimmed[1 : end+1], trimmed[end+2:], true
+}
+
+// validIconPubidLiteral checks XML 1.0 PubidChar on a PUBLIC identifier.
+func validIconPubidLiteral(value string) bool {
+	for i := range len(value) {
+		c := value[i]
+		if c == ' ' || c == '\r' || c == '\n' ||
+			c >= 'a' && c <= 'z' ||
+			c >= 'A' && c <= 'Z' ||
+			c >= '0' && c <= '9' ||
+			strings.IndexByte("-'()+,./:=?;!*#@$_%", c) >= 0 {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func validIconDoctype(value string) bool {
-	word, rest := iconXMLWord(value)
-	if word != "DOCTYPE" {
+	rest, ok := strings.CutPrefix(value, "DOCTYPE")
+	if !ok || len(rest) == 0 || !strings.ContainsRune(iconXMLWhitespace, rune(rest[0])) {
 		return false
 	}
 	name, rest := iconXMLWord(rest)
@@ -267,17 +283,23 @@ func validIconDoctype(value string) bool {
 	if kind != "SYSTEM" && kind != "PUBLIC" {
 		return false
 	}
-	rest, ok := iconQuotedLiteral(rest)
+	literal, rest, ok := iconQuotedLiteral(rest)
 	if !ok {
 		return false
 	}
 	if kind == "PUBLIC" {
-		rest, ok = iconQuotedLiteral(rest)
+		if !validIconPubidLiteral(literal) {
+			return false
+		}
+		_, rest, ok = iconQuotedLiteral(rest)
 	}
 	return ok && strings.Trim(rest, iconXMLWhitespace) == ""
 }
 
 func validIconDeclaration(instruction []byte) bool {
+	if bytes.IndexByte(instruction, '&') >= 0 {
+		return false
+	}
 	decoder := xml.NewDecoder(io.MultiReader(strings.NewReader("<declaration "), bytes.NewReader(instruction), strings.NewReader("/>")))
 	token, err := decoder.Token()
 	if err != nil {

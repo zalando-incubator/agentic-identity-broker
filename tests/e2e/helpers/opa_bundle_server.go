@@ -34,6 +34,7 @@ type OPABundleServer struct {
 	generation    int
 	failing       bool
 	latency       time.Duration
+	gate          <-chan struct{}
 	expectedToken string
 	requests      map[string]int
 	authorized    map[string]int
@@ -94,6 +95,14 @@ func (s *OPABundleServer) SetFailing(failing bool) {
 	s.failing = failing
 }
 
+// SetGate withholds responses until release closes, or each request is canceled.
+// A nil channel disables the gate for subsequent requests.
+func (s *OPABundleServer) SetGate(release <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gate = release
+}
+
 // SetLatency delays every bundle response.
 func (s *OPABundleServer) SetLatency(latency time.Duration) {
 	s.mu.Lock()
@@ -138,13 +147,21 @@ func (s *OPABundleServer) serve(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/bundles/"), ".tar.gz")
 	s.mu.Lock()
 	s.requests[name]++
-	latency, failing, expected := s.latency, s.failing, s.expectedToken
+	latency, failing, expected, gate := s.latency, s.failing, s.expectedToken, s.gate
 	body, etag := s.bundles[name], s.etags[name]
 	authorized := expected == "" || r.Header.Get("Authorization") == "Bearer "+expected
 	if authorized && expected != "" {
 		s.authorized[name]++
 	}
 	s.mu.Unlock()
+
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-r.Context().Done():
+			return
+		}
+	}
 
 	if latency > 0 {
 		select {

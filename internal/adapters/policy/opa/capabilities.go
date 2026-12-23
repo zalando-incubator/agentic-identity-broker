@@ -126,17 +126,17 @@ func classifyCompileErrors(errs ast.Errors, removed map[string]bool) *rejection 
 }
 
 // decisionRef is the data reference of a rule's decision.
-func decisionRef(ref ports.ImpersonationPolicyDecisionRef) (ast.Ref, error) {
+func decisionRef(ref ports.PolicyDecisionRef) (ast.Ref, error) {
 	return ast.ParseRef("data." + ref.Package + "." + ref.Decision)
 }
 
 // decisionPresence reports, per rule, whether an exact rule lookup finds the decision. A value
 // only in data documents or only rules nested below the reference do not count.
-func (c *candidateCompilation) decisionPresence(decisions []ports.ImpersonationPolicyDecisionRef) map[string]bool {
+func (c *candidateCompilation) decisionPresence(decisions []ports.PolicyDecisionRef) map[string]bool {
 	present := make(map[string]bool, len(decisions))
 	for _, decision := range decisions {
 		ref, err := decisionRef(decision)
-		present[decision.Rule] = err == nil && len(c.compiler.GetRulesExact(ref)) > 0
+		present[decision.Name] = err == nil && len(c.compiler.GetRulesExact(ref)) > 0
 	}
 	return present
 }

@@ -1170,3 +1170,18 @@ func TestValidateTokenRefreshHealthMetricsConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateTokenExchangeClaimExtractionTimeout(t *testing.T) {
+	for timeout, valid := range map[time.Duration]bool{
+		0: true, 10 * time.Millisecond: true, 5 * time.Second: true,
+		-time.Millisecond: false, 9 * time.Millisecond: false, 5*time.Second + time.Nanosecond: false,
+	} {
+		err := validateTokenExchangeConfig(&ports.TokenExchangeConfig{ClaimExtraction: ports.ClaimExtractionConfig{EvaluationTimeout: timeout}}, &ports.SecurityConfig{})
+		if valid {
+			require.NoError(t, err, "timeout %s", timeout)
+			continue
+		}
+		require.Error(t, err, "timeout %s", timeout)
+		require.Contains(t, err.Error(), "token_exchange.claim_extraction.evaluation_timeout")
+	}
+}

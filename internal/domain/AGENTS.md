@@ -49,7 +49,8 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 | `internal/domain/servicescope/` | Virtual Service Scope grammar, requested-service resolution, shared grant coverage and requested-service evaluation (ADR 20261106-141214-virtual-service-scopes) | `Parse()`, `Resolver`, `Cover()`, `Evaluator` |
 | `internal/domain/storage/` | Domain data models and endpoint discovery | `Agent`, `UserGrant`, `UserSession` |
 | `internal/domain/thirdparty/` | Third-party OAuth2 provider management | `ThirdpartyOAuth2ProviderService` |
-| `internal/domain/tokenexchange/` | RFC 8693 token exchange and CEL evaluation | `TokenExchangeService` |
+| `internal/domain/policyenvelope/` | Shared credential-free HTTP envelope and Agent projection for broker policy consumers | `RequestAttributes`, `Build`, `AgentContext` |
+| `internal/domain/tokenexchange/` | RFC 8693 exchange, shared grant resolution, AuthZEN evaluation, CEL/OPA caller policy and approval authorization | `TokenExchangeService`, `GrantResolver`, `AccessEvaluationService`, `CallerPolicy`, `ApprovalAuthorizationService` |
 | `internal/domain/trustanchor/` | Trust-anchor key-source resolution and local key-set validation | `ResolveKeySetSource()`, `ParseLocalKeySet()` |
 | `internal/domain/urivalidation/` | Redirect and resource URI validation | `IsRegisteredRedirectURI()`, `RedirectURIClientKind`, `IsAgentRedirectURIHostPattern()`, `MatchesRedirectURI()`, `MatchesAgentRedirectURI()`, `NormalizeResourceURI()` |
 

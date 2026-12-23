@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -117,6 +119,94 @@ type AgentRequest struct {
 	RedirectURIs         []string                    `json:"redirect_uris,omitempty"`
 	AllowedScopes        []string                    `json:"allowed_scopes,omitempty"`
 	ClientURIs           []string                    `json:"client_uris,omitempty"`
+	IconSVG              *string                     `json:"icon_svg,omitempty"`
+
+	iconSVGProvided bool
+}
+
+var errIconSVGInvalidUTF8 = errors.New("icon_svg must contain 1 to 65536 UTF-8 bytes")
+
+// validateIconSVGWireUTF8 decodes the effective last case-insensitive icon_svg
+// JSON string strictly so malformed raw UTF-8 and unpaired UTF-16 surrogates
+// fail instead of being replaced with U+FFFD by encoding/json.
+func validateIconSVGWireUTF8(data []byte) error {
+	decoder := jsontext.NewDecoder(bytes.NewReader(data), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+	token, err := decoder.ReadToken()
+	if err != nil {
+		return errIconSVGInvalidUTF8
+	}
+	if token.Kind() != '{' {
+		return nil
+	}
+	var lastRaw jsontext.Value
+	for decoder.PeekKind() != '}' {
+		name, err := decoder.ReadToken()
+		if err != nil {
+			return errIconSVGInvalidUTF8
+		}
+		if strings.EqualFold(name.String(), "icon_svg") {
+			value, err := decoder.ReadValue()
+			if err != nil {
+				return errIconSVGInvalidUTF8
+			}
+			lastRaw = value.Clone()
+			continue
+		}
+		if err := decoder.SkipValue(); err != nil {
+			return errIconSVGInvalidUTF8
+		}
+	}
+	if len(lastRaw) == 0 {
+		return nil
+	}
+	var strict string
+	if err := jsonv2.Unmarshal(lastRaw, &strict); err != nil {
+		return errIconSVGInvalidUTF8
+	}
+	return nil
+}
+
+// UnmarshalJSON decodes icon value and presence with the same JSON key matching.
+func (req *AgentRequest) UnmarshalJSON(data []byte) error {
+	type requestFields AgentRequest
+	var decoded struct {
+		requestFields
+		IconSVG **string `json:"icon_svg"`
+	}
+	// Omission leaves a pointer to nil; explicit null clears the outer pointer.
+	decoded.IconSVG = &decoded.requestFields.IconSVG
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*req = AgentRequest(decoded.requestFields)
+	if decoded.IconSVG == nil {
+		req.IconSVG = nil
+		req.iconSVGProvided = true
+	} else {
+		req.IconSVG = *decoded.IconSVG
+		req.iconSVGProvided = req.IconSVG != nil
+	}
+	if req.IconSVG != nil {
+		if err := validateIconSVGWireUTF8(data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// agentRequestDecodeMessage replaces type errors, which name the Go types that
+// decode the request, with the offending request member. Syntax and read errors
+// keep their messages.
+func agentRequestDecodeMessage(err error) string {
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case !errors.As(err, &typeErr):
+		return err.Error()
+	case typeErr.Field == "":
+		return "request body must be a JSON object"
+	default:
+		return typeErr.Field + " has an invalid JSON type"
+	}
 }
 
 func (req AgentRequest) toAgent(serviceReqs []storage.ServiceRequirement, permissionSets []storage.AgentPermissionSetEntry, links map[id.ServiceID]id.ServiceAccountID) *storage.Agent {
@@ -135,6 +225,7 @@ func (req AgentRequest) toAgent(serviceReqs []storage.ServiceRequirement, permis
 		RedirectURIs:         req.RedirectURIs,
 		AllowedScopes:        req.AllowedScopes,
 		ClientURIs:           req.ClientURIs,
+		IconSVG:              req.IconSVG,
 	}
 }
 
@@ -171,14 +262,15 @@ type AgentResponse struct {
 	RedirectURIs         []string                           `json:"redirect_uris,omitempty"`
 	AllowedScopes        []string                           `json:"allowed_scopes,omitempty"`
 	ClientURIs           []string                           `json:"client_uris,omitempty"`
+	IconSVG              *string                            `json:"icon_svg,omitempty"`
 	Metadata             *ObjectMetadataResponse            `json:"metadata,omitempty"`
 	CreatedAt            string                             `json:"created_at"`
 	UpdatedAt            string                             `json:"updated_at"`
 }
 
-// maxAgentWriteBody admits the largest valid metadata, with every annotation
-// byte escaped as \u00XX, beside the other Agent fields.
-const maxAgentWriteBody = 512 * 1024
+// maxAgentWriteBody admits maximum metadata annotations and icon source, with
+// every byte escaped as \u00XX, beside the other Agent fields.
+const maxAgentWriteBody = 1 << 20
 
 // ErrorResponse represents an error response.
 type ErrorResponse struct {
@@ -206,6 +298,11 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentRequest
 	if err := json.Unmarshal(body, &req); err != nil {
+		if errors.Is(err, errIconSVGInvalidUTF8) {
+			h.logger.WarnContext(r.Context(), "agent reconciliation validation failed", "error", errors.New("invalid agent definition"))
+			h.writeError(r.Context(), w, http.StatusBadRequest, "validation failed", errIconSVGInvalidUTF8.Error())
+			return
+		}
 		h.logger.WarnContext(r.Context(), "failed to decode request body", "error", errors.New("request body must be an AgentCreateRequest"))
 		h.writeError(r.Context(), w, http.StatusBadRequest, "invalid request body", "request body must be an AgentCreateRequest")
 		return
@@ -244,7 +341,7 @@ func (h *AgentsHandler) ReconcileAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	_, canonicalPresent := fields["canonical_id"]
 	rawExternal, externalPresent := fields["external_id"]
-	input := agents.ReconcileInput{CanonicalIDPresent: canonicalPresent, ExternalIDPresent: externalPresent, ExternalIDNull: externalPresent && bytes.Equal(rawExternal, []byte("null"))}
+	input := agents.ReconcileInput{CanonicalIDPresent: canonicalPresent, ExternalIDPresent: externalPresent, ExternalIDNull: externalPresent && bytes.Equal(rawExternal, []byte("null")), IconSVGPresent: req.iconSVGProvided}
 	links, ok := h.requestServiceAccountLinks(w, r, req.ServiceAccountLinks)
 	if !ok {
 		return
@@ -299,8 +396,13 @@ func (h *AgentsHandler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	var req AgentRequest
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
-		h.logger.WarnContext(ctx, "failed to decode request body", "error", err)
-		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		if errors.Is(err, errIconSVGInvalidUTF8) {
+			h.writeError(ctx, w, http.StatusBadRequest, "validation failed", errIconSVGInvalidUTF8.Error())
+			return
+		}
+		message := agentRequestDecodeMessage(err)
+		h.logger.WarnContext(ctx, "failed to decode request body", "error", errors.New(message))
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", message)
 		return
 	}
 	metadata, ok := h.requestMetadata(w, r, body)
@@ -413,14 +515,19 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentWriteBody)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", "request body exceeds limit or cannot be read")
 		return
 	}
 
 	var req AgentRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		h.logger.WarnContext(ctx, "failed to decode request body", "error", err)
-		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
+		if errors.Is(err, errIconSVGInvalidUTF8) {
+			h.writeError(ctx, w, http.StatusBadRequest, "validation failed", errIconSVGInvalidUTF8.Error())
+			return
+		}
+		message := agentRequestDecodeMessage(err)
+		h.logger.WarnContext(ctx, "failed to decode request body", "error", errors.New(message))
+		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", message)
 		return
 	}
 
@@ -467,7 +574,7 @@ func (h *AgentsHandler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	agent.UpdatedAt = time.Now().UTC()
 
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	if err := h.agentService.Update(ctx, parsedAgentID, agent, agents.UpdateInput{ClearClientID: clearClientID, CanonicalIDPresent: canonicalIDPresent}); err != nil {
+	if err := h.agentService.Update(ctx, parsedAgentID, agent, agents.UpdateInput{ClearClientID: clearClientID, CanonicalIDPresent: canonicalIDPresent, IconSVGPresent: req.iconSVGProvided}); err != nil {
 		h.handleDomainError(w, r, "UpdateAgent", err)
 		return
 	}
@@ -548,6 +655,7 @@ func (h *AgentsHandler) ListAgents(w http.ResponseWriter, r *http.Request) {
 				ClientID:    clientIDToString(agent.ClientID),
 				DisplayName: agent.DisplayName,
 				Description: agent.Description,
+				IconSVG:     agent.IconSVG,
 				CreatedAt:   agent.CreatedAt.UTC().Format(time.RFC3339),
 				UpdatedAt:   agent.UpdatedAt.UTC().Format(time.RFC3339),
 			}
@@ -630,6 +738,7 @@ func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMa
 		RedirectURIs:         agent.RedirectURIs,
 		AllowedScopes:        agent.AllowedScopes,
 		ClientURIs:           slices.Sorted(slices.Values(agent.ClientURIs)),
+		IconSVG:              agent.IconSVG,
 		ServiceAccountLinks:  make(map[string]string, len(agent.ServiceAccountLinks)),
 		Metadata:             objectMetadataResponse(agent.ObjectMetadata),
 		CreatedAt:            agent.CreatedAt.UTC().Format(time.RFC3339),
