@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,33 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
+
+var tokenExchangeAuthorizationKeys = []string{"type", "opa.policy.config_file", "opa.policy.path", "opa.startup_timeout", "opa.package", "opa.decision", "opa.evaluation_timeout"}
+
+const tokenExchangeOPAEnvPrefix = "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_OPA_"
+
+// rejectUnknownTokenExchangeOPAEnv applies the closed OPA key set to environment names, so a
+// misspelled variable fails startup instead of selecting a default. It reports the name only.
+func rejectUnknownTokenExchangeOPAEnv() error {
+	var unknown []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(name, tokenExchangeOPAEnvPrefix) {
+			continue
+		}
+		relative := strings.ToLower(strings.TrimPrefix(name, "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_"))
+		if !slices.ContainsFunc(tokenExchangeAuthorizationKeys, func(key string) bool {
+			return strings.ReplaceAll(key, ".", "_") == relative
+		}) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	return fmt.Errorf("token_exchange.authorization.opa: unsupported environment variable %s", strings.Join(unknown, ", "))
+}
 
 var ledgerEnvPaths = map[string]string{
 	"IDENTITY_BROKER_DOMAIN_EVENTS_ENABLED":              configutil.Key("domain_events", "enabled"),
@@ -64,6 +92,9 @@ func (l *Loader) GetConfig(ctx context.Context) (*ports.Config, error) {
 
 	// Phase 2: Load .env files
 	if err := l.loadEnvFiles(); err != nil {
+		return nil, err
+	}
+	if err := rejectUnknownTokenExchangeOPAEnv(); err != nil {
 		return nil, err
 	}
 
@@ -325,8 +356,12 @@ func (l *Loader) setDefaults() {
 	// expected_audience defaults to the well-known "token-exchange-broker" value.
 	// Operators can override it to match whatever audience their JWTs carry.
 	l.v.SetDefault(configutil.Key("token_exchange", "expected_audience"), tokenexchange.DefaultBrokerAudience)
+	for _, relative := range tokenExchangeAuthorizationKeys {
+		_ = l.v.BindEnv(configutil.Key(strings.Split("token_exchange.authorization."+relative, ".")...), "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_"+strings.ToUpper(strings.ReplaceAll(relative, ".", "_")))
+	}
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "expected_audience"), "IDENTITY_BROKER_TOKEN_EXCHANGE_EXPECTED_AUDIENCE")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "claim_extraction", "agent_subject_expression"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_AGENT_SUBJECT_EXPRESSION")
+	_ = l.v.BindEnv(configutil.Key("token_exchange", "claim_extraction", "evaluation_timeout"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLAIM_EXTRACTION_EVALUATION_TIMEOUT")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "client_assertion", "issuer_uri"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_ISSUER_URI")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "client_assertion", "expected_audience"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_EXPECTED_AUDIENCE")
 	_ = l.v.BindEnv(configutil.Key("token_exchange", "client_assertion", "jwks_uri"), "IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_JWKS_URI")
@@ -541,6 +576,10 @@ func (l *Loader) loadYAML(skipCredentialFiles bool) (map[string]ports.Credential
 		}
 	}
 
+	if err := validateTokenExchangeOPAKeys(l.v.Get(configutil.Key("token_exchange", "authorization", "opa")), false); err != nil {
+		return nil, err
+	}
+
 	// Get all keys from the config file
 	keys := l.v.AllKeys()
 	for i, key := range keys {
@@ -732,9 +771,13 @@ func (l *Loader) validateSecurePattern(value string) error {
 }
 
 func unmarshalConfig(v *viper.Viper) (ports.Config, error) {
+	// Viper's decode input omits empty maps and nulls; reject removed keys before that projection.
+	if err := validateTokenExchangeOPAKeys(v.Get(configutil.Key("token_exchange", "authorization", "opa")), false); err != nil {
+		return ports.Config{}, err
+	}
 	var cfg ports.Config
 	if err := v.Unmarshal(&cfg, func(c *mapstructure.DecoderConfig) {
-		c.DecodeHook = mapstructure.ComposeDecodeHookFunc(rejectNumericDurationHook(), rejectNonSequenceSubjectCategoriesHook(), rejectUnsupportedRuleOPAKeysHook(), c.DecodeHook)
+		c.DecodeHook = mapstructure.ComposeDecodeHookFunc(rejectTokenExchangeOPAKeysHook(), rejectNumericDurationHook(), rejectNonSequenceSubjectCategoriesHook(), rejectUnsupportedRuleOPAKeysHook(), c.DecodeHook)
 		c.DecodeNil = true
 	}); err != nil {
 		if keyErr, path := findUnsupportedRuleOPAKey(err, ""); keyErr != nil {
@@ -750,6 +793,92 @@ func unmarshalConfig(v *viper.Viper) (ports.Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func rejectTokenExchangeOPAKeysHook() mapstructure.DecodeHookFuncType {
+	configType := reflect.TypeOf(ports.TokenExchangeOPAConfig{})
+	return func(from reflect.Type, to reflect.Type, data any) (any, error) {
+		if to == configType {
+			if err := validateTokenExchangeOPAKeys(data, true); err != nil {
+				return nil, err
+			}
+		}
+		return data, nil
+	}
+}
+
+func validateTokenExchangeOPAKeys(raw any, checkValues bool) error {
+	const base = "token_exchange.authorization.opa"
+	if raw == nil {
+		return nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		if !checkValues {
+			return nil
+		}
+		return fmt.Errorf("%s: must be an object", base)
+	}
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		value := values[key]
+		switch key {
+		case "policy_url", "policy_path":
+			return fmt.Errorf("%s.%s: removed placeholder; use opa.policy.config_file or opa.policy.path", base, key)
+		case "policy":
+			if value == nil {
+				continue
+			}
+			policy, valid := value.(map[string]any)
+			if !valid {
+				if !checkValues {
+					continue
+				}
+				return fmt.Errorf("%s.policy: must be an object", base)
+			}
+			policyKeys := make([]string, 0, len(policy))
+			for name := range policy {
+				policyKeys = append(policyKeys, name)
+			}
+			sort.Strings(policyKeys)
+			for _, name := range policyKeys {
+				if name != "config_file" && name != "path" {
+					return fmt.Errorf("%s.policy.%s: unsupported key", base, name)
+				}
+				if checkValues && policy[name] != nil {
+					if _, valid := policy[name].(string); !valid {
+						return fmt.Errorf("%s.policy.%s: must be a string", base, name)
+					}
+				}
+			}
+		case "startup_timeout", "evaluation_timeout":
+			if !checkValues {
+				continue
+			}
+			switch duration := value.(type) {
+			case time.Duration:
+			case string:
+				if _, err := time.ParseDuration(duration); err != nil {
+					return fmt.Errorf("%s.%s: must be a duration string", base, key)
+				}
+			default:
+				return fmt.Errorf("%s.%s: must be a duration string", base, key)
+			}
+		case "package", "decision":
+			if checkValues && value != nil {
+				if _, valid := value.(string); !valid {
+					return fmt.Errorf("%s.%s: must be a string", base, key)
+				}
+			}
+		default:
+			return fmt.Errorf("%s.%s: unsupported key", base, key)
+		}
+	}
+	return nil
 }
 
 // rejectNonSequenceSubjectCategoriesHook rejects explicit null, scalars, maps and non-string
@@ -961,6 +1090,14 @@ func (l *Loader) bindFlags() error {
 		cliKeys = append(cliKeys, "request_context.trace.response_enabled")
 	}
 
+	for _, relative := range tokenExchangeAuthorizationKeys {
+		name := "token_exchange.authorization." + relative
+		if flag := l.cmd.Flags().Lookup(name); flag != nil && flag.Changed {
+			l.v.Set(configutil.Key(strings.Split(name, ".")...), flag.Value.String())
+			cliKeys = append(cliKeys, name)
+		}
+	}
+
 	// Bind token refresh flags, including explicitly supplied zero values for validation.
 	if l.cmd.Flags().Changed("token_refresh.lookahead_duration") {
 		lookahead, _ := l.cmd.Flags().GetDuration("token_refresh.lookahead_duration")
@@ -1034,6 +1171,10 @@ func (l *Loader) bindFlags() error {
 		expression, _ := l.cmd.Flags().GetString("token_exchange.claim_extraction.agent_subject_expression")
 		l.v.Set(configutil.Key("token_exchange", "claim_extraction", "agent_subject_expression"), expression)
 		cliKeys = append(cliKeys, "token_exchange.claim_extraction.agent_subject_expression")
+	}
+	if flag := l.cmd.Flags().Lookup("token_exchange.claim_extraction.evaluation_timeout"); flag != nil && flag.Changed {
+		l.v.Set(configutil.Key("token_exchange", "claim_extraction", "evaluation_timeout"), flag.Value.String())
+		cliKeys = append(cliKeys, "token_exchange.claim_extraction.evaluation_timeout")
 	}
 
 	// Record CLI source if any flags were set

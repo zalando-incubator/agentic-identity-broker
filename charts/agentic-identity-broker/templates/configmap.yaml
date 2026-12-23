@@ -257,13 +257,44 @@ data:
         {{- with .claimExtraction.agentSubjectExpression }}
         agent_subject_expression: {{ . | quote }}
         {{- end }}
+        {{- with .claimExtraction.evaluationTimeout }}
+        evaluation_timeout: {{ . | quote }}
+        {{- end }}
       authorization:
-        type: {{ .authorization.type | quote }}
+        {{- $type := .authorization.type | default "cel" }}
+        type: {{ $type | quote }}
+        {{- if ne $type "opa" }}
+        {{- $cel := .authorization.cel | default dict }}
         cel:
-          expression: {{ .authorization.cel.expression | quote }}
-          {{- if .authorization.cel.evaluationTimeout }}
-          evaluation_timeout: {{ .authorization.cel.evaluationTimeout | quote }}
+          {{- if or (eq $type "cel") (hasKey $cel "expression") }}
+          expression: {{ ternary $cel.expression "true" (hasKey $cel "expression") | quote }}
           {{- end }}
+          evaluation_timeout: {{ $cel.evaluationTimeout | default "100ms" | quote }}
+        {{- end }}
+        {{- if ne $type "cel" }}
+        {{- with .authorization.opa }}
+        opa:
+          policy:
+            {{- if .policy.configFile }}
+            config_file: {{ .policy.configFile | quote }}
+            {{- end }}
+            {{- if .policy.path }}
+            path: {{ .policy.path | quote }}
+            {{- end }}
+          {{- if .startupTimeout }}
+          startup_timeout: {{ .startupTimeout | quote }}
+          {{- end }}
+          {{- if .package }}
+          package: {{ .package | quote }}
+          {{- end }}
+          {{- if .decision }}
+          decision: {{ .decision | quote }}
+          {{- end }}
+          {{- if .evaluationTimeout }}
+          evaluation_timeout: {{ .evaluationTimeout | quote }}
+          {{- end }}
+        {{- end }}
+        {{- end }}
     {{- end }}
 
     {{- $trustMaterial := .Values.broker.security.trustMaterial }}

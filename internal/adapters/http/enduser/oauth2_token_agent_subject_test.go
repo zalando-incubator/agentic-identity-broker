@@ -72,8 +72,10 @@ func TestAgentSubjectExchangeSuccessRendersTheStoredJWTAndAuditsTheAccount(t *te
 	assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "token_exchange.outcome", "token_exchange.recovery_action",
 		"token_exchange.recovery_target", "token_exchange.exchange_kind", "token_exchange.service.id", "token_exchange.subject_category",
 		"token_exchange.agent.id", "token_exchange.grant.id", "token_exchange.grant.version", "token_exchange.service_account.id",
-		"excess_scopes"}, recordKeys(record))
+		"service_id", "agent_id", "grant_id", "excess_scopes"}, recordKeys(record))
 	assert.Equal(t, "token_exchange.token.exchanged", record["event"])
+	assert.Equal(t, record["token_exchange.agent.id"], record["agent_id"])
+	assert.Equal(t, record["token_exchange.grant.id"], record["grant_id"])
 	assert.Equal(t, "INFO", record["level"])
 	assert.Equal(t, "agent", record["token_exchange.subject_category"])
 	assert.Equal(t, []any{"write"}, record["excess_scopes"])
