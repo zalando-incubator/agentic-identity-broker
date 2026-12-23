@@ -43,20 +43,15 @@ Every answer below comes from #478, #475 or a merged contract. The source is nam
 - Q: Does a broker-signed credential have a status other than `ready`? → A: Not from an expiry: a private key and a client secret state none, so `credential_expires_at` is `null` and the derived status is `ready`. Source: ADR `20261125-154231-service-accounts-stored-jwt` decision 6.
 - Q: Is the refresh token of a provider response used? → A: No. A service-account session never holds a refresh token and is never refreshed with one. A refresh token in a token response is discarded. **(merged contract)** Source: ADR `20261218-132438-agent-subject-token-exchange` decisions 8 and 9.
 
-### Open questions for the maintainer
+### Maintainer answers 2026-12-23
 
-The design does not decide these five points. Each is written into this specification with the recommended answer, and each place is marked **(open Q*n*)**. The specification is not final until the maintainer answers them.
+The design does not decide these five points. The maintainer accepted the recommended answer for each in the specification session on 2026-12-23.
 
-- **Q1 — Renewal.** #478 says expiry is handled "by re-minting in the background, the same mechanism that refreshes user sessions". #475 says "Re-mint on expiry". The merged ADR `20261218-132438-agent-subject-token-exchange` decision 9 keeps background refresh and the sweep's refresh pass on human sessions only, and treats a service-account session as a cache that is never an authority. Is renewal in this feature on demand only, or also in the background?
-  **Recommended**: on demand only. The exchange obtains a new token when the cached one has expired or expires within a fixed margin of 60 seconds. No background job requests tokens for agents. Reason: a background request would obtain provider tokens for an agent without the request-time checks having just passed, and step 3 made those checks the only authority; on demand, the cost is one provider call per agent, service and hour on the request path.
-- **Q2 — Where `scope` travels for the `private_key` format.** Google reads `scope` as a claim inside the assertion. RFC 7523 §2.1 defines `scope` as a parameter of the token request. #475 says "`scope` = effective scopes" without saying which.
-  **Recommended**: `google_service_account_json` puts `scope` in the assertion as Google requires; `private_key` sends `scope` as the request parameter of RFC 7523 §2.1 and adds no `scope` claim.
-- **Q3 — How a `client_credentials` account sends its client secret.** #478 names two variants, a client secret and `private_key_jwt`. It does not say whether the secret travels in the `Authorization` header (`client_secret_basic`) or in the request body (`client_secret_post`).
-  **Recommended**: `token_endpoint_auth_method` accepts `client_secret_basic` (the default when a `client_secret` is given), `client_secret_post` and `private_key_jwt`. Reason: providers that accept only one of the two secret transports are common, and the member already exists in the design.
-- **Q4 — A token that carries fewer scopes than requested.** The design covers a provider that ignores narrowing and returns more. It does not cover a token response whose `scope` lacks a requested scope.
-  **Recommended**: refuse. The token is not handed out and not cached; the exchange fails with the class "provider response invalid". Reason: the token cannot do what the grant covers, and caching it would hide a ceiling that is declared wider than the provider allows. This mirrors the human path, where a session without the effective provider scopes is not usable.
-- **Q5 — Showing a failed token request on the account's status.** #478 lists "last mint error class" among the facts of the status resource, and step 1 FR-015 reserved room for it. #475 does not list it.
-  **Recommended**: include it. The status resource gains the class and time of the last failed token request and the time of the last successful one. The derived `status` stays `ready`: a failed request never makes the account `failed`, because a `failed` account is denied without a new attempt and could not recover by itself. Recording these facts does not change the account's version or ETag. This needs one migration.
+- Q: Is a service-account token renewed on demand only, or also in the background? → A: On demand only. The exchange obtains a new token when the cached one has expired or expires within a fixed margin of 60 seconds. No background job requests tokens for agents: it would obtain provider tokens without the request-time checks having just passed, and step 3 made those checks the only authority. #478 says "re-minting in the background, the same mechanism that refreshes user sessions"; ADR `20261218-132438-agent-subject-token-exchange` decision 9 keeps background refresh on human sessions, and this answer follows it. Rejected alternative: a background renewal pass. Recorded in FR-025, User Story 5 Scenario 1.
+- Q: Where does `scope` travel for the `private_key` format? → A: As the `scope` request parameter of RFC 7523 §2.1, with no `scope` claim in the assertion. Only `google_service_account_json` puts `scope` in the assertion, as Google requires. Recorded in FR-018.
+- Q: How does a `client_credentials` account send its client secret? → A: `token_endpoint_auth_method` accepts `client_secret_basic` (the default when a `client_secret` is given), `client_secret_post` and `private_key_jwt`. Recorded in FR-007.
+- Q: What happens when a token response states a `scope` that lacks a requested scope? → A: The token is refused: not handed out, not cached, and the exchange fails with the class "provider response invalid". This mirrors the human path, where a session without the effective provider scopes is not usable. Rejected alternative: hand the narrower token out. Recorded in FR-022, User Story 5 Scenario 7.
+- Q: Does this feature show a failed token request on the account's status? → A: Yes. The status resource gains the class and time of the last failed token request and the time of the last successful one. The derived `status` stays `ready`: a failed request never makes the account `failed`, because a `failed` account is denied without a new attempt and could not recover by itself. Recording these facts does not change the account's version or ETag, and needs one migration. Recorded in FR-015, API-005, DB-002, User Story 5 Scenario 9.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -142,15 +137,15 @@ Provider tokens live about an hour. The broker obtains a new one when the cached
 
 **Acceptance Scenarios**:
 
-1. **Given** an agent with a cached token that has expired or is within the renewal margin, **When** its self token is exchanged, **Then** the token endpoint receives a new request and the agent receives the new token with its lifetime. **(open Q1)**
+1. **Given** an agent with a cached token that has expired or is within the renewal margin, **When** its self token is exchanged, **Then** the token endpoint receives a new request and the agent receives the new token with its lifetime.
 2. **Given** a token endpoint that returns a token whose stated `scope` contains more than was requested, **When** an agent's self token is exchanged, **Then** the exchange succeeds, the token is returned, and the audit record of the exchange lists the additional scopes as `excess_scopes`.
 3. **Given** a token endpoint that is unreachable, times out or answers `429` or `5xx`, **When** an agent's self token is exchanged, **Then** the exchange answers with a server error whose diagnostic is "provider unavailable", no token is returned or cached, an earlier token is not handed out in its place, and the next exchange after the endpoint recovers succeeds.
 4. **Given** a token endpoint that rejects the client or the assertion (`invalid_client`, `unauthorized_client`), **When** an agent's self token is exchanged, **Then** the exchange answers with a server error whose diagnostic is "provider rejected the client", and the audit record names the service account and no credential.
 5. **Given** a token endpoint that rejects the request for another reason (`invalid_scope`, `invalid_grant`), **When** an agent's self token is exchanged, **Then** the exchange answers with a server error whose diagnostic is "provider rejected the request", and the provider's error code is recorded without its free-text description.
 6. **Given** a token endpoint that answers success with a malformed or oversized body, without an access token, or with a token type other than `Bearer`, **When** an agent's self token is exchanged, **Then** the exchange answers with a server error whose diagnostic is "provider response invalid" and nothing is cached.
-7. **Given** a token endpoint that returns a token whose stated `scope` lacks a requested scope, **When** an agent's self token is exchanged, **Then** the token is not returned and not cached and the exchange answers with a server error whose diagnostic is "provider response invalid". **(open Q4)**
+7. **Given** a token endpoint that returns a token whose stated `scope` lacks a requested scope, **When** an agent's self token is exchanged, **Then** the token is not returned and not cached and the exchange answers with a server error whose diagnostic is "provider response invalid".
 8. **Given** a token endpoint that is down and an agent with a valid grant, link and ceiling, **When** the gateway asks the delegation check, **Then** the check permits, makes no outbound call and reads no credential; only the exchange fails.
-9. **Given** an account whose last token request failed, **When** an administrator reads the account's status, **Then** the status is `ready` and shows the class and time of the last failed request; after the next successful request it shows the time of the last success and no failure. **(open Q5)**
+9. **Given** an account whose last token request failed, **When** an administrator reads the account's status, **Then** the status is `ready` and shows the class and time of the last failed request; after the next successful request it shows the time of the last success and no failure.
 
 ### Edge Cases
 
@@ -343,7 +338,7 @@ The response shape is the one of step 3, unchanged. The MCP reads "Q4 plan" with
 
 **Step 6 — 10:20:00: `report-reader` calls again.** The cached token has 39 minutes left. The broker returns `ya29.…reader-1` with `expires_in: 2404` and sends nothing to Google.
 
-**Step 7 — 10:59:30: `report-reader` calls again.** The cached token has 34 seconds left, less than the renewal margin of 60 seconds **(open Q1)**. The broker signs a new assertion, receives `ya29.…reader-2` and replaces the session.
+**Step 7 — 10:59:30: `report-reader` calls again.** The cached token has 34 seconds left, less than the renewal margin of 60 seconds. The broker signs a new assertion, receives `ya29.…reader-2` and replaces the session.
 
 **Step 8 — a provider that ignores narrowing.** Had the token endpoint in step 4 answered with `"scope": "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.readonly"`, the exchange would still succeed, and its audit record would carry `"excess_scopes": ["https://www.googleapis.com/auth/drive"]`.
 
@@ -421,7 +416,7 @@ Content-Type: application/json
 { "access_token": "eyJ…directory-1", "token_type": "Bearer", "expires_in": 3600, "scope": "directory:read" }
 ```
 
-`scope` travels as the request parameter of RFC 7523 §2.1 and not as a claim **(open Q2)**.
+`scope` travels as the request parameter of RFC 7523 §2.1 and not as a claim.
 
 **Observable result**: the agent receives `eyJ…directory-1` with `expires_in: 3600`. The assertion never leaves the connection to the identity provider.
 
@@ -508,7 +503,7 @@ Cache-Control: no-store
 
 The broker's audit record of the exchange carries `subject_category: agent`, `agent_id`, `service_account_id: 990e8400-e29b-41d4-a716-446655440050`, the diagnostic detail `provider_rejected`, the dependency `provider` and the provider's error code `invalid_grant`. It carries neither the assertion nor the provider's description. Nothing is cached.
 
-**Step 3 — 11:06: Morgan reads the status.** **(open Q5)**
+**Step 3 — 11:06: Morgan reads the status.**
 
 ```http
 GET /api/services/880e8400-e29b-41d4-a716-446655440040/service-accounts/990e8400-e29b-41d4-a716-446655440050/status HTTP/1.1
@@ -563,7 +558,7 @@ Content-Type: application/json
 - **FR-004**: A `private_key` credential MUST carry `issuer`, `subject`, `audience`, `token_endpoint`, `algorithm`, `key_id` and `private_key_pem`, each non-empty. `algorithm` MUST be `RS256` or `ES256`. `token_endpoint` MUST satisfy the rules the broker applies to a service's token endpoint URL.
 - **FR-005**: A private key, in any credential of this feature, MUST be one unencrypted PEM-encoded key that parses as an RSA key of at least 2048 bits or as an EC key on curve P-256. An RSA key signs with RS256 only and a P-256 key with ES256 only; a stated `algorithm` that does not fit the key MUST be refused. An encrypted PEM, several PEM blocks, a public key, a certificate and any other key type MUST be refused. A size limit MUST be checked before parsing.
 - **FR-006**: A `google_service_account_json` credential MUST carry `service_account_json`. It MUST pass the checks of spec 018 (size at most 32 KB before parsing, valid JSON, `type` equal to `service_account`, non-empty `client_email`, `private_key`, `token_uri` and `client_id`), its `private_key` MUST satisfy FR-005 as an RSA key, its `private_key_id` MUST be non-empty, and its `token_uri` MUST satisfy the same URL rules as FR-004. Members of the JSON that this feature does not use are stored unchanged and never interpreted.
-- **FR-007**: A `client_credentials` credential MUST carry `client_id` and exactly one of two authentications: a `client_secret`, or `token_endpoint_auth_method: private_key_jwt` with `private_key_pem` (FR-005) and `key_id`. With a secret, `token_endpoint_auth_method` MAY state `client_secret_basic` (the default) or `client_secret_post` **(open Q3)**. A credential with both, with neither, or with a method that does not fit what it carries MUST be refused.
+- **FR-007**: A `client_credentials` credential MUST carry `client_id` and exactly one of two authentications: a `client_secret`, or `token_endpoint_auth_method: private_key_jwt` with `private_key_pem` (FR-005) and `key_id`. With a secret, `token_endpoint_auth_method` MAY state `client_secret_basic` (the default) or `client_secret_post`. A credential with both, with neither, or with a method that does not fit what it carries MUST be refused.
 - **FR-008**: Every refused write MUST store nothing, MUST leave an existing account unchanged, and MUST answer with a constant message per failed rule that names the member and never contains the submitted key, secret, JSON, or a part of them. Errors of the parsing libraries MUST NOT be returned or logged.
 - **FR-009**: An update that carries a credential MUST replace the stored credential in place, whatever its format within the account's kind, recompute the summary and the derived narrowing, and raise the account version, as in step 1. An update without a credential MUST keep it. **(merged contract)**
 - **FR-010**: The ceiling of an account of either kind MUST stay a non-empty list of unique, non-empty scopes, compared literally as a set. The broker MUST NOT compare the ceiling with anything inside the credential and MUST NOT ask the provider what the credential may obtain.
@@ -577,25 +572,25 @@ Content-Type: application/json
 - **FR-012**: A key fingerprint MUST be computed from the public key only, MUST change whenever the key changes, and MUST be equal for equal keys. A client secret MUST have no fingerprint and no other derived value in any representation.
 - **FR-013**: `narrowing` MUST be derived and not settable: `none` for `signed_jwt`, and a value meaning "by requested scope" for `private_key`, `google_service_account_json` and `client_credentials`.
 - **FR-014**: The derived status of an account whose credential states no expiry MUST be `ready`, with `credential_expires_at` `null`. A failed token request MUST NOT change the derived status.
-- **FR-015** **(open Q5)**: The status resource MUST show, for an account that has requested tokens, the time of the last successful token request and, when the most recent request failed, its time and failure class (FR-027). A success MUST clear the failure. Replacing the credential MUST clear both. Recording these facts MUST NOT change the account's version, ETag or last-change time and MUST NOT be audited as an administrative change. They MUST NOT take part in any authorization decision or in the reuse rule.
+- **FR-015**: The status resource MUST show, for an account that has requested tokens, the time of the last successful token request and, when the most recent request failed, its time and failure class (FR-027). A success MUST clear the failure. Replacing the credential MUST clear both. Recording these facts MUST NOT change the account's version, ETag or last-change time and MUST NOT be audited as an administrative change. They MUST NOT take part in any authorization decision or in the reuse rule.
 
 **Token requests**
 
 - **FR-016**: The Token Source interface of step 3 MUST stay as merged: a source receives the account and the effective scopes and returns the access token, its type, its expiry when known and the scopes the token carries; sources are registered by kind. The `jwt_bearer` source MUST serve all three formats, with `signed_jwt` behaving exactly as today, and a `client_credentials` source MUST be added. **(merged contract)**
 - **FR-017**: A token request MUST be made only inside an exchange that passed every request-time check of step 3 (grant, staleness, coverage, link, ceiling, account status), and only when no reusable session exists. The delegation check MUST make no token request and MUST NOT read or decrypt a credential.
 - **FR-018**: For `private_key` and `google_service_account_json` the broker MUST sign one assertion per token request and present it with the JWT-bearer grant of RFC 7523 §2.1. The assertion MUST be signed RS256 or ES256 as the key requires, MUST carry the key ID in its header, MUST carry issue and expiry times with a lifetime of at most one hour, and MUST carry a unique identifier.
-  - `private_key`: issuer, subject and audience are the credential's; the request goes to the credential's token endpoint; the effective scopes travel as the `scope` request parameter **(open Q2)**.
+  - `private_key`: issuer, subject and audience are the credential's; the request goes to the credential's token endpoint; the effective scopes travel as the `scope` request parameter.
   - `google_service_account_json`: the issuer is the service-account e-mail, the audience is the JSON's `token_uri`, there is no subject, and the effective scopes travel as the `scope` claim of the assertion; the request goes to `token_uri`.
 - **FR-019**: For `client_credentials` the broker MUST request a token with the client-credentials grant of RFC 6749 §4.4 at the token endpoint of the account's service, with the effective scopes as `scope`, authenticated with the account's client ID and its secret in the configured way, or with a `private_key_jwt` client assertion signed with the account's key that names the client ID as issuer and subject, carries the key ID, and follows the audience and lifetime rules of the broker's existing client assertions.
 - **FR-020**: The scopes requested MUST be exactly the effective scopes of the request, sorted and without duplicates. The broker MUST NOT request the ceiling, a superset, or a default scope. When the effective scopes are empty, the request MUST carry no scope.
 - **FR-021**: The broker MUST accept a token response only when it is a success with a body of bounded size that parses and carries a non-empty access token of type `Bearer`. It MUST NOT follow a redirect. It MUST bound the time of the request. It MUST discard a refresh token and every other member it does not use.
-- **FR-022**: The scopes a token carries MUST be taken from the response's `scope` when it states one and MUST otherwise be the requested scopes. Scopes carried beyond the effective scopes MUST NOT fail the exchange and MUST be recorded as `excess_scopes` in its audit record. A stated `scope` that lacks a requested scope MUST fail the request as "provider response invalid" **(open Q4)**.
+- **FR-022**: The scopes a token carries MUST be taken from the response's `scope` when it states one and MUST otherwise be the requested scopes. Scopes carried beyond the effective scopes MUST NOT fail the exchange and MUST be recorded as `excess_scopes` in its audit record. A stated `scope` that lacks a requested scope MUST fail the request as "provider response invalid".
 - **FR-023**: The token request built for the JWT-bearer grant MUST be separable from how its assertion is produced, so that a later feature can present a stored JWT (`use: assertion`, #477) through the same request. This feature MUST NOT offer that.
 
 **Sessions, reuse and renewal**
 
 - **FR-024**: A token obtained by this feature MUST be kept as the service-account session of (agent, service) under the unchanged rules of step 3: one per agent and service, encrypted under the service's context, bound to the account, the account version and the effective scopes it was requested for, never holding a refresh token. Reuse MUST compare the scopes requested, not the scopes the provider reported. **(merged contract)**
-- **FR-025** **(open Q1)**: Renewal MUST happen on demand: an exchange that finds the session's token expired, or expiring within a fixed margin of 60 seconds, MUST obtain a new token and replace the session. A token whose lifetime the provider did not state MUST NOT be reused for a later exchange. Background refresh and the sweep's refresh pass MUST keep selecting human sessions only; the sweep's removal rules for service-account sessions stay as in step 3. A `signed_jwt` session keeps today's rule: reused until the stated `exp`, never renewed.
+- **FR-025**: Renewal MUST happen on demand: an exchange that finds the session's token expired, or expiring within a fixed margin of 60 seconds, MUST obtain a new token and replace the session. A token whose lifetime the provider did not state MUST NOT be reused for a later exchange. Background refresh and the sweep's refresh pass MUST keep selecting human sessions only; the sweep's removal rules for service-account sessions stay as in step 3. A `signed_jwt` session keeps today's rule: reused until the stated `exp`, never renewed.
 - **FR-026**: A failed token request MUST leave the existing session as it is and MUST cache nothing. An expired token MUST never be handed out because a renewal failed.
 
 **Failures**
@@ -644,9 +639,9 @@ erDiagram
         bytes credential "encrypted document"
         json credential_summary
         int version
-        timestamp last_token_success_at "open Q5"
-        timestamp last_token_failure_at "open Q5"
-        string last_token_failure_class "open Q5"
+        timestamp last_token_success_at
+        timestamp last_token_failure_at
+        string last_token_failure_class
     }
     Agent {
         uuid id PK
@@ -673,7 +668,7 @@ erDiagram
     ServiceAccountSession }o--|| ServiceAccount : "obtained from"
 ```
 
-No entity is added. `ServiceAccount` gains a kind, three credential shapes and, if Q5 is accepted, three status facts. `ServiceAccountSession` is unchanged.
+No entity is added. `ServiceAccount` gains a kind, three credential shapes and three status facts. `ServiceAccountSession` is unchanged.
 
 **Activity / Flow Diagram** (exchange for an agent subject after the request-time checks of step 3 have passed):
 
@@ -735,7 +730,7 @@ Changes are formalized in `api/admin/openapi.yaml` and approved by the maintaine
 - **API-002**: The write-only credential gains the shapes `private_key`, `google_service_account_json` (both with `format`, fixed by #478) and the `client_credentials` credential (`client_id`, and `client_secret` or `token_endpoint_auth_method` with `private_key_pem` and `key_id`, fixed by #478). The `client_credentials` credential carries no `format` in #478; the merged schema discriminates credentials by `format` alone. How the contract selects the shape for `client_credentials` (by `kind` at the request level, as #478 writes, or by a `format` on every credential, as the merged schema does) is an approval item. **(merged contract differs)**
 - **API-003**: `CredentialSummary` gains one shape per new credential (FR-011). The same discriminator question as API-002 applies to the `client_credentials` summary.
 - **API-004**: `narrowing` gains one value for "by requested scope"; proposed name `scope`.
-- **API-005** **(open Q5)**: `ServiceAccountStatus` gains an optional object for the last token request (proposed: `last_token_request` with `succeeded_at`, `failed_at`, `failure_class`). `status` and `failure_reason` keep their values and meaning.
+- **API-005**: `ServiceAccountStatus` gains an optional object for the last token request (proposed: `last_token_request` with `succeeded_at`, `failed_at`, `failure_class`). `status` and `failure_reason` keep their values and meaning.
 - **API-006**: The validation-error examples gain one example per new rule (FR-004 to FR-007). The messages `credential.format must be signed_jwt` and `kind must be jwt_bearer` change to name the accepted values.
 - **API-007**: The request-body limit of service-account writes stays 512 KiB; the Google JSON limit is 32 KB and a PEM limit is fixed in the contract (proposed: 16384 bytes).
 - **API-008**: The Admin API version is raised by a minor version (proposed `4.5.0`): every change adds members or enum values. The End-User API changes only if the description of exchange failures for agent subjects needs the token-request classes; no member is added there.
@@ -744,7 +739,7 @@ Changes are formalized in `api/admin/openapi.yaml` and approved by the maintaine
 ### Database Requirements *(if applicable)*
 
 - **DB-001**: Credentials of the new shapes are stored in the existing encrypted credential column as a credential document discriminated inside the ciphertext, as ADR `20261125-154231-service-accounts-stored-jwt` decision 4 prepared. The summary column holds the new summaries. No migration is needed for kinds and formats: the set of kinds is enforced in the domain. **(merged contract)**
-- **DB-002** **(open Q5)**: If Q5 is accepted, one numbered, atomic up/down migration after `065` adds the nullable facts of FR-015. Writing them MUST NOT touch the account's version or last-change time. Its down direction drops them and changes no account.
+- **DB-002**: One numbered, atomic up/down migration after `065` adds the nullable facts of FR-015. Writing them MUST NOT touch the account's version or last-change time. Its down direction drops them and changes no account.
 - **DB-003**: Service-account sessions need no schema change.
 - **DB-004**: Every new or changed repository operation is tested against PostgreSQL with the production migrations, in both directions for a migration.
 
@@ -786,9 +781,9 @@ Changes are formalized in `api/admin/openapi.yaml` and approved by the maintaine
 
 - The agent-subject path of step 3 is merged and in effect; this feature changes nothing before the Token Source is called and nothing in the response shape.
 - A provider's token endpoint for the `client_credentials` kind is the token endpoint of the service the account is attached to, including one the broker learned through discovery.
-- The assertion lifetime is a fixed five minutes, as for the broker's existing client assertions; the renewal margin is a fixed 60 seconds (open Q1).
+- The assertion lifetime is a fixed five minutes, as for the broker's existing client assertions; the renewal margin is a fixed 60 seconds.
 - The broker adds no backoff of its own after a failed token request. Concurrent requests share one attempt, and the gateway's existing exchange cooldown bounds repeated attempts.
 - A PEM key may be in PKCS#8, PKCS#1 (RSA) or SEC1 (EC) form, as provider consoles issue them.
 - The summary values `issuer`, `subject`, `audience`, `client_id` and `client_email` identify machines, not people. If a deployment puts a person's identifier there, the logging standard's rules for principals apply, and planning decides the rendering with the standard's owner.
 - The E2E tests use a mock token endpoint reachable under the URL rules that test configuration allows for a service's token endpoint.
-- Out of scope: `use: assertion` for a stored JWT and keyless accounts (#477); the one-time administrator sign-in (#474); GitHub Apps (#476); service-account context in the token-exchange policy (#713); the usable/stale status of agent grants in the admin API (#767), which reuses step 3's denial codes and gains none from this feature; a strict mode that refuses excess scopes; domain-wide delegation; background renewal (open Q1); the admin UI.
+- Out of scope: `use: assertion` for a stored JWT and keyless accounts (#477); the one-time administrator sign-in (#474); GitHub Apps (#476); service-account context in the token-exchange policy (#713); the usable/stale status of agent grants in the admin API (#767), which reuses step 3's denial codes and gains none from this feature; a strict mode that refuses excess scopes; domain-wide delegation; background renewal; the admin UI.

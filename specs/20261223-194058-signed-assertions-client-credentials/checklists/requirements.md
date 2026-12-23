@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- Five questions that the design does not decide are open for the maintainer. They are listed in the spec under "Open questions for the maintainer" and marked **(open Q1)** to **(open Q5)** where the recommended answer is applied. The item "No [NEEDS CLARIFICATION] markers remain" stays unchecked until they are answered.
+- The five questions the design left open (renewal, where `scope` travels for `private_key`, client-secret transport, a token with fewer scopes than requested, the last token request on the status resource) were answered by the maintainer on 2026-12-23 and are recorded in the spec's Clarifications section.
 - The spec names wire members, HTTP exchanges and RFC grant types. The repository's spec template and Constitution Principle XIV require them (API and example-journey sections), so they do not count as implementation leakage. Member names that #478 does not fix are proposals for API approval at planning.
 - The discriminator of the `client_credentials` credential (API-002, API-003) differs between #478 and the merged Admin API schema and is an approval item for planning.
