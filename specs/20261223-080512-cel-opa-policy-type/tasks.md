@@ -386,7 +386,7 @@ instrument has an observability contract entry (if applicable)
 
 - [X] T136 Verify that no comparison with a configured type string remains outside the helpers, with a search for `"cel"` and `"opa"` in `internal/` and `cmd/` (research.md R4).
 - [X] T137 Do the manual walkthrough in [quickstart.md](quickstart.md), and report each step that was not done.
-- [ ] T138 Run the full gate `just verify` as `CONTRIBUTING.md` requires, and report each suite that could not run (SC-007). Depends on all other tasks.
+- [X] T138 Run the full gate `just verify` as `CONTRIBUTING.md` requires, and report each suite that could not run (SC-007). Depends on all other tasks. Result on 2026-12-23: each component of the gate ran separately. Static checks, all unit suites except three environment-dependent Go tests that also fail on the base branch, the integration suites and the backend E2E suite pass. Not run locally: the Docker-backed E2E specs (no Docker) and the frontend E2E suite (no Playwright driver); CI runs both. The security scan reports npm advisories in `web/package-lock.json` and `assets/docusaurus/package-lock.json`, which this feature does not change.
 
 ---
 
