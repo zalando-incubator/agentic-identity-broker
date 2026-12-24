@@ -22,7 +22,7 @@
 
 **Approval gate**: T022 records the maintainer's decision on approval items A1, A2, D1–D7, S1 and ADR1 of plan.md. The maintainer approved all of them in the planning session on 2026-12-23. D2, D6, SR-002 and SR-003 were revised after that date, and the maintainer confirmed the revisions on 2026-12-24. D8 to D10 and the extended ADR1 come from the architecture review of 2026-12-24, and the maintainer confirmed them on the same day. No task after Phase 2 starts before T022 is recorded.
 
-**Future Work**: research R23 (a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host) is outside this feature, except that a `client_credentials` account never sends to such an endpoint (T079). The redirects that the human code exchange and refresh follow (research R23) are outside it too. No issue is filed until the maintainer decides.
+**Future Work**: research R23 (a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host) is outside this feature, except that a `client_credentials` account never sends to such an endpoint (T079). The redirects that the human code exchange and refresh follow (research R23) are outside it too. The maintainer approved an issue for each on 2026-12-24: [#779](https://github.com/zalando-incubator/agentic-identity-broker/issues/779) (`token_uri`) and [#778](https://github.com/zalando-incubator/agentic-identity-broker/issues/778) (redirects).
 
 ---
 

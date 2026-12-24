@@ -96,7 +96,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 
 The member names that the spec marks as proposals (API-002 to API-005, API-007, API-008) are covered by A1, A2 and D1.
 
-**Finding outside the feature** (research R23): the write of a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host. This plan does not change that write; D8 keeps a `client_credentials` account from sending anything to such an endpoint. A second finding: the human code exchange and refresh follow redirects with credentials. The maintainer decides whether to file an issue.
+**Finding outside the feature** (research R23): the write of a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host. This plan does not change that write; D8 keeps a `client_credentials` account from sending anything to such an endpoint. A second finding: the human code exchange and refresh follow redirects with credentials. Both are filed as future work: [#779](https://github.com/zalando-incubator/agentic-identity-broker/issues/779) and [#778](https://github.com/zalando-incubator/agentic-identity-broker/issues/778).
 
 ## Project Structure
 
