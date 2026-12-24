@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const (
@@ -28,6 +30,7 @@ func requireCategory(t *testing.T, err error, want Category) *Error {
 }
 
 func TestResolveKeySetSourceStructuralRules(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.trust-directory.relative-path")
 	tests := []struct {
 		name    string
 		anchor  AnchorRef
@@ -139,7 +142,10 @@ func TestResolveKeySetSourceStructuralRules(t *testing.T) {
 			}
 			_, err := ResolveKeySetSource(anchor, tc.input)
 			anchorErr := requireCategory(t, err, tc.want)
-			if tc.message != "" {
+			switch {
+			case tc.name == "rule 4: relative jwks_file":
+				assert.Equal(t, tc.message, evidence.Fact(t, "relative_path_error", anchorErr.Error()))
+			case tc.message != "":
 				assert.Equal(t, tc.message, anchorErr.Error())
 			}
 		})
@@ -184,6 +190,7 @@ func TestResolveKeySetSourceKinds(t *testing.T) {
 }
 
 func TestResolveKeySetSourceRefreshBounds(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.file.default-refresh-bounds")
 	tests := []struct {
 		name   string
 		anchor AnchorKind
@@ -216,7 +223,18 @@ func TestResolveKeySetSourceRefreshBounds(t *testing.T) {
 				JWKSFile: testTrustDir + "/a.json", TrustDirectory: testTrustDir, MinRefresh: tc.min, MaxRefresh: tc.max,
 			})
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, source.Refresh)
+			switch tc.name {
+			case "client assertion defaults":
+				assert.Equal(t, tc.want, evidence.Fact(t, "client_assertion_defaults", source.Refresh))
+			case "impersonation defaults":
+				assert.Equal(t, tc.want, evidence.Fact(t, "impersonation_defaults", source.Refresh))
+			case "minimum above one hour lifts the default maximum":
+				assert.Equal(t, tc.want, evidence.Fact(t, "two_hour_minimum_bounds", source.Refresh))
+			case "JWT pre-authentication is fixed":
+				assert.Equal(t, tc.want, evidence.Fact(t, "jwt_preauth_bounds", source.Refresh))
+			default:
+				assert.Equal(t, tc.want, source.Refresh)
+			}
 			assert.Positive(t, source.Refresh.Min)
 			assert.LessOrEqual(t, source.Refresh.Min, source.Refresh.Max)
 		})

@@ -89,7 +89,7 @@ var _ = Describe("Client-ID session invalidation on the sessions page", Label("c
 	})
 
 	// Scenario US3.3 from specs/20261202-140239-client-id-session-invalidation/spec.md
-	It("should show Login required for an invalidated session and start provider authorization on Login", func() {
+	It("should show Login required for an invalidated session and start provider authorization on Login", example("third-party-sessions.page.client-id-login-required"), func() {
 		Expect(sessionsPage.NavigateToSessions(ctx)).To(Succeed())
 		Eventually(func() (string, error) {
 			return sessionsPage.SessionStatusBadge(ctx, serviceName)

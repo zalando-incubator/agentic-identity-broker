@@ -23,6 +23,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtauth"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func testLogger() *slog.Logger {
@@ -610,6 +611,7 @@ func TestJWXAuthenticator_NoExpAcceptedWhenVerificationNone(t *testing.T) {
 }
 
 func TestJWXAuthenticator_NoExpRejectedWhenVerificationJWKS(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.jwt.no-expiry")
 	_, jwksBytes, signingKey := generateTestKeyPair(t)
 	jwksServer := startMockJWKSServer(t, jwksBytes)
 

@@ -38,6 +38,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/extproc/helpers"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/livingdoc"
 )
 
 // testLogger provides consistent logging for test setup and teardown.
@@ -119,7 +120,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		})
 
 		// Scenario 1.1 from specs/027-extproc-otel/spec.md
-		It("US1-S1: extracts W3C traceparent from agentgateway and creates linked span", func() {
+		It("US1-S1: extracts W3C traceparent from agentgateway and creates linked span", example("observability-and-audit.extproc.trace-joined"), func() {
 			client, conn := env.NewExtProcClient()
 			defer conn.Close() //nolint:errcheck // test cleanup
 
@@ -138,7 +139,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			Expect(exchangeSpan).NotTo(BeNil(), "expected extproc.token_exchange span")
 
 			// Verify the span is linked to the incoming trace (same trace ID)
-			Expect(exchangeSpan.SpanContext().TraceID().String()).To(Equal(traceID),
+			Expect(fact("span_trace_id", exchangeSpan.SpanContext().TraceID().String())).To(Equal(traceID),
 				"span must inherit the incoming trace ID from traceparent header")
 		})
 
@@ -168,7 +169,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		})
 
 		// Scenario 1.3 from specs/027-extproc-otel/spec.md
-		It("US1-S3: injects trace context into outbound HTTP request to Identity Broker", func() {
+		It("US1-S3: injects trace context into outbound HTTP request to Identity Broker", example("observability-and-audit.extproc.trace-passed-on"), func() {
 			client, conn := env.NewExtProcClient()
 			defer conn.Close() //nolint:errcheck // test cleanup
 
@@ -186,7 +187,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 			traceparentHeader := lastHeaders.Get("Traceparent")
 			Expect(traceparentHeader).NotTo(BeEmpty(),
 				"safe HTTP transport must inject W3C trace context into outbound requests")
-			Expect(traceparentHeader).To(HavePrefix("00-"+traceID),
+			Expect(fact("outbound_traceparent", traceparentHeader)).To(HavePrefix("00-"+traceID),
 				"injected traceparent must carry the incoming trace ID")
 
 			// Verify parent-child linkage: the outbound traceparent's parent-id must differ
@@ -223,7 +224,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		})
 
 		// Scenario 1.4 from specs/027-extproc-otel/spec.md
-		It("US1-S4: records error outcome on token exchange failure", func() {
+		It("US1-S4: records error outcome on token exchange failure", example("observability-and-audit.extproc.broker-failure"), func() {
 			env.MockTokenExchange.WithError(400, "invalid_grant")
 
 			client, conn := env.NewExtProcClient()
@@ -231,13 +232,13 @@ var _ = Describe("ExtProc Telemetry", func() {
 
 			response := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(response.GetImmediateResponse()).NotTo(BeNil())
-			Expect(int32(response.GetImmediateResponse().GetStatus().GetCode())).To(Equal(int32(500)),
+			Expect(livingdoc.Fact("status", int32(response.GetImmediateResponse().GetStatus().GetCode()))).To(Equal(int32(500)),
 				"broker errors without a recovery URI keep the generic HTTP 500 mapping")
 
 			exchangeSpan := findSpan(spanRecorder, "extproc.token_exchange")
 			Expect(exchangeSpan).NotTo(BeNil(), "expected extproc.token_exchange span even on failure")
 			Expect(exchangeSpan.SpanKind().String()).To(Equal("server"))
-			Expect(exchangeSpan.Status().Code).To(Equal(otelcodes.Error))
+			Expect(livingdoc.Fact("span_status", exchangeSpan.Status().Code)).To(Equal(otelcodes.Error))
 			Expect(exchangeSpan.Status().Description).To(Equal("token exchange failed"))
 
 			attrs := map[string]attribute.Value{}
@@ -256,7 +257,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		})
 
 		// Scenario 1.7 from specs/027-extproc-otel/spec.md
-		It("US1-S7: leaves the status unset when the client receives a 4xx response", func() {
+		It("US1-S7: leaves the status unset when the client receives a 4xx response", example("observability-and-audit.extproc.reauth-challenge"), func() {
 			env.MockTokenExchange.WithError(400, "invalid_grant").
 				WithErrorURI("https://broker.example.com/api/third-party/550e8400-e29b-41d4-a716-446655440000/oauth2/authorize")
 
@@ -265,19 +266,19 @@ var _ = Describe("ExtProc Telemetry", func() {
 
 			response := sendExchangeRequest(client, standardRequestHeaders())
 			Expect(response.GetImmediateResponse()).NotTo(BeNil())
-			Expect(int32(response.GetImmediateResponse().GetStatus().GetCode())).To(Equal(int32(403)),
+			Expect(livingdoc.Fact("status", int32(response.GetImmediateResponse().GetStatus().GetCode()))).To(Equal(int32(403)),
 				"a broker error with a recovery URI becomes a re-authentication challenge")
 
 			exchangeSpan := findSpan(spanRecorder, "extproc.token_exchange")
 			Expect(exchangeSpan).NotTo(BeNil(), "expected extproc.token_exchange span on a 4xx response")
 			Expect(exchangeSpan.SpanKind().String()).To(Equal("server"))
-			Expect(exchangeSpan.Status().Code).To(Equal(otelcodes.Unset))
+			Expect(livingdoc.Fact("span_status", exchangeSpan.Status().Code)).To(Equal(otelcodes.Unset))
 
 			attrs := map[string]attribute.Value{}
 			for _, attr := range exchangeSpan.Attributes() {
 				attrs[string(attr.Key)] = attr.Value
 			}
-			Expect(attrs["token_exchange.outcome"].AsString()).To(Equal("reauth_required"))
+			Expect(livingdoc.Fact("outcome", attrs["token_exchange.outcome"].AsString())).To(Equal("reauth_required"))
 			Expect(attrs["token_exchange.failure_stage"].AsString()).To(Equal("exchange_routing"))
 		})
 
@@ -394,7 +395,7 @@ var _ = Describe("ExtProc Telemetry", func() {
 		})
 
 		// Scenario 2.1 from specs/027-extproc-otel/spec.md
-		It("US2-S1: starts normally with telemetry disabled (default config)", func() {
+		It("US2-S1: starts normally with telemetry disabled (default config)", example("observability-and-audit.extproc.off-by-default"), func() {
 			cfg := fixtures.DefaultConfig()
 			// Default config has Telemetry.Enabled = false
 			Expect(cfg.Telemetry.Enabled).To(BeFalse(),
@@ -535,7 +536,7 @@ telemetry:
 		})
 
 		// Scenario 3.1 from specs/027-extproc-otel/spec.md
-		It("US3-S1: exports request counter and latency histogram broken down by outcome", func() {
+		It("US3-S1: exports request counter and latency histogram broken down by outcome", example("observability-and-audit.extproc.metrics"), func() {
 			client, conn := env.NewExtProcClient()
 			defer conn.Close() //nolint:errcheck // test cleanup
 
@@ -765,7 +766,7 @@ telemetry:
 		})
 
 		// Scenario 4.2 from specs/027-extproc-otel/spec.md
-		It("US4-S2: token exchange continues normally when collector becomes unreachable during operation", func() {
+		It("US4-S2: token exchange continues normally when collector becomes unreachable during operation", example("observability-and-audit.extproc.collector-unreachable"), func() {
 			client, conn := env.NewExtProcClient()
 			defer conn.Close() //nolint:errcheck // test cleanup
 
@@ -962,7 +963,7 @@ func assertSuccessfulExchangeMetricLabels(attributes attribute.Set) {
 	for _, attr := range attributes.ToSlice() {
 		fields[string(attr.Key)] = attr.Value.AsString()
 	}
-	Expect(fields).To(Equal(map[string]string{
+	Expect(fact("metric_labels", fields)).To(Equal(map[string]string{
 		"token_exchange.outcome":         "success",
 		"token_exchange.failure_stage":   "none",
 		"token_exchange.failure_detail":  "none",

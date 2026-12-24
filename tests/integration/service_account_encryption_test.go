@@ -22,6 +22,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type failingEncryption struct{}
@@ -81,6 +82,7 @@ func createRequest(jwt string) thirdparty.ServiceAccountCreate {
 
 // SR-001: a credential encrypted for one service does not decrypt under another service's context.
 func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
+	evidence.ForTest(t, "service-accounts.storage.encrypted")
 	ctx := context.Background()
 	encryption, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
@@ -108,6 +110,7 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 
 // SR-002: without encryption nothing is stored; there is no plaintext fallback.
 func TestServiceAccountCreateWithFailingEncryptionStoresNothing(t *testing.T) {
+	evidence.ForTest(t, "service-accounts.storage.no-plaintext-fallback")
 	ctx := context.Background()
 	providers, owner, _ := serviceAccountEncryptionProviders(t)
 	accounts := &serviceAccountEncryptionRepo{}

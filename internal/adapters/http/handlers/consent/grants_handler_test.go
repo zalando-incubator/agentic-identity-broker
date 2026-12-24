@@ -23,6 +23,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -148,6 +149,7 @@ func TestCreateGrant_InvalidJSON(t *testing.T) {
 }
 
 func TestCreateGrant_ValidUntilInPast(t *testing.T) {
+	evidence.ForTest(t, "consent-and-delegation.grant.end-date-in-past")
 	t.Parallel()
 	handler := NewGrantsHandler(nil, slog.New(slog.DiscardHandler), newTestSessionTokenValidator())
 	testAgentID := id.NewAgentID()
@@ -171,9 +173,7 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 	handler.CreateGrant(rr, req)
 
 	// Verify response
-	if rr.Code != http.StatusBadRequest {
-		t.Errorf("expected status %d, got %d", http.StatusBadRequest, rr.Code)
-	}
+	assert.Equal(t, http.StatusBadRequest, evidence.Fact(t, "status", rr.Code))
 
 	var errResp ErrorResponse
 	if err := json.NewDecoder(rr.Body).Decode(&errResp); err != nil {
@@ -183,9 +183,7 @@ func TestCreateGrant_ValidUntilInPast(t *testing.T) {
 	if errResp.Error != "invalid request" {
 		t.Errorf("expected error 'invalid request', got '%s'", errResp.Error)
 	}
-	if errResp.Message != "valid_until must be in the future" {
-		t.Errorf("expected message about valid_until, got '%s'", errResp.Message)
-	}
+	assert.Equal(t, "valid_until must be in the future", evidence.Fact(t, "message", errResp.Message))
 }
 
 func TestToGrantResponse(t *testing.T) {

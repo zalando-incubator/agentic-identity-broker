@@ -16,6 +16,7 @@ import (
 
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func agentBinding(grantID string, version int64) ExchangeResultBinding {
@@ -136,6 +137,7 @@ func TestAgentSubjectDenialRecordHasAnEventAndNoCredential(t *testing.T) {
 }
 
 func TestExchangeResponseForAnAgentSubjectDenial(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.agent-subject.exchange-denial-body")
 	s := &Server{cfg: &extprocconfig.Config{}, logger: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))}
 	for _, tc := range []struct {
 		name       string
@@ -162,6 +164,7 @@ func TestExchangeResponseForAnAgentSubjectDenial(t *testing.T) {
 }
 
 func TestDelegationDenialForAnAgentHasNoConsentLink(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.agent-subject.delegation-denial-body")
 	s := &Server{cfg: &extprocconfig.Config{}, logger: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))}
 	denied := &grantcontext.DeniedError{Code: "grant_missing", SubjectCategory: grantcontext.SubjectCategoryAgent}
 	exchangeErr := NewOperationError(NewErrorMetadata(OperationExchange, KindRejected, DependencyBroker, 403, "access_denied"),
@@ -170,7 +173,7 @@ func TestDelegationDenialForAnAgentHasNoConsentLink(t *testing.T) {
 	immediate := response.GetImmediateResponse()
 	require.NotNil(t, immediate)
 	assert.Equal(t, httpv3.StatusCode_Forbidden, immediate.Status.Code)
-	assert.JSONEq(t, `{"error":"access_denied","error_description":"delegation denied: grant_missing"}`, string(immediate.Body))
+	assert.JSONEq(t, `{"error":"access_denied","error_description":"delegation denied: grant_missing"}`, evidence.Fact(t, "body", string(immediate.Body)))
 	assert.Len(t, immediate.Headers.SetHeaders, 1, "only content-type: no challenge")
 	assert.Equal(t, DetailGrantContextDenied, diagnostic.Detail())
 	assert.Equal(t, RecoveryFixConfiguration, diagnostic.RecoveryAction(), "an administrator repairs an agent's grant, link or account")

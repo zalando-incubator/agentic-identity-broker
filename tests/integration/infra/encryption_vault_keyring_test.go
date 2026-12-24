@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"log/slog"
 	"testing"
 
@@ -83,6 +84,7 @@ func TestEncryption_Roundtrip(t *testing.T) {
 
 // TestEncryption_ContextBinding verifies that decryption fails when the wrong service_id is supplied.
 func TestEncryption_ContextBinding(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.kms-context")
 	ctx := context.Background()
 	adapter := newAdapter(t)
 
@@ -276,6 +278,7 @@ func TestEncryption_BranchKeyProvisioning(t *testing.T) {
 // TestEncryption_KeyRotationBackwardCompatibility verifies tokens remain decryptable after
 // KMS on-demand key rotation. This test mutates KMS state and therefore runs last.
 func TestEncryption_KeyRotationBackwardCompatibility(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.kms-key-rotation")
 	ctx := context.Background()
 	emulator := requireSharedEmulator(t)
 
@@ -303,6 +306,7 @@ func TestEncryption_KeyRotationBackwardCompatibility(t *testing.T) {
 // TestEncryption_BranchKeyManagerCreate verifies that BranchKeyManager.Create provisions a
 // branch key in real DynamoDB and that the new service can subsequently encrypt and decrypt.
 func TestEncryption_BranchKeyManagerCreate(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.kms-branch-key-create")
 	ctx := context.Background()
 	emulator := requireSharedEmulator(t)
 
@@ -445,6 +449,7 @@ func TestEncryption_CrossNamespaceIsolation(t *testing.T) {
 // same service ID is idempotent: the second call succeeds (or returns the existing key) and the
 // original ciphertext remains decryptable.
 func TestEncryption_BranchKeyManagerCreate_Idempotent(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.encryption.kms-branch-key-idempotent")
 	ctx := context.Background()
 	emulator := requireSharedEmulator(t)
 

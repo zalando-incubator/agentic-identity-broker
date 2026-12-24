@@ -69,6 +69,8 @@ Read the source that governs the change. The summaries here do not replace the c
 `.specify/templates/overrides/spec-template.md` | Spec template: required sections, including concrete example journeys (Principle XIV)
 `.specify/examples/specification-by-example.md` | Worked example journey and Wireloom render command (Principle XIV)
 `.specify/templates/overrides/tasks-template.md` | Tasks template: mandatory Phase 2 design and Phase N compliance tasks
+`specs/capability-map.md` | Capability map: every feature spec grouped by the capability it describes today, with replaced parts. Update it when you add a spec.
+`docs/specification/` | Living documentation: capability pages checked against acceptance evidence (pilot). Read `.agents/skills/living-docs/SKILL.md` before you change a page or a test that carries `example(...)` or `evidence.ForTest`.
 
 New feature directories use a `YYYYMMDD-HHMMSS` timestamp prefix; older ones use a three-digit `NNN` prefix.
 For feature work, read its `spec.md`, `plan.md`, and `tasks.md` before implementation.
@@ -232,6 +234,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261106-141214 | `adrs/20261106-141214-virtual-service-scopes.md` | Virtual service scopes, shared usability/coverage in `domain/servicescope/` and access-token-only refresh narrowing (Feature 055) |
 | 20261107-143056 | `adrs/20261107-143056-virtual-service-scopes-revision-1.md` | Proxy refresh pre-forward syntax/existence/eligibility checks; dot-segment canonical-ID limitation deferred to #446 |
 | 20261122-103452 | `adrs/20261122-103452-virtual-service-scopes-revision-2.md` | Optional `aib.tokenexchange.resource_metadata_url` challenge field; body-path grant-context denial adds the service-scope `insufficient_scope` challenge; local impersonation applies virtual-scope checks (agent subjects rejected) |
+| 20261116-182420 | `adrs/20261116-182420-living-documentation.md` | Living documentation checked against acceptance evidence |
 | 20261121-061324 | `adrs/20261121-061324-opa-impersonation-authorization.md` | OPA selectable per impersonation rule in one shared engine; broker-admitted revisions; restricted bootstrap and built-ins; no static binding checks on OPA rules; partly supersedes ADRs 009, 031, 034, 045 for OPA rules |
 | 20261204-150000 | `adrs/20261204-150000-postgres-only-storage.md` | PostgreSQL is the only broker storage backend. Backend HTTP and browser E2E suites clone migrated PostgreSQL databases. `20261210-160625-embedded-postgres-test-servers` supersedes the PostgreSQL container for Go tests. |
 | 20261210-150016-agent-icons-image-mode | `adrs/20261210-150016-agent-icons-image-mode.md` | Agent SVG icons reuse the shared acceptance policy and image-only rendering boundary; omitted updates preserve artwork. Partly supersedes `20261127-130441-object-labels-annotations` on Agent PUT caps (1 MiB), public-member JSON type-error messages on Agent POST and ID-addressed PUT, and strict wire UTF-8/surrogate checks on `icon_svg`; `20261211-142229-capability-object-metadata` decision 5 only on sharing the cap with Agent writes (Capability Groups remain independently capped at 512 KiB); and `20261119-211813-service-icons-image-mode` only on its statement that existing agent images keep their present behavior, for `logoUrl` deprecation and removal of the CIMD remote-logo path. |
@@ -338,7 +341,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just telemetry-doc` | Regenerate `docs/reference/telemetry.md` from the code |
 | `just build` | Build Go binary → `./bin/agentic-identity-broker` |
 | `just test` | Fast Go/package tests (no E2E or integration suites) |
-| `just verify` | Full gate: static checks, security scans, tests, integration, then E2E |
+| `just verify` | Full gate: static checks, security scans, tests, integration, E2E, then the living documentation check |
 | `just build-all` | Backend + frontend build |
 | `just test-e2e` | All backend, ExtProc, and frontend E2E suites |
 | `just test-integration` | Default self-contained integration suites |
@@ -349,6 +352,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just openapi-routes` | Compare the routes in `internal/adapters/http/routing/` with the operations of both OpenAPI documents (method and path) |
 | `just postgres-prefetch` | Download embedded PostgreSQL for the tests; the PostgreSQL-backed recipes run it first |
 | `just cdk-test` | CDK unit tests |
+| `just living-docs` | Check `docs/specification/` pages against the tests bound to their examples |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |
 
 After Go, test, or infrastructure changes, run `just check`. Then run the smallest matching test command.

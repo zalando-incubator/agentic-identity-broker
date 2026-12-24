@@ -17,6 +17,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const (
@@ -96,6 +98,7 @@ func permitStub(cacheControl ...string) *brokerStub {
 }
 
 func TestClient_PermitSendsExactRequestAndDecodesTypedContext(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.resolver.request")
 	t.Parallel()
 	broker := permitStub("private, max-age=15")
 	client := newTestClient(t, broker.server(t), time.Minute)

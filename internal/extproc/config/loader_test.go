@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/configutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // validConfig returns a minimal valid Config for use in test cases.
@@ -157,6 +158,7 @@ func TestStandaloneExtProcExamplesLoadWithExtProcLoader(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestValidate(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.validation-rules")
 	tests := []struct {
 		name        string
 		mutate      func(*config.Config)
@@ -440,7 +442,10 @@ func TestValidate(t *testing.T) {
 
 			if tt.wantErr {
 				require.Error(t, err, "expected validation error")
-				if tt.errContains != "" {
+				if tt.name == "rule8: http token_endpoint rejected when allow_http is false" {
+					assert.Contains(t, evidence.Fact(t, "http_token_endpoint_error", err.Error()), tt.errContains,
+						"error message should reference the invalid field")
+				} else if tt.errContains != "" {
 					assert.Contains(t, err.Error(), tt.errContains,
 						"error message should reference the invalid field")
 				}
@@ -456,6 +461,7 @@ func TestValidate(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestLoadFromViper_Defaults(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.defaults")
 	v := configutil.NewViper()
 
 	// Set only required fields via Viper directly (simulate env vars)
@@ -468,8 +474,8 @@ func TestLoadFromViper_Defaults(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify defaults are applied
-	assert.Equal(t, "0.0.0.0", cfg.GRPC.Bind)
-	assert.Equal(t, 50051, cfg.GRPC.Port)
+	assert.Equal(t, "0.0.0.0", evidence.Fact(t, "grpc_bind", cfg.GRPC.Bind))
+	assert.Equal(t, 50051, evidence.Fact(t, "grpc_port", cfg.GRPC.Port))
 	assert.Equal(t, 100, cfg.GRPC.MaxConcurrentStreams)
 	assert.Equal(t, 5*time.Second, cfg.OAuth2.ExchangeTimeout)
 	assert.Equal(t, 5*time.Minute, cfg.Cache.DefaultTTL)
@@ -716,6 +722,7 @@ func newTestCommand() *cobra.Command {
 }
 
 func TestLoadWithCommand_CLIFlagOverridesEnvVar(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.startup.flag-over-environment")
 	// Set an env var that would normally take effect.
 	t.Setenv("EXTPROC_GRPC_PORT", "9090")
 	t.Setenv("EXTPROC_OAUTH2_TOKEN_ENDPOINT", "https://env.example.com/token")

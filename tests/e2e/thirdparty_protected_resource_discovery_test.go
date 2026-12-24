@@ -156,7 +156,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S2 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should choose hosted CIMD without registering another client", Label("protected-resource-discovery"), func() {
+		It("should choose hosted CIMD without registering another client", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.client-selection"), func() {
 			service := createService("")
 			Expect(service["discovery"]).To(HaveKeyWithValue("client_method", "cimd"))
 			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
@@ -250,7 +250,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S5 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should follow the one challenge URL before well-known alternatives", Label("protected-resource-discovery"), func() {
+		It("should follow the one challenge URL before well-known alternatives", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.order-challenge"), func() {
 			service := createService("")
 			Expect(service).To(HaveKeyWithValue("issuer_uri", scenario.IssuerURLs[0]))
 			Expect(callRoutes()).To(Equal([]string{
@@ -301,13 +301,13 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S7 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should use path-appended OpenID after two missing locations", Label("protected-resource-discovery"), func() {
+		It("should use path-appended OpenID after two missing locations", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.order-issuer-metadata"), func() {
 			service := createService("")
 			Expect(service["endpoints"]).To(And(
 				HaveKeyWithValue("authorize_endpoint", scenario.IssuerURLs[0]+"/authorize"),
 				HaveKeyWithValue("token_endpoint", scenario.IssuerURLs[0]+"/token"),
 			))
-			Expect(callRoutes()).To(Equal([]string{
+			Expect(fact("provider_calls", callRoutes())).To(Equal([]string{
 				"GET " + host(scenario.ResourceURL) + "/mcp",
 				"GET " + host(scenario.ResourceURL) + "/.well-known/oauth-protected-resource/mcp",
 				"GET " + host(scenario.IssuerURLs[0]) + "/.well-known/oauth-authorization-server/tenant",
@@ -356,7 +356,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		})
 
 		// US1-S9 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should prefer path-specific metadata over root metadata", Label("protected-resource-discovery"), func() {
+		It("should prefer path-specific metadata over root metadata", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.order-path-first"), func() {
 			service := createService("")
 			Expect(service).To(HaveKeyWithValue("issuer_uri", scenario.IssuerURLs[0]))
 			Expect(callRoutes()).To(Equal([]string{
@@ -369,7 +369,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 
 	Context("when an administrator reads a discovered service", func() {
 		// US1-S10 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should show the verified URL as its effective resource", Label("protected-resource-discovery"), func() {
+		It("should show the verified URL as its effective resource", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.create"), func() {
 			created := createService("")
 			response, err := adminServer.AuthenticatedGET("/api/services/"+created["id"].(string), principal)
 			Expect(err).NotTo(HaveOccurred())
@@ -377,7 +377,7 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 			read := decodeJSON[map[string]any](response)
 			Expect(read["discovery"]).To(HaveKeyWithValue("resource_url", scenario.ResourceURL))
 			Expect(read["authorization_params"]).To(HaveKeyWithValue("resource", scenario.ResourceURL))
-			Expect(callRoutes()).To(Equal([]string{
+			Expect(fact("provider_calls", callRoutes())).To(Equal([]string{
 				"GET " + host(scenario.ResourceURL) + "/mcp",
 				"GET " + host(scenario.ResourceURL) + "/.well-known/oauth-protected-resource/mcp",
 				"GET " + host(scenario.IssuerURLs[0]) + "/.well-known/oauth-authorization-server/tenant",

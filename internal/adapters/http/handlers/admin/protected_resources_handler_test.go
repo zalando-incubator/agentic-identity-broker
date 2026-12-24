@@ -24,6 +24,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func newProtectedResourcesHandler(repo *MockProviderRepository, logger *slog.Logger) *ProtectedResourcesHandler {
@@ -83,6 +84,7 @@ func TestProtectedResourcesHandler_Add_EncodedMemberAddressingAndAudit(t *testin
 }
 
 func TestProtectedResourcesHandler_Create_StatusValidationAndAudit(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.protected-resources.audit")
 	serviceID := id.NewServiceID().String()
 	resource := "https://api.example.com/resource"
 	tests := []struct {
@@ -178,6 +180,7 @@ func TestProtectedResourcesHandler_Create_StatusValidationAndAudit(t *testing.T)
 }
 
 func TestProtectedResourcesHandler_Remove_EncodedRoutesErrorsAndAudit(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.protected-resources.audit")
 	serviceID := id.NewServiceID().String()
 	resource := "https://api.example.com/path/to?query=one#fragment%25"
 	escaped := url.PathEscape(resource)
@@ -253,6 +256,7 @@ func TestProtectedResourcesHandler_Remove_EncodedRoutesErrorsAndAudit(t *testing
 }
 
 func TestProtectedResourcesHandler_Rename_EncodedRoutesMappingsAndAudit(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.protected-resources.audit")
 	serviceID := id.NewServiceID().String()
 	from := "https://api.example.com/path/to?query=one#fragment%25"
 	to := "https://api.example.com/renamed"

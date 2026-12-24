@@ -138,7 +138,7 @@ var _ = Describe("Agent self-grant validation", func() {
 
 	Context("when an administrator repairs links and scope ceilings", func() {
 		// Scenario 3.1 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 3)
-		It("refuses a mandatory capability on an unlinked service and accepts it once linked", func() {
+		It("refuses a mandatory capability on an unlinked service and accepts it once linked", example("agent-registration.self-grant.link-required"), func() {
 			refused := put(selfGrantBody{}, http.StatusBadRequest)
 			expectValidation(refused, "mandatory capability requires an account link for service "+cast.PlatformID.String())
 			call(admin, http.MethodGet, grantPath, nil, http.StatusNotFound)
@@ -155,7 +155,7 @@ var _ = Describe("Agent self-grant validation", func() {
 		})
 
 		// Scenario 3.2 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 3)
-		It("saves an optional capability on an unlinked service without creating a link", func() {
+		It("saves an optional capability on an unlinked service without creating a link", example("agent-registration.self-grant.optional-unlinked"), func() {
 			updateSet(cast.ReaderID.String(), "reader", fixtures.Optional(cast.ReadID.String()))
 			definition := cast.AgentDefinition(nil)
 			definition["service_requirements"] = []fixtures.AgentServiceRequirementBody{{
@@ -175,7 +175,7 @@ var _ = Describe("Agent self-grant validation", func() {
 		})
 
 		// Scenario 3.3 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 3)
-		It("refuses scopes outside the linked ceiling literally and accepts the exact scope", func() {
+		It("refuses scopes outside the linked ceiling literally and accepts the exact scope", example("agent-registration.self-grant.ceiling"), func() {
 			updateAgent(cast.AgentDefinition(links))
 			updateSet(cast.OperatorID.String(), "operator", fixtures.Mandatory(cast.ReadID.String()), fixtures.Optional(cast.WriteID.String()), fixtures.Optional(cast.DriveReadID.String()))
 			message := "granted scopes exceed account ceiling for service " + cast.PlatformID.String()
@@ -204,7 +204,7 @@ var _ = Describe("Agent self-grant validation", func() {
 
 	Context("when definitions change after a grant is saved", func() {
 		// Scenario 3.4 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 3)
-		It("returns the saved capability IDs after a set or declaration broadens", func() {
+		It("returns the saved capability IDs after a set or declaration broadens", example("agent-registration.self-grant.saved-selection"), func() {
 			definition := cast.AgentDefinition(links)
 			declarations := definition["permission_sets"].([]fixtures.AgentPermissionSetBody)
 			declarations[1].Capabilities = []fixtures.CapabilityEntryBody{fixtures.Mandatory(cast.ReadID.String())}
@@ -219,7 +219,7 @@ var _ = Describe("Agent self-grant validation", func() {
 		})
 
 		// Scenario 3.5 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 3)
-		It("allows a declaration change that makes the grant stale and refuses the stale rewrite", func() {
+		It("allows a declaration change that makes the grant stale and refuses the stale rewrite", example("agent-registration.self-grant.stale-declaration"), func() {
 			updateAgent(cast.AgentDefinition(links))
 			saved := put(selection(cast.WriteID.String()), http.StatusCreated)
 			definition := cast.AgentDefinition(links)
@@ -258,7 +258,7 @@ var _ = Describe("Agent self-grant validation", func() {
 			})
 
 			// Scenario 3.6 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 3)
-			It("allows lowering the ceiling or widening a capability and refuses the next rewrite", func() {
+			It("allows lowering the ceiling or widening a capability and refuses the next rewrite", example("agent-registration.self-grant.stale-ceiling"), func() {
 				updateAgent(cast.AgentDefinition(links))
 				saved := put(selection(cast.WriteID.String()), http.StatusCreated)
 				Expect(decode(saved).GrantedPermissionSets).To(ConsistOf(entry(cast.ReaderID.String(), cast.ReadID.String()), entry(cast.OperatorID.String(), cast.ReadID.String(), cast.WriteID.String())))

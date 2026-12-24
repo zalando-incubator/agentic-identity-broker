@@ -4,11 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestInsufficientScopeChallenge(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.header-safe-attributes")
 	const recoveryURI = "https://broker.example.com/sessions"
 	tests := []struct {
 		name        string
@@ -67,13 +69,21 @@ func TestInsufficientScopeChallenge(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, insufficientScopeChallenge(tt.description, tt.errorURI))
+			switch tt.name {
+			case "quote in description":
+				assert.Equal(t, tt.want, evidence.Fact(t, "challenge_quote_in_description", insufficientScopeChallenge(tt.description, tt.errorURI)))
+			case "space in URI":
+				assert.Equal(t, tt.want, evidence.Fact(t, "challenge_space_in_uri", insufficientScopeChallenge(tt.description, tt.errorURI)))
+			default:
+				assert.Equal(t, tt.want, insufficientScopeChallenge(tt.description, tt.errorURI))
+			}
 		})
 	}
 }
 
 // Challenge attributes from specs/055-incremental-service-authorization/contracts/extproc-challenge.md.
 func TestServiceScopeChallengeAttributes(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.challenge-attributes")
 	const (
 		description = "User session is unavailable. Please re-authenticate."
 		errorURI    = "https://broker.example.com/api/third-party/880e8400-e29b-41d4-a716-446655440010/oauth2/authorize?redirect_uri=https%3A%2F%2Fbroker.example.com%2Fsessions%2Fgithub"
@@ -97,7 +107,11 @@ func TestServiceScopeChallengeAttributes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, serviceScopeChallenge(description, errorURI, tt.scope, tt.metadata))
+			if tt.name == "two scope tokens" {
+				assert.Equal(t, tt.want, evidence.Fact(t, "challenge_two_scopes", serviceScopeChallenge(description, errorURI, tt.scope, tt.metadata)))
+			} else {
+				assert.Equal(t, tt.want, serviceScopeChallenge(description, errorURI, tt.scope, tt.metadata))
+			}
 		})
 	}
 }

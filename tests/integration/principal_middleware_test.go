@@ -12,6 +12,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,7 @@ import (
 
 // TestPrincipalMiddlewareExtraction tests end-to-end principal extraction through chi router.
 func TestPrincipalMiddlewareExtraction(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.header.principal")
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	// Create test router with chi
@@ -123,14 +125,22 @@ func TestPrincipalMiddlewareExtraction(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
-			assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			if tt.path == "/public" {
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_public_route", resp.StatusCode))
+			} else {
+				assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			}
 
 			if tt.expectedStatus == http.StatusOK {
 				var respBody map[string]interface{}
 				err := json.NewDecoder(resp.Body).Decode(&respBody)
 				require.NoError(t, err)
 
-				if tt.expectedPrincipal != "" {
+				switch {
+				case tt.expectedPrincipal == "":
+				case tt.path == "/protected":
+					assert.Equal(t, tt.expectedPrincipal, evidence.Fact(t, "principal_protected_route", respBody["principal"]))
+				default:
 					assert.Equal(t, tt.expectedPrincipal, respBody["principal"])
 				}
 			}
@@ -140,6 +150,7 @@ func TestPrincipalMiddlewareExtraction(t *testing.T) {
 
 // TestPrincipalMiddlewareValidation tests principal validation in chi routes.
 func TestPrincipalMiddlewareValidation(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.header.rejected")
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	authConfig := ports.AuthenticationConfig{
@@ -218,7 +229,14 @@ func TestPrincipalMiddlewareValidation(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
-			assert.Equal(t, tt.expectedStatus, resp.StatusCode, tt.description)
+			switch tt.expectedStatus {
+			case http.StatusUnauthorized:
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_no_principal", resp.StatusCode), tt.description)
+			case http.StatusBadRequest:
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_too_long", resp.StatusCode), tt.description)
+			default:
+				assert.Equal(t, tt.expectedStatus, resp.StatusCode, tt.description)
+			}
 
 			if tt.expectedStatus != http.StatusOK {
 				// Verify error response format
@@ -312,6 +330,7 @@ func TestPrincipalMiddlewareUnicodeSupport(t *testing.T) {
 
 // TestPrincipalMiddlewareWhitespaceHandling tests whitespace trimming in chi routes.
 func TestPrincipalMiddlewareWhitespaceHandling(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.header.trimmed")
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	authConfig := ports.AuthenticationConfig{
@@ -402,6 +421,7 @@ func TestPrincipalMiddlewareWhitespaceHandling(t *testing.T) {
 
 // TestPrincipalMiddlewareCustomHeader tests custom header configuration.
 func TestPrincipalMiddlewareCustomHeader(t *testing.T) {
+	evidence.ForTest(t, "end-user-authentication.header.configured-name")
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	authConfig := ports.AuthenticationConfig{
@@ -468,7 +488,11 @@ func TestPrincipalMiddlewareCustomHeader(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
-			assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			if tt.expectedFound {
+				assert.Equal(t, tt.expectedStatus, resp.StatusCode)
+			} else {
+				assert.Equal(t, tt.expectedStatus, evidence.Fact(t, "status_other_header", resp.StatusCode))
+			}
 		})
 	}
 }

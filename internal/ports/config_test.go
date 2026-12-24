@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // validBaseOAuth2Config returns a minimally valid OAuth2AuthServerConfig for test setup.
@@ -34,6 +35,7 @@ func validLocalOAuth2Config() OAuth2AuthServerConfig {
 // TestOAuth2AuthServerConfig_Validate_OppositeModeRejection verifies that proxy mode rejects
 // local.* settings and local mode rejects proxy.* settings.
 func TestOAuth2AuthServerConfig_Validate_OppositeModeRejection(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.configuration.opposite-mode-fields")
 	t.Run("proxy mode with local.token_ttl set returns error", func(t *testing.T) {
 		cfg := validBaseOAuth2Config()
 		cfg.Local.TokenTTL = time.Hour
@@ -262,6 +264,7 @@ func TestOAuth2AuthServerConfig_Validate_LocalMode(t *testing.T) {
 
 // T035: Hybrid mode config validation.
 func TestOAuth2AuthServerConfig_Validate_HybridMode(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.configuration.hybrid-requires-both")
 	validHybridConfig := func() OAuth2AuthServerConfig {
 		return OAuth2AuthServerConfig{
 			Mode: "hybrid",
@@ -309,7 +312,7 @@ func TestOAuth2AuthServerConfig_Validate_HybridMode(t *testing.T) {
 		cfg.Local.TokenTTL = 0
 		err := cfg.Validate()
 		require.NoError(t, err)
-		assert.Equal(t, time.Hour, cfg.Local.TokenTTL)
+		assert.Equal(t, time.Hour, evidence.Fact(t, "default_token_ttl", cfg.Local.TokenTTL))
 	})
 
 	t.Run("hybrid mode rejects negative refresh token TTL", func(t *testing.T) {
@@ -325,17 +328,19 @@ func TestOAuth2AuthServerConfig_Validate_HybridMode(t *testing.T) {
 
 // T036: issue_token deprecation error.
 func TestOAuth2AuthServerConfig_Validate_IssueTokenDeprecation(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.configuration.legacy-mode-name")
 	t.Run("issue_token mode returns deprecation error", func(t *testing.T) {
 		cfg := OAuth2AuthServerConfig{Mode: "issue_token"}
 		err := cfg.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "issue_token")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "issue_token")
 		assert.Contains(t, err.Error(), "local")
 	})
 }
 
 // T036a: empty mode defaults to proxy when other proxy fields are provided.
 func TestOAuth2AuthServerConfig_Validate_EmptyModeDefaultsToProxy(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.configuration.mode-required")
 	t.Run("empty mode with proxy fields returns error — mode is required", func(t *testing.T) {
 		cfg := OAuth2AuthServerConfig{
 			Mode: "",
@@ -347,18 +352,19 @@ func TestOAuth2AuthServerConfig_Validate_EmptyModeDefaultsToProxy(t *testing.T) 
 		}
 		err := cfg.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "mode is required")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "mode is required")
 	})
 }
 
 // T052-T053: CIMD gating by mode.
 func TestOAuth2AuthServerConfig_Validate_CIMDGating(t *testing.T) {
+	evidence.ForTest(t, "authorization-server-modes.configuration.cimd-gating")
 	t.Run("CIMD enabled in proxy mode — error", func(t *testing.T) {
 		cfg := validBaseOAuth2Config()
 		cfg.CIMD = CIMDConfig{Enabled: true}
 		err := cfg.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "cimd")
+		assert.Contains(t, evidence.Fact(t, "proxy_mode_error", err.Error()), "cimd")
 	})
 
 	t.Run("CIMD enabled in local mode — no error", func(t *testing.T) {
@@ -541,12 +547,13 @@ func TestOAuth2AuthServerConfig_Resolve(t *testing.T) {
 	})
 
 	t.Run("local mode applies default token TTL and grant types when zero", func(t *testing.T) {
+		evidence.ForTest(t, "token-issuance-and-refresh.refresh.default-lifetime")
 		cfg := OAuth2AuthServerConfig{Mode: "local"}
 		result, err := cfg.Resolve()
 		require.NoError(t, err)
 		l := result.(*LocalOAuth2Config)
 		assert.Equal(t, time.Hour, l.TokenTTL, "default local token TTL must be 1h")
-		assert.Equal(t, 30*24*time.Hour, l.RefreshTokenTTL, "default local refresh token TTL must be 30d")
+		assert.Equal(t, 30*24*time.Hour, evidence.Fact(t, "refresh_token_ttl", l.RefreshTokenTTL), "default local refresh token TTL must be 30d")
 		assert.Equal(t, DefaultSigningKeyBootstrapTimeout, l.SigningKeys.BootstrapTimeout)
 		assert.Equal(t, []string{"code"}, l.SupportedResponseTypes)
 		assert.Equal(t, []string{"authorization_code", "client_credentials", "refresh_token"}, l.SupportedGrantTypes)

@@ -32,7 +32,7 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 		})
 
 		// Spec: US4.1 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.1)
-		It("stores, returns and fully replaces labels and annotations on a group and its capabilities", func() {
+		It("stores, returns and fully replaces labels and annotations on a group and its capabilities", example("permission-sets.capability-groups.metadata"), func() {
 			googleID := env.google.ID.String()
 			request := calendarGroupWithMetadata(googleID)
 			created := env.createGroup(request)
@@ -66,7 +66,7 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 		})
 
 		// Spec: US4.2 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.2)
-		It("rejects invalid group or capability metadata with 400 and changes nothing", func() {
+		It("rejects invalid group or capability metadata with 400 and changes nothing", example("permission-sets.capability-groups.metadata-invalid"), func() {
 			googleID := env.google.ID.String()
 			created := env.createGroup(calendarGroupWithMetadata(googleID))
 			before := env.groups()
@@ -102,7 +102,7 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 		})
 
 		// Spec: US4.3 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.3)
-		It("keeps capability metadata out of permission sets and the end-user API", func() {
+		It("keeps capability metadata out of permission sets and the end-user API", example("permission-sets.capability-groups.metadata-admin-only"), func() {
 			googleID := env.google.ID.String()
 			env.createGroup(calendarGroupWithMetadata(googleID))
 			set := env.createSet(fixtures.CalendarSetBody())
@@ -131,7 +131,7 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 		})
 
 		// Spec: US4.4 — specs/20261127-140720-capability-model/spec.md (User Story 4, Scenario US4.4)
-		It("audits capability group writes without metadata keys or values in any log, span or metric", func() {
+		It("audits capability group writes without metadata keys or values in any log, span or metric", example("permission-sets.capability-groups.metadata-audit"), func() {
 			suffix := id.NewCapabilityGroupID().String()
 			body := metadataCapabilityGroupBody(suffix, broker.serviceID, fixtures.SentinelMetadataJSON())
 			body = strings.Replace(body, `"read_only":true,`, `"read_only":true,"metadata":`+fixtures.SentinelMetadataJSON()+`,`, 1)
@@ -145,9 +145,9 @@ var _ = Describe("Capability Group and Capability Metadata", func() {
 			broker.expectAdmin(http.MethodPut, path, body, http.StatusOK)
 			broker.expectAdmin(http.MethodDelete, path, "", http.StatusNoContent)
 
-			Expect(broker.auditRecords("capability.capability_group.created")).To(Equal(1))
-			Expect(broker.auditRecords("capability.capability_group.updated")).To(Equal(1))
-			Expect(broker.auditRecords("capability.capability_group.deleted")).To(Equal(1))
+			Expect(fact("created_audit_records", broker.auditRecords("capability.capability_group.created"))).To(Equal(1))
+			Expect(fact("updated_audit_records", broker.auditRecords("capability.capability_group.updated"))).To(Equal(1))
+			Expect(fact("deleted_audit_records", broker.auditRecords("capability.capability_group.deleted"))).To(Equal(1))
 			broker.expectNoSentinelLeaks()
 		})
 	})

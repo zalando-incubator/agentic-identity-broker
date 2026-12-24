@@ -43,6 +43,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/server"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // testLogger returns a discard logger for unit tests.
@@ -1045,6 +1046,7 @@ func TestServer_Process_ErrorResponse_DoesNotLeakTokenDetails(t *testing.T) {
 
 // Spec: FR-006 — expired client assertion → 503 ImmediateResponse
 func TestServer_Process_ExpiredAssertion_Returns503(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.errors.assertion-expired")
 	exchanger := &mockExchanger{
 		exchangeFunc: func(_ context.Context, _, _ string) (server.ExchangeResult, error) {
 			return server.ExchangeResult{}, server.ErrAssertionExpired
@@ -1059,9 +1061,9 @@ func TestServer_Process_ExpiredAssertion_Returns503(t *testing.T) {
 	immResp, ok := resp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "expired assertion must produce an ImmediateResponse")
 	assert.Equal(t, int32(httpv3.StatusCode_ServiceUnavailable),
-		int32(immResp.ImmediateResponse.Status.Code),
+		evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)),
 		"expired assertion must return HTTP 503")
-	assert.Equal(t, `{"error":"service_unavailable","error_description":"client assertion expired"}`, string(immResp.ImmediateResponse.Body))
+	assert.Equal(t, `{"error":"service_unavailable","error_description":"client assertion expired"}`, evidence.Fact(t, "body", string(immResp.ImmediateResponse.Body)))
 	assert.Equal(t, "application/json", headerMutationValue(immResp.ImmediateResponse.Headers, "content-type"))
 	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "authorization"), "expired assertion must not mutate authorization")
 	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "www-authenticate"))
@@ -1362,6 +1364,7 @@ func TestServer_OPA_Enabled_Allow_ExchangeCompletes(t *testing.T) {
 // the 403 ImmediateResponse from the body phase prevents the already-mutated header from
 // reaching the backend.
 func TestServer_OPA_Enabled_Deny_Returns403(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.decisions.deny-body")
 	auth := &mockAuthorizer{
 		evaluateFunc: func(_ context.Context, _ authorization.OPAInput) (*authorization.OPADecision, error) {
 			return &authorization.OPADecision{
@@ -1387,8 +1390,8 @@ func TestServer_OPA_Enabled_Deny_Returns403(t *testing.T) {
 	require.NotNil(t, bodyResp, "expected response in body phase after OPA deny")
 	immResp, ok := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "OPA deny must produce ImmediateResponse")
-	assert.Equal(t, int32(403), int32(immResp.ImmediateResponse.Status.Code))
-	assert.Contains(t, string(immResp.ImmediateResponse.Body), "access_denied")
+	assert.Equal(t, int32(403), evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)))
+	assert.Contains(t, evidence.Fact(t, "body", string(immResp.ImmediateResponse.Body)), "access_denied")
 	assert.Contains(t, string(immResp.ImmediateResponse.Body), "tool is destructive")
 }
 
@@ -1879,6 +1882,7 @@ func TestServer_Process_BrokerErrorWithURI_ChallengeIgnoresProtocol(t *testing.T
 // the exchange cache is empty (cache miss). Transient errors must never surface
 // a spurious re-auth URL.
 func TestServer_Process_5xxBrokerErrorWithURI_Returns500WithoutChallenge(t *testing.T) {
+	evidence.ForTest(t, "gateway-token-exchange.reauth.server-error-no-challenge")
 	exchanger := &mockExchanger{
 		exchangeFunc: func(_ context.Context, _, _ string) (server.ExchangeResult, error) {
 			return server.ExchangeResult{}, &server.BrokerExchangeError{
@@ -1896,12 +1900,12 @@ func TestServer_Process_5xxBrokerErrorWithURI_Returns500WithoutChallenge(t *test
 
 	immResp, ok := resp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "5xx with error_uri must produce an ImmediateResponse")
-	assert.Equal(t, int32(httpv3.StatusCode_InternalServerError), int32(immResp.ImmediateResponse.Status.Code),
+	assert.Equal(t, int32(httpv3.StatusCode_InternalServerError), evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)),
 		"transient 5xx with error_uri must return 500, not elicitation")
 	assert.Equal(t, `{"error":"token_exchange_failed","error_description":"token exchange request failed"}`, string(immResp.ImmediateResponse.Body))
 	assert.Equal(t, "application/json", headerMutationValue(immResp.ImmediateResponse.Headers, "content-type"))
 	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "authorization"), "transient failure must not mutate authorization")
-	assert.Empty(t, headerMutationValue(immResp.ImmediateResponse.Headers, "www-authenticate"))
+	assert.Empty(t, evidence.Fact(t, "www_authenticate", headerMutationValue(immResp.ImmediateResponse.Headers, "www-authenticate")))
 }
 
 // ---------------------------------------------------------------------------
@@ -1911,6 +1915,7 @@ func TestServer_Process_5xxBrokerErrorWithURI_Returns500WithoutChallenge(t *test
 // Spec: FR-003 — when OPA is enabled and agentgateway protocol metadata is absent,
 // the request MUST be rejected with 403 without calling the exchanger or authorizer.
 func TestServer_OPA_AbsentProtocolMetadata_Returns403(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.fail-closed.missing-protocol")
 	auth := &mockAuthorizer{
 		evaluateFunc: func(_ context.Context, _ authorization.OPAInput) (*authorization.OPADecision, error) {
 			t.Fatal("Evaluate must not be called when protocol metadata is absent")
@@ -1942,7 +1947,7 @@ func TestServer_OPA_AbsentProtocolMetadata_Returns403(t *testing.T) {
 
 	immResp, ok := resp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "absent protocol metadata must produce an ImmediateResponse")
-	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immResp.ImmediateResponse.Status.Code))
+	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)))
 }
 
 // Token exchange fails in the headers phase before a body-bearing request is read.
@@ -2018,6 +2023,7 @@ func TestServer_OPA_BodyPhase_EmptyMCPBody_Denied(t *testing.T) {
 
 // Spec: Bodies larger than authorization.max_body_size must be rejected before OPA evaluation.
 func TestServer_OPA_BodyPhase_RequestTooLarge_DeniesWithoutAuthorizerCall(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.fail-closed.body-too-large")
 	cfg := testConfig()
 	cfg.Authorization.Enabled = true
 	cfg.Authorization.MaxBodySize = 10
@@ -2043,12 +2049,13 @@ func TestServer_OPA_BodyPhase_RequestTooLarge_DeniesWithoutAuthorizerCall(t *tes
 	require.NotNil(t, bodyResp, "oversized request must produce a body-phase response")
 	immResp, ok := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "oversized request must produce ImmediateResponse")
-	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immResp.ImmediateResponse.Status.Code))
-	assert.Contains(t, string(immResp.ImmediateResponse.Body), "request_too_large")
+	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)))
+	assert.Contains(t, evidence.Fact(t, "body", string(immResp.ImmediateResponse.Body)), "request_too_large")
 }
 
 // Spec: A batch where every element is allowed must evaluate each element and echo the full body.
 func TestServer_OPA_BatchBodyPhase_Allow_EchoesBody(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.batch.all-allowed")
 	var seenToolNames, seenElementBodies []string
 	auth := &mockAuthorizer{
 		evaluateFunc: func(_ context.Context, input authorization.OPAInput) (*authorization.OPADecision, error) {
@@ -2083,12 +2090,13 @@ func TestServer_OPA_BatchBodyPhase_Allow_EchoesBody(t *testing.T) {
 	streamed, ok := requestBodyResp.RequestBody.Response.BodyMutation.Mutation.(*extprocv3.BodyMutation_StreamedResponse)
 	require.True(t, ok, "allowed batch must use streamed body echo")
 	assert.Equal(t, batch, streamed.StreamedResponse.Body)
-	assert.Equal(t, []string{"list_files", "read_config"}, seenToolNames)
+	assert.Equal(t, []string{"list_files", "read_config"}, evidence.Fact(t, "evaluated_tool_names", seenToolNames))
 	assert.Equal(t, []string{first, second}, seenElementBodies)
 }
 
 // Spec: A denied batch must aggregate reasons from every denying element into one 403.
 func TestServer_OPA_BatchBodyPhase_Deny_AggregatesReasons(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.batch.any-denied")
 	var evaluateCalls int
 	auth := &mockAuthorizer{
 		evaluateFunc: func(_ context.Context, input authorization.OPAInput) (*authorization.OPADecision, error) {
@@ -2114,9 +2122,9 @@ func TestServer_OPA_BatchBodyPhase_Deny_AggregatesReasons(t *testing.T) {
 	require.NotNil(t, bodyResp)
 	immResp, ok := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok, "denied batch must produce ImmediateResponse")
-	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immResp.ImmediateResponse.Status.Code))
+	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), evidence.Fact(t, "status", int32(immResp.ImmediateResponse.Status.Code)))
 	assert.Equal(t, 2, evaluateCalls)
-	assert.Contains(t, string(immResp.ImmediateResponse.Body), "denied tool: delete_repo")
+	assert.Contains(t, evidence.Fact(t, "body", string(immResp.ImmediateResponse.Body)), "denied tool: delete_repo")
 	assert.Contains(t, string(immResp.ImmediateResponse.Body), "denied tool: drop_db")
 }
 
@@ -2143,6 +2151,7 @@ func TestServer_OPA_BatchBodyPhase_MalformedEnvelopeDeniesBeforeEvaluation(t *te
 }
 
 func TestServer_OPA_AmbiguousMCPMembers_DeniedBeforePolicy(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.fail-closed.ambiguous-members")
 	for _, tc := range []struct {
 		name                string
 		body                []byte
@@ -2179,8 +2188,8 @@ func TestServer_OPA_AmbiguousMCPMembers_DeniedBeforePolicy(t *testing.T) {
 			require.NotNil(t, bodyResp)
 			immediate, ok := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 			require.True(t, ok, "ambiguous MCP request must be denied")
-			assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immediate.ImmediateResponse.Status.Code))
-			assert.Zero(t, policyCalls, "ambiguous MCP request must not reach policy")
+			assert.Equal(t, int32(httpv3.StatusCode_Forbidden), evidence.Fact(t, "status", int32(immediate.ImmediateResponse.Status.Code)))
+			assert.Zero(t, evidence.Fact(t, "policy_calls", policyCalls), "ambiguous MCP request must not reach policy")
 		})
 	}
 }
@@ -2471,6 +2480,7 @@ func TestServer_OPA_AmbiguousArgumentsCannotUseCachedApproval(t *testing.T) {
 }
 
 func TestServer_OPA_ApprovalRequired_WithoutGateDenies(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.decisions.approval-without-gate")
 	auth := &mockAuthorizer{evaluateFunc: func(context.Context, authorization.OPAInput) (*authorization.OPADecision, error) {
 		return &authorization.OPADecision{Action: authorization.ActionApprovalRequired}, nil
 	}}
@@ -2490,8 +2500,8 @@ func TestServer_OPA_ApprovalRequired_WithoutGateDenies(t *testing.T) {
 	require.NotNil(t, bodyResp)
 	immediate, ok := bodyResp.Response.(*extprocv3.ProcessingResponse_ImmediateResponse)
 	require.True(t, ok)
-	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immediate.ImmediateResponse.Status.Code))
-	assert.Contains(t, string(immediate.ImmediateResponse.Body), "approval_required is not yet supported")
+	assert.Equal(t, int32(httpv3.StatusCode_Forbidden), evidence.Fact(t, "status", int32(immediate.ImmediateResponse.Status.Code)))
+	assert.Contains(t, evidence.Fact(t, "body", string(immediate.ImmediateResponse.Body)), "approval_required is not yet supported")
 }
 
 func TestServer_OPA_ApprovalGateIsolatedFromNonApprovalActionsAndBatches(t *testing.T) {

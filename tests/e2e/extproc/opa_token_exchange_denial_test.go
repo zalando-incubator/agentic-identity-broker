@@ -67,7 +67,7 @@ result := {"action":"approval_required"}
 
 	Context("Story 2", func() {
 		// Scenario 2.6 from specs/20261211-123753-opa-token-exchange/spec.md (User Story 2)
-		It("terminates header and body requests on uncached broker policy denial without consent or downstream controls", func(ctx SpecContext) {
+		It("terminates header and body requests on uncached broker policy denial without consent or downstream controls", example("gateway-token-exchange.policy-denial.terminal"), func(ctx SpecContext) {
 			for _, variant := range variants {
 				By(variant.name)
 				environment, broker := variant.environment, variant.broker
@@ -87,23 +87,23 @@ result := {"action":"approval_required"}
 					} else {
 						response = helpers.SendRequestHeaders(ctx, client, headers.BuildWithMetadata())
 					}
-					Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)), "response: %s; evaluations: %+v", helpers.ExtractImmediateResponseBody(response), broker.Responses("/access/v1/evaluation"))
+					Expect(fact("status", helpers.ExtractImmediateResponseStatus(response))).To(Equal(uint32(http.StatusForbidden)), "response: %s; evaluations: %+v", helpers.ExtractImmediateResponseBody(response), broker.Responses("/access/v1/evaluation"))
 					var body map[string]any
 					Expect(json.Unmarshal([]byte(helpers.ExtractImmediateResponseBody(response)), &body)).To(Succeed())
-					Expect(body).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPACallerPolicyDeniedDescription}))
+					Expect(fact("body", body)).To(Equal(map[string]any{"error": "access_denied", "error_description": brokerfixtures.OPACallerPolicyDeniedDescription}))
 					Expect(helpers.ExtractImmediateResponseHeader(response, "Content-Type")).To(Equal("application/json"))
-					Expect(helpers.ExtractImmediateResponseHeader(response, "Cache-Control")).To(Equal("no-store"))
-					Expect(helpers.ExtractImmediateResponseHeader(response, "WWW-Authenticate")).To(BeEmpty())
+					Expect(fact("cache_control", helpers.ExtractImmediateResponseHeader(response, "Cache-Control"))).To(Equal("no-store"))
+					Expect(fact("challenge", helpers.ExtractImmediateResponseHeader(response, "WWW-Authenticate"))).To(BeEmpty())
 					Expect(helpers.ExtractImmediateResponseHeader(response, "Location")).To(BeEmpty())
-					Expect(helpers.ExtractMutatedAuthorizationHeader(response)).To(BeEmpty())
+					Expect(fact("authorization_header", helpers.ExtractMutatedAuthorizationHeader(response))).To(BeEmpty())
 					Expect(broker.Count("/access/v1/evaluation")).To(Equal(attempt), "denial must never enter the permit cache or stale fallback")
 					evaluations := broker.Responses("/access/v1/evaluation")
 					Expect(evaluations).To(HaveLen(attempt))
 					Expect(evaluations[attempt-1].StatusCode).To(Equal(http.StatusOK))
 					Expect(evaluations[attempt-1].Body).To(Equal(map[string]any{"decision": false, "context": map[string]any{"subject_category": "human", "reason_admin": map[string]any{"code": "client_policy_denied"}}}))
-					Expect(environment.PolicyCallCount()).To(BeZero())
+					Expect(fact("local_policy_calls", environment.PolicyCallCount())).To(BeZero())
 					Expect(environment.MockApprovalBroker.TargetedReadCount()).To(BeZero())
-					Expect(environment.MockApprovalBroker.CreateCount()).To(BeZero())
+					Expect(fact("approvals_created", environment.MockApprovalBroker.CreateCount())).To(BeZero())
 					Expect(environment.MockApprovalBroker.ConsumeCount()).To(BeZero())
 					Expect(broker.Count("/api/approvals")).To(BeZero())
 					Expect(broker.Upstream.GetTokenRequests()).To(BeEmpty(), "no provider token fetch or refresh")

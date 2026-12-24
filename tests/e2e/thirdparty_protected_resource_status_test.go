@@ -295,7 +295,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		})
 
 		// US4-S1 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should report credential-free ready status without provider traffic", Label("protected-resource-discovery"), func() {
+		It("should report credential-free ready status without provider traffic", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.status-ready"), func() {
 			serviceID := service["id"].(string)
 			callsBefore := len(provider.Calls())
 			unauthenticated, err := admin.DirectRequest(http.MethodGet, "/api/services/"+serviceID+"/discovery-status", "", nil, nil)
@@ -326,7 +326,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		})
 
 		// US4-S2 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should preserve active settings, ETag and sessions after failed refresh", Label("protected-resource-discovery"), func() {
+		It("should preserve active settings, ETag and sessions after failed refresh", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.failed-refresh"), func() {
 			serviceID := service["id"].(string)
 			connect(serviceID, providerClient)
 			beforeService, etag := readService(serviceID)
@@ -442,7 +442,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			BeforeEach(func() { override = "https://files.example.test/api" })
 
 			// US4-S7 from specs/050-oauth2-protected-resource-discovery/spec.md
-			It("should retain the explicit audience when refreshing without an override", Label("protected-resource-discovery"), func() {
+			It("should retain the explicit audience when refreshing without an override", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.audience-kept-on-refresh"), func() {
 				serviceID := service["id"].(string)
 				response := update(serviceID, serviceRequest(scenario.ResourceURL))
 				Expect(response.StatusCode).To(Equal(http.StatusOK))
@@ -486,7 +486,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			})
 		})
 		// US4-S9 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should protect connected sessions when the token audience changes", Label("protected-resource-discovery", "protected-resource-remediation"), func() {
+		It("should protect connected sessions when the token audience changes", Label("protected-resource-discovery", "protected-resource-remediation"), example("third-party-service-registration.discovery.audience-change-needs-no-sessions"), func() {
 			serviceID := service["id"].(string)
 			resourceB := verifiedResourceB()
 			connect(serviceID, providerClient)
@@ -562,7 +562,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		})
 
 		// US4-S10 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should reject an old audience callback before exchanging its code", Label("protected-resource-discovery", "protected-resource-remediation"), func() {
+		It("should reject an old audience callback before exchanging its code", Label("protected-resource-discovery", "protected-resource-remediation"), example("third-party-service-registration.discovery.old-audience-callback"), func() {
 			serviceID := service["id"].(string)
 			resourceB := verifiedResourceB()
 			begin, err := enduser.AuthenticatedGET(
@@ -661,7 +661,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		})
 
 		// US4-S3 from specs/050-oauth2-protected-resource-discovery/spec.md
-		It("should report not applicable without changing manual account connections", Label("protected-resource-discovery"), func() {
+		It("should report not applicable without changing manual account connections", Label("protected-resource-discovery"), example("third-party-service-registration.discovery.status-manual"), func() {
 			fixture := fixtures.PublicClientService()
 			request := map[string]any{
 				"display_name":               fixture.DisplayName,

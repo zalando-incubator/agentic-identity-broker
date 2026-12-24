@@ -16,6 +16,8 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // MockJWKSProvider is a test double for the JWKSProvider interface
@@ -563,6 +565,7 @@ func TestJWTValidatorWithSeparatePolicies(t *testing.T) {
 }
 
 func TestJWTValidatorRejectedCredentials(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.subject.rejected-credentials")
 	t.Parallel()
 	privateKey, keySet := newTestKeyPair(t)
 	untrustedKey, _ := newTestKeyPair(t)

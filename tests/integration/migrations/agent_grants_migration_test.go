@@ -25,6 +25,7 @@ import (
 	e2ebootstrap "github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/fixtures"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 const (
@@ -160,6 +161,7 @@ func assertGrantMigrationVersion(t *testing.T, f *MigrationTestFramework, want u
 }
 
 func TestPrincipalKindMigrationClassifiesExistingRowsAsHuman(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.principal-kind-existing-rows")
 	f := agentGrantsMigrationFixture(t)
 	before := agentGrantsHistoricalData(t, f)
 	require.NoError(t, f.Up(t, 59))
@@ -167,7 +169,7 @@ func TestPrincipalKindMigrationClassifiesExistingRowsAsHuman(t *testing.T) {
 	for _, table := range []string{"user_grants", "user_sessions"} {
 		value, err := f.QuerySQL(t, `SELECT bool_and(principal_kind = 'human') FROM `+table)
 		require.NoError(t, err)
-		assert.Equal(t, "true", value, table)
+		assert.Equal(t, "true", evidence.Fact(t, "all_rows_human", value), table)
 		shape, err := f.QuerySQL(t, `SELECT is_nullable = 'NO' AND column_default IS NULL AND character_maximum_length = 16
 			FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '`+table+`' AND column_name = 'principal_kind'`)
 		require.NoError(t, err)
@@ -180,6 +182,7 @@ func TestPrincipalKindMigrationClassifiesExistingRowsAsHuman(t *testing.T) {
 }
 
 func TestPrincipalKindAllowsSameTextHumanAndAgentRows(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.principal-kind-same-text")
 	f := agentGrantsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 59))
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
@@ -187,7 +190,7 @@ func TestPrincipalKindAllowsSameTextHumanAndAgentRows(t *testing.T) {
 	for _, table := range []string{"user_grants", "user_sessions"} {
 		kinds, err := f.QuerySQL(t, `SELECT string_agg(principal_kind, ',' ORDER BY principal_kind) FROM `+table+` WHERE principal = '`+grantMigrationAgent+`'`)
 		require.NoError(t, err)
-		assert.Equal(t, "agent,human", kinds)
+		assert.Equal(t, "agent,human", evidence.Fact(t, "kinds_of_same_text", kinds))
 	}
 	migrationSQLState(t, f.ExecuteSQL(t, agentGrantInsertSQL()), "23505")
 	migrationSQLState(t, f.ExecuteSQL(t, agentSessionInsertSQL(grantMigrationAgent)), "23505")
@@ -196,6 +199,7 @@ func TestPrincipalKindAllowsSameTextHumanAndAgentRows(t *testing.T) {
 }
 
 func TestAgentSessionOwnerIntegrity(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.principal-kind-agent-deleted")
 	f := agentGrantsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 59))
 	for _, tc := range []struct{ name, principal, code string }{
@@ -228,10 +232,10 @@ func TestAgentSessionOwnerIntegrity(t *testing.T) {
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM agents WHERE id = '`+grantMigrationAgent+`'`))
 	count, err := f.CountRows(t, "user_sessions", "principal_kind = 'agent'")
 	require.NoError(t, err)
-	assert.Zero(t, count)
+	assert.Zero(t, evidence.Fact(t, "agent_sessions_after_delete", count))
 	count, err = f.CountRows(t, "user_sessions", "principal_kind = 'human' AND principal = '"+grantMigrationAgent+"'")
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), count, "same-text human sessions do not belong to the deleted Agent")
+	assert.Equal(t, int64(1), evidence.Fact(t, "user_sessions_after_delete", count), "same-text human sessions do not belong to the deleted Agent")
 }
 
 func TestPrincipalKindRejectsAgentGrantForAnotherAgent(t *testing.T) {
@@ -298,6 +302,7 @@ func grantMigrationConnection(t *testing.T, f *MigrationTestFramework) (*sql.Con
 func TestPrincipalKindDownRefusesAgentRows(t *testing.T) {
 	for _, table := range []string{"user_grants", "user_sessions"} {
 		t.Run(table, func(t *testing.T) {
+			evidence.ForTest(t, "storage-and-encryption.migrations.principal-kind-down-refused")
 			f := agentGrantsMigrationFixture(t)
 			before := agentGrantsHistoricalData(t, f)
 			oldSchema := agentGrantsOwnershipSchema(t, f)
@@ -310,7 +315,8 @@ func TestPrincipalKindDownRefusesAgentRows(t *testing.T) {
 			require.NoError(t, f.ExecuteSQL(t, insert))
 			conn, _ := grantMigrationConnection(t, f)
 			err := principalKindGuardAttempt(context.Background(), conn, principalKindDownSQL(t, f))
-			require.ErrorContains(t, err, "migration 059 down aborted")
+			require.Error(t, err)
+			require.Contains(t, evidence.Fact(t, "error_message", err.Error()), "migration 059 down aborted")
 			if table == "user_grants" {
 				assert.ErrorContains(t, err, "1 agent grant(s) and 0 agent session(s)")
 			} else {
@@ -333,6 +339,7 @@ func TestPrincipalKindDownRefusesAgentRows(t *testing.T) {
 }
 
 func TestUserGrantVersionMigration(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.grant-version")
 	f := agentGrantsMigrationFixture(t)
 	require.NoError(t, f.Up(t, 59))
 	before := agentGrantsHistoricalData(t, f)
@@ -340,7 +347,7 @@ func TestUserGrantVersionMigration(t *testing.T) {
 		require.NoError(t, f.Up(t, 60))
 		versions, err := f.QuerySQL(t, `SELECT bool_and(version = 1) FROM user_grants`)
 		require.NoError(t, err)
-		assert.Equal(t, "true", versions)
+		assert.Equal(t, "true", evidence.Fact(t, "existing_grants_at_version_1", versions))
 		for _, tc := range []struct{ value, code string }{{"0", "23514"}, {"-1", "23514"}, {"NULL", "23502"}} {
 			migrationSQLState(t, f.ExecuteSQL(t, `UPDATE user_grants SET version = `+tc.value), tc.code)
 		}
@@ -356,11 +363,12 @@ func TestUserGrantVersionMigration(t *testing.T) {
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
 	value, err := f.QuerySQL(t, `SELECT version FROM user_grants WHERE principal_kind = 'agent'`)
 	require.NoError(t, err)
-	assert.Equal(t, "1", value, "new grants start at version 1")
+	assert.Equal(t, "1", evidence.Fact(t, "new_grant_version", value), "new grants start at version 1")
 	assertGrantMigrationVersion(t, f, 60)
 }
 
 func TestAgentServiceAccountLinksMigration(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.account-links-rollback")
 	f := agentGrantsMigrationFixture(t)
 	before := agentGrantsHistoricalData(t, f)
 	require.NoError(t, f.Up(t, 61))
@@ -381,7 +389,7 @@ func TestAgentServiceAccountLinksMigration(t *testing.T) {
 	require.NoError(t, f.Down(t, 60))
 	exists, err := f.TableExists(t, "agent_service_account_links")
 	require.NoError(t, err)
-	assert.False(t, exists)
+	assert.False(t, evidence.Fact(t, "links_table_after_down", exists))
 	constraint, err := f.QuerySQL(t, `SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'service_accounts'::regclass AND conname = 'uq_service_accounts_id_service'`)
 	require.NoError(t, err)
 	assert.Equal(t, "0", constraint)
@@ -389,7 +397,7 @@ func TestAgentServiceAccountLinksMigration(t *testing.T) {
 	require.NoError(t, f.Up(t, 61))
 	count, err = f.CountRows(t, "agent_service_account_links")
 	require.NoError(t, err)
-	assert.Zero(t, count, "re-up does not recover the discarded account choices")
+	assert.Zero(t, evidence.Fact(t, "links_after_second_up", count), "re-up does not recover the discarded account choices")
 	require.NoError(t, f.ExecuteSQL(t, link))
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM agents WHERE id = '`+grantMigrationAgent+`'`))
 	count, err = f.CountRows(t, "agent_service_account_links")
@@ -403,6 +411,7 @@ func TestAgentServiceAccountLinksMigration(t *testing.T) {
 }
 
 func TestPrincipalKindDownSerializesAgentGrantInsert(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.principal-kind-down-locks")
 	principalKindRollbackRace(t, "user_grants", agentGrantInsertSQL)
 }
 
@@ -664,6 +673,7 @@ func TestPrincipalKindStoppedBrokerTransition(t *testing.T) {
 }
 
 func TestPrincipalKindRollbackTransition(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.principal-kind-rollback")
 	f := agentGrantsMigrationFixture(t)
 	before := agentGrantsHistoricalData(t, f)
 	oldSchema := agentGrantsOwnershipSchema(t, f)
@@ -700,7 +710,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	assertGrantMigrationVersion(t, f, 65)
 	count, err := f.CountRows(t, "agent_service_account_links")
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), count, "preflight refusal must not discard account choices")
+	assert.Equal(t, int64(1), evidence.Fact(t, "links_after_refusal", count), "preflight refusal must not discard account choices")
 	assert.Equal(t, before, agentGrantsHistoricalData(t, f))
 
 	require.NoError(t, f.ExecuteSQL(t, `DELETE FROM user_grants WHERE principal_kind = 'agent'; DELETE FROM user_sessions WHERE principal_kind = 'agent'`))

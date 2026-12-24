@@ -12,6 +12,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/consent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,7 @@ import (
 
 // TestGetAgentDelegations_Success tests successful retrieval of agent delegations.
 func TestGetAgentDelegations_Success(t *testing.T) {
+	evidence.ForTest(t, "consent-and-delegation.delegations.api")
 	// Setup mock data
 	principalValue := "user@example.com"
 	expiresAt := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)

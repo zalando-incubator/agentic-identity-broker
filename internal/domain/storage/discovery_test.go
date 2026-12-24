@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // setupTestServer creates a TLS test server and configures the HTTP client to trust it
@@ -28,6 +30,7 @@ func setupTestServer(t *testing.T, handler http.HandlerFunc) (*httptest.Server, 
 }
 
 func TestDiscoverOAuth2Endpoints_Success(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.discovery.manual-well-known")
 	// Create test server with valid OAuth2 metadata
 	metadata := map[string]string{
 		"token_endpoint":         "https://oauth.example.com/token",
@@ -67,6 +70,7 @@ func TestDiscoverOAuth2Endpoints_Success(t *testing.T) {
 }
 
 func TestDiscoverOAuth2Endpoints_WithMetadataURLOverride(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.discovery.manual-metadata-url")
 	metadata := map[string]string{
 		"token_endpoint":         "https://oauth.example.com/token",
 		"authorization_endpoint": "https://oauth.example.com/authorize",

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // TestNewCELEvaluatorSuccessfulCompilation tests successful evaluator creation.
@@ -87,6 +88,7 @@ func TestExtractPrincipalDefaultExpression(t *testing.T) {
 
 // TestExtractPrincipalCustomExpression tests principal extraction with custom expression.
 func TestExtractPrincipalCustomExpression(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.identity.custom-expressions")
 	t.Parallel()
 	config := validTokenExchangeConfig(t)
 	config.PrincipalExpression = "subject_token.preferred_username"
@@ -198,6 +200,7 @@ func TestExtractAgentIDDefaultExpression(t *testing.T) {
 
 // TestExtractAgentIDCustomExpression tests agent_id extraction with custom expression.
 func TestExtractAgentIDCustomExpression(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.identity.custom-expressions")
 	t.Parallel()
 	config := validTokenExchangeConfig(t)
 	config.AgentIDExpression = "subject_token.client_id"
@@ -321,6 +324,7 @@ func TestAuthorizePrivilegedClientCustomExpressionDeny(t *testing.T) {
 
 // TestAuthorizePrivilegedClientComplexExpression tests authorization with complex multi-condition expression.
 func TestAuthorizePrivilegedClientComplexExpression(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.policy.inputs")
 	t.Parallel()
 	config := validTokenExchangeConfig(t)
 	config.AuthorizationExpression = `
@@ -583,6 +587,7 @@ func TestExtractAgentIDWithComplexNestedClaims(t *testing.T) {
 
 // TestAuthorizePrivilegedClientWithRequestContext tests authorization with request context variables.
 func TestAuthorizePrivilegedClientWithRequestContext(t *testing.T) {
+	evidence.ForTest(t, "token-exchange.policy.inputs")
 	t.Parallel()
 	config := validTokenExchangeConfig(t)
 	config.AuthorizationExpression = `request.resource == "https://api.example.com"`

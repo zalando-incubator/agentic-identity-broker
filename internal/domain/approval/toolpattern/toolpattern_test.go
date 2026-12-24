@@ -4,9 +4,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func TestMatchesVectors(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.match.vectors")
 	for _, vector := range MatchVectors() {
 		t.Run(vector.Name, func(t *testing.T) {
 			if got := Matches(vector.ToolPattern, vector.ParamsPattern, vector.ToolName, vector.Arguments); got != vector.Match {
@@ -17,6 +20,7 @@ func TestMatchesVectors(t *testing.T) {
 }
 
 func TestCanonicalVectors(t *testing.T) {
+	evidence.ForTest(t, "tool-approvals.match.canonical")
 	for _, vector := range CanonicalVectors() {
 		t.Run(vector.Name, func(t *testing.T) {
 			if got := Canonical(vector.Value); got != vector.Canonical {

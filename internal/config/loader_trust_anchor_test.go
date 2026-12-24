@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	domconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,6 +33,7 @@ func writeTrustAnchorConfig(t *testing.T, yaml string) {
 
 func TestTrustAnchorKeySourceEnvironmentVariables(t *testing.T) {
 	t.Run("client-assertion jwks loads multi-line JSON without expansion", func(t *testing.T) {
+		evidence.ForTest(t, "trust-anchors.inline.environment-variable")
 		setMinimalConfigEnv(t)
 		t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_ISSUER_URI", "https://gateway.example.com")
 		t.Setenv("IDENTITY_BROKER_TOKEN_EXCHANGE_CLIENT_ASSERTION_JWKS", trustAnchorMultilineKeySet)
@@ -56,6 +58,7 @@ func TestTrustAnchorKeySourceEnvironmentVariables(t *testing.T) {
 	})
 
 	t.Run("an unresolvable reference in client-assertion jwks is reported without the document", func(t *testing.T) {
+		evidence.ForTest(t, "configuration.substitution.undefined")
 		setMinimalConfigEnv(t)
 		t.Setenv("TRUST_ANCHOR_TEST_UNSET", "")
 		require.NoError(t, os.Unsetenv("TRUST_ANCHOR_TEST_UNSET"))
@@ -68,7 +71,7 @@ func TestTrustAnchorKeySourceEnvironmentVariables(t *testing.T) {
 		var configErr *domconfig.ConfigError
 		require.ErrorAs(t, err, &configErr)
 		assert.Equal(t, inlineRedacted, configErr.Value)
-		assert.Contains(t, err.Error(), "environment variable 'TRUST_ANCHOR_TEST_UNSET' is not set")
+		assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "environment variable 'TRUST_ANCHOR_TEST_UNSET' is not set")
 		assert.NotContains(t, err.Error(), trustAnchorDocumentMarker)
 	})
 }

@@ -8,11 +8,13 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestListUserSessions_ScopesResultsToPrincipal(t *testing.T) {
+	evidence.ForTest(t, "third-party-sessions.sessions.per-user")
 	ctx := t.Context()
 	sessions := newInMemorySessionRepo()
 	providers := newInMemoryProviderRepo()

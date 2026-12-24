@@ -374,7 +374,7 @@ var _ = Describe("Principal kind isolation", func() {
 
 	Context("when an operator manages a colliding self-grant", func() {
 		// Scenario 4.1 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 4).
-		It("leaves a same-text human grant unchanged through self-grant create, replace and delete", func() {
+		It("leaves a same-text human grant unchanged through self-grant create, replace and delete", example("consent-and-delegation.agent-identity.self-grant-leaves-user"), func() {
 			agentBefore := storedState("agent")
 			token := issueRefresh()
 			Expect(storedState("agent")).To(Equal(agentBefore))
@@ -410,13 +410,13 @@ var _ = Describe("Principal kind isolation", func() {
 			Expect(rotated["refresh_token"]).NotTo(Equal(token))
 			Expect(storedState("agent")).To(Equal(agentBefore))
 			Expect(storedState("human")).To(Equal(humanBefore))
-			Expect(helpers.CommittedDomainEvents(fixture.DB)).To(Equal(ledgerBefore))
+			Expect(fact("ledger_events", helpers.CommittedDomainEvents(fixture.DB))).To(Equal(ledgerBefore))
 		})
 	})
 
 	Context("when the human manages grants and sessions with identical owner text", func() {
 		// Scenario 4.2 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 4).
-		It("shows and changes only human-kind grants and sessions in human flows", func() {
+		It("shows and changes only human-kind grants and sessions in human flows", example("consent-and-delegation.agent-identity.user-flows"), func() {
 			humanBefore := storedState("human")
 			selfGrant(time.Now().Add(2*time.Hour).UTC().Truncate(time.Second), http.StatusCreated)
 			Expect(storedState("human")).To(Equal(humanBefore))
@@ -440,13 +440,13 @@ var _ = Describe("Principal kind isolation", func() {
 			assertHumanViews(false, true)
 			events := helpers.CommittedDomainEvents(fixture.DB)
 			Expect(events).To(HaveLen(1))
-			Expect(events[0].Event).To(Equal("consent.grant.revoked"))
+			Expect(fact("ledger_event", events[0].Event)).To(Equal("consent.grant.revoked"))
 			Expect(events[0].Principal).To(HaveValue(Equal(fixture.AgentID.String())))
 			var remaining, total int
 			Expect(fixture.DB.QueryRowContext(context.Background(), `SELECT COUNT(*), COUNT(*) FILTER (WHERE used_at IS NULL)
  FROM refresh_token_sessions WHERE principal=$1 AND agent_id=$2`, fixture.AgentID.String(), fixture.AgentID).Scan(&total, &remaining)).To(Succeed())
 			Expect(total).To(BeNumerically(">", 0))
-			Expect(remaining).To(BeZero(), "human revocation must revoke its local refresh sessions")
+			Expect(fact("usable_refresh_tokens", remaining)).To(BeZero(), "human revocation must revoke its local refresh sessions")
 			denied := tokenRequest(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {token}}, http.StatusBadRequest)
 			Expect(denied["error"]).To(Equal("invalid_grant"))
 			Expect(denied).NotTo(HaveKey("access_token"))
@@ -473,7 +473,7 @@ var _ = Describe("Principal kind isolation", func() {
 
 	Context("when UUID-looking human records cross the stopped-broker upgrade", func() {
 		// Scenario 4.3 from specs/20261211-122920-agent-grants-account-links/spec.md (User Story 4).
-		It("keeps grants and sessions from before the upgrade as human", func() {
+		It("keeps grants and sessions from before the upgrade as human", example("storage-and-encryption.migrations.principal-kind-upgrade"), func() {
 			var grant, session json.RawMessage
 			Expect(fixture.DB.QueryRowContext(context.Background(), `SELECT jsonb_build_object(
  'id', id, 'principal', principal, 'agent_id', agent_id, 'granted_permission_sets', granted_permission_sets,

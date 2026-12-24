@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/trustanchor"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,20 +98,21 @@ func loadBrokerExampleOverlay(t *testing.T, relativePath string) *ports.Config {
 }
 
 func TestCombinedAuthorizationExamplesLoad(t *testing.T) {
+	evidence.ForTest(t, "configuration.policy.examples-load")
 	t.Run("token-exchange-cel-opa.yaml", func(t *testing.T) {
 		t.Setenv("IDENTITY_BROKER_OAUTH2_AUTH_SERVER_MODE", "local")
 		authorization := loadBrokerExampleOverlay(t, "examples/config/token-exchange-cel-opa.yaml").TokenExchange.Authorization
-		assert.Equal(t, ports.AuthorizationTypeCELOPA, authorization.Type)
+		assert.Equal(t, ports.AuthorizationTypeCELOPA, evidence.Fact(t, "token_exchange_type", authorization.Type))
 		assert.Contains(t, authorization.CEL.Expression, "client_assertion.sub")
-		assert.Equal(t, "/etc/aib/opa/token-exchange-bootstrap.yaml", authorization.OPA.Policy.ConfigFile)
+		assert.Equal(t, "/etc/aib/opa/token-exchange-bootstrap.yaml", evidence.Fact(t, "token_exchange_config_file", authorization.OPA.Policy.ConfigFile))
 	})
 	t.Run("impersonation-cel-opa.yaml", func(t *testing.T) {
 		cfg, _ := loadBrokerExampleConfig(t, "examples/config/impersonation-cel-opa.yaml", nil)
 		rule := cfg.OAuth2AuthServer.Impersonation.Rules[0]
-		assert.Equal(t, ports.AuthorizationTypeCELOPA, rule.Authorization.Type)
+		assert.Equal(t, ports.AuthorizationTypeCELOPA, evidence.Fact(t, "rule_type", rule.Authorization.Type))
 		assert.NotEmpty(t, rule.Authorization.CEL.Expression)
-		assert.Equal(t, "company.impersonation", rule.Authorization.OPA.Package)
-		assert.Equal(t, "/etc/aib/opa/impersonation-bootstrap.yaml", cfg.OAuth2AuthServer.Impersonation.OPA.Policy.ConfigFile)
+		assert.Equal(t, "company.impersonation", evidence.Fact(t, "rule_package", rule.Authorization.OPA.Package))
+		assert.Equal(t, "/etc/aib/opa/impersonation-bootstrap.yaml", evidence.Fact(t, "impersonation_config_file", cfg.OAuth2AuthServer.Impersonation.OPA.Policy.ConfigFile))
 	})
 }
 
@@ -127,12 +129,13 @@ func requireYAMLSource(t *testing.T, relativePath string, sources []ports.Config
 		}
 	}
 
-	assert.True(t, hasYAML, "expected %s to record a YAML source", relativePath)
+	assert.True(t, evidence.Fact(t, "yaml_source_recorded", hasYAML), "expected %s to record a YAML source", relativePath)
 }
 
 // TestConfigurationPrecedence tests that configuration sources are applied in correct precedence order.
 // Order: CLI flags > Environment variables > YAML > Defaults
 func TestConfigurationPrecedence(t *testing.T) {
+	evidence.ForTest(t, "configuration.precedence.layers")
 	tests := []struct {
 		name          string
 		yamlContent   string
@@ -348,16 +351,28 @@ encryption:
 			}
 
 			// Verify precedence
-			if cfg.Server.EndUser.Port != tt.expectedPort {
-				t.Errorf("Expected port %d, got %d", tt.expectedPort, cfg.Server.EndUser.Port)
-			}
-
-			if cfg.Server.EndUser.Bind != tt.expectedBind {
-				t.Errorf("Expected bind %q, got %q", tt.expectedBind, cfg.Server.EndUser.Bind)
-			}
-
-			if string(cfg.Log.Level) != tt.expectedLevel {
-				t.Errorf("Expected log level %q, got %q", tt.expectedLevel, cfg.Log.Level)
+			port, bind, level := cfg.Server.EndUser.Port, cfg.Server.EndUser.Bind, string(cfg.Log.Level)
+			switch tt.name {
+			case "defaults only":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "defaults_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "defaults_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "defaults_log_level", level))
+			case "yaml overrides defaults":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "yaml_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "yaml_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "yaml_log_level", level))
+			case "env overrides yaml":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "env_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "env_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "env_log_level", level))
+			case "cli overrides all":
+				assert.Equal(t, tt.expectedPort, evidence.Fact(t, "flags_port", port))
+				assert.Equal(t, tt.expectedBind, evidence.Fact(t, "flags_bind", bind))
+				assert.Equal(t, tt.expectedLevel, evidence.Fact(t, "flags_log_level", level))
+			default:
+				assert.Equal(t, tt.expectedPort, port)
+				assert.Equal(t, tt.expectedBind, bind)
+				assert.Equal(t, tt.expectedLevel, level)
 			}
 		})
 	}
@@ -368,6 +383,7 @@ encryption:
 // that directory also contains partial fragments and overlays that are not
 // valid top-level broker configs.
 func TestStandaloneBrokerExamplesLoadWithBrokerLoader(t *testing.T) {
+	evidence.ForTest(t, "configuration.yaml.selected-by-environment")
 	tests := []struct {
 		name         string
 		relativePath string

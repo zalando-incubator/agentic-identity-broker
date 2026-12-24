@@ -22,6 +22,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type capturedLogContext struct {
@@ -440,6 +441,7 @@ func TestOPAAuthorizer_Deny(t *testing.T) {
 }
 
 func TestOPAAuthorizer_PermissionSetContextAvailability(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.permission-sets.policy")
 	path := writePolicy(t, permissionSetPolicy)
 	cfg := authzConfig(path)
 
@@ -489,9 +491,12 @@ func TestOPAAuthorizer_PermissionSetContextAvailability(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantAction, decision.Action)
-			if tt.wantReason == "" {
+			switch {
+			case tt.wantReason == "":
 				assert.Empty(t, decision.Reasons)
-			} else {
+			case tt.name == "available empty snapshot denies missing service":
+				assert.Contains(t, evidence.Fact(t, "empty_grant_reasons", decision.Reasons), tt.wantReason)
+			default:
 				assert.Contains(t, decision.Reasons, tt.wantReason)
 			}
 		})
@@ -499,6 +504,7 @@ func TestOPAAuthorizer_PermissionSetContextAvailability(t *testing.T) {
 }
 
 func TestOPAAuthorizer_UndefinedResult_Deny(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.fail-closed.undefined-result")
 	// Scenario: policy does not define result → default_decision (deny) is returned
 	path := writePolicy(t, undefinedPolicy)
 	cfg := authzConfig(path)
@@ -509,7 +515,7 @@ func TestOPAAuthorizer_UndefinedResult_Deny(t *testing.T) {
 
 	decision, err := auth.Evaluate(context.Background(), testInput("unknown"))
 	require.NoError(t, err)
-	assert.Equal(t, "deny", decision.Action)
+	assert.Equal(t, "deny", evidence.Fact(t, "action", decision.Action))
 }
 
 func TestOPAAuthorizer_UndefinedResult_DeniesEvenWhenConfiguredAllowDefaultInPathMode(t *testing.T) {
@@ -579,6 +585,7 @@ func TestOPAAuthorizer_ApprovalRequired_IsPreserved(t *testing.T) {
 }
 
 func TestOPAAuthorizer_CIBARequiredIsDeniedAndWarned(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.decisions.ciba-reason")
 	path := writePolicy(t, cibaRequiredPolicy)
 	var logBuf bytes.Buffer
 	auth, err := authorization.NewOPAAuthorizer(authzConfig(path), slog.New(slog.NewJSONHandler(&logBuf, nil)))
@@ -588,7 +595,7 @@ func TestOPAAuthorizer_CIBARequiredIsDeniedAndWarned(t *testing.T) {
 	decision, err := auth.Evaluate(context.Background(), testInput("unknown"))
 	require.NoError(t, err)
 	assert.Equal(t, authorization.ActionDeny, decision.Action)
-	assert.Equal(t, []string{"ciba_required is not yet supported"}, decision.Reasons)
+	assert.Equal(t, []string{"ciba_required is not yet supported"}, evidence.Fact(t, "reasons", decision.Reasons))
 	assert.Contains(t, logBuf.String(), "unsupported opa action")
 	assert.Contains(t, logBuf.String(), authorization.ActionCIBARequired)
 }
@@ -609,6 +616,7 @@ func TestOPAAuthorizer_UndefinedActionWarnsAndDenies(t *testing.T) {
 }
 
 func TestOPAAuthorizer_AuditLog_UsesRequestContext(t *testing.T) {
+	evidence.ForTest(t, "gateway-policy-authorization.audit.decision-log")
 	handler := &contextCaptureHandler{}
 	logger := slog.New(handler)
 

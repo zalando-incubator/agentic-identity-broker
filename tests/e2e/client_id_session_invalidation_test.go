@@ -33,7 +33,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.1 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should refuse an unexpired access token after an Admin client-ID change and return the recovery error_uri", func() {
+			It("should refuse an unexpired access token after an Admin client-ID change and return the recovery error_uri", example("third-party-sessions.client-id.changed"), example("third-party-service-registration.client-id.change"), func() {
 				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 
 				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
@@ -54,7 +54,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.2 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should send no refresh request for an expired session after an Admin client-ID change", func() {
+			It("should send no refresh request for an expired session after an Admin client-ID change", example("third-party-sessions.client-id.no-refresh"), func() {
 				j.expireAccessToken(j.Principal, serviceID)
 				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
 				tokenRequests := j.tokenRequestCount()
@@ -74,7 +74,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.5 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should keep sessions usable after secret rotation, metadata changes, or a repeated client ID", func() {
+			It("should keep sessions usable after secret rotation, metadata changes, or a repeated client ID", example("third-party-service-registration.client-id.same-client-id"), func() {
 				tokenRequests := j.tokenRequestCount()
 				resources := j.requests[serviceID]["protected_resources"].([]string)
 
@@ -112,7 +112,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.6 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should keep sessions usable when a client-ID update fails validation or loses a version conflict", func() {
+			It("should keep sessions usable when a client-ID update fails validation or loses a version conflict", example("third-party-service-registration.client-id.failed-update"), func() {
 				resources := j.requests[serviceID]["protected_resources"].([]string)
 
 				By("rejecting a client-ID change with an invalid icon")
@@ -138,7 +138,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.8 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should keep a session invalidated after the client ID changes back", func() {
+			It("should keep a session invalidated after the client ID changes back", example("third-party-sessions.client-id.revert"), func() {
 				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
 				j.expectRecovery(j.Principal, serviceID, "acme-crm")
 
@@ -178,7 +178,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.3 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should invalidate sessions of public, Google-flavor, and static-to-CIMD services on an effective client-ID change", func() {
+			It("should invalidate sessions of public, Google-flavor, and static-to-CIMD services on an effective client-ID change", example("third-party-service-registration.client-id.every-kind"), example("broker-credentials-at-third-party-services.switch.registration-sessions"), func() {
 				for _, serviceID := range []id.ServiceID{public, google, static} {
 					j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 				}
@@ -208,7 +208,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.4 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should invalidate a session without a recorded client ID when the client ID changes", func() {
+			It("should invalidate a session without a recorded client ID when the client ID changes", example("third-party-service-registration.client-id.unrecorded"), func() {
 				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 
 				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
@@ -226,7 +226,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US1.7 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should invalidate only sessions not established with the new client ID", func() {
+			It("should invalidate only sessions not established with the new client ID", example("broker-credentials-at-third-party-services.files.switch-to-stored-sessions"), func() {
 				body := j.mustReplace(setup.serviceID, map[string]any{
 					"credential_source": "stored",
 					"client_id":         fixtures.AlternateCredentialClientID,
@@ -256,7 +256,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		})
 
 		// Scenario US2.1 from specs/20261202-140239-client-id-session-invalidation/spec.md
-		It("should detect a changed client-ID file before releasing a stored token", func() {
+		It("should detect a changed client-ID file before releasing a stored token", example("broker-credentials-at-third-party-services.files.client-id.detected"), func() {
 			j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 
 			Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
@@ -281,7 +281,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		})
 
 		// Scenario US2.2 from specs/20261202-140239-client-id-session-invalidation/spec.md
-		It("should report a file-detected invalidation as requiring reauthentication", func() {
+		It("should report a file-detected invalidation as requiring reauthentication", example("broker-credentials-at-third-party-services.files.client-id.recorded"), func() {
 			Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
 			j.expectRecovery(j.Principal, serviceID, "file-crm")
 
@@ -297,7 +297,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		})
 
 		// Scenario US2.3 from specs/20261202-140239-client-id-session-invalidation/spec.md
-		It("should release no token and keep the session when the client-ID file is unreadable", func() {
+		It("should release no token and keep the session when the client-ID file is unreadable", example("broker-credentials-at-third-party-services.files.client-id.unreadable"), func() {
 			before := j.session(j.Principal, serviceID)
 			Expect(before).NotTo(BeNil())
 
@@ -339,7 +339,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		})
 
 		// Scenario US2.4 from specs/20261202-140239-client-id-session-invalidation/spec.md
-		It("should release the stored token and refresh with the new secret after a same-identity rotation", func() {
+		It("should release the stored token and refresh with the new secret after a same-identity rotation", example("broker-credentials-at-third-party-services.files.client-id.same-identity"), func() {
 			Expect(helpers.PublishCredentialPair(binding, fixtures.CredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
 
 			j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
@@ -357,7 +357,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 		})
 
 		// Scenario US2.5 from specs/20261202-140239-client-id-session-invalidation/spec.md
-		It("should invalidate a filesystem session without a recorded client ID at first use", func() {
+		It("should invalidate a filesystem session without a recorded client ID at first use", example("broker-credentials-at-third-party-services.files.client-id.unrecorded"), func() {
 			j.forgetEstablishedClientID(j.Principal, serviceID)
 			j.Logs.Reset()
 			tokenRequests := j.tokenRequestCount()
@@ -385,7 +385,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 
 		// Edge case "Background refresh and sweep" and API-002 from
 		// specs/20261202-140239-client-id-session-invalidation/spec.md (FR-008)
-		It("should skip Admin-invalidated sessions, count a first file detection as failed, and refresh current sessions", func() {
+		It("should skip Admin-invalidated sessions, count a first file detection as failed, and refresh current sessions", example("third-party-sessions.sweep.client-id-invalidated"), func() {
 			j.changeStoredClientID(storedService, fixtures.AlternateCredentialClientID)
 			Expect(j.connect(clientIDThirdPrincipal, storedService)).To(Equal(fixtures.AlternateCredentialClientID))
 			Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
@@ -435,7 +435,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US3.1 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should replace an invalidated session through the recovery link with the new client ID", func() {
+			It("should replace an invalidated session through the recovery link with the new client ID", example("third-party-sessions.client-id.reconnect"), func() {
 				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
 				body := j.expectRecovery(j.Principal, serviceID, "acme-crm")
 
@@ -456,7 +456,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US3.5 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should terminate an invalidated session", func() {
+			It("should terminate an invalidated session", example("third-party-sessions.client-id.terminate"), func() {
 				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
 				summary, _ := j.sessionSummary(j.Principal, serviceID)
 				Expect(summary).To(HaveKeyWithValue("requires_reauthentication", true))
@@ -485,7 +485,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			// Journey 2, reconnection after Step 3 (Journey 1 Steps 3–5), from
 			// specs/20261202-140239-client-id-session-invalidation/spec.md (User Story 3, Scenario US3.1
 			// for a filesystem service)
-			It("should replace a file-invalidated session through the recovery link with the file's new client ID", func() {
+			It("should replace a file-invalidated session through the recovery link with the file's new client ID", example("broker-credentials-at-third-party-services.files.client-id.reconnect"), func() {
 				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
 				Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
 				body := j.expectRecovery(j.Principal, serviceID, "file-crm")
@@ -531,7 +531,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US3.2 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should keep other services' sessions and the user grant working", func() {
+			It("should keep other services' sessions and the user grant working", example("third-party-sessions.client-id.other-services"), func() {
 				j.changeStoredClientID(changed, fixtures.AlternateCredentialClientID)
 
 				j.expectRecovery(j.Principal, changed, "acme-crm")
@@ -554,7 +554,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			})
 
 			// Scenario US3.4 from specs/20261202-140239-client-id-session-invalidation/spec.md
-			It("should deny impersonation with a session-unusable consent detail and list the service as not connected", func() {
+			It("should deny impersonation with a session-unusable consent detail and list the service as not connected", example("third-party-sessions.client-id.impersonation"), func() {
 				Expect(target.consentConnectionStatus(j)).To(Equal("connected"))
 
 				j.changeStoredClientID(target.serviceID, fixtures.AlternateCredentialClientID)

@@ -68,24 +68,24 @@ var _ = Describe("Agent-subject gateway journey with the real broker", func() {
 
 	Context("with grant context enabled", func() {
 		// Scenario 3.1 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("passes the broker's agent permit to the policy and forwards the stored JWT of the linked account", func() {
+		It("passes the broker's agent permit to the policy and forwards the stored JWT of the linked account", example("gateway-token-exchange.agent-subject.stored-jwt"), example("gateway-policy-authorization.agent-subject.broker-permit"), func() {
 			triage := broker.Cast.TriageID.String()
 			grantID, _ := broker.GrantRevision(broker.Cast.TriageID)
 			expectStoredJWTForwarded(toolCall(triage, grantID))
-			Expect(broker.Records("token_exchange.token.exchanged")).To(HaveLen(1))
+			Expect(fact("broker_exchanges", len(broker.Records("token_exchange.token.exchanged")))).To(Equal(1))
 
 			headersResp, bodyResp := toolCall(broker.Cast.PlannerID.String(), grantID)
 			Expect(extprochelpers.ExtractImmediateResponseStatus(headersResp)).To(BeZero(), "the policy decides in the body phase")
-			Expect(extprochelpers.ExtractImmediateResponseStatus(bodyResp)).To(Equal(uint32(http.StatusForbidden)),
+			Expect(fact("other_agent_status", extprochelpers.ExtractImmediateResponseStatus(bodyResp))).To(Equal(uint32(http.StatusForbidden)),
 				"the policy sees the agent of the broker's permit, not one a request names")
 		})
 
 		// Scenario 3.6 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 3)
-		It("exchanges again after an administrator rewrites the agent grant instead of reusing the earlier result", func() {
+		It("exchanges again after an administrator rewrites the agent grant instead of reusing the earlier result", example("gateway-token-exchange.agent-subject.grant-rewritten"), func() {
 			triage := broker.Cast.TriageID.String()
 			grantID, before := broker.GrantRevision(broker.Cast.TriageID)
 			expectStoredJWTForwarded(toolCall(triage, grantID))
-			Expect(broker.Records("token_exchange.token.exchanged")).To(HaveLen(1))
+			Expect(fact("broker_exchanges_before_rewrite", len(broker.Records("token_exchange.token.exchanged")))).To(Equal(1))
 
 			rewritten := broker.Cast.TriageGrant()
 			validUntil := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)

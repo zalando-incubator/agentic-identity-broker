@@ -92,7 +92,7 @@ var _ = Describe("Incremental Service Authorization Gateway Challenge", func() {
 
 	Context("when a tool call requires provider-session recovery", func() {
 		// US1 S1 from specs/055-incremental-service-authorization/spec.md.
-		It("returns the service scope and recovery URL and the gateway challenges with insufficient_scope while keeping URL elicitation", func() {
+		It("returns the service scope and recovery URL and the gateway challenges with insufficient_scope while keeping URL elicitation", example("gateway-token-exchange.reauth.service-scope"), func() {
 			first, _ := toolCall(structpb.NewStringValue(incrementalResourceMetadataURL))
 			Expect(journey.provider.GetTokenRequestsForGrant("refresh_token")).To(HaveLen(1))
 			session, err := journey.store.UserSessions().FindByPrincipalAndService(context.Background(), id.Principal(journey.principal), journey.cast.GitHub.ID)
@@ -110,7 +110,7 @@ var _ = Describe("Incremental Service Authorization Gateway Challenge", func() {
 			Expect(err).NotTo(HaveOccurred())
 			returned := journey.follow(recoveryURL.RequestURI())
 			returned = journey.followCallback(returned)
-			Expect(returned.Path).To(Equal("/sessions/github"))
+			Expect(fact("return_path", returned.Path)).To(Equal("/sessions/github"))
 			// ExtProc's existing re-authentication cooldown (ADR 012) bounds how soon a retry reaches the broker.
 			var bodyResponse *extprocv3.ProcessingResponse
 			Eventually(func() string {
@@ -124,7 +124,7 @@ var _ = Describe("Incremental Service Authorization Gateway Challenge", func() {
 
 	Context("when route metadata is optional or invalid", func() {
 		// US4 S1 from specs/055-incremental-service-authorization/spec.md.
-		It("includes resource_metadata only when the route configures it, keeping scope and recovery link otherwise", func() {
+		It("includes resource_metadata only when the route configures it, keeping scope and recovery link otherwise", example("gateway-token-exchange.reauth.resource-metadata"), func() {
 			withMetadata, _ := toolCall(structpb.NewStringValue(incrementalResourceMetadataURL))
 			recovery := brokerRecovery()
 			expectChallenge(withMetadata, recovery, incrementalResourceMetadataURL)

@@ -57,7 +57,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 
 	Context("when token exchange adds OPA to its CEL policy", func() {
 		// Scenario 1.1 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 1)
-		It("exchanges after both stages allow, with one OPA decision", func(ctx SpecContext) {
+		It("exchanges after both stages allow, with one OPA decision", example("token-exchange.cel-opa.permit"), func(ctx SpecContext) {
 			exchange.bootCombinedGovernance(ctx, "approved")
 			expectOPAExchangeToken(exchange.Exchange(ctx, exchange.ExchangeForm()))
 			exchange.expectPolicyCalls(1)
@@ -66,7 +66,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 1.2 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 1)
-		It("returns the CEL denial without an OPA decision or lookups", func(ctx SpecContext) {
+		It("returns the CEL denial without an OPA decision or lookups", example("token-exchange.cel-opa.cel-denies"), func(ctx SpecContext) {
 			exchange.bootCombined(ctx, combinedGatewayCEL, combinedAllowAll)
 			exchange.assertion = exchange.signAssertion(combinedOtherClient)
 			registered := exchange.Exchange(ctx, exchange.ExchangeForm())
@@ -83,7 +83,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 1.3 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 1)
-		It("returns the same OPA denial with and without a grant", func(ctx SpecContext) {
+		It("returns the same OPA denial with and without a grant", example("token-exchange.cel-opa.opa-denies"), func(ctx SpecContext) {
 			exchange.bootCombinedGovernance(ctx, "blocked")
 			present := exchange.Exchange(ctx, exchange.ExchangeForm())
 			expectOPAExchangeDenied(present)
@@ -96,7 +96,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 1.4 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 1)
-		It("returns the missing-grant error when both stages allow", func(ctx SpecContext) {
+		It("returns the missing-grant error when both stages allow", example("token-exchange.cel-opa.allowed-without-grant"), func(ctx SpecContext) {
 			Expect(exchange.storage.UserGrants().Delete(ctx, exchange.grant.ID)).To(Succeed())
 			exchange.bootCombinedGovernance(ctx, "approved")
 			expectOPAMissingGrant(exchange.Exchange(ctx, exchange.ExchangeForm()))
@@ -105,7 +105,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 1.5 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 1)
-		It("keeps CEL access outcomes with an OPA policy that always allows", func(ctx SpecContext) {
+		It("keeps CEL access outcomes with an OPA policy that always allows", example("token-exchange.cel-opa.migration"), func(ctx SpecContext) {
 			gateway, other := exchange.assertion, exchange.signAssertion(combinedOtherClient)
 			observe := func() []accessOutcome {
 				var outcomes []accessOutcome
@@ -137,7 +137,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 
 	Context("when the other caller-policy endpoints use both stages", func() {
 		// Scenario 2.1 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 2)
-		It("permits the delegation check when both stages allow", func(ctx SpecContext) {
+		It("permits the delegation check when both stages allow", example("delegation-lookup.caller-policy.cel-opa-permit"), func(ctx SpecContext) {
 			exchange.bootCombinedGovernance(ctx, "approved")
 			permit := exchange.Evaluate(ctx)
 			Expect(permit.StatusCode).To(Equal(http.StatusOK))
@@ -147,7 +147,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 2.2 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 2)
-		It("returns 403 forbidden for a CEL rejection of the delegation check", func(ctx SpecContext) {
+		It("returns 403 forbidden for a CEL rejection of the delegation check", example("delegation-lookup.caller-policy.cel-opa-cel-rejects"), func(ctx SpecContext) {
 			exchange.bootCombined(ctx, combinedGatewayCEL, combinedAllowAll)
 			exchange.assertion = exchange.signAssertion(combinedOtherClient)
 			rejected := exchange.Evaluate(ctx)
@@ -158,7 +158,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 2.3 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 2)
-		It("returns the policy denial decision for an OPA denial", func(ctx SpecContext) {
+		It("returns the policy denial decision for an OPA denial", example("delegation-lookup.caller-policy.cel-opa-opa-denies"), func(ctx SpecContext) {
 			exchange.bootCombinedGovernance(ctx, "blocked")
 			expectOPAEvaluationDenied(exchange.Evaluate(ctx))
 			Expect(exchange.storage.UserGrants().Delete(ctx, exchange.grant.ID)).To(Succeed())
@@ -167,7 +167,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 2.4 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 2)
-		It("applies both stages to approval create and sync", func(ctx SpecContext) {
+		It("applies both stages to approval create and sync", example("tool-approvals.caller-policy.both-stages"), func(ctx SpecContext) {
 			gateway, other := exchange.assertion, exchange.signAssertion(combinedOtherClient)
 			exchange.bootCombined(ctx, combinedGatewayCEL, `default result := {"action": "deny"}`)
 
@@ -199,31 +199,31 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 
 	Context("when an impersonation rule uses both engines", func() {
 		// Scenario 3.1 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 3)
-		It("issues the impersonated token when both stages allow", func() {
+		It("issues the impersonated token when both stages allow", example("impersonation.cel-opa.both-allow"), func() {
 			impersonation.publish(opaBundleName, "r1", impersonation.governanceData(), "governance.rego")
 			decisions := impersonation.bootObserved(impersonation.managed(impersonation.config(governed(combinedRuleCEL)), 10*time.Second))
 			impersonation.expectHumanToken(impersonation.exchange(impersonation.request(impersonation.agent)))
-			Expect(decisions(combinedRuleName)).To(Equal(1))
-			Expect(impersonation.lastAudit()).To(HaveKeyWithValue("rule", combinedRuleName))
+			Expect(fact("rule_opa_decisions", decisions(combinedRuleName))).To(Equal(1))
+			Expect(fact("audit_rule", impersonation.lastAudit()["rule"])).To(Equal(combinedRuleName))
 		})
 
 		// Scenario 3.2 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 3)
-		It("tries the next rule without an OPA decision when CEL is false", func() {
+		It("tries the next rule without an OPA decision when CEL is false", example("impersonation.cel-opa.cel-false"), func() {
 			impersonation.publish(opaBundleName, "r1", impersonation.governanceData(), "governance.rego")
 			config := impersonation.config(governed(`actor_token.sub == "other-worker"`), permissive())
 			decisions := impersonation.bootObserved(impersonation.managed(config, 10*time.Second))
 			impersonation.expectHumanToken(impersonation.exchange(impersonation.request(impersonation.agent)))
-			Expect(decisions("")).To(BeZero())
-			Expect(impersonation.lastAudit()).To(HaveKeyWithValue("rule", "permissive"))
+			Expect(fact("opa_decisions", decisions(""))).To(BeZero())
+			Expect(fact("audit_rule", impersonation.lastAudit()["rule"])).To(Equal("permissive"))
 		})
 
 		// Scenario 3.3 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 3)
-		It("tries the next rule when OPA denies", func() {
+		It("tries the next rule when OPA denies", example("impersonation.cel-opa.opa-deny"), func() {
 			impersonation.publish(opaBundleName, "r1", opaFixtureData("data_revoked.json"), "governance.rego")
 			decisions := impersonation.bootObserved(impersonation.managed(impersonation.config(governed(combinedRuleCEL), permissive()), 10*time.Second))
 			impersonation.expectHumanToken(impersonation.exchange(impersonation.request(impersonation.agent)))
-			Expect(decisions(combinedRuleName)).To(Equal(1))
-			Expect(impersonation.lastAudit()).To(HaveKeyWithValue("rule", "permissive"))
+			Expect(fact("rule_opa_decisions", decisions(combinedRuleName))).To(Equal(1))
+			Expect(fact("audit_rule", impersonation.lastAudit()["rule"])).To(Equal("permissive"))
 
 			By("denying without another matching rule")
 			impersonation.boot(impersonation.managed(impersonation.config(governed(combinedRuleCEL)), 10*time.Second))
@@ -233,7 +233,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 3.4 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 3)
-		It("fails startup when the CEL predicate lacks a required token reference", func() {
+		It("fails startup when the CEL predicate lacks a required token reference", example("impersonation.cel-opa.binding-checks"), func() {
 			// The policy references every token, which does not satisfy the CEL startup checks.
 			impersonation.publish(opaBundleName, "r1", map[string]any{}, "exceptional.rego")
 			for _, variant := range []struct {
@@ -257,7 +257,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 3.5 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 3)
-		It("omits an unverified email that CEL does not bind", func() {
+		It("omits an unverified email that CEL does not bind", example("impersonation.cel-opa.unbound-email"), func() {
 			impersonation.publish(opaBundleName, "r1", map[string]any{}, "exceptional.rego")
 			rule := impersonation.rule(combinedRuleName)
 			rule.UnverifiedSubject = true
@@ -283,7 +283,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 3.6 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 3)
-		It("applies cel, cel+opa and opa rules with one shared engine", func() {
+		It("applies cel, cel+opa and opa rules with one shared engine", example("impersonation.cel-opa.mixed-rules"), func() {
 			Expect(impersonation.bundles.Publish(opaBundleName, helpers.OPABundle{Revision: "r1", Data: map[string]any{}, Modules: map[string]string{
 				"/policy.rego": "package company.impersonation\nimport rego.v1\ndefault result := {\"action\": \"deny\"}\nresult := {\"action\": \"allow\"} if input.context.client_assertion.sub in {\"combined-client\", \"opa-client\"}",
 			}})).To(Succeed())
@@ -311,7 +311,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 
 	Context("when a stage cannot decide", func() {
 		// Scenario 4.1 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 4)
-		It("fails without an OPA decision on a CEL fault", func(ctx SpecContext) {
+		It("fails without an OPA decision on a CEL fault", example("delegation-lookup.caller-policy.cel-opa-cel-fault"), example("token-exchange.cel-opa.cel-fault"), example("impersonation.cel-opa.cel-fault"), func(ctx SpecContext) {
 			impersonation.publish(opaBundleName, "r1", impersonation.governanceData(), "governance.rego")
 			for _, variant := range []struct{ name, expression string }{
 				{"runtime error", combinedMissingCEL}, {"timeout", combinedSlowCEL},
@@ -343,7 +343,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 4.2 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 4)
-		It("fails without fallback or fallthrough on an OPA fault", func(ctx SpecContext) {
+		It("fails without fallback or fallthrough on an OPA fault", example("delegation-lookup.caller-policy.cel-opa-opa-fault"), example("tool-approvals.caller-policy.fault"), example("token-exchange.cel-opa.opa-fault"), example("impersonation.cel-opa.opa-fault"), func(ctx SpecContext) {
 			exchange.publishPolicy("initial", combinedAllowAll)
 			exchange.bootAuthorization(ctx, exchange.CombinedAuthorization(combinedGatewayCEL, 100*time.Millisecond))
 			for index, variant := range []struct{ name, rule, module string }{
@@ -371,7 +371,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 4.3 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 4)
-		It("records the last evaluated engine and its revision", func(ctx SpecContext) {
+		It("records the last evaluated engine and its revision", example("token-exchange.cel-opa.audit"), example("observability-and-audit.audit.policy-engine"), example("impersonation.cel-opa.audit-engine"), func(ctx SpecContext) {
 			const failed, exchanged = "token_exchange.token.exchange_failed", "token_exchange.token.exchanged"
 			celOnly := And(HaveKeyWithValue("authorization_engine", "cel"), Not(HaveKey("policy_label")), Not(HaveKey("policy_admission_id")))
 			withRevision := func(label string) OmegaMatcher {
@@ -383,47 +383,47 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 			gateway := exchange.assertion
 			exchange.assertion = exchange.signAssertion(combinedOtherClient)
 			expectCELExchangeDenied(exchange.Exchange(ctx, exchange.ExchangeForm()))
-			Expect(exchange.latestEvent(failed)).To(celOnly)
+			Expect(fact("stopped_by_cel", exchange.latestEvent(failed))).To(celOnly)
 			exchange.assertion = gateway
 
 			By("token exchange that CEL allowed and that ended before OPA")
 			form := exchange.ExchangeForm()
 			form.Set("resource", "https://unregistered.example.com/")
 			Expect(exchange.Exchange(ctx, form).Body).To(HaveKeyWithValue("error", "invalid_target"))
-			Expect(exchange.latestEvent(failed)).To(celOnly)
+			Expect(fact("ended_before_opa", exchange.latestEvent(failed))).To(celOnly)
 
 			By("token exchange stopped by OPA")
 			expectOPAExchangeDenied(exchange.Exchange(ctx, exchange.ExchangeForm()))
-			Expect(exchange.latestEvent(failed)).To(withRevision("token-exchange=initial"))
+			Expect(fact("stopped_by_opa", exchange.latestEvent(failed))).To(withRevision("token-exchange=initial"))
 
 			By("token exchange that passed both")
 			exchange.admitPolicy("approved", combinedGovernancePolicy(), fixtures.OPATokenExchangeGovernance("approved"))
 			expectOPAExchangeToken(exchange.Exchange(ctx, exchange.ExchangeForm()))
-			Expect(exchange.latestEvent(exchanged)).To(withRevision("token-exchange=approved"))
+			Expect(fact("passed_both", exchange.latestEvent(exchanged))).To(withRevision("token-exchange=approved"))
 
 			By("impersonation that passed both, and that each stage stopped")
 			impersonation.publish(opaBundleName, "r1", impersonation.governanceData(), "governance.rego")
 			impersonation.boot(impersonation.managed(impersonation.config(governed(`client_assertion.sub == "gateway-1"`)), 10*time.Second))
 			impersonation.expectHumanToken(impersonation.exchange(impersonation.request(impersonation.agent)))
-			Expect(impersonation.lastAudit()).To(And(HaveKeyWithValue("outcome", "success"), withRevision("impersonation=r1")))
+			Expect(fact("impersonation_passed_both", impersonation.lastAudit())).To(And(HaveKeyWithValue("outcome", "success"), withRevision("impersonation=r1")))
 			form = impersonation.request(impersonation.agent)
 			form.Set("actor_token", impersonation.signed("other-worker", nil))
 			status, body := impersonation.exchange(form)
 			expectOAuthError(status, body, http.StatusForbidden, "access_denied", opaDeniedDescription)
-			Expect(impersonation.lastAudit()).To(And(HaveKeyWithValue("outcome", "access_denied"), withRevision("impersonation=r1")))
+			Expect(fact("impersonation_stopped_by_opa", impersonation.lastAudit())).To(And(HaveKeyWithValue("outcome", "access_denied"), withRevision("impersonation=r1")))
 			form = impersonation.request(impersonation.agent)
 			form.Set("client_assertion", impersonation.signed("gateway-2", nil))
 			status, body = impersonation.exchange(form)
 			expectOAuthError(status, body, http.StatusForbidden, "access_denied", opaDeniedDescription)
-			Expect(impersonation.lastAudit()).To(And(HaveKeyWithValue("outcome", "access_denied"), celOnly))
+			Expect(fact("impersonation_stopped_by_cel", impersonation.lastAudit())).To(And(HaveKeyWithValue("outcome", "access_denied"), celOnly))
 
 			By("two impersonation rules without a match: CEL rejects the first and OPA denies the second")
 			second := impersonation.rule("second").CELOPA(`client_assertion.sub == "gateway-2"`, opaPackage, "result", 0)
 			decisions := impersonation.bootObserved(impersonation.managed(impersonation.config(governed(combinedRuleCEL), second), 10*time.Second))
 			status, body = impersonation.exchange(form)
 			expectOAuthError(status, body, http.StatusForbidden, "access_denied", opaDeniedDescription)
-			Expect(decisions("second")).To(Equal(1))
-			Expect(impersonation.lastAudit()).To(And(HaveKeyWithValue("rule", combinedRuleName), celOnly))
+			Expect(fact("impersonation_second_rule_opa_decisions", decisions("second"))).To(Equal(1))
+			Expect(fact("impersonation_no_rule_matched", impersonation.lastAudit())).To(And(HaveKeyWithValue("rule", combinedRuleName), celOnly))
 		})
 	})
 
@@ -449,7 +449,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		}
 
 		// Scenario 5.1 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 5)
-		It("fails startup for each missing stage setting", func() {
+		It("fails startup for each missing stage setting", example("impersonation.cel-opa.config-incomplete"), example("configuration.policy.incomplete"), func() {
 			for _, expression := range []string{"", " \t\n"} {
 				authorization := exchange.CombinedAuthorization(expression, time.Second)
 				expectExchangeRejected(authorization, ContainSubstring("token_exchange.authorization.cel.expression"))
@@ -470,7 +470,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 5.2 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 5)
-		It("rejects settings of the engine that is not selected", func() {
+		It("rejects settings of the engine that is not selected", example("configuration.policy.unselected-engine"), func() {
 			for _, engine := range []struct{ selected, unused string }{{"cel", "opa"}, {"opa", "cel"}} {
 				By("type " + engine.selected)
 				authorization := exchange.CombinedAuthorization(combinedGatewayCEL, time.Second)
@@ -483,7 +483,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 5.3 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 5)
-		It("rejects unsupported type values and lists the supported ones", func() {
+		It("rejects unsupported type values and lists the supported ones", example("impersonation.cel-opa.config-type"), example("configuration.policy.unsupported-type"), func() {
 			supported := ContainSubstring(`"cel", "opa" or "cel+opa"`)
 			for _, value := range []string{"opa+cel", "CEL+OPA", "cel + opa", "cel,opa"} {
 				By(value)
@@ -497,7 +497,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 5.4 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 5)
-		It("withholds readiness until admission and fails after the timeout", func(ctx SpecContext) {
+		It("withholds readiness until admission and fails after the timeout", example("configuration.policy.readiness"), func(ctx SpecContext) {
 			for _, stalled := range []string{"token exchange", "impersonation"} {
 				for _, admitted := range []bool{true, false} {
 					By(stalled)
@@ -524,7 +524,7 @@ var _ = Describe("Combined CEL and OPA policy", func() {
 		})
 
 		// Scenario 5.5 from specs/20261223-080512-cel-opa-policy-type/spec.md (User Story 5)
-		It("keeps existing cel and opa configurations unchanged", func(ctx SpecContext) {
+		It("keeps existing cel and opa configurations unchanged", example("configuration.policy.existing-unchanged"), func(ctx SpecContext) {
 			for _, authorization := range []map[string]any{
 				{"cel": map[string]any{"expression": combinedGatewayCEL}},
 				{"type": "cel", "cel": map[string]any{"expression": combinedGatewayCEL}},

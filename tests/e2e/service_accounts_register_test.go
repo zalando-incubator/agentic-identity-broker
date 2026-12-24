@@ -50,7 +50,7 @@ var _ = Describe("Service accounts", func() {
 	Context("User Story 1 - registering a ready-signed JWT", func() {
 		Context("when the service has no service accounts", func() {
 			// Scenario 1 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should create a ready account with a summary and an ETag and without the JWT", func() {
+			It("should create a ready account with a summary and an ETag and without the JWT", example("service-accounts.register.create"), func() {
 				token := fixtures.ServiceAccountTokenT1()
 				exp, err := helpers.ServiceAccountTokenExp(token)
 				Expect(err).To(Succeed())
@@ -93,7 +93,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should accept a JWT without exp and report no expiry", func() {
+			It("should accept a JWT without exp and report no expiry", example("service-accounts.register.no-expiry"), func() {
 				token := fixtures.ServiceAccountTokenWithoutExp()
 
 				response := serviceAccountCall(server, http.MethodPost, servicePath, "", fixtures.ServiceAccountCreateBody("platform-triage-bot", []string{"read"}, token))
@@ -120,7 +120,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 2 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should list both accounts with summaries and no credential material", func() {
+			It("should list both accounts with summaries and no credential material", example("service-accounts.register.list"), func() {
 				response := serviceAccountCall(server, http.MethodGet, servicePath, "", nil)
 
 				Expect(response.StatusCode).To(Equal(http.StatusOK))
@@ -141,7 +141,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when a service already holds the canonical_id", func() {
 			// Scenario 5 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should refuse a taken canonical_id on the same service and accept it on another", func() {
+			It("should refuse a taken canonical_id on the same service and accept it on another", example("service-accounts.register.name-taken"), func() {
 				withServiceAccountBackend(func(s *bootstrap.TestServer, st *storageadapter.Adapter) {
 					seedServiceAccountService(st, fixtures.CompanyPlatformCanonicalID)
 					other := seedServiceAccountService(st, "other-platform")
@@ -163,7 +163,7 @@ var _ = Describe("Service accounts", func() {
 
 		Context("when the service identifier matches no service", func() {
 			// Scenario 6 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should answer 404 for create and list under an unknown service", func() {
+			It("should answer 404 for create and list under an unknown service", example("service-accounts.register.unknown-service"), func() {
 				token := fixtures.ServiceAccountTokenT1()
 				for _, unknown := range []string{id.NewServiceID().String(), "unknown-platform"} {
 					created := serviceAccountCall(server, http.MethodPost, helpers.ServiceAccountsPath(unknown), "", fixtures.ServiceAccountCreateBody("platform-triage-bot", []string{"read"}, token))
@@ -188,7 +188,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 7 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 1)
-			It("should read one account by ID and by canonical_id with its ETag", func() {
+			It("should read one account by ID and by canonical_id with its ETag", example("service-accounts.register.read"), func() {
 				listed := listServiceAccounts(server, fixtures.CompanyPlatformCanonicalID)
 				for _, ref := range []string{created.ID, "platform-triage-bot"} {
 					response := serviceAccountCall(server, http.MethodGet, helpers.ServiceAccountPath(fixtures.CompanyPlatformCanonicalID, ref), "", nil)
@@ -215,14 +215,14 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 1 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should refuse a JWT that is not a compact JWS", func() {
+			It("should refuse a JWT that is not a compact JWS", example("service-accounts.refuse.malformed"), func() {
 				for variant, token := range fixtures.MalformedServiceAccountTokens() {
 					expectRefusedCreate(token, "credential.jwt must be a compact JWS with valid JWT claims", variant)
 				}
 			})
 
 			// Scenario 2 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should refuse a JWT with alg none in any letter case or without alg", func() {
+			It("should refuse a JWT with alg none in any letter case or without alg", example("service-accounts.refuse.unsigned"), func() {
 				messages := map[string]string{
 					"alg none":    "credential.jwt must be a signed compact JWS",
 					"missing alg": "credential.jwt must be a signed compact JWS",
@@ -235,7 +235,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 3 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should refuse a JWT whose exp is not in the future", func() {
+			It("should refuse a JWT whose exp is not in the future", example("service-accounts.refuse.expired"), func() {
 				now := time.Now().Unix()
 				for variant, exp := range map[string]int64{"exp at the request time": now, "exp one second ago": now - 1, "exp one hour ago": now - 3600} {
 					expectRefusedCreate(fixtures.ServiceAccountTokenExpiringAt(exp), "credential.jwt is expired", variant)
@@ -243,14 +243,14 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 4 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should refuse a JWT longer than 16384 bytes", func() {
+			It("should refuse a JWT longer than 16384 bytes", example("service-accounts.refuse.too-large"), func() {
 				token := fixtures.OversizedServiceAccountToken()
 				Expect(token).To(HaveLen(fixtures.ServiceAccountJWTMaxBytes + 1))
 				expectRefusedCreate(token, "credential.jwt must be at most 16384 bytes", "16385 bytes")
 			})
 
 			// Scenario 5 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should refuse use assertion and unknown use, format and kind", func() {
+			It("should refuse use assertion and unknown use, format and kind", example("service-accounts.refuse.unsupported"), func() {
 				token := fixtures.ServiceAccountTokenT1()
 				variants := map[string]struct {
 					mutate  func(map[string]any)
@@ -272,7 +272,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 6 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should refuse empty or missing scopes, a missing credential and an invalid canonical_id", func() {
+			It("should refuse empty or missing scopes, a missing credential and an invalid canonical_id", example("service-accounts.refuse.incomplete"), func() {
 				token := fixtures.ServiceAccountTokenT1()
 				const scopesMessage = "scopes must be a non-empty list of unique, non-empty values"
 				variants := map[string]struct {
@@ -307,7 +307,7 @@ var _ = Describe("Service accounts", func() {
 			})
 
 			// Scenario 7 from specs/20261125-152113-service-accounts-stored-jwt/spec.md (User Story 2)
-			It("should name the failed rule without echoing any part of the JWT", func() {
+			It("should name the failed rule without echoing any part of the JWT", example("service-accounts.refuse.no-echo"), func() {
 				refused := map[string]string{
 					fixtures.UnsignedServiceAccountTokens()["alg none"]:            "credential.jwt must be a signed compact JWS",
 					fixtures.MalformedServiceAccountTokens()["five segments"]:      "credential.jwt must be a compact JWS with valid JWT claims",

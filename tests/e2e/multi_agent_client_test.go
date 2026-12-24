@@ -95,7 +95,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US1 Scenario 1 from specs/021-multi-agent-clientid/spec.md
-			It("should append agent ID param to upstream authorize URL", Label("US1"), func() {
+			It("should append agent ID param to upstream authorize URL", Label("US1"), example("authorization-server-modes.proxy.shared-client"), func() {
 				// Given: Feature enabled, agent has active grant
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
@@ -123,7 +123,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US1 Scenario 2 from specs/021-multi-agent-clientid/spec.md
-			It("should resolve client_id against agent.id not agent.client_id", Label("US1"), func() {
+			It("should resolve client_id against agent.id not agent.client_id", Label("US1"), example("client-registration-and-authentication.client-id.agent-uuid"), func() {
 				// Given: Agent registered with client_id="shared-upstream" but internal ID is a UUID
 				// Active grant for the default principal
 				grant := fixtures.ActiveGrant(
@@ -156,7 +156,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US1 Scenario 3 from specs/021-multi-agent-clientid/spec.md
-			It("should proxy token after verifying agent ID claim", Label("US1"), func() {
+			It("should proxy token after verifying agent ID claim", Label("US1"), example("authorization-server-modes.proxy.shared-client-claim-verified"), func() {
 				// Given: Mock upstream returns JWT token containing x_agent_id=alpha.ID
 				mockUpstream.WithSuccessfulTokenResponse().
 					ReturnTokenWithClaim("x_agent_id", alpha.ID.String())
@@ -185,7 +185,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 
 			// US1 Scenario 3b: Verify upstream receives agent.ClientID, not the broker UUID
 			// (review comment r2995594898)
-			It("should forward the agent upstream client_id to upstream, not the broker agent UUID", Label("US1"), func() {
+			It("should forward the agent upstream client_id to upstream, not the broker agent UUID", Label("US1"), example("authorization-server-modes.proxy.upstream-client-id"), func() {
 				// Given: Mock upstream is configured to return a valid token response with
 				// the x_agent_id claim so the verifier passes.
 				mockUpstream.WithSuccessfulTokenResponse().
@@ -213,12 +213,12 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 				// alpha.ClientID == fixtures.SharedUpstreamClientID, not alpha.ID (broker UUID).
 				lastReq := mockUpstream.GetLastRequest()
 				Expect(lastReq).NotTo(BeNil())
-				Expect(lastReq.FormValue("client_id")).To(Equal(fixtures.SharedUpstreamClientID))
+				Expect(fact("upstream_client_id", lastReq.FormValue("client_id"))).To(Equal(fixtures.SharedUpstreamClientID))
 				Expect(lastReq.FormValue("client_id")).NotTo(Equal(alpha.ID.String()))
 			})
 
 			// US1 Scenario 4 from specs/021-multi-agent-clientid/spec.md
-			It("should verify claim value matches initiating agent ID", Label("US1"), func() {
+			It("should verify claim value matches initiating agent ID", Label("US1"), example("authorization-server-modes.proxy.shared-client-claim-mismatch"), func() {
 				// Given: Mock upstream returns JWT with x_agent_id=BETA (wrong agent!)
 				mockUpstream.WithSuccessfulTokenResponse().
 					ReturnTokenWithClaim("x_agent_id", beta.ID.String())
@@ -330,7 +330,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US1 Scenario 5 from specs/021-multi-agent-clientid/spec.md
-			It("should return error and withhold token when agent ID claim absent", Label("US1"), func() {
+			It("should return error and withhold token when agent ID claim absent", Label("US1"), example("authorization-server-modes.proxy.shared-client-claim-absent"), func() {
 				// Given: Mock upstream returns a plain non-JWT token (no x_agent_id claim)
 				mockUpstream.WithSuccessfulTokenResponse().
 					WithAccessToken("plain-opaque-token-without-any-claim")
@@ -376,7 +376,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US1 Scenario 6 from specs/021-multi-agent-clientid/spec.md
-			It("should not inject param or verify claim when feature is disabled", Label("US1"), func() {
+			It("should not inject param or verify claim when feature is disabled", Label("US1"), example("authorization-server-modes.proxy.forward-authorize"), func() {
 				// Given: Feature disabled; alpha has an active grant
 				grant := fixtures.ActiveGrant(
 					fixtures.DefaultPrincipal().String(),
@@ -475,7 +475,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US2 Scenario 1 from specs/021-multi-agent-clientid/spec.md
-			It("should resolve agent from token claim when feature enabled", Label("US2"), func() {
+			It("should resolve agent from token claim when feature enabled", Label("US2"), example("authorization-server-modes.token-exchange.agent-from-claim"), func() {
 				// Given: Subject token contains x_agent_id=alpha.ID, CEL reads it directly.
 				// Full RFC 8693 claims required: iss must match upstream for issuer validation.
 				now := time.Now()
@@ -517,7 +517,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US2 Scenario 2 from specs/021-multi-agent-clientid/spec.md
-			It("should fail token exchange when agent ID claim absent from subject token", Label("US2"), func() {
+			It("should fail token exchange when agent ID claim absent from subject token", Label("US2"), example("authorization-server-modes.token-exchange.claim-absent"), func() {
 				// Given: Subject token WITHOUT x_agent_id claim; CEL policy expects it.
 				// Full RFC 8693 claims required to pass issuer validation before claim check.
 				now := time.Now()
@@ -557,7 +557,7 @@ var _ = Describe("Multi-Agent Client Delegation", func() {
 			})
 
 			// US2 Scenario 4 from specs/021-multi-agent-clientid/spec.md
-			It("should reject token exchange when agent ID claim does not match any registered agent", Label("US2"), func() {
+			It("should reject token exchange when agent ID claim does not match any registered agent", Label("US2"), example("authorization-server-modes.token-exchange.claim-unknown-agent"), func() {
 				// Given: Subject token has x_agent_id claim with UUID not matching any registered agent.
 				// Full RFC 8693 claims required to pass issuer validation before agent lookup.
 				unknownAgentID := "00000000-0000-0000-0000-000000000099"

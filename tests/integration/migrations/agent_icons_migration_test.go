@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/integration/bootstrap"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,7 @@ func agentIconMigrationData(t *testing.T, f *MigrationTestFramework) string {
 }
 
 func TestAgentIconsMigrationUpDownUpPreservesExistingData(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.agent-icon-column")
 	f := agentIconMigrationFixture(t)
 	before := agentIconMigrationData(t, f)
 	require.NoError(t, f.Up(t, 65))
@@ -81,7 +83,7 @@ func TestAgentIconsMigrationUpDownUpPreservesExistingData(t *testing.T) {
 	require.NoError(t, f.Down(t, 64))
 	exists, err := f.ColumnExists(t, "agents", "icon_svg")
 	require.NoError(t, err)
-	assert.False(t, exists)
+	assert.False(t, evidence.Fact(t, "column_after_down", exists))
 	assert.Equal(t, before, agentIconMigrationData(t, f), "rollback loses only icon metadata")
 	require.NoError(t, f.Up(t, 65))
 	assert.Equal(t, before, agentIconMigrationData(t, f))
@@ -90,11 +92,12 @@ func TestAgentIconsMigrationUpDownUpPreservesExistingData(t *testing.T) {
 	assert.Equal(t, "true", absent)
 	version, dirty, err := f.Version(t)
 	require.NoError(t, err)
-	assert.Equal(t, uint(65), version)
-	assert.False(t, dirty)
+	assert.Equal(t, uint(65), evidence.Fact(t, "schema_version", version))
+	assert.False(t, evidence.Fact(t, "schema_dirty", dirty))
 }
 
 func TestAgentIconsMigrationEnforcesDecodedByteShapeOnly(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.agent-icon-size")
 	f := agentIconMigrationFixture(t)
 	require.NoError(t, f.Up(t, 65))
 	for _, tc := range []struct {
@@ -139,6 +142,7 @@ func TestAgentIconsMigrationEnforcesDecodedByteShapeOnly(t *testing.T) {
 }
 
 func TestAgentIconsMigrationDDLFailureIsAtomic(t *testing.T) {
+	evidence.ForTest(t, "storage-and-encryption.migrations.agent-icon-atomic")
 	f := agentIconMigrationFixture(t)
 	before := agentIconMigrationData(t, f)
 	require.NoError(t, f.ExecuteSQL(t, `ALTER TABLE agents ADD CONSTRAINT chk_agents_icon_svg CHECK (true)`))

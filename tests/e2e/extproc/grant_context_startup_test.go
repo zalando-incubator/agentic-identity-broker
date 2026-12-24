@@ -30,7 +30,7 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 	})
 
 	// Scenario US4.1 from specs/054-authzen-delegation-pip/spec.md
-	It("makes no discovery or evaluation requests when disabled by default", func() {
+	It("makes no discovery or evaluation requests when disabled by default", example("delegation-lookup.rollout.off-by-default"), func() {
 		cfg := opaEnabledConfig(policyPath("grant_context_disabled_input.rego"))
 		Expect(cfg.GrantContext.Enabled).To(BeFalse())
 		env := bootstrap.NewTestEnvironment(cfg, opaLogger)
@@ -51,11 +51,11 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 
 		Expect(helpers.ExtractMutatedAuthorizationHeader(headersResp)).To(Equal("Bearer " + fixtures.FreshExchangedToken))
 		Expect(bodyResp).To(helpers.BeForwardedRequestBody(), "disabled-mode policy input keeps the exchange snapshot and omits every delegation member")
-		Expect(env.MockTokenExchange.UnroutedRequestCount()).To(BeZero(), "no AuthZEN request reaches the default PDP origin")
+		Expect(fact("authzen_requests", env.MockTokenExchange.UnroutedRequestCount())).To(BeZero(), "no AuthZEN request reaches the default PDP origin")
 	})
 
 	// Scenario US4.2 from specs/054-authzen-delegation-pip/spec.md
-	It("fails startup when grant context is enabled without authorization", func() {
+	It("fails startup when grant context is enabled without authorization", example("delegation-lookup.rollout.requires-authorization"), func() {
 		cfg := grantContextStartupConfig(broker)
 		cfg.Authorization.Enabled = false
 		env := bootstrap.NewTestEnvironment(cfg, opaLogger)
@@ -64,13 +64,13 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 		err := env.StartWithGrantContext()
 
 		Expect(err).To(MatchError(ContainSubstring("grant_context.enabled requires authorization.enabled")))
-		Expect(err.Error()).NotTo(ContainSubstring(cfg.OAuth2.ClientSecret))
+		Expect(fact("startup_error", err.Error())).NotTo(ContainSubstring(cfg.OAuth2.ClientSecret))
 		Expect(env.GRPCAddress()).To(BeEmpty())
-		Expect(broker.TotalRequestCount()).To(BeZero())
+		Expect(fact("broker_requests", broker.TotalRequestCount())).To(BeZero())
 	})
 
 	// Scenario US4.3 from specs/054-authzen-delegation-pip/spec.md
-	It("retries unavailable or invalid discovery without listening, then serves once discovery succeeds", func() {
+	It("retries unavailable or invalid discovery without listening, then serves once discovery succeeds", example("delegation-lookup.rollout.discovery-retry"), func() {
 		broker.TransientDiscoveryFailures = 3
 		env := bootstrap.NewTestEnvironment(grantContextStartupConfig(broker), opaLogger)
 		DeferCleanup(env.Stop)
@@ -80,11 +80,11 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 		Expect(broker.DiscoveryCount()).To(Equal(4), "one attempt per failure, then the successful discovery")
 		Expect(env.GRPCAddress()).NotTo(BeEmpty(), "the listener opens only after discovery succeeds")
 		Expect(broker.EvaluationCount()).To(BeZero())
-		Expect(broker.CredentialCallCount()).To(BeZero(), "discovery retries send no credential")
+		Expect(fact("credential_calls", broker.CredentialCallCount())).To(BeZero(), "discovery retries send no credential")
 	})
 
 	// Scenario US4.4 from specs/054-authzen-delegation-pip/spec.md
-	It("fails startup on a PDP identifier mismatch without sending evaluation credentials", func() {
+	It("fails startup on a PDP identifier mismatch without sending evaluation credentials", example("delegation-lookup.rollout.identifier-mismatch"), func() {
 		broker.AdvertisedPDP = "https://other.example.com"
 		env := bootstrap.NewTestEnvironment(grantContextStartupConfig(broker), opaLogger)
 		DeferCleanup(env.Stop)
@@ -95,6 +95,6 @@ var _ = Describe("ExtProc grant context startup", Label("grant-context-startup")
 		Expect(env.GRPCAddress()).To(BeEmpty())
 		Expect(broker.DiscoveryCount()).To(Equal(1))
 		Expect(broker.EvaluationCount()).To(BeZero())
-		Expect(broker.CredentialCallCount()).To(BeZero(), "no credential reaches the mismatched PDP")
+		Expect(fact("credential_calls", broker.CredentialCallCount())).To(BeZero(), "no credential reaches the mismatched PDP")
 	})
 })

@@ -76,7 +76,7 @@ go test -tags=integration -run TestCapabilityMetadataMigration ./tests/integrati
 ## 4. Upgrade journey (User Story 2)
 
 ```bash
-ginkgo -v --label-filter='docker' --focus='Capability Model Upgrade' ./tests/e2e/
+ginkgo -v --focus='Capability Model Upgrade' ./tests/e2e/
 ```
 
 This test needs Docker or Podman. It is labelled `docker`, so run it with `just test-e2e-docker` or add `--label-filter=docker`. It seeds pre-upgrade data at migration `054` (`bootstrap.NewPostgresFixtureAtVersion`), applies the production migrations and starts the dual servers on the migrated store. Expected:

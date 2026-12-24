@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -82,6 +83,7 @@ func externalIDRows(t *testing.T, f *MigrationTestFramework) string {
 func TestMigration046RejectsLegacyValuesAtomically(t *testing.T) {
 	for _, mode := range []string{"duplicates", "empty", "both", "bounded"} {
 		t.Run(mode, func(t *testing.T) {
+			evidence.ForTest(t, "storage-and-encryption.migrations.external-id-atomic")
 			f := externalIDMigrationFixture(t)
 			var ids []string
 			if mode != "empty" {
@@ -102,7 +104,7 @@ func TestMigration046RejectsLegacyValuesAtomically(t *testing.T) {
 			before := externalIDRows(t, f)
 			err := f.Up(t, 47)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "agent external_id uniqueness migration blocked")
+			assert.Contains(t, evidence.Fact(t, "error_message", err.Error()), "agent external_id uniqueness migration blocked")
 			assert.Equal(t, before, externalIDRows(t, f))
 			assert.Equal(t, relationships, externalIDRelationships(t, f))
 			index, indexErr := f.IndexExists(t, "uq_agents_external_id")
@@ -152,8 +154,8 @@ func TestMigration046RejectsLegacyValuesAtomically(t *testing.T) {
 			}
 			version, dirty, versionErr := f.Version(t)
 			require.NoError(t, versionErr)
-			assert.Equal(t, uint(47), version)
-			assert.True(t, dirty)
+			assert.Equal(t, uint(47), evidence.Fact(t, "schema_version", version))
+			assert.True(t, evidence.Fact(t, "schema_dirty", dirty))
 			_, repairErr := f.db.ExecContext(context.Background(), `UPDATE agents SET external_id = CASE WHEN external_id = '' THEN NULL ELSE id::text END`)
 			require.NoError(t, repairErr)
 			repaired := externalIDRows(t, f)

@@ -3,6 +3,7 @@ package urivalidation
 import (
 	"testing"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -91,6 +92,7 @@ func TestMatchesRedirectURI(t *testing.T) {
 }
 
 func TestIsRegisteredRedirectURI(t *testing.T) {
+	evidence.ForTest(t, "client-registration-and-authentication.wildcard-redirect.client-kind")
 	callback := "github-app://oauth/callback"
 	wildcard := "https://preview*.app-*.example.com/callback"
 	tests := []struct {
@@ -119,7 +121,12 @@ func TestIsRegisteredRedirectURI(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, IsRegisteredRedirectURI(tt.kind, tt.client, tt.agent, tt.incoming))
+			got := IsRegisteredRedirectURI(tt.kind, tt.client, tt.agent, tt.incoming)
+			if tt.name == "client-list wildcard stays exact" {
+				assert.Equal(t, tt.want, evidence.Fact(t, "document_wildcard_matches", got))
+				return
+			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -144,6 +151,7 @@ func TestIsAgentRedirectURIHostPattern(t *testing.T) {
 }
 
 func TestMatchesAgentRedirectURI(t *testing.T) {
+	evidence.ForTest(t, "client-registration-and-authentication.wildcard-redirect.one-label")
 	pattern := "https://preview*.app-*.example.com/api/oidc/callback"
 	tests := []struct {
 		name       string
@@ -182,8 +190,14 @@ func TestMatchesAgentRedirectURI(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := MatchesAgentRedirectURI(test.registered, test.incoming); got != test.want {
-				t.Errorf("MatchesAgentRedirectURI(%q, %q) = %v, want %v", test.registered, test.incoming, got, test.want)
+			got := MatchesAgentRedirectURI(test.registered, test.incoming)
+			switch test.name {
+			case "does not cross hostname labels":
+				assert.Equal(t, test.want, evidence.Fact(t, "extra_label_matches", got), "MatchesAgentRedirectURI(%q, %q)", test.registered, test.incoming)
+			case "port remains exact", "query remains exact":
+				assert.Equal(t, test.want, evidence.Fact(t, "other_port_or_query_matches", got), "MatchesAgentRedirectURI(%q, %q)", test.registered, test.incoming)
+			default:
+				assert.Equal(t, test.want, got, "MatchesAgentRedirectURI(%q, %q)", test.registered, test.incoming)
 			}
 		})
 	}

@@ -34,7 +34,7 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 	})
 
 	// Scenario US4-S1 from specs/051-private-key-jwt-auth/spec.md
-	It("should refetch an unknown kid and accept the rotated key", func() {
+	It("should refetch an unknown kid and accept the rotated key", example("client-registration-and-authentication.assertion.key-rotation"), func() {
 		fixture.Close()
 		var err error
 		fixture, err = newCIMDPrivateKeyJWTFixtureWithKeySetSettings(false, time.Nanosecond, 0, 0)
@@ -122,7 +122,7 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 	})
 
 	// Scenario US4-S3 from specs/051-private-key-jwt-auth/spec.md
-	It("should refuse a jwks_uri that resolves to a blocked address", func() {
+	It("should refuse a jwks_uri that resolves to a blocked address", example("client-registration-and-authentication.key-set.blocked-address"), func() {
 		fixture.Close()
 		fixture = nil
 		var err error
@@ -145,7 +145,7 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 	})
 
 	// Scenario US4-S4 from specs/051-private-key-jwt-auth/spec.md
-	DescribeTable("fails closed when the JWKS dependency fails", func(mode string) {
+	DescribeTable("fails closed when the JWKS dependency fails", example("client-registration-and-authentication.key-set.fetch-failure"), func(mode string) {
 		if mode == "timeout" {
 			fixture.Close()
 			var err error
@@ -184,7 +184,7 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 	)
 
 	// Scenario US4-S5 from specs/051-private-key-jwt-auth/spec.md
-	It("should never select weak or unsupported verification keys", func() {
+	It("should never select weak or unsupported verification keys", example("client-registration-and-authentication.key-set.weak-keys"), func() {
 		weakRSA, err := rsa.GenerateKey(rand.Reader, 1024)
 		Expect(err).To(Succeed())
 		weakJWK, err := json.Marshal(map[string]string{
@@ -227,7 +227,7 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 	})
 
 	// Scenario US4-S6 from specs/051-private-key-jwt-auth/spec.md
-	It("should limit repeated unknown-kid fetches", func() {
+	It("should limit repeated unknown-kid fetches", example("client-registration-and-authentication.key-set.unknown-kid-limit"), func() {
 		code, verifier, err := fixture.AuthorizeCode("read")
 		Expect(err).To(Succeed())
 		unknownKey, err := helpers.GenerateClientAssertionKey(jwa.RS256(), "unknown-kid")
@@ -242,6 +242,6 @@ var _ = Describe("CIMD private_key_jwt key retrieval", func() {
 			Expect(err).To(Succeed())
 			_ = response.Body.Close()
 		}
-		Expect(fixture.JWKSRequestCount()).To(BeNumerically("<=", 2))
+		Expect(fact("key_set_reads", fixture.JWKSRequestCount())).To(BeNumerically("<=", 2))
 	})
 })

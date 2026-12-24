@@ -28,6 +28,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 var (
@@ -234,6 +235,7 @@ func normalizeLedgerJSON(t *testing.T, value any) map[string]any {
 }
 
 func TestLedgerHandlerPrincipalPolicyAndGroupPrecedence(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.ledger.principal-policy")
 	appender := &ledgerCaptureAppender{}
 	var operational bytes.Buffer
 	policy := func(value string) string { return fmt.Sprintf("principal-length:%d", len(value)) }

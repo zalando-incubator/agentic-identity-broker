@@ -24,6 +24,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 type deadlineCapturingRoundTripper struct {
@@ -316,6 +317,7 @@ func TestGetKeySet_RejectsOversizedResponse(t *testing.T) {
 }
 
 func TestGetKeySet_RecordsSpanErrorOnFailure(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.key-fetch")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -345,15 +347,15 @@ func TestGetKeySet_RecordsSpanErrorOnFailure(t *testing.T) {
 
 	span := findSpanByName(spanRecorder.Ended(), "jwks.fetch")
 	require.NotNil(t, span)
-	assert.Equal(t, codes.Error, span.Status().Code)
-	assert.Empty(t, span.Events(), "raw JWKS errors must not become exception events")
+	assert.Equal(t, codes.Error, evidence.Fact(t, "span_status", span.Status().Code))
+	assert.Empty(t, evidence.Fact(t, "span_events", span.Events()), "raw JWKS errors must not become exception events")
 	var kind string
 	for _, attr := range span.Attributes() {
 		if attr.Key == "error.type" {
 			kind = attr.Value.AsString()
 		}
 	}
-	assert.Equal(t, "jwks_unavailable", kind)
+	assert.Equal(t, "jwks_unavailable", evidence.Fact(t, "error_type", kind))
 }
 
 // TestGetKeySet_ContextCancelled tests cancellation handling
@@ -763,6 +765,7 @@ func TestHealthState_DegradedBeforeFirstFetch(t *testing.T) {
 }
 
 func TestHealthState_TracksBackgroundRefreshLifecycle(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.remote.refresh-recovers")
 	testKey, err := jwk.Import[jwk.Key]([]byte("secret_key_material_32_bytes_long_"))
 	require.NoError(t, err)
 	require.NoError(t, testKey.Set(jwk.KeyIDKey, "test-kid"))
@@ -811,6 +814,7 @@ func TestHealthState_TracksBackgroundRefreshLifecycle(t *testing.T) {
 }
 
 func TestGetKeySet_ReturnsErrorWhenCachedMaterialExpiresAfterRefreshFailure(t *testing.T) {
+	evidence.ForTest(t, "trust-anchors.remote.refresh-expired")
 	testKey, err := jwk.Import[jwk.Key]([]byte("secret_key_material_32_bytes_long_"))
 	require.NoError(t, err)
 	require.NoError(t, testKey.Set(jwk.KeyIDKey, "test-kid"))

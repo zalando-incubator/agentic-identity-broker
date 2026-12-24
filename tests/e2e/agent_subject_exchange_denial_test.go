@@ -23,7 +23,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 		})
 
 		// Scenario 2.1 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("refuses an agent without a grant on the exchange and the delegation check with no consent link", func() {
+		It("refuses an agent without a grant on the exchange and the delegation check with no consent link", example("token-exchange.agent-subject.grant-missing"), example("delegation-lookup.agent-subject.denial"), func() {
 			self := broker.ClientCredentialsToken(broker.Cast.TriageID)
 
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
@@ -31,7 +31,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 			broker.ExpectAgentCheckDenial(broker.Check(self, fixtures.AgentSubjectPlatformResource), "grant_missing")
 
 			audit := broker.OnlyRecord(agentSubjectFailedEvent)
-			Expect(audit).To(HaveKeyWithValue("token_exchange.failure_detail", "grant_missing"))
+			Expect(fact("failure_detail", audit["token_exchange.failure_detail"])).To(Equal("grant_missing"))
 			Expect(audit).To(HaveKeyWithValue("token_exchange.subject_category", "agent"))
 			Expect(audit).NotTo(HaveKey("principal"))
 		})
@@ -44,7 +44,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 		})
 
 		// Scenario 2.2 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("refuses when a widened capability exceeds the ceiling", func() {
+		It("refuses when a widened capability exceeds the ceiling", example("token-exchange.agent-subject.capability-widened"), func() {
 			self := broker.ClientCredentialsToken(broker.Cast.TriageID)
 
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
@@ -55,7 +55,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 
 	Context("when an administrator lowers the ceiling of a working agent's account", func() {
 		// Scenario 2.3 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("accepts a lowered ceiling and refuses the next exchange that worked before", func() {
+		It("accepts a lowered ceiling and refuses the next exchange that worked before", example("token-exchange.agent-subject.ceiling-lowered"), example("service-accounts.use.ceiling-lowered"), example("agent-registration.self-grant.checked-at-request"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.PlannerID)
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
@@ -84,7 +84,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 		})
 
 		// Scenario 2.4 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("refuses the unlinked service, uses no other account and keeps the linked service working", func() {
+		It("refuses the unlinked service, uses no other account and keeps the linked service working", example("token-exchange.agent-subject.link-missing"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 
@@ -107,7 +107,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 		})
 
 		// Scenario 2.5 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("refuses every service when the declaration drops a granted capability", func() {
+		It("refuses every service when the declaration drops a granted capability", example("token-exchange.agent-subject.grant-stale"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.PlannerID)
 
@@ -123,7 +123,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 
 	Context("when the agent's declaration gains a mandatory capability", func() {
 		// Scenario 2.6 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("refuses when the declaration gains a mandatory capability the grant lacks", func() {
+		It("refuses when the declaration gains a mandatory capability the grant lacks", example("token-exchange.agent-subject.grant-stale-mandatory"), func() {
 			cast := broker.Cast
 			self := broker.ClientCredentialsToken(cast.TriageID)
 
@@ -148,7 +148,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 		})
 
 		// Scenario 2.7 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("succeeds again after an administrator rewrites the stale grant", func() {
+		It("succeeds again after an administrator rewrites the stale grant", example("token-exchange.agent-subject.grant-rewritten"), example("delegation-lookup.agent-subject.permit"), func() {
 			cast := broker.Cast
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
 			broker.ExpectAgentRefusal(response, body, agentDenialGrantStale)
@@ -173,7 +173,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 		})
 
 		// Scenario 2.8 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 2)
-		It("refuses an expired agent grant with its own reason and no consent link", func() {
+		It("refuses an expired agent grant with its own reason and no consent link", example("token-exchange.agent-subject.grant-expired"), func() {
 			self := broker.ClientCredentialsToken(broker.Cast.TriageID)
 
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)

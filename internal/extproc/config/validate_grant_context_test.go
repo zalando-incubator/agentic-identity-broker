@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/configutil"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func validGrantContextConfig(t *testing.T) *config.Config {
@@ -26,6 +27,7 @@ func validGrantContextConfig(t *testing.T) *config.Config {
 }
 
 func TestValidateGrantContext(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.rollout.validation")
 	tests := []struct {
 		name     string
 		mutate   func(*config.Config)
@@ -71,7 +73,7 @@ func TestValidateGrantContext(t *testing.T) {
 		cfg := validGrantContextConfig(t)
 		cfg.GrantContext.PolicyDecisionPoint = "https://example.com/broker"
 		require.NoError(t, config.Validate(cfg))
-		assert.Equal(t, "https://example.com/broker", cfg.GrantContext.PolicyDecisionPoint)
+		assert.Equal(t, "https://example.com/broker", evidence.Fact(t, "path_prefixed_pdp", cfg.GrantContext.PolicyDecisionPoint))
 	})
 
 	t.Run("keeps an IPv6 PDP with an explicit port", func(t *testing.T) {
@@ -107,6 +109,7 @@ func clearExtProcEnv(t *testing.T) {
 }
 
 func TestLoadFromViper_GrantContextDefaults(t *testing.T) {
+	evidence.ForTest(t, "delegation-lookup.rollout.defaults")
 	clearExtProcEnv(t)
 	v := configutil.NewViper()
 	v.Set(configutil.Key("oauth2", "token_endpoint"), "https://idp.example.com/oauth2/token")
@@ -116,7 +119,7 @@ func TestLoadFromViper_GrantContextDefaults(t *testing.T) {
 
 	cfg, err := config.LoadFromViper(v)
 	require.NoError(t, err)
-	assert.Equal(t, config.GrantContextConfig{RequestTimeout: 5 * time.Second, MaxStaleness: 60 * time.Second}, cfg.GrantContext)
+	assert.Equal(t, config.GrantContextConfig{RequestTimeout: 5 * time.Second, MaxStaleness: 60 * time.Second}, evidence.Fact(t, "grant_context", cfg.GrantContext))
 }
 
 func TestLoadWithCommand_GrantContextPrecedence(t *testing.T) {

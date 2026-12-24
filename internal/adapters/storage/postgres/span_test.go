@@ -23,6 +23,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 func recordStorageSpans(t *testing.T) *tracetest.SpanRecorder {
@@ -79,6 +80,7 @@ func assertOptionalAttribute(t *testing.T, attributes map[string]string, key, wa
 }
 
 func TestStartStorageSpan_RecordsResult(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.storage-result")
 	const credential = "postgres://broker:s3cret@db.internal/broker"
 	cause := errors.New("dial " + credential)
 
@@ -285,6 +287,7 @@ func TestHandledAs(t *testing.T) {
 }
 
 func TestStorageSpans_FailedRepositoryCalls(t *testing.T) {
+	evidence.ForTest(t, "observability-and-audit.spans.storage")
 	adapter := &Adapter{}
 	agents := NewAgentRepository(adapter)
 	approvals := NewToolApprovalRepository(adapter)

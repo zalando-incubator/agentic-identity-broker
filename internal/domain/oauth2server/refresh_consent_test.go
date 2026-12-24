@@ -17,6 +17,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 	"github.com/ory/fosite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -86,6 +87,7 @@ func (r refreshRotationHook) MarkUsed(ctx context.Context, signature string) err
 }
 
 func TestProvider_RefreshContinuingConsent(t *testing.T) {
+	evidence.ForTest(t, "token-issuance-and-refresh.consent.grant-recheck")
 	for _, name := range []string{"active", "missing", "expired", "mismatch", "legacy older", "legacy newer", "legacy equal UTC", "verifier failure", "storage failure", "revocation failure", "grant replaced during rotation"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -178,21 +180,25 @@ func TestProvider_RefreshContinuingConsent(t *testing.T) {
 				assert.Nil(t, rotated)
 				var protocolErr *RFC6749Error
 				require.ErrorAs(t, err, &protocolErr)
-				assert.Equal(t, expected.Error(), protocolErr.Code())
+				if expected == ErrInvalidGrant {
+					assert.Equal(t, expected.Error(), evidence.Fact(t, "refused_error_code", protocolErr.Code()))
+				} else {
+					assert.Equal(t, expected.Error(), protocolErr.Code())
+				}
 				wantStatus := http.StatusInternalServerError
 				if expected == ErrInvalidGrant {
 					wantStatus = http.StatusBadRequest
 					assert.Equal(t, translateFositeError(fosite.ErrInvalidGrant).(*RFC6749Error).Description(), protocolErr.Description())
 					var audit map[string]any
 					require.NoError(t, json.Unmarshal(logs.Bytes(), &audit))
-					reason := "grant_mismatch"
 					switch name {
 					case "missing":
-						reason = "grant_missing"
+						assert.Equal(t, "grant_missing", evidence.Fact(t, "reason_grant_missing", audit["reason"]))
 					case "expired":
-						reason = "grant_expired"
+						assert.Equal(t, "grant_expired", evidence.Fact(t, "reason_grant_expired", audit["reason"]))
+					default:
+						assert.Equal(t, "grant_mismatch", evidence.Fact(t, "reason_grant_mismatch", audit["reason"]))
 					}
-					assert.Equal(t, reason, audit["reason"])
 				}
 				assert.Equal(t, wantStatus, protocolErr.HTTPStatus())
 			}

@@ -28,6 +28,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/testutil"
+	"github.com/agentic-identity-broker/agentic-identity-broker/tools/livingdoc/evidence"
 )
 
 // testConfig creates a minimal config for tests with HTTPS validation enabled (strict mode).
@@ -1867,6 +1868,7 @@ func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.
 }
 
 func TestServicesHandler_DeleteService(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.service.delete")
 	t.Run("successful deletion", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
@@ -1883,7 +1885,7 @@ func TestServicesHandler_DeleteService(t *testing.T) {
 
 		handler.DeleteService(w, req)
 
-		assert.Equal(t, http.StatusNoContent, w.Code)
+		assert.Equal(t, http.StatusNoContent, evidence.Fact(t, "status_deleted", w.Code))
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -1904,7 +1906,7 @@ func TestServicesHandler_DeleteService(t *testing.T) {
 
 		handler.DeleteService(w, req)
 
-		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, http.StatusConflict, evidence.Fact(t, "status_in_use", w.Code))
 
 		var resp ErrorResponse
 		err := json.NewDecoder(w.Body).Decode(&resp)
@@ -2062,6 +2064,7 @@ func TestServicesHandler_SecretRedaction(t *testing.T) {
 }
 
 func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.protected-resources.replace-needs-if-match")
 	serviceID := id.NewServiceID()
 	request := ServiceRequest{
 		DisplayName: "API Service", ClientID: "api-client-id", ClientSecret: "api-client-secret", IssuerURI: "https://api.example.com",
@@ -2089,7 +2092,7 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		expectStoredProviderForUpdate(mockRepo, serviceID, 7)
 		req, recorder := newRequest(body, "")
 		handler.UpdateService(recorder, req)
-		assert.Equal(t, http.StatusPreconditionRequired, recorder.Code)
+		assert.Equal(t, http.StatusPreconditionRequired, evidence.Fact(t, "status_without_if_match", recorder.Code))
 	})
 
 	t.Run("uses strong ETag and emits replacement version", func(t *testing.T) {
@@ -2117,7 +2120,7 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		mockRepo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(storage.NewStorageError("Update", storage.ErrorKindConflict, nil, "provider version is stale"))
 		req, recorder := newRequest(body, `"7"`)
 		handler.UpdateService(recorder, req)
-		assert.Equal(t, http.StatusPreconditionFailed, recorder.Code)
+		assert.Equal(t, http.StatusPreconditionFailed, evidence.Fact(t, "status_stale_if_match", recorder.Code))
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -2828,6 +2831,7 @@ func TestServicesHandler_ResourceMetadataFailureDoesNotCreateOrExposeRemoteData(
 }
 
 func TestServicesHandler_DirectMetadataModeKeepsExistingCredentials(t *testing.T) {
+	evidence.ForTest(t, "third-party-service-registration.discovery.manual-metadata-url")
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
