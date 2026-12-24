@@ -338,7 +338,7 @@ proxy as `X-Remote-User`, each with their own browser. Agent *Data Analysis Assi
 (`880e8400-e29b-41d4-a716-446655440002`). All times are 2026-12-02 UTC. Both browsers use the
 time zone UTC and the locale `en-US`. All IDs and cursors are synthetic. A cursor is opaque.
 
-The exchanges with `GET /api/me/activity` follow the released contract (End-User API 2.4.0). This
+The exchanges with `GET /api/me/activity` follow the released contract (End-User API 2.4.0 or later). This
 feature does not change it. The flag causes no HTTP exchange: the web UI reads the parameter from
 the address and keeps the choice in the browser.
 
@@ -1113,7 +1113,7 @@ sequenceDiagram
 
 - **API-001**: The feature MUST NOT change `api/enduser/openapi.yaml` or `api/admin/openapi.yaml`.
 - **API-002**: The page MUST use `GET /api/me/activity` as the released contract (End-User API
-  2.4.0) defines it, with its compatibility rules: ignore members that it does not know, show a
+  2.4.0 or later) defines it, with its compatibility rules: ignore members that it does not know, show a
   generic entry for an event identifier that it does not know, ignore a reference of a type that
   it does not know, and treat `next_cursor` as opaque.
 
@@ -1269,5 +1269,5 @@ sequenceDiagram
   failing by intercepting them in the browser, as existing browser tests do. They store many
   entries directly in the ledger with the existing test helper. US4.3 uses a broker with the
   ledger off and needs no interception.
-- **Dependencies**: `GET /api/me/activity` (issue #526, End-User API 2.4.0) and the domain event
+- **Dependencies**: `GET /api/me/activity` (issue #526, End-User API 2.4.0 or later) and the domain event
   ledger are merged. This feature needs no other open issue.

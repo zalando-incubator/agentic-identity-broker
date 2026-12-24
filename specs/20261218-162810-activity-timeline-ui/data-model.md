@@ -4,7 +4,7 @@
 
 The feature adds no entity, aggregate, table, or domain event to the broker. All models below
 exist in the browser only. The broker models Activity Entry and Event Reference are unchanged and
-are defined by `api/enduser/openapi.yaml` (End-User API 2.4.0).
+are defined by `api/enduser/openapi.yaml` (End-User API 2.4.0 or later).
 
 ## Overview
 

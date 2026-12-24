@@ -101,7 +101,7 @@ the Tab, Enter, and Space keys and has the focus indicator of the design system 
 ## Requests
 
 The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yaml` (End-User API
-2.4.0) defines it. This feature does not change the operation (API-001).
+2.4.0 or later) defines it. This feature does not change the operation (API-001).
 
 | User action | Request |
 |---|---|

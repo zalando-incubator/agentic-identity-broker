@@ -70,7 +70,7 @@ confirmed non-applicable requirement.
 - [x] **Configuration Design**: Not applicable. The feature adds no configuration key (FR-008). The journeys of the spec show the existing key `domain_events.enabled`.
 - [x] **Config Examples**: Not applicable. No key changes.
 - [x] **Helm Deployment Contract**: Not applicable. No value, template, or schema change (FR-008).
-- [x] **API Design First**: Not applicable. The feature changes no operation (API-001). The page uses `GET /api/me/activity` of End-User API 2.4.0 as it is ([contracts/activity-timeline-ui.md](./contracts/activity-timeline-ui.md#requests)).
+- [x] **API Design First**: Not applicable. The feature changes no operation (API-001). The page uses `GET /api/me/activity` of End-User API 2.4.0 or later as it is ([contracts/activity-timeline-ui.md](./contracts/activity-timeline-ui.md#requests)).
 - [x] **API Documentation**: Not applicable. `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` do not change.
 - [x] **API Changes**: Not applicable. None.
 - [x] **Database Design**: Not applicable. No migration.
@@ -105,6 +105,11 @@ Go file under `internal/` or `cmd/`, so `docs/reference/telemetry.md` does not c
 **Feature scope**: Each planned change traces to a requirement of the spec. Four findings outside
 the feature are in [research R17](./research.md#r17--findings-outside-the-feature). They are not
 tasks.
+
+**Future Work**: The maintainer approved an issue for each of these findings outside the feature:
+
+- [#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781): the header is too wide at viewport widths from 768 to about 990 pixels.
+- [#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782): the API client drops the status of `400`, `422`, and `429` responses.
 
 **Result before Phase 0**: Pass. One recorded exception (US2.1 red phase).
 

@@ -71,7 +71,7 @@ unvalidated.
 
 **Constitution Reference**: Principles IV and X
 
-- [ ] T008 Confirm that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` need no change. Check the Requests section of `specs/20261218-162810-activity-timeline-ui/contracts/activity-timeline-ui.md` against the operation `GET /api/me/activity` of `api/enduser/openapi.yaml` (version `2.4.0`): the parameters `limit` and `cursor`, the members `data` and `next_cursor`, and the statuses `400`, `401`, and `404`. Correct a difference in the contract of the feature, not in the OpenAPI file. The feature changes no operation, so no API confirmation is necessary (API-001, API-002, Principle X)
+- [ ] T008 Confirm that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` need no change. Check the Requests section of `specs/20261218-162810-activity-timeline-ui/contracts/activity-timeline-ui.md` against the operation `GET /api/me/activity` of `api/enduser/openapi.yaml` (version `3.3.0`): the parameters `limit` and `cursor`, the members `data` and `next_cursor`, and the statuses `400`, `401`, and `404`. Correct a difference in the contract of the feature, not in the OpenAPI file. The feature changes no operation, so no API confirmation is necessary (API-001, API-002, Principle X)
 
 **Checkpoint**: The page uses the released contract as it is.
 
