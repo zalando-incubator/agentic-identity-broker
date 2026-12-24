@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +66,8 @@ func TestAssessment_ListingLifecycle(t *testing.T) {
 		"interrupted":          {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, false)}, ""},
 		"no body":              {list, []*extprocv3.ProcessingRequest{emptyHeaders}, ""},
 		"error status":         {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(map[string]string{":status": "500", "content-type": "text/event-stream"}), responseBodyMessage(event, true)}, ""},
+		"other version":        {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.Replace(event, `"2.0"`, `"1.0"`, 1), true)}, ""},
+		"error with a result":  {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.Replace(event, `"result":`, `"error":{"code":-32603,"message":"failed"},"result":`, 1), true)}, ""},
 		"no response":          {list, nil, "Old"},
 		"other method":         {`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plain"}}`, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "Old"},
 		"batch with a listing": {"[" + list + "]", []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "Old"},
@@ -71,7 +76,14 @@ func TestAssessment_ListingLifecycle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newAssessmentHarness(t, modeGuidance, nil)
 			h.list("drive", toolsListing("Old"))
-			h.process(context.Background(), append([]*extprocv3.ProcessingRequest{h.headersMessage("drive"), requestBodyMessage(tt.request)}, tt.responses...)...)
+			messages := append([]*extprocv3.ProcessingRequest{h.headersMessage("drive"), requestBodyMessage(tt.request)}, tt.responses...)
+			responses := h.process(context.Background(), messages...)
+			require.Len(t, responses, len(messages))
+			for index, message := range messages {
+				if chunk := message.GetResponseBody(); chunk != nil {
+					assert.Equal(t, chunk.GetBody(), responses[index].GetResponseBody().GetResponse().GetBodyMutation().GetStreamedResponse().GetBody())
+				}
+			}
 			h.call("share", `{}`)
 			if tt.want == "" {
 				assert.Empty(t, h.modelRequests())
@@ -81,6 +93,27 @@ func TestAssessment_ListingLifecycle(t *testing.T) {
 			}
 			require.Len(t, h.modelRequests(), 1)
 			assert.Contains(t, h.modelRequests()[0], tt.want)
+		})
+	}
+}
+
+func TestAssessment_APageRemovesAnUnusableDefinition(t *testing.T) {
+	for name, tools := range map[string]string{
+		"two definitions": `{"name":"share","description":"First"},{"name":"share","description":"Second"}`,
+		"invalid schema":  `{"name":"share","inputSchema":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAssessmentHarness(t, modeAutoApprove, nil)
+			h.list("drive", toolsListing("Listed"))
+			h.list("drive", `{"jsonrpc":"2.0","id":1,"result":{"nextCursor":"next","tools":[`+tools+`]}}`)
+
+			assert.True(t, h.call("share", `{}`).waits())
+			assert.Empty(t, h.modelRequests())
+			require.Len(t, h.broker.creates, 1)
+			assert.Equal(t, "definition_missing", h.broker.creates[0].Metadata.Description)
+
+			assert.True(t, h.call("always", `{}`).forwarded)
+			assert.Len(t, h.modelRequests(), 1)
 		})
 	}
 }
@@ -192,6 +225,55 @@ func TestAssessment_OnlyStandaloneToolCallsAreAssessed(t *testing.T) {
 	assert.Empty(t, h.modelRequests())
 	statuses := h.logs.records(t, "assessment_status", "not_applicable")
 	assert.Len(t, statuses, 2)
+}
+
+// In the mode shadow, a request that is never assessed also gets the result of the mode disabled.
+func TestAssessment_ShadowKeepsTheResultOfDisabled(t *testing.T) {
+	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	body := func(request string) func(*assessmentHarness) []*extprocv3.ProcessingRequest {
+		return func(h *assessmentHarness) []*extprocv3.ProcessingRequest {
+			return []*extprocv3.ProcessingRequest{h.headersMessage("drive"), requestBodyMessage(request)}
+		}
+	}
+	requests := map[string]func(*assessmentHarness) []*extprocv3.ProcessingRequest{
+		"tools/list":    body(list),
+		"batch element": body("[" + list + "]"),
+		"headers only": func(h *assessmentHarness) []*extprocv3.ProcessingRequest {
+			message := h.headersMessage("drive")
+			message.GetRequestHeaders().Headers = headerMap(map[string]string{":method": "GET"}).GetHeaders()
+			message.GetRequestHeaders().EndOfStream = true
+			return []*extprocv3.ProcessingRequest{message}
+		},
+	}
+	policies := map[string]struct {
+		text   string
+		denied bool
+	}{
+		"allow only for disabled": {`package aib.extproc.authz
+default result := {"action": "deny"}
+result := {"action": "allow"} if aib.assessment().status == "disabled"
+`, false},
+		"deny only for disabled": {`package aib.extproc.authz
+default result := {"action": "allow"}
+result := {"action": "deny"} if aib.assessment().status == "disabled"
+`, true},
+	}
+	for requestName, messages := range requests {
+		for policyName, policy := range policies {
+			t.Run(requestName+"/"+policyName, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "policy.rego")
+				require.NoError(t, os.WriteFile(path, []byte(policy.text), 0o600))
+				for _, mode := range []extprocconfig.AssessmentMode{modeDisabled, modeShadow} {
+					h := newAssessmentHarness(t, mode, func(c *extprocconfig.Config) { c.Authorization.Policy.Path = path })
+					responses := h.process(context.Background(), messages(h)...)
+					require.NotEmpty(t, responses)
+					last := responses[len(responses)-1]
+					assert.Equal(t, policy.denied, last.GetImmediateResponse() != nil, "mode %s", mode)
+					assert.Empty(t, h.modelRequests())
+				}
+			})
+		}
+	}
 }
 
 func TestAssessment_ModesUseTheResult(t *testing.T) {

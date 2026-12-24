@@ -46,6 +46,13 @@ func TestParseListing_Framing(t *testing.T) {
 		"unknown content type":  {"text/html", body, json.Number("7"), false},
 		"no content type":       {"", body, json.Number("7"), false},
 		"error result":          {"application/json", `{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"failed"}}`, json.Number("7"), false},
+		"error with a result":   {"application/json", strings.Replace(body, `"result":`, `"error":{"code":-32603,"message":"failed"},"result":`, 1), json.Number("7"), false},
+		"null error":            {"application/json", strings.Replace(body, `"result":`, `"error":null,"result":`, 1), json.Number("7"), false},
+		"no protocol version":   {"application/json", strings.Replace(body, `"jsonrpc":"2.0",`, "", 1), json.Number("7"), false},
+		"other version":         {"application/json", strings.Replace(body, `"2.0"`, `"1.0"`, 1), json.Number("7"), false},
+		"version is a number":   {"application/json", strings.Replace(body, `"2.0"`, `2.0`, 1), json.Number("7"), false},
+		"two results":           {"application/json", strings.Replace(body, `"result":`, `"result":{"tools":[]},"result":`, 1), json.Number("7"), false},
+		"tool with two names":   {"application/json", string(listingBody(`{"name":"b","name":"a"}`)), json.Number("7"), false},
 		"invalid body":          {"application/json", body[:len(body)-1], json.Number("7"), false},
 		"trailing data":         {"application/json", body + "{}", json.Number("7"), false},
 		"empty body":            {"application/json", "", json.Number("7"), false},
@@ -166,11 +173,32 @@ func TestListingRecorder_UnusableResponses(t *testing.T) {
 	}
 }
 
+func TestListingRecorder_InvalidProtocolMessages(t *testing.T) {
+	partition := testPartition("alice@example.com")
+	for name, body := range map[string]string{
+		"invalid version":     `{"jsonrpc":"1.0","id":7,"result":{"tools":[{"name":"new"}]}}`,
+		"error with a result": `{"jsonrpc":"2.0","id":7,"error":{"code":-32603,"message":"failed"},"result":{"tools":[{"name":"new"}]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := NewStore()
+			store.apply(partition, "drive", parseTools(t, `{"name":"old"}`))
+			recorder := newListingRecorder(store, ListingRequest{Partition: partition, TargetServer: "drive", RequestID: json.Number("7"), Paged: true}, 1<<20)
+			recorder.Headers("200", "application/json", "")
+			recorder.Write([]byte(body))
+			assert.Equal(t, ListingNotParsed, recorder.finish(true))
+			for _, tool := range []string{"old", "new"} {
+				_, status := store.lookup(partition, "drive", tool)
+				assert.Equal(t, StatusDefinitionMissing, status)
+			}
+		})
+	}
+}
+
 func FuzzParseListing(f *testing.F) {
 	f.Add("application/json", listingBody(shareFileTool), false)
 	f.Add("text/event-stream", append([]byte("event: message\ndata: "), append(listingBody(shareFileTool), '\n', '\n')...), true)
 	f.Add("text/event-stream", []byte("data:\n\ndata: [\ndata: ]\n\n"), false)
-	f.Add("application/json", []byte(`{"id":7,"result":{"tools":[null]}}`), false)
+	f.Add("application/json", []byte(`{"jsonrpc":"2.0","id":7,"result":{"tools":[null]}}`), false)
 	f.Fuzz(func(t *testing.T, contentType string, body []byte, paged bool) {
 		parsed, err := parseListing(contentType, body, json.Number("7"), paged)
 		if err != nil && len(parsed.definitions) != 0 {

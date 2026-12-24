@@ -138,6 +138,9 @@ func (s *Store) apply(partition Partition, server string, parsed listing) {
 	if parsed.complete {
 		s.removeServerLocked(key)
 	}
+	for _, name := range parsed.rejected {
+		s.removeLocked(s.servers[key][name])
+	}
 	for _, entry := range entries {
 		s.removeLocked(s.servers[key][entry.definition.name])
 		if s.age.Len() >= maxStoredDefinitions {

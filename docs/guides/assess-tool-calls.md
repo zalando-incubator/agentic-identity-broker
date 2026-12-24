@@ -272,9 +272,9 @@ default state(_) := "unclear"
 | `timeout` | The model did not answer in `request_timeout`. |
 | `unavailable` | The endpoint gave an error, or this instance has 64 model requests in progress. |
 | `context_too_large` | The definition or the full data is larger than its limit. |
-| `definition_missing` | The agent did not list the tool through this ExtProc instance, or ExtProc could not read the last listing of the server. |
+| `definition_missing` | The agent did not list the tool through this ExtProc instance, or ExtProc could not read the last listing of the server or the definition of the tool in it. |
 | `not_required` | A person decided before, or a pending approval of the same call exists. Return `approval_required`, so that this decision applies. |
-| `not_applicable` | The request is not a standalone MCP tool call. |
+| `not_applicable` | The mode is `guidance` or `auto_approve`, and the request is not a standalone MCP tool call. |
 | `disabled` | The mode is `disabled`, or this is the evaluation that applies in the `shadow` mode. |
 
 ### Write the description for the approver

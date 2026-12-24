@@ -40,8 +40,8 @@ standalone MCP tool call is:
 In three cases, the function returns at once, and ExtProc does not stop the evaluation:
 
 - In the `disabled` mode, the status is `disabled`.
-- For a request that is not a standalone MCP tool call, the status is `not_applicable`.
-- In the `shadow` mode, the status is `disabled` in the evaluation whose result ExtProc uses. The call thus gets the result of the `disabled` mode. If that evaluation called the function, ExtProc then does steps 2 to 5, records the result of step 5, and does not use it (D-19).
+- For a request that is not a standalone MCP tool call, the status is `not_applicable` in the modes `guidance` and `auto_approve`.
+- In the `shadow` mode, the status is `disabled` in the evaluation whose result ExtProc uses, also for a request that is not a standalone MCP tool call. The call thus gets the result of the `disabled` mode. If that evaluation called the function, ExtProc then does steps 2 to 5, records the result of step 5, and does not use it (D-19).
 
 The branch of today already checks the permit deadline via `grantContextExpired` before the
 policy evaluation and before the gate (`processRequestBody` in `internal/extproc/server/server.go`,
@@ -150,12 +150,14 @@ The parser accepts `text/event-stream` and `application/json`. In an event strea
 result fields. A valid complete listing (no request cursor and no `nextCursor` in the response)
 replaces the stored definitions of that target server, removing any previously stored tool that
 the listing omits. A paginated listing (request cursor or `nextCursor` present) adds or replaces
-only the tools on that page.
+only the tools on that page. If a listing has two definitions of one tool, or a definition with an
+invalid member, ExtProc also removes the stored definition of that tool.
 
 ExtProc removes all stored definitions of a target server in the definition partition of the
 listing if a listing response is not usable. A
 response is not usable with an error status, a content encoding, an oversized body, or a body
-that ExtProc cannot parse. Calls to the tools of that server then have the status
+that ExtProc cannot parse. A body must be a JSON-RPC 2.0 success response: `jsonrpc` is `"2.0"`, and
+the member `error` is absent. An object that ExtProc reads must not have two members with one name. Calls to the tools of that server then have the status
 `definition_missing` until a valid listing arrives. Thus, a
 listing that ExtProc cannot read never keeps an old definition in use.
 A single definition larger than its limit replaces the stored entry with a marker. A call to that
@@ -282,7 +284,7 @@ configuration key.
 | Cause | Status |
 |---|---|
 | The mode is `disabled`, or the evaluation is the one whose result ExtProc uses in the `shadow` mode (D-19) | `disabled` |
-| The request is not a standalone MCP tool call | `not_applicable` |
+| The request is not a standalone MCP tool call, and the mode is `guidance` or `auto_approve` | `not_applicable` |
 | An approval, a permanent denial, or a pending approval of the same call applies (FR-002, D-07) | `not_required` |
 | No definition of the tool is known | `definition_missing` |
 | The definition or the context is larger than its limit | `context_too_large` |
@@ -294,6 +296,7 @@ configuration key.
 An answer is invalid in these cases:
 
 - An unknown name or a duplicate name
+- Two members with one name in the answer or in a level entry. In the response object, they make the full response not valid.
 - A wrong type
 - A probability that is absent, `null`, not a JSON number, or not between 0 and 1. An explicit `0` is valid.
 - A level `value` or a level `probability` that is absent, `null`, or not a JSON number

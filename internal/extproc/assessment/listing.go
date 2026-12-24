@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"mime"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -14,6 +16,7 @@ const (
 	statusOK          = "200"
 	contentTypeJSON   = "application/json"
 	contentTypeEvents = "text/event-stream"
+	jsonRPCVersion    = "2.0"
 )
 
 var errUnusableListing = errors.New("tools/list response is not usable")
@@ -43,6 +46,8 @@ func (d toolDefinition) canonical() ([]byte, error) {
 
 type listing struct {
 	definitions []toolDefinition
+	// rejected has the names of listed tools without a usable definition.
+	rejected []string
 	// complete is false for a page. A page does not show which other tools the server has.
 	complete bool
 }
@@ -125,6 +130,10 @@ func parseListingMessage(document []byte, requestID any, paged bool) (listing, e
 	if err != nil {
 		return listing{}, errUnusableListing
 	}
+	_, failed := message["error"]
+	if version, _ := decodeString(message["jsonrpc"]); version != jsonRPCVersion || failed {
+		return listing{}, errUnusableListing
+	}
 	result, err := decodeObject(message["result"])
 	if err != nil {
 		return listing{}, errUnusableListing
@@ -139,7 +148,8 @@ func parseListingMessage(document []byte, requestID any, paged bool) (listing, e
 	}
 
 	parsed := listing{complete: !paged && !present(cursor)}
-	positions := make(map[string]int, len(tools))
+	listed := make(map[string]struct{}, len(tools))
+	rejected := make(map[string]struct{})
 	for _, raw := range tools {
 		tool, err := decodeObject(raw)
 		if err != nil {
@@ -149,25 +159,18 @@ func parseListingMessage(document []byte, requestID any, paged bool) (listing, e
 		if definition.name == "" {
 			continue
 		}
-		if position, listed := positions[definition.name]; listed {
-			// Two definitions with one name do not show which one a call uses.
-			parsed.definitions[position].name = ""
-			continue
+		// Two definitions with one name do not show which one a call uses.
+		if _, duplicate := listed[definition.name]; duplicate || !valid {
+			rejected[definition.name] = struct{}{}
 		}
-		if !valid {
-			definition.name = ""
-		}
-		name, _ := decodeString(tool["name"])
-		positions[name] = len(parsed.definitions)
+		listed[definition.name] = struct{}{}
 		parsed.definitions = append(parsed.definitions, definition)
 	}
-	usable := parsed.definitions[:0]
-	for _, definition := range parsed.definitions {
-		if definition.name != "" {
-			usable = append(usable, definition)
-		}
-	}
-	parsed.definitions = usable
+	parsed.definitions = slices.DeleteFunc(parsed.definitions, func(definition toolDefinition) bool {
+		_, unusable := rejected[definition.name]
+		return unusable
+	})
+	parsed.rejected = slices.Collect(maps.Keys(rejected))
 	return parsed, nil
 }
 

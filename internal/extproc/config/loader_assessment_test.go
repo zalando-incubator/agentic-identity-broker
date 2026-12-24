@@ -110,6 +110,42 @@ func TestLoadAssessment_SourceOrder(t *testing.T) {
 	}
 }
 
+func TestLoadAssessment_QuestionsIgnoreTheEnvironment(t *testing.T) {
+	custom := []config.AssessmentQuestion{{
+		Name: "leaves_organization", Type: config.AssessmentQuestionPredicate,
+		Instructions: "Does it leave?", YesWhen: "It does.", NoWhen: "It does not.",
+	}}
+	tests := map[string]struct {
+		yaml string
+		want []config.AssessmentQuestion
+	}{
+		"default set": {"", config.DefaultAssessmentQuestions()},
+		"YAML set": {`
+  assessment:
+    questions:
+      - {name: leaves_organization, type: predicate, instructions: "Does it leave?", yes_when: "It does.", no_when: "It does not."}
+`, custom},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			writeAssessmentYAML(t, tt.yaml)
+			t.Setenv("EXTPROC_AUTHORIZATION_ASSESSMENT_QUESTIONS", "not a question list")
+			t.Setenv("EXTPROC_AUTHORIZATION_ASSESSMENT_MODEL", "env-model")
+			loaded, err := config.LoadWithCommand(newTestCommand())
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, loaded.Authorization.Assessment.Questions)
+			assert.Equal(t, "env-model", loaded.Authorization.Assessment.Model)
+		})
+	}
+
+	t.Run("explicit empty list", func(t *testing.T) {
+		writeAssessmentYAML(t, "\n  assessment: {questions: []}\n")
+		t.Setenv("EXTPROC_AUTHORIZATION_ASSESSMENT_QUESTIONS", "not a question list")
+		_, err := config.LoadWithCommand(newTestCommand())
+		assert.ErrorContains(t, err, "authorization.assessment.questions must have 1 to 16 entries, got 0")
+	})
+}
+
 func TestAssessmentSchema_HasNoExceptionKeys(t *testing.T) {
 	keys := map[string]struct{}{}
 	var collect func(reflect.Type, string)

@@ -86,6 +86,8 @@ func TestParseAnswers_IncompleteAnswers(t *testing.T) {
 		"unknown name":                    {[]string{validPredicate, validScore, `{"type":"predicate","name":"x","probability":0.1}`}, AnswerAnswered, AnswerAnswered},
 		"answer without a name":           {[]string{validPredicate, validScore, `{"type":"predicate","probability":0.1}`}, AnswerAnswered, AnswerAnswered},
 		"answer is not an object":         {[]string{validPredicate, validScore, `5`}, AnswerAnswered, AnswerAnswered},
+		"two probabilities":               {[]string{`{"type":"predicate","name":"p","probability":0.9,"probability":0.1}`, validScore}, AnswerMissing, AnswerAnswered},
+		"escaped second probability":      {[]string{`{"type":"predicate","name":"p","probability":0.9,"probabilit\u0079":0.1}`, validScore}, AnswerMissing, AnswerAnswered},
 		"duplicate name":                  {[]string{validPredicate, validPredicate, validScore}, AnswerInvalid, AnswerAnswered},
 		"wrong type":                      {[]string{`{"type":"score","name":"p","probability":0.5}`, validScore}, AnswerInvalid, AnswerAnswered},
 		"unknown type":                    {[]string{`{"type":"choice","name":"p","probability":0.5}`, validScore}, AnswerInvalid, AnswerAnswered},
@@ -178,6 +180,7 @@ func TestParseAnswers_ModelValue(t *testing.T) {
 func TestParseAnswers_MalformedBody(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty": "", "text": "no", "list": "[]", "null": "null", "cut": `{"model":"m-1"`, "trailing data": response(validPredicate) + "{}",
+		"two answer lists": `{"model":"m-1","answers":[` + validPredicate + `],"answers":[` + validPredicate + `]}`, "two models": `{"model":"m-1","model":"m-2","answers":[` + validPredicate + `]}`,
 		"answers is not a list": `{"model":"m-1","answers":{}}`, "no answers": `{"model":"m-1"}`,
 	} {
 		t.Run(name, func(t *testing.T) {

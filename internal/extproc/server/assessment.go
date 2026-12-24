@@ -45,7 +45,11 @@ func (s *Server) notAssessed(ctx context.Context) context.Context {
 	if !s.assessmentEnabled() {
 		return ctx
 	}
-	return assessment.WithEvaluation(ctx, s.assessor.NewNotApplicableEvaluation())
+	evaluation := s.assessor.NewNotApplicableEvaluation()
+	if s.assessor.Mode() == extprocconfig.AssessmentModeShadow {
+		evaluation = s.assessor.NewDisabledEvaluation()
+	}
+	return assessment.WithEvaluation(ctx, evaluation)
 }
 
 // toolCall is a standalone MCP tool call that the policy can have assessed.

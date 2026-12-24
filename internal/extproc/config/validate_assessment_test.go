@@ -71,6 +71,9 @@ func TestValidateAssessment_AcceptsValidValues(t *testing.T) {
 			c.OAuth2.TLS.AllowHTTP = true
 			c.Authorization.Assessment.Endpoint = "http://agentgateway:4000/v1/decisions"
 		},
+		"endpoint with an escaped number sign": func(_ *testing.T, c *config.Config) {
+			c.Authorization.Assessment.Endpoint = "https://gateway.example.com/v1/decisions%23test"
+		},
 		"credential with a trailing newline": func(t *testing.T, c *config.Config) {
 			c.Authorization.Assessment.CredentialFile = writeCredential(t, "synthetic-token\n")
 		},
@@ -115,6 +118,8 @@ func TestValidateAssessment_RejectsInvalidValues(t *testing.T) {
 		{"missing endpoint", set(func(a *config.AssessmentConfig) { a.Endpoint = "" }), prefix + "endpoint must not be empty"},
 		{"relative endpoint", set(func(a *config.AssessmentConfig) { a.Endpoint = "/v1/decisions" }), prefix + "endpoint must be an absolute"},
 		{"endpoint with user information", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://user:synthetic@gateway.example.com/" }), prefix + "endpoint must be an absolute"},
+		{"endpoint with a fragment", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://gateway.example.com/v1/decisions#test" }), prefix + "endpoint must be an absolute"},
+		{"endpoint with an empty fragment", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://gateway.example.com/v1/decisions#" }), prefix + "endpoint must be an absolute"},
 		{"plaintext endpoint", set(func(a *config.AssessmentConfig) { a.Endpoint = "http://gateway.example.com/v1/decisions" }), prefix + "endpoint must use https"},
 		{"missing model", set(func(a *config.AssessmentConfig) { a.Model = " " }), prefix + "model must not be empty"},
 		{"credential path traversal", set(func(a *config.AssessmentConfig) { a.CredentialFile = "/etc/../token" }), prefix + "credential_file must not contain path traversal"},

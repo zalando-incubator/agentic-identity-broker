@@ -12,10 +12,30 @@ import (
 var errInvalidJSON = errors.New("invalid JSON document")
 
 // decodeObject decodes one JSON object by its exact member names. A struct field would also match
-// a member with a different case.
+// a member with a different case. Two members with one name do not show which value applies, so the
+// object is not valid.
 func decodeObject(document []byte) (map[string]json.RawMessage, error) {
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(document, &members); err != nil || members == nil {
+	decoder := json.NewDecoder(bytes.NewReader(document))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil, errInvalidJSON
+	}
+	members := make(map[string]json.RawMessage)
+	for decoder.More() {
+		token, err := decoder.Token()
+		name, isString := token.(string)
+		if _, duplicate := members[name]; err != nil || !isString || duplicate {
+			return nil, errInvalidJSON
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, errInvalidJSON
+		}
+		members[name] = value
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, errInvalidJSON
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return nil, errInvalidJSON
 	}
 	return members, nil

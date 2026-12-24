@@ -74,6 +74,9 @@ func TestAssessment_NoFailureLetsACallProceed(t *testing.T) {
 		{name: "wrong total", answer: answer(scoreOf(`{"value":0,"label":"None","probability":0.9},{"value":1,"label":"Lasting","probability":0.2}`)), status: "incomplete"},
 		{name: "unknown answer name", answer: answer(answersOf(validPredicateAnswer, validScoreAnswer, `{"type":"predicate","name":"other","probability":0.01}`)), status: "incomplete"},
 		{name: "duplicate answer name", answer: answer(answersOf(validPredicateAnswer, validPredicateAnswer, validScoreAnswer)), status: "incomplete"},
+		{name: "two probabilities", answer: answer(predicateOf(`,"probability":0.99,"probability":0.01`)), status: "incomplete"},
+		{name: "two level probabilities", answer: answer(scoreOf(`{"value":0,"label":"None","probability":0.1,"probability":0.9},{"value":1,"label":"Lasting","probability":0.1}`)), status: "incomplete"},
+		{name: "two answer lists", answer: answer(`{"model":"jev-1.14.0","answers":[],"answers":[` + validPredicateAnswer + `,` + validScoreAnswer + `]}`), status: "incomplete"},
 		{name: "absent model", answer: answer(`{"answers":[` + validPredicateAnswer + `,` + validScoreAnswer + `]}`), status: "incomplete"},
 		{name: "HTTP error", answer: func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)

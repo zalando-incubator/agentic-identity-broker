@@ -39,6 +39,32 @@ func TestStore_ListingsReplaceAndMerge(t *testing.T) {
 	assert.Equal(t, 2, store.Len())
 }
 
+func TestStore_APageRemovesTheDefinitionOfAToolItCannotUse(t *testing.T) {
+	for name, tools := range map[string][]string{
+		"two definitions":     {tool("a", "second"), tool("a", "third")},
+		"three definitions":   {tool("a", "second"), tool("a", "third"), tool("a", "fourth")},
+		"invalid description": {`{"name":"a","description":5}`},
+		"invalid schema":      {`{"name":"a","inputSchema":[]}`},
+		"invalid annotations": {`{"name":"a","annotations":"x"}`},
+		"valid then invalid":  {tool("a", "second"), `{"name":"a","inputSchema":[]}`},
+		"invalid then valid":  {`{"name":"a","inputSchema":[]}`, tool("a", "second")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, partition := NewStore(), testPartition("alice@example.com")
+			store.apply(partition, testServer, parseTools(t, tool("a", "first"), tool("b", "first")))
+			store.apply(partition, "wiki", parseTools(t, tool("a", "wiki")))
+
+			page := parseTools(t, tools...)
+			page.complete = false
+			store.apply(partition, testServer, page)
+			assert.Equal(t, string(StatusDefinitionMissing), lookupDescription(store, partition, testServer, "a"))
+			assert.Equal(t, "first", lookupDescription(store, partition, testServer, "b"))
+			assert.Equal(t, "wiki", lookupDescription(store, partition, "wiki", "a"))
+			assert.Equal(t, 2, store.Len())
+		})
+	}
+}
+
 func TestStore_RemoveAffectsOneServerInOnePartition(t *testing.T) {
 	store := NewStore()
 	alice, bob := testPartition("alice@example.com"), testPartition("bob@example.com")

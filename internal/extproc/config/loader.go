@@ -125,7 +125,6 @@ func loadFromViperWithCommand(v *viper.Viper, cmd *cobra.Command) (*Config, erro
 	// Configure env var prefix and key replacer
 	v.SetEnvPrefix("EXTPROC")
 	v.SetEnvKeyReplacer(strings.NewReplacer(configutil.Delimiter, "_", ".", "_"))
-	v.AutomaticEnv()
 
 	// Apply defaults. Empty-string defaults for required fields are intentional:
 	// they register the keys with Viper so that AutomaticEnv can supply values
@@ -143,6 +142,11 @@ func loadFromViperWithCommand(v *viper.Viper, cmd *cobra.Command) (*Config, erro
 			return nil, fmt.Errorf("failed to read config file %q: %w", configPath, err)
 		}
 	}
+
+	// The question list has no environment form. Its value is fixed before the environment applies.
+	questions := configutil.Key("authorization", "assessment", "questions")
+	v.Set(questions, v.Get(questions))
+	v.AutomaticEnv()
 
 	// Apply CLI flag overrides at the highest precedence.
 	// Only flags that were explicitly set on the command line are applied, so
