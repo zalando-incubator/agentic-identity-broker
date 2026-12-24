@@ -39,7 +39,7 @@ just test-integration-postgres
 Expected:
 
 - The tests of [migration-066.md](contracts/migration-066.md) § Tests pass in both directions.
-- `ServiceAccountTokenStatusRepository` tests pass: a success clears the failure, a failure keeps the success time, a stale version writes nothing, and neither statement changes `version` or `updated_at`.
+- `ServiceAccountLastTokenRequestRepository` tests pass: a success clears the failure, a failure keeps the success time, a stale version writes nothing, and neither statement changes `version` or `updated_at`.
 - `ServiceAccountRepository.Update` clears the three columns when the credential changes and keeps them otherwise.
 
 ## 3. Acceptance scenarios

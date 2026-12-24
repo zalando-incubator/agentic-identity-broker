@@ -706,24 +706,24 @@ sequenceDiagram
 
 **Entities**:
 - **Service Account**: unchanged identity and lifecycle. New: kind `client_credentials`; formats `private_key` and `google_service_account_json` within `jwt_bearer`; formats `client_secret` and `private_key_jwt` within `client_credentials`.
-- **Service Account Session**: unchanged. Now renewed on demand for kinds whose source can request a token.
+- **Service Account Session**: unchanged. Now renewed on demand for the formats that narrow by requested scope.
 
 **Aggregates**:
 - **ThirdpartyOAuth2Service** stays the consistency boundary of its service accounts (step 1).
 
 **Value Objects**:
 - **Credential Format** (existing): gains `private_key`, `google_service_account_json`, `client_secret` and `private_key_jwt`.
-- **Signed Assertion** (new): a JWT the broker signs with an account's private key for one token request. Never stored, logged or returned.
+- **Signed Assertion** (new): a JWT the broker signs with an account's private key for one token request: the assertion of an Assertion Grant or the client assertion of `private_key_jwt`. Never stored, logged or returned. A stored `signed_jwt` is signed outside the broker and is not a Signed Assertion.
 - **Assertion Grant** (new): the RFC 7523 §2.1 token request that presents an assertion and asks for the effective scopes.
-- **Client Authentication Variant** (new): the two Credential Formats of the `client_credentials` kind, `client_secret` and `private_key_jwt`: how the account authenticates at the token endpoint.
 - **Key Fingerprint** (new): digest of an account's public key in the Credential Summary. Distinct from the stored-JWT fingerprint, which is a digest of the token.
 - **Narrowing** (existing): gains the value "by requested scope".
 - **Token Request Failure Class** (new term for existing values): why a token request failed, in the classes of FR-027.
+- **Last Token Request** (new): when the last token request of an account succeeded or failed, and its failure class (FR-015). Not the derived status.
 
 **Domain Events**:
 - No new typed domain event. The existing administration records and the exchange record carry the new facts (FR-031, FR-032).
 
-The glossary of `ARCHITECTURE.md` and `AGENTS.md` MUST gain the new terms and MUST update Kind, Credential Format, Narrowing, Credential Summary, Token Source, Excess Access and Service Account Session.
+The glossary of `ARCHITECTURE.md` and `AGENTS.md` MUST gain the new terms and MUST update Kind, Credential Format, Narrowing, Credential Summary, Token Source, Excess Access, Service Account Session, Service Account, Client assertion and GoogleServiceAccountKey.
 
 ### Configuration Requirements *(if applicable - document before implementation)*
 

@@ -15,8 +15,8 @@ No new aggregate and no new UUID-keyed entity. `ServiceAccount` gains a kind, fo
 | `Credential` | `Secret` | Unchanged column; the encrypted document has one of five shapes |
 | `Summary` | `CredentialSummary` | One shape per format (below) |
 | `CredentialExpiresAt` | `*time.Time` | `nil` for every new format |
-| `TokenStatus` *(new)* | `ServiceAccountTokenStatus` | Read-only on the entity: `SucceededAt`, `FailedAt` (`*time.Time`), `FailureClass` (`*TokenRequestFailureClass`). Written only through `ServiceAccountTokenStatusRepository` |
-| `Version` | `int64` | Unchanged rule. Recording a token-request fact does not change it |
+| `LastTokenRequest` *(new)* | `ServiceAccountLastTokenRequest` | Read-only on the entity: `SucceededAt`, `FailedAt` (`*time.Time`), `FailureClass` (`*TokenRequestFailureClass`). Written only through `ServiceAccountLastTokenRequestRepository` |
+| `Version` | `int64` | Unchanged rule. Recording a last-token-request fact does not change it |
 
 Derived, never stored:
 
@@ -36,7 +36,7 @@ Derived, never stored:
 | `client_credentials` | `client_secret` | client-credentials grant, secret | token endpoint of the service | `scope` |
 | `client_credentials` | `private_key_jwt` | client-credentials grant, client assertion | token endpoint of the service | `scope` |
 
-A format of the other kind is refused. An update may change the format within the kind.
+The format decides signing, narrowing and renewal; the kind selects the accepted formats. A source fails with `ErrServiceAccountDecryption` when the format inside the decrypted document differs from the summary's or does not belong to the account's kind. A format of the other kind is refused. An update may change the format within the kind.
 
 ### Credential input and validation
 
@@ -84,9 +84,9 @@ Encrypted under the owning service's `service_id` context, as today. `format` di
 
 - **Key Fingerprint**: `SHA256:` and the unpadded base64 SHA-256 digest of the public key's DER `SubjectPublicKeyInfo`. For `signed_jwt` the fingerprint stays the digest of the stored token.
 - A client secret has no fingerprint and no other derived value.
-- **Rotation**: a submitted credential replaces the stored one when its summary differs, or, for `client_secret`, when the secret differs from the stored one (research R8). A rotation raises the version and clears `TokenStatus`.
+- **Rotation**: a submitted credential replaces the stored one when its summary differs, or, for `client_secret`, when the secret differs from the stored one (research R8). A rotation raises the version and clears `LastTokenRequest`.
 
-### Token request facts (`ServiceAccountTokenStatus`)
+### Last Token Request (`ServiceAccountLastTokenRequest`)
 
 | State | `SucceededAt` | `FailedAt` | `FailureClass` |
 |---|---|---|---|
@@ -136,15 +136,15 @@ A failed token request, and a token without a stated lifetime, leave the row as 
 | Key Fingerprint | `model.KeyFingerprint` | Digest of an account's public key |
 | Signed Assertion | `oauth2session/assertion.go` | JWT signed with an account's key for one token request; never stored, logged or returned |
 | Assertion Grant | `oauth2session/token_request.go` | The RFC 7523 §2.1 request that presents an assertion |
-| Client Authentication Variant | the two formats of `client_credentials` | How the account authenticates at the token endpoint |
+| Last Token Request | `model.ServiceAccountLastTokenRequest`; `last_token_request` on the status resource | When the last token request with the current credential succeeded or failed, and why it failed. Diagnosis only; not the derived `status` |
 | Token Request Failure Class | `model.TokenRequestFailureClass` | Why the last token request failed |
 
 ## Ports
 
 | Port | Change |
 |---|---|
-| `ports.ServiceAccountRepository` | Signatures unchanged. Reads return `TokenStatus`; `Update` clears the three columns when the ciphertext changes |
-| `ports.ServiceAccountTokenStatusRepository` *(new, `//repolint:drivenport`)* | `RecordTokenSuccess`, `RecordTokenFailure`; conditional on the account version and on no later recorded fact; never touch `version` or `updated_at` |
+| `ports.ServiceAccountRepository` | Signatures unchanged. Reads return `LastTokenRequest`; `Update` clears the three columns when the ciphertext changes |
+| `ports.ServiceAccountLastTokenRequestRepository` *(new, `//repolint:drivenport`)* | `RecordTokenSuccess`, `RecordTokenFailure`; conditional on the account version and on no later recorded fact; never touch `version` or `updated_at` |
 | `ports.ServiceAccountCeilingReader` | Unchanged; still selects no credential column and none of the new columns |
 | `oauth2session.TokenSource` | Unchanged interface. `JWTBearerSource` and `ClientCredentialsSource` implement it |
 
@@ -154,12 +154,12 @@ A failed token request, and a token without a stated lifetime, leave the row as 
 2. Reuse the session under the reuse rule of the account's narrowing.
 3. Otherwise, under the session lock: re-read the link, call the source of the account's kind.
 4. The source decrypts the document, builds the request (and signs when the format needs it), sends it once and classifies the answer.
-5. Store the session when the token states a lifetime; after commit, record the token-request fact.
+5. Store the session when the token states a lifetime; after commit, record the last-token-request fact.
 6. `tokenexchange` re-checks grant, declaration and link (`recheckAgentAuthority`) and returns the token.
 
 A failure in step 4 or 5 is a `server_error`; the fact of step 5 is then a failure, when the failure was a token request.
 
 ## Glossary changes (`ARCHITECTURE.md` and root `AGENTS.md`)
 
-- **New**: Signed Assertion, Assertion Grant, Client Authentication Variant, Key Fingerprint, Token Request Failure Class.
-- **Revised**: Kind (second kind), Credential Format (five formats), Narrowing (`scope`), Credential Summary (one shape per format), Token Source (may sign, call a token endpoint and narrow), Excess Access (also from a provider's `scope`), Service Account Session (renewed on demand, 60 s margin), Service Account (a private key, a Google key file or a client registration; last token request on the status).
+- **New**: Signed Assertion (signed by the broker with an account's key: the assertion of an Assertion Grant and the client assertion of `private_key_jwt`; never the externally signed `signed_jwt`), Assertion Grant, Key Fingerprint, Token Request Failure Class, Last Token Request.
+- **Revised**: Kind (second kind; a `client_credentials` account holds a client that a provider issued, while a BrokerClientCredential is a client that the broker issues to an agent), Client assertion (two key sources: a CIMD client-authentication key with ES256, or an account's own key with RS256 or ES256), GoogleServiceAccountKey (also the content of a `google_service_account_json` credential, whose RSA key is checked on the write and which is parsed for each token request; the key on a service of flavor `google` keeps its rule and is not used for accounts), Credential Format (five formats), Narrowing (`scope`), Credential Summary (one shape per format), Token Source (may sign, call a token endpoint and narrow, as the Credential Format decides), Excess Access (also from a provider's `scope`), Service Account Session (renewed on demand, 60 s margin), Service Account (a private key, a Google key file or a client registration; last token request on the status).

@@ -76,7 +76,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
   - Success body read through a 1 MiB limit (`maxTokenResponseBytes`), error body through 64 KiB (`maxThirdpartyErrorBodyBytes`).
   - A success needs a JSON object with a non-empty `access_token` and a `token_type` equal to `Bearer` without regard to case. `expires_in` is read with the existing `lifetimeSeconds`. A stated lifetime of zero or less is "provider response invalid".
   - `refresh_token` and every other member are dropped (FR-021).
-- **Rationale**: FR-021, FR-023, SR-007. `refreshOnce` has the same steps but is tied to `OperationRefresh`, to retries and to refresh rejection, where `invalid_grant` means "the user must reconnect". The new type reuses its helpers (`lifetimeSeconds`, `IsSafeOAuthErrorCode`, the two size constants) and not its control flow.
+- **Rationale**: FR-021, FR-023, SR-007. `refreshOnce` has the same steps but is tied to `OperationRefresh`, to retries and to refresh rejection, where `invalid_grant` means "the user must reconnect". The new type reuses its helpers (`lifetimeSeconds`, `IsSafeOAuthErrorCode`, the two size constants) and not its control flow. The mapping of HTTP status and error code to a detail exists today in `safeTokenExchangeError` and `thirdpartyRefreshError`; Phase 0 extracts it into one function that all three callers use, and extracts the bounded read of an error body from the refresh for the new type; the code exchange leaves that read to `golang.org/x/oauth2`. Refresh keeps `invalid_grant` as `refresh_rejected` on top of the shared result.
 - **HTTP clients**: `internal/app/builder.go` derives one client from `upstreamClient` with the same transport (environment proxy, system trust, tracing through `telemetryhttp.NewTransport`) and `CheckRedirect` returning `http.ErrUseLastResponse`. The existing guarded `discoveryTokenClient` already refuses redirects and is used for a `client_credentials` account on a discovery-backed service. No new configuration key (CFG-001).
 - **Alternatives considered**: `golang.org/x/oauth2/jwt.Config` and `clientcredentials.Config` (rejected: RS256 only, a one-hour default assertion, no `jti`, follows redirects, and no control over response bounds, `token_type` or the error classes of FR-027).
 
@@ -95,12 +95,12 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 ## R11 — Sources and their dependencies
 
 - **Decision**: The registry stays keyed by kind (FR-016).
-  - `JWTBearerSource` replaces `StoredJWTSource` as the `jwt_bearer` entry. It decrypts and decodes the document once and dispatches on its format: `signed_jwt` goes to the unchanged `StoredJWTSource` logic; the two signing formats sign and send.
+  - `JWTBearerSource` replaces `StoredJWTSource` as the `jwt_bearer` entry. It decrypts and decodes the document once, fails with `ErrServiceAccountDecryption` when the document's format differs from the summary's or does not belong to the account's kind (the summary selects the reuse rule, the document the request), and dispatches on its format: `signed_jwt` goes to the unchanged `StoredJWTSource` logic; the two signing formats sign and send.
   - `ClientCredentialsSource` is the `client_credentials` entry. It reads the service through a one-method consumer interface `Get(ctx, id.ServiceID)`, satisfied by the provider repository that `ServiceAccountService` already uses as `ServiceLookup`.
 - **Requested scopes**: sorted and without duplicates, joined by one space; no `scope` parameter and no `scope` claim when the effective scopes are empty (FR-020).
 - **Client authentication of `client_secret`**: `client_secret_basic` sends `Authorization: Basic` with the form-encoded client ID and secret, as `refreshOnce` encodes them (RFC 6749 §2.3.1); `client_secret_post` sends `client_id` and `client_secret` in the body.
 - **Missing token endpoint**: a `client_credentials` account whose service has no token endpoint fails with detail `configuration`; nothing is sent (FR-027).
-- **Service parameters**: the request carries the service's `authorization_params` through the existing `addProviderAuthorizationParams`, as the code exchange and the refresh do, so an audience that a provider needs is present. The reserved names already keep a parameter from replacing `grant_type`, `scope`, `client_id` or `client_secret`. They do not cover `client_assertion` and `client_assertion_type`, so the source drops these two, and only the account authenticates the request. For a discovery-backed service the existing `discoveryResource` check runs first, and `ValidatePublicHTTPSURL` guards the endpoint, as in `tokenHTTPClient`. The check of the service's own DCR client does not apply, because the account brings its own client. ADR `040-protected-resource-discovery-and-dcr` requires the effective `resource` exactly once on token calls and no retry without it.
+- **Service parameters**: the request carries the service's `authorization_params` through the existing `addProviderAuthorizationParams`, as the code exchange and the refresh do, so an audience that a provider needs is present. The reserved names already keep a parameter from replacing `grant_type`, `scope`, `client_id` or `client_secret`. They do not cover `client_assertion` and `client_assertion_type`, so the source drops these two, and only the account authenticates the request. For a discovery-backed service the existing `discoveryResource` check runs first, and `ValidatePublicHTTPSURL` guards the endpoint, as in `tokenHTTPClient`. Phase 0 extracts these two checks and the choice between the two clients from `tokenHTTPClient` into one function that both callers use. The check of the service's own DCR client does not apply, because the account brings its own client. ADR `040-protected-resource-discovery-and-dcr` requires the effective `resource` exactly once on token calls and no retry without it.
 - **Dependency allow-list**: the Step 3 allow-list test for the service-account session types gains the two HTTP clients and the service reader. It keeps refusing a human revoker, refresh-token, authorization-code, approval or ledger dependency.
 
 ## R12 — The token request runs under the session lock
@@ -115,6 +115,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 - **Decision**: `storage.UserSession.Reusable` gains a reuse rule value with two fields: a margin and whether a session without a stated expiry is reusable. The session service takes the rule from the account's narrowing:
   - `none` (`signed_jwt`): margin zero, reusable without expiry. Today's behaviour.
   - `scope` (all new formats): margin 60 s, not reusable without expiry.
+- **Limit**: narrowing stands for "issued by a provider" here, which holds for all five formats. #477 (`use: assertion`) would add a provider-issued token to `signed_jwt` and then needs its own fact for the reuse rule.
 - **Rationale**: FR-025 and the edge cases "no lifetime" and "lifetime shorter than the margin". Both reuse checks in `obtain` (before and under the lock) use the same rule, so concurrent requests still share one token request. A token without a stated lifetime is handed out and not stored: the previous broker version treats a missing expiry as reusable without limit and checks the session before it decodes the credential, so a stored one could be served indefinitely during a rolling upgrade or after a rollback. The locked callback then writes nothing and leaves an existing row, which the rule above already refuses; the result and the `obtained` record carry no session ID.
 - **Expired on arrival**: R9 refuses a non-positive lifetime as "provider response invalid". The existing mapping of an expired token to `account_not_ready` stays for the stored JWT only. It sits in three places: the two expiry checks of `service_account_session.go` and the lifetime check of `exchangeAgentSubject` in `tokenexchange/service.go`. For an account that narrows by scope each reports `refreshed_token_expired` with operation `service_account_token`, a server error. `ServiceAccountTokenResult` carries the account's narrowing so that the last check can tell the two apart. The provider answered, so this is not recorded as a failed token request (R16).
 - **Background refresh and sweep**: unchanged. Both select `principal_kind = 'human'` in SQL; the sweep's removal rules are those of Step 3 (FR-025).
@@ -152,7 +153,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R16 — Last token request on the status resource
 
-- **Decision**: Three nullable columns on `service_accounts` (migration `066`) and one two-method port `ports.ServiceAccountTokenStatusRepository`:
+- **Decision**: Three nullable columns on `service_accounts` (migration `066`) and one two-method port `ports.ServiceAccountLastTokenRequestRepository`:
 
   ```go
   RecordTokenSuccess(ctx, serviceID, accountID, version int64, at time.Time) error
@@ -196,7 +197,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R21 — Migration
 
-- **Decision**: `066_service_account_token_status`, one atomic pair: three nullable columns and one check constraint that ties the failure pair together. No index, no backfill, no row rewrite. See [contracts/migration-066.md](contracts/migration-066.md).
+- **Decision**: `066_service_account_last_token_request`, one atomic pair: three nullable columns and one check constraint that ties the failure pair together. No index, no backfill, no row rewrite. See [contracts/migration-066.md](contracts/migration-066.md).
 - **Rationale**: DB-002. Nullable columns keep a rolling upgrade safe: a broker of the previous version lists its columns explicitly and never reads the new ones.
 
 ## R22 — E2E provider
@@ -207,4 +208,5 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 ## R23 — Findings outside the feature
 
+- **Redirects on the human path**: the code exchange and the refresh of a manually configured service use the shared upstream client, which follows redirects. A `307` or `308` answer can replay a client secret, a code or a refresh token to another host. This feature uses its own client without redirects (R9) and does not change the human path. The finding is reported to the maintainer with the question whether to file an issue.
 - **Google flavor `token_uri` scheme**: on a service of flavor `google` (spec 018), the validation branch never calls `isAllowedHTTPSScheme`, so an `http://` `token_uri` on a non-loopback host is accepted. This feature does not read that credential and does not change the service write. It does use the resulting endpoint for a `client_credentials` account on such a service, and refuses to send to it (R6). The finding is reported to the maintainer with the question whether to file an issue (Feature Scope & Deferred Findings).

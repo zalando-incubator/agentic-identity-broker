@@ -55,7 +55,7 @@ One new record:
 
 | `event` | Message | Level | Written when | Keys |
 |---|---|---|---|---|
-| `session.service_account.token_status_not_recorded` | `service-account token status not recorded` | `Warn` | Writing the last-token-request fact failed | `service_id`, `service_account_id`, `error_kind` |
+| `session.service_account.last_token_request_not_recorded` | `service-account last token request not recorded` | `Warn` | Writing the last-token-request fact failed | `service_id`, `service_account_id`, `error_kind` |
 
 The record has no `principal`, no agent ID and no cause text.
 
@@ -91,7 +91,7 @@ No new failure detail, stage, outcome or recovery action. The gateway's vocabula
 | Span | Kind | Started by | `error.type` |
 |---|---|---|---|
 | `oauth2session.service_account_token_request` | internal | One token request of a source, inside `oauth2session.service_account_acquire` | The detail of the failure: `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `configuration` |
-| `storage.record_token_status.service_account` | client | `ServiceAccountTokenStatusRepository`, both methods | storage error kind |
+| `storage.record_last_token_request.service_account` | client | `ServiceAccountLastTokenRequestRepository`, both methods | storage error kind |
 
 The outbound HTTP span comes from the instrumented transport (`telemetryhttp.NewTransport`); no hand-written client span is added.
 

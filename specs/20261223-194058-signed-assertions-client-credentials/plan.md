@@ -20,7 +20,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 
 - **Language/Version**: Go (version from `go.mod`).
 - **Primary Dependencies**: chi v5, sqlx and pgx v5, `golang.org/x/sync/singleflight`, `lestrrat-go/jwx/v4`, `golang.org/x/oauth2/google` (the existing spec 018 parser), Go `crypto/x509`, `crypto/rsa`, `crypto/ecdsa`, `log/slog`, OpenTelemetry. No new dependency.
-- **Storage**: PostgreSQL. Migration `066_service_account_token_status` adds three nullable columns and one check constraint to `service_accounts`. No new table. Kinds and formats need no migration.
+- **Storage**: PostgreSQL. Migration `066_service_account_last_token_request` adds three nullable columns and one check constraint to `service_accounts`. No new table. Kinds and formats need no migration.
 - **Testing**: Go `testing` with testify; `httptest` servers for the token request; repository and migration tests on embedded PostgreSQL (`tests/postgrestest`); the Ginkgo backend E2E suite (`tests/e2e/`) with a mock token endpoint.
 - **Target Platform**: Linux containers: broker and migration image. The standalone ExtProc binary does not change; the ADR (decision 16) states what that means for tokens that differ per scope set.
 - **Project Type**: Go monorepo service. The React SPA is unchanged.
@@ -36,8 +36,8 @@ An agent that reaches a service as itself can now receive a token the provider i
 
 **Design Preconditions (BLOCKING)**:
 
-- [x] **Domain Model**: The spec's Domain Model and [data-model.md](data-model.md) document the kind and format matrix, the credential documents and summaries, the token-request facts, the reuse rule and the ports.
-- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain five terms and revise eight (data-model.md, Glossary changes), in Phase 2a.
+- [x] **Domain Model**: The spec's Domain Model and [data-model.md](data-model.md) document the kind and format matrix, the credential documents and summaries, the last-token-request facts, the reuse rule and the ports.
+- [x] **Domain Concepts**: `ARCHITECTURE.md` and the root `AGENTS.md` gain five terms and revise ten (data-model.md, Glossary changes), in Phase 2a.
 - [x] **Entity IDs**: No new UUID-keyed entity (ADR `013-strongly-typed-entity-ids`).
 - [x] **Configuration Design**: No key is added (CFG-001, research R9). `docs/configuration.md` states that `oauth2_authorization_server.proxy.upstream_timeout` and `security.skip_thirdparty_https_validation` also apply to service-account token requests and token endpoints.
 - [x] **Config Examples**: The comments of those two keys in `examples/config/` gain the same sentence. No new snippet.
@@ -62,7 +62,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - [x] **End-User Docs**: `docs/guides/manage-agents-and-services.md`, a new `docs/guides/google-docs-service-account.md` (FR-034), `docs/concepts/token-exchange.md`, `docs/concepts/glossary.md`, `docs/reference/token-exchange.md`, `docs/reference/api.md`, `docs/api/enduser-api.md`, `docs/configuration.md` (FR-033). They describe use, not procedures or internals. The Admin API reference is rendered from the OpenAPI document.
 - [x] **Migration Testing**: Up, down, re-up and the constraint cases of the migration contract.
 - [x] **Hexagonal Architecture**: Validation and summaries in `model`; the token request and the sources in `oauth2session`; the workflow in `thirdparty`; storage behind one new two-method port. Handlers parse input and render. Wiring is in `internal/app/builder.go`. The outbound HTTP call stays in `oauth2session`, beside the broker's existing token-endpoint calls (research R1).
-- [x] **Persistence Patterns**: `ServiceAccountTokenStatusRepository` in `internal/ports/storage.go`, PostgreSQL adapter with sqlx, `StorageError` wrapping, integration tests on embedded PostgreSQL.
+- [x] **Persistence Patterns**: `ServiceAccountLastTokenRequestRepository` in `internal/ports/storage.go`, PostgreSQL adapter with sqlx, `StorageError` wrapping, integration tests on embedded PostgreSQL.
 
 **Gate result**: The design passes. The maintainer approved every item of § Approval Items on 2026-12-23 (Principles IV and X). The maintainer confirmed the later revisions on 2026-12-24: D2 (order of recorded outcomes), D6 (recovery of `provider_rejected`, `refreshed_token_expired`), and the wording of SR-002 and SR-003. The architecture review of 2026-12-24 added D8 to D10 and extended ADR1; the maintainer confirmed these on the same day.
 
@@ -96,7 +96,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 
 The member names that the spec marks as proposals (API-002 to API-005, API-007, API-008) are covered by A1, A2 and D1.
 
-**Finding outside the feature** (research R23): the write of a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host. This plan does not change that write; D8 keeps a `client_credentials` account from sending anything to such an endpoint. The maintainer decides whether to file an issue.
+**Finding outside the feature** (research R23): the write of a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host. This plan does not change that write; D8 keeps a `client_credentials` account from sending anything to such an endpoint. A second finding: the human code exchange and refresh follow redirects with credentials. The maintainer decides whether to file an issue.
 
 ## Project Structure
 
@@ -129,10 +129,10 @@ coding-standards/LOGGING.md                                # § 6.2 amendment
 .golangci.yml                                              # credential-types: new secret-bearing types
 api/admin/openapi.yaml                                     # 4.5.0
 api/enduser/openapi.yaml                                   # 3.3.2
-migrations/066_service_account_token_status.{up,down}.sql
+migrations/066_service_account_last_token_request.{up,down}.sql
 
 internal/domain/model/
-  service_account.go                                       # kind, Narrowing from format, CeilingContains, TokenStatus
+  service_account.go                                       # kind, Narrowing from format, CeilingContains, LastTokenRequest
   service_account_credential.go                            # formats, input, validation per kind, documents, summary
   service_account_key.go (new)                             # ParseServiceAccountPrivateKey, KeyFingerprint
   google_service_account.go                                # PrivateKeyID on the parse result
@@ -148,10 +148,10 @@ internal/domain/storage/user_session.go                    # Reusable with the r
 internal/domain/tokenexchange/
   session_diagnostic.go, diagnostic.go                     # operation → stage, agent recovery target
   service.go                                               # expired provider token, service-account reference on failures
-internal/ports/storage.go                                  # ServiceAccountTokenStatusRepository
+internal/ports/storage.go                                  # ServiceAccountLastTokenRequestRepository
 internal/adapters/storage/postgres/
   service_account_repository.go                            # new columns on reads, clearing on Update
-  service_account_token_status_repository.go (new)
+  service_account_last_token_request_repository.go (new)
 internal/adapters/storage/factory.go                       # accessor
 internal/adapters/http/handlers/admin/service_accounts_handler.go   # credential members, last_token_request
 internal/app/builder.go                                    # no-redirect client, sources, flag, recorder
@@ -162,7 +162,7 @@ docs/concepts/token-exchange.md, glossary.md
 docs/reference/token-exchange.md, api.md, telemetry-descriptions.yaml, telemetry.md
 docs/api/enduser-api.md, docs/configuration.md, examples/config/
 
-tests/integration/migrations/service_account_token_status_migration_test.go (new)
+tests/integration/migrations/service_account_last_token_request_migration_test.go (new)
 tests/integration/storage/contract/service_account_repository.go
 internal/adapters/storage/postgres/*_test.go
 tests/e2e/service_account_google_assertion_test.go (new)             # User Story 1
@@ -184,6 +184,8 @@ tests/e2e/fixtures/service_account_token_request.go (new), service_account.go
    - `ValidateServiceAccountCredential` receives the kind and an options value; `ServiceAccountService` passes them.
    - `UserSession.Reusable` receives a reuse rule; the session service passes the rule of today's behaviour.
    - `Narrowing()` reads the summary's format.
+   - The status and code mapping and the bounded error-body read of the code exchange and the refresh become two shared functions (R9).
+   - The endpoint checks and client choice of `tokenHTTPClient` become one function (R11).
    - `StoredJWTSource` is called through a `JWTBearerSource` that dispatches on the one existing format.
 3. **Contracts (Phase 2)**: OpenAPI `4.5.0` and `3.3.2`, the migration with its tests, the LOGGING.md amendment and telemetry descriptions, the mock token endpoint, then the E2E specs for all 27 scenarios.
 4. **Scaffold (Phase 2.7)**: the new port with an adapter method that returns an unimplemented storage error, the source types, the handler members. The E2E specs compile and fail on their assertions.
@@ -201,7 +203,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 
 | Phase | Purpose | Applies |
 |-------|---------|---------|
-| **Phase 0** | Pre-implementation refactoring | **Include**: the four signature changes of step 2 above, each a separate behaviour-preserving commit |
+| **Phase 0** | Pre-implementation refactoring | **Include**: the four signature changes and two extractions of step 2 above, each a separate behaviour-preserving commit |
 | **Phase 1** | Setup | Move the ADR; no dependency or tool change |
 | **Phase 2** | Design preconditions | **MANDATORY**: 2a glossary, 2b configuration descriptions (no key, no Helm change), 2c OpenAPI, 2d migration and its tests, 2f E2E specs and mock token endpoint, 2g observability contract and LOGGING.md amendment. 2e skipped: no UI |
 | **Phase 2.7** | Entity boilerplate | **Include**, in its own commits: the port, the adapter stub, the source types, new handler members. No new handler or route |
@@ -214,7 +216,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 | **Phase 8** | Documentation | |
 | **Phase N** | Constitution compliance verification | **MANDATORY** |
 
-- [x] Phase 0 (refactoring): include — four merged functions change their signature; separating that keeps the Step 1 and Step 3 tests as proof that `signed_jwt` behaves exactly as before (FR-003, FR-016).
+- [x] Phase 0 (refactoring): include — four merged functions change their signature and two rules are extracted for reuse; separating that keeps the Step 1 and Step 3 tests as proof that `signed_jwt` behaves exactly as before (FR-003, FR-016).
 - [x] Phase 2.7 (entity boilerplate): include — one new port with its adapter and two new source types let the E2E specs compile before any rule exists.
 
 ## Testing Strategy
@@ -296,7 +298,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 **Integration tests**:
 
 - Migration `066` per its contract, in `tests/integration/migrations/`.
-- `ServiceAccountTokenStatusRepository` on embedded PostgreSQL: both statements, the version condition, an earlier outcome written late, unchanged `version` and `updated_at`, a missing account.
+- `ServiceAccountLastTokenRequestRepository` on embedded PostgreSQL: both statements, the version condition, an earlier outcome written late, unchanged `version` and `updated_at`, a missing account.
 - `ServiceAccountRepository`: reads return the facts; `Update` clears them on a credential change and keeps them otherwise; `GetCeilings` still selects no credential column. The shared contract test gains these cases.
 - `tests/integration/service_account_encryption_test.go`: each new document round-trips under the service context and fails under another.
 

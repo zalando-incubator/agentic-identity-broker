@@ -1,8 +1,8 @@
 # Contract: Migration 066
 
-**Files**: `migrations/066_service_account_token_status.up.sql`, `migrations/066_service_account_token_status.down.sql`. It needs approval item D1 of [plan.md](../plan.md).
+**Files**: `migrations/066_service_account_last_token_request.up.sql`, `migrations/066_service_account_last_token_request.down.sql`. It needs approval item D1 of [plan.md](../plan.md).
 
-The pair is atomic: one transaction per direction, no `-- migrate:no-transaction` marker. Every query lists its columns. Tests are in `tests/integration/migrations/service_account_token_status_migration_test.go` on embedded PostgreSQL (`tests/postgrestest`).
+The pair is atomic: one transaction per direction, no `-- migrate:no-transaction` marker. Every query lists its columns. Tests are in `tests/integration/migrations/service_account_last_token_request_migration_test.go` on embedded PostgreSQL (`tests/postgrestest`).
 
 No migration is needed for the new kind and the new formats: `service_accounts.kind` has only a non-empty check, and the credential and its summary are opaque to the schema (Step 1 decision 9).
 
@@ -59,7 +59,7 @@ The previous comment on `credential_summary` is restored. The down direction cha
 | `RecordTokenFailure` | failure pair | `id`, `service_id`, `version = $version`, no later fact |
 | `ServiceAccountRepository.Update` | all three `NULL` when `credential_encrypted IS DISTINCT FROM` the new value; otherwise unchanged | the existing version condition |
 
-`RecordTokenSuccess` and `RecordTokenFailure` never change `version` or `updated_at`. "No later fact" is `COALESCE(GREATEST(last_token_success_at, last_token_failure_at) <= $at, TRUE)`: PostgreSQL ignores `NULL` in `GREATEST`, and an outcome determined earlier never overwrites a later one. A statement that matches no row is not an error: the account changed or was deleted, or a later outcome is already recorded.
+`RecordTokenSuccess` and `RecordTokenFailure` never change `version` or `updated_at`. "No later fact" is `COALESCE(GREATEST(last_token_success_at, last_token_failure_at) < $at, TRUE)`: PostgreSQL ignores `NULL` in `GREATEST`, and an outcome determined earlier never overwrites a later one. At an equal time the recorded outcome stays, as for the discovery status of ADR `040-protected-resource-discovery-and-dcr`; `$at` has microsecond precision. A statement that matches no row is not an error: the account changed or was deleted, or a later outcome is already recorded.
 
 ## Tests
 
