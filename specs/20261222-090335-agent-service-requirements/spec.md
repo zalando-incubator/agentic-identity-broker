@@ -118,7 +118,7 @@ An auditor can see who changed a requirement and what it was before. Clients tha
 **Acceptance Scenarios**:
 
 1. **Given** an agent, **When** an administrator adds, changes, and removes a requirement, **Then** each accepted change writes exactly one "agent updated" audit record with the complete requirement set before and after that change.
-2. **Given** an agent, **When** a request is rejected, only reads, or changes nothing, **Then** no "agent updated" audit record is written, and no log record contains a rejected value from the request.
+2. **Given** an agent, **When** a request is rejected, only reads, or changes nothing, **Then** no "agent updated" audit record is written, and no log record contains a rejected value from the request body.
 3. **Given** an agent with requirements, **When** a client replaces the agent by ID or by External ID without the service requirements field, **Then** the requirements are cleared, as they are today.
 
 ### Edge Cases
@@ -349,7 +349,7 @@ Content-Type: application/json
 
 **Observable result**: Triage bot has only its GitHub requirement again. Three audit records show the addition, the change, and the removal. Morgan never sent any other agent field.
 
-### Journey 2 — Two writers change the agent at the same time (User Stories 2 and 4; Scenarios 2.1, 4.1, 4.2)
+### Journey 2 — Two writers change the agent at the same time (User Stories 1, 2, and 4; Scenarios 1.3, 2.1, 4.1, 4.2)
 
 **Step 1 — 10:00:00: Morgan and Registry Sync write in parallel.** The agent again has only the GitHub requirement. Morgan adds Jira as in Journey 1, step 2. At the same moment Registry Sync declares PagerDuty:
 
@@ -405,11 +405,15 @@ Content-Type: application/json
 }
 ```
 
+This request comes after Morgan's (Scenario 1.3). If both arrive at the same moment, exactly one of them returns `201 Created` and the other one returns this conflict (Scenario 4.2).
+
 **Observable result**: The agent has requirements for GitHub, Jira, and PagerDuty. Jira is still optional with `read:jira-work`, as Morgan defined it.
 
 ### Journey 3 — The broker refuses harmful changes (User Stories 3 and 5; Scenarios 3.3, 5.1, 5.3, 5.4)
 
-**Step 1 — 11:00:00: Morgan adds Slack, which no permission set of the agent covers.** The agent has the GitHub and Jira requirements.
+This journey does not continue Journey 2. At its start, the agent has only the GitHub and Jira requirements.
+
+**Step 1 — 11:00:00: Morgan adds Slack, which no permission set of the agent covers.**
 
 ```http
 POST /api/agents/triage-bot/service-requirements HTTP/1.1
@@ -635,7 +639,7 @@ Vary: Prefer
 **Audit and compatibility**
 
 - **FR-019**: Each accepted change MUST write exactly one existing `agents.agent.updated` audit record with its existing fields. The requirement sets before and after MUST describe exactly that change, without the effect of any concurrent change.
-- **FR-020**: Reads, rejected changes, and changes that store nothing MUST NOT write that record. Log records about rejected changes MUST NOT contain the rejected values.
+- **FR-020**: Reads, rejected changes, and changes that store nothing MUST NOT write that record. The log records that the new operations write about rejected changes MUST NOT contain any value from the request, and no log record may contain a rejected value from the request body. The existing request log is unchanged. It contains the request path, and with it the references in the address.
 - **FR-021**: The behavior of full agent replacement, by ID and by External ID, MUST NOT change. This includes clearing the requirements when the field is absent or null.
 
 ### Domain Model *(if applicable - document before API or database design)*
@@ -708,7 +712,7 @@ flowchart TD
 
 - **SR-001**: Only the existing administrator access boundary may reach these operations.
 - **SR-002**: If a rule cannot be checked, for example because a permission set or capability cannot be loaded, the change MUST fail and store nothing.
-- **SR-003**: The operations MUST NOT read, return, or log service credentials.
+- **SR-003**: The operations MUST NOT decrypt, return, or log service credentials.
 - **SR-004**: Accepted changes MUST be attributable to the administrator, as full agent replacements are. Log and telemetry output MUST follow the binding coding standards.
 
 ### Key Entities *(include if feature involves data)*

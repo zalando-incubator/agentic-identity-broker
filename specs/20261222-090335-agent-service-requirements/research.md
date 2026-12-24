@@ -26,6 +26,7 @@ The lock and the read are two statements. Under `READ COMMITTED`, the second sta
 **Pool and deadlock check**:
 
 - The callback reads permission sets, capabilities, and one service on other pool connections. These are plain `SELECT` statements, which wait for no row lock.
+- Each storage step has a configured timeout, as in `WithLockedServiceAccountSession`: the write timeout for the connection, the row lock, and the final writes, and the read timeout for the definition. The callback runs with the caller's context. A step that takes too long returns a timeout `StorageError`, stores nothing, and becomes `504`.
 - The write lock admits one holder per replica, so targeted changes use at most three connections of a replica's pool of 25. No extra admission limit is needed.
 - Service deletion locks the service row and only reads `agents`. It never waits for the agent row, so there is no cycle with R4.
 
@@ -39,7 +40,7 @@ The lock and the read are two statements. Under `READ COMMITTED`, the second sta
 
 **Decision**: Lock with `SELECT id FROM agents WHERE id = $1 FOR NO KEY UPDATE`. The issue suggests `FOR UPDATE`. This is a small, deliberate difference (approval item D1).
 
-**Rationale**: Both modes exclude each other, every `UPDATE`, and every `DELETE` of the row. They differ only for `FOR KEY SHARE`: `FOR UPDATE` blocks it. Two unrelated runtime paths take `FOR KEY SHARE` on the agent row: refresh-token rotation (`RefreshTokenSessionRepo.MarkUsed`) and every insert with a foreign key to `agents`, such as a grant, an authorization code, or a tool approval. With `FOR UPDATE`, an administrator's change would make users of that agent wait while the rules are checked. `FOR NO KEY UPDATE` is also the lock that the following `UPDATE` takes in any case, because it changes no key column.
+**Rationale**: Both modes exclude each other, every `UPDATE`, and every `DELETE` of the row. They differ only for `FOR KEY SHARE`: `FOR UPDATE` blocks it. Two unrelated runtime paths take `FOR KEY SHARE` on the agent row: refresh-token rotation (`RefreshTokenSessionRepo.MarkUsed`) and every insert with a foreign key to `agents`, such as an authorization code or a tool approval. With `FOR UPDATE`, an administrator's change would make these requests wait while the rules are checked. Grant writes are not a reason for this choice: they take the capability-model write lock, so they wait for a targeted change with both modes, as they do for a full replacement. `FOR NO KEY UPDATE` is also the lock that the following `UPDATE` takes in any case, because it changes no key column.
 
 **Alternatives considered**: `FOR UPDATE` as in the issue. It is correct, but it blocks more than the feature needs.
 
@@ -98,7 +99,7 @@ An agent from before the capability model can already hold two uncovered require
 
 ## R8. Service names and canonical IDs without decryption (SR-003, FR-009)
 
-**Decision**: `ThirdpartyOAuth2ProviderService` gains `GetByIDsWithoutSecrets`. One query returns the display names and canonical IDs for a complete set. The new handler never calls a method that decrypts a client secret. The repository still loads the ciphertext column with the entity; the handler uses only the name and the canonical ID.
+**Decision**: `ThirdpartyOAuth2ProviderService` gains `GetByIDsWithoutSecrets`. One query returns the display names and canonical IDs for a complete set. The new handler never calls a method that decrypts a client secret. The repository still loads the ciphertext column with the entity, as every existing read of a service does. SR-003 permits this: the secret is never decrypted, returned, or logged. The handler uses only the name and the canonical ID.
 
 If this lookup fails, the request fails with `500` or `504`, also after a committed change. Repeating a `PUT` is then safe. A repeated `POST` returns `409`, and a repeated `DELETE` returns `404`, which both show that the change was stored.
 
@@ -138,5 +139,7 @@ Rejections write one `Warn` record without request values. Details are in [contr
 ## R12. Tests against a real race
 
 **Decision**: Repository and concurrency tests run on embedded PostgreSQL in `internal/adapters/storage/postgres`, with the `integration` build tag. They use two adapters on one database to represent two replicas. Tests order the steps with channels and observe waiting sessions in `pg_stat_activity`, as `agent_grant_concurrency_integration_test.go` does. They do not use fixed sleeps.
+
+The race that could break coverage is the one with a permission-set update. A capability-group update cannot uncover a requirement: the services of an existing capability are fixed, and a capability that a permission set includes cannot be removed. For this writer, the test shows only that the two changes are applied one after the other.
 
 **Rationale**: Two adapters bypass the in-process queue of the write lock, so the database locks are tested and not only the semaphore. E2E tests cover the same promises through HTTP (scenarios 4.1 to 4.3).

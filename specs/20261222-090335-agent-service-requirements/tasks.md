@@ -4,9 +4,9 @@
 
 **Prerequisites**: A1 (Admin API 4.5.0) and D1 (`FOR NO KEY UPDATE`) are approved; see plan.md § Approval Items.
 
-**Tests**: Mandatory (Principles VIII and XIII). Write each test before the code that makes it pass, and see it fail for the expected reason. Do not use skips, pending markers, or placeholder failures.
+**Tests**: Mandatory (Principles VIII and XIII). Write each test before the code that makes it pass, and see it fail for the expected reason. A test must compile: if it needs a function or type that does not exist, add the declaration without its behavior first. Do not use skips, pending markers, or placeholder failures.
 
-**Organization**: Tasks are grouped by user story. Task IDs follow the execution order. Paths are relative to the repository root. Names such as `research.md` R4 refer to this feature directory.
+**Organization**: Tasks are grouped by user story. Task IDs follow the execution order. Paths are relative to the repository root. T021 declares the names that the later tests use. Names such as `research.md` R4 refer to this feature directory.
 
 **Format**: `[ID] [P?] [Story?] Description`. `[P]` means that the task changes other files than the tasks next to it and does not need their results.
 
@@ -75,7 +75,7 @@ Each `It()` maps to one scenario, uses the text of plan.md § Testing Strategy, 
 - [ ] T014 [P] Write scenarios 1.1–1.5, 2.1–2.4, and 3.1–3.3 in `tests/e2e/agent_service_requirements_test.go`; 1.1 uses an agent with every optional field set, 2.3 repeats the request 10 times, and 3.3 checks the consent view of a user (SC-001, SC-003, SC-005)
 - [ ] T015 [P] Write scenarios 4.1–4.3 in `tests/e2e/agent_service_requirements_concurrency_test.go`; 4.1 sends 50 parallel changes for 50 services (SC-002)
 - [ ] T016 [P] Write scenarios 5.1–5.6 in `tests/e2e/agent_service_requirements_rules_test.go`; after each rejection, compare the stored agent with its earlier state (SC-004)
-- [ ] T017 [P] Write scenarios 6.1–6.3 in `tests/e2e/agent_service_requirements_audit_test.go` with the log capture of `tests/e2e/grant_diagnostics_test.go`; assert `actor`, the exact key set, and that no record contains a rejected value (SC-006)
+- [ ] T017 [P] Write scenarios 6.1–6.3 in `tests/e2e/agent_service_requirements_audit_test.go` with the log capture of `tests/e2e/grant_diagnostics_test.go`; assert `actor`, the exact key set, that no record contains a rejected value from a request body, and that the rejection record contains no value from the request (FR-020, SC-006)
 - [ ] T018 Run the four new `tests/e2e/agent_service_requirements*_test.go` files with the backend E2E suite: 23 scenarios fail because the operations do not exist, and 6.3 passes because it protects existing behavior (Principle XIII)
 - [ ] T019 Compare the four journeys in `spec.md` with `contracts/admin-api.md` and the scenarios; correct any difference before implementation (Principle XIV)
 
@@ -97,22 +97,31 @@ Skipped. There is no new entity.
 
 **Purpose**: The locked storage change and the credential-free lookups that every story uses.
 
+### Declarations
+
+- [ ] T021 Add the declarations that the tests of Phases 2.5 to 8 need, without behavior and without a route, and run `just build` (Principle VIII; data-model.md §§ Operations and Ports):
+  - `internal/ports/storage.go`: `AgentServiceRequirementRepository` with `//repolint:drivenport`, and `ErrRequiredServiceNotFound`; add the catalog row to `internal/ports/AGENTS.md`
+  - `internal/domain/storage/service_requirement.go`: `ServiceRequirementsWrite` with the fields `ServiceRequirementsWrite.Requirements`, `ServiceRequirementsWrite.Written`, and `ServiceRequirementsWrite.UpdatedAt` as defined in `data-model.md` § Ports
+  - `internal/domain/agents/service_requirements.go`: the errors, `WithServiceRequirements`, the five operations, and `ServiceRequirementChange` with the fields `ServiceRequirementChange.Requirement`, `ServiceRequirementChange.Requirements`, and `ServiceRequirementChange.Outcome` as defined in `data-model.md` § Operations
+  - `internal/adapters/storage/postgres/agent_service_requirements.go`: `WithLockedServiceRequirements`
+  - `internal/domain/thirdparty/service.go`: `ValidateServiceRequirement` and `GetByIDsWithoutSecrets`
+  - `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`: `AgentServiceRequirementsHandler` with its consumer interfaces and five methods that return `501`
+
 ### Tests first
 
-- [ ] T021 [P] Write repository tests in `internal/adapters/storage/postgres/agent_service_requirements_integration_test.go` (build tag `integration`): only `service_requirements` and `updated_at` change; an empty set is SQL `NULL`; a nil write or a callback error stores nothing; a missing agent and a missing written service return their documented errors; both spans have the documented names and outcomes (FR-006, DB-002; data-model.md § Ports; contracts/observability.md § 3)
-- [ ] T022 [P] Write lock tests with two adapters on one database in `internal/adapters/storage/postgres/agent_service_requirements_concurrency_integration_test.go`: a second locked change waits and then reads the first result; a deletion that comes first gives "not found"; a deletion that comes second waits; the written service cannot be deleted before the commit; `RefreshTokenSessionRepo.MarkUsed` does not wait (FR-017, DB-003; research.md R1, R2, R6, R12)
-- [ ] T023 [P] Write tests in `internal/domain/thirdparty/service_test.go` for `ValidateServiceRequirement` and `GetByIDsWithoutSecrets`: same undefined scope as the list validator, message without an index, no log record, `ports.ErrRequiredServiceNotFound` for an unknown service, and no call to decryption (FR-012, FR-016, FR-020, SR-003; research.md R5, R8)
+- [ ] T022 [P] Write repository tests in `internal/adapters/storage/postgres/agent_service_requirements_integration_test.go` (build tag `integration`): only `service_requirements` and `updated_at` change; an empty set is SQL `NULL`; a nil write or a callback error stores nothing; a missing agent and a missing written service return their documented errors; both spans have the documented names and outcomes (FR-006, DB-002; data-model.md § Ports; contracts/observability.md § 3)
+- [ ] T023 [P] Write lock tests with two adapters on one database in `internal/adapters/storage/postgres/agent_service_requirements_concurrency_integration_test.go`: a second locked change waits and then reads the first result; a deletion that comes first gives "not found"; a deletion that comes second waits; the written service cannot be deleted before the commit; `RefreshTokenSessionRepo.MarkUsed` does not wait; a change that waits for the row lock longer than the write timeout returns a timeout error and stores nothing (FR-017, DB-003, API-002; Principle IX; research.md R1, R2, R6, R12)
+- [ ] T024 [P] Write tests in `internal/domain/thirdparty/service_test.go` for `ValidateServiceRequirement` and `GetByIDsWithoutSecrets`: same undefined scope as the list validator, message without an index, no log record, `ports.ErrRequiredServiceNotFound` for an unknown service, and no call to decryption (FR-012, FR-016, FR-020, SR-003; research.md R5, R8)
 
 ### Implementation
 
-- [ ] T024 Add `AgentServiceRequirementRepository` with `//repolint:drivenport` and `ErrRequiredServiceNotFound` to `internal/ports/storage.go`, add `ServiceRequirementsWrite` to `internal/domain/storage/service_requirement.go`, and add the catalog row to `internal/ports/AGENTS.md` (data-model.md § Ports)
-- [ ] T025 Implement `WithLockedServiceRequirements` in `internal/adapters/storage/postgres/agent_service_requirements.go` with the transaction steps of `data-model.md` § Transaction of one change; run the callback with the caller's context between the two spans (DB-002; research.md R1, R2, R3, R6)
+- [ ] T025 Implement `WithLockedServiceRequirements` in `internal/adapters/storage/postgres/agent_service_requirements.go` with the transaction steps of `data-model.md` § Transaction of one change; run the callback with the caller's context between the two spans, limit each storage step with the timeouts of that section, and lock the service only when `ServiceRequirementsWrite.Written` (`data-model.md` § Ports) is set (DB-002, Principle IX; research.md R1, R2, R3, R6)
 - [ ] T026 Expose the repository in `internal/adapters/storage/factory.go` and in the storage interface of `internal/app/builder.go` (Principle XII)
 - [ ] T027 [P] Implement `ValidateServiceRequirement` and `GetByIDsWithoutSecrets` in `internal/domain/thirdparty/service.go` on the shared check of T003 (research.md R5, R8)
 - [ ] T028 Add `ValidateServiceRequirement` to `agents.ServiceRequirementValidator` in `internal/domain/agents/service.go` and to its test doubles in `internal/domain/agents/service_test.go`, `internal/domain/agents/review_validation_test.go`, `internal/app/builder_test.go`, `internal/adapters/storage/postgres/agent_grant_concurrency_integration_test.go`, and `tests/integration/agent_resolver_test.go` (research.md R5)
 - [ ] T029 Describe both spans in `docs/reference/telemetry-descriptions.yaml`, run `just telemetry-doc`, and commit `docs/reference/telemetry.md` (Principle XV)
 
-**Checkpoint**: T021 to T023 pass. No route exists yet.
+**Checkpoint**: T022 to T024 pass. No route exists yet.
 
 ---
 
@@ -129,8 +138,8 @@ Skipped. There is no new entity.
 
 ### Implementation for User Story 1
 
-- [ ] T032 [US1] Create `internal/domain/agents/service_requirements.go` with the errors, outcomes, `ServiceRequirementChange`, `WithServiceRequirements`, both reads, and `AddServiceRequirement`. One private function runs every change: write lock, row lock, and check order of `research.md` R4, with the audit function of T002. Apply the rules of `ServiceRequirement.ServiceID`, `ServiceRequirement.RequirementType`, `ServiceRequirement.RequiredScopes`, and `ServiceRequirement.RequireAllScopes`, each defined in `data-model.md` § ServiceRequirement, and store an absent scope list as an empty array (FR-001, FR-002, FR-005, FR-006, FR-012 to FR-019)
-- [ ] T033 [US1] Create `AgentServiceRequirementsHandler` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go` with consumer interfaces, list, read, and add: references, body decoding, `FinalizeRequestSecurityContext` before the write, the response mapping of T004, names through `GetByIDsWithoutSecrets`, the error table, and the rejection and failure records (FR-008, FR-009, FR-011, FR-016, FR-020, SR-003, SR-004; research.md R7, R8; contracts/observability.md § 2)
+- [ ] T032 [US1] Implement both reads and `AddServiceRequirement` in `internal/domain/agents/service_requirements.go`. One private function runs every change: write lock, row lock, and check order of `research.md` R4, with the audit function of T002. Apply the rules of `ServiceRequirement.ServiceID`, `ServiceRequirement.RequirementType`, `ServiceRequirement.RequiredScopes`, and `ServiceRequirement.RequireAllScopes`, each defined in `data-model.md` § ServiceRequirement, and store an absent scope list as an empty array. Fill `ServiceRequirementChange.Requirements` and `ServiceRequirementChange.Outcome` as defined in `data-model.md` § Operations (FR-001, FR-002, FR-005, FR-006, FR-012 to FR-019)
+- [ ] T033 [US1] Implement list, read, and add of `AgentServiceRequirementsHandler` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`: references, body decoding, `FinalizeRequestSecurityContext` before the write, the response mapping of T004, names through `GetByIDsWithoutSecrets`, the error table, and the rejection and failure records (FR-008, FR-009, FR-011, FR-016, FR-020, SR-003, SR-004; research.md R7, R8; contracts/observability.md § 2)
 - [ ] T034 [US1] Wire the repository and the handler in `internal/app/builder.go` and `internal/app/handlers.go`, and register the two `GET` routes and `POST` next to the self-grant routes in `internal/adapters/http/routing/admin.go`; extend `internal/adapters/http/routing/admin_test.go` (API-001, SR-001, Principle XII)
 - [ ] T035 [US1] Run scenarios 1.1–1.5 in `tests/e2e/agent_service_requirements_test.go` until they pass
 
@@ -184,7 +193,7 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T042 [US4] Extend `internal/adapters/storage/postgres/agent_service_requirements_concurrency_integration_test.go` with `agents.Service` on two adapters: 50 parallel additions; two additions of one service; a targeted change with a full replacement, with an agent deletion, and with a permission-set update that together would break coverage. Order the steps with channels and `pg_stat_activity`, not with sleeps (FR-017, FR-018, DB-003, SC-002; research.md R12)
+- [ ] T042 [US4] Extend `internal/adapters/storage/postgres/agent_service_requirements_concurrency_integration_test.go` with `agents.Service` on two adapters: 50 parallel additions; two additions of one service; a targeted change with a full replacement, with an agent deletion, and with a permission-set update that together would break coverage; and a targeted change with a capability-group update, which are applied one after the other. Order the steps with channels and `pg_stat_activity`, not with sleeps (FR-017, FR-018, DB-003, SC-002; research.md R12)
 
 ### Implementation for User Story 4
 
@@ -263,8 +272,8 @@ Phase 0 → Phase 2 → Phase 2.5 → US1 → US2 → US3 → US4, US5, US6 → 
 
 - **Phase 0** has no dependency. Its commit comes first.
 - **Phase 2** blocks all production code. T013 comes before T014 to T017.
-- **Phase 2.5** needs T003 and T005. T024 comes before T025 and T028; T025 before T026 and T029.
-- **US1** creates the domain file, the handler, and the wiring. US2 and US3 extend the same files, so run them one after the other.
+- **Phase 2.5** needs T003 and T005. T021 comes before all other tasks of the phase, so that the tests compile. T025 comes before T026 and T029. T027 comes before T028, because the builder passes the provider service as the extended interface.
+- **US1** implements the first operations and the wiring in the files of T021. US2 and US3 extend the same files, so run them one after the other.
 - **US4, US5, and US6** check all three write operations and need US1 to US3. Their tests can be written in parallel. Corrections touch the same files, so apply them one after the other.
 - **Phase 9** needs all stories. T059 is last.
 
@@ -274,7 +283,7 @@ Phase 0 → Phase 2 → Phase 2.5 → US1 → US2 → US3 → US4, US5, US6 → 
 |---|---|
 | Phase 0 | T003, T004, T005 |
 | Phase 2 | T014, T015, T016, T017 after T013 |
-| Phase 2.5 | T021, T022, T023; later T027 next to T025 |
+| Phase 2.5 | T022, T023, T024 after T021; later T027 next to T025 |
 | US1 | T030, T031 |
 | US2 | T036, T037 |
 | US3 | T039, T040 |

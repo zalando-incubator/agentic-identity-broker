@@ -51,6 +51,7 @@ Checks run in this order. The first failure decides the response. A failure chan
 | 9 | The service defines each scope | `POST`, `PUT` | `400` | `validation failed` | `scope <scope> not found in service <display name>` |
 | 10 | The resulting set is covered, and each mandatory permission set stays grantable | `POST`, `PUT`, `DELETE` | `400` | `validation failed` | The two existing messages of the full replacement |
 
+- The two `GET` operations declare `400` only for an empty reference in the address, as the existing agent operations do. A nonempty reference that is not a UUID is looked up as a canonical ID, so a malformed one returns `404`.
 - A `PUT` that equals the stored requirement stops after check 9 with `200`.
 - An agent or service that is deleted during the request gives the same response as in checks 2 to 4.
 - Storage timeouts return `504 operation timed out`. Other server failures return `500 internal server error` without details.

@@ -92,13 +92,16 @@ type AgentServiceRequirementRepository interface {
 7. When something was stored, write the audit record.
 8. Release the write lock.
 
+The configured storage timeouts limit each step. The write timeout applies to the wait for a connection and the row lock (step 2), and to steps 5 and 6. The read timeout applies to step 3. The callback in step 4 uses the caller's context, and its reads have their own timeouts. A timeout is a `StorageError` of kind `timeout` and stores nothing.
+
 ## Interaction with other writers
 
 | Concurrent operation | Serialized by | Result |
 |---|---|---|
 | Targeted change, same agent | Write lock and row lock | Each one uses the result of the previous one |
 | Full replacement or reconciliation | Write lock | One after the other. A later full replacement overwrites the set, as today |
-| Permission-set or capability-group update | Write lock | The later one is checked against the earlier one |
+| Permission-set update | Write lock | The later one is checked against the earlier one |
+| Capability-group update | Write lock | One after the other. It cannot uncover a requirement (research R12) |
 | Agent deletion | Row lock | The change commits first, or it reports "not found" |
 | Deletion of the written service | `FOR SHARE` on the service | The deletion is refused, or the change reports the service as missing |
 | Scope removed from the written service | Not serialized | The requirement can become outdated, as with a full replacement (spec, Edge Cases) |

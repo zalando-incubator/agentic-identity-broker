@@ -23,7 +23,7 @@ Administrators list, add, read, set, and remove the service requirements of an a
 - **Target Platform**: Linux containers. Only the broker changes; ExtProc does not.
 - **Project Type**: Go monorepo service. The React SPA does not change.
 - **Performance Goals**: No runtime request path changes. A targeted change runs a fixed number of queries, independent of the number of requirements. 50 parallel changes to one agent all complete (SC-002).
-- **Constraints**: Fail closed when a rule cannot be checked (SR-002). No client secret is decrypted (SR-003). No rejected value is logged (FR-020). The full agent replacement keeps its behavior (FR-021).
+- **Constraints**: Fail closed when a rule cannot be checked (SR-002). No client secret is decrypted (SR-003). The new log records contain no request value (FR-020). The full agent replacement keeps its behavior (FR-021).
 - **Scale/Scope**: Five operations, one port with one method, one handler. Typically fewer than 20 requirements per agent.
 
 There is no open clarification. [research.md](research.md) records the design choices.
@@ -78,7 +78,7 @@ The user approved A1 and D1 in the planning session on 2026-12-24. A change to t
 | ID | Type | Proposal | Details |
 |---|---|---|---|
 | A1 | API | Admin API `4.5.0` with five operations, their check order, statuses, messages, 64 KiB body limit, and tolerance for unknown members | [contracts/admin-api.md](contracts/admin-api.md), [contracts/openapi-fragment.yaml](contracts/openapi-fragment.yaml) |
-| D1 | Decision | Lock the agent row with `FOR NO KEY UPDATE`, not `FOR UPDATE` as the issue suggests. Writers are excluded in the same way, but users' token refreshes and grants do not wait | [research.md](research.md), R2 |
+| D1 | Decision | Lock the agent row with `FOR NO KEY UPDATE`, not `FOR UPDATE` as the issue suggests. Writers are excluded in the same way, but token refreshes, authorization codes, and tool approvals do not wait. Grant writes wait with both modes, because they take the capability-model write lock | [research.md](research.md), R2 |
 | ADR1 | ADR | New ADR `<UTC creation time>-agent-service-requirement-subresource`. Merging the pull request accepts it | [research.md](research.md), R11 |
 
 ## Project Structure
@@ -138,7 +138,7 @@ ARCHITECTURE.md, AGENTS.md                                  endpoints, version, 
 | **Phase 0** | Refactoring without a behavior change, in its own commits (below) |
 | **Phase 1** | No setup is needed |
 | **Phase 2** | ADR, OpenAPI `4.5.0`, `ARCHITECTURE.md`, and all E2E tests in the red state |
-| **Phase 2.5** | Port, PostgreSQL adapter with integration tests, validator, factory accessor, and wiring |
+| **Phase 2.5** | Declarations that let the tests compile, then the port, PostgreSQL adapter with integration tests, validator, factory accessor, and wiring |
 | **Phase 3+** | One phase per user story. US1 to US3 add the operations; US4 and US5 prove concurrency and rules; US6 proves audit and compatibility |
 | **Phase N** | Administrator guide, telemetry reference, constitution compliance, `just verify` |
 
@@ -208,8 +208,8 @@ ARCHITECTURE.md, AGENTS.md                                  endpoints, version, 
 | Domain | `internal/domain/thirdparty/service_test.go` | Shared scope check, clean messages, no log from the new validator, no decryption |
 | Domain | `internal/domain/storage/service_requirement_test.go` | `Equal`: nil and empty lists, scope order |
 | Handler | `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` | Error table, body limits, reference preference, `Location`, log reasons |
-| Repository | `internal/adapters/storage/postgres/agent_service_requirements_integration_test.go` | Columns written, `NULL` for an empty set, missing agent and service, rollback on a callback error, spans |
-| Concurrency | same package, two adapters on one database | DB-003: parallel targeted changes, full replacement, agent deletion, permission-set update, service deletion; refresh rotation is not blocked (R2) |
+| Repository | `internal/adapters/storage/postgres/agent_service_requirements_integration_test.go` | Columns written, `NULL` for an empty set, missing agent and service, rollback on a callback error, timeout of the lock wait, spans |
+| Concurrency | same package, two adapters on one database | DB-003: parallel targeted changes, full replacement, agent deletion, permission-set update, capability-group update, service deletion; refresh rotation is not blocked (R2) |
 
 Tests are written first (Principle VIII). Concurrency tests use channels and `pg_stat_activity`, not fixed sleeps. Coverage goals: every error path of the contract in unit tests, and 100% of the acceptance scenarios in E2E tests.
 
