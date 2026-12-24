@@ -1,0 +1,353 @@
+# Proposed additions to api/admin/openapi.yaml, Admin API 4.4.0 -> 4.5.0.
+# Existing components are referenced, not repeated.
+paths:
+  /api/agents/{agent-id}/service-requirements:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/PreferCanonicalReferences'
+    get:
+      summary: List an agent's service requirements
+      description: |
+        Returns the agent's service requirements in their stored order. An agent without service
+        requirements returns an empty list. Its permission sets alone then limit which services
+        it can use.
+      operationId: listAgentServiceRequirements
+      tags: [Agents]
+      responses:
+        '200':
+          description: The agent's service requirements.
+          headers:
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRequirementSet'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '404':
+          $ref: '#/components/responses/ServiceRequirementTargetNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '504':
+          $ref: '#/components/responses/ServiceRequirementTimeout'
+    post:
+      summary: Add one service requirement
+      description: |
+        Adds a requirement for a service that the agent has no requirement for yet. No other field
+        of the agent changes, except `updated_at`. The new requirement is the last one in the list.
+
+        If the agent already has a requirement for the service, the request fails with `409`, even
+        if the content is identical. Use `PUT` to set a requirement whether or not it exists.
+
+        **First requirement**: An agent without service requirements can use every service of its
+        permission sets. The first requirement turns this into a restriction: users can then grant
+        only capabilities whose services are all among the requirements.
+
+        **Rules**: The service must exist and must define each scope in `required_scopes`. In the
+        resulting set, a capability that users can grant must need each required service, and each
+        mandatory permission set must keep at least one capability that users can grant. If no
+        order of single changes satisfies these rules, set all requirements at once with
+        `PUT /api/agents/{agent-id}`.
+
+        A change can make the agent's self-grant stale. The broker then refuses to use the
+        self-grant until an administrator saves it again.
+      operationId: addAgentServiceRequirement
+      tags: [Agents]
+      requestBody:
+        required: true
+        description: At most 64 KiB. Unknown members are ignored.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRequirementRequest'
+            example:
+              service_id: jira-prod
+              requirement_type: optional
+              required_scopes: ['read:jira-work']
+      responses:
+        '201':
+          description: The requirement was added.
+          headers:
+            Location:
+              $ref: '#/components/headers/ServiceRequirementLocation'
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRequirementMutationResult'
+        '400':
+          $ref: '#/components/responses/ServiceRequirementRejected'
+        '404':
+          $ref: '#/components/responses/ServiceRequirementTargetNotFound'
+        '409':
+          description: The agent already has a requirement for this service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: conflict
+                message: the agent already has a requirement for this service
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '504':
+          $ref: '#/components/responses/ServiceRequirementTimeout'
+
+  /api/agents/{agent-id}/service-requirements/{service-id}:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/ServiceId'
+      - $ref: '#/components/parameters/PreferCanonicalReferences'
+    get:
+      summary: Read an agent's requirement for one service
+      operationId: getAgentServiceRequirement
+      tags: [Agents]
+      responses:
+        '200':
+          description: The agent's requirement for the service.
+          headers:
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRequirement'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '404':
+          $ref: '#/components/responses/ServiceRequirementTargetNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '504':
+          $ref: '#/components/responses/ServiceRequirementTimeout'
+    put:
+      summary: Set an agent's requirement for one service
+      description: |
+        Adds the requirement if the agent has none for the service (`201`). Otherwise it replaces
+        the complete requirement, which keeps its position in the list (`200`). Members that the
+        request omits do not keep their earlier values.
+
+        A request that is equal to the stored requirement also returns `200`, but stores nothing
+        and keeps `updated_at`. The order of `required_scopes` is significant.
+
+        The body can omit `service_id`. If present, it must name the service in the path.
+
+        The rules and effects of adding a requirement apply here too. Scopes of the agent's other
+        requirements are not checked again, so an outdated requirement for another service does
+        not block the request.
+      operationId: setAgentServiceRequirement
+      tags: [Agents]
+      requestBody:
+        required: true
+        description: At most 64 KiB. Unknown members are ignored.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRequirementSetRequest'
+            example:
+              requirement_type: mandatory
+              require_all_scopes: true
+      responses:
+        '200':
+          description: The requirement was replaced, or it was already equal.
+          headers:
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRequirementMutationResult'
+        '201':
+          description: The requirement was added.
+          headers:
+            Location:
+              $ref: '#/components/headers/ServiceRequirementLocation'
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRequirementMutationResult'
+        '400':
+          $ref: '#/components/responses/ServiceRequirementRejected'
+        '404':
+          $ref: '#/components/responses/ServiceRequirementTargetNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '504':
+          $ref: '#/components/responses/ServiceRequirementTimeout'
+    delete:
+      summary: Remove an agent's requirement for one service
+      description: |
+        Removes the requirement and returns it with the remaining set. The request is rejected if
+        the remaining set breaks a rule, for example if a mandatory permission set needs the
+        service.
+
+        **Last requirement**: Removing the last requirement widens access. Users can then grant
+        every capability of the agent's permission sets.
+
+        A change can make the agent's self-grant stale. The broker then refuses to use the
+        self-grant until an administrator saves it again.
+      operationId: removeAgentServiceRequirement
+      tags: [Agents]
+      responses:
+        '200':
+          description: The requirement was removed.
+          headers:
+            Preference-Applied:
+              $ref: '#/components/headers/PreferenceApplied'
+            Vary:
+              $ref: '#/components/headers/VaryPrefer'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRequirementMutationResult'
+        '400':
+          $ref: '#/components/responses/ServiceRequirementRejected'
+        '404':
+          $ref: '#/components/responses/ServiceRequirementTargetNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '504':
+          $ref: '#/components/responses/ServiceRequirementTimeout'
+
+components:
+  headers:
+    ServiceRequirementLocation:
+      description: Path of the added requirement, always with the UUIDs of the agent and the service.
+      schema:
+        type: string
+      example: /api/agents/550e8400-e29b-41d4-a716-446655440000/service-requirements/880e8400-e29b-41d4-a716-446655440011
+  schemas:
+    ServiceRequirementSetRequest:
+      type: object
+      required:
+        - requirement_type
+      properties:
+        service_id:
+          type: string
+          nullable: true
+          description: |
+            Optional UUID or canonical identifier. If present, it must name the service in the path.
+          example: jira-prod
+        requirement_type:
+          type: string
+          enum: [mandatory, optional]
+          description: |
+            - **mandatory**: Authorization fails if user lacks active session with required scopes
+            - **optional**: Displayed in consent UI but never blocks authorization
+          example: mandatory
+        required_scopes:
+          type: array
+          items:
+            type: string
+          description: |
+            OAuth2 scopes the agent requires from this service. Must be empty when
+            `require_all_scopes` is true. Each scope must be defined by the service.
+          example: ['read:jira-work']
+        require_all_scopes:
+          type: boolean
+          default: false
+          description: |
+            When true, the agent receives the full scope union its granted permission sets
+            provide for this service; required_scopes must be empty.
+    ServiceRequirementSet:
+      type: object
+      required:
+        - service_requirements
+      properties:
+        service_requirements:
+          type: array
+          description: The agent's service requirements in their stored order. Empty if there are none.
+          items:
+            $ref: '#/components/schemas/ServiceRequirement'
+    ServiceRequirementMutationResult:
+      type: object
+      required:
+        - service_requirement
+        - service_requirements
+      properties:
+        service_requirement:
+          $ref: '#/components/schemas/ServiceRequirement'
+        service_requirements:
+          type: array
+          description: The agent's complete resulting set in its stored order.
+          items:
+            $ref: '#/components/schemas/ServiceRequirement'
+  responses:
+    ServiceRequirementRejected:
+      description: The request or the resulting set of requirements is not valid. The agent is unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            undefined_scope:
+              summary: The service does not define a scope
+              value:
+                error: validation failed
+                message: scope admin:jira not found in service Jira
+            unknown_service:
+              summary: The service in the body does not exist
+              value:
+                error: validation failed
+                message: service unknown-service not found
+            service_mismatch:
+              summary: The body names another service than the path
+              value:
+                error: validation failed
+                message: service_id must name the service in the path
+            uncovered_service:
+              summary: No permission set of the agent covers the service
+              value:
+                error: validation failed
+                message: 'service_requirements reference services not covered by any permission set: [880e8400-e29b-41d4-a716-446655440013]'
+            ungrantable_permission_set:
+              summary: Users could never grant a mandatory permission set
+              value:
+                error: validation failed
+                message: 'permission_sets[0]: mandatory permission set 770e8400-e29b-41d4-a716-446655440001 has no capability whose services are all among the service requirements, so consent could never grant it'
+            invalid_body:
+              summary: The body is not a JSON object of the expected form
+              value:
+                error: invalid request body
+                message: request body must be one JSON object of at most 64 KiB with valid member types
+    ServiceRequirementTargetNotFound:
+      description: The agent, the service in the path, or the agent's requirement for that service does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            agent_not_found:
+              value:
+                error: agent not found
+                message: agent not found
+            service_not_found:
+              value:
+                error: service not found
+                message: service not found
+            requirement_not_found:
+              value:
+                error: service requirement not found
+                message: the agent has no requirement for this service
+    ServiceRequirementTimeout:
+      description: The storage operation did not finish in time. Read the requirement before repeating a POST or DELETE.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: operation timed out
