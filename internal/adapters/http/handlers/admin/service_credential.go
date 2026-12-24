@@ -1,9 +1,10 @@
 package admin
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -23,7 +24,8 @@ import (
 const credentialMaxBodyBytes = 512 << 10
 
 const (
-	invalidCredentialMember = "credential must be one JSON object with known members of the documented types" // #nosec G101 -- error text, not a credential.
+	invalidCredentialMember = "credential must be one JSON object with known members of the documented types"      // #nosec G101 -- error text, not a credential.
+	repeatedCredential      = "request body must contain at most one credential member spelled exactly credential" // #nosec G101 -- error text, not a credential.
 	refusedOnUpdate         = " is not accepted here; use PUT /api/services/{service-id}/credential"
 	refusedOnCreate         = " is not accepted here; use the credential member"
 )
@@ -92,12 +94,67 @@ func (m serviceCredentialMembers) secret() model.Secret {
 	return model.NewPlaintextSecret(m.ClientSecret.value)
 }
 
+// nonNullable is an optional member that must not be null. It records a null, so that the caller
+// can name the member.
+type nonNullable[T any] struct {
+	value *T
+	null  bool
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom. It keeps the strictness of the decoder.
+func (m *nonNullable[T]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	if decoder.PeekKind() == jsontext.KindNull {
+		m.null = true
+		return decoder.SkipValue()
+	}
+	m.value = new(T)
+	return jsonv2.UnmarshalDecode(decoder, m.value)
+}
+
+type serviceCredentialEndpoints struct {
+	TokenEndpoint     nonNullable[string] `json:"token_endpoint"`
+	AuthorizeEndpoint nonNullable[string] `json:"authorize_endpoint"`
+}
+
+func (e serviceCredentialEndpoints) toDomain() *model.OAuth2Endpoints {
+	endpoints := &model.OAuth2Endpoints{}
+	if e.TokenEndpoint.value != nil {
+		endpoints.TokenEndpoint = *e.TokenEndpoint.value
+	}
+	if e.AuthorizeEndpoint.value != nil {
+		endpoints.AuthorizeEndpoint = *e.AuthorizeEndpoint.value
+	}
+	return endpoints
+}
+
 type serviceCredentialWriteRequest struct {
 	serviceCredentialMembers
-	IssuerURI    *string                 `json:"issuer_uri"`
-	Endpoints    *OAuth2EndpointsRequest `json:"endpoints"`
-	OAuth2Flavor *string                 `json:"oauth2_flavor"`
-	CanonicalID  *string                 `json:"canonical_id"`
+	IssuerURI    nonNullable[string]                     `json:"issuer_uri"`
+	Endpoints    nonNullable[serviceCredentialEndpoints] `json:"endpoints"`
+	OAuth2Flavor nonNullable[string]                     `json:"oauth2_flavor"`
+	CanonicalID  nonNullable[string]                     `json:"canonical_id"`
+}
+
+// nullMember names the first member that is null and must not be, or returns an empty string. A
+// null destination read as an omission would bind the new secret to the old destination.
+func (r serviceCredentialWriteRequest) nullMember() string {
+	endpoints := r.Endpoints.value
+	switch {
+	case r.IssuerURI.null:
+		return "issuer_uri"
+	case r.Endpoints.null:
+		return "endpoints"
+	case endpoints != nil && endpoints.TokenEndpoint.null:
+		return "endpoints.token_endpoint"
+	case endpoints != nil && endpoints.AuthorizeEndpoint.null:
+		return "endpoints.authorize_endpoint"
+	case r.OAuth2Flavor.null:
+		return "oauth2_flavor"
+	case r.CanonicalID.null:
+		return "canonical_id"
+	default:
+		return ""
+	}
 }
 
 func (r serviceCredentialWriteRequest) toDomain() model.ServiceCredentialWrite {
@@ -105,8 +162,8 @@ func (r serviceCredentialWriteRequest) toDomain() model.ServiceCredentialWrite {
 		CredentialSource: model.CredentialSource(r.CredentialSource.value),
 		Secret:           r.secret(),
 		SecretStated:     r.ClientSecret.stated,
-		IssuerURI:        r.IssuerURI,
-		CanonicalID:      r.CanonicalID,
+		IssuerURI:        r.IssuerURI.value,
+		CanonicalID:      r.CanonicalID.value,
 	}
 	if r.ClientRegistration.stated {
 		write.ClientRegistration = new(model.ClientRegistration(r.ClientRegistration.value))
@@ -117,11 +174,11 @@ func (r serviceCredentialWriteRequest) toDomain() model.ServiceCredentialWrite {
 	if r.ClientID.stated {
 		write.ClientID = new(id.ClientID(r.ClientID.value))
 	}
-	if r.Endpoints != nil {
-		write.Endpoints = &model.OAuth2Endpoints{TokenEndpoint: r.Endpoints.TokenEndpoint, AuthorizeEndpoint: r.Endpoints.AuthorizeEndpoint}
+	if r.Endpoints.value != nil {
+		write.Endpoints = r.Endpoints.value.toDomain()
 	}
-	if r.OAuth2Flavor != nil {
-		write.Flavor = new(model.OAuth2Flavor(*r.OAuth2Flavor))
+	if r.OAuth2Flavor.value != nil {
+		write.Flavor = new(model.OAuth2Flavor(*r.OAuth2Flavor.value))
 	}
 	return write
 }
@@ -152,21 +209,43 @@ func (r serviceCredentialEchoRequest) toDomain() model.ServiceCredentialEcho {
 	return echo
 }
 
-// decodeCredentialMember decodes a present credential member of a service body. Its error is a
-// constant, because the member can carry a secret.
-func decodeCredentialMember(raw json.RawMessage, strict bool, target any) error {
-	if raw == nil {
+// decodeFirstCredential decodes the credential member of a create request.
+func decodeFirstCredential(body []byte) (serviceCredentialMembers, error) {
+	var credential serviceCredentialMembers
+	err := decodeCredentialMember(body, &credential, jsonv2.RejectUnknownMembers(true))
+	return credential, err
+}
+
+// decodeCredentialEcho decodes the credential block that a configuration write repeats. It ignores
+// members of a later version, and it matches names loosely so that no spelling of client_secret
+// passes as such a member.
+func decodeCredentialEcho(body []byte) (serviceCredentialEchoRequest, error) {
+	var echo serviceCredentialEchoRequest
+	err := decodeCredentialMember(body, &echo, jsonv2.MatchCaseInsensitiveNames(true))
+	return echo, err
+}
+
+// decodeCredentialMember decodes the credential member of a service body, when it is present. Its
+// errors are constants, because the member can carry a secret.
+func decodeCredentialMember(body []byte, target any, options ...jsonv2.Options) error {
+	raw, present, err := readUniqueMember(body, "credential")
+	switch {
+	case err != nil:
+		return errors.New(repeatedCredential)
+	case !present:
+		return nil
+	case raw.Kind() != jsontext.KindBeginObject || jsonv2.Unmarshal(raw, target, options...) != nil:
+		return errors.New(invalidCredentialMember)
+	default:
 		return nil
 	}
-	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-		return errors.New(invalidCredentialMember)
-	}
-	err := json.Unmarshal(raw, target)
-	if err == nil && strict {
-		err = strictUnmarshal(raw, target)
-	}
-	if err != nil {
-		return errors.New(invalidCredentialMember)
+}
+
+// decodeCredentialDocument decodes the body of a credential write. Names match exactly and must not
+// repeat, so that no second spelling of a member replaces the submitted secret.
+func decodeCredentialDocument(data []byte, target any) error {
+	if isJSONNull(data) || jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true)) != nil {
+		return errInvalidBody
 	}
 	return nil
 }
@@ -239,17 +318,21 @@ func (h *ServicesHandler) ReplaceServiceCredential(w http.ResponseWriter, r *htt
 		return
 	}
 	serviceID, err := id.ParseServiceID(chi.URLParam(r, "service-id"))
-	if err != nil {
+	if err != nil || serviceID.IsZero() {
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", "a credential write addresses the service by its UUID")
 		return
 	}
 	var request serviceCredentialWriteRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, credentialMaxBodyBytes))
 	if err == nil {
-		err = strictUnmarshal(body, &request)
+		err = decodeCredentialDocument(body, &request)
 	}
-	if err != nil || isJSONNull(body) {
+	if err != nil {
 		h.writeError(ctx, w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
+		return
+	}
+	if member := request.nullMember(); member != "" {
+		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", errNullMember{member}.Error())
 		return
 	}
 	entity, err := h.providerService.ReplaceCredential(ctx, operator, serviceID, request.toDomain(), *expectedVersion)

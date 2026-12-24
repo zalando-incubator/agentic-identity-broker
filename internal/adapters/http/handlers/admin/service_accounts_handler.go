@@ -233,12 +233,12 @@ func (h *ServiceAccountsHandler) ReplaceCredential(w http.ResponseWriter, r *htt
 	}
 	serviceID, serviceErr := id.ParseServiceID(chi.URLParam(r, "service-id"))
 	accountID, accountErr := id.ParseServiceAccountID(chi.URLParam(r, "service-account-id"))
-	if serviceErr != nil || accountErr != nil {
+	if serviceErr != nil || accountErr != nil || serviceID.IsZero() || accountID.IsZero() {
 		h.writeError(w, http.StatusBadRequest, "validation failed", "a credential write addresses the service by its UUID")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, credentialMaxBodyBytes))
-	if err != nil || isJSONNull(body) {
+	if err != nil {
 		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
 		return
 	}
@@ -355,6 +355,10 @@ func (h *ServiceAccountsHandler) decode(w http.ResponseWriter, r *http.Request) 
 		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
 		return nil, request, false
 	}
+	if _, _, err := readUniqueMember(body, "credential"); err != nil {
+		h.writeError(w, http.StatusBadRequest, "validation failed", repeatedCredential)
+		return nil, request, false
+	}
 	return body, request, true
 }
 
@@ -372,7 +376,7 @@ func (h *ServiceAccountsHandler) createCredential(w http.ResponseWriter, request
 // decodeCredential decodes a credential document strictly. The prefix names its place in messages.
 func (h *ServiceAccountsHandler) decodeCredential(w http.ResponseWriter, raw []byte, prefix string) (*model.ServiceAccountCredentialInput, bool) {
 	var credential serviceAccountCredentialRequest
-	if err := strictUnmarshal(raw, &credential); err != nil {
+	if err := decodeCredentialDocument(raw, &credential); err != nil {
 		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
 		return nil, false
 	}

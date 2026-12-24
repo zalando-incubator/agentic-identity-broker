@@ -176,8 +176,8 @@ An omitted `oauth2_flavor` keeps the stored flavor; it is not inferred from the 
 |---|---|---|---|
 | 1 | no operator principal | `401` | no |
 | 2 | `If-Match` absent | `428` | no |
-| 3 | `If-Match` weak or malformed, or a path identifier that is not a UUID (FR-037) | `400` | no |
-| 4 | body not valid JSON, too large, or with an unknown member | `400` | no (no service is read) |
+| 3 | `If-Match` weak or malformed, or a path identifier that is not a UUID or is the all-zero UUID (FR-037) | `400` | no |
+| 4 | body not valid JSON, too large, or with an unknown, repeated or differently spelled member, or with a null `issuer_uri`, `endpoints`, `oauth2_flavor` or `canonical_id` | `400` | no (no service is read) |
 | 5 | service not found (reached only with a well-formed `If-Match`) | `404` | no |
 | 6 | credential rules ([R8](./research.md#r8--the-service-credential-write)) | `400` | yes |
 | 7 | precondition on stored state: sessions exist for an issuer, audience or discovery change; no usable CIMD key | `409` | yes |

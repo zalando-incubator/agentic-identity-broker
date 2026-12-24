@@ -242,8 +242,8 @@ func (h *ServicesHandler) CreateService(w http.ResponseWriter, r *http.Request) 
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", member+refusedOnCreate)
 		return
 	}
-	var credential serviceCredentialMembers
-	if err := decodeCredentialMember(req.Credential, true, &credential); err != nil {
+	credential, err := decodeFirstCredential(body)
+	if err != nil {
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", err.Error())
 		return
 	}
@@ -467,8 +467,7 @@ func (h *ServicesHandler) UpdateService(w http.ResponseWriter, r *http.Request) 
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
-	var echo serviceCredentialEchoRequest
-	echoErr := decodeCredentialMember(req.Credential, false, &echo)
+	echo, echoErr := decodeCredentialEcho(body)
 	member := req.refused.first()
 	if member == "" && bool(echo.ClientSecret) {
 		member = "credential.client_secret"

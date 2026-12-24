@@ -294,7 +294,8 @@ func TestServiceCredentialSourceAPIRejectsInvalidRequestsWithoutMutation(t *test
 		shared = add(shared, "stored/", "stored", field, nil, "", 1, true, []any{}, map[string]any{})
 		shared = append(shared, invalidCase{name: "stored/omit-" + field, source: "stored", field: field, omit: true, prose: field == "client_id"})
 	}
-	shared = append(shared, prose(add(nil, "excluded/", "filesystem", "token_endpoint_auth_method", "none", "private_key_jwt"))...)
+	shared = add(shared, "excluded/", "filesystem", "token_endpoint_auth_method", "none", "private_key_jwt")
+	shared = add(shared, "excluded/", "filesystem", "client_registration", "cimd")
 	for _, field := range []string{"client_id_file", "client_secret_file", "credential_files", "credential_source_transitioned"} {
 		shared = add(shared, "configuration-boundary/", "stored", field, nil, "", "/administrator-controlled/path", map[string]any{"api-source": "/path"}, true)
 	}

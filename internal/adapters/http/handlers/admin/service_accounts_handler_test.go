@@ -499,6 +499,20 @@ func TestServiceAccountsHandler_GetCredential(t *testing.T) {
 	assertErrorBody(t, h.do(t, http.MethodGet, h.path("unknown", "/platform-triage-bot/credential"), saTestOperator, nil, ""), http.StatusNotFound, "service not found", "service not found")
 }
 
+func TestServiceAccountsHandler_RefusesARepeatedCredentialMember(t *testing.T) {
+	h := newSAHandlerHarness(t)
+	jwt := h.jwt(t, "2026-12", time.Now().Add(time.Hour))
+	credential := `{"format":"signed_jwt","use":"access_token","jwt":"` + jwt + `"}`
+	calls := h.repo.calls
+	for _, member := range []string{"credential", "Credential"} {
+		body := withMember(createBody("platform-triage-bot", jwt), member, credential)
+		response := h.do(t, http.MethodPost, h.path("company-platform"), saTestOperator, nil, body)
+		assertErrorBody(t, response, http.StatusBadRequest, "validation failed", "request body must contain at most one credential member spelled exactly credential")
+		h.assertNoCredential(t, response)
+	}
+	assert.Equal(t, calls, h.repo.calls)
+}
+
 func TestServiceAccountsHandler_ReplaceCredential(t *testing.T) {
 	h := newSAHandlerHarness(t)
 	created, stored := h.create(t, "platform-triage-bot")
@@ -526,6 +540,10 @@ func TestServiceAccountsHandler_ReplaceCredential(t *testing.T) {
 		{"plus sign", path, `"+1"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
 		{"service by canonical ID", h.path("company-platform", "/"+accountID), `"1"`, body(replacement), "validation failed", byUUID},
 		{"account by canonical ID", h.path(h.serviceID.String(), "/platform-triage-bot"), `"1"`, body(replacement), "validation failed", byUUID},
+		{"all-zero service", h.path(id.ServiceID{}.String(), "/"+accountID), `"1"`, body(replacement), "validation failed", byUUID},
+		{"all-zero account", h.path(h.serviceID.String(), "/"+id.ServiceAccountID{}.String()), `"1"`, body(replacement), "validation failed", byUUID},
+		{"case variant", path, `"1"`, withMember(body(stored), "JWT", `"`+replacement+`"`), "invalid request body", invalidStrictBody},
+		{"repeated member", path, `"1"`, withMember(body(stored), "jwt", `"`+replacement+`"`), "invalid request body", invalidStrictBody},
 		{"null", path, `"1"`, `null`, "invalid request body", invalidStrictBody},
 		{"over 512 KiB", path, `"1"`, body(strings.Repeat("a", credentialMaxBodyBytes)), "invalid request body", invalidStrictBody},
 	} {

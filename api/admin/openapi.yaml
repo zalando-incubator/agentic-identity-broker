@@ -5091,9 +5091,10 @@ components:
 
     ServiceCredentialModeMembers:
       description: |
-        The members that need a value in each credential mode. For a public or CIMD client, a null
-        or an empty `client_secret` has the meaning of an omitted one, and so has a null
-        `client_id` of a CIMD client. A filesystem client accepts neither member with any value.
+        The members that each credential mode needs, and the members that it refuses. For a public
+        or CIMD client, a null or an empty `client_secret` has the meaning of an omitted one, and
+        so has a null or an empty `client_id` of a CIMD client. A filesystem client accepts neither
+        member with any value.
       anyOf:
         - title: Static confidential client, or a Google service-account key
           required: [client_secret]
@@ -5101,6 +5102,13 @@ components:
             credential_source:
               type: string
               enum: [stored]
+            client_registration:
+              type: string
+              enum: [static]
+            token_endpoint_auth_method:
+              type: string
+              nullable: true
+              enum: [null]
             client_id:
               type: string
               minLength: 1
@@ -5113,12 +5121,19 @@ components:
             credential_source:
               type: string
               enum: [stored]
+            client_registration:
+              type: string
+              enum: [static]
             token_endpoint_auth_method:
               type: string
               enum: [none]
             client_id:
               type: string
               minLength: 1
+            client_secret:
+              type: string
+              nullable: true
+              maxLength: 0
         - title: CIMD public client
           required: [client_registration, token_endpoint_auth_method]
           properties:
@@ -5131,21 +5146,47 @@ components:
             token_endpoint_auth_method:
               type: string
               enum: [none]
+            client_id:
+              type: string
+              nullable: true
+              maxLength: 0
+            client_secret:
+              type: string
+              nullable: true
+              maxLength: 0
         - title: CIMD confidential client
           required: [token_endpoint_auth_method]
           properties:
             credential_source:
               type: string
               enum: [stored]
+            client_registration:
+              type: string
+              enum: [cimd]
             token_endpoint_auth_method:
               type: string
               enum: [private_key_jwt]
+            client_id:
+              type: string
+              nullable: true
+              maxLength: 0
+            client_secret:
+              type: string
+              nullable: true
+              maxLength: 0
         - title: Filesystem client
           required: [credential_source]
           properties:
             credential_source:
               type: string
               enum: [filesystem]
+            client_registration:
+              type: string
+              enum: [static]
+            token_endpoint_auth_method:
+              type: string
+              nullable: true
+              enum: [null]
           not:
             anyOf:
               - required: [client_id]

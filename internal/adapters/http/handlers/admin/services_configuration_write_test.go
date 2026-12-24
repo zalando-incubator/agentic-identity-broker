@@ -120,6 +120,8 @@ func TestCreateServiceRefusesAnInvalidCredentialMember(t *testing.T) {
 		"unknown member":       `{"client_id":"a","client_secret":"` + credentialSentinel + `","secret":"b"}`,
 		"destination member":   `{"client_id":"a","client_secret":"` + credentialSentinel + `","issuer_uri":"https://atlas.example"}`,
 		"member of a read":     `{"client_id":"a","client_secret":"` + credentialSentinel + `","secret_stored":true}`,
+		"case variant":         `{"client_id":"a","CLIENT_SECRET":"` + credentialSentinel + `"}`,
+		"repeated member":      `{"client_id":"a","client_secret":"` + credentialSentinel + `","client_secret":"` + credentialSentinel + `"}`,
 		"secret of wrong type": `{"client_id":"a","client_secret":{"value":"` + credentialSentinel + `"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -136,6 +138,43 @@ func TestCreateServiceRefusesAnInvalidCredentialMember(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 		assert.Empty(t, h.services.services)
 		assert.NotContains(t, response.Body.String()+h.logs.String(), credentialSentinel)
+	})
+}
+
+func TestServiceWritesRefuseARepeatedCredentialMember(t *testing.T) {
+	const secret, empty = `{"client_id":"a","client_secret":"` + credentialSentinel + `"}`, `{}`
+	const message = "request body must contain at most one credential member spelled exactly credential"
+	for name, members := range map[string][2][2]string{
+		"secret first":              {{"credential", secret}, {"credential", empty}},
+		"secret last":               {{"credential", empty}, {"credential", secret}},
+		"secret in a case variant":  {{"credential", empty}, {"Credential", secret}},
+		"secret under escaped name": {{"credential", empty}, {`\u0063redential`, secret}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newMetadataHarness(t)
+			path, _ := h.storedService()
+			before := h.do(http.MethodGet, "/api/services", "").Body.String()
+			body := serviceConfigurationBody("")
+			for _, member := range members {
+				body = withMember(body, member[0], member[1])
+			}
+			assertErrorBody(t, h.send(http.MethodPut, path, `"1"`, body), http.StatusBadRequest, "validation failed", message)
+			assertErrorBody(t, h.send(http.MethodPost, "/api/services", "", body), http.StatusBadRequest, "validation failed", message)
+			assert.Equal(t, before, h.do(http.MethodGet, "/api/services", "").Body.String())
+			assert.NotContains(t, h.logs.String(), credentialSentinel)
+		})
+	}
+	t.Run("repeated members of the block", func(t *testing.T) {
+		h := newMetadataHarness(t)
+		path, _ := h.storedService()
+		for block, want := range map[string]string{
+			`{"client_secret":"` + credentialSentinel + `","client_secret":null}`: "credential.client_secret is not accepted here; use PUT /api/services/{service-id}/credential",
+			`{"CLIENT_SECRET":"` + credentialSentinel + `"}`:                      "credential.client_secret is not accepted here; use PUT /api/services/{service-id}/credential",
+			`{"client_id":"another","client_id":"atlas-client"}`:                  invalidCredentialMember,
+		} {
+			assertErrorBody(t, h.send(http.MethodPut, path, `"1"`, withMember(serviceConfigurationBody(""), "credential", block)), http.StatusBadRequest, "validation failed", want)
+		}
+		assert.Equal(t, `"1"`, h.do(http.MethodGet, path, "").Header().Get("ETag"))
 	})
 }
 

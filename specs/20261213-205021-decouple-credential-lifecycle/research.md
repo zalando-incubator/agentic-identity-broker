@@ -237,7 +237,7 @@ Rejected as outside the scope of #694 (constitution, Feature Scope).
    `a credential write addresses the service by its UUID` (FR-037). The version-only ETag
    cannot tell an entity from a new one that took its canonical ID and started at the same
    version; a UUID path can. The read of the credential resource still accepts both.
-3. Decode the body strictly (512 KiB limit, unknown members refused).
+3. Decode the body strictly (512 KiB limit; unknown, repeated and differently spelled members refused; a null destination, flavor or binding member refused).
 4. Read the service; `404` when it does not exist.
 5. Validate the stated credential against the stored configuration. A failure answers `400`, or
    `409` for a precondition on stored state, and writes one rejection record (R14).
