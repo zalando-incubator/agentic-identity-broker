@@ -3,10 +3,15 @@
 package exempt
 
 import (
+	"context"
+	"log/slog"
+
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
 
-func setPrincipal(span trace.Span, principal string) {
+func setPrincipal(ctx context.Context, logger *slog.Logger, span trace.Span, principal string) {
 	span.SetAttributes(attribute.String("approval.principal", principal))
+	logger.InfoContext(ctx, "approval required", "principal", principal)
+	logger.InfoContext(ctx, "approval required", slog.String("principal", principal))
 }

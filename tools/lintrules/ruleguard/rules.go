@@ -16,16 +16,15 @@ func principalSpanString(m dsl.Matcher) {
 		Report(`principal rendered as a string attribute; use id.Principal.SpanAttribute (coding-standards/OPENTELEMETRY.md section 4.3)`)
 }
 
-// principalLogString rejects a principal logged through slog.String (LOGGING.md section 5.1,
-// rules 2 and 5). TestLoggedPrincipalsAreTyped also covers key-value arguments and slog.Attr
-// literals.
+// principalLogString rejects a principal logged through slog.String in a test file (LOGGING.md
+// section 5.1, rules 2 and 5). The telemetrylint principal-log rule checks production code.
 func principalLogString(m dsl.Matcher) {
 	m.Import("github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id")
 	m.Match(`slog.String($k, $_)`).
-		Where(m["k"].Text.Matches(`^"(principal|operator_principal|actor)"$`)).
+		Where(m.File().Name.Matches(`_test\.go$`) && m["k"].Text.Matches(`^"(principal|operator_principal|actor)"$`)).
 		Report(`slog.String under a reserved principal key; log the id.Principal value (coding-standards/LOGGING.md section 5.1)`)
 	m.Match(`slog.String($_, $p.String())`, `slog.String($_, string($p))`).
-		Where(m["p"].Type.Is("id.Principal") || m["p"].Type.Is("*id.Principal")).
+		Where(m.File().Name.Matches(`_test\.go$`) && (m["p"].Type.Is("id.Principal") || m["p"].Type.Is("*id.Principal"))).
 		Report(`principal logged as a string; log the id.Principal value (coding-standards/LOGGING.md section 5.1)`)
 }
 

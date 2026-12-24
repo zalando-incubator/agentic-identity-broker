@@ -300,7 +300,7 @@ linters:
     custom:
       telemetrylint:
         type: module
-        description: Checks span, metric, attribute, principal, and credential rules of the OpenTelemetry and logging standards.
+        description: Checks span, metric, attribute, principal, credential, and domain event rules of the OpenTelemetry and logging standards.
         original-url: github.com/agentic-identity-broker/agentic-identity-broker/tools/telemetrylint
         settings:
           # OPENTELEMETRY.md section 2.
@@ -324,6 +324,19 @@ linters:
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.Secret
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ServiceAccountCredentialInput
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ContinuationParameter
+          # LOGGING.md section 5.1, rule 5. TestReservedPrincipalKeysMatchLintSettings
+          # (internal/adapters/telemetry) compares this list with the keys of the policy handler.
+          principal-log-keys:
+            - principal
+            - operator_principal
+            - actor
+          # ExtProc must not import id.Principal and logs the raw principal under a reserved key
+          # (LOGGING.md section 5.1, rule 10).
+          principal-log-exempt-packages:
+            - /internal/extproc(/|$)
+            - /cmd/extproc-token-exchange(/|$)
+          # LOGGING.md section 8.
+          domain-event-type: github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent.Definition
       repolint:
         type: module
         description: Checks repository rules for architecture and code quality. The analyzer name starts each message.
@@ -350,7 +363,7 @@ linters:
         text: Require a \*slog\.Logger in the constructor
       # Tests of the principal policy handler log a plain string under a reserved key on
       # purpose: the handler's safety net must render it (LOGGING.md section 5.1, rule 5).
-      - path: ^internal/adapters/telemetry/.*_test\.go$
+      - path: ^internal/adapters/telemetry/principal_handler_test\.go$
         linters:
           - gocritic
         text: slog.String under a reserved principal key
