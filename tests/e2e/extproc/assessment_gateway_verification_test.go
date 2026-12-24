@@ -429,12 +429,18 @@ func verifyTargetYAML(name string, port int) string {
 	return fmt.Sprintf("          - name: %s\n            mcp:\n              host: http://host.testcontainers.internal:%d/mcp\n", name, port)
 }
 
+// verifyGatewayReady waits for an HTTP response. The published port accepts connections before the
+// gateway listens.
+func verifyGatewayReady(port string) wait.Strategy {
+	return wait.ForHTTP("/").WithPort(port + "/tcp").WithStatusCodeMatcher(func(status int) bool { return status > 0 })
+}
+
 func verifyStartGateway(ctx context.Context, listenerPorts []string, extprocPort int, mcpPorts []int, configYAML, jwks string) testcontainers.Container {
 	exposedPorts := make([]string, len(listenerPorts))
 	ready := make([]wait.Strategy, len(listenerPorts))
 	for i, port := range listenerPorts {
 		exposedPorts[i] = port + "/tcp"
-		ready[i] = wait.ForListeningPort(port + "/tcp")
+		ready[i] = verifyGatewayReady(port)
 	}
 	req := testcontainers.ContainerRequest{
 		Image:           agentgatewayTestImage(),

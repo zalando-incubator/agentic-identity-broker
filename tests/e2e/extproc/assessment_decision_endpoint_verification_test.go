@@ -287,8 +287,8 @@ binds:
 					{Reader: strings.NewReader(configYAML), ContainerFilePath: "/config.yaml", FileMode: 0o644},
 				},
 				WaitingFor: wait.ForAll(
-					wait.ForListeningPort("4000/tcp"),
-					wait.ForListeningPort("4001/tcp"),
+					verifyGatewayReady("4000"),
+					verifyGatewayReady("4001"),
 				).WithDeadline(60 * time.Second),
 			},
 			Started: true,
