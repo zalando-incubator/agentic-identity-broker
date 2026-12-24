@@ -76,8 +76,8 @@ removes the learned definitions (D-02). Thus, the cases obey these rules:
 
 The steps ran on 2026-12-23 on Linux (amd64) with test doubles for the decision endpoint and the
 broker, as the steps require. `cr.agentgateway.dev` was not reachable from that machine, thus no case that
-needs the agentgateway image ran there. CI ran these cases on 2026-12-23 for commit `dbbff79b` of pull
-request 679: 165 of 165 ExtProc E2E cases and the Docker E2E case passed.
+needs the agentgateway image ran there. CI ran these cases on 2026-12-24 for commit `28ba7fec` of pull
+request 679: 169 of 169 ExtProc E2E cases and the Docker E2E case passed.
 
 | Step | Result | Proof |
 |---|---|---|
@@ -88,7 +88,7 @@ request 679: 165 of 165 ExtProc E2E cases and the Docker E2E case passed.
 | 5. Automatic approval | Passed | US4.1 |
 | 6. Stops of automatic approval | Passed | US4.3 (mode), US3.2 (refusal), US2.3 (large context), and `TestExamplePolicy_ChecksTheFactsOfTheArguments` (domains and ownership) |
 | 7. Disabled and shadow | Passed | US1.3 and US1.4 |
-| 8. Gateway path | Passed in part, in CI | `assessment_gateway_verification_test.go`: ExtProc receives the full listing through agentgateway, and the client receives the same bytes. `assessment_decision_endpoint_verification_test.go`: the request with two `input_text` parts gets to the two doubles. No case sends an assessed share through agentgateway, because the ExtProc of these cases has no assessment. |
+| 8. Gateway path | Passed in CI | `assessment_gateway_verification_test.go`: ExtProc receives the full listing through agentgateway, and the client receives the same bytes. `assessment_decision_endpoint_verification_test.go`: the request with two `input_text` parts gets to the two doubles. `assessment_gateway_path_test.go`: ExtProc learns the definition from a listing through agentgateway. An external share then waits for a person, and an internal reader share gets to the MCP server. |
 | 9. New exchange result | Passed for the server only | `TestAssessment_ANewExchangeResult`, `TestAssessment_DefinitionsBelongToOnePermit`, and `TestNewPartition`. The tests replace the exchange result and the permit directly. No case waited until a token or a permit expired, and no case counted the token exchanges. |
 | 10. Policy maintenance | Passed | `opa check` and `opa test` of release `v1.22.4` with the published capabilities file: 8 of 8 tests passed, and 9 of 9 with the added denial rule. Without the file, `opa check` rejects the policy. The case "guidance denial" of `TestAssessment_ModesUseTheResult` proves the denial after one model request without a pending approval. |
 
