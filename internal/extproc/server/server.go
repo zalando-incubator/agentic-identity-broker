@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"log/slog"
@@ -36,6 +37,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/assessment"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
@@ -93,10 +95,13 @@ type Server struct {
 	approvalGate ApprovalGate
 	// grantContextResolver is nil unless grant_context is enabled.
 	grantContextResolver PermitResolver
-	now                  func() time.Time
-	logger               *slog.Logger
-	requestCounter       metric.Int64Counter
-	requestDuration      metric.Float64Histogram
+	// assessor and assessmentGate are nil unless assessment is enabled.
+	assessor        *assessment.Assessor
+	assessmentGate  AssessmentGate
+	now             func() time.Time
+	logger          *slog.Logger
+	requestCounter  metric.Int64Counter
+	requestDuration metric.Float64Histogram
 }
 
 // requestState holds per-stream state accumulated from the RequestHeaders phase
@@ -114,7 +119,11 @@ type requestState struct {
 	subjectCategory       string
 	agentSessionID        string
 	// delegation is the enabled-mode permit; policy may use it only before its Deadline.
-	grantContext      *grantcontext.Result
+	grantContext *grantcontext.Result
+	// exchangeHandle identifies the exchange result of the headers phase.
+	exchangeHandle *tokenResultHandle
+	// listing is set if the forwarded request asks for the tools of a server.
+	listing           *toolListing
 	requestContext    context.Context
 	finishObservation func(Diagnostic)
 }
@@ -364,6 +373,14 @@ func (s *Server) Process(stream extprocv3.ExternalProcessor_ProcessServer) error
 	// ExtProc stream and consumed by the body or header-only processing path.
 	var state *requestState
 	activeCtx := stream.Context()
+	var listing *toolListing
+	finishListing := func(complete bool) {
+		if listing != nil && listing.started {
+			s.assessor.FinishListing(activeCtx, listing.recorder, complete)
+			listing = nil
+		}
+	}
+	defer finishListing(false)
 
 	for {
 		req, err := stream.Recv()
@@ -424,6 +441,7 @@ func (s *Server) Process(stream extprocv3.ExternalProcessor_ProcessServer) error
 				}
 				activeCtx = bodyCtx
 				resp = s.processRequestBody(bodyCtx, state, msg.RequestBody)
+				listing = state.listing
 				state = nil // consumed
 			} else {
 				// No OPA state from a preceding RequestHeaders phase on this stream: echo the
@@ -433,15 +451,28 @@ func (s *Server) Process(stream extprocv3.ExternalProcessor_ProcessServer) error
 			}
 
 		case *extprocv3.ProcessingRequest_ResponseHeaders:
+			if listing != nil {
+				listing.headers(msg.ResponseHeaders)
+				if msg.ResponseHeaders.GetEndOfStream() {
+					finishListing(true)
+				}
+			}
 			resp = passThroughResponseHeaders()
 
 		case *extprocv3.ProcessingRequest_ResponseBody:
+			if listing != nil {
+				listing.recorder.Write(msg.ResponseBody.GetBody())
+				if msg.ResponseBody.GetEndOfStream() {
+					finishListing(true)
+				}
+			}
 			resp = echoResponseBody(msg.ResponseBody)
 
 		case *extprocv3.ProcessingRequest_RequestTrailers:
 			resp = passThroughRequestTrailers()
 
 		case *extprocv3.ProcessingRequest_ResponseTrailers:
+			finishListing(true)
 			resp = passThroughResponseTrailers()
 
 		default:
@@ -586,6 +617,7 @@ func (s *Server) processRequestHeadersOPA(ctx context.Context, endOfStream bool,
 	state.principal = exchangeResult.Principal
 	state.agentID = exchangeResult.AgentID
 	state.subjectCategory = exchangeResult.SubjectCategory
+	state.exchangeHandle = exchangeResult.handle
 	logDiagnostic(ctx, logger, slog.LevelDebug, "opa: token exchanged in headers phase, buffering body for opa evaluation", diagnostic)
 	return requestBodyBufferingResponseWithAuth("Bearer " + exchangeResult.Token), state
 }
@@ -639,13 +671,26 @@ func (s *Server) processRequestBody(ctx context.Context, state *requestState, bo
 			return response
 		}
 	}
-	decision, err := s.authorizer.Evaluate(ctx, opaInput)
+	evaluationCtx := s.notAssessed(ctx)
+	call := s.newToolCall(state, opaInput)
+	if call != nil {
+		evaluationCtx = assessment.WithEvaluation(ctx, call.evaluation)
+	}
+	decision, err := s.authorizer.Evaluate(evaluationCtx, opaInput)
 	if err != nil {
 		logDiagnostic(ctx, logger, slog.LevelError, "opa evaluation error — denying", NewDiagnostic(StageClientAuthorization, DetailPolicyEvaluationFailed))
 		return immediateResponse(httpv3.StatusCode_Forbidden,
 			`{"error":"access_denied","error_description":"authorization evaluation failed"}`)
 	}
 
+	if call != nil && s.assessmentRequested(call, decision) {
+		return s.processAssessedCall(ctx, logger, state, body, opaInput, call, decision)
+	}
+	return s.applyDecision(ctx, logger, state, body, opaInput, decision)
+}
+
+// applyDecision applies the policy result of a request without an assessment.
+func (s *Server) applyDecision(ctx context.Context, logger *slog.Logger, state *requestState, body *extprocv3.HttpBody, opaInput authorization.OPAInput, decision *authorization.OPADecision) *extprocv3.ProcessingResponse {
 	if decision.Action == authorization.ActionApprovalRequired && s.approvalGate != nil {
 		if state.protocol != "mcp" {
 			logDiagnostic(ctx, logger, slog.LevelWarn, "opa approval-required action is not an mcp tool call", NewDiagnostic(StageClientAuthorization, DetailPolicyDenied))
@@ -662,17 +707,10 @@ func (s *Server) processRequestBody(ctx context.Context, state *requestState, bo
 				return response
 			}
 		}
-		outcome := s.approvalGate.Evaluate(ctx, invocation)
-		if outcome.Proceed {
-			// The permit deadline was checked immediately before the gate. A granted
-			// approval may already be consumed, so expiry during the gate's broker call
-			// does not discard it (ADR 048 §10).
-			return echoRequestBody(body)
-		}
-		if outcome.URL != "" {
-			return urlElicitationResponse(outcome.URL, "approval required", rawID)
-		}
-		return accessDeniedResponse([]string{outcome.Reason})
+		// The permit deadline was checked immediately before the gate. A granted
+		// approval may already be consumed, so expiry during the gate's broker call
+		// does not discard it (ADR 048 §10).
+		return approvalResponse(s.approvalGate.Evaluate(ctx, invocation), rawID, body)
 	}
 	if decision.Action == authorization.ActionApprovalRequired {
 		return accessDeniedResponse([]string{"approval_required is not yet supported"})
@@ -682,6 +720,7 @@ func (s *Server) processRequestBody(ctx context.Context, state *requestState, bo
 		return accessDeniedResponse(decision.Reasons)
 	}
 	logDiagnostic(ctx, logger, slog.LevelDebug, "opa allowed request, echoing body", SuccessDiagnostic(ExchangeUnknown))
+	state.listing = s.newToolListing(state, opaInput)
 	return s.forwardRequestBody(ctx, logger, state, body)
 }
 
@@ -723,7 +762,7 @@ func (s *Server) processHeadersOnlyOPA(ctx context.Context, state *requestState)
 			return response
 		}
 	}
-	decision, err := s.authorizer.Evaluate(ctx, opaInput)
+	decision, err := s.authorizer.Evaluate(s.notAssessed(ctx), opaInput)
 	if err != nil {
 		diagnostic = NewDiagnostic(StageClientAuthorization, DetailPolicyEvaluationFailed)
 		logDiagnostic(ctx, logger, slog.LevelError, "opa evaluation error — denying", diagnostic)
@@ -804,7 +843,7 @@ func (s *Server) processRequestBodyBatch(ctx context.Context, state *requestStat
 				return response
 			}
 		}
-		decision, evalErr := s.authorizer.Evaluate(ctx, opaInput)
+		decision, evalErr := s.authorizer.Evaluate(s.notAssessed(ctx), opaInput)
 		if evalErr != nil {
 			logDiagnostic(ctx, logger.With("index", i), slog.LevelError, "opa evaluation error for batch element — denying", NewDiagnostic(StageClientAuthorization, DetailPolicyEvaluationFailed))
 			denied = true
@@ -888,7 +927,10 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 			return nil, errors.New("duplicate MCP object member")
 		}
 		var value any
-		if !params && key == "params" {
+		switch {
+		case params && key == "arguments":
+			value, err = decodeMCPArguments(decoder)
+		case !params && key == "params":
 			var opening json.Token
 			opening, err = decoder.Token()
 			if err != nil {
@@ -900,7 +942,7 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 				}
 				value, err = decodeMCPObject(decoder, true)
 			}
-		} else {
+		default:
 			err = decoder.Decode(&value)
 		}
 		if err != nil {
@@ -916,6 +958,23 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 		return nil, errors.New("invalid MCP object")
 	}
 	return object, nil
+}
+
+// decodeMCPArguments rejects two members with one name at each depth. ExtProc forwards the original
+// body, thus an MCP server that uses the first value would use a value that the policy did not get.
+func decodeMCPArguments(decoder *json.Decoder) (any, error) {
+	var raw json.RawMessage
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, err
+	}
+	if !jsontext.Value(raw).IsValid(jsontext.AllowInvalidUTF8(true)) {
+		return nil, errors.New("duplicate MCP argument")
+	}
+	arguments := json.NewDecoder(bytes.NewReader(raw))
+	arguments.UseNumber()
+	var value any
+	err := arguments.Decode(&value)
+	return value, err
 }
 
 type decodedBatchMessage struct {

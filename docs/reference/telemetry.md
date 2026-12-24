@@ -42,6 +42,7 @@ Error status: whether the span can end with status `Error`.
 | [`encryption.decrypt`](#encryptiondecrypt) | Client | `encryption` | Yes | Decrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
 | [`encryption.encrypt`](#encryptionencrypt) | Client | `encryption` | Yes | Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
 | [`extproc.approval.gate`](#extprocapprovalgate) | Internal | `extproc` | No | Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval. |
+| [`extproc.assessment`](#extprocassessment) | Internal | `extproc` | Yes | Assesses one tool call with the decision model, evaluates the policy with the answers, and selects the outcome of the call. It starts only if the policy asks for the assessment and no decision or pending approval applies to the call. It ends before the approval gate runs and before ExtProc forwards the call. |
 | [`extproc.client_assertion.refresh`](#extprocclient_assertionrefresh) | Internal | `extproc` | Yes | Obtains a new client assertion through the client credentials grant. |
 | [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery. |
 | [`extproc.grant_context.resolve`](#extprocgrant_contextresolve) | Internal | `extproc` | Yes | Returns the delegation permit for the subject token and the requested resource, from ExtProc's permit cache or from the broker. With `grant_context.enabled`, ExtProc resolves it once per request, in the headers phase, and uses it for every OPA decision of the request, including each message of an MCP batch. A permit that expires before a decision fails the request; ExtProc does not resolve it again. |
@@ -218,6 +219,10 @@ Error status: whether the span can end with status `Error`.
 | [`domain_events.write_failures`](#domain_eventswrite_failures) | Int64Counter | `{event}` | `domain_events` | Failed domain event ledger write attempts |
 | [`extproc.approval.decisions`](#extprocapprovaldecisions) | Int64Counter | `{decision}` | `extproc` | Approval gate decisions on tool calls, by outcome |
 | [`extproc.approval.sync_age`](#extprocapprovalsync_age) | Int64ObservableGauge | `s` | `extproc` | Seconds since the last successful approval sync |
+| [`extproc.assessment.listings`](#extprocassessmentlistings) | Int64Counter | `{listing}` | `extproc` | Observed tools/list responses, by use of the response |
+| [`extproc.assessment.model_request_duration`](#extprocassessmentmodel_request_duration) | Float64Histogram | `s` | `extproc` | Duration of model requests to the decision endpoint in seconds, by assessment status |
+| [`extproc.assessment.requests`](#extprocassessmentrequests) | Int64Counter | `{assessment}` | `extproc` | Assessed tool calls, by assessment status and selected outcome |
+| [`extproc.assessment.tool_definitions`](#extprocassessmenttool_definitions) | Int64ObservableGauge | `{definition}` | `extproc` | Tool definitions that ExtProc keeps in memory |
 | [`extproc.token_exchange.duration`](#extproctoken_exchangeduration) | Float64Histogram | `s` | `extproc` | Duration of token exchange requests in seconds |
 | [`extproc.token_exchange.requests`](#extproctoken_exchangerequests) | Int64Counter | `{request}` | `extproc` | Total number of token exchange requests processed by ExtProc |
 | [`oauth2session.proactive_refresh.dropped`](#oauth2sessionproactive_refreshdropped) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes dropped because the pool is full |
@@ -393,6 +398,19 @@ Started in `internal/extproc/approval/gate.go`.
 |---|---|
 | `approval.outcome` | `deny`, `elicit`, `proceed` |
 
+### extproc.assessment
+
+Assesses one tool call with the decision model, evaluates the policy with the answers, and selects the outcome of the call. It starts only if the policy asks for the assessment and no decision or pending approval applies to the call. It ends before the approval gate runs and before ExtProc forwards the call.
+
+Started in `internal/extproc/assessment/assessor.go`.
+
+| Attribute | Values |
+|---|---|
+| `assessment.outcome` | [`internal/extproc/assessment.Outcome`](#internalextprocassessmentoutcome) |
+| `assessment.status` | [`internal/extproc/assessment.Status`](#internalextprocassessmentstatus) |
+| `assessment.unavailable_reason` | [`internal/extproc/assessment.UnavailableReason`](#internalextprocassessmentunavailablereason) |
+| `error.type` | `timeout`, [`internal/extproc/assessment.UnavailableReason`](#internalextprocassessmentunavailablereason) |
+
 ### extproc.client_assertion.refresh
 
 Obtains a new client assertion through the client credentials grant.
@@ -452,7 +470,7 @@ Started in `internal/extproc/authorization/authorizer.go`.
 | `authorization.duration_ms` | any `int64` |
 | `authorization.method` | any `string` |
 | `authorization.protocol` | any `string` |
-| `authorization.result_code` | `error`, `ok`, `timeout`, `undefined`, `undefined_action`, `unsupported_action` |
+| `authorization.result_code` | `assessment_requested`, `error`, `ok`, `timeout`, `undefined`, `undefined_action`, `unsupported_action` |
 | `authorization.target_server_name` | any `string` |
 | `authorization.tool_name` | any `string` |
 
@@ -2622,6 +2640,38 @@ Created in `internal/extproc/approval/syncer.go`.
 
 No attributes.
 
+### extproc.assessment.listings
+
+Created in `internal/extproc/assessment/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `assessment.listing_result` | [`internal/extproc/assessment.ListingResult`](#internalextprocassessmentlistingresult) |
+
+### extproc.assessment.model_request_duration
+
+Created in `internal/extproc/assessment/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `assessment.status` | [`internal/extproc/assessment.Status`](#internalextprocassessmentstatus) |
+
+### extproc.assessment.requests
+
+Created in `internal/extproc/assessment/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `assessment.outcome` | [`internal/extproc/assessment.Outcome`](#internalextprocassessmentoutcome) |
+| `assessment.status` | [`internal/extproc/assessment.Status`](#internalextprocassessmentstatus) |
+| `assessment.unavailable_reason` | [`internal/extproc/assessment.UnavailableReason`](#internalextprocassessmentunavailablereason) |
+
+### extproc.assessment.tool_definitions
+
+Created in `internal/extproc/assessment/telemetry.go`.
+
+No attributes.
+
 ### extproc.token_exchange.duration
 
 Created in `internal/extproc/server/server.go`.
@@ -2812,6 +2862,10 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `approval.sync_version` | Version of the approval sync state. A change to an approval increments it. |
 | `approval.tool_name` | Name of the tool that the agent asked to call. |
 | `approval.tool_pattern` | Tool pattern that the approval covers. |
+| `assessment.listing_result` | Use of an observed `tools/list` response: ExtProc stored its tool definitions, or it did not and removed or kept the earlier ones. |
+| `assessment.outcome` | Outcome that the system rules select for an assessed tool call, before the approval gate or the forward runs. A failure of the gate after that does not change it. |
+| `assessment.status` | Result of the attempt to assess a tool call. Only `complete` has a valid answer for each question. |
+| `assessment.unavailable_reason` | Why the decision model gave no response. It is present only if `assessment.status` is `unavailable`. |
 | `authorization.action` | Action of the policy decision, such as `allow`, `deny` or `approval_required`. When `authorization.result_code` is `unsupported_action`, it is the action that the policy returned, and ExtProc denies the request. |
 | `authorization.duration_ms` | Duration of the policy evaluation in milliseconds. |
 | `authorization.method` | MCP method of the request, such as `tools/call`. A method that is not on the allowlist is `unknown`. |
@@ -3162,6 +3216,45 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_session` | The user's stored session with the service, which the user reconnects through the `error_uri` of the `invalid_grant` response. |
 | `service_account` | The linked service account itself, such as its expired stored credential, which an administrator replaces. |
 | `subject_identity` | The subject token, or an impersonation actor token, which the caller must replace with a new, valid one. |
+
+### internal/extproc/assessment.ListingResult
+
+| Value | Meaning |
+|---|---|
+| `ignored` | That the request had no target server name or no authorization values to store definitions for. |
+| `not_parsed` | That the response was an error, had a content encoding, or was not a valid listing. ExtProc removed the definitions of the server. |
+| `stored` | That ExtProc stored the definitions of the response. |
+| `too_large` | That the body was larger than max_listing_bytes. ExtProc removed the definitions of the server. |
+
+### internal/extproc/assessment.Outcome
+
+| Value | Meaning |
+|---|---|
+| `allowed` | That the call proceeds by an allow result that does not depend on the assessment. |
+| `automatic_approval` | That the call proceeds without a person, because each condition for automatic approval is true. |
+| `denied` | That the policy, a permanent denial, or an expired delegation permit stops the call. |
+| `human_review` | That the call goes to the approval gate. |
+
+### internal/extproc/assessment.Status
+
+| Value | Meaning |
+|---|---|
+| `complete` | That each question has a valid answer. |
+| `context_too_large` | That the tool definition or the context is larger than its limit. |
+| `definition_missing` | That ExtProc knows no definition of the tool for this authorization. |
+| `disabled` | That the evaluation gets no assessment in this mode. |
+| `incomplete` | That the response is not valid, or that an answer is refused, missing, or invalid. |
+| `not_applicable` | That the request is not a standalone MCP tool call. |
+| `not_required` | That a decision or a pending approval applies to the call. |
+| `timeout` | That the decision endpoint did not answer before the request timeout. |
+| `unavailable` | That no usable response arrived, or that ExtProc sent no request. |
+
+### internal/extproc/assessment.UnavailableReason
+
+| Value | Meaning |
+|---|---|
+| `concurrency_limited` | That the largest number of model requests was in progress, so ExtProc sent no request. |
+| `endpoint` | That the credential was not readable, that the exchange with the decision endpoint failed, or that the response was not usable. |
 
 ### internal/extproc/server.Dependency
 

@@ -128,6 +128,7 @@ if err != nil {
 
 - Use `otel.GetTextMapPropagator()` to extract and inject. Do not construct a propagator in a handler or adapter.
 - The exception is the security-context capture code, which validates `traceparent` with `propagation.TraceContext{}` before the configured propagator runs (ADR 033).
+- Exception: the decision-endpoint client of ExtProc (`internal/extproc/assessment`) injects only the W3C `traceparent` header, from a span context with an empty `tracestate`. It does not use the global propagator, because `tracestate` and `baggage` can carry request data to an external model ([20261124-212043-decision-model-assessment](../adrs/20261124-212043-decision-model-assessment.md)). It sends no trace header while telemetry is disabled. Do not use the exception for another client.
 - Do not copy a trace ID into a span attribute. The span already carries it.
 
 ## 4. Span Attributes
@@ -145,6 +146,7 @@ if err != nil {
 | `grant_context` | ExtProc permit-cache lookup | `specs/054-authzen-delegation-pip/contracts/observability.md` |
 | `approval` | Tool approvals | `specs/024-approval-api-ui/` |
 | `authorization` | ExtProc OPA authorization | ADR 028 |
+| `assessment` | Decision model assessment of tool calls in ExtProc | `specs/20261123-194542-decision-model-tool-approvals/contracts/observability.md` |
 | `oauth2.refresh` | Third-party session refresh | `specs/029-proactive-token-refresh/contracts/observability.md` |
 | `encryption` | Encryption operations | ADR 012 |
 | `impersonation` | OAuth2 impersonation | ADR 032 |

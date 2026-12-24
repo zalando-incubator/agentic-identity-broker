@@ -39,8 +39,10 @@ type brokerStub struct {
 	createErr  error
 	consumeErr error
 
-	readDelay   time.Duration
-	createDelay time.Duration
+	readDelay time.Duration
+	// readAfterDeadline makes a read return its result only after the deadline of its context.
+	readAfterDeadline bool
+	createDelay       time.Duration
 
 	readCalls     []readCall
 	createCalls   []createCall
@@ -51,7 +53,9 @@ type brokerStub struct {
 
 func (b *brokerStub) Read(ctx context.Context, principal string, sessions []string) ([]Pair, string, error) {
 	started := time.Now()
-	if err := waitForBrokerDelay(ctx, b.readDelay); err != nil {
+	if b.readAfterDeadline {
+		<-ctx.Done()
+	} else if err := waitForBrokerDelay(ctx, b.readDelay); err != nil {
 		return nil, "", err
 	}
 	b.mu.Lock()

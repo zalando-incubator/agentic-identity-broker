@@ -9,15 +9,34 @@ import (
 	"os"
 	"time"
 
+	"go.opentelemetry.io/otel/propagation"
+
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/telemetryhttp"
 
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 )
 
+// Option changes one property of a client that New constructs.
+type Option func(*options)
+
+type options struct {
+	propagator propagation.TextMapPropagator
+}
+
+// WithPropagator uses propagator for the trace headers in place of the global propagator.
+func WithPropagator(propagator propagation.TextMapPropagator) Option {
+	return func(o *options) { o.propagator = propagator }
+}
+
 // New constructs an http.Client respecting the TLS configuration.
 // Supports InsecureSkipVerify and CaBundlePath from the TLS config block.
 // Returns an error if CaBundlePath is set but the file cannot be read or parsed.
-func New(cfg *extprocconfig.Config, timeout time.Duration) (*http.Client, error) {
+func New(cfg *extprocconfig.Config, timeout time.Duration, opts ...Option) (*http.Client, error) {
+	var settings options
+	for _, opt := range opts {
+		opt(&settings)
+	}
+
 	tlsCfg := &tls.Config{
 		InsecureSkipVerify: cfg.OAuth2.TLS.InsecureSkipVerify, // #nosec G402 -- explicit operator-controlled development TLS option.
 	}
@@ -44,6 +63,9 @@ func New(cfg *extprocconfig.Config, timeout time.Duration) (*http.Client, error)
 
 	// Explicit instrumentation excludes every URL component and all error text.
 	tracedTransport := telemetryhttp.NewTransport(transport)
+	if settings.propagator != nil {
+		tracedTransport = telemetryhttp.NewTransportWithPropagator(transport, settings.propagator)
+	}
 
 	// http.Client.Timeout is the hard deadline for the entire request lifecycle.
 	return &http.Client{

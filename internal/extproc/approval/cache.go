@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval/toolpattern"
 )
 
 type Identity struct {
@@ -21,6 +23,7 @@ func (i Identity) Valid() bool {
 type Record struct {
 	ID             string            `json:"id"`
 	ToolName       string            `json:"tool_name"`
+	ArgumentsHash  string            `json:"arguments_hash"`
 	ToolPattern    string            `json:"tool_pattern"`
 	ParamsPattern  map[string]string `json:"params_pattern"`
 	Status         string            `json:"status"`
@@ -53,6 +56,13 @@ type Cache struct {
 	idleTTL      time.Duration
 	maxStaleness time.Duration
 	logger       *slog.Logger
+	now          func() time.Time
+	// principalReads has the time of the last accepted broker read of each principal. A pair
+	// without records has no entry in pairs, so its freshness comes from here.
+	principalReads map[string]time.Time
+	// evicted has the pairs that left the cache because no call used them. Their absence does not
+	// show that the broker has no records for them.
+	evicted map[pairKey]struct{}
 }
 
 func NewCache(idleTTL, maxStaleness time.Duration, logger *slog.Logger) *Cache {
@@ -67,6 +77,10 @@ func NewCache(idleTTL, maxStaleness time.Duration, logger *slog.Logger) *Cache {
 		idleTTL:      idleTTL,
 		maxStaleness: maxStaleness,
 		logger:       logger,
+
+		now:            time.Now,
+		principalReads: make(map[string]time.Time),
+		evicted:        make(map[pairKey]struct{}),
 	}
 }
 
@@ -82,7 +96,7 @@ func (c *Cache) RecordSession(sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	now := time.Now()
+	now := c.now()
 	c.mu.Lock()
 	c.evictIdleLocked(now)
 	c.sessions[sessionID] = now
@@ -113,7 +127,7 @@ func (c *Cache) MarkSynced() {
 	if version, valid := parseSyncVersion(c.etag); valid && version < c.version {
 		return
 	}
-	c.lastSync = time.Now()
+	c.lastSync = c.now()
 }
 
 func (c *Cache) SyncAgeSeconds() int64 {
@@ -124,7 +138,7 @@ func (c *Cache) SyncAgeSeconds() int64 {
 	if lastSync.IsZero() {
 		lastSync = createdAt
 	}
-	return int64(time.Since(lastSync) / time.Second)
+	return int64(c.now().Sub(lastSync) / time.Second)
 }
 
 type Pair struct {
@@ -136,7 +150,7 @@ type Pair struct {
 // pairs omitted by the broker are removed, preventing revoked approvals from
 // surviving a successful sync response.
 func (c *Cache) Replace(pairs []Pair, etag string) {
-	now := time.Now()
+	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -153,6 +167,7 @@ func (c *Cache) Replace(pairs []Pair, etag string) {
 		replacement[key] = c.snapshotEntry(pair.Approvals, c.pairs[key], now)
 	}
 	c.pairs = replacement
+	c.evicted = make(map[pairKey]struct{})
 	c.etag = etag
 	c.lastSync = now
 }
@@ -172,7 +187,7 @@ func (c *Cache) ReplaceForPrincipal(principal string, pairs []Pair, etag string)
 		return false
 	}
 
-	now := time.Now()
+	now := c.now()
 	replacement := make(map[pairKey]*pairEntry, len(pairs))
 	for _, pair := range pairs {
 		if !pair.Identity.Valid() || pair.Identity.Principal != principal {
@@ -186,9 +201,15 @@ func (c *Cache) ReplaceForPrincipal(principal string, pairs []Pair, etag string)
 			delete(c.pairs, key)
 		}
 	}
+	for key := range c.evicted {
+		if key.principal == principal {
+			delete(c.evicted, key)
+		}
+	}
 	for key, entry := range replacement {
 		c.pairs[key] = entry
 	}
+	c.principalReads[principal] = now
 	return true
 }
 
@@ -279,12 +300,21 @@ func cloneStringMap(source map[string]string) map[string]string {
 }
 
 func (c *Cache) Match(identity Identity, sessionID, tool string, arguments map[string]any) (Record, bool) {
+	return c.match(identity, sessionID, tool, arguments, true)
+}
+
+// Peek returns the record that Match would return and reserves no approval.
+func (c *Cache) Peek(identity Identity, sessionID, tool string, arguments map[string]any) (Record, bool) {
+	return c.match(identity, sessionID, tool, arguments, false)
+}
+
+func (c *Cache) match(identity Identity, sessionID, tool string, arguments map[string]any, reserve bool) (Record, bool) {
 	if !identity.Valid() {
 		return Record{}, false
 	}
 
 	key := pairKey{principal: identity.Principal, agentID: identity.AgentID}
-	now := time.Now()
+	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.evictIdleLocked(now)
@@ -299,11 +329,8 @@ func (c *Cache) Match(identity Identity, sessionID, tool string, arguments map[s
 	}
 	entry.lastSeen = now
 
-	for i := range entry.records {
-		record := &entry.records[i]
-		if record.ID != "" && record.Status == "denied" && record.Persistence != nil && *record.Persistence == "permanent" && record.ToolName == tool {
-			return *record, true
-		}
+	if denial := entry.permanentDenial(tool); denial != nil {
+		return *denial, true
 	}
 
 	candidates := make([]candidate, 0, len(entry.records))
@@ -328,10 +355,78 @@ func (c *Cache) Match(identity Identity, sessionID, tool string, arguments map[s
 	}
 
 	record := &entry.records[indices[best]]
-	if *record.Persistence == "once" {
+	if reserve && *record.Persistence == "once" {
 		record.reserved = true
 	}
 	return *record, true
+}
+
+func (e *pairEntry) permanentDenial(tool string) *Record {
+	for i := range e.records {
+		record := &e.records[i]
+		if record.ID != "" && record.Status == "denied" && record.Persistence != nil && *record.Persistence == "permanent" && record.ToolName == tool {
+			return record
+		}
+	}
+	return nil
+}
+
+// Denial is the result of a lookup of a permanent denial.
+type Denial int
+
+const (
+	// DenialUnknown means that the state is stale and holds no permanent denial.
+	DenialUnknown Denial = iota
+	// DenialAbsent means that fresh state holds no permanent denial.
+	DenialAbsent
+	// DenialPresent means that the state holds a permanent denial. It applies also in stale state.
+	DenialPresent
+)
+
+// PermanentDenial looks for a permanent denial of tool and changes nothing.
+func (c *Cache) PermanentDenial(identity Identity, tool string) Denial {
+	key := pairKey{principal: identity.Principal, agentID: identity.AgentID}
+	now := c.now()
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	entry := c.pairs[key]
+	if entry == nil {
+		if _, evicted := c.evicted[key]; evicted || !identity.Valid() {
+			return DenialUnknown
+		}
+		entry = &pairEntry{syncedAt: c.principalReads[identity.Principal]}
+	}
+	if entry.permanentDenial(tool) != nil {
+		return DenialPresent
+	}
+	if !c.freshLocked(entry, now) {
+		return DenialUnknown
+	}
+	return DenialAbsent
+}
+
+// HasPending reports whether fresh state holds a pending approval of the same call. A pending
+// approval never lets a call proceed.
+func (c *Cache) HasPending(identity Identity, tool string, arguments map[string]any) bool {
+	if arguments == nil {
+		arguments = map[string]any{}
+	}
+	hash := toolpattern.ArgumentsHash(arguments)
+	now := c.now()
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	entry := c.pairs[pairKey{principal: identity.Principal, agentID: identity.AgentID}]
+	if entry == nil || !c.freshLocked(entry, now) {
+		return false
+	}
+	for _, record := range entry.records {
+		if record.Status == "pending" && record.ToolName == tool && record.ArgumentsHash == hash {
+			return true
+		}
+	}
+	return false
 }
 
 func (r Record) matchable(sessionID string) bool {
@@ -383,7 +478,7 @@ func (c *Cache) setReservation(identity Identity, approvalID string, consumed bo
 func (c *Cache) EvictIdle() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.evictIdleLocked(time.Now())
+	c.evictIdleLocked(c.now())
 }
 
 func (c *Cache) evictIdleLocked(now time.Time) {
@@ -399,6 +494,12 @@ func (c *Cache) evictIdleLocked(now time.Time) {
 	for key, entry := range c.pairs {
 		if now.Sub(entry.lastSeen) > c.idleTTL {
 			delete(c.pairs, key)
+			c.evicted[key] = struct{}{}
+		}
+	}
+	for principal, read := range c.principalReads {
+		if now.Sub(read) > c.maxStaleness {
+			delete(c.principalReads, principal)
 		}
 	}
 }

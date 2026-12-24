@@ -185,6 +185,33 @@ Set `tool_approvals.enabled: true` only with `authorization.enabled: true`. Set 
 
 `sessions.extraction.http_header` defaults to `Mcp-Session-Id`. ExtProc uses this value to scope session approvals.
 
+### Decision model assessment
+
+ExtProc can ask a decision model about a tool call before the policy decides. The [guide](guides/assess-tool-calls.md) explains the questions, the policy, and the risks. The keys below are under `authorization.assessment`. An enabled mode requires `authorization.enabled` and `tool_approvals.enabled`. The keys marked as required are required only in an enabled mode.
+
+| Key | Environment variable | Default | Value |
+|---|---|---|---|
+| `mode` | `EXTPROC_AUTHORIZATION_ASSESSMENT_MODE` | `disabled` | `disabled`, `shadow`, `guidance`, or `auto_approve` |
+| `endpoint` | `EXTPROC_AUTHORIZATION_ASSESSMENT_ENDPOINT` | _(required)_ | The URL of the decision endpoint. HTTPS, or HTTP only with `oauth2.tls.allow_http` |
+| `model` | `EXTPROC_AUTHORIZATION_ASSESSMENT_MODEL` | _(required)_ | The model name in the request. Use a versioned name, not an alias that moves |
+| `credential_file` | `EXTPROC_AUTHORIZATION_ASSESSMENT_CREDENTIAL_FILE` | `""` | Path of a file with the bearer credential. ExtProc reads it for each model request |
+| `request_timeout` | `EXTPROC_AUTHORIZATION_ASSESSMENT_REQUEST_TIMEOUT` | `500ms` | More than 0 and at most `2s` |
+| `max_context_bytes` | `EXTPROC_AUTHORIZATION_ASSESSMENT_MAX_CONTEXT_BYTES` | `16384` | The maximum size of the context. ExtProc does not send a larger context |
+| `max_listing_bytes` | `EXTPROC_AUTHORIZATION_ASSESSMENT_MAX_LISTING_BYTES` | `1048576` | The maximum size of a `tools/list` response from which ExtProc learns definitions |
+| `organization.name` | `EXTPROC_AUTHORIZATION_ASSESSMENT_ORGANIZATION_NAME` | _(required)_ | The name of your organization |
+| `organization.description` | `EXTPROC_AUTHORIZATION_ASSESSMENT_ORGANIZATION_DESCRIPTION` | _(required)_ | Who is inside your organization, and who is outside |
+| `organization.internal_domains` | `EXTPROC_AUTHORIZATION_ASSESSMENT_ORGANIZATION_INTERNAL_DOMAINS` | _(required)_ | Lowercase DNS names. An entry includes its subdomains. The environment variable takes a comma-separated list |
+| `questions` | None | The default question set | A list of questions. It replaces the full default set |
+
+Each key apart from `questions` also has a CLI flag with its full name, for example `--authorization.assessment.mode`. `questions` is a YAML value only. ExtProc does not start if a value is not valid, and the error names the key or the question.
+
+- While assessment is enabled, ExtProc sends the tool name and the full arguments of each assessed call to the decision endpoint. Use an endpoint that can receive these values.
+- `oauth2.tls.allow_http` permits a plaintext decision endpoint for each host, not only for a local host. Use it for development only.
+- Measure the latency of your model before you set `request_timeout`. If the model answers more slowly, each assessed call gets the status `timeout` and waits for a person. The timeout is also added to the time of each assessed call, so make sure that the timeouts of your gateway and your agents are longer.
+- If the decision endpoint is an agentgateway `llm` route, use agentgateway `v1.7.0` or later. Do not apply the ExtProc policy to that route.
+
+See [`examples/config/extproc-tool-assessment.yaml`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/extproc-tool-assessment.yaml). The broker Helm chart does not deploy ExtProc.
+
 ## ExtProc grant context configuration
 
 The standalone ExtProc service can supply a fresh broker delegation permit to OPA before every policy decision ([ADR 048](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/adrs/048-authzen-delegation-pip.md)). These keys belong to ExtProc's `EXTPROC_` namespace (ADR 011). Enabling grant context itself adds no broker keys: the AuthZEN endpoints exist whenever token exchange is configured. The broker's caller policy is selected separately under [token-exchange caller authorization](#token-exchange-caller-authorization). The broker Helm chart does not deploy ExtProc.
@@ -2305,7 +2332,7 @@ The spans are in these groups:
 | `tokenexchange.*` | RFC 8693 token exchange and AuthZEN access evaluation in the broker |
 | `approval.*` | Tool approval operations |
 | `oauth2session.*` | Third-party session refresh in the background |
-| `extproc.*` | ExtProc token exchange, OPA evaluation, grant context, and the approval gate |
+| `extproc.*` | ExtProc token exchange, OPA evaluation, grant context, the decision model assessment, and the approval gate |
 
 `http.request` spans have span kind `Client`. A failed call sets the error status and `error.type`:
 
@@ -2328,6 +2355,19 @@ These results are not failures. They leave the status unset and set `storage.out
 | `conflict` | The write conflicts with existing data |
 | `validation` | The repository rejected the input |
 | `canceled` | The caller canceled the operation |
+
+`extproc.assessment` covers one assessment of a tool call. `assessment.status` is the status of the assessment, and `assessment.outcome` is the path that ExtProc selected. The statuses `timeout` and `unavailable` set the error status and `error.type`. The other statuses are not failures of the operation.
+
+These metrics cover the assessment:
+
+| Metric | Meaning |
+|---|---|
+| `extproc.assessment.requests` | Assessed calls, by `assessment.status` and `assessment.outcome` |
+| `extproc.assessment.model_request_duration` | Duration of each model request, by `assessment.status` |
+| `extproc.assessment.tool_definitions` | Tool definitions that this instance holds |
+| `extproc.assessment.listings` | Observed `tools/list` responses, by `assessment.listing_result` |
+
+For `unavailable`, `assessment.unavailable_reason` is `endpoint` or `concurrency_limited`. Each instance has a limit of 64 model requests in progress.
 
 `encryption.*` spans have span kind `Client`. A failed operation sets the error status and `error.type`, with the encryption error kind, such as `kek_unavailable` or `context_mismatch`. If the caller cancels the operation, the status stays unset and `encryption.outcome` is `canceled`.
 

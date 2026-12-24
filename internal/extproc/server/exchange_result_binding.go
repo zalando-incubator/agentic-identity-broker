@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
@@ -34,6 +36,23 @@ var ErrExchangeResultBindingConflict = errors.New("exchange result binding unava
 type tokenResultHandle struct {
 	mu      sync.Mutex
 	binding *ExchangeResultBinding
+	id      string
+}
+
+var exchangeResultCount atomic.Uint64
+
+// identifier returns a value that no other exchange result of this process has. It is empty if
+// the result has no handle.
+func (h *tokenResultHandle) identifier() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.id == "" {
+		h.id = strconv.FormatUint(exchangeResultCount.Add(1), 10)
+	}
+	return h.id
 }
 
 func (b ExchangeResultBinding) normalized() ExchangeResultBinding {

@@ -1220,7 +1220,9 @@ This is a result-reuse guarantee, not provider downscoping or exchange grant-ver
 
 **Approval Cache**: An ExtProc-local `sync.RWMutex` cache of broker approval summaries. It is keyed by the verified `(principal, agent_id)` pair. `internal/domain/approval/toolpattern` provides single-pattern matching. `internal/extproc/approval/precedence.go` ranks matching candidates under ADR 035. A cache match requires a successful sync within `tool_approvals.max_staleness`, which defaults to 60s. The cache stores no permission sets.
 
-**Approval Gate**: The request-path component that handles standalone `approval_required` MCP tool calls. It matches the cache, performs a targeted broker read on a miss, and creates an approval only after that read succeeds. It denies on every broker or identity error.
+**Approval Gate**: The request-path component that handles standalone `approval_required` MCP tool calls. It matches the cache, performs a targeted broker read on a miss, and creates an approval only after that read succeeds. It denies on every broker or identity error. For an assessed call, the gate runs in two steps around the assessment: it first finds an existing decision, and it creates a pending approval only if the system rules keep the call for a person. In the `auto_approve` mode, a call for which all conditions of an Automatic Approval hold proceeds without the gate's second step ([20261124-212043-decision-model-assessment](adrs/20261124-212043-decision-model-assessment.md)).
+
+**Assessor** ([20261124-212043-decision-model-assessment](adrs/20261124-212043-decision-model-assessment.md)): `internal/extproc/assessment` keeps the tool definitions of observed `tools/list` responses, builds the Assessment Context, sends one decision request, validates the answers, and selects the outcome of an assessed call. It has no broker import and no dependency on the gRPC types. The policy asks for an assessment with `aib.assessment()`; ExtProc then stops the evaluation, looks for an existing human decision, assesses the call, and evaluates the policy again with the assessment. Tool definitions stay in the memory of the process, separate for each Definition Partition and target server. The feature is disabled by default.
 
 **Long-Poll Syncer**: One background ExtProc goroutine that receives broker approval snapshots. It uses ETags, replaces returned pair state, and retries with bounded backoff.
 
@@ -1232,10 +1234,10 @@ This is a result-reuse guarantee, not provider downscoping or exchange grant-ver
 |------|--------------------|-------------------|--------|----------------|---------|
 | Broker Caller Policy | Broker exchange, AuthZEN evaluation and approval boundaries | May this verified intermediary perform this operation? | Verified claims/request; OPA adds actual endpoint envelope, Service, loaded Agent labels and resolved delegation on exchange/evaluation only | `token_exchange.authorization.{type,cel,opa}` | CEL expression defaults to `true`; OPA is opt-in with no CEL fallback; `cel+opa` requires an explicit CEL expression and both must allow |
 | ExtProc OPA | `extproc-token-exchange` request path | May this proxied request or MCP tool call proceed? | `OPAInput` built from ExtProc metadata, headers, and optional request body | `authorization.*` in ExtProc config | Disabled |
-| ExtProc approval gate | `extproc-token-exchange` request path | May this standalone MCP tool call proceed after OPA returns `approval_required`? | OPA action, broker-issued `principal` and `agent_id`, invocation data, and cache or broker approval state | `tool_approvals.*` in ExtProc config | Disabled |
+| ExtProc approval gate | `extproc-token-exchange` request path | May this standalone MCP tool call proceed after OPA returns `approval_required`, or after the system rules keep an assessed call for a person? | OPA action, broker-issued `principal` and `agent_id`, invocation data, and cache or broker approval state | `tool_approvals.*` in ExtProc config | Disabled |
 | Broker delegation (AuthZEN) | Broker `POST /access/v1/evaluation`, consumed by the ExtProc grant-context resolver | Does the verified user's current delegation to the agent cover this resource? | Subject token, client assertion, resource URI; the same resolution as token exchange steps 2–9a | Broker: none (on with token exchange). ExtProc: `grant_context.*` | ExtProc consumer disabled |
 
-All four gates fail closed. In ExtProc a consent denial returns 403 with the consent URL; an exact broker `client_policy_denied` decision instead returns terminal 403 JSON `access_denied` / `privileged client authorization failed`, with `Cache-Control: no-store`, no consent link and no `WWW-Authenticate`. Neither denial is cached. Caller-policy denial takes precedence over concurrent exchange errors/results and stops local OPA, approval access, header mutation and forwarding. Apart from an agent denial, other responses without consent recovery remain errors. Resolution failures and expired permits return 503. ExtProc OPA further restricts requests; the approval gate runs only for standalone MCP calls after `approval_required`.
+All four gates fail closed. In ExtProc a consent denial returns 403 with the consent URL; an exact broker `client_policy_denied` decision instead returns terminal 403 JSON `access_denied` / `privileged client authorization failed`, with `Cache-Control: no-store`, no consent link and no `WWW-Authenticate`. Neither denial is cached. Caller-policy denial takes precedence over concurrent exchange errors/results and stops local OPA, approval access, header mutation and forwarding. Apart from an agent denial, other responses without consent recovery remain errors. Resolution failures and expired permits return 503. ExtProc OPA further restricts requests; the approval gate runs only for standalone MCP calls after `approval_required`, and for assessed calls. An assessment is evidence for the ExtProc OPA gate, not a fifth gate: it cannot turn a denial into a different action, and a failed assessment never lets a call proceed.
 
 **Body input construction**: In OPA mode, ExtProc decodes each body or JSON-RPC batch element once, preserving JSON numbers with `json.Number` and the original raw bytes for `attributes.request.http.body`. MCP fields and approval invocations use the decoded value. `InputBuilder` converts Envoy-compatible headers once per request; batch elements receive independent input documents. The authorizer converts each document to `ast.Value` before policy evaluation. Header-only requests retain their separate input path, and requests without OPA do not inspect bodies.
 
@@ -1288,9 +1290,10 @@ See [ADR 036](adrs/036-extproc-metadata-token-exchange-input.md) for the metadat
 - **LogsConfig**: `enabled`
 - **TelemetryConfig**: `enabled`, `service_name`, `resource_attributes`, `traces` (enabled, sampling_rate, propagators), `metrics` (enabled, export_interval), `logs` (enabled), `exporter` (protocol, endpoint, insecure, headers, timeout, compression)
 - **ToolApprovalsConfig**: `enabled`, `url`, `long_poll_timeout_seconds`, `approval_cache_idle_ttl`, `request_timeout`, and `max_staleness`
+- **AssessmentConfig** (`authorization.assessment`): `mode`, `endpoint`, `model`, `credential_file`, `request_timeout`, `max_context_bytes`, `max_listing_bytes`, `organization`, and `questions`. `questions` is a YAML value only.
 - **SessionsConfig**: `extraction.http_header` sets the agent-session header.
 
-**Validation Rules**: `Validate()` has 19 numbered base and telemetry rules. It has nine authorization rules when authorization is enabled. It has eight tool-approval rules when `tool_approvals.enabled` is true. The session-header rule always applies. `Validate()` collects all errors and fails early.
+**Validation Rules**: `Validate()` has 19 numbered base and telemetry rules. It has nine authorization rules when authorization is enabled. It has eight tool-approval rules when `tool_approvals.enabled` is true. It validates the assessment keys when `authorization.assessment.mode` is not `disabled`. The session-header rule always applies. `Validate()` collects all errors and fails early.
 
 1. grpc.port must be 1–65535
 2. grpc.bind must not be empty
@@ -1333,6 +1336,10 @@ See [ADR 036](adrs/036-extproc-metadata-token-exchange-input.md) for the metadat
 **Cache Expiry**: [`TokenExchanger.runEviction` and `TokenExchanger.evictExpired`](internal/extproc/server/exchanger.go) sweep every `max(cache.default_ttl / 2, 1s)`. Success entries remain through their stale deadline. Expiry does not guarantee immediate deletion, and no capacity eviction exists. See [retention, capacity, and cleanup](docs/reference/extproc-token-cache.md#retention-capacity-and-cleanup).
 
 **TLS Enforcement**: Token endpoint and issuer must use https:// unless `oauth2.tls.allow_http: true` (development only).
+
+**Decision endpoint trust boundary** ([20261124-212043-decision-model-assessment](adrs/20261124-212043-decision-model-assessment.md)): While assessment is enabled, ExtProc sends the tool name and the full arguments of each assessed call, the Tool Definition, and the Organization Context to the configured decision endpoint. It sends no principal, agent, session, subject token, exchanged token, or policy text. The endpoint must use HTTPS, except under the development setting above. ExtProc authenticates with the optional `credential_file`, does not follow redirects, sends one request without a second attempt, and accepts at most 256 KiB. Of the trace headers, it sends only `traceparent`. The response is untrusted evidence: ExtProc validates each answer, and a missing, refused, or invalid answer cannot give an Automatic Approval.
+
+**Tool definition trust boundary**: The MCP server controls its `tools/list` response. ExtProc reads that response, does not change it, and treats each definition as a claim of the server. It limits the size of a listing and of one definition, keeps the definitions of one server and one Definition Partition apart from all others, and removes them after a listing that it cannot read. Definition text and call arguments go only into the `tool` and `call` sections of the context. They never go into a question, the framing text, a broker request, or a signal.
 
 #### 3.2.6. Performance
 
@@ -1761,7 +1768,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [017-optional-agent-client-id.md](adrs/017-optional-agent-client-id.md) | Accepted | Optional agent client ID |
 | [018-approval-endpoint-auth-boundaries.md](adrs/018-approval-endpoint-auth-boundaries.md) | Accepted | Browser and machine approval authentication |
 | [027-extproc-telemetry-shared-dependency.md](adrs/027-extproc-telemetry-shared-dependency.md) | Accepted | ExtProc telemetry dependencies |
-| [028-opa-extproc-authorization.md](adrs/028-opa-extproc-authorization.md) | Accepted, amended; partially superseded by ADR 048 | Amendment requires MCP `target_server_name`; ADR 048 §§4–5 supersedes ordering and input schema only with grant context enabled |
+| [028-opa-extproc-authorization.md](adrs/028-opa-extproc-authorization.md) | Accepted, amended; partially superseded by ADR 048 | Amendment requires MCP `target_server_name`; ADR 048 §§4–5 supersedes ordering and input schema only with grant context enabled; `20261124-212043-decision-model-assessment` supersedes in part the processing flow and adds the policy function `aib.assessment()` |
 | [029-token-exchange-client-assertion-trust-anchor.md](adrs/029-token-exchange-client-assertion-trust-anchor.md) | Accepted | Dedicated client-assertion trust anchor |
 | [030-normalize-protected-resources.md](adrs/030-normalize-protected-resources.md) | Accepted | Normalized protected-resource children |
 | [030-vendor-neutral-oidc-trust.md](adrs/030-vendor-neutral-oidc-trust.md) | Accepted | Parameterized OIDC trust |
@@ -1771,7 +1778,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [034-audience-absent-impersonation-credentials.md](adrs/034-audience-absent-impersonation-credentials.md) | Accepted, partly superseded | Explicit absent-audience policy. Control 3 does not apply to OPA rules under [20261121-061324-opa-impersonation-authorization.md](adrs/20261121-061324-opa-impersonation-authorization.md) |
 | [035-root-mounted-spa.md](adrs/035-root-mounted-spa.md) | Accepted | Partly supersedes [005-spa-serving-pattern.md](adrs/005-spa-serving-pattern.md) |
 | [035-shared-tool-pattern-matching.md](adrs/035-shared-tool-pattern-matching.md) | Accepted | Shared matcher in [internal/domain/approval/toolpattern/](internal/domain/approval/toolpattern/) |
-| [036-extproc-approval-cache-and-gate.md](adrs/036-extproc-approval-cache-and-gate.md) | Accepted | Approval snapshots, cache, and request gate |
+| [036-extproc-approval-cache-and-gate.md](adrs/036-extproc-approval-cache-and-gate.md) | Accepted | Approval snapshots, cache, and request gate; `20261124-212043-decision-model-assessment` supersedes in part the request gate |
 | [036-extproc-metadata-token-exchange-input.md](adrs/036-extproc-metadata-token-exchange-input.md) | Accepted | Supersedes Feature 015 raw-input descriptions, not its standalone or cache decisions |
 | [036-public-client-token-endpoint-auth.md](adrs/036-public-client-token-endpoint-auth.md) | Accepted, partly superseded | Explicit public clients and absent secrets. CIMD key domain extended by [037-cimd-client-authentication-key-domain.md](adrs/037-cimd-client-authentication-key-domain.md). Stored secret omission on PUT follows [20261202-083036-service-put-keeps-stored-client-secret](adrs/20261202-083036-service-put-keeps-stored-client-secret.md) |
 | [037-cimd-client-authentication-key-domain.md](adrs/037-cimd-client-authentication-key-domain.md) | Accepted | Separate CIMD authentication keys |
@@ -1795,6 +1802,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261107-143056-virtual-service-scopes-revision-1.md](adrs/20261107-143056-virtual-service-scopes-revision-1.md) | Accepted | Revises [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md): proxy-refresh syntax, existence and eligibility validation before forwarding; known dot-segment canonical-ID limitation |
 | [20261122-103452-virtual-service-scopes-revision-2.md](adrs/20261122-103452-virtual-service-scopes-revision-2.md) | Accepted | Revises [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md): optional `aib.tokenexchange.resource_metadata_url` challenge field, grant-context body-path denial challenge, local impersonation virtual-scope checks |
 | [20261119-211813-service-icons-image-mode.md](adrs/20261119-211813-service-icons-image-mode.md) | Accepted | Exact service-owned SVG metadata, authenticated JSON, named upload checks, and browser image-mode isolation |
+| [20261124-212043-decision-model-assessment.md](adrs/20261124-212043-decision-model-assessment.md) | Accepted | Decision model assessment in ExtProc: the policy asks for the assessment with the function `aib.assessment()`, tool definitions from `tools/list` responses, one outbound decision request, system conditions for automatic approval; supersedes in part `028-opa-extproc-authorization` and `036-extproc-approval-cache-and-gate` |
 | [20261125-155107-compose-local-oauth-issuer.md](adrs/20261125-155107-compose-local-oauth-issuer.md) | Accepted | Compose loopback OAuth2 issuer with a separate container-reachable AuthZEN PDP; partly supersedes `048-authzen-delegation-pip` §1 |
 | [20261125-154231-service-accounts-stored-jwt.md](adrs/20261125-154231-service-accounts-stored-jwt.md) | Accepted, partly superseded | Decision 8's final account-delete sentence replaced by Agent links under [20261211-130600-agent-self-grants-and-service-account-links](adrs/20261211-130600-agent-self-grants-and-service-account-links.md); unrelated bindings unchanged. Service accounts on third-party services: repository port, stored-JWT posture (not a Constitution I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050`, Admin API `3.1.0` |
 | [20261127-130441-object-labels-annotations.md](adrs/20261127-130441-object-labels-annotations.md) | Accepted | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts: strict decoding, reserved prefix, write semantics, migrations `051` and `052`, and no runtime effect. Extends ADR `047-unique-agent-external-id-reconcile` |
@@ -2290,7 +2298,29 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Long-Poll Syncer**: The ExtProc worker that refreshes approval records with the broker ETag protocol.
 
-**Approval Gate**: The ExtProc component that applies cached approvals only after OPA returns `approval_required` for a standalone MCP tool call.
+**Approval Gate**: The ExtProc component that applies human decisions to a standalone MCP tool call. It runs after OPA returns `approval_required`, and it finds an existing decision before each assessment. In the `auto_approve` mode, an assessed call that meets all conditions of an Automatic Approval proceeds without a pending approval.
+
+**Decision Model**: An external model that returns typed answers with probabilities for typed questions about supplied content. It does not generate text. The term is different from the "four-valued decision model" of the policy result in `specs/026-extproc-approval-sync`.
+
+**Organization Context**: The name, the description, and the internal domains of the organization that operates the deployment. The operator writes them one time in the ExtProc configuration. They are trusted context for each question.
+
+**Question Set**: The typed Assessment Questions for each assessed call. The product supplies the default set, and a list in the configuration replaces the full set. The full set is valid, or ExtProc does not start.
+
+**Assessment Question**: A named, typed question (`predicate` or `score`) with fixed text. A higher value shows more risk. It has no text for the approver.
+
+**Tool Definition**: The data that an MCP server lists for one tool: name, description, input schema, and annotations. It is a claim of the server. ExtProc learns it from tool listings, and the broker does not store it.
+
+**Definition Partition**: The local key under which ExtProc keeps the Tool Definitions of one listing: the principal, the agent UUID, and the resource URI of the token exchange, with the grant ID, the grant update time, the granted capability IDs, and the effective scopes of the permit, or else with a local identifier of the exchange result. For an agent subject, the Grant Revision replaces the principal and the grant update time. ExtProc keeps only its SHA-256 digest, and the digest never leaves ExtProc. It is not the `ExchangeResultBinding` and not an OAuth scope.
+
+**Assessment Context**: The document that the Decision Model receives for one call: the Organization Context, the target server name, the Tool Definition, and the tool name and arguments of the call. ExtProc discards it after the call.
+
+**Answer**: The validated result for one Assessment Question, with an answer status and its probabilities.
+
+**Assessment**: The status and the Answers for one call, with the answering model. It is evidence for the policy. The approver does not see it.
+
+**Assessment Function**: The policy function `aib.assessment()`. A policy calls it to ask for the Assessment of the call. It has no argument and always returns an Assessment with a status. ExtProc assesses a call only if the policy evaluation of that call calls the function.
+
+**Automatic Approval**: The outcome in which an assessed call proceeds without a person. Invariant: an `allow` result of an evaluation that called the Assessment Function lets a call proceed without a person only if the mode is `auto_approve`, the status of the Assessment is `complete`, and no permanent denial applies in approval state that is fresh or that ExtProc read again before the forward. A policy cannot disable a condition. The outcome creates no approval record and changes none.
 
 ### OAuth2 Server Mode
 
@@ -2392,7 +2422,7 @@ The conditional legacy public-JWK backfill reports whether this call wrote the t
 
 **OPAInput**: Map-based OPA document constructed by ExtProc for policy evaluation. Starts with the opa-envoy-plugin-compatible base document and adds top-level `type`, `mcp`, and `context` keys so policies can use both Envoy-compatible fields and protocol-specific ExtProc fields.
 
-**OPADecision**: Result of OPA policy evaluation — a structured object with an action (`allow` or `deny`) and an optional `reasons` array of strings. ExtProc parses the configured decision document and includes deny reasons in the 403 response body.
+**OPADecision**: Result of OPA policy evaluation — a structured object with an action (`allow`, `deny`, or `approval_required`), an optional `reasons` array of strings, and an optional `approval_context` with the description and the risk level for the approver. An `allow` result keeps its `approval_context`, because the system rules can keep an assessed call for a person. ExtProc parses the configured decision document and includes deny reasons in the 403 response body. A stopped evaluation, in which the policy asked for an assessment, is not a decision.
 
 **Authorizer**: Interface for evaluating authorization policies in ExtProc. Accepts an `OPAInput` document and returns an `OPADecision`. The production implementation wraps `rego.PreparedEvalQuery` or the OPA SDK depending on policy source. Authorization is disabled by constructing the server with `authorizer == nil`.
 

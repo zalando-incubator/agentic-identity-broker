@@ -80,7 +80,9 @@ gateway. When an OPA policy marks a tool call as `approval_required`, the gatewa
 the call until the user approves it once, for the session, or permanently. This works
 for every agent that goes through the gateway. You must
 [enable approval gating](/docs/guides/token-exchange-gateway#enable-approval-gating)
-together with OPA. Without that policy, the gateway does not ask for approval.
+together with OPA. Without that policy, the gateway does not ask for approval. You can also let
+the policy [ask a decision model](/docs/guides/assess-tool-calls) about each such call. Only if you
+select the `auto_approve` mode can the policy then let a low-risk call proceed without the user.
 
 **Every MCP server must do the OAuth work.** An MCP server that calls a third-party
 service must get, store, encrypt, and refresh that service's tokens for each user. With

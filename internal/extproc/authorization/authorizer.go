@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/assessment"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 )
 
@@ -26,7 +27,8 @@ import (
 // Implementations must be safe for concurrent use.
 type Authorizer interface {
 	// Evaluate evaluates the authorization policy with the given input document.
-	// Returns the decision or an error if evaluation fails.
+	// Returns the decision or an error if evaluation fails. A decision with the outcome
+	// EvaluationAssessmentRequested asks the caller to evaluate again with an assessment.
 	Evaluate(ctx context.Context, input OPAInput) (*OPADecision, error)
 	// Stop releases any resources held by the authorizer (e.g., background goroutines).
 	Stop(ctx context.Context)
@@ -167,7 +169,7 @@ func (a *OPAAuthorizer) Evaluate(ctx context.Context, input OPAInput) (*OPADecis
 		a.logger.ErrorContext(ctx, "opa input conversion error — denying", "error_kind", "input_conversion_failed")
 		traceDecision(ctx, input, ActionDeny, "error", durationMS)
 		a.logAudit(ctx, ActionDeny, nil, durationMS, input, "error")
-		return &OPADecision{Action: ActionDeny, Reasons: []string{"policy evaluation error"}}, nil
+		return &OPADecision{Action: ActionDeny, Reasons: []string{"policy evaluation error"}, Outcome: EvaluationError}, nil
 	}
 	if a.sdkOPA != nil {
 		return a.evaluateSDK(ctx, evalCtx, input, parsed, start)
@@ -179,7 +181,7 @@ func (a *OPAAuthorizer) timeoutDecision(ctx context.Context, input OPAInput, sta
 	durationMS := time.Since(start).Milliseconds()
 	traceDecision(ctx, input, ActionDeny, "timeout", durationMS)
 	a.logAudit(ctx, ActionDeny, nil, durationMS, input, "timeout")
-	return &OPADecision{Action: ActionDeny, Reasons: []string{"evaluation timeout"}}
+	return &OPADecision{Action: ActionDeny, Reasons: []string{"evaluation timeout"}, Outcome: EvaluationTimeout}
 }
 
 // evaluateQuery evaluates using rego.PreparedEvalQuery (path mode).
@@ -187,11 +189,14 @@ func (a *OPAAuthorizer) evaluateQuery(ctx, evalCtx context.Context, input OPAInp
 	rs, err := a.query.Eval(evalCtx, oparego.EvalParsedInput(parsed))
 	durationMS := time.Since(start).Milliseconds()
 
+	if assessment.Requested(err) {
+		return assessmentRequested(ctx, input, durationMS), nil
+	}
 	if err != nil {
 		traceDecision(ctx, input, "deny", "error", durationMS)
 		a.logAudit(ctx, "deny", nil, durationMS, input, "error")
 		a.logger.ErrorContext(ctx, "opa evaluation error — denying", "error_kind", "evaluation_failed", "duration_ms", durationMS)
-		return &OPADecision{Action: "deny", Reasons: []string{"policy evaluation error"}}, nil //nolint:nilerr // an evaluation failure is a deny decision (fail closed)
+		return &OPADecision{Action: "deny", Reasons: []string{"policy evaluation error"}, Outcome: failureOutcome(evalCtx)}, nil //nolint:nilerr // an evaluation failure is a deny decision (fail closed)
 	}
 
 	// Empty ResultSet means the rule is undefined — deny unconditionally to fail closed.
@@ -199,7 +204,7 @@ func (a *OPAAuthorizer) evaluateQuery(ctx, evalCtx context.Context, input OPAInp
 		traceDecision(ctx, input, ActionDeny, "undefined", durationMS)
 		a.logAudit(ctx, ActionDeny, nil, durationMS, input, "undefined")
 		a.logger.WarnContext(ctx, "opa policy result is undefined — treating as deny", "duration_ms", durationMS)
-		return &OPADecision{Action: ActionDeny, Reasons: []string{"policy result is undefined"}}, nil
+		return &OPADecision{Action: ActionDeny, Reasons: []string{"policy result is undefined"}, Outcome: EvaluationUndefined}, nil
 	}
 
 	resultMap, _ := rs[0].Expressions[0].Value.(map[string]any)
@@ -212,23 +217,28 @@ func (a *OPAAuthorizer) evaluateSDK(ctx, evalCtx context.Context, input OPAInput
 	// e.g., "aib.extproc.authz" + "result" → "/aib/extproc/authz/result"
 	decisionPath := "/" + strings.ReplaceAll(a.cfg.Policy.Package, ".", "/") + "/" + a.cfg.Policy.Decision
 
-	dr, err := a.sdkOPA.Decision(evalCtx, opasdk.DecisionOptions{
-		Path:  decisionPath,
-		Input: parsed,
-	})
+	options := opasdk.DecisionOptions{Path: decisionPath, Input: parsed}
+	if assessment.EvaluationFromContext(ctx) != nil {
+		// OPA writes a value that is not its own cache type to the decision log and records nothing in it.
+		evalCtx, options.NDBCache = assessment.WithResultLog(evalCtx)
+	}
+	dr, err := a.sdkOPA.Decision(evalCtx, options)
 	durationMS := time.Since(start).Milliseconds()
 
+	if assessment.Requested(err) {
+		return assessmentRequested(ctx, input, durationMS), nil
+	}
 	if err != nil {
 		if opasdk.IsUndefinedErr(err) {
 			traceDecision(ctx, input, ActionDeny, "undefined", durationMS)
 			a.logAudit(ctx, ActionDeny, nil, durationMS, input, "undefined")
 			a.logger.WarnContext(ctx, "opa policy result is undefined — treating as deny", "duration_ms", durationMS)
-			return &OPADecision{Action: ActionDeny, Reasons: []string{"policy result is undefined"}}, nil
+			return &OPADecision{Action: ActionDeny, Reasons: []string{"policy result is undefined"}, Outcome: EvaluationUndefined}, nil
 		}
 		traceDecision(ctx, input, ActionDeny, "error", durationMS)
 		a.logAudit(ctx, ActionDeny, nil, durationMS, input, "error")
 		a.logger.ErrorContext(ctx, "opa sdk evaluation error — denying", "error_kind", "evaluation_failed", "duration_ms", durationMS)
-		return &OPADecision{Action: ActionDeny, Reasons: []string{"policy evaluation error"}}, nil
+		return &OPADecision{Action: ActionDeny, Reasons: []string{"policy evaluation error"}, Outcome: failureOutcome(evalCtx)}, nil
 	}
 
 	resultMap, _ := dr.Result.(map[string]any)
@@ -239,6 +249,7 @@ func (a *OPAAuthorizer) evaluateSDK(ctx, evalCtx context.Context, input OPAInput
 // emits the audit log, and returns the effective enforcement decision.
 func (a *OPAAuthorizer) finalizeDecision(ctx context.Context, resultMap map[string]any, durationMS int64, input OPAInput) (*OPADecision, error) {
 	decision := ParseDecision(resultMap)
+	decision.Outcome = EvaluationResult
 	auditAction := decision.Action
 	resultCode := "ok"
 	rawAction, _ := resultMap["action"].(string)
@@ -257,10 +268,28 @@ func (a *OPAAuthorizer) finalizeDecision(ctx context.Context, resultMap map[stri
 	return decision, nil
 }
 
+// assessmentRequested reports an evaluation that stopped at aib.assessment(). It is not a
+// decision, so it writes no decision record. A caller that ignores the outcome still denies.
+func assessmentRequested(ctx context.Context, input OPAInput, durationMS int64) *OPADecision {
+	trace.SpanFromContext(ctx).SetAttributes(decisionAttributes(input, "assessment_requested", durationMS)...)
+	return &OPADecision{Action: ActionDeny, Reasons: []string{"assessment requested"}, Outcome: EvaluationAssessmentRequested}
+}
+
+func failureOutcome(evalCtx context.Context) EvaluationOutcome {
+	if evalCtx.Err() != nil {
+		return EvaluationTimeout
+	}
+	return EvaluationError
+}
+
 func traceDecision(ctx context.Context, input OPAInput, action, resultCode string, durationMS int64) {
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("authorization.action", action))
+	trace.SpanFromContext(ctx).SetAttributes(decisionAttributes(input, resultCode, durationMS)...)
+}
+
+func decisionAttributes(input OPAInput, resultCode string, durationMS int64) []attribute.KeyValue {
 	fields := auditDimensions(input)
 	attrs := []attribute.KeyValue{
-		attribute.String("authorization.action", action),
 		attribute.String("authorization.result_code", resultCode),
 		attribute.String("authorization.protocol", string(fields.protocol)),
 		attribute.Int64("authorization.duration_ms", durationMS),
@@ -274,7 +303,7 @@ func traceDecision(ctx context.Context, input OPAInput, action, resultCode strin
 	if fields.targetServerName != "" {
 		attrs = append(attrs, attribute.String("authorization.target_server_name", fields.targetServerName))
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attrs...)
+	return attrs
 }
 
 // Protocol and method are allowlisted. Tool and target-server names are
@@ -317,10 +346,15 @@ func auditDimensions(input OPAInput) auditFields {
 	return fields
 }
 
-// logAudit emits a structured audit log entry per SR-004.
+// logAudit emits a structured audit log entry per SR-004. The entry has the assessment only if the
+// evaluation got one from aib.assessment() in an enabled mode.
 func (a *OPAAuthorizer) logAudit(ctx context.Context, action string, reasons []string, durationMS int64, input OPAInput, resultCode string) {
 	fields := auditDimensions(input)
-	a.logger.InfoContext(ctx, "opa authorization decision",
+	logger := a.logger
+	if mode, assessed, ok := assessment.EvaluationFromContext(ctx).Recorded(); ok {
+		logger = logger.With("assessment_mode", string(mode), "assessment_status", string(assessed.Status), "assessment_answers", assessed)
+	}
+	logger.InfoContext(ctx, "opa authorization decision",
 		"action", action,
 		"reasons", reasons,
 		"tool_name", fields.toolName,
