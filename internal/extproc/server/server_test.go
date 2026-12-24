@@ -2156,6 +2156,12 @@ func TestServer_OPA_AmbiguousMCPMembers_DeniedBeforePolicy(t *testing.T) {
 		{name: "case-folded tool name", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"read","Name":"delete"}}`)},
 		{name: "standalone case-folded arguments", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"dev"},"Arguments":{"env":"prod"}}}`), downstreamArguments: map[string]any{"env": "prod"}, checkDownstream: true},
 		{name: "repeated arguments", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"dev"},"arguments":{"env":"prod"}}}`)},
+		{name: "repeated argument", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"prod","env":"dev"}}}`)},
+		{name: "repeated argument with an escaped name", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"prod","\u0065nv":"dev"}}}`)},
+		{name: "repeated argument in case-folded arguments", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","Arguments":{"env":"prod","env":"dev"}}}`)},
+		{name: "repeated member in an argument", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"target":{"env":"prod","env":"dev"}}}}`)},
+		{name: "repeated member in a list argument", body: []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"targets":[{"env":"prod","env":"dev"}]}}}`)},
+		{name: "batch repeated argument", body: []byte(`[{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"prod","env":"dev"}}}]`)},
 		{name: "batch case-folded arguments", body: []byte(`[{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":{"env":"dev"},"Arguments":{"env":"prod"}}}]`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2181,6 +2187,43 @@ func TestServer_OPA_AmbiguousMCPMembers_DeniedBeforePolicy(t *testing.T) {
 			require.True(t, ok, "ambiguous MCP request must be denied")
 			assert.Equal(t, int32(httpv3.StatusCode_Forbidden), int32(immediate.ImmediateResponse.Status.Code))
 			assert.Zero(t, policyCalls, "ambiguous MCP request must not reach policy")
+		})
+	}
+}
+
+// TestServer_OPA_ArgumentsReachPolicyUnchanged covers arguments that have one name more than once,
+// but not in the same object, and argument values that the policy must get without a change.
+func TestServer_OPA_ArgumentsReachPolicyUnchanged(t *testing.T) {
+	for name, tc := range map[string]struct {
+		arguments string
+		want      any
+	}{
+		"one name in different objects": {`{"env":"dev","targets":[{"env":"a"},{"env":"b"}]}`, map[string]any{
+			"env": "dev", "targets": []any{map[string]any{"env": "a"}, map[string]any{"env": "b"}},
+		}},
+		"names with a different case": {`{"env":"dev","Env":"prod"}`, map[string]any{"env": "dev", "Env": "prod"}},
+		"large number":                {`{"id":9007199254740993}`, map[string]any{"id": json.Number("9007199254740993")}},
+		"null":                        {`null`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []any
+			auth := &mockAuthorizer{evaluateFunc: func(_ context.Context, input authorization.OPAInput) (*authorization.OPADecision, error) {
+				message, _ := input["parsed_body"].(map[string]any)
+				params, _ := message["params"].(map[string]any)
+				got = append(got, params["arguments"])
+				return &authorization.OPADecision{Action: authorization.ActionAllow}, nil
+			}}
+			exchanger := &mockExchanger{exchangeFunc: func(context.Context, string, string) (server.ExchangeResult, error) {
+				return server.ExchangeResult{Token: "exchanged-token"}, nil
+			}}
+			client, cleanup := startTestServerWithAuthorizer(t, exchanger, auth)
+			defer cleanup()
+
+			body := []byte(`{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"deploy","arguments":` + tc.arguments + `}}`)
+			_, bodyResp := sendHeadersThenBody(t, client, map[string]string{":method": "POST"}, body)
+			require.NotNil(t, bodyResp)
+			assert.Nil(t, bodyResp.GetImmediateResponse())
+			assert.Equal(t, []any{tc.want}, got)
 		})
 	}
 }

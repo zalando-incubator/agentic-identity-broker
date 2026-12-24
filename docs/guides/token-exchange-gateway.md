@@ -264,6 +264,10 @@ Keep `default_decision: "deny"`. If a policy result is undefined or evaluation t
 the OPA gate denies the request.
 :::
 
+The gate also denies an MCP message with `403`, before it evaluates the policy, if an object in
+the tool arguments has the same member name more than one time. The policy and the MCP server
+could otherwise use different values for that argument. One such message denies its full batch.
+
 ### Capability-based policy
 
 A capability names one thing an agent may do with a service, such as viewing calendar events.

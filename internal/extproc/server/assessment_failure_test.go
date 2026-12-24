@@ -191,6 +191,19 @@ func (c *settableClock) set(now time.Time) {
 	c.now = now
 }
 
+// TestAssessment_ARepeatedArgumentGetsNoAssessment covers a call whose arguments the model and the
+// MCP server can read in a different way.
+func TestAssessment_ARepeatedArgumentGetsNoAssessment(t *testing.T) {
+	h := newAssessmentHarness(t, modeAutoApprove, nil)
+	h.list("drive", toolsListing("Listed"))
+	got := h.call("always", `{"to":"outside.example.net","to":"example.com"}`)
+	assert.False(t, got.forwarded)
+	assert.Equal(t, http.StatusForbidden, got.status)
+	assert.Empty(t, h.modelRequests())
+	_, creates, _ := h.broker.counts()
+	assert.Zero(t, creates)
+}
+
 // TestAssessment_AddedDelay covers the bound of the delay and the rest of the time budget that a
 // broker read before an automatic approval gets.
 func TestAssessment_AddedDelay(t *testing.T) {

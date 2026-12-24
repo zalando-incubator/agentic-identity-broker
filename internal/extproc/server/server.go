@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"log/slog"
@@ -926,7 +927,10 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 			return nil, errors.New("duplicate MCP object member")
 		}
 		var value any
-		if !params && key == "params" {
+		switch {
+		case params && key == "arguments":
+			value, err = decodeMCPArguments(decoder)
+		case !params && key == "params":
 			var opening json.Token
 			opening, err = decoder.Token()
 			if err != nil {
@@ -938,7 +942,7 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 				}
 				value, err = decodeMCPObject(decoder, true)
 			}
-		} else {
+		default:
 			err = decoder.Decode(&value)
 		}
 		if err != nil {
@@ -954,6 +958,23 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 		return nil, errors.New("invalid MCP object")
 	}
 	return object, nil
+}
+
+// decodeMCPArguments rejects two members with one name at each depth. ExtProc forwards the original
+// body, thus an MCP server that uses the first value would use a value that the policy did not get.
+func decodeMCPArguments(decoder *json.Decoder) (any, error) {
+	var raw json.RawMessage
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, err
+	}
+	if !jsontext.Value(raw).IsValid(jsontext.AllowInvalidUTF8(true)) {
+		return nil, errors.New("duplicate MCP argument")
+	}
+	arguments := json.NewDecoder(bytes.NewReader(raw))
+	arguments.UseNumber()
+	var value any
+	err := arguments.Decode(&value)
+	return value, err
 }
 
 type decodedBatchMessage struct {
