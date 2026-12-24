@@ -33,7 +33,9 @@ main
 ```
 
 `EmptyState` is inside the status region and gets `role={undefined}` and `aria-live={undefined}`, so
-the page has one status region. Its title stays an `h3`, as on the other pages.
+the page has one status region. Its title stays an `h3`, as on the other pages. `Skeleton` also has
+`role="status"` by default. Each placeholder gets `aria-hidden="true"`, `role={undefined}`,
+`aria-label={undefined}`, and `aria-live={undefined}`.
 
 **Entry** (FR-013 to FR-018):
 
@@ -92,6 +94,8 @@ the Tab, Enter, and Space keys and has the focus indicator of the design system 
 ## Layout rules
 
 - At a viewport width of 320 CSS pixels the document and `<main>` have no horizontal scrolling (FE-007).
+- At a viewport width of 1024 CSS pixels or more, the header with the Activity link causes no
+  horizontal scrolling (FE-007).
 - A title, a time, and a name wrap inside the entry. No text is cut off or replaced by an
   ellipsis.
 - With `prefers-reduced-motion: reduce`, no animation runs on the timeline, on an element inside

@@ -294,7 +294,7 @@ activity API (Constitution XI, spec "Component Classification").
 | Need | Design-system part |
 |---|---|
 | "Load older activity", "Try again" | `primitives/Button` |
-| Loading placeholders | `feedback/Skeleton`, hidden from assistive technology; the status region has the text |
+| Loading placeholders | `feedback/Skeleton`, one element for each placeholder, with `aria-hidden="true"` and without its own `role`, `aria-label`, and `aria-live`; the status region has the text |
 | "No activity yet", "Activity is not available." | `feedback/EmptyState` |
 | "Activity could not be loaded.", "Older activity could not be loaded." | `feedback/InlineError` with a `Button` beside it |
 | Entry container | `data-display/Card` or a bordered list item with semantic tokens |
@@ -308,8 +308,9 @@ activity API (Constitution XI, spec "Component Classification").
 
 **Reduced motion** (FE-008, US5.2):
 
-- The placeholders stop their pulse with the `motion-reduce:` variant. The pending control shows
-  text, not the spinner of `Button`.
+- Each placeholder stops its pulse with `motion-reduce:animate-none`. The timeline uses single
+  `Skeleton` elements: with `count` above 1, `Skeleton` gives `className` to its wrapper, and the
+  pulse continues. The pending control shows text, not the spinner of `Button`.
 - `AppLayout` wraps every page in the class `animate-fade-in-up`, which moves and fades the page
   content for 0.6 s. No rule switches it off for the reduced-motion preference. The timeline is
   inside that wrapper, so it moves on each visit. The feature adds one rule to
@@ -321,9 +322,25 @@ activity API (Constitution XI, spec "Component Classification").
 **Header at 320 CSS pixels** (FE-007, US5.1): the `Header` function of `AppLayout.tsx` is about
 650 pixels wide in a 320 pixel viewport. Its title renders larger than its `text-base` class, and
 its user block does not shrink. Below `md`, the feature hides the name and email, removes the
-padding and border of the user block, reduces the gap, and applies the `text-base` size to the
-title. This is the minimum correction for the feature path. Approval item HEADER in
+padding and border of the user block, and reduces the gap. Below `xl`, it applies the `text-base`
+size to the title. This is the minimum correction for the feature path. Approval item HEADER in
 [plan.md](./plan.md#approval-items).
+
+**Header with four links** (FE-007, US5.1): measured in Chromium with the built web UI, a mocked
+API, and the name and email `user@example.com`. The width depends on the length of the name.
+
+| Header | Width that the document needs from `md` |
+|---|---|
+| Three links (before the feature) | 993 pixels |
+| Four links, large title | 1070 to 1078 pixels |
+| Four links, `text-base` title below `xl` | 855 pixels |
+
+The smaller title starts at `xl` and not at `lg`, because the header with the large title does not
+fit at 1024 pixels. The overflow from 768 to about 854 pixels stays with #781.
+
+**Alternative considered**: Hide the name and email below `lg` also. The header then fits at every
+measured width, but every page loses the name and email at more widths. The maintainer chose the
+smaller title only.
 
 **Alternative considered**: Leave the page animation and limit US5.2 to elements inside the
 timeline. Rejected: the user sees the timeline move, and FE-008 allows no animation of it.
@@ -391,8 +408,8 @@ the 22 acceptance scenarios. A page object `tests/e2e/pages/activity_page.go` ho
   a request, as `selection_preservation_test.go` does for other operations. The same handler
   counts the requests (US2.1, US2.4, US3.2, US3.3, US4.3).
 - **Rendering**: the suite already sets the locale `en-US`, the time zone UTC, and a viewport of
-  1280 pixels. US5.1 sets 320 pixels. US5.2 uses `EmulateMedia` with reduced motion and reads
-  `document.getAnimations()`.
+  1280 pixels. US5.1 sets 320 pixels, then 1024 pixels. US5.2 uses `EmulateMedia` with reduced motion and reads
+  `document.getAnimations()` in each loading state and after each response.
 
 No scenario needs a new production API. The test plan with the mapping table is in
 [plan.md](./plan.md#testing-strategy).
@@ -443,7 +460,7 @@ so `docs/reference/telemetry.md` does not change.
 ## R17 — Findings outside the feature
 
 These findings are not tasks of this feature (Constitution, Feature Scope & Deferred Findings).
-The maintainer decides whether to file an issue for each.
+The maintainer decides whether to file an issue for each. Findings 5 and 6 have an approved issue.
 
 1. `web/src/components/layout/Header.tsx` is not used by the application. The navigation is the
    `Header` function in `AppLayout.tsx`. The unused file has an old list of links and its own test.
@@ -454,3 +471,9 @@ The maintainer decides whether to file an issue for each.
    page entry animation only, because the timeline needs it.
 4. The repository builds and checks Storybook in no CI job. R13 adds a check for the stories of
    this feature only.
+5. The header is too wide at viewport widths from 768 to about 990 pixels. R12 reduces the range
+   but does not remove it
+   ([#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781)).
+6. The API client drops the status of `400`, `422`, and `429` responses
+   ([#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782)). R8 handles an
+   absent status.

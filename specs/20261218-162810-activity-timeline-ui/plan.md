@@ -31,7 +31,7 @@ and one ADR for the Preview Flag mechanism
 **Testing**: Vitest 4 with React Testing Library and jsdom (`just web-test`). Ginkgo with Playwright Go in `tests/e2e/frontend/` on embedded PostgreSQL, without Docker (`just test-e2e-frontend`). Storybook 10 stories, checked as portable stories in Vitest ([research R13](./research.md#r13--storybook-story-and-its-accessibility-check)).
 **Target Platform**: The browsers of the existing web UI. The broker Deployment and ExtProc are not changed.
 **Project Type**: web. Frontend only; the backend is not changed.
-**Performance Goals**: The first entries are visible within 2 seconds on a normal connection (SC-002). The flag library adds 9.4 kB (gzip) to the main bundle. The Activity page is a lazy route bundle.
+**Performance Goals**: The first entries are visible within 2 seconds without network throttling (SC-002). The flag library adds 9.4 kB (gzip) to the main bundle. The Activity page is a lazy route bundle.
 **Constraints**: At most 25 entries for each request, at most 200 entries on the page, at most one pending activity request, no activity request while the flag is off, no activity data in persistent browser storage, WCAG 2.1 AA, and no horizontal scrolling at 320 CSS pixels.
 **Scale/Scope**: One route, one page, one timeline component with its entry and footer parts, two hooks, one API method, one Preview Flag, 22 browser acceptance scenarios.
 
@@ -51,7 +51,7 @@ approved each item as recommended on 2026-12-24.
 | PARAM | A parameter that FR-006 ignores stays in the address. Only an applied parameter is removed. | [research R4](./research.md#r4--reading-the-parameter-and-changing-the-address) | Approved 2026-12-24 |
 | A11Y | The automated accessibility check of FR-032 and SC-008 is a Vitest run of the stories. It does not measure color contrast. Contrast is checked one time in the accessibility panel of Storybook. No Storybook job is added to CI. | [research R13](./research.md#r13--storybook-story-and-its-accessibility-check) | Approved 2026-12-24 |
 | MOTION | One CSS rule switches off the page entry animation of `AppLayout` for the reduced-motion preference. The rule applies to every page, not only to `/activity`. | [research R12](./research.md#r12--design-system) | Approved 2026-12-24 |
-| HEADER | Below the `md` width, the shared header hides the user's name and email, keeps the avatar, and uses a smaller title and gap. This applies to every page. Without it, each page is wider than 320 CSS pixels. Navigation at narrow widths stays with #131. | [research R12](./research.md#r12--design-system) | Approved 2026-12-24 |
+| HEADER | Below the `md` width, the shared header hides the user's name and email, keeps the avatar, and uses a smaller gap. Below the `xl` width (1280 pixels), it uses a smaller title. This applies to every page. Without it, each page is wider than 320 CSS pixels, and the Activity link causes horizontal scrolling at 1024 pixels. Navigation at narrow widths stays with #131. | [research R12](./research.md#r12--design-system) | Approved 2026-12-24; title below `xl` instead of `md` approved 2026-12-24 |
 | RED-US2.1 | US2.1 describes the default state (no link, no page, no request). This is also the state before the feature, so its test passes before the implementation. | [Complexity Tracking](#complexity-tracking) | Accepted 2026-12-24 |
 
 The feature changes no API, so Principle X needs no API confirmation.
@@ -103,13 +103,13 @@ story is next to the timeline component, and Storybook gets one more story patte
 Go file under `internal/` or `cmd/`, so `docs/reference/telemetry.md` does not change and no
 `contracts/observability.md` is necessary. The new Go test code follows `tests/AGENTS.md`.
 
-**Feature scope**: Each planned change traces to a requirement of the spec. Four findings outside
+**Feature scope**: Each planned change traces to a requirement of the spec. Six findings outside
 the feature are in [research R17](./research.md#r17--findings-outside-the-feature). They are not
 tasks.
 
-**Future Work**: The maintainer approved an issue for each of these findings outside the feature:
+**Future Work**: The maintainer approved an issue for two of these findings:
 
-- [#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781): the header is too wide at viewport widths from 768 to about 990 pixels.
+- [#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781): the header is too wide at viewport widths from 768 to about 990 pixels. With this feature, the range is 768 to about 854 pixels.
 - [#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782): the API client drops the status of `400`, `422`, and `429` responses.
 
 **Result before Phase 0**: Pass. One recorded exception (US2.1 red phase).
@@ -154,6 +154,7 @@ web/src/services/flags/                                 # new
 web/src/components/flags/PreviewFlagsProvider.tsx       # new: one evaluation for each page load
 web/src/hooks/usePreviewFlag.ts                         # new: the one way to ask for a flag
 web/src/hooks/useActivityTimeline.ts                    # new: timeline state and request rules
+web/src/hooks/index.ts, web/src/types/index.ts          # barrel exports
 web/src/types/activity.ts                               # new: types of the activity contract
 web/src/services/api/activity.ts                        # new: activityApi.list
 web/src/services/api/index.ts                           # barrel export
@@ -165,7 +166,7 @@ web/src/components/activity/                            # new
 ├── ActivityTimeline.stories.test.tsx                   # stories as tests, accessibility
 └── *.test.ts, *.test.tsx
 web/src/pages/ActivityPage.tsx                          # new: lazy route component
-web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on; header fits 320 pixels
+web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on; header fits 320 and 1024 pixels
 web/src/styles/index.css                                # reduced-motion rule for the entry animation
 tests/e2e/frontend/activity_timeline_test.go            # new: 22 scenarios
 tests/e2e/pages/activity_page.go                        # new: page object
@@ -208,7 +209,7 @@ exercise.
 | **Phase 8** | Story and documents | Customizable | Storybook story with its test (FR-032), end-user page (FR-033) |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** | Documents of research R16, `just check`, the full gate |
 
-- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link and the narrow-width classes of the header to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, and one CSS rule.
+- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link and the width classes of the header to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, and one CSS rule.
 - [x] Phase 2.7 (entity boilerplate): skip. The feature adds no domain entity, no port, no repository, and no handler.
 
 ## Detailed Implementation Phases
@@ -312,7 +313,7 @@ an error body in the output, and no state change after unmount.
 Check the wrap rules of the entry and the footer area at 320 pixels. Add the `motion-reduce`
 variants to the placeholders and the reduced-motion rule for the entry animation in
 `web/src/styles/index.css` (approval item MOTION). Make the shared header fit 320 pixels below the
-`md` width (approval item HEADER).
+`md` width, and use the smaller title below the `xl` width (approval item HEADER).
 
 **Exit**: US5.1 and US5.2 pass.
 
@@ -332,7 +333,7 @@ Complete the documents of [research R16](./research.md#r16--documents-that-chang
 `just test-e2e-frontend`, the [quickstart](./quickstart.md), and the full gate of
 `CONTRIBUTING.md`. Check each story in the accessibility panel of Storybook one time, including
 color contrast. Check that the ADR, `ARCHITECTURE.md`, and the code agree. Check that
-`git diff main` shows no change under `api/`, `charts/`, `migrations/`, `internal/`, `cmd/`,
+`git diff --merge-base origin/main` shows no change under `api/`, `charts/`, `migrations/`, `internal/`, `cmd/`,
 `configs/`, and `examples/config/`. Report every check that did not run.
 
 **Exit**: All 22 scenarios pass, the compliance checks are complete, and the feature includes no
@@ -387,8 +388,8 @@ precondition (ledger on, ledger off) → one `It` for each scenario. Each `It` h
 | US4.2 | `It("should keep the entries when a request for older activity fails")` | 30 seeded; request for older activity answered with `500`, then continued | `activity_older_request_failed`, `activity_older_request_retried` |
 | US4.3 | `It("should show that activity is not available when the ledger is off")` | Broker with `domain_events.enabled: false`; request counter | `activity_not_available` |
 | US4.4 | `It("should ignore a response that arrives after the user left the page")` | Held first request, then `500` after the user selected "Agent Delegations" | `activity_left_page_no_error` |
-| US5.1 | `It("should work at a viewport width of 320 CSS pixels")` | 30 seeded; viewport 320 pixels; scroll widths of the document, `<main>`, the footer area, and each entry | `activity_narrow_viewport` |
-| US5.2 | `It("should run no animation with the reduced-motion preference")` | 30 seeded; `EmulateMedia`; `document.getAnimations()` | `activity_reduced_motion` |
+| US5.1 | `It("should work at viewport widths of 320 and 1024 CSS pixels")` | 30 seeded; viewport 320 pixels; scroll widths of the document, `<main>`, the footer area, and each entry; then viewport 1024 pixels, the Activity link, and the scroll width of the document | `activity_narrow_viewport`, `activity_navigation_1024` |
+| US5.2 | `It("should run no animation with the reduced-motion preference")` | 30 seeded; `EmulateMedia`; `document.getAnimations()` while the held first request is pending, after it, while the held request for older activity is pending, and after it | `activity_reduced_motion` |
 
 **Red Phase Requirements**: As in the plan template. No `XIt`, `PIt`, or `Skip()`. Assertions
 target the address, the navigation, visible text, roles, focus, the number of entries, and the
@@ -435,6 +436,7 @@ number of requests.
 - `web/src/App.test.tsx`: the route with the flag on and off.
 - `web/src/services/api/activity.test.ts`: query, abort signal, no cache.
 - `web/src/components/activity/presentation.test.ts`: title, time, reference groups.
+- `web/src/components/activity/TimelineEntry.test.tsx`: entry structure, names as text, no identifier, no control.
 - `web/src/hooks/useActivityTimeline.test.ts`: every transition and request rule.
 - `web/src/components/activity/ActivityTimeline.test.tsx`: states, texts, roles, focus, announcements.
 - `web/src/components/activity/ActivityTimeline.stories.test.tsx`: each story renders without an accessibility violation.

@@ -95,12 +95,14 @@ contrast.
 ## 5. Checks that nothing else changed
 
 ```bash
-git diff --stat main -- api/ charts/ migrations/ internal/ cmd/ configs/ examples/config/
+git fetch origin main
+git diff --merge-base --stat origin/main -- api/ charts/ migrations/ internal/ cmd/ configs/ examples/config/
 just check
 just openapi-validate
 ```
 
-Expected: the `git diff` prints nothing (FR-008, API-001). `just check` and
+Expected: the `git diff` prints nothing (FR-008, API-001). It compares with the merge base, so later
+commits on `main` do not appear. `just check` and
 `just openapi-validate` pass.
 
 ## Where the details are

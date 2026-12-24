@@ -6,7 +6,7 @@
 **Tests**: Mandatory red-green-refactor under Principles VIII and XIII. A test is written before the behavior that it exercises. A red test compiles and fails on a real assertion. Each group of tests follows a compiling scaffold. Red-run evidence is not required.
 **Format**: `- [ ] T001 [P?] [USn?] Description with file path`. Paths are repository-relative.
 **Organization**: Phase 2 and Phase N keep the required template sections. User Stories 1 and 2 are both P1. User Story 2 comes first (Phase 3), because User Story 1 needs the route and the flag (plan.md, Dependencies).
-**Skipped phases**: Phase 0 (no refactoring: the feature adds modules and changes four existing web files by a few lines) and Phase 2.7 (no new entity). Phase 2g does not apply: the feature adds no log record, span, or metric, and changes no Go file under `internal/` or `cmd/`.
+**Skipped phases**: Phase 0 (no refactoring: the feature adds modules and changes existing web files by a few lines) and Phase 2.7 (no new entity). Phase 2g does not apply: the feature adds no log record, span, or metric, and changes no Go file under `internal/` or `cmd/`.
 **Parallel rule**: `[P]` applies only after the task's stated prerequisites and only between tasks that change different files.
 **Names**: Module, function, and type names are those of `contracts/preview-flag.md` (Module interface) and `contracts/activity-timeline-ui.md` (Component interface). Visible texts are those of `contracts/activity-timeline-ui.md` (States and texts). A task does not repeat them.
 
@@ -21,7 +21,7 @@ Out of scope, by `spec.md`: wording for single event types, details, and links (
 (#131), automatic refresh, and any change to the broker, its configuration, the Helm chart, or an
 API.
 
-A finding outside this scope is reported to the user and is not fixed here. The four findings of
+A finding outside this scope is reported to the user and is not fixed here. The six findings of
 research R17 are not tasks.
 
 **Validation ownership**: `just web-test` needs Node.js only. `just test-e2e-frontend` builds the
@@ -71,7 +71,7 @@ unvalidated.
 
 **Constitution Reference**: Principles IV and X
 
-- [ ] T008 Confirm that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` need no change. Check the Requests section of `specs/20261218-162810-activity-timeline-ui/contracts/activity-timeline-ui.md` against the operation `GET /api/me/activity` of `api/enduser/openapi.yaml` (version `3.3.0`): the parameters `limit` and `cursor`, the members `data` and `next_cursor`, and the statuses `400`, `401`, and `404`. Correct a difference in the contract of the feature, not in the OpenAPI file. The feature changes no operation, so no API confirmation is necessary (API-001, API-002, Principle X)
+- [ ] T008 Confirm that `api/enduser/openapi.yaml` and `api/admin/openapi.yaml` need no change. Check the Requests section of `specs/20261218-162810-activity-timeline-ui/contracts/activity-timeline-ui.md` against the operation `GET /api/me/activity` of `api/enduser/openapi.yaml` (End-User API 2.4.0 or later): the parameters `limit` and `cursor`, the members `data` and `next_cursor`, and the statuses `400`, `401`, and `404`. Correct a difference in the contract of the feature, not in the OpenAPI file. The feature changes no operation, so no API confirmation is necessary (API-001, API-002, Principle X)
 
 **Checkpoint**: The page uses the released contract as it is.
 
@@ -102,8 +102,8 @@ unvalidated.
 - [ ] T015 Create `tests/e2e/frontend/activity_timeline_test.go` with `Describe("Activity timeline")`, one `Context` for each user story and precondition, and one `It` for each of US1.1 to US1.6. Use the descriptions, data, and screenshot names of the scenario mapping of `plan.md`, and the comment `// Scenario USx.y from specs/20261218-162810-activity-timeline-ui/spec.md (User Story x)`. Each scenario builds its broker with `bootstrap.NewTestServerBuilder` on `GetTestStorage()` with the ledger on (T012), stores occurrences with `helpers.AppendDomainEvent` for `fixtures.DefaultPrincipal()`, and switches the flag on by a visit with `feature.activity=on`. The file uses no new production symbol. Requires T012 to T014 (Principle XIII, US1.1 to US1.6)
 - [ ] T016 Add one `It` for each of US2.1 to US2.6 to `tests/e2e/frontend/activity_timeline_test.go`. US2.1, US2.4: the request counter is 0. US2.2: the address is `/delegations?ref=mail`, and Back does not reach an address with the parameter. US2.3: a new page of the same browser context. US2.5: first assert that Alice's navigation has the Activity link, then open a second context for `fixtures.AnotherPrincipal()`. US2.6: the four addresses, first with the flag off, then with the flag on (Principle XIII, FR-001 to FR-007)
 - [ ] T017 Add one `It` for each of US3.1 to US3.4 to `tests/e2e/frontend/activity_timeline_test.go`: 30 and 201 seeded revocations, one for each minute; the request counter (1 request for older activity in US3.2, 8 requests in US3.3); each entry one time; DOM node identity and position of entry 25, focus on entry 26, and the status text in US3.4. US3.2 activates the control two times with the Enter key. (Principle XIII, FR-023 to FR-029, FE-005, FE-006)
-- [ ] T018 Add one `It` for each of US4.1 to US4.4 to `tests/e2e/frontend/activity_timeline_test.go`. US4.3 is in a `Context` whose broker has the ledger off (T012) and uses no interception; its request counter is 1. US4.4 holds the first request, selects "Agent Delegations", and then answers `500`. It asserts that the request was received before it leaves the page. (Principle XIII, FR-021, FR-022, FR-025, FR-030)
-- [ ] T019 Add one `It` for each of US5.1 and US5.2 to `tests/e2e/frontend/activity_timeline_test.go`. US5.1: a viewport of 320 CSS pixels; for the document, `<main>` (it has its own horizontal scrolling), the footer area, and each entry, the scroll width is not larger than the client width. US5.2: `EmulateMedia` with reduced motion and an empty `document.getAnimations()` after the first response, while a held request for older activity is pending, and after older activity is loaded (Principle XIII, FE-007, FE-008)
+- [ ] T018 Add one `It` for each of US4.1 to US4.4 to `tests/e2e/frontend/activity_timeline_test.go`. US4.3 is in a `Context` whose broker has the ledger off (T012) and uses no interception; its request counter is 1. US4.4 holds the first request, selects "Agent Delegations", and then answers `500`. It asserts that the request was received before it leaves the page. (Principle XIII, FR-021, FR-022, FR-025, FR-030, SC-007)
+- [ ] T019 Add one `It` for each of US5.1 and US5.2 to `tests/e2e/frontend/activity_timeline_test.go`. US5.1: a viewport of 320 CSS pixels; for the document, `<main>` (it has its own horizontal scrolling), the footer area, and each entry, the scroll width is not larger than the client width. Then, at a viewport of 1024 CSS pixels, the Activity link is visible, and the scroll width of the document is not larger than its client width. US5.2: `EmulateMedia` with reduced motion and an empty `document.getAnimations()` while a held first request is pending and the loading placeholders are visible, after the first response, while a held request for older activity is pending, and after older activity is loaded (Principle XIII, FE-007, FE-008)
 - [ ] T020 Run `just web-build` and `ginkgo -v --focus "Activity timeline" ./tests/e2e/frontend/`. Check that 21 scenarios fail on a real assertion and that US2.1 passes (approval item RED-US2.1), with no `XIt`, `PIt`, or `Skip()`, no placeholder assertion, and no comment about a red phase. Record no run output. Write the line of each `It` into the scenario mapping of `specs/20261218-162810-activity-timeline-ui/plan.md` (Principles VIII and XIII, plan.md Complexity Tracking)
 - [ ] T021 Review Journeys 1 to 5 of `specs/20261218-162810-activity-timeline-ui/spec.md` against the scenarios that they name: the configuration excerpts, the HTTP exchanges against `api/enduser/openapi.yaml`, and each Wireloom source against its SVG in `specs/20261218-162810-activity-timeline-ui/wireframes/` (`just render-wireframes` gives no difference). The feature has no JWT output (Principle XIV)
 
@@ -130,7 +130,7 @@ unvalidated.
 ### Group b: Activity contract (contracts/activity-timeline-ui.md, Component interface)
 
 - [ ] T029 [P] Add the types of the contract to `web/src/types/activity.ts` for data-model.md `Activity Page.data`, `Activity Page.next_cursor`, `Activity Entry.id`, `Activity Entry.event`, `Activity Entry.occurred_at`, `Activity Entry.attributes.references`, `Event Reference.type`, `Event Reference.id`, and `Event Reference.display_name`, and export them from `web/src/types/index.ts`. Add a compiling scaffold to `web/src/services/api/activity.ts`: `ACTIVITY_PAGE_SIZE` (data-model.md Constants, "Entries for each request") and `activityApi.list`, which resolves to a page without entries and sends no request (API-002, Principle VIII)
-- [ ] T030 Write `web/src/services/api/activity.test.ts`, as `web/src/services/api/sessions.test.ts` does for its service: the first request has the query `limit=25` only; a request with a cursor has `limit=25` and the cursor as received, also for a cursor with `+`, `/`, and `=` characters; no other parameter and no value that selects a user; the `AbortSignal` reaches the request; the method reads and writes no `apiCache` entry; the body of a `200` response is the result; a request that fails with `401`, `404`, or `500`, or without a response, rejects with the `ApiError` of the existing interceptor and its status; a `400` rejects, and the test expects no status. Requires T029 (FR-012, FR-027, FR-031, SR-005, research R8)
+- [ ] T030 Write `web/src/services/api/activity.test.ts`, as `web/src/services/api/sessions.test.ts` does for its service: the first request has the query `limit=25` only; a request with a cursor has `limit=25` and the cursor as received, also for a cursor with `+`, `/`, and `=` characters; no other parameter and no value that selects a user; the `AbortSignal` reaches the request; the method reads and writes no `apiCache` entry; the body of a `200` response is the result; a request that fails with `401`, `404`, or `500`, or without a response, rejects with the `ApiError` of the existing interceptor and its status; a `400` rejects, and the test makes no assertion about its status (#782). Requires T029 (FR-012, FR-027, FR-031, SR-005, research R8)
 - [ ] T031 Implement `activityApi.list` in `web/src/services/api/activity.ts` through the existing `apiClient`, and export it from `web/src/services/api/index.ts`. Requires T030 (FR-012, FR-027, API-002)
 
 ### Foundation check
@@ -178,17 +178,17 @@ unvalidated.
 
 ### Tests for User Story 1 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T041 [P] [US1] Write the table-driven `web/src/components/activity/presentation.test.ts` for data-model.md `Generic Timeline Entry.id`, `Generic Timeline Entry.title` (known and unknown identifiers, `.` and `_`), `Generic Timeline Entry.instant`, `Generic Timeline Entry.time`, `Generic Timeline Entry.groups`, `Reference Group.label`, and `Reference Group.names`, and for each rule under "Validation" of that section. The time cases compare with the `Intl.DateTimeFormat` output of the test runtime for the locale `en-US` and the time zone UTC and do not depend on the white-space character before "AM" (FR-013 to FR-016, API-002, research R10)
+- [ ] T041 [P] [US1] Write the table-driven `web/src/components/activity/presentation.test.ts` for data-model.md `Generic Timeline Entry.id`, `Generic Timeline Entry.title` (known and unknown identifiers, `.` and `_`), `Generic Timeline Entry.instant`, `Generic Timeline Entry.time`, `Generic Timeline Entry.groups`, `Reference Group.label`, and `Reference Group.names`, and for each rule under "Validation" of that section. The time cases compare with the `Intl.DateTimeFormat` output of the test runtime for the locale `en-US` and the time zone UTC and do not depend on the white-space character before "AM" (FR-013 to FR-016, FE-010, SC-005, API-002, research R10)
 - [ ] T042 [P] [US1] Write `web/src/components/activity/TimelineEntry.test.tsx` for the Entry part of the Page structure of `contracts/activity-timeline-ui.md`: the list item with its `data-testid` and `tabindex`, the title as text and not as a heading, the `time` element with the `datetime` attribute equal to `occurred_at`, one `dt`/`dd` pair for each group with the names separated by ", ". The name `<img src=x onerror=alert(1)>Analyst` is a text node and creates no `img` element. For an entry with `agent_id`, `grant_id`, and reference IDs, the output has no UUID. The entry has no link and no control (FR-013, FR-015 to FR-018, SR-004, FE-003, US1.3, US1.4)
 - [ ] T043 [P] [US1] Write `web/src/hooks/useActivityTimeline.test.ts` with a mocked `activityApi` for the first request and data-model.md `Timeline State.status`, `Timeline State.entries`, and `Timeline State.cursor`: mounting sends one request without a cursor; the status is `loading` while it is pending; a response without entries gives `empty`, also when it has a cursor; entries with a cursor give `ready`; entries without a cursor give `end`; the entries keep the response order (FR-013, FR-019, FR-020, FR-027, FR-031, research R9)
 - [ ] T044 [P] [US1] Write `web/src/components/activity/ActivityTimeline.test.tsx` for the rows Loading, No activity, End of history, and "Entries, older exist" (list only) of States and texts in `contracts/activity-timeline-ui.md`: the `role="status"` region is in the page in every state; `loading` shows placeholders that are hidden from assistive technology, the status "Loading activity", and not "No activity yet"; `empty` shows its two texts, no list, no footer area, and no control; `end` and `ready` show one `ol` with `role="list"` and its `data-testid`, with one item for each entry in order; `end` shows "No older activity" in the footer area. Exactly one element has `role="status"` in every state. (FR-019, FR-020, FR-026, FE-003, FE-006, US1.2, US1.5)
 
 ### Implementation for User Story 1
 
-- [ ] T045 [P] [US1] Implement the three presentation functions in `web/src/components/activity/presentation.ts` for data-model.md `Generic Timeline Entry.id`, `Generic Timeline Entry.title`, `Generic Timeline Entry.instant`, `Generic Timeline Entry.time`, `Generic Timeline Entry.groups`, `Reference Group.label`, and `Reference Group.names`, with `Intl.DateTimeFormat` and `Intl.Collator` (research R10). Read `attributes.references` only. Requires T041 (FR-013 to FR-016)
+- [ ] T045 [P] [US1] Implement the three presentation functions in `web/src/components/activity/presentation.ts` for data-model.md `Generic Timeline Entry.id`, `Generic Timeline Entry.title`, `Generic Timeline Entry.instant`, `Generic Timeline Entry.time`, `Generic Timeline Entry.groups`, `Reference Group.label`, and `Reference Group.names`, with `Intl.DateTimeFormat` and `Intl.Collator` (research R10). Read `attributes.references` only. Requires T041 (FR-013 to FR-016, FE-010, SC-005)
 - [ ] T046 [US1] Implement `TimelineEntry` in `web/src/components/activity/TimelineEntry.tsx` with the parts and tokens of T010 and T011. Every text from a response is a text node: no `dangerouslySetInnerHTML`, no link from a name, and no name in a `style` or `className`. Requires T042 and T045 (FR-017, FR-018, SR-004, FE-002, research R11)
 - [ ] T047 [P] [US1] Implement the reducer and the first request of `useActivityTimeline` in `web/src/hooks/useActivityTimeline.ts` for data-model.md `Timeline State.status`, `Timeline State.entries`, and `Timeline State.cursor`. The cursor stays inside the hook; it is not a member of the exported `TimelineState` of the contract. The hook writes nothing to storage, the response cache, the address, or the console. Export the hook from `web/src/hooks/index.ts`. Requires T043 (FR-019, FR-020, FR-027, FR-031, SR-005, research R9)
-- [ ] T048 [US1] Implement the states `loading`, `empty`, `end`, and `ready` of `ActivityTimeline` in `web/src/components/activity/ActivityTimeline.tsx` with `Skeleton`, `EmptyState`, and the list of `TimelineEntry` items keyed by the entry `id`. The component makes no request and reads no flag. Requires T044 and T046. Render `EmptyState` inside the status region without its own `role` and `aria-live`. (FR-013, FR-019, FR-020, FR-026, FE-003, research R11 to R13)
+- [ ] T048 [US1] Implement the states `loading`, `empty`, `end`, and `ready` of `ActivityTimeline` in `web/src/components/activity/ActivityTimeline.tsx` with `Skeleton`, `EmptyState`, and the list of `TimelineEntry` items keyed by the entry `id`. The component makes no request and reads no flag. Requires T044 and T046. Render `EmptyState` inside the status region without its own `role` and `aria-live`. Render each placeholder as a single `Skeleton` (no `count`) with `aria-hidden="true"` and without its own `role`, `aria-label`, and `aria-live`. (FR-013, FR-019, FR-020, FR-026, FE-003, research R11 to R13)
 - [ ] T049 [US1] Join `useActivityTimeline` and `ActivityTimeline` in `web/src/pages/ActivityPage.tsx`. Requires T047 and T048 (FR-011, FR-012)
 - [ ] T050 [US1] Run `just web-test`, `just web-build`, and `ginkgo -v --focus "Activity timeline" ./tests/e2e/frontend/`. US1.1 to US1.6 and US2.1 to US2.6 pass (plan.md Phase 4 exit)
 
@@ -225,7 +225,7 @@ unvalidated.
 
 ### Tests for User Story 4 [MANDATORY - Principle VIII] ⚠️
 
-- [ ] T056 [P] [US4] Add to `web/src/hooks/useActivityTimeline.test.ts`, for the status values `failed`, `notAvailable`, and `olderFailed` of data-model.md `Timeline State.status` and for each row of Response handling in `contracts/activity-timeline-ui.md`: a first request with `404` gives `notAvailable`; with `400`, `401`, `500`, a time-out, or no connection it gives `failed`; a request for older activity with `400`, `404`, `500`, a time-out, or no connection gives `olderFailed` and keeps the entries and the cursor; `retry` from `failed` sends the first request without a cursor; `retry` from `olderFailed` sends the same cursor; `retry` does nothing in another state or while a request is pending; unmounting aborts the pending request; a response or a failure after the unmount, or of a replaced request, changes no state. With spies: the hook calls no `localStorage`, `sessionStorage`, `apiCache`, `history`, or `console` function in any transition. The mocked `400` has no `status` member, as the interceptor gives it. (FR-021, FR-022, FR-025, FR-027, FR-030, SR-005, US4.4, research R9)
+- [ ] T056 [P] [US4] Add to `web/src/hooks/useActivityTimeline.test.ts`, for the status values `failed`, `notAvailable`, and `olderFailed` of data-model.md `Timeline State.status` and for each row of Response handling in `contracts/activity-timeline-ui.md`: a first request with `404` gives `notAvailable`; with `400`, `401`, `500`, a time-out, or no connection it gives `failed`; a request for older activity with `400`, `404`, `500`, a time-out, or no connection gives `olderFailed` and keeps the entries and the cursor; `retry` from `failed` sends the first request without a cursor; `retry` from `olderFailed` sends the same cursor; `retry` does nothing in another state or while a request is pending; unmounting aborts the pending request; a response or a failure after the unmount, or of a replaced request, changes no state. With spies: the hook calls no `localStorage`, `sessionStorage`, `apiCache`, `history`, or `console` function in any transition. The mocked `400` has no `status` member, as the interceptor gives it. (FR-021, FR-022, FR-025, FR-027, FR-030, SR-005, SC-007, US4.4, research R9)
 - [ ] T057 [P] [US4] Add to `web/src/components/activity/ActivityTimeline.test.tsx`, for the rows First request failed, Not available, and Older request failed of States and texts and for the rows "Older request failed", "First request failed", and `"Try again" after a failed first request` of Focus and announcements in `contracts/activity-timeline-ui.md`: `failed` shows its text as an alert and the button "Try again", which calls `onRetry`, with no list and no footer area, and focus does not move; `notAvailable` shows its two texts, no control, and no heading "Page Not Found"; `olderFailed` keeps the entries, shows its alert and "Try again" in the footer area, and has focus on "Try again"; after "Try again" from `failed`, focus is on the timeline region (FR-021, FR-022, FR-025, SR-007, FE-005, FE-006, US4.1 to US4.3)
 
 ### Implementation for User Story 4
@@ -240,9 +240,9 @@ unvalidated.
 
 ## Phase 7: User Story 5 - The page works at a narrow width and without motion (Priority: P3)
 
-**Goal**: No horizontal scrolling at 320 CSS pixels, and no animation of the timeline with the reduced-motion preference.
+**Goal**: No horizontal scrolling at 320 CSS pixels and at 1024 CSS pixels or wider, and no animation of the timeline with the reduced-motion preference.
 
-**Independent Test**: Open `/activity` in a 320 CSS pixel wide viewport, and with the reduced-motion preference set.
+**Independent Test**: Open `/activity` in a 320 and in a 1024 CSS pixel wide viewport, and with the reduced-motion preference set.
 
 ### Tests for User Story 5 [MANDATORY - Principle VIII] ⚠️
 
@@ -253,8 +253,8 @@ shows the wrap rule in Storybook.
 ### Implementation for User Story 5
 
 - [ ] T061 [P] [US5] Check the wrap rules of `web/src/components/activity/TimelineEntry.tsx` against Layout rules of `contracts/activity-timeline-ui.md`: the title, the time, and the names wrap inside the entry (`break-words`, `min-w-0`), and no entry text uses `truncate`. Correct a difference (FE-007, US5.1, research R12)
-- [ ] T061a [P] [US5] In the `Header` function of `web/src/components/layout/AppLayout.tsx`, below the `md` width only: hide the name and email, keep the avatar, remove the left padding and border of the user block, use `gap-4`, and apply the `text-base` size to the title (`max-md:text-base!`). Change nothing at `md` and wider. Requires the answer to HEADER in T001 (FE-007, SC-008, US5.1, research R12)
-- [ ] T062 [P] [US5] In `web/src/components/activity/ActivityTimeline.tsx`, let the footer area wrap at 320 CSS pixels, and add the `motion-reduce:` variant that stops the pulse of the loading placeholders. Add `motion-reduce:transition-none` to each `Button` of the timeline. (FE-007, FE-008, US5.1, US5.2, research R12)
+- [ ] T061a [P] [US5] In the `Header` function of `web/src/components/layout/AppLayout.tsx`, below the `md` width: hide the name and email, keep the avatar, remove the left padding and border of the user block, and use `gap-4`. Below the `xl` width: apply the `text-base` size to the title (`max-xl:text-base!`). Change nothing else at `md` and wider, and nothing at `xl` and wider. Requires the answer to HEADER in T001 (FE-007, SC-008, US5.1, research R12)
+- [ ] T062 [P] [US5] In `web/src/components/activity/ActivityTimeline.tsx`, let the footer area wrap at 320 CSS pixels, and add `motion-reduce:animate-none` to each `Skeleton` to stop the pulse of the loading placeholders. Add `motion-reduce:transition-none` to each `Button` of the timeline. (FE-007, FE-008, US5.1, US5.2, research R12)
 - [ ] T063 [P] [US5] Add one rule to `web/src/styles/index.css` that sets `animation: none` for the class `animate-fade-in-up` under `prefers-reduced-motion: reduce`. Change no other animation. Requires the answer to MOTION in T001 (FE-008, US5.2, research R12)
 - [ ] T064 [US5] Run `just web-test`, `just web-build`, and `ginkgo -v --focus "Activity timeline" ./tests/e2e/frontend/`. US5.1 and US5.2 pass, and all 22 scenarios pass (plan.md Phase 7 exit)
 
@@ -278,7 +278,7 @@ shows the wrap rule in Storybook.
 
 ## 🔒 Phase N: Constitution Compliance Verification [MANDATORY COMPLIANCE SECTION]
 
-**Purpose**: Verify constitution requirements and feature-scope compliance. Report every check that did not run.
+**Purpose**: Verify constitution requirements and feature-scope compliance. Report every check that did not run. Run `git fetch origin main` before the `git diff` checks. They compare with the merge base, so later commits on `main` do not appear.
 
 ### 🔒 Constitution Compliance Verification [MANDATORY]
 
@@ -288,15 +288,15 @@ shows the wrap rule in Storybook.
 
 - [ ] T070 Verify that every task of `specs/20261218-162810-activity-timeline-ui/tasks.md` traces to a requirement, an acceptance scenario, or a binding constraint, and that the diff has no change without such a task (Feature Scope & Deferred Findings)
 - [ ] T071 [P] Verify that the four terms are in the glossary of `ARCHITECTURE.md` and of `AGENTS.md` with the wording of spec.md (Principle V, FR-034)
-- [ ] T072 [P] Verify that the feature needs no configuration example: `git diff main -- examples/config/ docs/configuration.md configs/ charts/` prints nothing (Principle VII, FR-008)
-- [ ] T073 [P] Verify that `git diff main -- api/` prints nothing and that `just openapi-validate` passes. No API confirmation was necessary (Principles IV and X, API-001)
-- [ ] T074 [P] Verify that `git diff main -- migrations/` prints nothing (Principle IX, FR-008)
+- [ ] T072 [P] Verify that the feature needs no configuration example: `git diff --merge-base origin/main -- examples/config/ docs/configuration.md configs/ charts/` prints nothing (Principle VII, FR-008)
+- [ ] T073 [P] Verify that `git diff --merge-base origin/main -- api/` prints nothing and that `just openapi-validate` passes. No API confirmation was necessary (Principles IV and X, API-001)
+- [ ] T074 [P] Verify that `git diff --merge-base origin/main -- migrations/` prints nothing (Principle IX, FR-008)
 - [ ] T075 [P] Verify that the design-system review of T010 and T011 is recorded in section R12 of `specs/20261218-162810-activity-timeline-ui/research.md` and that no universal component was necessary (Principle XI)
 - [ ] T076 [P] Verify that Journeys 1 to 5 of `specs/20261218-162810-activity-timeline-ui/spec.md` still agree with the implemented texts, requests, and wireframes (Principle XIV)
 - [ ] T077 Verify that `tests/e2e/frontend/activity_timeline_test.go` has one `It` for each of the 22 scenarios, each with its scenario comment, in the order `Describe` → `Context` → `It`, and that the scenario mapping of `plan.md` has the line of each `It` (Principle XIII)
 - [ ] T078 [P] Verify that the scenarios have realistic expectations and no placeholder assertion, no `XIt`, `PIt`, or `Skip()`, and no comment about a red phase (Principles VIII and XIII)
 - [ ] T079 Run `E2E_CAPTURE_SCREENSHOTS=true GINKGO_FRONTEND_PROCS=1 just test-e2e-frontend`. Verify one image for each name of the screenshot column of `plan.md` under `tests/e2e/frontend/coverage/screenshots/`. The screenshot workflow publishes them to `tests/e2e/screenshots/` (Principle XIII)
-- [ ] T080 [P] Verify that the feature adds no log record, span, or metric: `git diff main -- internal/ cmd/` prints nothing, so `docs/reference/telemetry.md` does not change (Principle XV)
+- [ ] T080 [P] Verify that the feature adds no log record, span, or metric: `git diff --merge-base origin/main -- internal/ cmd/` prints nothing, so `docs/reference/telemetry.md` does not change (Principle XV)
 
 #### Implementation Phase Verification [MANDATORY]
 
@@ -304,7 +304,7 @@ shows the wrap rule in Storybook.
 
 **Feature Scope** (Development Requirements):
 
-- [ ] T081 Verify that the diff has no unrelated remediation and none of the four findings of research R17. Describe each finding of R17 to the user and ask whether to file an issue. Record only approved issue URLs under a `Future Work` note in `specs/20261218-162810-activity-timeline-ui/plan.md` (Feature Scope & Deferred Findings)
+- [ ] T081 Verify that the diff has no unrelated remediation and none of the six findings of research R17. Findings 5 and 6 have the approved issues #781 and #782. Describe findings 1 to 4 to the user and ask whether to file an issue. Record only approved issue URLs under the `Future Work` note in `specs/20261218-162810-activity-timeline-ui/plan.md` (Feature Scope & Deferred Findings)
 - [ ] T082 [P] Verify the exit condition of plan.md Phase N in `web/src/`: no wording for single events, no day grouping, no filter, no automatic refresh, and no page or control that lists or switches flags (spec.md Scope)
 
 **API & Documentation** (Principles IV, X):
@@ -320,7 +320,7 @@ shows the wrap rule in Storybook.
 
 **Configuration** (Principle VII):
 
-- [ ] T088 [P] Verify that the flag uses no configuration system of the broker and no build-time variable: `git diff main -- internal/ports/config.go charts/` prints nothing, and `web/src/` has no new `import.meta.env` use (Principle VII, FR-008)
+- [ ] T088 [P] Verify that the flag uses no configuration system of the broker and no build-time variable: `git diff --merge-base origin/main -- internal/ports/config.go charts/` prints nothing, and `web/src/` has no new `import.meta.env` use (Principle VII, FR-008)
 
 **Database & Persistence** (Principle IX):
 
@@ -358,7 +358,7 @@ shows the wrap rule in Storybook.
 
 **Final gate**:
 
-- [ ] T102 Do the steps of `specs/20261218-162810-activity-timeline-ui/quickstart.md`, including section 5 (`git diff --stat main -- api/ charts/ migrations/ internal/ cmd/ configs/ examples/config/` prints nothing). Report each step that did not run. Report the two times of section 3. (FR-008, API-001, SC-001 to SC-004)
+- [ ] T102 Do the steps of `specs/20261218-162810-activity-timeline-ui/quickstart.md`, including section 5 (`git diff --merge-base --stat origin/main -- api/ charts/ migrations/ internal/ cmd/ configs/ examples/config/` prints nothing). Report each step that did not run. Report the two times of section 3. (FR-008, API-001, SC-001 to SC-004)
 - [ ] T103 Run the full gate of `CONTRIBUTING.md` (`just verify`). Report each recipe that did not run and its tests as unvalidated (Principles VIII and XIII)
 
 ---

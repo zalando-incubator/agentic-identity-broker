@@ -260,8 +260,8 @@ timeline and load older activity.
 verifies the two conditions that those components do not guarantee by themselves for a new,
 growing list.
 
-**Independent Test**: Open `/activity` in a 320 CSS pixel wide viewport, and with the
-reduced-motion preference set.
+**Independent Test**: Open `/activity` in a 320 and in a 1024 CSS pixel wide viewport, and with
+the reduced-motion preference set.
 
 **Acceptance Scenarios**:
 
@@ -269,7 +269,8 @@ reduced-motion preference set.
    viewport is 320 CSS pixels wide (the same as 400% zoom of a 1280 pixel wide window), **When**
    she opens `/activity` by its address, **Then** the page has no horizontal scrolling, each entry
    shows its title, time, and names without cut-off text, and "Load older activity" is visible
-   and works.
+   and works. **When** the viewport is 1024 CSS pixels wide, **Then** the navigation shows the
+   Activity link, and the page has no horizontal scrolling.
 2. **US5.2 — Reduced motion**: **Given** the flag is on, Alice has 30 revocations, and the
    browser reports the reduced-motion preference, **When** she opens `/activity` and loads older
    activity, **Then** no animation runs in the timeline, and the loading states are still
@@ -1007,9 +1008,9 @@ activity to show. She does not see an error that asks her to try again.
   error detail from the response.
 - **FR-022**: When the first request returns `404`, the page MUST show "Activity is not
   available." without a retry control. It MUST NOT show the "Page Not Found" page.
-- **FR-023**: When the last response has a continuation cursor and the page has fewer entries
-  than the limit of FR-028, the page MUST show the control "Load older activity" below the
-  entries. Otherwise the page MUST NOT show it.
+- **FR-023**: When the last response has a continuation cursor and the page shows at least one
+  entry and fewer entries than the limit of FR-028, the page MUST show the control "Load older
+  activity" below the entries. Otherwise the page MUST NOT show it.
 - **FR-024**: While a request for older activity is pending, the entries MUST stay. The control
   MUST show "Loading older activity", MUST be exposed as disabled to assistive technology, MUST
   ignore activation, and MUST keep keyboard focus.
@@ -1177,7 +1178,8 @@ sequenceDiagram
   focus for the announcement: "N older events loaded" as a status message, and failures as an
   alert.
 - **FE-007**: The page MUST have no horizontal scrolling at a viewport width of 320 CSS pixels,
-  and text MUST wrap inside an entry.
+  and text MUST wrap inside an entry. The Activity link MUST NOT cause horizontal scrolling at a
+  viewport width of 1024 CSS pixels or more.
 - **FE-008**: With the reduced-motion preference, the timeline MUST run no animation. No state
   MUST be recognizable only by motion or only by color.
 - **FE-009**: Text and controls MUST meet WCAG 2.1 AA contrast (4.5:1 for text, 3:1 for UI
@@ -1207,7 +1209,7 @@ sequenceDiagram
 - **SC-001**: A signed-in user switches the Activity page on or off with one visit of one
   address, in less than 5 seconds, without an operator, a restart, or a change of the deployment.
 - **SC-002**: With the flag on, the user reaches their newest activity entry from any page of the
-  web UI with one selection, and sees the first entries within 2 seconds on a normal connection.
+  web UI with one selection, and sees the first entries within 2 seconds without network throttling.
 - **SC-003**: In a browser that never used the parameter, 0 elements of the web UI lead to the
   Activity page, and the web UI sends 0 activity requests.
 - **SC-004**: One user's choice changes the web UI of 0 other browsers, 0 responses of the
@@ -1264,6 +1266,8 @@ sequenceDiagram
   replacement there. This feature adds the Activity link to the existing navigation and does not
   add navigation for narrow widths (issue #131). The page itself works at 320 CSS pixels.
   The feature makes the shared header fit that width, because the page cannot do so otherwise.
+  It also makes the header title smaller below 1280 CSS pixels, because the Activity link needs
+  the space. The header is still too wide from 768 to about 854 CSS pixels (issue #781).
 - **E2E means**: Each browser test starts with a new browser profile, so the flag is off. A test
   switches it on by a visit with the parameter. Tests make single activity requests slow or
   failing by intercepting them in the browser, as existing browser tests do. They store many

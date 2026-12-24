@@ -64,5 +64,6 @@
     component tests.
   - FR-032 and FE-001 by the Storybook build and its accessibility check.
 - While the flag exists, this spec replaces Clarification 2 of
-  `specs/20261202-084134-activity-read-path/spec.md` for the web UI. Planning records this in
-  `ARCHITECTURE.md` (FR-034).
+  `specs/20261202-084134-activity-read-path/spec.md` for the web UI. The ADR for the
+  Preview Flag mechanism records that the rule is decided again when the flag is removed
+  (research R7 and R15).
