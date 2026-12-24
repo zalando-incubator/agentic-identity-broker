@@ -29,8 +29,10 @@ import (
 )
 
 // A separate record lock models the storage port's update-only row lock without
-// holding a global lock across an upstream request.
+// holding a global lock across an upstream request. Like a PostgreSQL row lock, it
+// does not block plain reads, which see the last committed session.
 type backgroundRecord struct {
+	lock    sync.Mutex
 	mu      sync.Mutex
 	session *storage.UserSession
 }
@@ -76,11 +78,13 @@ func (r *backgroundStore) withLocked(ctx context.Context, principal id.Principal
 	if record == nil {
 		return nil, nil
 	}
+	record.lock.Lock()
+	defer record.lock.Unlock()
 	record.mu.Lock()
-	defer record.mu.Unlock()
 	current := *record.session
 	current.EncryptedAccessToken = bytes.Clone(record.session.EncryptedAccessToken)
 	current.EncryptedRefreshToken = bytes.Clone(record.session.EncryptedRefreshToken)
+	record.mu.Unlock()
 	changed, err := refresh(ctx, &current)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,9 @@ func (r *backgroundStore) withLocked(ctx context.Context, principal id.Principal
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		record.mu.Lock()
 		record.session = &current
+		record.mu.Unlock()
 	}
 	return &current, nil
 }
@@ -192,6 +198,8 @@ var backgroundMetricKeys = map[string][]string{
 	"oauth2session.proactive_refresh.triggered": {"triggered_by", "service_id"},
 	"oauth2session.proactive_refresh.dropped":   {"triggered_by"},
 	"oauth2session.proactive_refresh.failed":    {"triggered_by", "service_id", "failure_detail"},
+	// Counted on the exchange path, so it carries no service lookup, like dropped.
+	"oauth2session.proactive_refresh.wait_expired": {"triggered_by"},
 }
 
 func assertBackgroundMetrics(t *testing.T, reader *sdkmetric.ManualReader, expected map[string]int64) {
@@ -381,9 +389,11 @@ func TestBackgroundRefresh_SubmitIsNonblockingDeduplicatedAndDropsOnlyDistinctSa
 	defer cancelRequest()
 	submitBackground(t, pool, request, first)
 	assert.Equal(t, "first-user", receiveBackground(t, started))
-	_, humanInflight := pool.inflight.Load(backgroundKey(first.Principal, serviceID))
+	pool.mu.Lock()
+	_, humanInflight := pool.inflight[backgroundKey(first.Principal, serviceID)]
+	_, agentInflight := pool.inflight[string(id.PrincipalKindAgent)+"|"+first.Principal.String()+"|"+serviceID.String()]
+	pool.mu.Unlock()
 	assert.True(t, humanInflight, "background coalescing key must explicitly include human kind")
-	_, agentInflight := pool.inflight.Load(string(id.PrincipalKindAgent) + "|" + first.Principal.String() + "|" + serviceID.String())
 	assert.False(t, agentInflight, "human work must not occupy an agent owner's key")
 	cancelRequest() // The admitted refresh must outlive its HTTP caller.
 	submitBackground(t, pool, context.Background(), first)

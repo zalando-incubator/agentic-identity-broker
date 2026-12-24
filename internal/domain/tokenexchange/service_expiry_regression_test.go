@@ -41,3 +41,26 @@ func TestExchange_PreservesKnownSubsecondExpiry(t *testing.T) {
 		})
 	}
 }
+
+// Spec 029 FR-016: a refreshable session's expires_in ends at the start of the refresh lookahead.
+func TestExchange_ReportsExpiresInBeforeTheRefreshLookahead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refresh []byte
+		want    float64
+	}{
+		{"refreshable session", []byte("refresh"), 2700},
+		{"session without a refresh token", nil, 3000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expiry := time.Now().Add(50 * time.Minute)
+			session := &storage.UserSession{EncryptedAccessToken: []byte("access"), EncryptedRefreshToken: tc.refresh, TokenType: "Bearer", AccessTokenExpiresAt: &expiry}
+			repo := &MockSessionRepository{session: session}
+			fixture := newExchangeFixture(t, exchangeFixtureConfig{sessionRepo: repo, encryption: &MockEncryption{}})
+			response, err := fixture.svc.Exchange(context.Background(), fixture.req)
+			require.NoError(t, err)
+			require.NotNil(t, response.ExpiresIn)
+			assert.InDelta(t, tc.want, float64(*response.ExpiresIn), 1)
+		})
+	}
+}

@@ -3,6 +3,7 @@
 **Status**: Accepted
 **Date**: 2026-10-08
 **Partial supersession**: [ADR 046](046-observed-refresh-token-rejection.md) supersedes only the availability consequence for a terminal provider refresh rejection. Transient background failure and dropped work still permit an otherwise valid access token.
+**Partial supersession**: [20261209-155215-exchange-waits-for-near-expiry-refresh](20261209-155215-exchange-waits-for-near-expiry-refresh.md) supersedes only the first decision. A token exchange inside the Refresh Lookahead Window waits for the refresh, for a bounded time, instead of returning the current token at once.
 
 ## Context
 

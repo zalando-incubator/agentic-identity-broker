@@ -238,7 +238,8 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 				WithAccessToken("github-token-xyz").
 				WithTokenType("Bearer").
 				WithIssuedTokenType("urn:ietf:params:oauth:token-type:access_token").
-				WithExpiresIn(3600))
+				// The one-hour lifetime minus the 5-minute refresh lookahead (spec 029 FR-016).
+				WithExpiresIn(3300))
 		})
 
 		// Spec Reference: US1-S4 from specs/013-token-exchange/spec.md

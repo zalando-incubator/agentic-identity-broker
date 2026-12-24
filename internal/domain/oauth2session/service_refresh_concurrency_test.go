@@ -662,6 +662,8 @@ func TestBackgroundRefreshFailureEvent_ClassifiesRejectionWithoutChangingCiphert
 	fixture := newLoggedRefreshFixture(t, upstream.URL, time.Now().Add(time.Minute), nil, func(config *oauth2session.Config) {
 		config.RefreshLookahead = 5 * time.Minute
 		config.BackgroundRefreshWorkers = 1
+		// A zero exchange wait keeps the background refresh; exchange_wait_test.go covers a rejection during the wait.
+		config.RefreshExchangeWait = 0
 	})
 	_, token, err := fixture.service.GetValidAccessToken(context.Background(), fixture.principal, fixture.serviceID)
 	require.NoError(t, err)
@@ -766,9 +768,10 @@ func TestRefreshFailureEvent_CommitFailureNeverReportsSuccess(t *testing.T) {
 				_, err := fixture.service.ForceRefreshSession(ctx, fixture.principal, fixture.serviceID)
 				assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailPersistenceFailed)
 			case oauth2session.RefreshTriggerBackground:
+				// The provider may have invalidated the current token, so the waiting exchange gets the error.
 				_, token, err := fixture.service.GetValidAccessToken(ctx, fixture.principal, fixture.serviceID)
-				require.NoError(t, err)
-				assert.Equal(t, "old-access", token)
+				assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailPersistenceFailed)
+				assert.Empty(t, token)
 				fixture.logs.waitForEvent(t, "session.oauth2.refresh_failed")
 			case oauth2session.RefreshTriggerSweep:
 				sweeper := oauth2session.NewSessionSweepService(fixture.sessions, fixture.service, slog.New(slog.NewJSONHandler(fixture.logs, nil)))

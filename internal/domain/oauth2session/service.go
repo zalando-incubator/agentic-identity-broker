@@ -213,7 +213,8 @@ type Config struct {
 	MaxRetries               int           // Default: 3
 	RetryBaseDelay           time.Duration // Default: 1 second
 	RefreshStorageTimeout    time.Duration // Budget for provider lookup and session storage operations
-	RefreshLookahead         time.Duration // Access-token lookahead for background and sweep refresh.
+	RefreshLookahead         time.Duration // Access-token lookahead for exchange-time and sweep refresh.
+	RefreshExchangeWait      time.Duration // Longest wait for an exchange-time refresh; 0 refreshes in the background.
 	BackgroundRefreshWorkers int           // Maximum in-flight background refreshes per replica.
 	SweepDefaultPageSize     int           // Default keyset page size for an admin sweep.
 	SweepKeepAliveInterval   time.Duration // Keep-alive interval for sessions whose access token lived shorter than the lookahead.
@@ -228,6 +229,7 @@ func DefaultConfig() Config {
 		MaxRetries:               3,
 		RetryBaseDelay:           time.Second,
 		RefreshLookahead:         5 * time.Minute,
+		RefreshExchangeWait:      3 * time.Second,
 		BackgroundRefreshWorkers: 10,
 		SweepDefaultPageSize:     100,
 		SweepKeepAliveInterval:   24 * time.Hour,
@@ -251,6 +253,8 @@ func NewConfigFromPorts(portsCfg ports.ThirdPartyOAuth2Config, refreshCfg ports.
 	if refreshCfg.LookaheadDuration > 0 {
 		cfg.RefreshLookahead = refreshCfg.LookaheadDuration
 	}
+	// Zero is meaningful: it turns the wait off. The loader supplies the default.
+	cfg.RefreshExchangeWait = max(refreshCfg.ExchangeWait, 0)
 	if refreshCfg.BackgroundWorkers > 0 {
 		cfg.BackgroundRefreshWorkers = refreshCfg.BackgroundWorkers
 	}
@@ -1709,12 +1713,27 @@ func (s *OAuth2SessionService) GetSessionWithAgents(
 //   - ErrRefreshFailed: Upstream provider rejected refresh request
 //   - OperationError preserves retrieval, decryption, and persistence causes with bounded metadata
 //
+// Token exchange uses this method: for an access token inside the lookahead it waits up to
+// RefreshExchangeWait for the refresh (spec 029 FR-002). ServiceSessionSnapshot submits that
+// refresh without waiting.
+//
 // Per SR-005 (Security Rule): Token values are never included in error messages.
 // Only metadata (service, expiration times) is included.
 func (s *OAuth2SessionService) GetValidAccessToken(
 	ctx context.Context,
 	principal id.Principal,
 	serviceID id.ServiceID,
+) (*storage.UserSession, string, error) {
+	return s.validAccessToken(ctx, principal, serviceID, true)
+}
+
+// validAccessToken implements GetValidAccessToken. waitForRefresh lets the caller wait for the
+// refresh of an access token inside the lookahead; otherwise the refresh runs in the background.
+func (s *OAuth2SessionService) validAccessToken(
+	ctx context.Context,
+	principal id.Principal,
+	serviceID id.ServiceID,
+	waitForRefresh bool,
 ) (resultSession *storage.UserSession, resultToken string, resultErr error) {
 	defer func() {
 		if resultErr != nil && ctx.Err() != nil {
@@ -1733,12 +1752,13 @@ func (s *OAuth2SessionService) GetValidAccessToken(
 		}
 		return nil, "", tokenAcquisitionError(ctx, operation, err)
 	}
-	return s.releaseAccessToken(ctx, principal, service, session, true)
+	return s.releaseAccessToken(ctx, principal, service, session, waitForRefresh, true)
 }
 
 // GetValidAccessTokenForService is GetValidAccessToken for a service entity that the caller
 // already resolved, so the release reads no second service entity. A Client-ID Invalidation is
-// checked before any decryption or provider request.
+// checked before any decryption or provider request. Token exchange uses it, so it waits for the
+// refresh of an access token inside the lookahead as GetValidAccessToken does.
 func (s *OAuth2SessionService) GetValidAccessTokenForService(
 	ctx context.Context,
 	principal id.Principal,
@@ -1756,7 +1776,7 @@ func (s *OAuth2SessionService) GetValidAccessTokenForService(
 	if err != nil {
 		return nil, "", err
 	}
-	return s.releaseAccessToken(ctx, principal, service, session, true)
+	return s.releaseAccessToken(ctx, principal, service, session, true, true)
 }
 
 // findSessionForRelease reads the session for a token release and returns a known Client-ID
@@ -1783,12 +1803,15 @@ func (s *OAuth2SessionService) findSessionForRelease(ctx context.Context, princi
 
 // releaseAccessToken releases the session's access token, refreshing it when it expired. A
 // recipient of a shared refresh flight consumes the result only for the session it read; it
-// re-evaluates the current session once when reevaluate is true.
+// re-evaluates the current session once when reevaluate is true. waitForRefresh lets the caller
+// wait for the refresh of an access token inside the lookahead; otherwise that refresh runs in the
+// background.
 func (s *OAuth2SessionService) releaseAccessToken(
 	ctx context.Context,
 	principal id.Principal,
 	service *model.ThirdpartyOAuth2ProviderEntity,
 	session *storage.UserSession,
+	waitForRefresh bool,
 	reevaluate bool,
 ) (*storage.UserSession, string, error) {
 	serviceID := service.ID
@@ -1812,7 +1835,7 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			if err != nil {
 				return nil, "", tokenAcquisitionError(ctx, OperationSessionLookup, err)
 			}
-			return s.releaseAccessToken(ctx, principal, fresh, latest, false)
+			return s.releaseAccessToken(ctx, principal, fresh, latest, waitForRefresh, false)
 		}
 		if err != nil {
 			return nil, "", err
@@ -1827,7 +1850,10 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailDecryptionFailed, err)
 		}
 		if session.CanRefresh() && session.AccessTokenExpiresBy(time.Now().Add(s.config.RefreshLookahead)) {
-			s.background.submit(ctx, session, s.config.RefreshLookahead)
+			pending := s.background.submit(ctx, session, s.config.RefreshLookahead)
+			if waitForRefresh && pending != nil && s.config.RefreshExchangeWait > 0 {
+				return s.awaitExchangeRefresh(ctx, principal, service, session, accessToken, pending, reevaluate)
+			}
 		}
 		return session, accessToken, nil
 	}
@@ -1865,7 +1891,7 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			if !reevaluate {
 				return nil, "", sessionChangedDuringRefreshError(ctx)
 			}
-			return s.releaseAccessToken(ctx, principal, service, session, false)
+			return s.releaseAccessToken(ctx, principal, service, session, waitForRefresh, false)
 		}
 		if outcome.Err != nil {
 			if flight.trigger == RefreshTriggerBackground && !errors.Is(outcome.Err, ErrSessionNotFound) {
@@ -1893,7 +1919,7 @@ func (s *OAuth2SessionService) releaseAccessToken(
 			if !reevaluate {
 				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailRefreshedTokenExpired, ErrRefreshedTokenExpired)
 			}
-			return s.releaseAccessToken(ctx, principal, service, current, false)
+			return s.releaseAccessToken(ctx, principal, service, current, waitForRefresh, false)
 		}
 		token, err := s.DecryptAccessToken(ctx, current)
 		if err != nil {
@@ -1901,6 +1927,111 @@ func (s *OAuth2SessionService) releaseAccessToken(
 		}
 		return current, token, nil
 	}
+}
+
+// awaitExchangeRefresh waits up to RefreshExchangeWait for an admitted refresh of an access token inside
+// the lookahead. Some providers invalidate the previous access token when they issue a new one, so the
+// caller should receive the new token rather than one that the refresh is about to invalidate (spec 029
+// FR-002). It returns the current token when the wait runs out, and the refresh carries on, or when the
+// refresh fails transiently. Any other failure returns its error, as for an exchange that finds an
+// expired token: the session may be gone, or the provider may already have invalidated the current
+// token. A result that is ready when the wait runs out wins. A token that expired during the wait is
+// never returned: the exchange then waits for the refresh or returns its error.
+//
+// The result counts only for the session generation that this request read. A refresh that started
+// from another generation, or that found the session replaced under its lock, says nothing about
+// this request's session: the request returns its own token while that is valid, as it does without
+// the wait.
+func (s *OAuth2SessionService) awaitExchangeRefresh(ctx context.Context, principal id.Principal, service *model.ThirdpartyOAuth2ProviderEntity, session *storage.UserSession, accessToken string, pending *pendingRefresh, reevaluate bool) (*storage.UserSession, string, error) {
+	timer := time.NewTimer(s.config.RefreshExchangeWait)
+	defer timer.Stop()
+	select {
+	case <-pending.done:
+	case <-timer.C:
+		select {
+		case <-pending.done:
+		default:
+			if session.HasValidAccessToken() {
+				s.background.countWaitExpired(ctx)
+				return session, accessToken, nil
+			}
+			select {
+			case <-pending.done:
+			case <-ctx.Done():
+				return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
+			}
+		}
+	case <-ctx.Done():
+		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailCallerCanceled, ctx.Err())
+	}
+	generation := generationOf(session)
+	current := pending.flight.session
+	if pending.flight.initiator != generation || (pending.err == nil && current != nil && !generation.matches(current)) {
+		if session.HasValidAccessToken() {
+			return session, accessToken, nil
+		}
+		if !reevaluate {
+			return nil, "", sessionChangedDuringRefreshError(ctx)
+		}
+		return s.releaseAccessToken(ctx, principal, service, session, true, false)
+	}
+	if pending.err != nil {
+		if transientRefreshFailure(pending.err) && session.HasValidAccessToken() {
+			return session, accessToken, nil
+		}
+		return nil, "", pending.err
+	}
+	if current == nil {
+		return nil, "", sessionOperationError(ctx, OperationSessionLookup, DetailSessionMissing, ErrSessionNotFound)
+	}
+	if current.ClientIDInvalidated() {
+		return nil, "", clientIDInvalidatedError(ctx, OperationRefresh)
+	}
+	if current.RefreshRejected() {
+		return nil, "", refreshUnavailableError(ctx, current, nil)
+	}
+	if !current.HasValidAccessToken() {
+		// The refresh found this token still valid under its lock and returned it unchanged, and
+		// it expired before this request received it. The request evaluates the returned session
+		// once more, which renews it.
+		if !reevaluate {
+			return nil, "", sessionOperationError(ctx, OperationRefresh, DetailRefreshedTokenExpired, ErrRefreshedTokenExpired)
+		}
+		return s.releaseAccessToken(ctx, principal, service, current, true, false)
+	}
+	token, err := s.DecryptAccessToken(ctx, current)
+	if err != nil {
+		return nil, "", sessionOperationError(ctx, OperationRefresh, DetailDecryptionFailed, err)
+	}
+	return current, token, nil
+}
+
+// transientRefreshFailure reports a refresh failure that leaves the current access token usable: the
+// provider was unreachable, timed out, or answered 429 or 5xx, or the broker could not read or lock the
+// session.
+func transientRefreshFailure(err error) bool {
+	switch sessionFailureMetadata(err).Detail() {
+	case DetailProviderUnavailable, DetailRepositoryUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// ExchangeExpiresIn returns the expires_in that a token exchange reports for session at now (spec 029
+// FR-016). It is the access token's remaining lifetime in whole seconds, minus the refresh lookahead
+// when the session can refresh, so a caller that caches the token stops using it before an exchange
+// can refresh it. It is nil when the access token has no expiry.
+func (s *OAuth2SessionService) ExchangeExpiresIn(session *storage.UserSession, now time.Time) *int64 {
+	if session == nil || session.AccessTokenExpiresAt == nil {
+		return nil
+	}
+	remaining := session.AccessTokenExpiresAt.Sub(now)
+	if session.CanRefresh() {
+		remaining -= s.config.RefreshLookahead
+	}
+	seconds := max(int64(0), int64(remaining.Seconds()))
+	return &seconds
 }
 
 // releaseRecheck tells a token release why it must evaluate the stored session again.
@@ -2521,14 +2652,15 @@ func tokenAcquisitionError(ctx context.Context, operation Operation, cause error
 	return failure.WithMetadata(failure.Metadata().WithDependency(dependency))
 }
 
-// ServiceSessionSnapshot verifies the principal's session for one service through
+// ServiceSessionSnapshot verifies the principal's session for one service like
 // GetValidAccessToken, so an expired access token is refreshed once under the existing
 // single-flight and row locking. A provider invalid_grant persists unusability through the
 // refresh-rejection marker, and a different client ID read from the service's credential file
 // persists a Client-ID Invalidation; both, and a derived invalidation, are definitively unusable.
-// Transient failures write nothing.
+// Transient failures write nothing. It hands out no token, so it does not wait for the refresh of
+// a token inside the lookahead (spec 029 FR-002).
 func (s *OAuth2SessionService) ServiceSessionSnapshot(ctx context.Context, principal id.Principal, serviceID id.ServiceID) servicescope.SessionSnapshot {
-	session, _, err := s.GetValidAccessToken(ctx, principal, serviceID)
+	session, _, err := s.validAccessToken(ctx, principal, serviceID, false)
 	if err != nil {
 		return servicescope.SessionSnapshot{Usability: usabilityFromError(err)}
 	}

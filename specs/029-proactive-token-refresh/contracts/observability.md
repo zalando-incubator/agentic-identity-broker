@@ -15,6 +15,7 @@ There is no Prometheus registry, no `/metrics` endpoint, and no `/health` counte
 | `oauth2session.proactive_refresh.triggered` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is accepted into the pool (slot acquired). |
 | `oauth2session.proactive_refresh.dropped` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is rejected because every slot is busy. |
 | `oauth2session.proactive_refresh.failed` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | An accepted background refresh ends in an error, excluding "session deleted" (a no-op) and "not due" (already refreshed). |
+| `oauth2session.proactive_refresh.wait_expired` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | An exchange returns the current token because `token_refresh.exchange_wait` ran out before the admitted refresh finished (amendment 2026-12-09). The refresh continues and is counted as usual. |
 | `oauth2session.sweep.refreshed` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep commits a refreshed session. |
 | `oauth2session.sweep.failed` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep classifies a candidate as `failed`. |
 
