@@ -226,6 +226,8 @@ lint: openapi-validate openapi-routes
     fi
     linter="$(bash scripts/golangci-lint-custom.sh)"
     "$linter" run ./...
+    # Files with the integration build tag are not in the default build. Check the repository rules there.
+    "$linter" run --build-tags integration --enable-only depguard,repolint ./...
     go run ./tools/lintrules -bin "$linter"
 
 # Run the analyzer tests of each module plugin in .custom-gcl.yml (each is a separate Go module)

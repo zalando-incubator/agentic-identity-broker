@@ -878,42 +878,39 @@ helper, or a changed value or attribute source for an existing `.Add(` or
 `.Record(` call, including the helper that produces it. Check such a metric
 for never-record data and for attributes outside a closed value set.
 
-Check each construct against every applicable rule. Use the review
-checklists in `LOGGING.md` section 10 and `OPENTELEMETRY.md` section 8 as the
-minimum, and give particular attention to the rules a diff read misses most
-easily:
+`just check` already enforces part of both standards, and CI fails a pull
+request that breaks that part. The Lint Enforcement sections (`LOGGING.md`
+section 11, `OPENTELEMETRY.md` section 9) map each review checklist item to its
+lint rule. Do not spend your budget on the "Lint" column. Check each construct
+against the "Still needs review" column, and check the full rule where lint does
+not apply: a line with a `//nolint` directive, a path that `.golangci.yml`
+excludes, and the principal rules in ExtProc. Give particular attention to the
+rules a diff read misses most easily:
 
 - Permitted data (`LOGGING.md` section 6, `OPENTELEMETRY.md` section 6): no
-  never-log class at any level, including `Debug`. URLs, JWTs, external
-  errors, and caller-supplied values appear only in their derived form. No
-  full struct is logged through `slog.Any`. At a credential boundary, a record
-  carries typed error metadata, not the wrapped cause (`LOGGING.md` section
-  4). A span carries neither `err.Error()` nor `span.RecordError`
+  never-log class at any level, including `Debug`. Lint knows only the
+  `credential-types` of `.golangci.yml`, not a credential in a plain string.
+  URLs, JWTs, external errors, and caller-supplied values appear only in their
+  derived form. No full struct is logged through `slog.Any`. At a credential
+  boundary, a record carries typed error metadata, not the wrapped cause
+  (`LOGGING.md` section 4). A span does not carry `err.Error()`
   (`OPENTELEMETRY.md` section 3.4).
 - Principals (`LOGGING.md` section 5, `OPENTELEMETRY.md` section 4.3): a
-  principal is a typed `id.Principal` under a reserved key, never part of a
-  message, error string, span name, span event, status description, or metric
-  attribute. ExtProc sets a principal only under a reserved key and never
-  imports `internal/domain/id`. Apply the standard's current state for span
-  principals: while it says #356 has not landed, any new principal span
-  attribute is a violation.
-- Plumbing and boundaries (`LOGGING.md` section 1, `OPENTELEMETRY.md` section
-  1): the logger is injected without a `slog.Default()` fallback. Providers
+  principal appears only where these sections permit one. ExtProc sets a
+  principal only under a reserved key.
+- Plumbing (`LOGGING.md` section 1, `OPENTELEMETRY.md` section 1): providers
   come only from `telemetry.NewProvider` in `internal/app/builder.go` and
-  `cmd/extproc-token-exchange/`. Domain packages import no SDK, exporter, or
-  `internal/adapters/telemetry`. `internal/extproc/*` imports neither
-  `internal/ports` nor `internal/adapters/telemetry`. Outbound HTTP uses
+  `cmd/extproc-token-exchange/`. Outbound HTTP uses
   `telemetryhttp.NewTransport`, and no handler starts a second server span.
 - Contracts (`LOGGING.md` sections 2 and 3, `OPENTELEMETRY.md` sections 2 to
-  5): audit, security, and lifecycle records carry `event`. Messages, span
-  names, and status descriptions are constant. Keys are canonical, and scopes
-  and attribute namespaces are listed. Levels follow `LOGGING.md` section 3,
-  and each failure is logged once. Instruments are created once, with a
-  description and a UCUM unit, and their constructor errors are handled.
-  Metric names and attribute sets follow `OPENTELEMETRY.md` section 5. A
-  rename of an existing `event`, span name, or metric name is a breaking
-  change: flag it and check the standard's compatibility rule, such as
-  updating the dashboards and alerts that use a renamed metric.
+  5): audit, security, and lifecycle records carry `event`. Status
+  descriptions are constant. Keys are canonical, and attribute namespaces are
+  listed. Each package uses its own scope. Levels follow `LOGGING.md` section
+  3, and each failure is logged once. Instruments are created once. Metric
+  attribute sets follow `OPENTELEMETRY.md` section 5. A rename of an existing
+  `event`, span name, or metric name is a breaking change: flag it and check
+  the standard's compatibility rule, such as updating the dashboards and
+  alerts that use a renamed metric.
 - Audit records (`LOGGING.md` section 8): each security-critical operation the
   pull request adds writes one record after the mutation commits, with
   `event`, the affected IDs, and `principal` or `operator_principal`.
@@ -959,10 +956,10 @@ standard or a check that enforces one:
   code would otherwise violate, even when a rationale is stated, so that a
   maintainer decides.
 - A change that disables, narrows, or suppresses an enforcing check without an
-  amendment that documents it: the `forbidigo` and `sloglint` settings and
-  exclusions in `.golangci.yml`, a `//nolint` directive on a logging or
-  telemetry line, the `telemetrylint` rules in `tools/telemetrylint` and their
-  settings in `.golangci.yml`, the
+  amendment that documents it: the settings and exclusions in `.golangci.yml`
+  of a linter that a Lint Enforcement section names, a `//nolint` directive on
+  a logging or telemetry line, the rules in `tools/telemetrylint` and
+  `tools/lintrules`, the lint commands in `justfile`, the
   `*_safety_test.go` credential tests, and query exclusions in
   `.github/workflows/codeql.yml`.
 - A change to a central safety component that every record depends on: the
@@ -986,10 +983,9 @@ the first. Do not report typos or style that no standard rule covers.
 - `RED` (🔴): never-log or never-record data reaches a log record, span, or
   metric; a principal bypasses the central policy; a security-critical
   operation on a changed path has no audit record, including one the pull
-  request removes; an import boundary of `OPENTELEMETRY.md` section 1 is
-  broken; an enforcing check is weakened
-  without a documented amendment; or a standard amendment contradicts the
-  constitution or an Accepted ADR.
+  request removes; an enforcing check is weakened without a documented
+  amendment; or a standard amendment contradicts the constitution or an
+  Accepted ADR.
 - `YELLOW` (🟡): any other violated standard rule; a required span missing
   from a changed path; a removed log record, span, or instrument without a
   replacement; a missing required test, registry entry, or observability

@@ -10,6 +10,7 @@ Use the indexes to select relevant sources, not as a requirement to read every d
 Maintain shared instructions in the root or nearest child `AGENTS.md`.
 Keep tool-specific instruction files limited to scope metadata and routes to those owners.
 Read routed files before implementation or review. A route is not a substitute for its instructions.
+Do not write a rule here that lint fully enforces. Read Lint Gate.
 
 ## Documentation Scope
 
@@ -144,9 +145,9 @@ Treat `.specify/memory/constitution.md` as **BINDING**. Apply these principles:
 | `tests/` | Ginkgo/Gomega (e2e), Go testing (integration) | `tests/AGENTS.md` |
 | `internal/extproc/` | Standalone gRPC ExtProc service | `internal/extproc/AGENTS.md` |
 
-**Import rules**: Do not let the domain import adapters or app. Define contracts in ports.
-Let driven adapters import ports and domain. HTTP routing receives handlers from app.
-It can use routing middleware and configuration. Do not couple independent adapter subsystems.
+**Import rules**: Define contracts in ports. Driven adapters import ports and domain.
+HTTP routing receives handlers from app. It can use routing middleware and configuration.
+Lint enforces the import boundaries.
 Read `internal/adapters/AGENTS.md` for existing factory and shared-helper composition.
 
 ## ADR Decision Index
@@ -356,6 +357,15 @@ After a Go change under `internal/` or `cmd/`, run `just telemetry-doc` and comm
 The page also lists the files that start spans and create metrics, and the doc comments of value constants, so it can change without a telemetry change.
 Do not rely only on editor diagnostics. Before a pull request, run the full gate from `CONTRIBUTING.md`.
 
+### Lint Gate
+
+`just check` enforces the rules in `.golangci.yml`, `tools/telemetrylint/`, and `tools/repolint/`. Each finding gives the correction.
+`AGENTS.md` files do not repeat these rules. They hold what lint cannot decide.
+
+- Before you rely on the result, install `golangci-lint` with `just install-tools`. Without it, `just lint` runs `go vet` instead and passes.
+- Lint checks the root Go module only. It does not check the nested Go modules or `.sql` files.
+- In files with the `integration` build tag, only `depguard` and `repolint` run.
+
 ## Code Style
 
 Use these rules for all monorepo code (Go, TypeScript, CDK):
@@ -366,17 +376,15 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 - **Match surrounding style** — Keep naming, error handling, and file structure consistent with adjacent code.
 - **Explicit over clever** — Make intent clear without tracing abstractions.
 - **Extend, do not duplicate** — Use an existing mechanism (for example, JWE for ephemeral state). Do not introduce a competing one.
-- **Explicit SQL columns** — List required result columns in SQL queries, including queries in migrations and tests. Do not use `SELECT *`, `table.*`, or `RETURNING *`. Wildcard projections hide data dependencies and couple readers to schema changes. `COUNT(*)` and `EXISTS (SELECT 1 ...)` are permitted. The `sqlprojection` analyzer in `tools/repolint/` enforces this rule for constant SQL statements in Go code.
-
-- **Structured logging** — Follow `coding-standards/LOGGING.md`. Log principals only as `id.Principal`. Never log credentials.
-- **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Use constant span names. Set principals on spans only through `id.Principal.SpanAttribute`. Never put a principal in a metric or a credential in any signal.
+- **Structured logging** — Follow `coding-standards/LOGGING.md`. Never log credentials.
+- **OpenTelemetry** — Follow `coding-standards/OPENTELEMETRY.md`. Never put a credential in a span or a metric.
 - **No test-only production APIs** — Put test helpers in `_test.go` or `tests/`. Assert through production APIs.
-- **Every test can fail** — Give each Go test and Ginkgo spec a reachable failure call. In the root Go module, `just check` enforces this with the `testcanfail` analyzer. Read `tests/AGENTS.md`, Every Test Can Fail.
-- **Lint suppressions** — Correct a lint finding. If the code cannot avoid it, write `//nolint:<linter> // <reason>` on the same line. Do not add an exclusion to `.golangci.yml` for new code.
+- **Lint suppressions** — Correct a lint finding. Use `//nolint` only if the code cannot avoid the finding. Do not add an exclusion to `.golangci.yml` for new code.
 
 ## Database Migrations
 
 Use `NNN_description.{up,down}.sql` in `migrations/`. Test both directions against PostgreSQL with the production migrations.
+List the result columns in migration queries. Do not use a wildcard projection. Lint does not read `.sql` files.
 Each migration must be atomic, as required by Constitution Principle IX. Non-atomic migrations require an accepted ADR exception.
 `adrs/039-concurrent-session-expiry-index.md` permits concurrent index creation and removal only for migration `037`.
 Keep its first-line `-- migrate:no-transaction` comment in both directions. The comment is informational, not enforced by the migration runners.

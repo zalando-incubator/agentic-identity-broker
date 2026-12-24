@@ -7,22 +7,15 @@ Use `ARCHITECTURE.md` and `.specify/memory/constitution.md` for architecture and
 ## Boundaries
 
 - Keep domain behavior behind ports. Do not expose SQL models or AWS SDK types through ports.
-- Do not couple independent adapters, such as encryption and storage.
 - Compose PostgreSQL repositories in `internal/adapters/storage/factory.go`.
 - Keep shared encryption helpers in `internal/adapters/encryption/branchkey/`.
-- Keep HTTP route registration separate from service construction.
 - Pass pre-wired handlers from `internal/app/handlers.go` through the routing functions.
 - Construct their services in `internal/app/builder.go`.
 
 Factories and helpers within one adapter subsystem already import their implementation packages.
 HTTP routing also imports app handler structs, HTTP middleware, and read-only configuration.
-These composition paths do not permit dependencies between unrelated adapters.
 
-Lint enforces these boundaries for production code. The `adapters-<name>` `depguard` rules in `.golangci.yml` reject an import of a different adapter subsystem.
-The `adapters-app` rule rejects an import of `internal/app/` outside `internal/adapters/http/routing/`.
-The `portbypass` and `routingwiring` analyzers enforce the HTTP handler and routing rules. Read `internal/AGENTS.md`, Hexagonal Architecture Boundaries.
-When you add a subsystem under `internal/adapters/`, add its `adapters-<name>` rule and its negation in `adapters-unlisted`.
-Read `internal/AGENTS.md` for the full list of import boundaries.
+When you add a subsystem under `internal/adapters/`, add its `adapters-<name>` rule and its negation in `adapters-unlisted` to `.golangci.yml`.
 
 ## Encryption
 
@@ -97,7 +90,7 @@ The domain validates each local document with `trustanchor.ParseLocalKeySet`.
 The containment is shared through `internal/fscontain`, which `jwks` and `policy/opa` both use without importing each other.
 
 The builder creates these adapters and injects them.
-`internal/adapters/jwtauth/` receives a `ports.JWKSPort` through its config and never imports `internal/adapters/jwks/`.
+`internal/adapters/jwtauth/` receives a `ports.JWKSPort` through its config.
 Errors and logs never include document content or key material.
 
 ## Outbound HTTP
@@ -112,7 +105,7 @@ Each instance has independent accepted media types, timeout, and response-size l
 |---|---|
 | `internal/adapters/jwks/` | Upstream refresh through `httprc`. `internal/adapters/jwks/published_adapter.go` serves the broker JWKS to in-process consumers |
 | `internal/adapters/jwtauth/` | Configurable end-user JWT authenticator |
-| `internal/adapters/policy/opa/` | Implements `ports.PolicySource` for independent impersonation and token-exchange OPA engine instances. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md` and `adrs/20261211-131810-opa-token-exchange-authorization.md`. Imports no other adapter and nothing from `internal/extproc` |
+| `internal/adapters/policy/opa/` | Implements `ports.PolicySource` for independent impersonation and token-exchange OPA engine instances. Builds broker-admitted revisions with restricted built-ins, validates the closed bootstrap allowlist, loads local bundle directories, and provides the `aib_bearer_token_file` credential plugin. Read `adrs/20261121-061324-opa-impersonation-authorization.md` and `adrs/20261211-131810-opa-token-exchange-authorization.md`. Imports nothing from `internal/extproc` |
 | `internal/adapters/outboundhttp/` | CIMD HTTP fetcher. Read `adrs/015-cimd-fetcher-architecture.md` for SSRF and redirect controls |
 | `internal/adapters/telemetry/` | OpenTelemetry providers, context-aware logging, and the principal policy with its owner-matchable declaration (`ports.PrincipalPolicy`). A change of the policy ships in two releases: the first only sets `principalPolicyOwnerMatchable` to `false`, the second changes the policy (ADR `20261216-071624-activity-owner-matching-and-pagination`) |
 | `internal/adapters/storage/factory.go` | Constructs the PostgreSQL adapter and returns the repository composite |
@@ -125,8 +118,6 @@ Its complete scope is in `adrs/031-unverified-subject-unsigned-jwt.md` and Const
 
 For storage changes, read `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`, and `internal/ports/storage.go`.
 Use `docs/STORAGE_EXTENSION_GUIDE.md` to find existing patterns.
-List SQL result columns explicitly. Do not use `SELECT *`, `table.*`, or `RETURNING *` in storage adapters.
-Lint enforces this rule. The `sqlprojection` analyzer (`tools/repolint/sqlprojection.go`) rejects a wildcard projection in a constant SQL statement, also one built from concatenated constants, in production and test code.
 Additive schema changes must not break record scans.
 Put schema changes in `migrations/` with go-migrate names.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
@@ -134,7 +125,7 @@ Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
 Domain-event append, retention, and reference reads live in `internal/adapters/storage/postgres/domain_event.go`.
 Read `specs/20261118-125900-domain-event-ledger/contracts/ports.md` and `adrs/20261202-115313-domain-event-references.md` before changes.
 All PostgreSQL methods use the connection pool, not a transaction from context. Keep `DomainEventAppender` and `DomainEventRetention` write-only. `DomainEventOwnerReader` is the only ledger read: it returns the occurrences of one stored principal and has no method that reads across principals. `DomainEventReferenceReader` is read-only over catalog tables. No adapter method updates an occurrence.
-Use explicit-column SQL for test assertions. Store rendered principal values unchanged, and add no principal attributes to storage spans.
+Store rendered principal values unchanged, and add no principal attributes to storage spans.
 
 ## Tests
 

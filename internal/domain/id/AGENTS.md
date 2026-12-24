@@ -58,22 +58,11 @@ Read `internal/domain/id/id_test.go` for parse, zero-value, and serialization te
 
 ## Rules
 
-1. Use `ParseXxxID` in production. Do not use `MustParseXxxID` in production handlers, services, or adapters.
-2. Use `MustParseXxxID` only for test fixtures with constant valid UUIDs.
-3. Authenticate before UUID syntax validation at handler entry points. Unauthenticated requests return 401, not 400.
-4. Use typed IDs for entity values. If an external API requires strings, convert the IDs at that boundary.
-5. Keep UUID-backed `SigningKeyID` separate from string-backed `KeyID`, which identifies the JWT `kid`.
-6. Use `ServiceID.String()` for `service_id` encryption contexts. Use `KeyID` for `kid` contexts, including CIMD keys.
-7. Supply only one context subject. Read `internal/domain/encryption/subject.go` for the constructors.
-8. Log a `Principal` as the typed value, not `String()`. The principal policy in `coding-standards/LOGGING.md` section 5 depends on the type.
-9. Set a `Principal` on a span only with `Principal.SpanAttribute(key)` under a `.principal` key. Read `coding-standards/OPENTELEMETRY.md` section 4.3.
-
-Lint enforces rule 1, part of rule 2, and the type separation of `adrs/013-strongly-typed-entity-ids.md` with `repolint` analyzers in `tools/repolint/typedid.go`:
-
-- `mustparseid` rejects `MustParseXxxID` in `internal/` and `cmd/` outside test files. In other support files that are not `_test.go` files, such as `tests/e2e/fixtures`, it rejects a call whose argument is not a constant and any function-value reference. A fixture that receives an ID takes the typed ID as its parameter.
-  Lint does not check that a constant argument is a valid UUID, and it does not check `_test.go` files. Tests and review cover those parts of rule 2.
-- `idconversion` rejects a conversion from one typed ID to a different typed ID, also through `uuid.UUID` or `string`, such as `id.AgentID(uuid.UUID(serviceID))`. It checks test files too. Conversions from `uuid.UUID` or `string` to a typed ID stay permitted.
-  To correct a finding, get the ID of the target entity or correct the type of the value. Do not parse the string form of the other ID: the parse succeeds with the same UUID.
+1. Authenticate before UUID syntax validation at handler entry points. Unauthenticated requests return 401, not 400.
+2. Use typed IDs for entity values. If an external API requires strings, convert the IDs at that boundary.
+3. Keep UUID-backed `SigningKeyID` separate from string-backed `KeyID`, which identifies the JWT `kid`.
+4. Use `ServiceID.String()` for `service_id` encryption contexts. Use `KeyID` for `kid` contexts, including CIMD keys.
+5. Supply only one context subject. Read `internal/domain/encryption/subject.go` for the constructors.
 
 ## Adding a New Entity ID
 

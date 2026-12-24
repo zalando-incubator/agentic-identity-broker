@@ -150,7 +150,6 @@ Read `ARCHITECTURE.md` and `.specify/memory/constitution.md` before boundary cha
 - Keep telemetry composition in `cmd/extproc-token-exchange/root.go`, including `mapTelemetryConfig`.
 
 `adrs/027-extproc-telemetry-shared-dependency.md` permits the command layer to import `internal/ports` and `internal/adapters/telemetry`.
-It does not permit these imports inside `internal/extproc/`.
 
 ### Service boundaries
 
@@ -317,7 +316,6 @@ Keep `StreamedBodyResponse` for request and response body pass-through.
 
 Read `coding-standards/LOGGING.md` before changes.
 Get the logger with `loggerFromContext`, and log exchange outcomes with `logDiagnostic`.
-Do not import `internal/domain/id`.
 Log a principal only under a reserved key (`principal`, `operator_principal`, `actor`).
 The shared telemetry handler applies the principal policy.
 

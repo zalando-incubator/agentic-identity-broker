@@ -449,14 +449,16 @@ yet — ready for incremental user story implementation
 
 **Coding Standards** (Principle XV):
 - [ ] TXXX Verify added or modified code follows each applicable standard in `coding-standards/`
-      and satisfies its review checklist
+      and satisfies its review checklist: run `just check`, then review the items that the
+      standard's Lint Enforcement section lists under "Still needs review"
 - [ ] TXXX Verify the tests, contracts, and registry entries the applicable standards require are
       present (for example, credentials absent from logs and spans, metric attribute sets asserted)
 - [ ] TXXX Verify no automated standard check is disabled or suppressed, and each deviation is
       covered by a scoped rule or exception in an amendment to the standard, with rationale
 
 **Architecture Patterns** (Principle VI):
-- [ ] TXXX Verify domain logic uses ports (interfaces) and adapters
+- [ ] TXXX Verify domain logic uses ports (interfaces) and adapters: `just check` enforces the import
+      boundaries, so review that handlers have no domain logic and domain services enforce invariants
 
 **Testing** (Principle VIII - Unit & Integration Tests):
 - [ ] TXXX Verify tests drive design (implementation emerges from test requirements)
