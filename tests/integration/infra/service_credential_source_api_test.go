@@ -290,10 +290,9 @@ func TestServiceCredentialSourceAPIRejectsInvalidRequestsWithoutMutation(t *test
 	}
 	shared = add(shared, "", "stored", "credential_source", nil, "", "Filesystem", " filesystem", "unknown", 1, true, []any{"filesystem"}, map[string]any{"source": "filesystem"})
 	for _, field := range []string{"client_id", "client_secret"} {
-		shared = add(shared, "filesystem/", "filesystem", field, nil, "", 1, true, []any{}, map[string]any{})
-		shared = append(shared, prose(add(nil, "filesystem/", "filesystem", field, "inline-synthetic-value"))...)
+		shared = add(shared, "filesystem/", "filesystem", field, nil, "", "inline-synthetic-value", 1, true, []any{}, map[string]any{})
 		shared = add(shared, "stored/", "stored", field, nil, "", 1, true, []any{}, map[string]any{})
-		shared = append(shared, invalidCase{name: "stored/omit-" + field, source: "stored", field: field, omit: true, prose: true})
+		shared = append(shared, invalidCase{name: "stored/omit-" + field, source: "stored", field: field, omit: true, prose: field == "client_id"})
 	}
 	shared = append(shared, prose(add(nil, "excluded/", "filesystem", "token_endpoint_auth_method", "none", "private_key_jwt"))...)
 	for _, field := range []string{"client_id_file", "client_secret_file", "credential_files", "credential_source_transitioned"} {

@@ -5091,18 +5091,28 @@ components:
 
     ServiceCredentialModeMembers:
       description: |
-        The members that need a value in each credential mode. In the other modes, a null or an
-        empty value has the meaning of an omitted member.
+        The members that need a value in each credential mode. For a public or CIMD client, a null
+        or an empty `client_secret` has the meaning of an omitted one, and so has a null
+        `client_id` of a CIMD client. A filesystem client accepts neither member with any value.
       anyOf:
         - title: Static confidential client, or a Google service-account key
           required: [client_secret]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
+            client_id:
+              type: string
+              minLength: 1
             client_secret:
               type: string
               minLength: 1
         - title: Static public client
           required: [token_endpoint_auth_method, client_id]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             token_endpoint_auth_method:
               type: string
               enum: [none]
@@ -5112,6 +5122,9 @@ components:
         - title: CIMD public client
           required: [client_registration, token_endpoint_auth_method]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             client_registration:
               type: string
               enum: [cimd]
@@ -5121,6 +5134,9 @@ components:
         - title: CIMD confidential client
           required: [token_endpoint_auth_method]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             token_endpoint_auth_method:
               type: string
               enum: [private_key_jwt]
@@ -5130,6 +5146,10 @@ components:
             credential_source:
               type: string
               enum: [filesystem]
+          not:
+            anyOf:
+              - required: [client_id]
+              - required: [client_secret]
 
     ServiceCredentialCreateRequest:
       type: object
