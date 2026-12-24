@@ -64,7 +64,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - [x] **Hexagonal Architecture**: Validation and summaries in `model`; the token request and the sources in `oauth2session`; the workflow in `thirdparty`; storage behind one new two-method port. Handlers parse input and render. Wiring is in `internal/app/builder.go`. The outbound HTTP call stays in `oauth2session`, beside the broker's existing token-endpoint calls (research R1).
 - [x] **Persistence Patterns**: `ServiceAccountTokenStatusRepository` in `internal/ports/storage.go`, PostgreSQL adapter with sqlx, `StorageError` wrapping, integration tests on embedded PostgreSQL.
 
-**Gate result**: The design passes. The maintainer approved every item of § Approval Items on 2026-12-23 (Principles IV and X). Revisions made after that date need confirmation before implementation: D2 (order of recorded outcomes), D6 (recovery of `provider_rejected`, `refreshed_token_expired`), and the wording of SR-002 and SR-003.
+**Gate result**: The design passes. The maintainer approved every item of § Approval Items on 2026-12-23 (Principles IV and X). The maintainer confirmed the later revisions on 2026-12-24: D2 (order of recorded outcomes), D6 (recovery of `provider_rejected`, `refreshed_token_expired`), and the wording of SR-002 and SR-003.
 
 ### Post-design re-check
 

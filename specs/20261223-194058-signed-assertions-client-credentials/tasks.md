@@ -20,7 +20,7 @@
 - A finding outside this scope is described to the user, who decides whether to file an issue. An approved issue URL is recorded under a `Future Work` note, never as a task.
 - Expanding the scope needs the user's approval and an update of spec.md and this file first.
 
-**Approval gate**: T022 records the maintainer's decision on approval items A1, A2, D1–D7, S1 and ADR1 of plan.md. The maintainer approved all of them in the planning session on 2026-12-23. D2, D6, SR-002 and SR-003 were revised after that date and need confirmation. No task after Phase 2 starts before T022 is recorded.
+**Approval gate**: T022 records the maintainer's decision on approval items A1, A2, D1–D7, S1 and ADR1 of plan.md. The maintainer approved all of them in the planning session on 2026-12-23. D2, D6, SR-002 and SR-003 were revised after that date, and the maintainer confirmed the revisions on 2026-12-24. No task after Phase 2 starts before T022 is recorded.
 
 **Future Work**: research R23 (a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host) is outside this feature. No issue is filed until the maintainer decides.
 
@@ -90,7 +90,7 @@
 
 ### Approval gate
 
-- [ ] T022 Record the maintainer's approval of A1, A2, D1 to D7, S1 and ADR1 of plan.md § Approval Items (given on 2026-12-23) and the confirmation of the later revisions of D2, D6, SR-002 and SR-003 in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently later (Principles IV, X)
+- [ ] T022 Record the maintainer's approval of A1, A2, D1 to D7, S1 and ADR1 of plan.md § Approval Items (given on 2026-12-23) and the confirmation of the later revisions of D2, D6, SR-002 and SR-003 (given on 2026-12-24) in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently later (Principles IV, X)
 
 ### Phase 2g, continued
 
