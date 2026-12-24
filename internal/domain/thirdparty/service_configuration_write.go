@@ -207,6 +207,11 @@ func (s *ThirdpartyOAuth2ProviderService) updateDiscoveryBacked(ctx context.Cont
 	if err := request.ValidateDiscoveryRequest(); err != nil {
 		return configurationInvalid(err)
 	}
+	// The version comes before any outbound request: a stale write registers no client.
+	if expectedVersion != stored.Version {
+		known = stored
+		return staleProviderVersion()
+	}
 	attemptedAt, active, err := s.prepareDiscoveryUpdate(ctx, entity, stored)
 	known = active
 	if err != nil {
@@ -234,9 +239,6 @@ func (s *ThirdpartyOAuth2ProviderService) updateDiscoveryBacked(ctx context.Cont
 		return err
 	}
 	entity.DiscoveryStatus = model.DiscoveryStatus{LastAttemptAt: &attemptedAt, LastSuccessAt: &attemptedAt}
-	if expectedVersion != active.Version {
-		return staleProviderVersion()
-	}
 	err = s.storeUpdate(ctx, active, entity, expectedVersion)
 	if errors.Is(err, storage.ErrDuplicateDCRClientIdentity) || errors.Is(err, storage.ErrIssuerChangeHasSessions) || errors.Is(err, storage.ErrResourceChangeHasSessions) {
 		return s.recordFailedDiscoveryUpdate(ctx, active, time.Now().UTC(), err)

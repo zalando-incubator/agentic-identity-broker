@@ -38,8 +38,8 @@ func (r ServiceCredentialRejectionReason) IsConflict() bool {
 	return r == ServiceCredentialCIMDKeyUnavailable || r == ServiceCredentialSessionsExist
 }
 
-// ServiceCredentialRejection is a refused service credential. On a credential write its message
-// names a member or a rule and never repeats a submitted value.
+// ServiceCredentialRejection is a refused service credential. Its message names a member or a rule
+// and never repeats a submitted value.
 type ServiceCredentialRejection struct {
 	Reason  ServiceCredentialRejectionReason
 	message string

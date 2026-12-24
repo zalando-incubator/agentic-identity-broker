@@ -158,7 +158,8 @@ Checks run in this order. The first that fails decides the answer, and nothing i
 An accepted write changes configuration columns, `updated_at` and `version`, also when the body
 equals the stored configuration: the write is not compared with the stored state (FR-025). A
 discovery-backed service follows the present rules of
-`040-protected-resource-discovery-and-dcr` after check 7, through the full-row `Update`. On that
+`040-protected-resource-discovery-and-dcr` after check 7, through the full-row `Update`. It compares the version directly after the request
+validation, so a stale write sends no outbound request and records no discovery status. On that
 path the broker never decrypts a stored secret, and it encrypts only the secret of a client that a
 new dynamic registration returned. A new registration writes the new client ID, its ciphertext and
 `credential_changed_at` in the same conditional statement as the configuration, and increments

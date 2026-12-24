@@ -555,13 +555,11 @@ func (h *ServicesHandler) UpdateService(w http.ResponseWriter, r *http.Request) 
 	h.writeJSON(ctx, w, http.StatusOK, resp)
 }
 
+// parseStrongETag accepts only the spelling that strongETag issues.
 func parseStrongETag(value string) (int64, error) {
-	if len(value) < 3 || strings.HasPrefix(value, "W/") || value[0] != '"' || value[len(value)-1] != '"' {
+	version, err := strconv.ParseInt(strings.Trim(value, `"`), 10, 64)
+	if err != nil || version < 1 || strongETag(version) != value {
 		return 0, errors.New("strong ETag required")
-	}
-	version, err := strconv.ParseInt(value[1:len(value)-1], 10, 64)
-	if err != nil || version < 1 {
-		return 0, errors.New("invalid ETag")
 	}
 	return version, nil
 }

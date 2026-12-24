@@ -2616,6 +2616,32 @@ func TestThirdpartyOAuth2ProviderService_Update_ExplicitIssuerChangeRegistersOne
 	assert.Zero(t, repo.statusWrites)
 }
 
+func TestThirdpartyOAuth2ProviderService_Update_StaleIssuerChangeSendsNoRequest(t *testing.T) {
+	stored := readyRefreshProvider(model.TokenEndpointAuthMethodClientSecretPost)
+	repo := newRefreshTestRepository(stored)
+	client := dcrDiscoveryClient(issuerDCRDocument([]string{"client_secret_post"}, nil))
+	logs := new(bytes.Buffer)
+	service := refreshTestService(repo, client, &functionFieldEncryption{}, logs)
+	replacement := refreshRequest(stored)
+	replacement.ID = stored.ID
+	replacement.IssuerURI = "https://other-auth.example.test/tenant"
+	stale := stored.Version - 1
+
+	err := service.UpdateConfiguration(context.Background(), replacement, model.ServiceCredentialEcho{}, &stale)
+
+	require.ErrorIs(t, err, storage.ErrProviderVersionStale)
+	assert.Empty(t, client.calls)
+	assert.Zero(t, repo.statusWrites)
+	assert.Zero(t, repo.updates)
+	assert.Equal(t, stored.DiscoveryStatus, repo.stored.DiscoveryStatus)
+	assert.Contains(t, logs.String(), `"issuer":"`+stored.IssuerURI+`"`, "the audit record names the stored issuer")
+
+	replacement = refreshRequest(stored)
+	replacement.ID, replacement.DisplayName = stored.ID, ""
+	err = service.UpdateConfiguration(context.Background(), replacement, model.ServiceCredentialEcho{}, &stale)
+	require.ErrorContains(t, err, "display_name is required", "request validation comes before the version")
+}
+
 func TestThirdpartyOAuth2ProviderService_Update_DuplicateNewIssuerClientRecordsFailedStatus(t *testing.T) {
 	const nextIssuer = "https://other-auth.example.test/tenant"
 	const nextMetadata = "https://other-auth.example.test/.well-known/oauth-authorization-server/tenant"

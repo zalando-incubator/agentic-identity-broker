@@ -107,6 +107,53 @@ func TestReplaceServiceCredentialNeedsAPreconditionBeforeTheBody(t *testing.T) {
 	}
 }
 
+func TestCreateServiceNeverRepeatsAGoogleKey(t *testing.T) {
+	for name, tc := range map[string]struct{ member, value, issuer, message string }{
+		"malformed token_uri with issuer":    {"token_uri", "https://oauth2.googleapis.com/token?key=" + credentialSentinel + "\x7f", "https://oauth2.googleapis.com", "token_uri"},
+		"malformed token_uri without issuer": {"token_uri", "https://oauth2.googleapis.com/token?key=" + credentialSentinel + "\x7f", "", "token_uri"},
+		"token_uri on another host":          {"token_uri", "https://" + credentialSentinel + ".example.com/token", "https://oauth2.googleapis.com", "token_uri"},
+		"wrong type":                         {"type", credentialSentinel, "", "service_account"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newMetadataHarness(t)
+			key := map[string]string{
+				"type": "service_account", "client_id": "google-client", "client_email": "broker@example.iam.gserviceaccount.com",
+				"private_key": "synthetic", "token_uri": "https://oauth2.googleapis.com/token",
+			}
+			key[tc.member] = tc.value
+			secret, err := json.Marshal(key)
+			require.NoError(t, err)
+			request := map[string]any{
+				"display_name": "Google Drive", "oauth2_flavor": "google",
+				"discovery":  map[string]any{"enable_discovery": false},
+				"credential": map[string]any{"client_secret": string(secret)},
+			}
+			if tc.issuer != "" {
+				request["issuer_uri"] = tc.issuer
+			}
+			body, err := json.Marshal(request)
+			require.NoError(t, err)
+
+			response := h.do(http.MethodPost, "/api/services", string(body))
+
+			require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			assert.Contains(t, h.decode(response)["message"], tc.message)
+			require.Contains(t, h.logs.String(), "service validation failed")
+			assert.NotContains(t, strings.ToLower(response.Body.String()+h.logs.String()), strings.ToLower(credentialSentinel))
+		})
+	}
+}
+
+func TestReplaceServiceCredentialNeedsTheIssuedETagSpelling(t *testing.T) {
+	h := newMetadataHarness(t)
+	path, _ := h.storedService()
+	for _, ifMatch := range []string{`"01"`, `"+1"`} {
+		response := h.send(http.MethodPut, path+"/credential", ifMatch, replacementCredential)
+		assertErrorBody(t, response, http.StatusBadRequest, "invalid If-Match", invalidIfMatchMessage)
+		assert.Equal(t, `"1"`, h.do(http.MethodGet, path, "").Header().Get("ETag"))
+	}
+}
+
 func TestReplaceServiceCredentialRefusals(t *testing.T) {
 	const invalidBody = "request body must be one JSON object of at most 512 KiB with known members"
 	h := newMetadataHarness(t)

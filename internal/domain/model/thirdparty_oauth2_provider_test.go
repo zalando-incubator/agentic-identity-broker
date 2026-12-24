@@ -1666,8 +1666,8 @@ func TestThirdpartyOAuth2ProviderEntity_CredentialModeRules(t *testing.T) {
 		{"google", "encrypted key", func(e *entity) { e.Secret = NewEncryptedSecret([]byte("ciphertext")) },
 			"client_secret is required for create", "client_secret is required for update"},
 		{"google", "issuer of another host", func(e *entity) { e.IssuerURI = "https://issuer.example.com" },
-			`issuer_uri host "issuer.example.com" must match token_uri host "oauth2.googleapis.com" from service account JSON`,
-			`issuer_uri host "issuer.example.com" must match token_uri host "oauth2.googleapis.com" from service account JSON`},
+			"issuer_uri must have the scheme and host of token_uri in service account JSON",
+			"issuer_uri must have the scheme and host of token_uri in service account JSON"},
 		{"google", "public method", func(e *entity) {
 			e.TokenEndpointAuthMethod = TokenEndpointAuthMethodNone
 		}, `token_endpoint_auth_method "none" is not supported for the google flavor: the client identifier is derived from the credential document`,

@@ -843,20 +843,21 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateDestination(skipHTTPSValidation
 
 // validateIssuerURIAgainstTokenURI validates that the scheme+host of issuerURI matches
 // the scheme+host of tokenURI. Used for google flavor to ensure the provided issuer_uri
-// is consistent with the token_uri embedded in the service account JSON.
+// is consistent with the token_uri embedded in the service account JSON. No error repeats a
+// value, because token_uri is a part of the submitted secret.
 func validateIssuerURIAgainstTokenURI(issuerURI, tokenURI string) error {
 	parsedIssuer, err := url.Parse(issuerURI)
 	if err != nil {
-		return fmt.Errorf("issuer_uri is invalid: %w", err)
+		return errors.New("issuer_uri must be a valid URL")
 	}
 	parsedToken, err := url.Parse(tokenURI)
 	if err != nil {
-		return fmt.Errorf("token_uri in service account JSON is invalid: %w", err)
+		return errors.New("token_uri in service account JSON must be a valid URL")
 	}
 	issuerBase := parsedIssuer.Scheme + "://" + parsedIssuer.Host
 	tokenBase := parsedToken.Scheme + "://" + parsedToken.Host
 	if issuerBase != tokenBase {
-		return fmt.Errorf("issuer_uri host %q must match token_uri host %q from service account JSON", parsedIssuer.Host, parsedToken.Host)
+		return errors.New("issuer_uri must have the scheme and host of token_uri in service account JSON")
 	}
 	return nil
 }
@@ -890,7 +891,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) enrichForGoogleFlavor(credential string
 		// Derive issuer_uri from token_uri base URL.
 		parsed, err := url.Parse(gsk.TokenURI)
 		if err != nil {
-			return fmt.Errorf("token_uri in service account JSON is not a valid URL: %w", err)
+			return errors.New("token_uri in service account JSON must be a valid URL")
 		}
 		if parsed.Scheme == "" || parsed.Host == "" {
 			return fmt.Errorf("token_uri in service account JSON must be an absolute URL with scheme and host")

@@ -522,6 +522,8 @@ func TestServiceAccountsHandler_ReplaceCredential(t *testing.T) {
 	for _, tc := range []struct{ name, path, ifMatch, body, code, message string }{
 		{"weak", path, `W/"1"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
 		{"malformed", path, `1`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
+		{"leading zero", path, `"01"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
+		{"plus sign", path, `"+1"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
 		{"service by canonical ID", h.path("company-platform", "/"+accountID), `"1"`, body(replacement), "validation failed", byUUID},
 		{"account by canonical ID", h.path(h.serviceID.String(), "/platform-triage-bot"), `"1"`, body(replacement), "validation failed", byUUID},
 		{"null", path, `"1"`, `null`, "invalid request body", invalidStrictBody},

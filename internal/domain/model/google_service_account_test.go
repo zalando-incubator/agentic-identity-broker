@@ -138,7 +138,6 @@ func TestParseGoogleServiceAccountKey(t *testing.T) {
 			"https://oauth2.googleapis.com/token",
 		)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "accounts.google.com")
-		assert.Contains(t, err.Error(), "oauth2.googleapis.com")
+		assert.EqualError(t, err, "issuer_uri must have the scheme and host of token_uri in service account JSON")
 	})
 }
