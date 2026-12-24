@@ -42,7 +42,7 @@ There is no open clarification. [research.md](research.md) records the design ch
 - [x] **Helm Deployment Contract**: No chart change.
 - [x] **API Design First**: The contract and an OpenAPI fragment exist. They go into `api/admin/openapi.yaml` before any handler.
 - [x] **API Documentation**: `api/admin/openapi.yaml` only.
-- [ ] **API Changes**: **Open.** The maintainer must approve A1 before implementation (API-006).
+- [x] **API Changes**: A1 was approved on 2026-12-24 (API-006).
 - [x] **Database Design**: No schema change.
 - [x] **E2E Acceptance Tests**: All 24 scenarios are written before implementation.
 - [x] **E2E Test Mapping**: The table below maps each scenario to one `It()`.
@@ -62,7 +62,7 @@ There is no open clarification. [research.md](research.md) records the design ch
 - [x] **Hexagonal Architecture**: The rules are in `agents.Service`. The adapter locks, reads, and writes. The handler decodes, resolves references, and maps errors.
 - [x] **Persistence Patterns**: One focused port, `StorageError` wrapping, explicit columns, and tests on production migrations.
 
-**Gate result**: The design passes. Implementation is blocked only by approval item A1.
+**Gate result**: The design passes. Nothing blocks implementation.
 
 ### Post-design re-check
 
@@ -72,6 +72,8 @@ There is no open clarification. [research.md](research.md) records the design ch
 - [x] The spec flowchart had the wrong order for an identical but outdated requirement. It now agrees with scenario 5.6.
 
 ## Approval Items
+
+The user approved A1 and D1 in the planning session on 2026-12-24. A change to the contract needs a new approval.
 
 | ID | Type | Proposal | Details |
 |---|---|---|---|
@@ -129,13 +131,13 @@ ARCHITECTURE.md, AGENTS.md                                  endpoints, version, 
 
 ## Implementation Phase Overview
 
-*`/speckit-tasks` creates the detailed breakdown in `tasks.md`.*
+*[tasks.md](tasks.md) holds the detailed breakdown.*
 
 | Phase | Content |
 |---|---|
 | **Phase 0** | Refactoring without a behavior change, in its own commits (below) |
 | **Phase 1** | No setup is needed |
-| **Phase 2** | Approval of A1, ADR, OpenAPI `4.5.0`, `ARCHITECTURE.md`, and all E2E tests in the red state |
+| **Phase 2** | ADR, OpenAPI `4.5.0`, `ARCHITECTURE.md`, and all E2E tests in the red state |
 | **Phase 2.5** | Port, PostgreSQL adapter with integration tests, validator, factory accessor, and wiring |
 | **Phase 3+** | One phase per user story. US1 to US3 add the operations; US4 and US5 prove concurrency and rules; US6 proves audit and compatibility |
 | **Phase N** | Administrator guide, telemetry reference, constitution compliance, `just verify` |

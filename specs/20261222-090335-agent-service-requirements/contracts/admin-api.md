@@ -2,7 +2,7 @@
 
 **Version**: Admin API `4.4.0` → `4.5.0`, additive. The End-User API does not change.
 
-**Status**: Proposed. The maintainer must approve it before implementation (spec API-006, Constitution Principle X; approval item A1 in [plan.md](../plan.md)).
+**Status**: Approved on 2026-12-24 (spec API-006, Constitution Principle X; approval item A1 in [plan.md](../plan.md)). A change needs a new approval.
 
 [openapi-fragment.yaml](openapi-fragment.yaml) holds the exact paths, schemas, headers, and responses that go into `api/admin/openapi.yaml`. This page holds the behavior that a schema cannot express. The journeys in [spec.md](../spec.md) show complete exchanges.
 
