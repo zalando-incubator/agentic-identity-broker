@@ -102,7 +102,7 @@ Example (spec Journey 4, step 3):
   "credential_expires_at": null,
   "last_token_request": {
     "succeeded_at": "2026-12-23T10:59:30Z",
-    "failed_at": "2026-12-23T11:05:00Z",
+    "failed_at": "2026-12-23T12:05:00Z",
     "failure_class": "provider_rejected"
   }
 }

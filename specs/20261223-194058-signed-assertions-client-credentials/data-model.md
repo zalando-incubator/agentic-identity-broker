@@ -94,6 +94,8 @@ Encrypted under the owning service's `service_id` context, as today. `format` di
 | Last request succeeded | set | nil | nil |
 | Last request failed | kept | set | set |
 
+The last request is the one whose outcome the broker determined last. An earlier outcome that is written late changes nothing.
+
 `TokenRequestFailureClass`: `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `signing_failed`, `credential_unreadable`, `configuration`.
 
 The facts appear only on the status resource. They take part in no decision, no reuse rule, no ETag and no audit record of an administrative change.
@@ -142,7 +144,7 @@ A failed token request leaves the row as it is. No transition grants access.
 | Port | Change |
 |---|---|
 | `ports.ServiceAccountRepository` | Signatures unchanged. Reads return `TokenStatus`; `Update` clears the three columns when the ciphertext changes |
-| `ports.ServiceAccountTokenStatusRepository` *(new, `//repolint:drivenport`)* | `RecordTokenSuccess`, `RecordTokenFailure`; conditional on the account version; never touch `version` or `updated_at` |
+| `ports.ServiceAccountTokenStatusRepository` *(new, `//repolint:drivenport`)* | `RecordTokenSuccess`, `RecordTokenFailure`; conditional on the account version and on no later recorded fact; never touch `version` or `updated_at` |
 | `ports.ServiceAccountCeilingReader` | Unchanged; still selects no credential column and none of the new columns |
 | `oauth2session.TokenSource` | Unchanged interface. `JWTBearerSource` and `ClientCredentialsSource` implement it |
 

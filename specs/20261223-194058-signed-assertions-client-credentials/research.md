@@ -133,7 +133,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
   | Condition | Detail | Dependency |
   |---|---|---|
-  | Unreachable, timeout, `429`, `5xx`, unreadable error body | `provider_unavailable` | `provider` |
+  | Unreachable, timeout, `429`, `5xx`, connection lost while the error body is read | `provider_unavailable` | `provider` |
   | `4xx` with `invalid_client` or `unauthorized_client` | `provider_client_rejected` | `provider` |
   | Any other `4xx` | `provider_rejected` | `provider` |
   | `3xx`; success that fails R9 or R14 | `provider_response_invalid` | `provider` |
@@ -158,7 +158,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
   RecordTokenFailure(ctx, serviceID, accountID, version int64, at time.Time, class model.TokenRequestFailureClass) error
   ```
 
-  - Each statement updates only the three columns, `WHERE id, service_id, version`. It never changes `version` or `updated_at`.
+  - Each statement updates only the three columns, `WHERE id, service_id, version` and only when no later fact is recorded. `at` is taken when `obtain` returns. Two agents can request tokens for one account at the same time, and a slow failure must not hide a newer success. It never changes `version` or `updated_at`.
   - A success sets `last_token_success_at` and clears the failure pair. A failure sets the pair and keeps the success time.
   - `ServiceAccountRepository.Update` clears all three in its own statement when the stored ciphertext changes (`CASE WHEN credential_encrypted IS DISTINCT FROM $n THEN NULL ELSE … END`). The service never writes them through the entity, so an update cannot restore a stale fact.
   - `ServiceAccountSessionService.acquire` records once per acquisition, after `obtain` returns and outside the session transaction: a success when a token was obtained and the session stored; a failure when the error is an `OperationError` of operation `service_account_token` other than `refreshed_token_expired`, or a credential that cannot be decrypted or decoded.

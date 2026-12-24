@@ -44,7 +44,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - [x] **Helm Deployment Contract**: No parameter of a chart-managed workload changes.
 - [x] **API Design First**: [contracts/admin-api.md](contracts/admin-api.md) and [contracts/enduser-api.md](contracts/enduser-api.md) go into the OpenAPI documents in Phase 2c, before handlers. [contracts/token-request.md](contracts/token-request.md) is the contract toward providers.
 - [x] **API Documentation**: `api/admin/openapi.yaml` (`4.5.0`) and `api/enduser/openapi.yaml` (`3.3.2`).
-- [ ] **API Changes**: Need maintainer approval of A1 and A2 (§ Approval Items) before implementation.
+- [x] **API Changes**: The maintainer approved A1 and A2 (§ Approval Items) on 2026-12-23.
 - [x] **Database Design**: [contracts/migration-066.md](contracts/migration-066.md), go-migrate naming, atomic. Needs approval item D1.
 - [x] **E2E Acceptance Tests**: Every scenario 1.1–5.9 is written in Phase 2f, before implementation.
 - [x] **E2E Test Mapping**: The table in § Testing Strategy maps one `It()` to each of the 27 scenarios.
@@ -64,7 +64,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - [x] **Hexagonal Architecture**: Validation and summaries in `model`; the token request and the sources in `oauth2session`; the workflow in `thirdparty`; storage behind one new two-method port. Handlers parse input and render. Wiring is in `internal/app/builder.go`. The outbound HTTP call stays in `oauth2session`, beside the broker's existing token-endpoint calls (research R1).
 - [x] **Persistence Patterns**: `ServiceAccountTokenStatusRepository` in `internal/ports/storage.go`, PostgreSQL adapter with sqlx, `StorageError` wrapping, integration tests on embedded PostgreSQL.
 
-**Gate result**: The design passes. Implementation waits for the approvals in § Approval Items (Principles IV and X).
+**Gate result**: The design passes. The maintainer approved every item of § Approval Items on 2026-12-23 (Principles IV and X). Revisions made after that date need confirmation before implementation: D2 (order of recorded outcomes), D6 (recovery of `provider_rejected`, `refreshed_token_expired`), and the wording of SR-002 and SR-003.
 
 ### Post-design re-check
 
@@ -82,7 +82,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 | A1 | API | Admin API `4.5.0`: kind `client_credentials`; credential schemas `private_key`, `google_service_account_json`, `client_secret`, `private_key_jwt` with their members and limits; four summary schemas; `narrowing: scope`; `last_token_request` with `succeeded_at`, `failed_at`, `failure_class` and its seven values; the validation messages, including the two changed ones | [contracts/admin-api.md](contracts/admin-api.md) |
 | A2 | API | End-User API `3.3.2`: descriptions and one example, no member | [contracts/enduser-api.md](contracts/enduser-api.md) |
 | D1 | Schema | Migration `066`: three nullable columns and one check constraint on `service_accounts` | [contracts/migration-066.md](contracts/migration-066.md) |
-| D2 | Decision | The last-token-request facts are recorded best effort, outside the session transaction and conditional on the account version. A failed write is logged and does not change the exchange result | [research.md](research.md) R16 |
+| D2 | Decision | The last-token-request facts are recorded best effort, outside the session transaction and conditional on the account version and on no later recorded outcome. A failed write is logged and does not change the exchange result | [research.md](research.md) R16 |
 | D3 | Decision | The token request runs under the session lock, as Step 3 decision 6 orders the steps. It holds one locked-session slot and one connection for at most the upstream timeout | [research.md](research.md) R12 |
 | D4 | Decision | A token endpoint stored with a credential gets the URL rule of a service's token endpoint plus host, no user information and no fragment. No address filter is applied, as for manually configured services | [research.md](research.md) R6 |
 | D5 | Standard | LOGGING.md § 6.2 permits a key fingerprint in `service.service_account.*` records. `subject` and `client_email` of a summary are logged through the principal policy | [contracts/observability.md](contracts/observability.md) § 1, § 6 |
@@ -293,7 +293,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 **Integration tests**:
 
 - Migration `066` per its contract, in `tests/integration/migrations/`.
-- `ServiceAccountTokenStatusRepository` on embedded PostgreSQL: both statements, the version condition, unchanged `version` and `updated_at`, a missing account.
+- `ServiceAccountTokenStatusRepository` on embedded PostgreSQL: both statements, the version condition, an earlier outcome written late, unchanged `version` and `updated_at`, a missing account.
 - `ServiceAccountRepository`: reads return the facts; `Update` clears them on a credential change and keeps them otherwise; `GetCeilings` still selects no credential column. The shared contract test gains these cases.
 - `tests/integration/service_account_encryption_test.go`: each new document round-trips under the service context and fails under another.
 

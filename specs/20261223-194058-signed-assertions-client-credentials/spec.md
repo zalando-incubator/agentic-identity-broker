@@ -484,7 +484,7 @@ The account could obtain `invoices:write`; the broker asks for `invoices:read` o
 
 **Step 1 — 11:00: the Workspace administrator deletes key `4f2a9c1d7b3e` in Google.** Tokens Google issued earlier stay valid until they expire.
 
-**Step 2 — 11:05:00: `report-reader`'s cached token has expired; its self token is exchanged.** The delegation check still permits: it reads the grant, the link and the ceiling only. The exchange signs an assertion and Google answers:
+**Step 2 — 12:05:00: `report-reader`'s cached token, obtained at 10:59:30 for one hour, has expired; its self token is exchanged.** The delegation check still permits: it reads the grant, the link and the ceiling only. The exchange signs an assertion and Google answers:
 
 ```http
 HTTP/1.1 400 Bad Request
@@ -505,7 +505,7 @@ Cache-Control: no-store
 
 The broker's audit record of the exchange carries `subject_category: agent`, `agent_id`, `service_account_id: 990e8400-e29b-41d4-a716-446655440050`, the diagnostic detail `provider_rejected`, the dependency `provider`, the provider's error code `invalid_grant` and the recovery target `service_account`. It carries neither the assertion nor the provider's description. Nothing is cached.
 
-**Step 3 — 11:06: Morgan reads the status.**
+**Step 3 — 12:06: Morgan reads the status.**
 
 ```http
 GET /api/services/880e8400-e29b-41d4-a716-446655440040/service-accounts/990e8400-e29b-41d4-a716-446655440050/status HTTP/1.1
@@ -520,15 +520,15 @@ Content-Type: application/json
   "credential_expires_at": null,
   "last_token_request": {
     "succeeded_at": "2026-12-23T10:59:30Z",
-    "failed_at": "2026-12-23T11:05:00Z",
+    "failed_at": "2026-12-23T12:05:00Z",
     "failure_class": "provider_rejected"
   }
 }
 ```
 
-**Step 4 — 11:15: Morgan replaces the credential with a new key file.** A `PUT` with the new `service_account_json` returns ETag `"2"` and a summary with `key_id: 9a7b5c3d1e0f` and a new fingerprint.
+**Step 4 — 12:15: Morgan replaces the credential with a new key file.** A `PUT` with the new `service_account_json` returns ETag `"2"` and a summary with `key_id: 9a7b5c3d1e0f` and a new fingerprint.
 
-**Step 5 — 11:15:30: `report-reader`'s self token is exchanged.** The assertion carries `kid: 9a7b5c3d1e0f`; Google issues `ya29.…reader-3`. The status then shows `succeeded_at: 2026-12-23T11:15:30Z` and no failure.
+**Step 5 — 12:15:30: `report-reader`'s self token is exchanged.** The assertion carries `kid: 9a7b5c3d1e0f`; Google issues `ya29.…reader-3`. The status then shows `succeeded_at: 2026-12-23T12:15:30Z` and no failure.
 
 **Observable result**: the agent was never denied for its grant and never received a token from a failed request. The administrator saw which account failed and why, without reading logs, and repaired it with one write.
 
@@ -575,7 +575,7 @@ Content-Type: application/json
 - **FR-012**: A key fingerprint MUST be computed from the public key only, MUST change whenever the key changes, and MUST be equal for equal keys. A client secret MUST have no fingerprint and no other derived value in any representation.
 - **FR-013**: `narrowing` MUST be derived and not settable: `none` for `signed_jwt`, and a value meaning "by requested scope" for `private_key`, `google_service_account_json` and `client_credentials`.
 - **FR-014**: The derived status of an account whose credential states no expiry MUST be `ready`, with `credential_expires_at` `null`. A failed token request MUST NOT change the derived status.
-- **FR-015**: The status resource MUST show, for an account that has requested tokens, the time of the last successful token request and, when the most recent request failed, its time and failure class (FR-027). A success MUST clear the failure. Replacing the credential MUST clear both. Recording these facts MUST NOT change the account's version, ETag or last-change time and MUST NOT be audited as an administrative change. They MUST NOT take part in any authorization decision or in the reuse rule.
+- **FR-015**: The status resource MUST show, for an account that has requested tokens, the time of the last successful token request and, when the most recent request failed, its time and failure class (FR-027). A success MUST clear the failure. When requests for one account overlap, the most recent request is the one whose outcome the broker determined last; an outcome determined earlier MUST NOT overwrite a later one. Replacing the credential MUST clear both. Recording these facts MUST NOT change the account's version, ETag or last-change time and MUST NOT be audited as an administrative change. They MUST NOT take part in any authorization decision or in the reuse rule.
 
 **Token requests**
 
@@ -674,7 +674,7 @@ erDiagram
     ServiceAccountSession }o--|| ServiceAccount : "obtained from"
 ```
 
-No entity is added. `ServiceAccount` gains a kind, three credential shapes and three status facts. `ServiceAccountSession` is unchanged.
+No entity is added. `ServiceAccount` gains a kind, four credential formats and three status facts. `ServiceAccountSession` is unchanged.
 
 **Activity / Flow Diagram** (exchange for an agent subject after the request-time checks of step 3 have passed):
 
@@ -703,14 +703,14 @@ sequenceDiagram
 ```
 
 **Entities**:
-- **Service Account**: unchanged identity and lifecycle. New: kind `client_credentials`; formats `private_key` and `google_service_account_json` within `jwt_bearer`.
+- **Service Account**: unchanged identity and lifecycle. New: kind `client_credentials`; formats `private_key` and `google_service_account_json` within `jwt_bearer`; formats `client_secret` and `private_key_jwt` within `client_credentials`.
 - **Service Account Session**: unchanged. Now renewed on demand for kinds whose source can request a token.
 
 **Aggregates**:
 - **ThirdpartyOAuth2Service** stays the consistency boundary of its service accounts (step 1).
 
 **Value Objects**:
-- **Credential Format** (existing): gains `private_key` and `google_service_account_json`.
+- **Credential Format** (existing): gains `private_key`, `google_service_account_json`, `client_secret` and `private_key_jwt`.
 - **Signed Assertion** (new): a JWT the broker signs with an account's private key for one token request. Never stored, logged or returned.
 - **Assertion Grant** (new): the RFC 7523 §2.1 token request that presents an assertion and asks for the effective scopes.
 - **Client Authentication Variant** (new): the two Credential Formats of the `client_credentials` kind, `client_secret` and `private_key_jwt`: how the account authenticates at the token endpoint.

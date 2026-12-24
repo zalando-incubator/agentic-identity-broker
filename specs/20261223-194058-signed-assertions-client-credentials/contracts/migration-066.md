@@ -55,11 +55,11 @@ The previous comment on `credential_summary` is restored. The down direction cha
 
 | Statement | Sets | Condition |
 |---|---|---|
-| `RecordTokenSuccess` | `last_token_success_at = $at`, failure pair `NULL` | `id`, `service_id`, `version = $version` |
-| `RecordTokenFailure` | failure pair | `id`, `service_id`, `version = $version` |
+| `RecordTokenSuccess` | `last_token_success_at = $at`, failure pair `NULL` | `id`, `service_id`, `version = $version`, no later fact |
+| `RecordTokenFailure` | failure pair | `id`, `service_id`, `version = $version`, no later fact |
 | `ServiceAccountRepository.Update` | all three `NULL` when `credential_encrypted IS DISTINCT FROM` the new value; otherwise unchanged | the existing version condition |
 
-`RecordTokenSuccess` and `RecordTokenFailure` never change `version` or `updated_at`. A statement that matches no row is not an error: the account changed or was deleted meanwhile.
+`RecordTokenSuccess` and `RecordTokenFailure` never change `version` or `updated_at`. "No later fact" is `COALESCE(GREATEST(last_token_success_at, last_token_failure_at) <= $at, TRUE)`: PostgreSQL ignores `NULL` in `GREATEST`, and an outcome determined earlier never overwrites a later one. A statement that matches no row is not an error: the account changed or was deleted, or a later outcome is already recorded.
 
 ## Tests
 

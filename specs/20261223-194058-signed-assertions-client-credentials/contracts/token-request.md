@@ -87,9 +87,9 @@ No request. The stored JWT is handed out as in Step 3.
 | `refresh_token`, `id_token` and any other member | Dropped, never stored |
 | `2xx` with a body that is too large, not JSON, without `access_token`, or with another `token_type` | Provider response invalid |
 | `3xx` | Provider response invalid |
-| `429`, `5xx`, no connection, timeout, unreadable error body | Provider unavailable |
+| `429`, `5xx`, no connection, timeout, or a connection that fails while the error body is read | Provider unavailable |
 | `4xx` with `error` `invalid_client` or `unauthorized_client` | Provider rejected the client |
-| Any other `4xx` | Provider rejected the request |
+| Any other `4xx`, also with a body that is not JSON, states no `error` or exceeds 64 KiB | Provider rejected the request; no error code is recorded when none could be read |
 
 From an error answer the broker keeps the HTTP status and the `error` code when it is one of `invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `invalid_target`; any other code is recorded as `unknown`. `error_description`, `error_uri` and the body are never stored, logged or returned.
 
