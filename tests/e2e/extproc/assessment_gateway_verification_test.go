@@ -429,21 +429,23 @@ func verifyTargetYAML(name string, port int) string {
 	return fmt.Sprintf("          - name: %s\n            mcp:\n              host: http://host.testcontainers.internal:%d/mcp\n", name, port)
 }
 
-func verifyStartGateway(ctx context.Context, extprocPort int, mcpPorts []int, configYAML, jwks string) testcontainers.Container {
+func verifyStartGateway(ctx context.Context, listenerPorts []string, extprocPort int, mcpPorts []int, configYAML, jwks string) testcontainers.Container {
+	exposedPorts := make([]string, len(listenerPorts))
+	ready := make([]wait.Strategy, len(listenerPorts))
+	for i, port := range listenerPorts {
+		exposedPorts[i] = port + "/tcp"
+		ready[i] = wait.ForListeningPort(port + "/tcp")
+	}
 	req := testcontainers.ContainerRequest{
 		Image:           agentgatewayTestImage(),
-		ExposedPorts:    []string{verifySingleTargetPort + "/tcp", verifyTwoTargetPort + "/tcp", verifyPagedTargetPort + "/tcp"},
+		ExposedPorts:    exposedPorts,
 		Cmd:             []string{"-f", "/config.yaml"},
 		HostAccessPorts: append([]int{extprocPort}, mcpPorts...),
 		Files: []testcontainers.ContainerFile{
 			{Reader: strings.NewReader(configYAML), ContainerFilePath: "/config.yaml", FileMode: 0o644},
 			{Reader: strings.NewReader(jwks), ContainerFilePath: "/jwks.json", FileMode: 0o644},
 		},
-		WaitingFor: wait.ForAll(
-			wait.ForListeningPort(verifySingleTargetPort+"/tcp"),
-			wait.ForListeningPort(verifyTwoTargetPort+"/tcp"),
-			wait.ForListeningPort(verifyPagedTargetPort+"/tcp"),
-		).WithDeadline(60 * time.Second),
+		WaitingFor: wait.ForAll(ready...).WithDeadline(60 * time.Second),
 	}
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{ContainerRequest: req, Started: true})
 	Expect(err).NotTo(HaveOccurred(), "failed to start agentgateway container")
@@ -662,7 +664,8 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 
 		setupCtx, setupCancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer setupCancel()
-		container := verifyStartGateway(setupCtx, extprocPort, []int{drivePort, wikiPort, pagedPort}, configYAML, jwtFixture.JWKSJSON())
+		listenerPorts := []string{verifySingleTargetPort, verifyTwoTargetPort, verifyPagedTargetPort}
+		container := verifyStartGateway(setupCtx, listenerPorts, extprocPort, []int{drivePort, wikiPort, pagedPort}, configYAML, jwtFixture.JWKSJSON())
 		DeferCleanup(func() {
 			cleanupCtx, c := context.WithTimeout(context.Background(), 30*time.Second)
 			defer c()
@@ -678,7 +681,7 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			return string(data)
 		}
 		gatewayPorts = map[string]string{}
-		for _, p := range []string{verifySingleTargetPort, verifyTwoTargetPort, verifyPagedTargetPort} {
+		for _, p := range listenerPorts {
 			mapped, err := container.MappedPort(setupCtx, p)
 			Expect(err).NotTo(HaveOccurred())
 			gatewayPorts[p] = mapped.Port()
