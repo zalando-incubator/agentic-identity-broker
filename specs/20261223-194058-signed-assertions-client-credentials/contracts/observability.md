@@ -32,7 +32,7 @@ No new key. For a failed token request the existing keys carry:
 | `token_exchange.subject_category` | `agent` |
 | `token_exchange.agent.id`, `token_exchange.grant.id`, `token_exchange.grant.version` | as in Step 3 |
 | `token_exchange.service_account.id` | the linked account; present on every failure after the account was read |
-| `token_exchange.failure_stage` | `refresh` for provider failures; `session_lookup` otherwise |
+| `token_exchange.failure_stage` | `refresh` for every failure of operation `service_account_token`; `session_lookup` otherwise |
 | `token_exchange.failure_detail` | `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `session_configuration`, `account_decryption_failed`, `refreshed_token_expired` for a provider token that expired before release, or an existing `session_*` detail |
 | `token_exchange.recovery_target` | `service_account` for `provider_client_rejected`, `provider_rejected` and `session_configuration` of an agent subject *(changed for agent subjects only, from `broker_configuration`, or from `none` for `provider_rejected`)* |
 | `token_exchange.recovery_action` | `fix_configuration` for the same three details; `provider_rejected` changes from `retry` for agent subjects only |
@@ -48,7 +48,7 @@ Level: `Error`, as for every infrastructure failure of the exchange. A successfu
 
 | `event` | Change |
 |---|---|
-| `session.service_account.obtained` | Unchanged keys. `service_account_kind` can hold `client_credentials`. Written for every obtained token, also a renewal (`replaced: true`). `session_id` is absent when the token states no lifetime and is not stored |
+| `session.service_account.obtained` | No new key. `service_account_kind` can hold `client_credentials`. Written for every obtained token, also a renewal (`replaced: true`). `session_id` is absent when the token states no lifetime and is not stored |
 | `session.service_account.removed` | Unchanged |
 
 One new record:

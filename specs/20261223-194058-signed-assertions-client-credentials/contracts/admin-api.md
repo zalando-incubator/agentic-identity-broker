@@ -91,7 +91,7 @@ No response contains a private key, a client secret, the Google JSON or an asser
 - A failed token request never changes `status`: the account stays `ready` and the next exchange tries again.
 - Replacing the credential removes `last_token_request`.
 - The member is not part of the account representation and has no effect on the `ETag`.
-- The description states that the value is recorded on a best-effort basis and is for diagnosis only.
+- The description states that the value is recorded on a best-effort basis and is for diagnosis only. It shows the last recorded outcome: a request that the provider answered with a token which the broker could not store, or which expired before release, is not recorded, so an earlier failure stays visible.
 
 Example (spec Journey 4, step 3):
 

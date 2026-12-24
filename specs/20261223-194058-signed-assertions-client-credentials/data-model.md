@@ -22,7 +22,7 @@ Derived, never stored:
 
 | Value | Rule |
 |---|---|
-| `Narrowing()` | `none` for format `signed_jwt`; `scope` for `private_key`, `google_service_account_json`, `client_secret`, `private_key_jwt` |
+| `Narrowing()` | `none` for format `signed_jwt`; `scope` for every other format: `private_key`, `google_service_account_json`, `client_secret`, `private_key_jwt`, and an empty or unknown one, which no write produces |
 | `StatusAt(now)` | Unchanged. Every new format states no expiry, so the status is `ready` |
 | `CeilingContains(required)` | Literal set comparison for `jwt_bearer` and `client_credentials`; any other kind is unsupported |
 

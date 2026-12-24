@@ -142,6 +142,7 @@ internal/domain/oauth2session/
   assertion.go (new)                                       # signing, claims per format
   jwt_bearer_source.go (new)                               # dispatch by format; stored JWT unchanged
   client_credentials_source.go (new)
+  service.go                                               # shared error mapping, error-body read and client choice extracted
   service_account_session.go                               # reuse rule by narrowing, status recording
   errors.go                                                # OperationServiceAccountToken
 internal/domain/storage/user_session.go                    # Reusable with the reuse rule
@@ -189,7 +190,7 @@ tests/e2e/fixtures/service_account_token_request.go (new), service_account.go
    - `StoredJWTSource` is called through a `JWTBearerSource` that dispatches on the one existing format.
 3. **Contracts (Phase 2)**: OpenAPI `4.5.0` and `3.3.2`, the migration with its tests, the LOGGING.md amendment and telemetry descriptions, the mock token endpoint, then the E2E specs for all 27 scenarios.
 4. **Scaffold (Phase 2.7)**: the new port with an adapter method that returns an unimplemented storage error, the source types, the handler members. The E2E specs compile and fail on their assertions.
-5. **Foundation (Phase 2.5)**: key parsing and fingerprint, credential validation per format with documents and summaries, the token request with classification, assertion signing, the status repository.
+5. **Foundation (Phase 2.5)**: key parsing and fingerprint, credential validation per format with documents and summaries, the token request with classification, assertion signing, the last-token-request repository, the narrowing per format.
 6. **User Story 4 (validation)** is delivered with the foundation's validation: handler members, messages, rotation rule.
 7. **User Story 2 (`private_key`)**: the generic signing path in `JWTBearerSource`.
 8. **User Story 1 (Google)**: the Google format on top of step 7, the reuse rule with the margin.
@@ -207,7 +208,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 | **Phase 1** | Setup | Move the ADR; no dependency or tool change |
 | **Phase 2** | Design preconditions | **MANDATORY**: 2a glossary, 2b configuration descriptions (no key, no Helm change), 2c OpenAPI, 2d migration and its tests, 2f E2E specs and mock token endpoint, 2g observability contract and LOGGING.md amendment. 2e skipped: no UI |
 | **Phase 2.7** | Entity boilerplate | **Include**, in its own commits: the port, the adapter stub, the source types, new handler members. No new handler or route |
-| **Phase 2.5** | Foundational infrastructure | Keys, validation, token request, signing, status repository |
+| **Phase 2.5** | Foundational infrastructure | Keys, validation, token request, signing, last-token-request repository, narrowing |
 | **Phase 3** | User Story 4: refused credentials (P1) | |
 | **Phase 4** | User Story 2: `private_key` (P1) | |
 | **Phase 5** | User Story 1: Google (P1) | |

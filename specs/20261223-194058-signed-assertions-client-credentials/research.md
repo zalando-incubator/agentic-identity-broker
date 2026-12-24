@@ -58,7 +58,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
 
 - **Decision**: The encrypted document stays one JSON object discriminated by `format` (Step 1 decision 4). `model.DecodeServiceAccountCredential(plaintext)` returns the document of the stated format; `DecodeSignedJWTCredential` keeps its behaviour. `model.CredentialSummary` stays one struct stored in `credential_summary`; every member except `format` becomes optional and each format fills its own set (data-model.md). `use` is written for `signed_jwt` only.
 - **Rationale**: DB-001: no migration for kinds and formats. One struct keeps the repository, the list reads and the audit `LogValue` unchanged in shape; the OpenAPI `oneOf` states which members each format carries.
-- **Narrowing**: `ServiceAccount.Narrowing()` is derived from `Summary.Format`: `none` for `signed_jwt`, `scope` for the four new formats (FR-013, API-004). List and status reads still need no decryption.
+- **Narrowing**: `ServiceAccount.Narrowing()` is derived from `Summary.Format`: `none` for `signed_jwt`, `scope` for every other format (FR-013, API-004). An empty or unknown format, which no write produces, therefore gets the stricter reuse rule, and the source refuses it (R11). List and status reads still need no decryption.
 - **Alternatives considered**: One Go type per summary behind an interface (rejected: a custom JSONB scanner and a second audit rendering for no behaviour gain).
 
 ## R8 — Rotation detection without a fingerprint
@@ -167,7 +167,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
   - Recording is best effort: a failed write produces one `Warn` record and does not change the exchange result.
 - **Rationale**: FR-015, DB-002. The facts take part in no decision, so they must not be able to fail an exchange that obtained a token, and a failed exchange must stay the failure it was. The version condition keeps a request that used the previous credential from writing onto the new one. Recording outside the session transaction means a rolled-back acquisition still records its failure.
 - **Stored JWT**: a `signed_jwt` account makes no token request and records nothing; its `last_token_request` is absent.
-- **Failure class values**: `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `signing_failed`, `credential_unreadable`, `configuration`. The first four are the detail names of R15. A failure to store the session or to read the service is a broker storage failure and is not recorded as a token request.
+- **Failure class values**: `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `signing_failed`, `credential_unreadable`, `configuration`. The first four are the detail names of R15. A failure to store the session or to read the service is a broker storage failure and is not recorded as a token request, so an earlier outcome stays visible.
 - **Alternatives considered**: Writing through `ServiceAccountRepository.Update` (rejected: it raises the version, which changes the ETag and replaces every session). A separate table (rejected: DB-002 asks for nullable facts on the account; one row per account in both designs). Deriving `status: failed` (rejected by the maintainer answer: a failed account is denied without a new attempt).
 
 ## R17 — Grant writes
