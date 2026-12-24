@@ -23,7 +23,7 @@ func TestAdminServiceIconLifecycle(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	repo := newAdminProviderRepository()
-	svc := thirdparty.NewThirdpartyOAuth2ProviderService(repo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger)
+	svc := thirdparty.NewThirdpartyOAuth2ProviderService(repo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, false, logger).WithScopedWriter(repo)
 	handler := NewServicesHandler(svc, testConfig(), logger)
 	router := chi.NewRouter()
 	router.Post("/api/services", handler.CreateService)
@@ -51,7 +51,7 @@ func TestAdminServiceIconLifecycle(t *testing.T) {
 	original := `<svg xmlns="http://www.w3.org/2000/svg"><text>SVG_SENTINEL 星</text></svg>`
 	replacement := `<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>`
 	body := map[string]any{
-		"display_name": "Atlas", "client_id": "atlas-client", "client_secret": "SECRET_SENTINEL",
+		"display_name": "Atlas", "credential": map[string]any{"client_id": "atlas-client", "client_secret": "SECRET_SENTINEL"},
 		"issuer_uri": "https://atlas.example", "discovery": map[string]any{"enable_discovery": false},
 		"endpoints": map[string]any{"token_endpoint": "https://atlas.example/token", "authorize_endpoint": "https://atlas.example/authorize"},
 		"scopes":    []any{map[string]any{"scope_value": "read", "description": "Read"}}, "icon_svg": original,
@@ -68,6 +68,7 @@ func TestAdminServiceIconLifecycle(t *testing.T) {
 	list := request(http.MethodGet, "/api/services", nil, "")
 	require.Equal(t, http.StatusOK, list.Code)
 	assert.Contains(t, list.Body.String(), "icon_svg")
+	body = withoutCredential(body)
 	delete(body, "icon_svg")
 	preserved := request(http.MethodPut, path, body, "")
 	require.Equal(t, http.StatusOK, preserved.Code, preserved.Body.String())
@@ -91,7 +92,7 @@ func TestAdminServiceIconLifecycle(t *testing.T) {
 		`<svg xmlns="http://www.w3.org/2000/svg" onload="SVG_SENTINEL"/>`,
 		"<svg xmlns=\"http://www.w3.org/2000/svg\"><!--\x00--></svg>",
 	} {
-		body["icon_svg"], body["display_name"], body["client_secret"] = invalid, "must-not-change", "must-not-store"
+		body["icon_svg"], body["display_name"] = invalid, "must-not-change"
 		response := request(http.MethodPut, path, body, "")
 		require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 		assert.Contains(t, decode(response), "error")
@@ -99,7 +100,7 @@ func TestAdminServiceIconLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, before, after)
 	}
-	body["display_name"], body["client_secret"], body["icon_svg"] = "Atlas", "SECRET_SENTINEL", nil
+	body["display_name"], body["icon_svg"] = "Atlas", nil
 	cleared := request(http.MethodPut, path, body, "")
 	require.Equal(t, http.StatusOK, cleared.Code, cleared.Body.String())
 	assert.NotContains(t, decode(cleared), "icon_svg")

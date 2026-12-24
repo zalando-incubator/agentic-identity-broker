@@ -157,9 +157,7 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 
 	expectFilesystem := func(body map[string]any, canonicalID string) {
 		Expect(body).To(HaveKeyWithValue("canonical_id", canonicalID))
-		Expect(body).To(HaveKeyWithValue("credential_source", "filesystem"))
-		Expect(body).NotTo(HaveKey("client_id"))
-		Expect(body).NotTo(HaveKey("client_secret"))
+		expectFilesystemCredential(body)
 	}
 
 	authorize := func(process *bootstrap.CredentialServer, serviceID string) *http.Response {
@@ -312,9 +310,8 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 				storedID := register(process, "Stored.Control", "stored")
 				connect(process, storedID, fixtures.CredentialClientID, fixtures.CredentialClientSecret)
 				stored := adminObject(process, http.MethodGet, "/api/services/"+storedID, nil, http.StatusOK)
-				Expect(stored["credential_source"]).To(Equal("stored"))
-				Expect(stored["client_id"]).To(Equal(fixtures.CredentialClientID))
-				Expect(stored["client_secret"]).To(Equal("REDACTED"))
+				Expect(credentialOf(stored)).To(And(HaveKeyWithValue("credential_source", "stored"), HaveKeyWithValue("client_id", fixtures.CredentialClientID)))
+				expectStoredSecret(stored, true)
 				process.Close()
 			}
 		})
@@ -430,8 +427,7 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 
 			storedID := register(process, "Unknown.Service.1", "")
 			stored := adminObject(process, http.MethodGet, "/api/services/"+storedID, nil, http.StatusOK)
-			Expect(stored["credential_source"]).To(Equal("stored"))
-			Expect(stored["client_id"]).To(Equal(fixtures.CredentialClientID))
+			Expect(credentialOf(stored)).To(And(HaveKeyWithValue("credential_source", "stored"), HaveKeyWithValue("client_id", fixtures.CredentialClientID)))
 			connect(process, storedID, fixtures.CredentialClientID, fixtures.CredentialClientSecret)
 			Expect(adminObject(process, http.MethodGet, "/api/services/"+storedID, nil, http.StatusOK)).To(Equal(stored))
 
@@ -454,28 +450,30 @@ var _ = Describe("OAuth2 credential-file configuration", Label("oauth2-secret-fi
 				"Canonical-Missing": pairC,
 			}))
 			serviceID := register(process, "Canonical.Old", "filesystem")
+			rebind := func(canonicalID string) {
+				GinkgoHelper()
+				response, err := process.ReplaceCredential(serviceID, map[string]any{"credential_source": "filesystem", "canonical_id": canonicalID})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(response.Body.Close()).To(Succeed())
+				Expect(response.StatusCode).To(Equal(http.StatusOK))
+				expectFilesystem(adminObject(process, http.MethodGet, "/api/services/"+serviceID, nil, http.StatusOK), canonicalID)
+			}
 			connect(process, serviceID, fixtures.CredentialClientID, fixtures.CredentialClientSecret)
 			original := adminObject(process, http.MethodGet, "/api/services/"+serviceID, nil, http.StatusOK)
 			expectFilesystem(original, "Canonical.Old")
 			for _, cleared := range []any{nil, ""} {
 				request := serviceRequest("Canonical.Old", "filesystem")
 				request["canonical_id"] = cleared
-				delete(request, "credential_source")
+				delete(request, "credential")
 				delete(request, "protected_resources")
-				adminObject(process, http.MethodPut, "/api/services/"+serviceID, request, http.StatusBadRequest)
+				adminObject(process, http.MethodPut, "/api/services/"+serviceID, request, http.StatusConflict)
 				Expect(adminObject(process, http.MethodGet, "/api/services/"+serviceID, nil, http.StatusOK)).To(Equal(original))
 			}
 
-			request := serviceRequest("Canonical.New", "filesystem")
-			delete(request, "credential_source")
-			delete(request, "protected_resources")
-			expectFilesystem(adminObject(process, http.MethodPut, "/api/services/"+serviceID, request, http.StatusOK), "Canonical.New")
+			rebind("Canonical.New")
 			connect(process, serviceID, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)
 
-			request = serviceRequest("Canonical.Missing", "filesystem")
-			delete(request, "credential_source")
-			delete(request, "protected_resources")
-			expectFilesystem(adminObject(process, http.MethodPut, "/api/services/"+serviceID, request, http.StatusOK), "Canonical.Missing")
+			rebind("Canonical.Missing")
 			expectUnavailable(process, serviceID)
 			expectFilesystem(adminObject(process, http.MethodGet, "/api/services/"+serviceID, nil, http.StatusOK), "Canonical.Missing")
 		})

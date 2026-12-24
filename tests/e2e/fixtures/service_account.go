@@ -191,11 +191,12 @@ func ServiceAccountCreateBody(canonicalID string, scopes []string, jwt string) m
 	}
 }
 
-// ServiceAccountUpdateBody returns an update request; the credential is omitted when jwt is empty.
-func ServiceAccountUpdateBody(scopes []string, jwt string) map[string]any {
-	body := map[string]any{"scopes": scopes}
-	if jwt != "" {
-		body["credential"] = map[string]any{"format": "signed_jwt", "jwt": jwt}
-	}
-	return body
+// ServiceAccountUpdateBody returns a configuration write of an account.
+func ServiceAccountUpdateBody(scopes []string) map[string]any {
+	return map[string]any{"scopes": scopes}
+}
+
+// ServiceAccountCredentialBody returns the credential document of an account's credential resource.
+func ServiceAccountCredentialBody(jwt string) map[string]any {
+	return map[string]any{"format": "signed_jwt", "use": "access_token", "jwt": jwt}
 }

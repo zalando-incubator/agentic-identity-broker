@@ -146,7 +146,6 @@ func TestThirdpartyOAuth2ProviderEntity_StoredCredentialSourceRequiresInlineCred
 							entity.CredentialSource = CredentialSourceStored
 							entity.CredentialSourceProvided = selector.provided
 							entity.ClientIDProvided = true
-							entity.ClientSecretProvided = true
 							if validation.name == "create" && !selector.provided {
 								entity.CredentialSource = ""
 							}
@@ -207,25 +206,17 @@ func TestThirdpartyOAuth2ProviderEntity_FilesystemCredentialSourceInvariants(t *
 			wantErr: true,
 		},
 		{
-			name: "supplied null secret",
-			configure: func(entity *ThirdpartyOAuth2ProviderEntity) {
-				entity.ClientSecretProvided = true
-			},
-			wantErr: true,
-		},
-		{
 			name: "supplied empty secret",
 			configure: func(entity *ThirdpartyOAuth2ProviderEntity) {
-				entity.ClientSecretProvided = true
 				entity.Secret = NewPlaintextSecret("")
 			},
 			wantErr: true,
 		},
 		{
-			name: "both inline fields supplied as null",
+			name: "null client ID with an uninitialized secret",
 			configure: func(entity *ThirdpartyOAuth2ProviderEntity) {
 				entity.ClientIDProvided = true
-				entity.ClientSecretProvided = true
+				entity.Secret = Secret{}
 			},
 			wantErr: true,
 		},
@@ -263,7 +254,6 @@ func TestThirdpartyOAuth2ProviderEntity_FilesystemCredentialSourceInvariants(t *
 				entity.ClientID = "placeholder-client"
 				entity.Secret = NewPlaintextSecret("REDACTED")
 				entity.ClientIDProvided = true
-				entity.ClientSecretProvided = true
 			},
 			wantErr: true,
 		},

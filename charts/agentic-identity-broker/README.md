@@ -234,7 +234,7 @@ broker:
 
 `broker.thirdPartyOauth2.credentialFiles` maps exact service canonical IDs to two paths. The default `{}` renders no broker binding. Keys preserve case and dots. Both `client_id_file` and `client_secret_file` are required strings. Broker startup validates absolute, non-empty paths and the full canonical-ID grammar without opening files.
 
-The chart does not register services or choose their credential source. Register an eligible service through Admin API 2.0.0 with `credential_source: filesystem` and no inline `client_id` or `client_secret`, including null or empty fields. Stored services ignore bindings. A filesystem service without its exact binding fails closed at use. Use a feature-capable broker image with this contract.
+The chart does not register services or choose their credential source. Register an eligible service through Admin API 5.0.0 with `credential: {"credential_source": "filesystem"}` and no inline `client_id` or `client_secret`, including null or empty fields. Stored services ignore bindings. A filesystem service without its exact binding fails closed at use. Use a feature-capable broker image with this contract.
 
 ```yaml
 broker:
@@ -619,7 +619,7 @@ The migration Job defaults to `backoffLimit: 0`. A failed migration can leave di
 
 1. Select a rollback release that includes explicit session-query columns. Do not roll back to a binary with wildcard session scans.
 2. Before starting older pods, list services through the current Admin API.
-3. PUT every filesystem service back to `credential_source: stored` with explicit, non-empty `client_id` and `client_secret`. Supply the complete replacement metadata. Use inline credentials from the operator's secure source, not values imported by the broker. Omit `protected_resources` to preserve them, or supply the current `If-Match` when replacing them.
+3. Return every filesystem service to stored credentials. Send `PUT /api/services/{service-id}/credential` with `credential_source: stored`, explicit, non-empty `client_id` and `client_secret`, and the current `ETag` in `If-Match`. Use credentials from the operator's secure source, not values imported by the broker. The configuration of the service stays unchanged.
 4. Verify that every service reports stored mode before running `helm rollback`.
 5. Retain schema 040 and the transition evidence. Returning to stored does not permit a database downgrade: migration 040 DOWN still rejects transitioned rows.
 

@@ -6,14 +6,17 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/testutil/capabilitytest"
+	"github.com/stretchr/testify/require"
 )
 
 // Embedded ports leave unrelated methods unavailable in these fixtures.
@@ -140,6 +143,44 @@ func (r *testProviderRepository) UpdateWithClientIdentityChange(ctx context.Cont
 	return nil
 }
 
+// ReplaceCredential satisfies the scoped writer. The fake keeps one row, so it reuses the full-row write.
+func (r *testProviderRepository) ReplaceCredential(ctx context.Context, provider *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, change *model.ClientIdentityChange) error {
+	if change != nil {
+		return r.UpdateWithClientIdentityChange(ctx, provider, expectedVersion, change.ClientID, change.ChangedAt)
+	}
+	return r.Update(ctx, provider, &expectedVersion)
+}
+
+func (r *testProviderRepository) UpdateConfiguration(ctx context.Context, provider *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	return r.Update(ctx, provider, &expectedVersion)
+}
+
+var _ ports.ThirdpartyOAuth2ProviderScopedWriter = (*testProviderRepository)(nil)
+
+func inlineCredential(clientID id.ClientID, secret string) model.ServiceCredentialWrite {
+	return model.ServiceCredentialWrite{CredentialSource: model.CredentialSourceStored, ClientID: &clientID, Secret: model.NewPlaintextSecret(secret), SecretStated: true}
+}
+
+// replaceCredential applies write at the stored version, as an operator does.
+func replaceCredential(t *testing.T, providers *thirdparty.ThirdpartyOAuth2ProviderService, serviceID id.ServiceID, write model.ServiceCredentialWrite) {
+	t.Helper()
+	stored, err := providers.Describe(t.Context(), serviceID)
+	require.NoError(t, err)
+	_, err = providers.ReplaceCredential(t.Context(), "operator@example.com", serviceID, write, stored.Version)
+	require.NoError(t, err)
+}
+
+// moveTokenEndpoint states the credential again for another token endpoint, which a
+// configuration write cannot change while the service holds a client secret.
+func moveTokenEndpoint(t *testing.T, providers *thirdparty.ThirdpartyOAuth2ProviderService, provider *model.ThirdpartyOAuth2ProviderEntity, tokenEndpoint string) {
+	t.Helper()
+	write := inlineCredential(provider.ClientID, "test-client-secret")
+	endpoints := provider.Endpoints
+	endpoints.TokenEndpoint = tokenEndpoint
+	write.Endpoints = &endpoints
+	replaceCredential(t, providers, provider.ID, write)
+}
+
 // clientIdentitySuperseded applies the derived rule as the PostgreSQL session reads do.
 func (r *testProviderRepository) clientIdentitySuperseded(session *storage.UserSession) bool {
 	if r == nil {
@@ -169,8 +210,6 @@ func storedTestProvider(provider *model.ThirdpartyOAuth2ProviderEntity) *model.T
 	stored.ClientRegistrationProvided = false
 	stored.CredentialSourceProvided = false
 	stored.ClientIDProvided = false
-	stored.ClientSecretProvided = false
-	stored.ClientSecretRetained = false
 	stored.IconSVGProvided = false
 	return stored
 }

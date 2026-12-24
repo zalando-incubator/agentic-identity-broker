@@ -160,6 +160,7 @@ spans:
   storage.record_discovery_failure.thirdparty_provider: Records a failed metadata discovery of a third-party service at an expected version. A stale attempt is a `conflict`.
   storage.remove_protected_resource.thirdparty_provider: Removes a protected resource from a third-party service and increments the service version.
   storage.rename_protected_resource.thirdparty_provider: Renames a protected resource of a third-party service and increments the service version.
+  storage.replace_credential.thirdparty_provider: Replaces the credential of a third-party service at an expected version, with the destination, flavor, canonical ID and discovery state that belong to it. Records a client-ID change in the same transaction. A changed version, or a changed issuer or resource of a service that has user sessions, is a `conflict`.
   storage.resolve_canonical_id.capability: Looks up the capability ID of a canonical ID.
   storage.resolve_canonical_id.capability_group: Looks up the capability group ID of a canonical ID.
   storage.revoke_by_agent.refresh_token_session: Revokes the unused refresh token sessions of an agent.
@@ -175,6 +176,7 @@ spans:
   storage.update.service_account: Updates a service account and increments its version, optionally only at an expected version.
   storage.update.thirdparty_provider: Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`.
   storage.update.user_grant: Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist.
+  storage.update_configuration.thirdparty_provider: Updates the configuration of a third-party service at an expected version, without writing its credential. A changed version is a `conflict`.
   tokenexchange.access_evaluation: Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token.
   tokenexchange.exchange: RFC 8693 token exchange request in the broker.
   tokenexchange.get_valid_access_token: Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.

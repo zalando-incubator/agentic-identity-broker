@@ -47,6 +47,7 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 | `internal/ports/storage.go` | `CapabilityModelWriteLock`, `WithCapabilityModelWriteLock` | Cross-replica lock for capability-model writes whose checks read other entities (agents, permission sets, capability groups, grants). A nil lock runs the write directly |
 | `internal/ports/storage.go` | `DomainEventAppender`, `DomainEventRetention`, `DomainEventReferenceReader`, `DomainEventOwnerReader` | Append immutable domain events, delete expired rows, read operator-defined display names for event references in one read, and read the occurrences of one owner in ledger order (`ListByPrincipal`). `DomainEventOwnerReader` is the only ledger read port. No port updates an occurrence. |
 | `internal/ports/thirdparty_provider.go` | Provider and canonical-ID repositories | Provider storage and protected-resource mutation results |
+| `internal/ports/thirdparty_provider.go` | `ThirdpartyOAuth2ProviderScopedWriter` | Column-scoped writes of one service at an expected version: `UpdateConfiguration` never writes a credential column, `ReplaceCredential` never writes configuration that a credential write does not own (ADR `20261223-153900-separate-credential-writes`) |
 
 ## Rules
 

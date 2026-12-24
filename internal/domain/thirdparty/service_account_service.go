@@ -56,7 +56,6 @@ type ServiceAccountUpdate struct {
 	CanonicalID     *string
 	Kind            *model.ServiceAccountKind
 	Scopes          []string
-	Credential      *model.ServiceAccountCredentialInput
 	Metadata        *model.ObjectMetadata
 	ExpectedVersion *int64
 }
@@ -193,8 +192,8 @@ func (s *ServiceAccountService) Status(ctx context.Context, serviceID id.Service
 	return s.Get(ctx, serviceID, accountID)
 }
 
-// Update rotates the credential, changes the ceiling or renames the account. Request errors win
-// over a stale version; an update that changes nothing writes nothing.
+// Update changes the ceiling, the metadata or the name, and keeps the credential. Request errors
+// win over a stale version; an update that changes nothing writes nothing.
 func (s *ServiceAccountService) Update(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID id.ServiceAccountID, request ServiceAccountUpdate) (*ServiceAccountView, ServiceAccountUpdateOutcome, error) {
 	stored, err := s.repo.Get(ctx, serviceID, accountID)
 	if err != nil {
@@ -223,15 +222,8 @@ func (s *ServiceAccountService) Update(ctx context.Context, operator id.Principa
 			return nil, "", err
 		}
 	}
-	now := s.now().UTC()
-	var validated *model.ValidatedCredential
-	if request.Credential != nil {
-		if validated, err = s.validateCredential(ctx, operator, serviceID, &accountID, operationUpdate, *request.Credential, now); err != nil {
-			return nil, "", err
-		}
-	}
 	for attempt := 1; ; attempt++ {
-		view, outcome, err := s.applyUpdate(ctx, operator, stored, request, scopes, validated, s.now().UTC())
+		view, outcome, err := s.applyUpdate(ctx, operator, stored, request, scopes)
 		if request.ExpectedVersion != nil || attempt == unconditionalWriteAttempts || !errors.Is(err, ports.ErrServiceAccountVersionMismatch) {
 			return view, outcome, err
 		}
@@ -249,7 +241,7 @@ const unconditionalWriteAttempts = 3
 // applyUpdate writes the requested state over stored. The write is always conditional on the
 // version that was read, so a concurrent change is never overwritten with stale members; without
 // If-Match the caller re-reads and applies the request again.
-func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Principal, stored *model.ServiceAccount, request ServiceAccountUpdate, scopes []string, validated *model.ValidatedCredential, now time.Time) (*ServiceAccountView, ServiceAccountUpdateOutcome, error) {
+func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Principal, stored *model.ServiceAccount, request ServiceAccountUpdate, scopes []string) (*ServiceAccountView, ServiceAccountUpdateOutcome, error) {
 	if request.ExpectedVersion != nil && *request.ExpectedVersion != stored.Version {
 		return nil, "", storage.NewStorageError("UpdateServiceAccount", storage.ErrorKindConflict, ports.ErrServiceAccountVersionMismatch, "service account version mismatch")
 	}
@@ -263,11 +255,6 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	}
 
 	changes := []string{}
-	rotated := validated != nil && (validated.Summary.Fingerprint != stored.Summary.Fingerprint ||
-		validated.Summary.Format != stored.Summary.Format || validated.Summary.Use != stored.Summary.Use)
-	if rotated {
-		changes = append(changes, changeCredential)
-	}
 	if !slices.Equal(candidate.Scopes, stored.Scopes) {
 		changes = append(changes, changeScopes)
 	}
@@ -281,14 +268,7 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 		return s.view(stored, s.now().UTC()), ServiceAccountUnchanged, nil
 	}
 
-	var err error
-	if rotated {
-		candidate.Summary, candidate.CredentialExpiresAt = validated.Summary, validated.ExpiresAt
-		if candidate.Credential, err = s.encrypt(ctx, operator, &candidate, operationUpdate, validated.Document); err != nil {
-			return nil, "", err
-		}
-	}
-	candidate.UpdatedAt = now
+	candidate.UpdatedAt = s.now().UTC()
 	readVersion := stored.Version
 	if err := s.repo.Update(ctx, &candidate, &readVersion); err != nil {
 		s.logWriteFailure(ctx, operator, stored.ServiceID, &stored.ID, operationUpdate, err)
@@ -303,11 +283,44 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	if slices.Contains(changes, changeScopes) {
 		args = append(args, "previous_observed_scopes", stored.Scopes)
 	}
-	if rotated {
-		args = append(args, "previous_observed_credential", stored.Summary)
-	}
 	s.logger.InfoContext(ctx, "service account updated", args...)
 	return s.view(&candidate, s.now().UTC()), ServiceAccountUpdated, nil
+}
+
+// ReplaceCredential replaces the credential and keeps the name, the kind, the ceiling and the
+// metadata. A request that is invalid and stale is invalid. The stored credential, stated again,
+// writes nothing and keeps the version.
+func (s *ServiceAccountService) ReplaceCredential(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID id.ServiceAccountID, credential model.ServiceAccountCredentialInput, expectedVersion int64) (*ServiceAccountView, error) {
+	stored, err := s.repo.Get(ctx, serviceID, accountID)
+	if err != nil {
+		s.logWriteFailure(ctx, operator, serviceID, &accountID, operationCredentialWrite, err)
+		return nil, err
+	}
+	now := s.now().UTC()
+	validated, err := s.validateCredential(ctx, operator, serviceID, &accountID, operationCredentialWrite, credential, now)
+	if err != nil {
+		return nil, err
+	}
+	if expectedVersion != stored.Version {
+		return nil, storage.NewStorageError("ReplaceServiceAccountCredential", storage.ErrorKindConflict, ports.ErrServiceAccountVersionMismatch, "service account version mismatch")
+	}
+	if validated.Summary.Fingerprint == stored.Summary.Fingerprint &&
+		validated.Summary.Format == stored.Summary.Format && validated.Summary.Use == stored.Summary.Use {
+		return s.view(stored, now), nil
+	}
+	replaced := *stored
+	replaced.Summary, replaced.CredentialExpiresAt, replaced.UpdatedAt = validated.Summary, validated.ExpiresAt, now
+	if replaced.Credential, err = s.encrypt(ctx, operator, &replaced, operationCredentialWrite, validated.Document); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, &replaced, &expectedVersion); err != nil {
+		s.logWriteFailure(ctx, operator, serviceID, &accountID, operationCredentialWrite, err)
+		return nil, err
+	}
+	args := s.auditArgs("service.service_account.credential_rotated", operator, &replaced)
+	args = append(args, "operation", operationCredentialWrite, "changes", []string{changeCredential}, "previous_observed_credential", stored.Summary)
+	s.logger.InfoContext(ctx, "service account credential replaced", args...)
+	return s.view(&replaced, s.now().UTC()), nil
 }
 
 // Delete erases the account and its credential. It is refused while an agent links the account.
@@ -361,8 +374,6 @@ const (
 // updateEvent picks the event of an update by precedence; changes lists every changed aspect.
 func updateEvent(changes []string) string {
 	switch {
-	case slices.Contains(changes, changeCredential):
-		return "service.service_account.credential_rotated"
 	case slices.Contains(changes, changeScopes):
 		return "service.service_account.ceiling_changed"
 	case slices.Contains(changes, changeCanonicalID):

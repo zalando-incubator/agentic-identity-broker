@@ -92,6 +92,24 @@ func credentialRuntimeRegister(t *testing.T, process *bootstrap.CredentialServer
 	return serviceID
 }
 
+func credentialRuntimeAssertStored(t *testing.T, service map[string]any) {
+	t.Helper()
+	credential, err := helpers.ServiceCredential(service)
+	require.NoError(t, err)
+	assert.Equal(t, "stored", credential["credential_source"])
+	assert.Equal(t, fixtures.CredentialClientID, credential["client_id"])
+	assert.Equal(t, true, credential["secret_stored"])
+}
+
+func credentialRuntimeAssertFilesystem(t *testing.T, service map[string]any) {
+	t.Helper()
+	credential, err := helpers.ServiceCredential(service)
+	require.NoError(t, err)
+	assert.Equal(t, "filesystem", credential["credential_source"])
+	assert.NotContains(t, credential, "client_id")
+	assert.Equal(t, false, credential["secret_stored"])
+}
+
 func credentialRuntimeConnectAndRefresh(t *testing.T, process *bootstrap.CredentialServer, provider *helpers.MockUpstreamOAuth2Server, serviceID, clientID, secret string) {
 	t.Helper()
 	before := len(provider.GetTokenRequests())
@@ -153,17 +171,13 @@ func TestCredentialFilesRuntimeSelectsOnlyRegisteredSourcesInSupportedModes(t *t
 				storedID := credentialRuntimeRegister(t, process, journey.Upstream.URL(), "Registered.Stored", "")
 				storedBefore := credentialRuntimeObject(t, process, http.MethodGet, "/api/services/"+storedID, nil, http.StatusOK)
 				credentialRuntimeConnectAndRefresh(t, process, journey.Upstream, storedID, fixtures.CredentialClientID, fixtures.CredentialClientSecret)
-				assert.Equal(t, "stored", storedBefore["credential_source"])
-				assert.Equal(t, fixtures.CredentialClientID, storedBefore["client_id"])
-				assert.Equal(t, "REDACTED", storedBefore["client_secret"])
+				credentialRuntimeAssertStored(t, storedBefore)
 				assert.Equal(t, storedBefore, credentialRuntimeObject(t, process, http.MethodGet, "/api/services/"+storedID, nil, http.StatusOK))
 
 				filesystemID := credentialRuntimeRegister(t, process, journey.Upstream.URL(), "Registered.Filesystem", "filesystem")
 				filesystemBefore := credentialRuntimeObject(t, process, http.MethodGet, "/api/services/"+filesystemID, nil, http.StatusOK)
 				credentialRuntimeConnectAndRefresh(t, process, journey.Upstream, filesystemID, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)
-				assert.Equal(t, "filesystem", filesystemBefore["credential_source"])
-				assert.NotContains(t, filesystemBefore, "client_id")
-				assert.NotContains(t, filesystemBefore, "client_secret")
+				credentialRuntimeAssertFilesystem(t, filesystemBefore)
 				assert.Equal(t, filesystemBefore, credentialRuntimeObject(t, process, http.MethodGet, "/api/services/"+filesystemID, nil, http.StatusOK))
 				for _, private := range []string{pair["client_id_file"], pair["client_secret_file"], fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret} {
 					assert.NotContains(t, process.Logs.Raw(), private)
@@ -221,12 +235,10 @@ func TestCredentialFilesRuntimeUnavailableAndFIFOPathsDoNotBlockStartupOrMetadat
 			storedID := credentialRuntimeRegister(t, process, provider.URL(), "Unknown.FIFO", "")
 			credentialRuntimeConnectAndRefresh(t, process, provider, storedID, fixtures.CredentialClientID, fixtures.CredentialClientSecret)
 			stored := credentialRuntimeObject(t, process, http.MethodGet, "/api/services/"+storedID, nil, http.StatusOK)
-			assert.Equal(t, "stored", stored["credential_source"])
+			credentialRuntimeAssertStored(t, stored)
 			filesystemID := credentialRuntimeRegister(t, process, provider.URL(), "Unknown.Missing", "filesystem")
 			metadata := credentialRuntimeObject(t, process, http.MethodGet, "/api/services/"+filesystemID, nil, http.StatusOK)
-			assert.Equal(t, "filesystem", metadata["credential_source"])
-			assert.NotContains(t, metadata, "client_id")
-			assert.NotContains(t, metadata, "client_secret")
+			credentialRuntimeAssertFilesystem(t, metadata)
 			assert.Len(t, credentialRuntimeServices(t, process), 2)
 			before := len(provider.GetTokenRequests())
 			response, err := process.EndUserRequest(http.MethodGet, "/api/third-party/"+filesystemID+"/oauth2/authorize?redirect_uri="+url.QueryEscape(process.EndUserURL+"/done"), nil)

@@ -37,6 +37,7 @@ type ThirdpartyOAuth2ProviderRecord struct {
 	CredentialSource             string                      `db:"credential_source"`
 	CredentialSourceTransitioned bool                        `db:"credential_source_transitioned"`
 	ClientIdentityEpoch          int64                       `db:"client_identity_epoch"`
+	CredentialChangedAt          *time.Time                  `db:"credential_changed_at"`
 	Flavor                       string                      `db:"oauth2_flavor"`
 	IssuerURI                    string                      `db:"issuer_uri"`
 	EnableDiscovery              bool                        `db:"enable_discovery"`
@@ -147,7 +148,7 @@ func entityToRecord(entity *model.ThirdpartyOAuth2ProviderEntity) (*ThirdpartyOA
 	if source == "" && !entity.CredentialSourceProvided {
 		source = model.CredentialSourceStored
 	}
-	if source == model.CredentialSourceFilesystem && (entity.ClientIDProvided || entity.ClientSecretProvided || entity.ClearCanonicalID) {
+	if source == model.CredentialSourceFilesystem && (entity.ClientIDProvided || entity.ClearCanonicalID) {
 		return nil, errors.New("filesystem credential_source requires absent inline credentials and a canonical_id")
 	}
 	var clientID *string
@@ -195,6 +196,10 @@ func entityToRecord(entity *model.ThirdpartyOAuth2ProviderEntity) (*ThirdpartyOA
 		CreatedAt:                    entity.CreatedAt,
 		AuthorizationParams:          providerAuthorizationParams(maps.Clone(entity.AuthorizationParams)),
 		UpdatedAt:                    entity.UpdatedAt,
+	}
+	if entity.CredentialChangedAt != nil {
+		changedAt := *entity.CredentialChangedAt
+		record.CredentialChangedAt = &changedAt
 	}
 	if entity.IconSVG != nil {
 		source := *entity.IconSVG
@@ -295,6 +300,10 @@ func recordToEntity(record *ThirdpartyOAuth2ProviderRecord) (*model.ThirdpartyOA
 		UpdatedAt:           record.UpdatedAt,
 		Version:             record.Version,
 		ClientIdentityEpoch: record.ClientIdentityEpoch,
+	}
+	if record.CredentialChangedAt != nil {
+		changedAt := record.CredentialChangedAt.UTC()
+		entity.CredentialChangedAt = &changedAt
 	}
 	if record.IconSVG != nil {
 		source := *record.IconSVG

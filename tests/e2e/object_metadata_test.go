@@ -163,8 +163,14 @@ func metadataAgentBody(setID id.PermissionSetID, metadata string) string {
 	return strings.TrimSuffix(body, "}") + `,"metadata":` + metadata + `}`
 }
 
+// metadataServiceCreateBody adds the first credential to a configuration body.
+func metadataServiceCreateBody(displayName, metadata string) string {
+	return strings.TrimSuffix(metadataServiceBody(displayName, metadata), "}") +
+		`,"credential":{"client_id":"atlas-client","client_secret":"atlas-secret"}}`
+}
+
 func metadataServiceBody(displayName, metadata string) string {
-	body := `{"display_name":"` + displayName + `","client_id":"atlas-client","client_secret":"atlas-secret",` +
+	body := `{"display_name":"` + displayName + `",` +
 		`"issuer_uri":"https://atlas.example.test","discovery":{"enable_discovery":false},` +
 		`"endpoints":{"token_endpoint":"https://atlas.example.test/token","authorize_endpoint":"https://atlas.example.test/authorize"},` +
 		`"scopes":[{"scope_value":"read","description":"Read"}]}`
@@ -192,7 +198,7 @@ func (b *metadataBroker) metadataCreators() map[string]func(metadata string) adm
 			return b.adminRequest(http.MethodPost, "/api/agents", metadataAgentBody(b.setID, metadata))
 		},
 		"service": func(metadata string) adminReply {
-			return b.adminRequest(http.MethodPost, "/api/services", metadataServiceBody("Atlas "+id.NewServiceID().String(), metadata))
+			return b.adminRequest(http.MethodPost, "/api/services", metadataServiceCreateBody("Atlas "+id.NewServiceID().String(), metadata))
 		},
 		"permission set": func(metadata string) adminReply {
 			return b.adminRequest(http.MethodPost, "/api/permission-sets", metadataPermissionSetBody("Set "+id.NewPermissionSetID().String(), b.serviceID, metadata))
@@ -487,7 +493,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 			// Scenario US3.3 from specs/20261127-093439-object-labels-annotations/spec.md
 			It("should preserve Service metadata on an update that omits it", func() {
-				created := broker.expectAdmin(http.MethodPost, "/api/services", metadataServiceBody("Atlas", fixtures.SentinelMetadataJSON()), http.StatusCreated)
+				created := broker.expectAdmin(http.MethodPost, "/api/services", metadataServiceCreateBody("Atlas", fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				path := "/api/services/" + created.body["id"].(string)
 				updated := broker.expectAdmin(http.MethodPut, path, metadataServiceBody("Atlas renamed", ""), http.StatusOK)
 				Expect(updated.body["display_name"]).To(Equal("Atlas renamed"))
@@ -498,7 +504,7 @@ var _ = Describe("Labels and annotations on Agents, Services, Permission Sets, a
 
 			// Scenario US3.4 from specs/20261127-093439-object-labels-annotations/spec.md
 			It("should replace whole Service metadata, clear it with {}, and reject null", func() {
-				created := broker.expectAdmin(http.MethodPost, "/api/services", metadataServiceBody("Atlas", fixtures.SentinelMetadataJSON()), http.StatusCreated)
+				created := broker.expectAdmin(http.MethodPost, "/api/services", metadataServiceCreateBody("Atlas", fixtures.SentinelMetadataJSON()), http.StatusCreated)
 				path := "/api/services/" + created.body["id"].(string)
 				replaced := broker.expectAdmin(http.MethodPut, path, metadataServiceBody("Atlas", `{"labels":{"tier":"gold"}}`), http.StatusOK)
 				Expect(replaced.body["metadata"]).To(Equal(map[string]any{"labels": map[string]any{"tier": "gold"}}))

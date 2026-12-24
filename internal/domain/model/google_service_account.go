@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"golang.org/x/oauth2/google"
@@ -60,9 +61,8 @@ func ParseGoogleServiceAccountKey(credential string) (*GoogleServiceAccountKey, 
 	// This returns an error for invalid JSON and for type != "service_account".
 	jwtConfig, err := google.JWTConfigFromJSON(credBytes)
 	if err != nil {
-		// google.JWTConfigFromJSON returns errors mentioning "service_account" for wrong type.
-		// Wrap into a user-friendly message that does not include private key material.
-		return nil, fmt.Errorf("invalid Google service account JSON: %w", err)
+		// The cause can quote a value of the key, so the message does not wrap it.
+		return nil, errors.New(`invalid Google service account JSON: a key with type "service_account" is required`)
 	}
 
 	// Step 3: Validate non-emptiness of required fields.
@@ -83,8 +83,7 @@ func ParseGoogleServiceAccountKey(credential string) (*GoogleServiceAccountKey, 
 	// check the raw JSON value to detect missing/empty token_uri explicitly.
 	var aux googleServiceAccountClientID
 	if err := json.Unmarshal(credBytes, &aux); err != nil {
-		// JSON is already valid (passed Step 2), so this should not happen.
-		return nil, fmt.Errorf("failed to extract fields from service account JSON: %w", err)
+		return nil, errors.New("client_id and token_uri in service account JSON must be strings")
 	}
 	if aux.TokenURI == "" {
 		return nil, fmt.Errorf("token_uri is required (must be a non-empty string)")

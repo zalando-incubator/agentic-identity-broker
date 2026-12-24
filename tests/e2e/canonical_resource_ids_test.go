@@ -167,7 +167,7 @@ var _ = Describe("Canonical Resource IDs", func() {
 		Expect(resp.StatusCode).To(Equal(http.StatusNoContent))
 
 		serviceBody := map[string]any{
-			"canonical_id": "lifecycle-service", "display_name": "Lifecycle Service", "client_id": "lifecycle-client", "client_secret": "lifecycle-secret", "issuer_uri": "https://lifecycle.example.com",
+			"canonical_id": "lifecycle-service", "display_name": "Lifecycle Service", "credential": map[string]any{"client_id": "lifecycle-client", "client_secret": "lifecycle-secret"}, "issuer_uri": "https://lifecycle.example.com",
 			"discovery": map[string]any{"enable_discovery": false},
 			"endpoints": map[string]any{"token_endpoint": "https://lifecycle.example.com/token", "authorize_endpoint": "https://lifecycle.example.com/authorize"},
 			"scopes":    []map[string]any{{"scope_value": "read", "description": "Read"}},
@@ -181,6 +181,7 @@ var _ = Describe("Canonical Resource IDs", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		}
+		delete(serviceBody, "credential")
 		resp, err = request(http.MethodPut, "/api/services/lifecycle-service", serviceBody, nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))

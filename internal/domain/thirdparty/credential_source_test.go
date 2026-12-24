@@ -1,10 +1,12 @@
 package thirdparty_test
 
 import (
+	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,11 +26,15 @@ import (
 type credentialSourceRepository struct {
 	ports.ThirdpartyOAuth2ProviderRepository
 	ports.ThirdpartyOAuth2ProviderCanonicalIDRepository
-	rows     map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
-	creates  int
-	updates  int
-	afterGet func()
-	changes  []credentialSourceIdentityChange
+	rows    map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	creates int
+	updates int
+	// configurations and credentials count the calls of the scoped writer.
+	configurations int
+	credentials    int
+	writeErr       error
+	afterGet       func()
+	changes        []credentialSourceIdentityChange
 }
 
 type credentialSourceIdentityChange struct {
@@ -100,6 +106,67 @@ func (r *credentialSourceRepository) UpdateWithClientIdentityChange(ctx context.
 	entity.ClientIdentityEpoch++
 	r.rows[entity.ID] = entity.Copy()
 	r.changes = append(r.changes, credentialSourceIdentityChange{serviceID: entity.ID, expectedVersion: expectedVersion, current: current, changedAt: changedAt})
+	return nil
+}
+
+func (r *credentialSourceRepository) scopedWrite(entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	const operation = "Scoped provider write"
+	if r.writeErr != nil {
+		return nil, r.writeErr
+	}
+	stored := r.rows[entity.ID]
+	if stored == nil {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+	}
+	if stored.Version != expectedVersion {
+		return nil, storage.NewStorageError(operation, storage.ErrorKindConflict, storage.ErrProviderVersionStale, "provider version does not match")
+	}
+	if err := r.checkOwnership(operation, entity); err != nil {
+		return nil, err
+	}
+	return stored.Copy(), nil
+}
+
+func (r *credentialSourceRepository) commit(entity, written *model.ThirdpartyOAuth2ProviderEntity) {
+	written.Version++
+	r.rows[entity.ID] = written.Copy()
+	*entity = *written
+}
+
+// UpdateConfiguration writes the configuration columns only, as the PostgreSQL statement does.
+func (r *credentialSourceRepository) UpdateConfiguration(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	r.configurations++
+	written, err := r.scopedWrite(entity, expectedVersion)
+	if err != nil {
+		return err
+	}
+	written.DisplayName, written.CanonicalID, written.IconSVG, written.ObjectMetadata = entity.DisplayName, entity.CanonicalID, entity.IconSVG, entity.ObjectMetadata
+	written.Flavor, written.IssuerURI, written.Endpoints, written.Discovery = entity.Flavor, entity.IssuerURI, entity.Endpoints, entity.Discovery
+	written.Scopes, written.ProtectedResources, written.AuthorizationParams = entity.Scopes, entity.ProtectedResources, entity.AuthorizationParams
+	written.UpdatedAt = entity.UpdatedAt
+	r.commit(entity, written)
+	return nil
+}
+
+// ReplaceCredential writes the columns that a credential write owns, as the PostgreSQL statement does.
+func (r *credentialSourceRepository) ReplaceCredential(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, change *model.ClientIdentityChange) error {
+	r.credentials++
+	written, err := r.scopedWrite(entity, expectedVersion)
+	if err != nil {
+		return err
+	}
+	written.CredentialSource, written.CredentialSourceTransitioned = entity.CredentialSource, entity.CredentialSourceTransitioned
+	written.ClientRegistration, written.TokenEndpointAuthMethod = entity.ClientRegistration, entity.TokenEndpointAuthMethod
+	written.ClientID, written.Secret, written.CredentialChangedAt = entity.ClientID, entity.Secret, entity.CredentialChangedAt
+	written.Flavor, written.IssuerURI, written.Endpoints, written.CanonicalID = entity.Flavor, entity.IssuerURI, entity.Endpoints, entity.CanonicalID
+	written.Discovery.ResourceURL, written.Discovery.ClientMethod = entity.Discovery.ResourceURL, entity.Discovery.ClientMethod
+	written.ResourceExplicit, written.DiscoveryStatus = entity.ResourceExplicit, entity.DiscoveryStatus
+	written.UpdatedAt = entity.UpdatedAt
+	if change != nil {
+		written.ClientIdentityEpoch++
+		r.changes = append(r.changes, credentialSourceIdentityChange{serviceID: entity.ID, expectedVersion: expectedVersion, current: change.ClientID, changedAt: change.ChangedAt})
+	}
+	r.commit(entity, written)
 	return nil
 }
 
@@ -200,15 +267,36 @@ type credentialSourceFixture struct {
 	crypto  *credentialSourceEncryption
 	keys    *credentialSourceBranchKeys
 	service *thirdparty.ThirdpartyOAuth2ProviderService
+	logs    *bytes.Buffer
+}
+
+// events returns the log records whose event is one of the given identifiers.
+func (f *credentialSourceFixture) events(t *testing.T, identifiers ...string) []map[string]any {
+	t.Helper()
+	matching := []map[string]any{}
+	for line := range strings.Lines(f.logs.String()) {
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &record))
+		if event, _ := record["event"].(string); slices.Contains(identifiers, event) {
+			matching = append(matching, record)
+		}
+	}
+	return matching
 }
 
 func newCredentialSourceFixture(t *testing.T) *credentialSourceFixture {
 	t.Helper()
+	return newCredentialSourceFixtureWith(t, false)
+}
+
+func newCredentialSourceFixtureWith(t *testing.T, skipHTTPSValidation bool) *credentialSourceFixture {
+	t.Helper()
 	repo := &credentialSourceRepository{rows: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)}
 	crypto := &credentialSourceEncryption{EncryptionPort: testutil.NewTestEncryptionAdapter(t)}
 	keys := &credentialSourceBranchKeys{}
-	service := thirdparty.NewThirdpartyOAuth2ProviderService(repo, crypto, keys, nil, false, slog.New(slog.DiscardHandler))
-	return &credentialSourceFixture{repo: repo, crypto: crypto, keys: keys, service: service}
+	logs := new(bytes.Buffer)
+	service := thirdparty.NewThirdpartyOAuth2ProviderService(repo, crypto, keys, nil, skipHTTPSValidation, slog.New(slog.NewJSONHandler(logs, nil))).WithScopedWriter(repo)
+	return &credentialSourceFixture{repo: repo, crypto: crypto, keys: keys, service: service, logs: logs}
 }
 
 func credentialSourceEntity(serviceID id.ServiceID, source model.CredentialSource) *model.ThirdpartyOAuth2ProviderEntity {
@@ -220,18 +308,29 @@ func credentialSourceEntity(serviceID id.ServiceID, source model.CredentialSourc
 		CredentialSource:         source,
 		CredentialSourceProvided: source != "",
 		IssuerURI:                "https://provider.example",
-		Discovery:                model.DiscoveryConfig{EnableDiscovery: true},
-		Scopes:                   []model.OAuthScope{{ScopeValue: "read", Description: "Read access"}},
-		ProtectedResources:       []string{"https://api.example/original"},
-		Secret:                   model.NewAbsentSecret(),
+		Endpoints: model.OAuth2Endpoints{
+			AuthorizeEndpoint: "https://provider.example/authorize",
+			TokenEndpoint:     "https://provider.example/token",
+		},
+		Scopes:             []model.OAuthScope{{ScopeValue: "read", Description: "Read access"}},
+		ProtectedResources: []string{"https://api.example/original"},
+		Secret:             model.NewAbsentSecret(),
 	}
 	if source != model.CredentialSourceFilesystem {
 		entity.ClientID = id.ClientID("inline-client")
 		entity.Secret = model.NewPlaintextSecret("inline-secret")
 		entity.ClientIDProvided = true
-		entity.ClientSecretProvided = true
 	}
 	return entity
+}
+
+// configurationOf returns a configuration write that states the stored configuration and no credential.
+func configurationOf(stored *model.ThirdpartyOAuth2ProviderEntity) *model.ThirdpartyOAuth2ProviderEntity {
+	return &model.ThirdpartyOAuth2ProviderEntity{
+		ID: stored.ID, CanonicalID: stored.CanonicalID, DisplayName: stored.DisplayName, Flavor: stored.Flavor,
+		IssuerURI: stored.IssuerURI, Endpoints: stored.Endpoints, Discovery: stored.Discovery, Scopes: stored.Scopes,
+		AuthorizationParams: stored.AuthorizationParams,
+	}
 }
 
 func persistedCredentialSource(t *testing.T, fixture *credentialSourceFixture, serviceID id.ServiceID) *model.ThirdpartyOAuth2ProviderEntity {
@@ -286,7 +385,7 @@ func TestCredentialSourceCreateFilesystemStoresAbsentCredentials(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, read.Secret.IsAbsent())
 			assert.True(t, read.ClientID.IsZero())
-			listed, err := fixture.service.List(context.Background())
+			listed, err := fixture.service.DescribeAll(context.Background())
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
 			assert.True(t, listed[0].Secret.IsAbsent())
@@ -318,7 +417,7 @@ func TestCredentialSourceCreateStoredDefaultsAndEncryptsInlineSecret(t *testing.
 	}
 }
 
-func TestCredentialSourceStoredRequiresInlineCredentialsBeforeMutation(t *testing.T) {
+func TestCredentialSourceCreateStoredRequiresInlineCredentials(t *testing.T) {
 	cases := []struct {
 		name       string
 		invalidate func(*model.ThirdpartyOAuth2ProviderEntity)
@@ -327,7 +426,6 @@ func TestCredentialSourceStoredRequiresInlineCredentialsBeforeMutation(t *testin
 		{"absent secret for a different client", func(e *model.ThirdpartyOAuth2ProviderEntity) {
 			e.ClientID = "replacement-client"
 			e.Secret = model.NewAbsentSecret()
-			e.ClientSecretProvided = false
 		}},
 		{"empty secret", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.Secret = model.NewPlaintextSecret("") }},
 		{"encrypted request secret", func(e *model.ThirdpartyOAuth2ProviderEntity) {
@@ -343,25 +441,11 @@ func TestCredentialSourceStoredRequiresInlineCredentialsBeforeMutation(t *testin
 			assert.Zero(t, fixture.repo.creates)
 			assert.Zero(t, fixture.crypto.encryptCalls)
 			assert.Zero(t, fixture.keys.calls)
-
-			existing := credentialSourceEntity(entity.ID, model.CredentialSourceStored)
-			require.NoError(t, fixture.service.Create(context.Background(), existing))
-			before := persistedCredentialSource(t, fixture, existing.ID)
-			update := credentialSourceEntity(existing.ID, model.CredentialSourceStored)
-			update.DisplayName = "Rejected replacement"
-			update.ProtectedResources = []string{"https://api.example/rejected"}
-			test.invalidate(update)
-			encryptCalls, keyCalls := fixture.crypto.encryptCalls, fixture.keys.calls
-			require.Error(t, fixture.service.Update(context.Background(), update, &before.Version))
-			assert.Zero(t, fixture.repo.updates)
-			assert.Equal(t, encryptCalls, fixture.crypto.encryptCalls)
-			assert.Equal(t, keyCalls, fixture.keys.calls)
-			assertCredentialSourceUnchanged(t, fixture, before)
 		})
 	}
 }
 
-func TestCredentialSourceInvalidSelectorsAndMixedFilesystemInputDoNotMutate(t *testing.T) {
+func TestCredentialSourceCreateRefusesInvalidSelectorsAndMixedFilesystemInput(t *testing.T) {
 	cases := []struct {
 		name       string
 		invalidate func(*model.ThirdpartyOAuth2ProviderEntity)
@@ -371,7 +455,6 @@ func TestCredentialSourceInvalidSelectorsAndMixedFilesystemInputDoNotMutate(t *t
 			e.ClientID = "valid-stored-client"
 			e.Secret = model.NewPlaintextSecret("valid-stored-secret")
 			e.ClientIDProvided = true
-			e.ClientSecretProvided = true
 		}},
 		{"null selector", func(e *model.ThirdpartyOAuth2ProviderEntity) {
 			e.CredentialSource = ""
@@ -379,29 +462,20 @@ func TestCredentialSourceInvalidSelectorsAndMixedFilesystemInputDoNotMutate(t *t
 			e.ClientID = "valid-stored-client"
 			e.Secret = model.NewPlaintextSecret("valid-stored-secret")
 			e.ClientIDProvided = true
-			e.ClientSecretProvided = true
 		}},
 		{"missing canonical ID", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.CanonicalID = nil; e.ClearCanonicalID = true }},
 		{"inline client ID", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.ClientID = "mixed-client"; e.ClientIDProvided = true }},
 		{"inline secret", func(e *model.ThirdpartyOAuth2ProviderEntity) {
 			e.Secret = model.NewPlaintextSecret("mixed-secret")
-			e.ClientSecretProvided = true
 		}},
 		{"both inline credentials", func(e *model.ThirdpartyOAuth2ProviderEntity) {
 			e.ClientID = "mixed-client"
 			e.Secret = model.NewPlaintextSecret("mixed-secret")
 			e.ClientIDProvided = true
-			e.ClientSecretProvided = true
 		}},
 		{"empty client ID", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.ClientIDProvided = true }},
 		{"empty secret", func(e *model.ThirdpartyOAuth2ProviderEntity) {
 			e.Secret = model.NewPlaintextSecret("")
-			e.ClientSecretProvided = true
-		}},
-		{"null secret", func(e *model.ThirdpartyOAuth2ProviderEntity) { e.ClientSecretProvided = true }},
-		{"both null credentials", func(e *model.ThirdpartyOAuth2ProviderEntity) {
-			e.ClientIDProvided = true
-			e.ClientSecretProvided = true
 		}},
 	}
 	for _, test := range cases {
@@ -413,78 +487,6 @@ func TestCredentialSourceInvalidSelectorsAndMixedFilesystemInputDoNotMutate(t *t
 			assert.Zero(t, fixture.repo.creates)
 			assert.Zero(t, fixture.crypto.encryptCalls)
 			assert.Zero(t, fixture.keys.calls)
-
-			existing := credentialSourceEntity(invalid.ID, model.CredentialSourceStored)
-			require.NoError(t, fixture.service.Create(context.Background(), existing))
-			before := persistedCredentialSource(t, fixture, existing.ID)
-			invalid = credentialSourceEntity(existing.ID, model.CredentialSourceFilesystem)
-			invalid.DisplayName = "Rejected replacement"
-			invalid.ProtectedResources = []string{"https://api.example/rejected"}
-			test.invalidate(invalid)
-			encryptCalls, keyCalls := fixture.crypto.encryptCalls, fixture.keys.calls
-			require.Error(t, fixture.service.Update(context.Background(), invalid, &before.Version))
-			assert.Zero(t, fixture.repo.updates)
-			assert.Equal(t, encryptCalls, fixture.crypto.encryptCalls)
-			assert.Equal(t, keyCalls, fixture.keys.calls)
-			assertCredentialSourceUnchanged(t, fixture, before)
 		})
 	}
-}
-
-func TestCredentialSourceOmittedUpdatePreservesSelectedMode(t *testing.T) {
-	for _, source := range []model.CredentialSource{model.CredentialSourceStored, model.CredentialSourceFilesystem} {
-		t.Run(string(source), func(t *testing.T) {
-			fixture := newCredentialSourceFixture(t)
-			entity := credentialSourceEntity(id.NewServiceID(), source)
-			require.NoError(t, fixture.service.Create(context.Background(), entity))
-			before := persistedCredentialSource(t, fixture, entity.ID)
-			update := credentialSourceEntity(entity.ID, source)
-			update.CredentialSource = ""
-			update.CredentialSourceProvided = false
-			update.CanonicalID = nil
-			update.DisplayName = "Updated metadata"
-			update.ProtectedResources = nil
-			encryptCalls, decryptCalls := fixture.crypto.encryptCalls, fixture.crypto.decryptCalls
-
-			require.NoError(t, fixture.service.Update(context.Background(), update, nil))
-
-			after := persistedCredentialSource(t, fixture, entity.ID)
-			assert.Equal(t, source, after.CredentialSource)
-			assert.Equal(t, before.CanonicalID, after.CanonicalID)
-			assert.Equal(t, before.ProtectedResources, after.ProtectedResources)
-			assert.Equal(t, "Updated metadata", after.DisplayName)
-			assert.Equal(t, before.Version+1, after.Version)
-			assert.False(t, after.CredentialSourceTransitioned)
-			if source == model.CredentialSourceFilesystem {
-				assert.True(t, after.ClientID.IsZero())
-				assert.True(t, after.Secret.IsAbsent())
-				assert.Equal(t, encryptCalls, fixture.crypto.encryptCalls)
-				assert.Equal(t, decryptCalls, fixture.crypto.decryptCalls)
-			} else {
-				assert.Equal(t, before.ClientID, after.ClientID)
-				read, err := fixture.service.Get(context.Background(), entity.ID)
-				require.NoError(t, err)
-				secret, err := read.Secret.GetPlaintext()
-				require.NoError(t, err)
-				assert.Equal(t, "inline-secret", secret)
-			}
-		})
-	}
-}
-
-func TestCredentialSourceFilesystemMetadataDoesNotNeedDecryption(t *testing.T) {
-	fixture := newCredentialSourceFixture(t)
-	entity := credentialSourceEntity(id.NewServiceID(), model.CredentialSourceFilesystem)
-	require.NoError(t, fixture.service.Create(context.Background(), entity))
-	fixture.crypto.encryptErr = errors.New("stored encryption backend unavailable")
-	update := credentialSourceEntity(entity.ID, model.CredentialSourceFilesystem)
-	update.DisplayName = "Still administrable"
-	update.ProtectedResources = nil
-	require.NoError(t, fixture.service.Update(context.Background(), update, nil))
-	read, err := fixture.service.Get(context.Background(), entity.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "Still administrable", read.DisplayName)
-	assert.True(t, read.Secret.IsAbsent())
-	assert.Zero(t, fixture.crypto.encryptCalls)
-	assert.Zero(t, fixture.crypto.decryptCalls)
 }

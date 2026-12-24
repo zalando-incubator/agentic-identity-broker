@@ -162,6 +162,17 @@ func (m *MockProtectedResourceProvider) SetReply(reply fixtures.ProtectedResourc
 	}
 }
 
+// SetRegistrationURL moves the dynamic-registration endpoint, for example to a second issuer.
+func (m *MockProtectedResourceProvider) SetRegistrationURL(registrationURL string) {
+	endpoint, ok := protectedResourceEndpoint(registrationURL, http.MethodPost)
+	if !ok {
+		panic("invalid registration URL " + registrationURL)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.registration = endpoint
+}
+
 func protectedResourceEndpoint(rawURL, method string) (protectedResourceRoute, bool) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" || u.Path == "" {

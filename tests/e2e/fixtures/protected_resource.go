@@ -124,6 +124,32 @@ func ConfidentialDCRProtectedResource() ProtectedResourceScenario {
 	}
 }
 
+// ConfidentialDCRSecondIssuer adds a second issuer to the resource of ConfidentialDCRProtectedResource.
+// Its registration endpoint returns another confidential client.
+func ConfidentialDCRSecondIssuer() ProtectedResourceScenario {
+	const (
+		resourceHost    = "files.example.test"
+		issuerHost      = "login-two.example.test"
+		resourceURL     = "https://files.example.test/mcp"
+		issuerURL       = "https://login-two.example.test"
+		registrationURL = "https://login-two.example.test/register"
+	)
+	return ProtectedResourceScenario{
+		ResourceURL:     resourceURL,
+		IssuerURLs:      []string{issuerURL},
+		RegistrationURL: registrationURL,
+		ClientName:      protectedResourceClientName,
+		Replies: []ProtectedResourceReply{
+			protectedResourceJSONReply(resourceHost, http.MethodGet, protectedResourceRootMetadata, http.StatusOK, protectedResourceDocument(resourceURL, []string{"https://login.example.test", issuerURL})),
+			protectedResourceJSONReply(issuerHost, http.MethodGet, protectedIssuerRootOAuthMetadata, http.StatusOK, protectedIssuerDocument(issuerURL, registrationURL, []string{"client_secret_basic", "none"}, false)),
+			protectedResourceStatusReply(issuerHost, http.MethodGet, protectedIssuerRootOpenIDMetadata, http.StatusNotFound),
+			protectedResourceJSONReply(issuerHost, http.MethodPost, "/register", http.StatusCreated, protectedRegistrationDocument("dcr-client-456", "client_secret_basic", "fixture-second-provider-secret")),
+			protectedResourceStatusReply(issuerHost, http.MethodGet, "/authorize", http.StatusFound),
+			protectedResourceJSONReply(issuerHost, http.MethodPost, "/token", http.StatusOK, protectedResourceToken()),
+		},
+	}
+}
+
 // PublicDCRProtectedResource offers only a public client, with PKCE S256.
 func PublicDCRProtectedResource() ProtectedResourceScenario {
 	const (

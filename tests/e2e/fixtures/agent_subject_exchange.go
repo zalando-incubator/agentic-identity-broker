@@ -314,7 +314,7 @@ func agentSubjectServiceBody(canonicalID, name, origin, resource string, scopes 
 		scopeBodies = append(scopeBodies, map[string]string{"scope_value": scope, "description": name + " " + scope})
 	}
 	return map[string]any{
-		"canonical_id": canonicalID, "display_name": name, "client_id": canonicalID + "-client", "token_endpoint_auth_method": "none",
+		"canonical_id": canonicalID, "display_name": name, "credential": map[string]any{"client_id": canonicalID + "-client", "token_endpoint_auth_method": "none"},
 		"issuer_uri": origin, "discovery": map[string]bool{"enable_discovery": false},
 		"endpoints":           map[string]string{"token_endpoint": origin + "/token", "authorize_endpoint": origin + "/authorize"},
 		"scopes":              scopeBodies,

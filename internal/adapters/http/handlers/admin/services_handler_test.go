@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -81,6 +83,14 @@ func (m *MockProviderRepository) GetCanonicalIDs(ctx context.Context, ids []id.S
 func (m *MockProviderRepository) Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error {
 	args := m.Called(ctx, entity, expectedVersion)
 	return args.Error(0)
+}
+
+func (m *MockProviderRepository) UpdateConfiguration(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	return m.Called(ctx, entity, expectedVersion).Error(0)
+}
+
+func (m *MockProviderRepository) ReplaceCredential(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, identityChange *model.ClientIdentityChange) error {
+	return m.Called(ctx, entity, expectedVersion, identityChange).Error(0)
 }
 
 // UpdateWithClientIdentityChange answers from its own expectation when the test sets one, and
@@ -165,10 +175,49 @@ func setupHandlerWithConfig(t *testing.T, mockRepo ports.ThirdpartyOAuth2Provide
 	svc := thirdparty.NewThirdpartyOAuth2ProviderService(mockRepo, newTestEncryption(), &encryptionnoop.BranchKeyManager{}, nil, config.Security.SkipThirdpartyHTTPSValidation, slog.Default()).
 		WithCIMDPublicURL(config.Server.EndUser.PublicURL).
 		WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
+	if writer, ok := mockRepo.(ports.ThirdpartyOAuth2ProviderScopedWriter); ok {
+		svc.WithScopedWriter(writer)
+	}
 	if writer, ok := mockRepo.(ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter); ok {
 		svc.WithDiscoveryStatusWriter(writer)
 	}
 	return NewServicesHandler(svc, config, slog.Default())
+}
+
+var credentialMemberNames = []string{"client_secret", "client_id", "credential_source", "client_registration", "token_endpoint_auth_method"}
+
+// storedCredential is the credential member of a create request for a confidential client.
+func storedCredential(clientID, clientSecret string) json.RawMessage {
+	encoded, err := json.Marshal(map[string]string{"client_id": clientID, "client_secret": clientSecret})
+	if err != nil {
+		panic(err)
+	}
+	return encoded
+}
+
+// nestCredential returns body with its credential members moved into the credential member.
+func nestCredential(body map[string]any) map[string]any {
+	nested := withoutCredential(body)
+	credential := map[string]any{}
+	for _, name := range credentialMemberNames {
+		if value, present := body[name]; present {
+			credential[name] = value
+		}
+	}
+	if len(credential) > 0 {
+		nested["credential"] = credential
+	}
+	return nested
+}
+
+// withoutCredential returns body as a configuration write that states no credential member.
+func withoutCredential(body map[string]any) map[string]any {
+	configuration := maps.Clone(body)
+	delete(configuration, "credential")
+	for _, name := range credentialMemberNames {
+		delete(configuration, name)
+	}
+	return configuration
 }
 
 // encryptSecretForTest encrypts a plaintext secret using the test encryption adapter.
@@ -216,10 +265,9 @@ func TestServicesHandler_CreateService(t *testing.T) {
 		handler := setupHandler(t, mockRepo)
 
 		reqBody := ServiceRequest{
-			DisplayName:  "GitHub",
-			ClientID:     "github-client-id",
-			ClientSecret: "github-client-secret",
-			IssuerURI:    "https://github.com",
+			DisplayName: "GitHub",
+			Credential:  storedCredential("github-client-id", "github-client-secret"),
+			IssuerURI:   "https://github.com",
 			Discovery: DiscoveryConfigRequest{
 				EnableDiscovery: false,
 			},
@@ -252,53 +300,41 @@ func TestServicesHandler_CreateService(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEmpty(t, resp.ID)
 		assert.Equal(t, "GitHub", resp.DisplayName)
-		assert.Equal(t, "github-client-id", resp.ClientID)
-		assert.Equal(t, model.ClientRegistrationStatic, resp.ClientRegistration)
-		require.NotNil(t, resp.ClientSecret)
-		assert.Equal(t, "REDACTED", *resp.ClientSecret) // Secret must be redacted
+		assert.Equal(t, "github-client-id", resp.Credential.ClientID)
+		assert.Equal(t, model.ClientRegistrationStatic, resp.Credential.ClientRegistration)
+		assert.True(t, resp.Credential.SecretStored)
 		assert.False(t, resp.Discovery.EnableDiscovery)
 		assert.Len(t, resp.Scopes, 1)
 
 		mockRepo.AssertExpectations(t)
 	})
 
-	t.Run("literal REDACTED is a valid confidential client secret", func(t *testing.T) {
+	t.Run("the retired placeholder is not a client secret", func(t *testing.T) {
 		repo := new(MockProviderRepository)
 		handler := setupHandler(t, repo)
-		request := ServiceRequest{
-			DisplayName:  "Provider",
-			ClientID:     "provider-client-id",
-			ClientSecret: "REDACTED",
-			IssuerURI:    "https://provider.example.com",
+		response := httptest.NewRecorder()
+		handler.CreateService(response, adminDiscoveryRequest(t, http.MethodPost, "", ServiceRequest{
+			DisplayName: "Provider",
+			Credential:  storedCredential("provider-client-id", "REDACTED"),
+			IssuerURI:   "https://provider.example.com",
 			Endpoints: &OAuth2EndpointsRequest{
 				TokenEndpoint:     "https://provider.example.com/token",
 				AuthorizeEndpoint: "https://provider.example.com/authorize",
 			},
-		}
-		repo.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-			entity := args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity)
-			ciphertext, err := entity.Secret.GetCiphertext()
-			require.NoError(t, err)
-			plaintext, err := newTestEncryption().Decrypt(t.Context(), ciphertext, map[string]string{"service_id": entity.ID.String()})
-			require.NoError(t, err)
-			require.Equal(t, "REDACTED", string(plaintext))
-		}).Return(nil).Once()
-		response := httptest.NewRecorder()
-		handler.CreateService(response, adminDiscoveryRequest(t, http.MethodPost, "", request))
-		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
-		repo.AssertExpectations(t)
+		}))
+		assertErrorBody(t, response, http.StatusBadRequest, "validation failed", "client_secret must not be a redaction placeholder")
+		repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
 	})
 
 	t.Run("creates a scope-less service when scopes are omitted", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
 		reqBody := ServiceRequest{
-			DisplayName:  "Scope-less IdP",
-			ClientID:     "scope-less-client",
-			ClientSecret: "scope-less-secret",
-			IssuerURI:    "https://idp.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints:    &OAuth2EndpointsRequest{TokenEndpoint: "https://idp.example.com/token", AuthorizeEndpoint: "https://idp.example.com/authorize"},
+			DisplayName: "Scope-less IdP",
+			Credential:  storedCredential("scope-less-client", "scope-less-secret"),
+			IssuerURI:   "https://idp.example.com",
+			Discovery:   DiscoveryConfigRequest{EnableDiscovery: false},
+			Endpoints:   &OAuth2EndpointsRequest{TokenEndpoint: "https://idp.example.com/token", AuthorizeEndpoint: "https://idp.example.com/authorize"},
 		}
 		body, err := json.Marshal(reqBody)
 		require.NoError(t, err)
@@ -319,7 +355,7 @@ func TestServicesHandler_CreateService(t *testing.T) {
 	t.Run("maps authorization_params", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
-		reqBody := ServiceRequest{DisplayName: "Provider", ClientID: "client", ClientSecret: "secret", IssuerURI: "https://example.com", Discovery: DiscoveryConfigRequest{}, Endpoints: &OAuth2EndpointsRequest{TokenEndpoint: "https://example.com/token", AuthorizeEndpoint: "https://example.com/authorize"}, Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read"}}, AuthorizationParams: map[string]string{"business_partner_id": "12345"}}
+		reqBody := ServiceRequest{DisplayName: "Provider", Credential: storedCredential("client", "secret"), IssuerURI: "https://example.com", Discovery: DiscoveryConfigRequest{}, Endpoints: &OAuth2EndpointsRequest{TokenEndpoint: "https://example.com/token", AuthorizeEndpoint: "https://example.com/authorize"}, Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read"}}, AuthorizationParams: map[string]string{"business_partner_id": "12345"}}
 		body, err := json.Marshal(reqBody)
 		require.NoError(t, err)
 		mockRepo.On("Create", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
@@ -358,7 +394,7 @@ func TestServicesHandler_CreateService(t *testing.T) {
 
 		reqBody := ServiceRequest{
 			DisplayName: "", // Invalid: empty display name
-			ClientID:    "test-client",
+			Credential:  storedCredential("test-client", "test-secret"),
 		}
 		bodyBytes, _ := json.Marshal(reqBody)
 
@@ -385,11 +421,10 @@ func TestServicesHandler_CreateService(t *testing.T) {
 		handler := setupHandler(t, mockRepo)
 
 		reqBody := ServiceRequest{
-			DisplayName:  "API Service",
-			ClientID:     "api-client-id",
-			ClientSecret: "api-client-secret",
-			IssuerURI:    "https://api.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
+			DisplayName: "API Service",
+			Credential:  storedCredential("api-client-id", "api-client-secret"),
+			IssuerURI:   "https://api.example.com",
+			Discovery:   DiscoveryConfigRequest{EnableDiscovery: false},
 			Endpoints: &OAuth2EndpointsRequest{
 				TokenEndpoint:     "https://api.example.com/token",
 				AuthorizeEndpoint: "https://api.example.com/authorize",
@@ -432,11 +467,10 @@ func TestServicesHandler_CreateService(t *testing.T) {
 		handler := setupHandler(t, mockRepo)
 
 		reqBody := ServiceRequest{
-			DisplayName:  "Provider",
-			ClientID:     "client-id",
-			ClientSecret: "client-secret",
-			IssuerURI:    "https://issuer.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
+			DisplayName: "Provider",
+			Credential:  storedCredential("client-id", "client-secret"),
+			IssuerURI:   "https://issuer.example.com",
+			Discovery:   DiscoveryConfigRequest{EnableDiscovery: false},
 			Endpoints: &OAuth2EndpointsRequest{
 				TokenEndpoint:     "http://attacker.invalid/token",
 				AuthorizeEndpoint: "https://issuer.example.com/authorize",
@@ -461,11 +495,10 @@ func TestServicesHandler_CreateService(t *testing.T) {
 		handler := setupHandler(t, mockRepo)
 
 		reqBody := ServiceRequest{
-			DisplayName:  "Provider",
-			ClientID:     "client-id",
-			ClientSecret: "client-secret",
-			IssuerURI:    "https://issuer.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: true},
+			DisplayName: "Provider",
+			Credential:  storedCredential("client-id", "client-secret"),
+			IssuerURI:   "https://issuer.example.com",
+			Discovery:   DiscoveryConfigRequest{EnableDiscovery: true},
 			Endpoints: &OAuth2EndpointsRequest{
 				TokenEndpoint:     "http://attacker.invalid/token",
 				AuthorizeEndpoint: "https://issuer.example.com/authorize",
@@ -591,7 +624,7 @@ func TestServicesHandler_CreateServiceTokenEndpointAuthMethodMapping(t *testing.
 				requestBody["client_secret"] = tt.secret
 			}
 
-			body, err := json.Marshal(requestBody)
+			body, err := json.Marshal(nestCredential(requestBody))
 			require.NoError(t, err)
 
 			if tt.wantError == "" {
@@ -619,20 +652,23 @@ func TestServicesHandler_CreateServiceTokenEndpointAuthMethodMapping(t *testing.
 			}
 
 			require.Equal(t, http.StatusCreated, w.Code)
-			var response map[string]json.RawMessage
-			require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
+			assert.NotContains(t, w.Body.String(), "client_secret")
+			assert.NotContains(t, w.Body.String(), "REDACTED")
+			var created struct {
+				Credential map[string]json.RawMessage `json:"credential"`
+			}
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&created))
+			response := created.Credential
 			method, methodPresent := response["token_endpoint_auth_method"]
 			assert.JSONEq(t, `"static"`, string(response["client_registration"]))
 			require.True(t, methodPresent)
 
 			if tt.wantPublic {
 				assert.JSONEq(t, `"none"`, string(method))
-				assert.NotContains(t, response, "client_secret")
+				assert.JSONEq(t, "false", string(response["secret_stored"]))
 			} else {
 				assert.JSONEq(t, "null", string(method))
-				secret, secretPresent := response["client_secret"]
-				require.True(t, secretPresent)
-				assert.JSONEq(t, `"REDACTED"`, string(secret))
+				assert.JSONEq(t, "true", string(response["secret_stored"]))
 			}
 
 			mockRepo.AssertExpectations(t)
@@ -695,7 +731,7 @@ func TestServicesHandler_RejectsInvalidClientAuthenticationBeforeDiscovery(t *te
 	for _, tt := range tests {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
-			requestBody, err := json.Marshal(tt.requestBody)
+			requestBody, err := json.Marshal(nestCredential(tt.requestBody))
 			require.NoError(t, err)
 
 			t.Run("create", func(t *testing.T) {
@@ -707,18 +743,6 @@ func TestServicesHandler_RejectsInvalidClientAuthenticationBeforeDiscovery(t *te
 				assertRejected(t, request, http.HandlerFunc(handler.CreateService), repo, tt.wantError)
 			})
 
-			t.Run("update", func(t *testing.T) {
-				discoveryRequests.Store(0)
-				repo := new(MockProviderRepository)
-				handler := setupHandler(t, repo)
-				serviceID := id.NewServiceID()
-				request := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(requestBody))
-				routeContext := chi.NewRouteContext()
-				routeContext.URLParams.Add("service-id", serviceID.String())
-				request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
-
-				assertRejected(t, request, http.HandlerFunc(handler.UpdateService), repo, tt.wantError)
-			})
 		})
 	}
 }
@@ -755,13 +779,14 @@ func TestServicesHandler_RejectsCredentialedDiscoveredPublicTokenEndpoint(t *tes
 			}))
 			defer discoveryServer.Close()
 
-			requestBody, err := json.Marshal(map[string]any{
+			request := map[string]any{
 				"display_name":               "Provider",
 				"client_id":                  "provider-client-id",
 				"token_endpoint_auth_method": "none",
 				"issuer_uri":                 discoveryServer.URL,
 				"discovery":                  map[string]any{"enable_discovery": true},
-			})
+			}
+			requestBody, err := json.Marshal(nestCredential(request))
 			require.NoError(t, err)
 
 			repo := new(MockProviderRepository)
@@ -779,7 +804,10 @@ func TestServicesHandler_RejectsCredentialedDiscoveredPublicTokenEndpoint(t *tes
 			updateRepo := new(MockProviderRepository)
 			updateHandler := setupHandler(t, updateRepo)
 			serviceID := id.NewServiceID()
-			expectStoredProviderForUpdate(updateRepo, serviceID, 1)
+			stored := expectStoredProviderForUpdate(updateRepo, serviceID, 1)
+			stored.TokenEndpointAuthMethod, stored.Secret = model.TokenEndpointAuthMethodNone, model.NewAbsentSecret()
+			requestBody, err = json.Marshal(withoutCredential(request))
+			require.NoError(t, err)
 			updateRequest := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(requestBody))
 			routeContext := chi.NewRouteContext()
 			routeContext.URLParams.Add("service-id", serviceID.String())
@@ -792,7 +820,7 @@ func TestServicesHandler_RejectsCredentialedDiscoveredPublicTokenEndpoint(t *tes
 			require.NoError(t, json.NewDecoder(updateResponse.Body).Decode(&updateBody))
 			assert.Equal(t, tt.wantError, updateBody.Message)
 			assert.Equal(t, int32(2), discoveryRequests.Load())
-			updateRepo.AssertNotCalled(t, "Update")
+			updateRepo.AssertNotCalled(t, "UpdateConfiguration", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -806,7 +834,7 @@ func TestServicesHandler_CreateCIMDConfidentialService(t *testing.T) {
 			entity.ClientID == id.ClientID("https://broker.example.com/.well-known/oauth-client/"+entity.ID.String())
 	})).Return(nil).Once()
 
-	body, err := json.Marshal(map[string]any{
+	body, err := json.Marshal(nestCredential(map[string]any{
 		"display_name":               "CIMD Provider",
 		"token_endpoint_auth_method": "private_key_jwt",
 		"issuer_uri":                 "https://issuer.example.com",
@@ -815,7 +843,7 @@ func TestServicesHandler_CreateCIMDConfidentialService(t *testing.T) {
 			"token_endpoint":     "https://issuer.example.com/token",
 			"authorize_endpoint": "https://issuer.example.com/authorize",
 		},
-	})
+	}))
 	require.NoError(t, err)
 
 	response := httptest.NewRecorder()
@@ -824,13 +852,15 @@ func TestServicesHandler_CreateCIMDConfidentialService(t *testing.T) {
 	require.Equal(t, http.StatusCreated, response.Code)
 	var payload map[string]json.RawMessage
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&payload))
-	assert.JSONEq(t, `"private_key_jwt"`, string(payload["token_endpoint_auth_method"]))
-	assert.JSONEq(t, `"cimd"`, string(payload["client_registration"]))
-	assert.NotContains(t, payload, "client_secret")
+	var credential map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(payload["credential"], &credential))
+	assert.JSONEq(t, `"private_key_jwt"`, string(credential["token_endpoint_auth_method"]))
+	assert.JSONEq(t, `"cimd"`, string(credential["client_registration"]))
+	assert.JSONEq(t, `false`, string(credential["secret_stored"]))
 
 	var serviceID, clientID string
 	require.NoError(t, json.Unmarshal(payload["id"], &serviceID))
-	require.NoError(t, json.Unmarshal(payload["client_id"], &clientID))
+	require.NoError(t, json.Unmarshal(credential["client_id"], &clientID))
 	assert.Equal(t, "https://broker.example.com/.well-known/oauth-client/"+serviceID, clientID)
 	mockRepo.AssertExpectations(t)
 }
@@ -859,56 +889,39 @@ func TestServicesHandler_RejectsCIMDCallerCredentialsBeforeDiscovery(t *testing.
 	for _, tt := range tests {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
-			body, err := json.Marshal(map[string]any{
+			body, err := json.Marshal(nestCredential(map[string]any{
 				"display_name":               "CIMD Provider",
 				"token_endpoint_auth_method": "private_key_jwt",
 				"issuer_uri":                 discoveryServer.URL,
 				"discovery":                  map[string]any{"enable_discovery": true},
 				tt.requestField:              tt.requestValue,
-			})
+			}))
 			require.NoError(t, err)
 
-			for _, operation := range []string{"create", "update"} {
-				operation := operation
-				t.Run(operation, func(t *testing.T) {
-					discoveryRequests.Store(0)
-					repo := new(MockProviderRepository)
-					config := testConfig()
-					config.Security.SkipThirdpartyHTTPSValidation = true
-					handler := setupHandlerWithConfig(t, repo, config)
-					request := httptest.NewRequest(http.MethodPost, "/api/services", bytes.NewReader(body))
-					if operation == "update" {
-						serviceID := id.NewServiceID()
-						request = httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-						routeContext := chi.NewRouteContext()
-						routeContext.URLParams.Add("service-id", serviceID.String())
-						request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
-					}
+			discoveryRequests.Store(0)
+			repo := new(MockProviderRepository)
+			config := testConfig()
+			config.Security.SkipThirdpartyHTTPSValidation = true
+			handler := setupHandlerWithConfig(t, repo, config)
+			request := httptest.NewRequest(http.MethodPost, "/api/services", bytes.NewReader(body))
 
-					response := httptest.NewRecorder()
-					if operation == "create" {
-						handler.CreateService(response, request)
-					} else {
-						handler.UpdateService(response, request)
-					}
+			response := httptest.NewRecorder()
+			handler.CreateService(response, request)
 
-					require.Equal(t, http.StatusBadRequest, response.Code)
-					var errorResponse ErrorResponse
-					require.NoError(t, json.NewDecoder(response.Body).Decode(&errorResponse))
-					assert.Equal(t, "validation failed", errorResponse.Error)
-					assert.Contains(t, errorResponse.Message, tt.requestField)
-					assert.Contains(t, errorResponse.Message, "private_key_jwt")
-					assert.Zero(t, discoveryRequests.Load())
-					repo.AssertNotCalled(t, "Create")
-					repo.AssertNotCalled(t, "Update")
-				})
-			}
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			var errorResponse ErrorResponse
+			require.NoError(t, json.NewDecoder(response.Body).Decode(&errorResponse))
+			assert.Equal(t, "validation failed", errorResponse.Error)
+			assert.Contains(t, errorResponse.Message, tt.requestField)
+			assert.Contains(t, errorResponse.Message, "private_key_jwt")
+			assert.Zero(t, discoveryRequests.Load())
+			repo.AssertNotCalled(t, "Create")
 		})
 	}
 }
 
 func TestServicesHandler_RejectsCIMDForGoogleFlavor(t *testing.T) {
-	body, err := json.Marshal(map[string]any{
+	body, err := json.Marshal(nestCredential(map[string]any{
 		"display_name":               "Google",
 		"token_endpoint_auth_method": "private_key_jwt",
 		"oauth2_flavor":              "google",
@@ -918,39 +931,22 @@ func TestServicesHandler_RejectsCIMDForGoogleFlavor(t *testing.T) {
 			"token_endpoint":     "https://oauth2.googleapis.com/token",
 			"authorize_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
 		},
-	})
+	}))
 	require.NoError(t, err)
 
-	for _, operation := range []string{"create", "update"} {
-		operation := operation
-		t.Run(operation, func(t *testing.T) {
-			repo := new(MockProviderRepository)
-			handler := setupHandler(t, repo)
-			request := httptest.NewRequest(http.MethodPost, "/api/services", bytes.NewReader(body))
-			if operation == "update" {
-				serviceID := id.NewServiceID()
-				request = httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-				routeContext := chi.NewRouteContext()
-				routeContext.URLParams.Add("service-id", serviceID.String())
-				request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
-			}
+	repo := new(MockProviderRepository)
+	handler := setupHandler(t, repo)
+	request := httptest.NewRequest(http.MethodPost, "/api/services", bytes.NewReader(body))
 
-			response := httptest.NewRecorder()
-			if operation == "create" {
-				handler.CreateService(response, request)
-			} else {
-				handler.UpdateService(response, request)
-			}
+	response := httptest.NewRecorder()
+	handler.CreateService(response, request)
 
-			require.Equal(t, http.StatusBadRequest, response.Code)
-			var errorResponse ErrorResponse
-			require.NoError(t, json.NewDecoder(response.Body).Decode(&errorResponse))
-			assert.Equal(t, "validation failed", errorResponse.Error)
-			assert.Contains(t, errorResponse.Message, "google")
-			repo.AssertNotCalled(t, "Create")
-			repo.AssertNotCalled(t, "Update")
-		})
-	}
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	var errorResponse ErrorResponse
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&errorResponse))
+	assert.Equal(t, "validation failed", errorResponse.Error)
+	assert.Contains(t, errorResponse.Message, "google")
+	repo.AssertNotCalled(t, "Create")
 }
 
 func TestServicesHandler_GetService(t *testing.T) {
@@ -981,8 +977,7 @@ func TestServicesHandler_GetService(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, serviceID.String(), resp.ID)
 		assert.Equal(t, "GitHub", resp.DisplayName)
-		require.NotNil(t, resp.ClientSecret)
-		assert.Equal(t, "REDACTED", *resp.ClientSecret) // Secret must be redacted
+		assert.True(t, resp.Credential.SecretStored)
 	})
 
 	t.Run("service not found", func(t *testing.T) {
@@ -1090,18 +1085,20 @@ func TestServicesHandler_GetServiceAuthenticationPostures(t *testing.T) {
 			require.Equal(t, http.StatusOK, response.Code)
 			var payload map[string]json.RawMessage
 			require.NoError(t, json.NewDecoder(response.Body).Decode(&payload))
-			assert.JSONEq(t, tt.wantMethod, string(payload["token_endpoint_auth_method"]))
-			registration, present := payload["client_registration"]
+			var credential map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(payload["credential"], &credential))
+			assert.JSONEq(t, tt.wantMethod, string(credential["token_endpoint_auth_method"]))
+			registration, present := credential["client_registration"]
 			require.True(t, present)
 			assert.JSONEq(t, `"`+string(tt.wantRegistration)+`"`, string(registration))
 			var clientID string
-			require.NoError(t, json.Unmarshal(payload["client_id"], &clientID))
+			require.NoError(t, json.Unmarshal(credential["client_id"], &clientID))
 			assert.Equal(t, tt.wantClientID, clientID)
-			if tt.wantClientSecret {
-				assert.JSONEq(t, `"REDACTED"`, string(payload["client_secret"]))
-			} else {
-				assert.NotContains(t, payload, "client_secret")
+			assert.Equal(t, tt.wantClientSecret, string(credential["secret_stored"]) == "true")
+			for _, member := range credentialMemberNames {
+				assert.NotContains(t, payload, member)
 			}
+			assert.NotContains(t, credential, "client_secret")
 			repo.AssertExpectations(t)
 		})
 	}
@@ -1124,746 +1121,6 @@ func TestServicesHandler_GetServiceETag(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, `"5"`, w.Header().Get("ETag"))
 	mockRepo.AssertExpectations(t)
-}
-
-func TestServicesHandler_UpdateService(t *testing.T) {
-	t.Run("successful update with new secret", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		serviceID := id.NewServiceID()
-		persisted := expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-		reqBody := ServiceRequest{
-			DisplayName:  "GitHub Updated",
-			ClientID:     "github-client-id-new",
-			ClientSecret: "new-secret",
-			IssuerURI:    "https://github.com",
-			Discovery: DiscoveryConfigRequest{
-				EnableDiscovery: false,
-			},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://github.com/login/oauth/access_token",
-				AuthorizeEndpoint: "https://github.com/login/oauth/authorize",
-			},
-			Scopes: []OAuthScopeRequest{
-				{ScopeValue: "repo", Description: "Repository access"},
-			},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		mockRepo.On("UpdateWithClientIdentityChange", mock.Anything, mock.MatchedBy(func(e *model.ThirdpartyOAuth2ProviderEntity) bool {
-			return e.ID == serviceID && e.DisplayName == "GitHub Updated" && e.Secret.IsEncrypted()
-		}), persisted.Version, id.ClientID("github-client-id-new"), mock.AnythingOfType("time.Time")).Return(nil)
-
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusOK, w.Code)
-
-		var resp ServiceResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, "GitHub Updated", resp.DisplayName)
-		require.NotNil(t, resp.ClientSecret)
-		assert.Equal(t, "REDACTED", *resp.ClientSecret)
-
-		mockRepo.AssertExpectations(t)
-	})
-
-	t.Run("updates a service with an empty scope list", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-		serviceID := id.NewServiceID()
-		persisted := expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-		reqBody := ServiceRequest{
-			DisplayName:  "Scope-less IdP",
-			ClientID:     "stored-client",
-			ClientSecret: "scope-less-secret",
-			IssuerURI:    "https://idp.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints:    &OAuth2EndpointsRequest{TokenEndpoint: "https://idp.example.com/token", AuthorizeEndpoint: "https://idp.example.com/authorize"},
-			Scopes:       []OAuthScopeRequest{},
-		}
-		body, err := json.Marshal(reqBody)
-		require.NoError(t, err)
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
-			return entity.ID == serviceID && len(entity.Scopes) == 0
-		}), &persisted.Version).Return(nil)
-		req := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-		w := httptest.NewRecorder()
-
-		handler.UpdateService(w, req)
-
-		require.Equal(t, http.StatusOK, w.Code)
-		mockRepo.AssertExpectations(t)
-	})
-
-	t.Run("invalid authorization_params does not update service", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-		serviceID := id.NewServiceID()
-		reqBody := ServiceRequest{
-			DisplayName:         "GitHub Updated",
-			ClientID:            "github-client-id",
-			ClientSecret:        "new-secret",
-			IssuerURI:           "https://github.com",
-			Discovery:           DiscoveryConfigRequest{},
-			Endpoints:           &OAuth2EndpointsRequest{TokenEndpoint: "https://github.com/token", AuthorizeEndpoint: "https://github.com/authorize"},
-			Scopes:              []OAuthScopeRequest{{ScopeValue: "repo", Description: "Repository access"}},
-			AuthorizationParams: map[string]string{"state": "unsafe"},
-		}
-		body, err := json.Marshal(reqBody)
-		require.NoError(t, err)
-		req := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-		w := httptest.NewRecorder()
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-		mockRepo.AssertNotCalled(t, "Update")
-	})
-
-	t.Run("missing client_secret for a public service returns 400", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		serviceID := id.NewServiceID()
-		mockRepo.On("Get", mock.Anything, serviceID).Return(&model.ThirdpartyOAuth2ProviderEntity{
-			ID: serviceID, ClientID: "github-client-id", IssuerURI: "https://github.com",
-			TokenEndpointAuthMethod: model.TokenEndpointAuthMethodNone, Secret: model.NewAbsentSecret(),
-			CredentialSource: model.CredentialSourceStored, Version: 1,
-		}, nil).Once()
-		reqBody := ServiceRequest{
-			DisplayName: "GitHub Updated",
-			ClientID:    "github-client-id",
-			IssuerURI:   "https://github.com",
-			Discovery:   DiscoveryConfigRequest{EnableDiscovery: false},
-			Scopes:      []OAuthScopeRequest{{ScopeValue: "repo", Description: "Repository access"}},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-
-		var resp ErrorResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, "validation failed", resp.Error)
-		assert.Contains(t, resp.Message, "client_secret is required")
-
-		mockRepo.AssertNotCalled(t, "Update")
-		mockRepo.AssertExpectations(t)
-	})
-
-	t.Run("service not found returns 404", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		nonexistentID := id.NewServiceID()
-		reqBody := ServiceRequest{
-			DisplayName:  "GitHub Updated",
-			ClientID:     "github-client-id",
-			ClientSecret: "new-secret",
-			IssuerURI:    "https://github.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://github.com/login/oauth/access_token",
-				AuthorizeEndpoint: "https://github.com/login/oauth/authorize",
-			},
-			Scopes: []OAuthScopeRequest{
-				{ScopeValue: "repo", Description: "Repository access"},
-			},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		mockRepo.On("Get", mock.Anything, nonexistentID).Return(nil, storage.NewStorageError("GetService", storage.ErrorKindNotFound, nil, "service not found"))
-
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+nonexistentID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", nonexistentID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusNotFound, w.Code)
-
-		var resp ErrorResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, "service not found", resp.Error)
-
-		mockRepo.AssertExpectations(t)
-	})
-
-	t.Run("validation error after valid client_secret - no Update called", func(t *testing.T) {
-		// Regression guard for KMS ordering: ValidateForUpdate must fire before
-		// providerService.Update (which triggers encryption). If Update is called
-		// despite a validation failure, the ordering is broken.
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		reqBody := ServiceRequest{
-			DisplayName:  "", // Invalid: triggers ValidateForUpdate error
-			ClientID:     "github-client-id",
-			ClientSecret: "valid-secret", // Valid: passes the early client_secret guard
-			IssuerURI:    "https://github.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://github.com/login/oauth/access_token",
-				AuthorizeEndpoint: "https://github.com/login/oauth/authorize",
-			},
-			Scopes: []OAuthScopeRequest{
-				{ScopeValue: "repo", Description: "Repository access"},
-			},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		serviceID := id.NewServiceID()
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-
-		var resp ErrorResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, "validation failed", resp.Error)
-		assert.Contains(t, resp.Message, "display_name is required")
-
-		// Validation must fire before any storage or encryption call.
-		mockRepo.AssertNotCalled(t, "Update")
-	})
-
-	t.Run("protected_resources are normalized before update", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		serviceID := id.NewServiceID()
-		expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-		reqBody := ServiceRequest{
-			DisplayName:  "API Service",
-			ClientID:     "api-client-id",
-			ClientSecret: "api-client-secret",
-			IssuerURI:    "https://api.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://api.example.com/token",
-				AuthorizeEndpoint: "https://api.example.com/authorize",
-			},
-			Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read access"}},
-			ProtectedResources: []string{
-				"https://api.example.com/",
-				"https://api.example.com/v2",
-			},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(e *model.ThirdpartyOAuth2ProviderEntity) bool {
-			return e.ID == serviceID &&
-				len(e.ProtectedResources) == 2 &&
-				e.ProtectedResources[0] == "https://api.example.com" &&
-				e.ProtectedResources[1] == "https://api.example.com/v2" &&
-				e.Secret.IsEncrypted()
-		}), mock.MatchedBy(func(version *int64) bool { return version != nil && *version == 1 })).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 2 }).Return(nil)
-
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("If-Match", `"1"`)
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusOK, w.Code)
-
-		var resp ServiceResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, []string{
-			"https://api.example.com",
-			"https://api.example.com/v2",
-		}, resp.ProtectedResources)
-
-		mockRepo.AssertExpectations(t)
-	})
-
-	t.Run("normalized protected_resource conflict returns 409 on update", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		serviceID := id.NewServiceID()
-		expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-		reqBody := ServiceRequest{
-			DisplayName:  "API Service",
-			ClientID:     "api-client-id",
-			ClientSecret: "api-client-secret",
-			IssuerURI:    "https://api.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://api.example.com/token",
-				AuthorizeEndpoint: "https://api.example.com/authorize",
-			},
-			Scopes:             []OAuthScopeRequest{{ScopeValue: "read", Description: "Read access"}},
-			ProtectedResources: []string{"https://api.example.com/"},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
-			return len(entity.ProtectedResources) == 1 && entity.ProtectedResources[0] == "https://api.example.com"
-		}), mock.Anything).Return(storage.NewStorageError("Update", storage.ErrorKindConflict, storage.ErrProtectedResourceOwned, "protected resource URI already configured for another service")).Once()
-
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("If-Match", `"1"`)
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusConflict, w.Code)
-
-		var resp ErrorResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, "conflict", resp.Error)
-		assert.Contains(t, resp.Message, "protected resource URI already configured for another service")
-
-		assert.Zero(t, mockRepo.protectedResourceLookupCalls.Load(), "ownership must be checked by the atomic write")
-		mockRepo.AssertExpectations(t)
-	})
-
-	t.Run("protected_resource write storage error aborts update", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		serviceID := id.NewServiceID()
-		expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-		reqBody := ServiceRequest{
-			DisplayName:  "API Service",
-			ClientID:     "api-client-id",
-			ClientSecret: "api-client-secret",
-			IssuerURI:    "https://api.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://api.example.com/token",
-				AuthorizeEndpoint: "https://api.example.com/authorize",
-			},
-			Scopes:             []OAuthScopeRequest{{ScopeValue: "read", Description: "Read access"}},
-			ProtectedResources: []string{"https://api.example.com/"},
-		}
-		bodyBytes, _ := json.Marshal(reqBody)
-
-		mockRepo.On("Update", mock.Anything, mock.Anything, mock.Anything).
-			Return(storage.NewStorageError("Update", storage.ErrorKindConnection, nil, "database unavailable")).Once()
-
-		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("If-Match", `"1"`)
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.UpdateService(w, req)
-
-		assert.Equal(t, http.StatusInternalServerError, w.Code)
-
-		var resp ErrorResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-		assert.Equal(t, "internal server error", resp.Error)
-
-		assert.Zero(t, mockRepo.protectedResourceLookupCalls.Load(), "ownership must be checked by the atomic write")
-		mockRepo.AssertExpectations(t)
-	})
-	t.Run("rejects insecure authorization endpoint before update", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-		serviceID := id.NewServiceID()
-
-		reqBody := ServiceRequest{
-			DisplayName:  "Provider",
-			ClientID:     "client-id",
-			ClientSecret: "client-secret",
-			IssuerURI:    "https://issuer.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://issuer.example.com/token",
-				AuthorizeEndpoint: "http://attacker.invalid/authorize",
-			},
-		}
-		body, err := json.Marshal(reqBody)
-		require.NoError(t, err)
-		req := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-		w := httptest.NewRecorder()
-
-		handler.UpdateService(w, req)
-
-		require.Equal(t, http.StatusBadRequest, w.Code)
-		var response ErrorResponse
-		require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
-		assert.Equal(t, "validation failed", response.Error)
-		assert.Equal(t, "authorize_endpoint must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)", response.Message)
-		mockRepo.AssertNotCalled(t, "Update")
-	})
-
-	t.Run("rejects insecure fallback authorization endpoint before update", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-		serviceID := id.NewServiceID()
-		expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-
-		reqBody := ServiceRequest{
-			DisplayName:  "Provider",
-			ClientID:     "client-id",
-			ClientSecret: "client-secret",
-			IssuerURI:    "https://issuer.example.com",
-			Discovery:    DiscoveryConfigRequest{EnableDiscovery: true},
-			Endpoints: &OAuth2EndpointsRequest{
-				TokenEndpoint:     "https://issuer.example.com/token",
-				AuthorizeEndpoint: "http://attacker.invalid/authorize",
-			},
-		}
-		body, err := json.Marshal(reqBody)
-		require.NoError(t, err)
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		req := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body)).WithContext(ctx)
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", serviceID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-		w := httptest.NewRecorder()
-
-		handler.UpdateService(w, req)
-
-		require.Equal(t, http.StatusBadRequest, w.Code)
-		var response ErrorResponse
-		require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
-		assert.Equal(t, "validation failed", response.Error)
-		assert.Equal(t, "authorize_endpoint must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)", response.Message)
-		mockRepo.AssertNotCalled(t, "Update")
-	})
-}
-
-func TestServicesHandler_UpdateCIMDConfidentialService(t *testing.T) {
-	repo := new(MockProviderRepository)
-	handler := setupHandler(t, repo)
-	serviceID := id.NewServiceID()
-	clientID := "https://broker.example.com/.well-known/oauth-client/" + serviceID.String()
-	persisted := &model.ThirdpartyOAuth2ProviderEntity{
-		ID:                      serviceID,
-		ClientID:                id.ClientID(clientID),
-		Secret:                  model.NewAbsentSecret(),
-		TokenEndpointAuthMethod: model.TokenEndpointAuthMethodPrivateKeyJWT,
-		CredentialSource:        model.CredentialSourceStored,
-		Version:                 1,
-	}
-	repo.On("Get", mock.Anything, serviceID).Return(persisted, nil).Times(2)
-
-	repo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
-		return entity.ID == serviceID &&
-			entity.TokenEndpointAuthMethod == model.TokenEndpointAuthMethod("private_key_jwt") &&
-			entity.ClientID == id.ClientID(clientID) &&
-			entity.Secret.IsAbsent()
-	}), &persisted.Version).Return(nil).Once()
-
-	body, err := json.Marshal(map[string]any{
-		"display_name":               "CIMD Provider",
-		"token_endpoint_auth_method": "private_key_jwt",
-		"issuer_uri":                 "https://issuer.example.com",
-		"discovery":                  map[string]any{"enable_discovery": false},
-		"endpoints": map[string]any{
-			"token_endpoint":     "https://issuer.example.com/token",
-			"authorize_endpoint": "https://issuer.example.com/authorize",
-		},
-	})
-	require.NoError(t, err)
-	request := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-	routeContext := chi.NewRouteContext()
-	routeContext.URLParams.Add("service-id", serviceID.String())
-	request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
-	response := httptest.NewRecorder()
-
-	handler.UpdateService(response, request)
-
-	require.Equal(t, http.StatusOK, response.Code)
-	var payload map[string]json.RawMessage
-	require.NoError(t, json.NewDecoder(response.Body).Decode(&payload))
-	assert.JSONEq(t, `"private_key_jwt"`, string(payload["token_endpoint_auth_method"]))
-	assert.JSONEq(t, `"cimd"`, string(payload["client_registration"]))
-	assert.JSONEq(t, `"`+clientID+`"`, string(payload["client_id"]))
-	assert.NotContains(t, payload, "client_secret")
-	repo.AssertExpectations(t)
-}
-
-func TestServicesHandler_UpdateServiceKeepsStoredSecret(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		includeSecret bool
-		secret        any
-	}{
-		{name: "omitted"},
-		{name: "null", includeSecret: true},
-		{name: "empty", includeSecret: true, secret: ""},
-		{name: "literal REDACTED rotates", includeSecret: true, secret: "REDACTED"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			repo := new(MockProviderRepository)
-			handler := setupHandler(t, repo)
-			serviceID := id.NewServiceID()
-			persisted := expectStoredProviderForUpdate(repo, serviceID, 1)
-			request := map[string]any{
-				"display_name": "Updated Provider",
-				"client_id":    persisted.ClientID,
-				"issuer_uri":   persisted.IssuerURI,
-				"discovery":    map[string]any{"enable_discovery": false},
-				"endpoints": map[string]any{
-					"token_endpoint":     persisted.Endpoints.TokenEndpoint,
-					"authorize_endpoint": persisted.Endpoints.AuthorizeEndpoint,
-				},
-			}
-			if tc.includeSecret {
-				request["client_secret"] = tc.secret
-			}
-			repo.On("Update", mock.Anything, mock.Anything, &persisted.Version).Run(func(args mock.Arguments) {
-				entity := args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity)
-				ciphertext, err := entity.Secret.GetCiphertext()
-				require.NoError(t, err)
-				if tc.secret == "REDACTED" {
-					plaintext, err := newTestEncryption().Decrypt(t.Context(), ciphertext, map[string]string{"service_id": serviceID.String()})
-					require.NoError(t, err)
-					require.Equal(t, "REDACTED", string(plaintext))
-				} else {
-					want, err := persisted.Secret.GetCiphertext()
-					require.NoError(t, err)
-					require.Equal(t, want, ciphertext)
-				}
-			}).Return(nil).Once()
-			response := httptest.NewRecorder()
-			handler.UpdateService(response, adminDiscoveryRequest(t, http.MethodPut, serviceID.String(), request))
-			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-			var body ServiceResponse
-			require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
-			require.NotNil(t, body.ClientSecret)
-			require.Equal(t, "REDACTED", *body.ClientSecret)
-			repo.AssertExpectations(t)
-		})
-	}
-}
-
-func TestServicesHandler_UpdateServiceTokenEndpointAuthMethodMapping(t *testing.T) {
-	tests := []struct {
-		name            string
-		includeMethod   bool
-		method          any
-		includeSecret   bool
-		secret          any
-		persistedPublic bool
-		wantPublic      bool
-		wantError       string
-	}{
-		{
-			name:          "omitted method with a secret keeps the service confidential",
-			includeSecret: true,
-			secret:        "confidential-secret",
-		},
-		{
-			name:          "null method from a read response keeps the service confidential",
-			includeMethod: true,
-			method:        nil,
-			includeSecret: true,
-			secret:        "confidential-secret",
-		},
-		{
-			name:            "public service update omitting method and secret is rejected",
-			persistedPublic: true,
-			wantError:       "client_secret is required",
-		},
-		{
-			name:            "public service update with a null method and no secret is rejected",
-			includeMethod:   true,
-			persistedPublic: true,
-			method:          nil,
-			wantError:       "client_secret is required",
-		},
-		{
-			name:          "none method with an omitted secret makes the service public",
-			includeMethod: true,
-			method:        "none",
-			wantPublic:    true,
-		},
-		{
-			name:          "none method with an empty secret makes the service public",
-			includeMethod: true,
-			method:        "none",
-			includeSecret: true,
-			secret:        "",
-			wantPublic:    true,
-		},
-		{
-			name:          "none method with a null secret makes the service public",
-			includeMethod: true,
-			method:        "none",
-			includeSecret: true,
-			secret:        nil,
-			wantPublic:    true,
-		},
-		{
-			name:          "empty method is rejected",
-			includeMethod: true,
-			method:        "",
-			includeSecret: true,
-			secret:        "confidential-secret",
-			wantError:     `token_endpoint_auth_method: only "none" and "private_key_jwt" are accepted`,
-		},
-		{
-			name:          "none method with a non-empty secret is rejected",
-			includeMethod: true,
-			method:        "none",
-			includeSecret: true,
-			secret:        "must-not-be-stored",
-			wantError:     `client_secret must not have a non-empty value when token_endpoint_auth_method is "none"`,
-		},
-		{
-			name:          "unknown method is rejected",
-			includeMethod: true,
-			method:        "client_secret_post",
-			includeSecret: true,
-			secret:        "confidential-secret",
-			wantError:     `token_endpoint_auth_method: only "none" and "private_key_jwt" are accepted`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mockRepo := new(MockProviderRepository)
-			handler := setupHandler(t, mockRepo)
-			serviceID := id.NewServiceID()
-			if tt.persistedPublic {
-				mockRepo.On("Get", mock.Anything, serviceID).Return(&model.ThirdpartyOAuth2ProviderEntity{
-					ID: serviceID, ClientID: "provider-client-id", IssuerURI: "https://provider.example.com",
-					TokenEndpointAuthMethod: model.TokenEndpointAuthMethodNone, Secret: model.NewAbsentSecret(),
-					CredentialSource: model.CredentialSourceStored, Version: 1,
-				}, nil)
-			}
-			requestBody := map[string]any{
-				"display_name": "Provider Updated",
-				"client_id":    "provider-client-id",
-				"issuer_uri":   "https://provider.example.com",
-				"discovery": map[string]any{
-					"enable_discovery": false,
-				},
-				"endpoints": map[string]any{
-					"token_endpoint":     "https://provider.example.com/token",
-					"authorize_endpoint": "https://provider.example.com/authorize",
-				},
-			}
-			if tt.includeMethod {
-				requestBody["token_endpoint_auth_method"] = tt.method
-			}
-			if tt.includeSecret {
-				requestBody["client_secret"] = tt.secret
-			}
-
-			body, err := json.Marshal(requestBody)
-			require.NoError(t, err)
-
-			if tt.wantError == "" {
-				persisted := expectStoredProviderForUpdate(mockRepo, serviceID, 1)
-				mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
-					if tt.wantPublic {
-						return entity.ID == serviceID &&
-							entity.TokenEndpointAuthMethod == model.TokenEndpointAuthMethodNone &&
-							entity.Secret.IsAbsent()
-					}
-					return entity.ID == serviceID &&
-						entity.TokenEndpointAuthMethod.IsAbsent() &&
-						entity.Secret.IsEncrypted()
-				}), &persisted.Version).Return(nil).Once()
-			}
-			if tt.wantError != "" {
-				mockRepo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-			}
-
-			req := httptest.NewRequest(http.MethodPut, "/api/services/"+serviceID.String(), bytes.NewReader(body))
-			rctx := chi.NewRouteContext()
-			rctx.URLParams.Add("service-id", serviceID.String())
-			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-			w := httptest.NewRecorder()
-
-			handler.UpdateService(w, req)
-
-			if tt.wantError != "" {
-				require.Equal(t, http.StatusBadRequest, w.Code)
-				var response ErrorResponse
-				require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
-				assert.Equal(t, "validation failed", response.Error)
-				mockRepo.AssertNotCalled(t, "Update")
-				return
-			}
-
-			require.Equal(t, http.StatusOK, w.Code)
-			var response map[string]json.RawMessage
-			require.NoError(t, json.NewDecoder(w.Body).Decode(&response))
-			method, methodPresent := response["token_endpoint_auth_method"]
-			require.True(t, methodPresent)
-
-			assert.JSONEq(t, `"static"`, string(response["client_registration"]))
-			if tt.wantPublic {
-				assert.JSONEq(t, `"none"`, string(method))
-				assert.NotContains(t, response, "client_secret")
-			} else {
-				assert.JSONEq(t, "null", string(method))
-				secret, secretPresent := response["client_secret"]
-				require.True(t, secretPresent)
-				assert.JSONEq(t, `"REDACTED"`, string(secret))
-			}
-
-			mockRepo.AssertExpectations(t)
-		})
-	}
 }
 
 func TestServicesHandler_DeleteService(t *testing.T) {
@@ -1997,12 +1254,10 @@ func TestServicesHandler_ListServices(t *testing.T) {
 		assert.Len(t, resp, 2)
 		assert.Equal(t, "GitHub", resp[0].DisplayName)
 		assert.Equal(t, "Google", resp[1].DisplayName)
-		assert.Equal(t, model.ClientRegistrationStatic, resp[0].ClientRegistration)
-		assert.Equal(t, model.ClientRegistrationStatic, resp[1].ClientRegistration)
-		require.NotNil(t, resp[0].ClientSecret)
-		require.NotNil(t, resp[1].ClientSecret)
-		assert.Equal(t, "REDACTED", *resp[0].ClientSecret)
-		assert.Equal(t, "REDACTED", *resp[1].ClientSecret)
+		assert.Equal(t, model.ClientRegistrationStatic, resp[0].Credential.ClientRegistration)
+		assert.Equal(t, model.ClientRegistrationStatic, resp[1].Credential.ClientRegistration)
+		assert.True(t, resp[0].Credential.SecretStored)
+		assert.True(t, resp[1].Credential.SecretStored)
 
 		mockRepo.AssertExpectations(t)
 	})
@@ -2029,44 +1284,12 @@ func TestServicesHandler_ListServices(t *testing.T) {
 	})
 }
 
-func TestServicesHandler_SecretRedaction(t *testing.T) {
-	t.Run("secret redacted in all responses", func(t *testing.T) {
-		mockRepo := new(MockProviderRepository)
-		handler := setupHandler(t, mockRepo)
-
-		svcID := id.NewServiceID()
-		entity := encryptedEntity(svcID, "Test Service", id.ClientID("test-client"), "super-secret-value", "https://example.com",
-			[]model.OAuthScope{{ScopeValue: "read", Description: "Read access"}})
-
-		// Test Get endpoint
-		mockRepo.On("Get", mock.Anything, svcID).Return(entity, nil)
-
-		req := httptest.NewRequest(http.MethodGet, "/api/services/"+svcID.String(), nil)
-		w := httptest.NewRecorder()
-
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("service-id", svcID.String())
-		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-
-		handler.GetService(w, req)
-
-		var resp ServiceResponse
-		err := json.NewDecoder(w.Body).Decode(&resp)
-		require.NoError(t, err)
-
-		// Verify secret is redacted, not the actual value
-		require.NotNil(t, resp.ClientSecret)
-		assert.Equal(t, "REDACTED", *resp.ClientSecret)
-		assert.NotEqual(t, "super-secret-value", *resp.ClientSecret)
-	})
-}
-
 func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 	serviceID := id.NewServiceID()
 	request := ServiceRequest{
-		DisplayName: "API Service", ClientID: "api-client-id", ClientSecret: "api-client-secret", IssuerURI: "https://api.example.com",
+		DisplayName:        "API Service",
 		Discovery:          modelDiscoveryDisabled(),
-		Endpoints:          &OAuth2EndpointsRequest{TokenEndpoint: "https://api.example.com/token", AuthorizeEndpoint: "https://api.example.com/authorize"},
+		Endpoints:          &OAuth2EndpointsRequest{TokenEndpoint: "https://provider.example.com/token", AuthorizeEndpoint: "https://provider.example.com/authorize"},
 		Scopes:             []OAuthScopeRequest{{ScopeValue: "read", Description: "Read access"}},
 		ProtectedResources: []string{"https://api.example.com/resource/"},
 	}
@@ -2096,17 +1319,17 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
 		expectStoredProviderForUpdate(mockRepo, serviceID, 7)
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
-			return entity.ProtectedResources[0] == "https://api.example.com/resource" && entity.Secret.IsEncrypted()
-		}), mock.MatchedBy(func(version *int64) bool { return version != nil && *version == 7 })).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 8 }).Return(nil)
+		mockRepo.On("UpdateConfiguration", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
+			return entity.ProtectedResources[0] == "https://api.example.com/resource"
+		}), int64(7)).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 8 }).Return(nil)
 		req, recorder := newRequest(body, `"7"`)
 		handler.UpdateService(recorder, req)
 		assert.Equal(t, http.StatusOK, recorder.Code)
 		assert.Equal(t, `"8"`, recorder.Header().Get("ETag"))
 		var response ServiceResponse
 		require.NoError(t, json.NewDecoder(recorder.Body).Decode(&response))
-		require.NotNil(t, response.ClientSecret)
-		assert.Equal(t, "REDACTED", *response.ClientSecret)
+		assert.Equal(t, "stored-client", response.Credential.ClientID)
+		assert.True(t, response.Credential.SecretStored)
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -2114,7 +1337,7 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
 		expectStoredProviderForUpdate(mockRepo, serviceID, 7)
-		mockRepo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(storage.NewStorageError("Update", storage.ErrorKindConflict, nil, "provider version is stale"))
+		mockRepo.On("UpdateConfiguration", mock.Anything, mock.Anything, mock.Anything).Return(storage.NewStorageError("Update", storage.ErrorKindConflict, storage.ErrProviderVersionStale, "provider version is stale"))
 		req, recorder := newRequest(body, `"7"`)
 		handler.UpdateService(recorder, req)
 		assert.Equal(t, http.StatusPreconditionFailed, recorder.Code)
@@ -2128,8 +1351,8 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		require.NoError(t, err)
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
-		persisted := expectStoredProviderForUpdate(mockRepo, serviceID, 7)
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool { return entity.ProtectedResources == nil }), &persisted.Version).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 9 }).Return(nil)
+		expectStoredProviderForUpdate(mockRepo, serviceID, 7)
+		mockRepo.On("UpdateConfiguration", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool { return entity.ProtectedResources == nil }), int64(7)).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 9 }).Return(nil)
 		req, recorder := newRequest(omittedBody, "")
 		handler.UpdateService(recorder, req)
 		assert.Equal(t, http.StatusOK, recorder.Code)
@@ -2142,8 +1365,8 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		require.NotEqual(t, body, nullBody)
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
-		persisted := expectStoredProviderForUpdate(mockRepo, serviceID, 7)
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool { return entity.ProtectedResources == nil }), &persisted.Version).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 10 }).Return(nil)
+		expectStoredProviderForUpdate(mockRepo, serviceID, 7)
+		mockRepo.On("UpdateConfiguration", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool { return entity.ProtectedResources == nil }), int64(7)).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 10 }).Return(nil)
 		req, recorder := newRequest(nullBody, "")
 		handler.UpdateService(recorder, req)
 		assert.Equal(t, http.StatusOK, recorder.Code)
@@ -2167,9 +1390,9 @@ func TestServicesHandler_UpdateServiceProtectedResourcesETag(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
 		expectStoredProviderForUpdate(mockRepo, serviceID, 7)
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
+		mockRepo.On("UpdateConfiguration", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
 			return entity.ProtectedResources != nil && len(entity.ProtectedResources) == 0
-		}), mock.MatchedBy(func(version *int64) bool { return version != nil && *version == 7 })).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 11 }).Return(nil)
+		}), int64(7)).Run(func(args mock.Arguments) { args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity).Version = 11 }).Return(nil)
 		req, recorder := newRequest(emptyBody, `"7"`)
 		handler.UpdateService(recorder, req)
 		assert.Equal(t, http.StatusOK, recorder.Code)
@@ -2207,7 +1430,7 @@ func TestServicesHandler_GetServiceByCanonicalID(t *testing.T) {
 
 func TestServicesHandler_CanonicalCreateValidationAndConflict(t *testing.T) {
 	canonicalID := "canonical-service"
-	request := ServiceRequest{CanonicalID: &canonicalID, DisplayName: "Canonical Service", ClientID: "canonical-service-client", ClientSecret: "secret", IssuerURI: "https://service.example.com", Discovery: DiscoveryConfigRequest{}, Endpoints: &OAuth2EndpointsRequest{TokenEndpoint: "https://service.example.com/token", AuthorizeEndpoint: "https://service.example.com/authorize"}, Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read"}}}
+	request := ServiceRequest{CanonicalID: &canonicalID, DisplayName: "Canonical Service", Credential: storedCredential("canonical-service-client", "secret"), IssuerURI: "https://service.example.com", Discovery: DiscoveryConfigRequest{}, Endpoints: &OAuth2EndpointsRequest{TokenEndpoint: "https://service.example.com/token", AuthorizeEndpoint: "https://service.example.com/authorize"}, Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read"}}}
 	t.Run("creates a service with canonical metadata", func(t *testing.T) {
 		mockRepo := new(MockProviderRepository)
 		handler := setupHandler(t, mockRepo)
@@ -2267,12 +1490,12 @@ func TestServicesHandler_UpdateReturnsCanonicalIDFromRepository(t *testing.T) {
 	canonicalID := "preserved-service"
 	persisted := expectStoredProviderForUpdate(repo, serviceID, 1)
 	persisted.CanonicalID = &canonicalID
-	request := ServiceRequest{DisplayName: "Updated Service", ClientID: "preserved-service-client", ClientSecret: "secret", IssuerURI: "https://service.example.com", Discovery: DiscoveryConfigRequest{}, Endpoints: &OAuth2EndpointsRequest{TokenEndpoint: "https://service.example.com/token", AuthorizeEndpoint: "https://service.example.com/authorize"}, Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read"}}}
+	request := ServiceRequest{DisplayName: "Updated Service", Discovery: DiscoveryConfigRequest{}, Endpoints: &OAuth2EndpointsRequest{TokenEndpoint: "https://provider.example.com/token", AuthorizeEndpoint: "https://provider.example.com/authorize"}, Scopes: []OAuthScopeRequest{{ScopeValue: "read", Description: "Read"}}}
 	body, err := json.Marshal(request)
 	require.NoError(t, err)
-	repo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
+	repo.On("UpdateConfiguration", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
 		return entity.ID == serviceID && entity.CanonicalID != nil && *entity.CanonicalID == canonicalID && !entity.ClearCanonicalID
-	}), &persisted.Version).Run(func(args mock.Arguments) {
+	}), persisted.Version).Run(func(args mock.Arguments) {
 		entity := args.Get(1).(*model.ThirdpartyOAuth2ProviderEntity)
 		entity.CanonicalID = &canonicalID
 		entity.Version = 2
@@ -2375,7 +1598,7 @@ func TestServicesHandler_DiscoveryTimeoutRespondsAfterServerWriteDeadline(t *tes
 					AuthorizationParams: map[string]string{"resource": adminTestResource}, Version: 7,
 					DiscoveryStatus: model.DiscoveryStatus{LastAttemptAt: &previousSuccess, LastSuccessAt: &previousSuccess},
 				}
-				repo.On("Get", mock.Anything, serviceID).Return(active, nil).Twice()
+				repo.On("Get", mock.Anything, serviceID).Return(active, nil).Once()
 				repo.On("RecordDiscoveryFailure", mock.Anything, serviceID, int64(7), mock.Anything, "timeout").Run(func(args mock.Arguments) {
 					time.Sleep(2 * writeTimeout)
 					attempted := args.Get(3).(time.Time)
@@ -2436,12 +1659,10 @@ func adminDiscoveryRequest(t *testing.T, method, serviceID string, body any) *ht
 func adminDiscoveryPayload(t *testing.T, body []byte, serviceID, clientMethod, tokenMethod, clientID, resource string) {
 	t.Helper()
 	var response struct {
-		ID                      string                 `json:"id"`
-		ClientID                string                 `json:"client_id"`
-		CredentialSource        model.CredentialSource `json:"credential_source"`
-		IssuerURI               string                 `json:"issuer_uri"`
-		TokenEndpointAuthMethod string                 `json:"token_endpoint_auth_method"`
-		Discovery               struct {
+		ID         string                    `json:"id"`
+		Credential ServiceCredentialResponse `json:"credential"`
+		IssuerURI  string                    `json:"issuer_uri"`
+		Discovery  struct {
 			EnableDiscovery bool   `json:"enable_discovery"`
 			ResourceURL     string `json:"resource_url"`
 			ClientMethod    string `json:"client_method"`
@@ -2454,21 +1675,19 @@ func adminDiscoveryPayload(t *testing.T, body []byte, serviceID, clientMethod, t
 	}
 	require.NoError(t, json.Unmarshal(body, &response))
 	assert.Equal(t, serviceID, response.ID)
-	assert.Equal(t, clientID, response.ClientID)
-	assert.Equal(t, model.CredentialSourceStored, response.CredentialSource)
+	assert.Equal(t, clientID, response.Credential.ClientID)
+	assert.Equal(t, model.CredentialSourceStored, response.Credential.CredentialSource)
 	assert.Equal(t, adminTestIssuer, response.IssuerURI)
-	assert.Equal(t, tokenMethod, response.TokenEndpointAuthMethod)
+	require.NotNil(t, response.Credential.TokenEndpointAuthMethod)
+	assert.Equal(t, tokenMethod, string(*response.Credential.TokenEndpointAuthMethod))
+	assert.Equal(t, model.CredentialManagedByDiscovery, response.Credential.ManagedBy)
 	assert.True(t, response.Discovery.EnableDiscovery)
 	assert.Equal(t, adminTestResource, response.Discovery.ResourceURL)
 	assert.Equal(t, clientMethod, response.Discovery.ClientMethod)
-	var registration struct {
-		ClientRegistration model.ClientRegistration `json:"client_registration"`
-	}
-	require.NoError(t, json.Unmarshal(body, &registration))
 	if clientMethod == "cimd" {
-		assert.Equal(t, model.ClientRegistrationCIMD, registration.ClientRegistration)
+		assert.Equal(t, model.ClientRegistrationCIMD, response.Credential.ClientRegistration)
 	} else {
-		assert.Equal(t, model.ClientRegistrationStatic, registration.ClientRegistration)
+		assert.Equal(t, model.ClientRegistrationStatic, response.Credential.ClientRegistration)
 	}
 	assert.Equal(t, "https://auth.example.test/tenant/authorize", response.Endpoints.AuthorizeEndpoint)
 	assert.Equal(t, "https://auth.example.test/tenant/token", response.Endpoints.TokenEndpoint)
@@ -2672,6 +1891,48 @@ func TestServicesHandler_ResourceAudienceSourceSurvivesEqualValuePUTs(t *testing
 	repo.AssertExpectations(t)
 }
 
+// The guide tells operators to remove these members from the body of a read before they send it back.
+func TestServicesHandler_DocumentedReadModifyWriteKeepsTheAudienceStrategy(t *testing.T) {
+	const pinnedResource = "https://audience.example.test/pinned"
+	for strategy, resource := range map[string]string{"derived": adminTestResource, "pinned": pinnedResource} {
+		t.Run(strategy, func(t *testing.T) {
+			repo := new(MockProviderRepository)
+			handler := setupHandler(t, repo)
+			handler.providerService.WithOAuthDiscoveryClient(adminCIMDDiscoveryClient(t))
+			serviceID := id.NewServiceID()
+			stored := &model.ThirdpartyOAuth2ProviderEntity{
+				ID: serviceID, DisplayName: "MCP service", ClientID: id.ClientID("https://broker.example.com/.well-known/oauth-client/" + serviceID.String()),
+				Secret: model.NewAbsentSecret(), TokenEndpointAuthMethod: model.TokenEndpointAuthMethodPrivateKeyJWT, ClientRegistration: model.ClientRegistrationCIMD,
+				IssuerURI:           adminTestIssuer,
+				Discovery:           model.DiscoveryConfig{EnableDiscovery: true, ResourceURL: ptrAdminResourceURL(), ClientMethod: model.ClientBootstrapCIMD},
+				Endpoints:           model.OAuth2Endpoints{AuthorizeEndpoint: adminTestIssuer + "/authorize", TokenEndpoint: adminTestIssuer + "/token"},
+				AuthorizationParams: map[string]string{"resource": resource}, ResourceExplicit: strategy == "pinned", Version: 7,
+				CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+			}
+			repo.On("Get", mock.Anything, serviceID).Return(stored, nil)
+			repo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+			read := httptest.NewRecorder()
+			handler.GetService(read, adminDiscoveryRequest(t, http.MethodGet, serviceID.String(), nil))
+			require.Equal(t, http.StatusOK, read.Code, read.Body.String())
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(read.Body.Bytes(), &body))
+			body["display_name"] = "Renamed MCP service"
+			delete(body, "endpoints")
+			delete(body, "authorization_params")
+			delete(body["discovery"].(map[string]any), "client_method")
+
+			request := adminDiscoveryRequest(t, http.MethodPut, serviceID.String(), body)
+			request.Header.Set("If-Match", read.Header().Get("ETag"))
+			written := httptest.NewRecorder()
+			handler.UpdateService(written, request)
+			require.Equal(t, http.StatusOK, written.Code, written.Body.String())
+			assertAdminAudienceSource(t, written.Body.Bytes(), resource, strategy)
+			repo.AssertExpectations(t)
+		})
+	}
+}
+
 func TestServicesHandler_NonResourceDiscoveryAudienceSourceIsNull(t *testing.T) {
 	metadataURL := "https://auth.example.test/.well-known/oauth-authorization-server"
 	for _, tc := range []struct {
@@ -2754,6 +2015,20 @@ func TestServicesHandler_ResourceDiscoveryUpdatePreservesIdentityAndETag(t *test
 	repo.AssertExpectations(t)
 }
 
+func expectDiscoveredProvider(repo *MockProviderRepository) *model.ThirdpartyOAuth2ProviderEntity {
+	serviceID := id.NewServiceID()
+	entity := &model.ThirdpartyOAuth2ProviderEntity{
+		ID: serviceID, DisplayName: "MCP service", ClientID: id.ClientID("https://broker.example.com/.well-known/oauth-client/" + serviceID.String()),
+		Secret: model.NewAbsentSecret(), CredentialSource: model.CredentialSourceStored, ClientRegistration: model.ClientRegistrationCIMD,
+		TokenEndpointAuthMethod: model.TokenEndpointAuthMethodPrivateKeyJWT, IssuerURI: adminTestIssuer,
+		Discovery:           model.DiscoveryConfig{EnableDiscovery: true, ResourceURL: ptrAdminResourceURL(), ClientMethod: model.ClientBootstrapCIMD},
+		Endpoints:           model.OAuth2Endpoints{AuthorizeEndpoint: adminTestIssuer + "/authorize", TokenEndpoint: adminTestIssuer + "/token"},
+		AuthorizationParams: map[string]string{"resource": adminTestResource}, Version: 7,
+	}
+	repo.On("Get", mock.Anything, serviceID).Return(entity, nil).Maybe()
+	return entity
+}
+
 func TestServicesHandler_ResourceDiscoveryRejectsManualFallbackInputs(t *testing.T) {
 	for _, tc := range []struct {
 		name, field string
@@ -2780,7 +2055,9 @@ func TestServicesHandler_ResourceDiscoveryRejectsManualFallbackInputs(t *testing
 				}
 				serviceID := ""
 				if method == http.MethodPut {
-					serviceID = id.NewServiceID().String()
+					serviceID = expectDiscoveredProvider(repo).ID.String()
+				} else {
+					body = nestCredential(body)
 				}
 				response := httptest.NewRecorder()
 				request := adminDiscoveryRequest(t, method, serviceID, body)
@@ -2796,8 +2073,8 @@ func TestServicesHandler_ResourceDiscoveryRejectsManualFallbackInputs(t *testing
 				assert.Empty(t, client.probeCalls)
 				assert.Empty(t, client.getCalls)
 				assert.Empty(t, client.postCalls)
-				repo.AssertNotCalled(t, "Create")
-				repo.AssertNotCalled(t, "Update")
+				repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+				repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
 	}
@@ -2844,16 +2121,15 @@ func TestServicesHandler_DirectMetadataModeKeepsExistingCredentials(t *testing.T
 	repo.On("Create", mock.Anything, mock.Anything).Return(nil).Once()
 	response := httptest.NewRecorder()
 	handler.CreateService(response, adminDiscoveryRequest(t, http.MethodPost, "", map[string]any{
-		"display_name": "Direct metadata service", "client_id": "existing-client", "client_secret": "manual-secret-not-for-admin",
+		"display_name": "Direct metadata service", "credential": map[string]any{"client_id": "existing-client", "client_secret": "manual-secret-not-for-admin"},
 		"issuer_uri": server.URL,
 		"discovery":  map[string]any{"enable_discovery": true, "metadata_url": server.URL},
 	}))
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	var representation ServiceResponse
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &representation))
-	assert.Equal(t, "existing-client", representation.ClientID)
-	require.NotNil(t, representation.ClientSecret)
-	assert.Equal(t, "REDACTED", *representation.ClientSecret)
+	assert.Equal(t, "existing-client", representation.Credential.ClientID)
+	assert.True(t, representation.Credential.SecretStored)
 	require.NotNil(t, representation.Discovery.MetadataURL)
 	assert.Equal(t, server.URL, *representation.Discovery.MetadataURL)
 	assert.Empty(t, representation.AuthorizationParams["resource"])
@@ -2873,7 +2149,7 @@ func TestServicesHandler_ManualModeDoesNotUseResourceDiscovery(t *testing.T) {
 	repo.On("Create", mock.Anything, mock.Anything).Return(nil).Once()
 	response := httptest.NewRecorder()
 	handler.CreateService(response, adminDiscoveryRequest(t, http.MethodPost, "", map[string]any{
-		"display_name": "Manual service", "client_id": "manual-client", "client_secret": "manual-secret-not-for-admin",
+		"display_name": "Manual service", "credential": map[string]any{"client_id": "manual-client", "client_secret": "manual-secret-not-for-admin"},
 		"issuer_uri": "https://manual.example.test",
 		"discovery":  map[string]any{"enable_discovery": false},
 		"endpoints":  map[string]string{"token_endpoint": "https://manual.example.test/token", "authorize_endpoint": "https://manual.example.test/authorize"},
@@ -2881,11 +2157,10 @@ func TestServicesHandler_ManualModeDoesNotUseResourceDiscovery(t *testing.T) {
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	var representation ServiceResponse
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &representation))
-	assert.Equal(t, "manual-client", representation.ClientID)
+	assert.Equal(t, "manual-client", representation.Credential.ClientID)
 	assert.Equal(t, "https://manual.example.test/token", representation.Endpoints.TokenEndpoint)
 	assert.False(t, representation.Discovery.EnableDiscovery)
-	require.NotNil(t, representation.ClientSecret)
-	assert.Equal(t, "REDACTED", *representation.ClientSecret)
+	assert.True(t, representation.Credential.SecretStored)
 	assert.Empty(t, representation.AuthorizationParams["resource"])
 	assert.NotContains(t, response.Body.String(), "manual-secret-not-for-admin")
 	assert.Empty(t, client.probeCalls)
@@ -3172,8 +2447,8 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 			} else {
 				body["client_id"] = "files-client"
 				body["client_secret"] = "files-secret"
-				body["issuer_uri"] = "https://auth.example.test"
-				body["endpoints"] = map[string]any{"authorize_endpoint": "https://auth.example.test/authorize", "token_endpoint": "https://auth.example.test/token"}
+				body["issuer_uri"] = "https://provider.example.com"
+				body["endpoints"] = map[string]any{"authorize_endpoint": "https://provider.example.com/authorize", "token_endpoint": "https://provider.example.com/token"}
 			}
 			ownershipErr := storage.NewStorageError("PersistService", storage.ErrorKindConflict,
 				storage.ErrProtectedResourceOwned, "raw database owner and client_secret must not appear")
@@ -3200,7 +2475,7 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 				return len(entity.ProtectedResources) == 1 && entity.ProtectedResources[0] == resource
 			})).Return(ownershipErr).Once()
 			created := httptest.NewRecorder()
-			handler.CreateService(created, adminDiscoveryRequest(t, http.MethodPost, "", body))
+			handler.CreateService(created, adminDiscoveryRequest(t, http.MethodPost, "", nestCredential(body)))
 			assertConflict(created)
 			repo.AssertExpectations(t)
 			assert.Zero(t, repo.protectedResourceLookupCalls.Load(), "service creation must not preflight resource ownership")
@@ -3227,23 +2502,26 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 							Endpoints:           model.OAuth2Endpoints{AuthorizeEndpoint: adminTestIssuer + "/authorize", TokenEndpoint: adminTestIssuer + "/token"},
 							AuthorizationParams: map[string]string{"resource": adminTestResource}, Version: outcome.persisted,
 						}
-						reads := 1
-						if outcome.etag != "" {
-							reads++
-						}
-						repo.On("Get", mock.Anything, serviceID).Return(active, nil).Times(reads)
+						repo.On("Get", mock.Anything, serviceID).Return(active, nil).Maybe()
 					}
 					if !discovered {
-						expectStoredProviderForUpdate(repo, serviceID, outcome.persisted)
+						stored := encryptedEntity(serviceID, "Stored Provider", "stored-client", "stored-secret", "https://provider.example.com", nil)
+						stored.CredentialSource, stored.Version = model.CredentialSourceStored, outcome.persisted
+						repo.On("Get", mock.Anything, serviceID).Return(stored, nil).Maybe()
 					}
-					if outcome.repoErr != nil {
+					if outcome.repoErr != nil && !discovered {
+						repo.On("UpdateConfiguration", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
+							return len(entity.ProtectedResources) == 1 && entity.ProtectedResources[0] == resource
+						}), int64(7)).Return(outcome.repoErr).Once()
+					}
+					if outcome.repoErr != nil && discovered {
 						repo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
 							return len(entity.ProtectedResources) == 1 && entity.ProtectedResources[0] == resource
 						}), mock.MatchedBy(func(version *int64) bool {
 							return version != nil && *version == 7
 						})).Return(outcome.repoErr).Once()
 					}
-					request := adminDiscoveryRequest(t, http.MethodPut, serviceID.String(), body)
+					request := adminDiscoveryRequest(t, http.MethodPut, serviceID.String(), withoutCredential(body))
 					if outcome.etag != "" {
 						request.Header.Set("If-Match", outcome.etag)
 					}
@@ -3254,7 +2532,8 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 						assertConflict(response)
 					}
 					if outcome.repoErr == nil {
-						repo.AssertNotCalled(t, "Update")
+						repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+						repo.AssertNotCalled(t, "UpdateConfiguration", mock.Anything, mock.Anything, mock.Anything)
 					}
 					assert.Zero(t, repo.protectedResourceLookupCalls.Load(), "service updates must not preflight resource ownership")
 					repo.AssertExpectations(t)
@@ -3470,6 +2749,8 @@ func credentialSourceHandlerRouter(t *testing.T, repo ports.ThirdpartyOAuth2Prov
 	router.Get("/api/services", handler.ListServices)
 	router.Get("/api/services/{service-id}", handler.GetService)
 	router.Put("/api/services/{service-id}", handler.UpdateService)
+	router.Get("/api/services/{service-id}/credential", handler.GetServiceCredential)
+	router.Put("/api/services/{service-id}/credential", handler.ReplaceServiceCredential)
 	return router
 }
 
@@ -3488,6 +2769,8 @@ func credentialSourceHandlerBody() map[string]any {
 	}
 }
 
+const serviceTestOperator = "ops-admin@example.com"
+
 func credentialSourceHandlerRequest(t *testing.T, router http.Handler, method, path string, body map[string]any, ifMatch string) *httptest.ResponseRecorder {
 	t.Helper()
 	var data []byte
@@ -3501,6 +2784,7 @@ func credentialSourceHandlerRequest(t *testing.T, router http.Handler, method, p
 	if ifMatch != "" {
 		request.Header.Set("If-Match", ifMatch)
 	}
+	request = request.WithContext(principal.WithPrincipal(request.Context(), id.NewPrincipal(serviceTestOperator)))
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	return response
@@ -3515,22 +2799,26 @@ func credentialSourceHandlerPayload(t *testing.T, response *httptest.ResponseRec
 
 func credentialSourceHandlerAssertProjection(t *testing.T, payload map[string]json.RawMessage, source model.CredentialSource, clientID string) {
 	t.Helper()
-	assert.JSONEq(t, `"`+string(source)+`"`, string(payload["credential_source"]))
-	for _, field := range []string{"credential_source_transitioned", "client_id_file", "client_secret_file", "credential_files"} {
-		assert.NotContains(t, payload, field)
-	}
 	encoded, err := json.Marshal(payload)
 	require.NoError(t, err)
-	assert.NotContains(t, string(encoded), "/unavailable/credential-source/")
+	for _, absent := range []string{"/unavailable/credential-source/", "REDACTED", "client_secret", "credential_source_transitioned", "client_id_file", "credential_files"} {
+		assert.NotContains(t, string(encoded), absent)
+	}
+	for _, member := range credentialMemberNames {
+		assert.NotContains(t, payload, member)
+	}
+	var credential map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(payload["credential"], &credential))
+	assert.JSONEq(t, `"`+string(source)+`"`, string(credential["credential_source"]))
+	assert.JSONEq(t, `"operator"`, string(credential["managed_by"]))
 	if source == model.CredentialSourceFilesystem {
-		// Key absence, not a decoded zero value, excludes null, empty, and REDACTED placeholders.
-		assert.NotContains(t, payload, "client_id")
-		assert.NotContains(t, payload, "client_secret")
-		assert.NotContains(t, string(encoded), "REDACTED")
+		// Key absence, not a decoded zero value, excludes null and empty placeholders.
+		assert.NotContains(t, credential, "client_id")
+		assert.JSONEq(t, `false`, string(credential["secret_stored"]))
 		return
 	}
-	assert.JSONEq(t, `"`+clientID+`"`, string(payload["client_id"]))
-	assert.JSONEq(t, `"REDACTED"`, string(payload["client_secret"]))
+	assert.JSONEq(t, `"`+clientID+`"`, string(credential["client_id"]))
+	assert.JSONEq(t, `true`, string(credential["secret_stored"]))
 }
 
 func credentialSourceHandlerAssertReadViews(t *testing.T, router http.Handler, serviceID string, source model.CredentialSource, clientID string) {
@@ -3604,7 +2892,7 @@ func TestServicesHandler_CredentialSourceStoredCRUD(t *testing.T) {
 			if explicitSource {
 				body["credential_source"] = "stored"
 			}
-			response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", body, "")
+			response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", nestCredential(body), "")
 			require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 			payload := credentialSourceHandlerPayload(t, response)
 			credentialSourceHandlerAssertProjection(t, payload, model.CredentialSourceStored, "stored-client")
@@ -3612,8 +2900,7 @@ func TestServicesHandler_CredentialSourceStoredCRUD(t *testing.T) {
 			require.NoError(t, json.Unmarshal(payload["id"], &serviceID))
 			credentialSourceHandlerAssertReadViews(t, router, serviceID, model.CredentialSourceStored, "stored-client")
 
-			// Source omission adds no PATCH semantics to the existing full-replacement PUT.
-			delete(body, "credential_source")
+			body = withoutCredential(body)
 			delete(body, "canonical_id")
 			delete(body, "protected_resources")
 			delete(body, "authorization_params")
@@ -3639,7 +2926,7 @@ func TestServicesHandler_CredentialSourceFilesystemCRUD(t *testing.T) {
 	body := credentialSourceHandlerBody()
 	body["credential_source"] = "filesystem"
 	body["protected_resources"] = []string{"https://resource.example.com/original"}
-	response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", body, "")
+	response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", nestCredential(body), "")
 	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 	payload := credentialSourceHandlerPayload(t, response)
 	credentialSourceHandlerAssertProjection(t, payload, model.CredentialSourceFilesystem, "")
@@ -3650,7 +2937,7 @@ func TestServicesHandler_CredentialSourceFilesystemCRUD(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	credentialSourceHandlerAssertProjection(t, credentialSourceHandlerPayload(t, response), model.CredentialSourceFilesystem, "")
 
-	delete(body, "credential_source")
+	body = withoutCredential(body)
 	delete(body, "canonical_id")
 	delete(body, "protected_resources")
 	delete(body, "scopes")
@@ -3666,11 +2953,13 @@ func TestServicesHandler_CredentialSourceFilesystemCRUD(t *testing.T) {
 	assert.JSONEq(t, `["https://resource.example.com/original"]`, string(payload["protected_resources"]))
 	credentialSourceHandlerAssertReadViews(t, router, serviceID, model.CredentialSourceFilesystem, "")
 
-	body["credential_source"] = "filesystem"
-	body["canonical_id"] = "New.Binding"
-	response = credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID, body, "")
+	for _, bindingKey := range []any{"New.Binding", "invalid/id", nil} {
+		body["canonical_id"] = bindingKey
+		response = credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID, body, "")
+		assertErrorBody(t, response, http.StatusConflict, "conflict", "canonical_id change of a filesystem service requires a credential write; use PUT /api/services/{service-id}/credential")
+	}
+	response = credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID+"/credential", map[string]any{"credential_source": "filesystem", "canonical_id": "New.Binding"}, `"2"`)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	credentialSourceHandlerAssertProjection(t, credentialSourceHandlerPayload(t, response), model.CredentialSourceFilesystem, "")
 	response = credentialSourceHandlerRequest(t, router, http.MethodGet, "/api/services/New.Binding", nil, "")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	credentialSourceHandlerAssertProjection(t, credentialSourceHandlerPayload(t, response), model.CredentialSourceFilesystem, "")
@@ -3696,18 +2985,23 @@ func TestServicesHandler_CredentialSourceRejectsInvalidSelector(t *testing.T) {
 			t.Run(method+"/"+selector.name, func(t *testing.T) {
 				repo := newAdminProviderRepository()
 				router := credentialSourceHandlerRouter(t, repo)
-				path := "/api/services"
+				path, ifMatch := "/api/services", ""
 				if method == http.MethodPut {
 					entity := credentialSourceHandlerStoredFixture(t, repo)
-					path += "/" + entity.ID.String()
+					path, ifMatch = "/api/services/"+entity.ID.String()+"/credential", `"1"`
 				}
 				before, err := repo.List(context.Background())
 				require.NoError(t, err)
-				body := credentialSourceHandlerBody()
+				body := map[string]any{}
 				body["credential_source"] = selector.value
 				body["client_id"] = "stored-client"
 				body["client_secret"] = "stored-secret"
-				response := credentialSourceHandlerRequest(t, router, method, path, body, "")
+				if method == http.MethodPost {
+					create := credentialSourceHandlerBody()
+					maps.Copy(create, body)
+					body = nestCredential(create)
+				}
+				response := credentialSourceHandlerRequest(t, router, method, path, body, ifMatch)
 				assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 				after, err := repo.List(context.Background())
 				require.NoError(t, err)
@@ -3720,14 +3014,11 @@ func TestServicesHandler_CredentialSourceRejectsInvalidSelector(t *testing.T) {
 func TestServicesHandler_CredentialSourceFilesystemRejectsInlinePresence(t *testing.T) {
 	operations := []struct {
 		name          string
-		method        string
 		currentSource model.CredentialSource
-		includeSource bool
 	}{
-		{name: "create", method: http.MethodPost, includeSource: true},
-		{name: "stored to filesystem", method: http.MethodPut, currentSource: model.CredentialSourceStored, includeSource: true},
-		{name: "explicit filesystem update", method: http.MethodPut, currentSource: model.CredentialSourceFilesystem, includeSource: true},
-		{name: "omitted-source filesystem update", method: http.MethodPut, currentSource: model.CredentialSourceFilesystem},
+		{name: "create"},
+		{name: "stored to filesystem", currentSource: model.CredentialSourceStored},
+		{name: "filesystem again", currentSource: model.CredentialSourceFilesystem},
 	}
 	values := []struct {
 		name  string
@@ -3743,30 +3034,26 @@ func TestServicesHandler_CredentialSourceFilesystemRejectsInlinePresence(t *test
 				t.Run(operation.name+"/"+field+"/"+value.name, func(t *testing.T) {
 					repo := new(MockProviderRepository)
 					router := credentialSourceHandlerRouter(t, repo)
-					path := "/api/services"
-					if operation.method == http.MethodPut {
-						entity := encryptedEntity(id.NewServiceID(), "Existing service", "stored-client", "stored-secret", "https://source.example.com", nil)
-						entity.CredentialSource = operation.currentSource
-						if operation.currentSource == model.CredentialSourceFilesystem {
-							entity = credentialSourceHandlerFilesystemFixture()
-						}
-						canonicalID := "credential-source"
-						entity.CanonicalID = &canonicalID
-						path += "/" + entity.ID.String()
-						repo.On("Get", mock.Anything, entity.ID).Return(entity, nil).Maybe()
-					}
 					// Allow a faulty implementation to return normally so assertions identify the mutation.
 					repo.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
-					repo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-					body := credentialSourceHandlerBody()
-					if operation.includeSource {
-						body["credential_source"] = "filesystem"
+					repo.On("ReplaceCredential", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+					var response *httptest.ResponseRecorder
+					if operation.currentSource == "" {
+						body := credentialSourceHandlerBody()
+						body["credential_source"], body[field] = "filesystem", value.value
+						response = credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", nestCredential(body), "")
+					} else {
+						entity := credentialSourceHandlerFilesystemFixture()
+						if operation.currentSource == model.CredentialSourceStored {
+							entity = expectStoredProviderForUpdate(repo, id.NewServiceID(), 7)
+						}
+						repo.On("Get", mock.Anything, entity.ID).Return(entity, nil).Maybe()
+						response = credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+entity.ID.String()+"/credential",
+							map[string]any{"credential_source": "filesystem", field: value.value}, `"7"`)
 					}
-					body[field] = value.value
-					response := credentialSourceHandlerRequest(t, router, operation.method, path, body, "")
 					assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 					repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
-					repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+					repo.AssertNotCalled(t, "ReplaceCredential", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				})
 			}
 		}
@@ -3785,57 +3072,37 @@ func TestServicesHandler_CredentialSourceFilesystemRequiresCanonicalID(t *testin
 		{name: "invalid characters", provided: true, value: "invalid/id"},
 		{name: "UUID", provided: true, value: id.NewServiceID().String()},
 	}
-	for _, method := range []string{http.MethodPost, http.MethodPut} {
-		for _, canonicalID := range canonicalIDs {
-			if method == http.MethodPut && !canonicalID.provided {
-				continue // Omitted update canonical IDs are preserved by the filesystem CRUD test.
+	for _, canonicalID := range canonicalIDs {
+		t.Run(canonicalID.name, func(t *testing.T) {
+			repo := new(MockProviderRepository)
+			router := credentialSourceHandlerRouter(t, repo)
+			repo.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
+			body := credentialSourceHandlerBody()
+			body["credential_source"] = "filesystem"
+			delete(body, "canonical_id")
+			if canonicalID.provided {
+				body["canonical_id"] = canonicalID.value
 			}
-			t.Run(method+"/"+canonicalID.name, func(t *testing.T) {
-				repo := new(MockProviderRepository)
-				router := credentialSourceHandlerRouter(t, repo)
-				path := "/api/services"
-				if method == http.MethodPut {
-					entity := credentialSourceHandlerFilesystemFixture()
-					repo.On("Get", mock.Anything, entity.ID).Return(entity, nil).Maybe()
-					path += "/" + entity.ID.String()
-				}
-				repo.On("Create", mock.Anything, mock.Anything).Return(nil).Maybe()
-				repo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-				body := credentialSourceHandlerBody()
-				body["credential_source"] = "filesystem"
-				delete(body, "canonical_id")
-				if canonicalID.provided {
-					body["canonical_id"] = canonicalID.value
-				}
-				response := credentialSourceHandlerRequest(t, router, method, path, body, "")
-				assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
-				repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
-				repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
-			})
-		}
+			response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", nestCredential(body), "")
+			assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+		})
 	}
 }
 
-func TestServicesHandler_CredentialSourceUpdateResponseTransitions(t *testing.T) {
+func TestServicesHandler_CredentialSourceTransitionsAcrossReads(t *testing.T) {
 	repo := newAdminProviderRepository()
 	router := credentialSourceHandlerRouter(t, repo)
 	entity := credentialSourceHandlerStoredFixture(t, repo)
 	path := "/api/services/" + entity.ID.String()
-	body := credentialSourceHandlerBody()
-	body["credential_source"] = "filesystem"
-	delete(body, "canonical_id")
-	response := credentialSourceHandlerRequest(t, router, http.MethodPut, path, body, "")
+	response := credentialSourceHandlerRequest(t, router, http.MethodPut, path+"/credential", map[string]any{"credential_source": "filesystem"}, `"1"`)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	credentialSourceHandlerAssertProjection(t, credentialSourceHandlerPayload(t, response), model.CredentialSourceFilesystem, "")
 	assert.Equal(t, `"2"`, response.Header().Get("ETag"))
 	credentialSourceHandlerAssertReadViews(t, router, entity.ID.String(), model.CredentialSourceFilesystem, "")
 
-	body["credential_source"] = "stored"
-	body["client_id"] = "replacement-client"
-	body["client_secret"] = "replacement-secret"
-	response = credentialSourceHandlerRequest(t, router, http.MethodPut, path, body, "")
+	response = credentialSourceHandlerRequest(t, router, http.MethodPut, path+"/credential",
+		map[string]any{"credential_source": "stored", "client_id": "replacement-client", "client_secret": "replacement-secret"}, `"2"`)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	credentialSourceHandlerAssertProjection(t, credentialSourceHandlerPayload(t, response), model.CredentialSourceStored, "replacement-client")
 	assert.Equal(t, `"3"`, response.Header().Get("ETag"))
 	credentialSourceHandlerAssertReadViews(t, router, entity.ID.String(), model.CredentialSourceStored, "replacement-client")
 }
@@ -3852,7 +3119,7 @@ func TestServicesHandler_CredentialSourceFilesystemResourcePreconditions(t *test
 		{name: "omitted resources preserve without If-Match", wantStatus: http.StatusOK, wantResources: `["https://resource.example.com/original"]`},
 		{name: "null resources preserve without If-Match", provided: true, resources: nil, wantStatus: http.StatusOK, wantResources: `["https://resource.example.com/original"]`},
 		{name: "replacement requires If-Match", provided: true, resources: []string{}, wantStatus: http.StatusPreconditionRequired},
-		{name: "weak If-Match is rejected", provided: true, resources: []string{}, ifMatch: `W/"1"`, wantStatus: http.StatusPreconditionRequired},
+		{name: "weak If-Match is rejected", provided: true, resources: []string{}, ifMatch: `W/"1"`, wantStatus: http.StatusBadRequest},
 		{name: "stale If-Match leaves resources unchanged", provided: true, resources: []string{}, ifMatch: `"2"`, wantStatus: http.StatusPreconditionFailed},
 		{name: "empty replacement with strong If-Match", provided: true, resources: []string{}, ifMatch: `"1"`, wantStatus: http.StatusOK},
 	}
@@ -3863,7 +3130,7 @@ func TestServicesHandler_CredentialSourceFilesystemResourcePreconditions(t *test
 			body := credentialSourceHandlerBody()
 			body["credential_source"] = "filesystem"
 			body["protected_resources"] = []string{"https://resource.example.com/original"}
-			response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", body, "")
+			response := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", nestCredential(body), "")
 			require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
 			var serviceID string
 			require.NoError(t, json.Unmarshal(credentialSourceHandlerPayload(t, response)["id"], &serviceID))
@@ -3871,7 +3138,7 @@ func TestServicesHandler_CredentialSourceFilesystemResourcePreconditions(t *test
 			require.NoError(t, err)
 			before, err := repo.Get(context.Background(), parsedID)
 			require.NoError(t, err)
-			delete(body, "credential_source")
+			body = withoutCredential(body)
 			delete(body, "canonical_id")
 			delete(body, "protected_resources")
 			body["display_name"] = "Updated metadata"
@@ -3975,7 +3242,7 @@ func TestServicesHandler_CredentialSourceFilesystemRejectsResourceDiscovery(t *t
 				"discovery":    map[string]any{"enable_discovery": true, "resource_url": adminTestResource},
 			}
 			if method == http.MethodPost {
-				body["credential_source"] = "filesystem"
+				body["credential"] = map[string]any{"credential_source": "filesystem"}
 			}
 			response := httptest.NewRecorder()
 			request := adminDiscoveryRequest(t, method, serviceID, body)
@@ -3989,7 +3256,7 @@ func TestServicesHandler_CredentialSourceFilesystemRejectsResourceDiscovery(t *t
 			assert.Empty(t, client.getCalls)
 			assert.Empty(t, client.postCalls)
 			repo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
-			repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
+			repo.AssertNotCalled(t, "UpdateConfiguration", mock.Anything, mock.Anything, mock.Anything)
 			repo.AssertExpectations(t)
 		})
 	}
@@ -4014,30 +3281,6 @@ func TestServicesHandler_CredentialSourceFilesystemReadProjection(t *testing.T) 
 			credentialSourceHandlerAssertReadViews(t, router, filesystem.ID.String(), model.CredentialSourceFilesystem, "")
 			credentialSourceHandlerAssertReadViews(t, router, stored.ID.String(), model.CredentialSourceStored, "stored-client")
 			repo.AssertExpectations(t)
-		})
-	}
-}
-
-func TestServicesHandler_CredentialSourceFilesystemRejectsExplicitInvalidSelector(t *testing.T) {
-	for _, selector := range []struct {
-		name  string
-		value any
-	}{
-		{name: "null is not omission", value: nil},
-		{name: "empty is not omission", value: ""},
-		{name: "unknown is not omission", value: "vault"},
-	} {
-		t.Run(selector.name, func(t *testing.T) {
-			repo := new(MockProviderRepository)
-			router := credentialSourceHandlerRouter(t, repo)
-			entity := credentialSourceHandlerFilesystemFixture()
-			repo.On("Get", mock.Anything, entity.ID).Return(entity, nil).Maybe()
-			repo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-			body := credentialSourceHandlerBody()
-			body["credential_source"] = selector.value
-			response := credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+entity.ID.String(), body, "")
-			assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
-			repo.AssertNotCalled(t, "Update", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -4067,13 +3310,15 @@ func clientRegistrationHandlerBody(registration model.ClientRegistration, method
 	case "private_key_jwt":
 		body["token_endpoint_auth_method"] = method
 	}
-	return body
+	return nestCredential(body)
 }
 
 func assertClientRegistrationHandlerView(t *testing.T, response *httptest.ResponseRecorder, registration model.ClientRegistration, method, clientID string, secret bool) string {
 	t.Helper()
 	payload := credentialSourceHandlerPayload(t, response)
-	value, present := payload["client_registration"]
+	var credential map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(payload["credential"], &credential))
+	value, present := credential["client_registration"]
 	require.True(t, present, "client_registration must be present even for the default")
 	assert.JSONEq(t, `"`+string(registration)+`"`, string(value))
 	var actualID string
@@ -4081,17 +3326,14 @@ func assertClientRegistrationHandlerView(t *testing.T, response *httptest.Respon
 	if registration == model.ClientRegistrationCIMD {
 		clientID = "https://broker.example.com/.well-known/oauth-client/" + actualID
 	}
-	assert.JSONEq(t, `"`+clientID+`"`, string(payload["client_id"]))
+	assert.JSONEq(t, `"`+clientID+`"`, string(credential["client_id"]))
 	if method == "" {
-		assert.JSONEq(t, `null`, string(payload["token_endpoint_auth_method"]))
+		assert.JSONEq(t, `null`, string(credential["token_endpoint_auth_method"]))
 	} else {
-		assert.JSONEq(t, `"`+method+`"`, string(payload["token_endpoint_auth_method"]))
+		assert.JSONEq(t, `"`+method+`"`, string(credential["token_endpoint_auth_method"]))
 	}
-	if secret {
-		assert.JSONEq(t, `"REDACTED"`, string(payload["client_secret"]))
-	} else {
-		assert.NotContains(t, payload, "client_secret")
-	}
+	assert.Equal(t, secret, string(credential["secret_stored"]) == "true")
+	assert.NotContains(t, credential, "client_secret")
 	return actualID
 }
 
@@ -4130,7 +3372,7 @@ func TestServicesHandler_ClientRegistrationFourModesAcrossCRUD(t *testing.T) {
 			require.NoError(t, err)
 			assertClientRegistrationHandlerView(t, listedResponse, tc.registration, tc.method, "operator-client", tc.secret)
 			body["display_name"] = "Updated provider"
-			updated := credentialSourceHandlerRequest(t, router, http.MethodPut, path, body, "")
+			updated := credentialSourceHandlerRequest(t, router, http.MethodPut, path, withoutCredential(body), "")
 			require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
 			assertClientRegistrationHandlerView(t, updated, tc.registration, tc.method, "operator-client", tc.secret)
 		})
@@ -4154,9 +3396,12 @@ func TestServicesHandler_ClientRegistrationOmissionAndInvalidValues(t *testing.T
 			created := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", body, "")
 			require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 			serviceID := assertClientRegistrationHandlerView(t, created, tc.registration, tc.method, "operator-client", tc.method == "")
-			updated := credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID, body, "")
-			require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
-			assertClientRegistrationHandlerView(t, updated, tc.registration, tc.method, "operator-client", tc.method == "")
+			credential := maps.Clone(body["credential"].(map[string]any))
+			credential["credential_source"] = "stored"
+			replaced := credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID+"/credential", credential, `"1"`)
+			require.Equal(t, http.StatusOK, replaced.Code, replaced.Body.String())
+			read := credentialSourceHandlerRequest(t, router, http.MethodGet, "/api/services/"+serviceID, nil, "")
+			assertClientRegistrationHandlerView(t, read, tc.registration, tc.method, "operator-client", tc.method == "")
 		})
 	}
 	for _, tc := range []struct {
@@ -4171,7 +3416,7 @@ func TestServicesHandler_ClientRegistrationOmissionAndInvalidValues(t *testing.T
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				repo := newAdminProviderRepository()
 				router := credentialSourceHandlerRouter(t, repo)
-				path := "/api/services"
+				path, ifMatch := "/api/services", ""
 				if method == http.MethodPut {
 					created := credentialSourceHandlerRequest(t, router, http.MethodPost, path, clientRegistrationHandlerBody("", ""), "")
 					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
@@ -4179,13 +3424,17 @@ func TestServicesHandler_ClientRegistrationOmissionAndInvalidValues(t *testing.T
 						ID string `json:"id"`
 					}
 					require.NoError(t, json.Unmarshal(created.Body.Bytes(), &identity))
-					path += "/" + identity.ID
+					path, ifMatch = "/api/services/"+identity.ID+"/credential", `"1"`
 				}
 				before, err := repo.List(context.Background())
 				require.NoError(t, err)
 				body := clientRegistrationHandlerBody("", "")
-				body["client_registration"] = tc.value
-				response := credentialSourceHandlerRequest(t, router, method, path, body, "")
+				body["credential"].(map[string]any)["client_registration"] = tc.value
+				if method == http.MethodPut {
+					body = body["credential"].(map[string]any)
+					body["credential_source"] = "stored"
+				}
+				response := credentialSourceHandlerRequest(t, router, method, path, body, ifMatch)
 				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 				var failure ErrorResponse
 				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
@@ -4219,7 +3468,7 @@ func TestServicesHandler_ClientRegistrationRejectsInvalidPairsBeforeDiscovery(t 
 				requests.Store(0)
 				repo := newAdminProviderRepository()
 				router := credentialSourceHandlerRouter(t, repo)
-				path := "/api/services"
+				path, ifMatch := "/api/services", ""
 				if method == http.MethodPut {
 					created := credentialSourceHandlerRequest(t, router, http.MethodPost, path, clientRegistrationHandlerBody("", ""), "")
 					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
@@ -4227,19 +3476,21 @@ func TestServicesHandler_ClientRegistrationRejectsInvalidPairsBeforeDiscovery(t 
 						ID string `json:"id"`
 					}
 					require.NoError(t, json.Unmarshal(created.Body.Bytes(), &identity))
-					path += "/" + identity.ID
+					path, ifMatch = "/api/services/"+identity.ID+"/credential", `"1"`
 				}
 				before, err := repo.List(context.Background())
 				require.NoError(t, err)
 				body := clientRegistrationHandlerBody(tc.registration, tc.method)
 				if tc.method == "null" {
-					body["token_endpoint_auth_method"] = nil
-					body["client_id"] = "operator-client"
-					body["client_secret"] = "operator-secret"
+					body["credential"] = map[string]any{"client_registration": tc.registration, "token_endpoint_auth_method": nil, "client_id": "operator-client", "client_secret": "operator-secret"}
 				}
 				body["issuer_uri"] = upstream.URL
 				body["discovery"] = map[string]any{"enable_discovery": true}
-				response := credentialSourceHandlerRequest(t, router, method, path, body, "")
+				if method == http.MethodPut {
+					body = body["credential"].(map[string]any)
+					body["credential_source"] = "stored"
+				}
+				response := credentialSourceHandlerRequest(t, router, method, path, body, ifMatch)
 				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 				var failure ErrorResponse
 				require.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
@@ -4261,13 +3512,13 @@ func TestServicesHandler_ClientRegistrationRejectsDiscoverySelectionBeforeTraffi
 			handler := setupHandlerWithConfig(t, repo, testConfig())
 			handler.providerService.WithOAuthDiscoveryClient(client)
 			body := map[string]any{
-				"display_name":        "Discovered provider",
-				"client_registration": "cimd",
-				"discovery":           map[string]any{"enable_discovery": true, "resource_url": adminTestResource},
+				"display_name": "Discovered provider",
+				"credential":   map[string]any{"client_registration": "cimd"},
+				"discovery":    map[string]any{"enable_discovery": true, "resource_url": adminTestResource},
 			}
-			serviceID := ""
+			serviceID, wantStatus, wantError := "", http.StatusBadRequest, "validation failed"
 			if method == http.MethodPut {
-				serviceID = credentialSourceHandlerStoredFixture(t, repo).ID.String()
+				serviceID, wantStatus, wantError = credentialSourceHandlerStoredFixture(t, repo).ID.String(), http.StatusConflict, "conflict"
 			}
 			before, err := repo.List(context.Background())
 			require.NoError(t, err)
@@ -4278,10 +3529,10 @@ func TestServicesHandler_ClientRegistrationRejectsDiscoverySelectionBeforeTraffi
 			} else {
 				handler.UpdateService(response, request)
 			}
-			require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			require.Equal(t, wantStatus, response.Code, response.Body.String())
 			var failure ErrorResponse
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
-			assert.Equal(t, "validation failed", failure.Error)
+			assert.Equal(t, wantError, failure.Error)
 			assert.Empty(t, client.probeCalls)
 			assert.Empty(t, client.getCalls)
 			assert.Empty(t, client.postCalls)
@@ -4290,23 +3541,6 @@ func TestServicesHandler_ClientRegistrationRejectsDiscoverySelectionBeforeTraffi
 			assert.Equal(t, before, after)
 		})
 	}
-}
-
-func TestServicesHandler_ClientRegistrationPublicPUTRequiresExplicitCIMD(t *testing.T) {
-	repo := newAdminProviderRepository()
-	router := credentialSourceHandlerRouter(t, repo)
-	body := clientRegistrationHandlerBody(model.ClientRegistrationCIMD, "none")
-	created := credentialSourceHandlerRequest(t, router, http.MethodPost, "/api/services", body, "")
-	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
-	serviceID := assertClientRegistrationHandlerView(t, created, model.ClientRegistrationCIMD, "none", "", false)
-	before, err := repo.List(context.Background())
-	require.NoError(t, err)
-	delete(body, "client_registration")
-	updated := credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID, body, "")
-	require.Equal(t, http.StatusBadRequest, updated.Code, updated.Body.String())
-	after, err := repo.List(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, before, after)
 }
 
 func TestServicesHandler_ClientRegistrationPublicRejectsCallerCredentials(t *testing.T) {
@@ -4322,7 +3556,7 @@ func TestServicesHandler_ClientRegistrationPublicRejectsCallerCredentials(t *tes
 			t.Run(method+"/"+tc.name, func(t *testing.T) {
 				repo := newAdminProviderRepository()
 				router := credentialSourceHandlerRouter(t, repo)
-				path := "/api/services"
+				path, ifMatch := "/api/services", ""
 				if method == http.MethodPut {
 					created := credentialSourceHandlerRequest(t, router, http.MethodPost, path, clientRegistrationHandlerBody("", ""), "")
 					require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
@@ -4330,13 +3564,17 @@ func TestServicesHandler_ClientRegistrationPublicRejectsCallerCredentials(t *tes
 						ID string `json:"id"`
 					}
 					require.NoError(t, json.Unmarshal(created.Body.Bytes(), &identity))
-					path += "/" + identity.ID
+					path, ifMatch = "/api/services/"+identity.ID+"/credential", `"1"`
 				}
 				before, err := repo.List(context.Background())
 				require.NoError(t, err)
 				body := clientRegistrationHandlerBody(model.ClientRegistrationCIMD, "none")
-				body[tc.field] = tc.value
-				response := credentialSourceHandlerRequest(t, router, method, path, body, "")
+				body["credential"].(map[string]any)[tc.field] = tc.value
+				if method == http.MethodPut {
+					body = body["credential"].(map[string]any)
+					body["credential_source"] = "stored"
+				}
+				response := credentialSourceHandlerRequest(t, router, method, path, body, ifMatch)
 				require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 				after, err := repo.List(context.Background())
 				require.NoError(t, err)
@@ -4358,7 +3596,7 @@ func TestServicesHandler_ClientRegistrationPublicNeedsNoCIMDKey(t *testing.T) {
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	serviceID := assertClientRegistrationHandlerView(t, created, model.ClientRegistrationCIMD, "none", "", false)
 	body["display_name"] = "Updated keyless provider"
-	updated := credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID, body, "")
+	updated := credentialSourceHandlerRequest(t, router, http.MethodPut, "/api/services/"+serviceID, withoutCredential(body), "")
 	require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
 	assertClientRegistrationHandlerView(t, updated, model.ClientRegistrationCIMD, "none", "", false)
 }

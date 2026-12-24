@@ -304,7 +304,7 @@ func TestThirdpartyOAuth2ProviderEntity_DCRRetainsEncryptedCredentialOnUpdate(t 
 	}
 }
 
-func TestThirdpartyOAuth2ProviderEntity_DCRSecretCopiesDoNotExposeResponseCredential(t *testing.T) {
+func TestThirdpartyOAuth2ProviderEntity_DCRSecretCopyStaysEncrypted(t *testing.T) {
 	t.Parallel()
 
 	for _, method := range []TokenEndpointAuthMethod{
@@ -318,29 +318,14 @@ func TestThirdpartyOAuth2ProviderEntity_DCRSecretCopiesDoNotExposeResponseCreden
 			entity.Discovery = DiscoveryConfig{EnableDiscovery: true, ResourceURL: &resourceURL, ClientMethod: ClientBootstrapDCR}
 			entity.AuthorizationParams = map[string]string{"resource": resourceURL}
 			entity.TokenEndpointAuthMethod = method
-			entity.Secret = NewPlaintextSecret("provider-issued-credential")
-
-			response := entity.RedactedCopy()
-			require.NotSame(t, entity, response)
-			require.Equal(t, method, response.TokenEndpointAuthMethod)
-			require.Equal(t, ClientBootstrapDCR, response.Discovery.ClientMethod)
-			responseSecret, err := response.Secret.GetPlaintext()
-			require.NoError(t, err)
-			require.Equal(t, "REDACTED", responseSecret)
-			copiedResponseSecret, err := response.Copy().Secret.GetPlaintext()
-			require.NoError(t, err)
-			require.Equal(t, "REDACTED", copiedResponseSecret)
 
 			// Persistence and repository copies start from ciphertext; Copy must not turn it into plaintext.
 			entity.Secret = NewEncryptedSecret([]byte("opaque-ciphertext"))
 			require.NoError(t, entity.Validate())
 			storedCopy := entity.Copy()
 			require.True(t, storedCopy.Secret.IsEncrypted())
-			_, err = storedCopy.Secret.GetPlaintext()
+			_, err := storedCopy.Secret.GetPlaintext()
 			require.Error(t, err)
-			storedResponseSecret, err := storedCopy.RedactedCopy().Secret.GetPlaintext()
-			require.NoError(t, err)
-			require.Equal(t, "REDACTED", storedResponseSecret)
 		})
 	}
 }
@@ -404,44 +389,6 @@ func TestThirdpartyOAuth2ProviderEntity_TokenEndpointResourceQueryIsDiscoveryOnl
 			directMetadata.Discovery = DiscoveryConfig{EnableDiscovery: true, MetadataURL: &metadataURL}
 			directMetadata.Endpoints.TokenEndpoint += "?Resource=https%3A%2F%2Fother.example.test%2Fdata"
 			require.NoError(t, operation.validate(directMetadata), "direct metadata discovery retains its existing endpoint query behavior")
-		})
-	}
-}
-
-func TestThirdpartyOAuth2ProviderEntity_ValidateForUpdate_RetainedCiphertext(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		secret  Secret
-		wantErr string
-	}{
-		{
-			name:    "rejects empty retained ciphertext",
-			secret:  NewEncryptedSecret([]byte{}),
-			wantErr: "client_secret is required",
-		},
-		{
-			name:   "accepts non-empty retained ciphertext",
-			secret: NewEncryptedSecret([]byte("persisted-ciphertext")),
-		},
-		{
-			name:    "rejects absent secret even when retained flag is set",
-			secret:  NewAbsentSecret(),
-			wantErr: "client_secret is required",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			entity := validEndpointSchemeEntity()
-			entity.Secret = tc.secret
-			entity.ClientSecretRetained = true
-
-			err := entity.ValidateForUpdate(false)
-			if tc.wantErr != "" {
-				require.EqualError(t, err, tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
 		})
 	}
 }

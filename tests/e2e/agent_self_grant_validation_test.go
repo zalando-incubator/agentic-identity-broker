@@ -90,7 +90,7 @@ var _ = Describe("Agent self-grant validation", func() {
 		}, http.StatusOK)
 	}
 	updateCeiling := func(scopes ...string) {
-		call(admin, http.MethodPut, accountPath, fixtures.ServiceAccountUpdateBody(scopes, ""), http.StatusOK)
+		call(admin, http.MethodPut, accountPath, fixtures.ServiceAccountUpdateBody(scopes), http.StatusOK)
 	}
 	start := func(store *storageadapter.Adapter) (*bootstrap.TestServer, *bootstrap.TestServer) {
 		logger := bootstrap.TestLogger(slog.LevelInfo)

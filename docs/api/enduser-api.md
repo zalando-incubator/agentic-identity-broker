@@ -572,8 +572,7 @@ Content-Type: application/json
 
 {
   "display_name": "Atlas Files",
-  "client_id": "atlas-broker-public",
-  "token_endpoint_auth_method": "none",
+  "credential": {"client_id": "atlas-broker-public", "token_endpoint_auth_method": "none"},
   "issuer_uri": "https://atlas.example.com",
   "discovery": {"enable_discovery": false},
   "endpoints": {
@@ -599,7 +598,7 @@ The following response excerpt omits unrelated service properties:
 ```
 
 An icon update still uses a complete, valid full-service replacement, not a partial PATCH.
-Send `PUT /api/services/880e8400-e29b-41d4-a716-446655440010` with the headers and body fields from the POST example.
+Send `PUT /api/services/880e8400-e29b-41d4-a716-446655440010` with the headers and body fields from the POST example. You can omit `credential`; this request does not change it.
 Replace `icon_svg` with the following value:
 
 ```xml

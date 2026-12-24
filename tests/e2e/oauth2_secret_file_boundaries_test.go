@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -129,8 +130,8 @@ var _ = Describe("OAuth2 credential source boundaries", func() {
 			Expect(err).NotTo(HaveOccurred())
 			request := fixtures.CredentialServiceRequest(canonicalID, journey.Upstream.URL(), "")
 			request["oauth2_flavor"] = "google"
-			request["client_secret"] = string(encoded)
-			delete(request, "client_id")
+			credentialOf(request)["client_secret"] = string(encoded)
+			delete(credentialOf(request), "client_id")
 			delete(request, "issuer_uri")
 			return request, string(encoded)
 		}
@@ -179,8 +180,8 @@ var _ = Describe("OAuth2 credential source boundaries", func() {
 				bindings = map[string]map[string]string{"excluded-public": unavailableBinding()}
 				Expect(journey.Start(bindings)).To(Succeed())
 				request := fixtures.CredentialServiceRequest("excluded-public", journey.Upstream.URL(), "")
-				request["token_endpoint_auth_method"] = "none"
-				delete(request, "client_secret")
+				credentialOf(request)["token_endpoint_auth_method"] = "none"
+				delete(credentialOf(request), "client_secret")
 				var err error
 				serviceID, _, err = journey.Register(request)
 				Expect(err).NotTo(HaveOccurred())
@@ -236,9 +237,9 @@ var _ = Describe("OAuth2 credential source boundaries", func() {
 				DeferCleanup(upstream.Close)
 				keyID = seedUsableCIMDKey()
 				request := fixtures.CredentialServiceRequest("excluded-cimd", upstream.URL(), "")
-				request["token_endpoint_auth_method"] = "private_key_jwt"
-				delete(request, "client_id")
-				delete(request, "client_secret")
+				credentialOf(request)["token_endpoint_auth_method"] = "private_key_jwt"
+				delete(credentialOf(request), "client_id")
+				delete(credentialOf(request), "client_secret")
 				var err error
 				serviceID, _, err = journey.Register(request)
 				Expect(err).NotTo(HaveOccurred())
@@ -296,8 +297,8 @@ var _ = Describe("OAuth2 credential source boundaries", func() {
 				serviceID, created, err = journey.Register(request)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(created).To(HaveKeyWithValue("oauth2_flavor", "google"))
-				Expect(created).To(HaveKeyWithValue("client_id", "112233445566778899001"))
-				Expect(created).To(HaveKeyWithValue("client_secret", "REDACTED"))
+				Expect(credentialOf(created)).To(HaveKeyWithValue("client_id", "112233445566778899001"))
+				expectStoredSecret(created, true)
 				service := storedService(serviceID)
 				Expect(service.Flavor).To(Equal(model.OAuth2FlavorGoogle))
 				Expect(service.Secret.IsEncrypted()).To(BeTrue())
@@ -368,12 +369,12 @@ var _ = Describe("OAuth2 credential source boundaries", func() {
 					request := fixtures.CredentialServiceRequest(canonicalID, journey.Upstream.URL(), "")
 					switch mode {
 					case "public":
-						request["token_endpoint_auth_method"] = "none"
-						delete(request, "client_secret")
+						credentialOf(request)["token_endpoint_auth_method"] = "none"
+						delete(credentialOf(request), "client_secret")
 					case "cimd":
-						request["token_endpoint_auth_method"] = "private_key_jwt"
-						delete(request, "client_id")
-						delete(request, "client_secret")
+						credentialOf(request)["token_endpoint_auth_method"] = "private_key_jwt"
+						delete(credentialOf(request), "client_id")
+						delete(credentialOf(request), "client_secret")
 					case "google":
 						request, _ = googleRequest(canonicalID)
 					}
@@ -388,22 +389,23 @@ var _ = Describe("OAuth2 credential source boundaries", func() {
 			It("US4-S4 rejects filesystem creation and updates for every excluded mode without mutation", Label("oauth2-secret-file-overrides"), func() {
 				for _, service := range services {
 					By("rejecting filesystem creation and update for " + service.mode)
-					request := make(map[string]any, len(service.request))
-					for key, value := range service.request {
-						request[key] = value
-					}
-					request["credential_source"] = "filesystem"
-					delete(request, "client_id")
-					delete(request, "client_secret")
+					credential := maps.Clone(credentialOf(service.request))
+					credential["credential_source"] = "filesystem"
+					delete(credential, "client_id")
+					delete(credential, "client_secret")
+					request := maps.Clone(service.request)
+					request["canonical_id"] = "excluded-" + service.mode + "-new"
+					request["credential"] = credential
 					delete(request, "protected_resources")
-					for _, method := range []string{http.MethodPost, http.MethodPut} {
-						path := "/api/services"
-						request["canonical_id"] = "excluded-" + service.mode + "-new"
-						if method == http.MethodPut {
-							path += "/" + service.serviceID.String()
-							request["canonical_id"] = "excluded-" + service.mode + "-existing"
-						}
-						response, err := journey.AdminJSON(method, path, request)
+					for _, write := range []func() (*http.Response, error){
+						func() (*http.Response, error) {
+							return journey.AdminJSON(http.MethodPost, "/api/services", request)
+						},
+						func() (*http.Response, error) {
+							return replaceServiceCredential(journey.Admin, journey.Principal, service.serviceID.String(), credential), nil
+						},
+					} {
+						response, err := write()
 						Expect(err).NotTo(HaveOccurred())
 						Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 						body, err := helpers.CredentialResponseObject(response)
@@ -465,8 +467,8 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 		return body
 	}
 	assertFilesystemMetadata := func(body map[string]any) {
-		Expect(body).To(HaveKeyWithValue("credential_source", "filesystem"))
-		for _, field := range []string{"client_id", "client_secret", "client_id_file", "client_secret_file", "credential_source_transitioned"} {
+		expectFilesystemCredential(body)
+		for _, field := range []string{"client_id_file", "client_secret_file", "credential_source_transitioned"} {
 			Expect(body).NotTo(HaveKey(field))
 		}
 		encoded, err := json.Marshal(body)
@@ -505,7 +507,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 				Expect(os.Rename(path, path+".saved")).To(Succeed())
 				assertFilesystemMetadata(readService())
 				request := fixtures.CredentialServiceRequest(canonicalID, journey.Upstream.URL(), "filesystem")
-				delete(request, "credential_source")
+				delete(request, "credential")
 				delete(request, "protected_resources")
 				request["display_name"] = "Updated during " + field + " outage"
 				response, err := journey.AdminJSON(http.MethodPut, "/api/services/"+serviceID.String(), request)
@@ -670,13 +672,15 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 		return transitionCase{name: name, journey: j, binding: pair, serviceID: registeredID, callback: callback, selectedID: selectedID, missingIdentity: missing, initialSource: initialSource}
 	}
 	transition := func(tc transitionCase, source string) map[string]any {
-		request := fixtures.CredentialServiceRequest(canonicalID, tc.journey.Upstream.URL(), source)
-		delete(request, "protected_resources")
+		credential := map[string]any{"credential_source": source}
 		if source == "stored" {
-			request["client_id"] = tc.selectedID
-			request["client_secret"] = "explicit-reverse-secret"
+			credential["client_id"] = tc.selectedID
+			credential["client_secret"] = "explicit-reverse-secret"
 		}
-		response, err := tc.journey.AdminJSON(http.MethodPut, "/api/services/"+tc.serviceID.String(), request)
+		written := replaceServiceCredential(tc.journey.Admin, tc.journey.Principal, tc.serviceID.String(), credential)
+		Expect(written.StatusCode).To(Equal(http.StatusOK))
+		Expect(written.Body.Close()).To(Succeed())
+		response, err := tc.journey.AdminJSON(http.MethodGet, "/api/services/"+tc.serviceID.String(), nil)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
 		body, err := helpers.CredentialResponseObject(response)
@@ -748,9 +752,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 				for _, tc := range cases {
 					By("transitioning an established " + tc.name + " context")
 					body := transition(tc, "filesystem")
-					Expect(body).To(HaveKeyWithValue("credential_source", "filesystem"))
-					Expect(body).NotTo(HaveKey("client_id"))
-					Expect(body).NotTo(HaveKey("client_secret"))
+					expectFilesystemCredential(body)
 					stored, err := tc.journey.Storage.Services().Get(context.Background(), tc.serviceID)
 					Expect(err).NotTo(HaveOccurred())
 					Expect(stored.CredentialSource).To(Equal(model.CredentialSourceFilesystem))
@@ -771,8 +773,7 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 					Expect(err).NotTo(HaveOccurred())
 					body, err = helpers.CredentialResponseObject(response)
 					Expect(err).NotTo(HaveOccurred())
-					Expect(body).To(HaveKeyWithValue("credential_source", "filesystem"))
-					Expect(body).NotTo(HaveKey("client_id"))
+					expectFilesystemCredential(body)
 					Expect(fresh.Upstream.GetAuthorizationRequestCount()).To(BeZero())
 					Expect(fresh.Upstream.GetTokenRequests()).To(BeEmpty())
 				}
@@ -801,20 +802,15 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 					}
 					before, err := tc.journey.Storage.Services().Get(context.Background(), tc.serviceID)
 					Expect(err).NotTo(HaveOccurred())
-					incomplete := fixtures.CredentialServiceRequest(canonicalID, tc.journey.Upstream.URL(), "filesystem")
-					incomplete["credential_source"] = "stored"
-					delete(incomplete, "protected_resources")
-					response, err := tc.journey.AdminJSON(http.MethodPut, "/api/services/"+tc.serviceID.String(), incomplete)
-					Expect(err).NotTo(HaveOccurred())
+					response := replaceServiceCredential(tc.journey.Admin, tc.journey.Principal, tc.serviceID.String(), map[string]any{"credential_source": "stored"})
 					Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 					Expect(response.Body.Close()).To(Succeed())
 					unchanged, err := tc.journey.Storage.Services().Get(context.Background(), tc.serviceID)
 					Expect(err).NotTo(HaveOccurred())
 					Expect(unchanged).To(Equal(before))
 					body := transition(tc, "stored")
-					Expect(body).To(HaveKeyWithValue("credential_source", "stored"))
-					Expect(body).To(HaveKeyWithValue("client_id", tc.selectedID))
-					Expect(body).To(HaveKeyWithValue("client_secret", "REDACTED"))
+					Expect(credentialOf(body)).To(And(HaveKeyWithValue("credential_source", "stored"), HaveKeyWithValue("client_id", tc.selectedID)))
+					expectStoredSecret(body, true)
 					stored, err := tc.journey.Storage.Services().Get(context.Background(), tc.serviceID)
 					Expect(err).NotTo(HaveOccurred())
 					Expect(stored.CredentialSourceTransitioned).To(BeTrue())
@@ -835,9 +831,10 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 
 	Context("when stored defaults and legacy records remain compatible", func() {
 		// US5-S7 from specs/051-oauth2-secret-file-overrides/spec.md
-		It("US5-S7 preserves stored credentials and redaction on omitted-source updates", func() {
+		It("US5-S7 preserves stored credentials and shows no secret on configuration updates", func() {
 			serviceID = register("")
 			request := fixtures.CredentialServiceRequest(canonicalID, journey.Upstream.URL(), "")
+			delete(request, "credential")
 			delete(request, "protected_resources")
 			request["display_name"] = "Stored metadata update"
 			response, err := journey.AdminJSON(http.MethodPut, "/api/services/"+serviceID.String(), request)
@@ -845,9 +842,8 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			body, err := helpers.CredentialResponseObject(response)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(body).To(HaveKeyWithValue("credential_source", "stored"))
-			Expect(body).To(HaveKeyWithValue("client_id", fixtures.CredentialClientID))
-			Expect(body).To(HaveKeyWithValue("client_secret", "REDACTED"))
+			Expect(credentialOf(body)).To(And(HaveKeyWithValue("credential_source", "stored"), HaveKeyWithValue("client_id", fixtures.CredentialClientID)))
+			expectStoredSecret(body, true)
 			complete()
 			response, err = journey.Refresh(serviceID)
 			Expect(err).NotTo(HaveOccurred())
@@ -875,9 +871,8 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 				before, err := journey.Storage.Services().Get(context.Background(), serviceID)
 				Expect(err).NotTo(HaveOccurred())
 				body := readService()
-				Expect(body).To(HaveKeyWithValue("credential_source", "stored"))
-				Expect(body).To(HaveKeyWithValue("client_id", fixtures.CredentialClientID))
-				Expect(body).To(HaveKeyWithValue("client_secret", "REDACTED"))
+				Expect(credentialOf(body)).To(And(HaveKeyWithValue("credential_source", "stored"), HaveKeyWithValue("client_id", fixtures.CredentialClientID)))
+				expectStoredSecret(body, true)
 				complete()
 				session, err := journey.Storage.UserSessions().FindByPrincipalAndService(context.Background(), id.Principal(journey.Principal), serviceID)
 				Expect(err).NotTo(HaveOccurred())

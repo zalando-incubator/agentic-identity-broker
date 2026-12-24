@@ -229,7 +229,7 @@ func TestCredentialSourceMetadataAvailableDuringEachFileOutage(t *testing.T) {
 			assertCredentialMetadataReads(t, reads, 0, 0)
 
 			metadata := credentialAPIServiceRequest(journey, "filesystem")
-			delete(metadata, "credential_source")
+			delete(metadata, "credential")
 			delete(metadata, "protected_resources")
 			delete(metadata, "canonical_id")
 			metadata["display_name"] = "Metadata during source outage"
@@ -488,21 +488,23 @@ func TestCredentialSourceMetadataMixedRequestsNeverAcquireFiles(t *testing.T) {
 			for _, value := range []any{nil, "", "inline-synthetic-value"} {
 				for _, omitSource := range []bool{false, true} {
 					if method == http.MethodPost && omitSource {
-						continue // Creation omission means stored, not preservation of filesystem.
+						continue // Creation omission means stored, not a mixed source.
 					}
-					request := credentialAPIServiceRequest(journey, "filesystem")
-					delete(request, "protected_resources")
-					request[field] = value
-					request["display_name"] = "Rejected mixed-source metadata"
+					credential := map[string]any{"credential_source": "filesystem", field: value}
 					if omitSource {
-						delete(request, "credential_source")
+						delete(credential, "credential_source")
 					}
-					target := path
 					if method == http.MethodPost {
-						target = "/api/services"
+						request := credentialAPIServiceRequest(journey, "filesystem")
+						delete(request, "protected_resources")
+						request["display_name"] = "Rejected mixed-source metadata"
 						request["canonical_id"] = "rejected-filesystem-source"
+						request["credential"] = credential
+						credentialAPIObject(t, journey, method, "/api/services", request, nil, http.StatusBadRequest)
+					} else {
+						headers := map[string]string{"If-Match": beforeResponse.Header.Get("ETag")}
+						credentialAPIObject(t, journey, method, path+"/credential", credential, headers, http.StatusBadRequest)
 					}
-					credentialAPIObject(t, journey, method, target, request, nil, http.StatusBadRequest)
 					response, after := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 					assert.Equal(t, before, after)
 					assert.Equal(t, beforeResponse.Header.Get("ETag"), response.Header.Get("ETag"))

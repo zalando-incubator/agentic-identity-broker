@@ -14,14 +14,19 @@ import (
 )
 
 func TestServiceIconRejectsBeforeSideEffects(t *testing.T) {
-	for _, operation := range []string{"create", "update", "validate update"} {
+	for _, operation := range []string{"create", "update"} {
 		t.Run(operation, func(t *testing.T) {
 			var logs bytes.Buffer
-			repo := &functionFieldProviderRepository{}
+			serviceID := id.NewServiceID()
+			repo := &functionFieldProviderRepository{getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+				stored := readyRefreshProvider(model.TokenEndpointAuthMethodClientSecretBasic)
+				stored.ID = serviceID
+				return stored, nil
+			}}
 			crypto := &functionFieldEncryption{}
 			keys := &functionFieldBranchKeyManager{}
 			svc := NewThirdpartyOAuth2ProviderService(repo, crypto, keys, nil, false, slog.New(slog.NewJSONHandler(&logs, nil)))
-			entity := minimalValidEntity(id.NewServiceID(), model.NewPlaintextSecret("SECRET_SENTINEL"))
+			entity := minimalValidEntity(serviceID, model.NewPlaintextSecret("SECRET_SENTINEL"))
 			invalid := `<svg xmlns="http://www.w3.org/2000/svg" onload="SVG_SENTINEL"/>`
 			entity.IconSVG, entity.IconSVGProvided = &invalid, true
 			resource := "https://must-not-discover.invalid/resource"
@@ -32,20 +37,20 @@ func TestServiceIconRejectsBeforeSideEffects(t *testing.T) {
 			case "create":
 				err = svc.Create(context.Background(), entity)
 			case "update":
-				err = svc.Update(context.Background(), entity, nil)
-			case "validate update":
-				err = svc.ValidateUpdate(context.Background(), entity)
+				err = svc.WithScopedWriter(repo).UpdateConfiguration(context.Background(), entity, model.ServiceCredentialEcho{}, nil)
 			}
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "icon_svg")
-			assert.Equal(t, before, entity)
+			if operation == "create" {
+				assert.Equal(t, before, entity)
+			}
 			assert.NotContains(t, logs.String(), "SVG_SENTINEL")
 			assert.NotContains(t, logs.String(), "SECRET_SENTINEL")
 		})
 	}
 }
 
-func TestServiceIconPrepareUpdatePresence(t *testing.T) {
+func TestServiceIconConfigurationWritePresence(t *testing.T) {
 	original := `<svg xmlns="http://www.w3.org/2000/svg"><text>original 星</text></svg>`
 	replacement := `<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>`
 	for _, tc := range []struct {
@@ -59,30 +64,25 @@ func TestServiceIconPrepareUpdatePresence(t *testing.T) {
 		{"source replaces", &replacement, true, &replacement},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stored := minimalValidEntity(id.NewServiceID(), model.NewEncryptedSecret([]byte("opaque")))
+			stored := storedManualProvider()
 			stored.IconSVG = &original
-			repo := &functionFieldProviderRepository{getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) { return stored, nil }}
-			svc := NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, &functionFieldBranchKeyManager{}, nil, false, slog.New(slog.DiscardHandler))
-			candidate := minimalValidEntity(stored.ID, model.NewPlaintextSecret("new-secret"))
-			candidate.IconSVG, candidate.IconSVGProvided = tc.source, tc.provided
-			_, err := svc.prepareUpdate(context.Background(), candidate)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, candidate.IconSVG)
-			assert.Equal(t, &original, stored.IconSVG, "preparation must not mutate repository pointers")
-			candidate = minimalValidEntity(stored.ID, model.NewAbsentSecret())
-			candidate.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodNone
-			candidate.IconSVG, candidate.IconSVGProvided = tc.source, tc.provided
-			keys := newNoopBranchKeyManager()
 			var written *model.ThirdpartyOAuth2ProviderEntity
-			repo.updateFn = func(_ context.Context, value *model.ThirdpartyOAuth2ProviderEntity, _ *int64) error {
-				written = value
-				return nil
+			repo := &functionFieldProviderRepository{
+				getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) { return stored, nil },
+				updateConfigurationFn: func(_ context.Context, value *model.ThirdpartyOAuth2ProviderEntity, _ int64) error {
+					written = value
+					return nil
+				},
 			}
-			svc = NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, keys, nil, false, slog.New(slog.DiscardHandler))
-			require.NoError(t, svc.Update(context.Background(), candidate, nil))
+			svc := NewThirdpartyOAuth2ProviderService(repo, &functionFieldEncryption{}, &functionFieldBranchKeyManager{}, nil, false, slog.New(slog.DiscardHandler)).WithScopedWriter(repo)
+			candidate := configurationOf(stored)
+			candidate.IconSVG, candidate.IconSVGProvided = tc.source, tc.provided
+
+			require.NoError(t, svc.UpdateConfiguration(context.Background(), candidate, model.ServiceCredentialEcho{}, nil))
+
 			require.NotNil(t, written)
-			assert.Equal(t, tc.want, written.IconSVG, "actual Update must apply the merge")
-			assert.Equal(t, &original, stored.IconSVG)
+			assert.Equal(t, tc.want, written.IconSVG)
+			assert.Equal(t, &original, stored.IconSVG, "a write must not mutate repository pointers")
 		})
 	}
 }

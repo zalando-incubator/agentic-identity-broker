@@ -37,6 +37,7 @@ type Adapter struct {
 	agents                       ports.AgentRepository
 	providers                    ports.ThirdpartyOAuth2ProviderRepository
 	discoveryStatusWriter        ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	serviceScopedWriter          ports.ThirdpartyOAuth2ProviderScopedWriter
 	userGrants                   ports.UserGrantRepository
 	userGrantQueries             ports.UserGrantQueryRepository
 	permissionSetGrantReferences ports.PermissionSetGrantReferenceCounter
@@ -129,6 +130,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		agents:                       agents,
 		providers:                    providerRepo,
 		discoveryStatusWriter:        providerRepo,
+		serviceScopedWriter:          providerRepo,
 		userGrants:                   grants,
 		userGrantQueries:             grants,
 		permissionSetGrantReferences: grants,
@@ -231,6 +233,11 @@ func (a *Adapter) Services() ports.ThirdpartyOAuth2ProviderRepository {
 // DiscoveryStatusWriter records failed discovery without changing active services.
 func (a *Adapter) DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter {
 	return a.discoveryStatusWriter
+}
+
+// ServiceScopedWriter writes the configuration or the credential of a service, never both.
+func (a *Adapter) ServiceScopedWriter() ports.ThirdpartyOAuth2ProviderScopedWriter {
+	return a.serviceScopedWriter
 }
 
 // AgentGrants returns the agent-kind grant repository.

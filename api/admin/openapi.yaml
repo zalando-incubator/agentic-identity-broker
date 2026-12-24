@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.4.0
+  version: 5.0.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -12,26 +12,92 @@ info:
     - **Third-Party OAuth2 Services**: External OAuth2 providers (GitHub, Google, Databricks, etc.)
     - **System Health**: Monitoring and health check endpoints
 
-    ### Stored Client Secret Retention (Admin API 3.2.0)
+    ### Credential resources (Admin API 5.0.0)
 
-    A manual replacement (no `discovery.resource_url`) keeps the persisted secret only if all of these conditions are true:
-    - The request's secret is absent after normalization. Omission, `null`, and an empty string count as absent.
-    - The request's `token_endpoint_auth_method` is absent or null.
-    - The request's `client_registration` is not `cimd`.
-    - The request's flavor is not `google`.
-    - The request's effective `credential_source` is `stored`. Omission resolves to the persisted source.
-    - The request's `client_id` is non-empty.
-    - The persisted service has source `stored` (or a legacy empty source).
-    - The persisted service has no token endpoint authentication method.
-    - The persisted service is not CIMD.
-    - The persisted service's flavor is not `google`.
-    - The persisted service has no discovery resource URL or client bootstrap method.
-    - The persisted service has an encrypted secret.
+    Admin API 5.0.0 separates the credential of a service and of a service account from the
+    update of the entity. It is a breaking change on the existing routes. There is no
+    compatibility endpoint.
 
-    If an eligible replacement changes `client_id`, `issuer_uri`, or the resolved `endpoints.token_endpoint`,
-    it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
-    Other requests keep their existing validation.
-    `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
+    One rule applies to every entity that holds secret material:
+
+    - A **configuration write** (`PUT` on the entity) cannot create, replace or erase a secret.
+      It answers `400` when its body carries one.
+    - A secret is accepted in two places only: the create request of the entity, and the
+      entity's `credential` resource.
+    - A read returns non-secret credential metadata. It returns no secret and no placeholder.
+
+    A **credential write** (`PUT .../credential`) states the complete resulting credential,
+    addresses the entity by UUID, and requires `If-Match` with the strong ETag of the entity. A
+    canonical ID in the path of a credential write answers `400`, so that a name given to a new
+    entity cannot receive a write meant for the old one. A service or service account has
+    one ETag; both kinds of write change it, with one exception: a service-account configuration
+    write that changes nothing or a valid service-account credential write that repeats the stored
+    JWT keeps the ETag. There is no `DELETE` on a credential resource: an entity always holds a
+    valid stored credential mode.
+
+    The text `REDACTED` is never returned. As a service secret it is refused with `400`.
+
+    #### Token destination
+
+    A configuration write that changes `issuer_uri` or the resolved token endpoint of a service
+    with an operator secret (a stored one, or the mounted one of a filesystem service) answers
+    `409`. Send a credential write that states the credential again and names the new
+    `issuer_uri` and `endpoints`; both take effect together. Omitting `issuer_uri` keeps the
+    stored `issuer_uri`. For a non-Google service not leaving
+    Google flavor or discovery management, endpoint resolution uses the service's stored
+    `discovery.enable_discovery` and `discovery.metadata_url` settings (discovered endpoints take
+    precedence over explicit `endpoints` on success, falling back to explicit `endpoints` on
+    failure; when `enable_discovery` is false or leaving Google flavor / discovery management,
+    explicit `endpoints` are used; supplying `issuer_uri` without `endpoints` when discovery is
+    disabled or fails answers `400`).
+
+    #### Filesystem binding
+
+    The broker selects a filesystem service's credential files by its `canonical_id`. A
+    configuration write that changes it answers `409`. A credential write with
+    `credential_source: filesystem` and the new `canonical_id` rebinds the service without reading
+    credential files; an unbound `canonical_id` is stored as a valid credential mode and fails
+    closed at token acquisition (`041-oauth2-client-secret-file-overrides`).
+
+    #### Discovery re-registration
+
+    A configuration write of a discovery-backed service that changes the issuer can register a
+    new client under `040-protected-resource-discovery-and-dcr`. The new client and
+    `changed_at` are stored with the configuration in one step. This is the one configuration
+    write that changes a credential: the client was issued to the broker.
+
+    #### Conversions
+
+    A change to or from `oauth2_flavor: google`, and a change of a discovery-backed service to
+    an operator client, are credential writes. A configuration write that tries either answers
+    `409`; for a discovery-backed service that is a write that removes
+    `discovery.resource_url`. A configuration write that adds `discovery.resource_url` to a
+    service with a stored operator secret also answers `409`. A configuration write that omits
+    `oauth2_flavor` keeps the stored flavor.
+
+    A change away from Google flavor states the target `oauth2_flavor`, the complete target
+    credential and the `issuer_uri` and `endpoints` that the target uses. Each write that
+    carries a Google key stores the key-defined client ID and token endpoint, and retains an
+    existing valid nonempty issuer (deriving the issuer from `token_uri` only when empty).
+
+    #### Migration from Admin API 4.x
+
+    | 4.x | 5.0.0 |
+    |---|---|
+    | `Service.client_secret` (`"REDACTED"`) | removed; `Service.credential.secret_stored` |
+    | `Service.client_id` | `Service.credential.client_id` |
+    | `Service.credential_source` | `Service.credential.credential_source` |
+    | `Service.client_registration` | `Service.credential.client_registration` |
+    | `Service.token_endpoint_auth_method` | `Service.credential.token_endpoint_auth_method` |
+    | `POST /api/services` with top-level credential members | the same members inside `credential` |
+    | `PUT /api/services/{service-id}` with `client_secret` (rotation) | `PUT /api/services/{service-id}/credential` |
+    | `PUT /api/services/{service-id}` without `client_secret` (secret retention, 3.2.0) | `PUT /api/services/{service-id}`; no credential member is needed. A `credential` block echoed from a read is accepted and compared, never applied; a secret inside it answers `400`. Discovery-backed writes must still omit read-only `endpoints` and `discovery.client_method` |
+    | `PUT /api/services/{service-id}` that changes source, registration or method | `PUT /api/services/{service-id}/credential` |
+    | `PUT /api/services/{service-id}` that changes issuer or token endpoint of a stored confidential service | `PUT /api/services/{service-id}/credential` with `issuer_uri`, `endpoints` and the secret |
+    | `PUT /api/services/{service-id}` that removes `discovery.resource_url` and supplies a client | `PUT /api/services/{service-id}/credential` |
+    | `PUT /api/services/{service-id}` that renames a filesystem service | `PUT /api/services/{service-id}/credential` with `credential_source: filesystem` and `canonical_id` |
+    | `PUT /api/services/{service-id}` without `oauth2_flavor` (flavor inferred from the token endpoint) | the stored flavor is kept |
+    | `PUT .../service-accounts/{service-account-id}` with `credential` | `PUT .../service-accounts/{service-account-id}/credential` |
 
     ### Agent Icons (Admin API 4.4.0)
 
@@ -209,18 +275,15 @@ info:
     ### Client Secret Protection (SR-003)
 
     - Client secrets are **NEVER** transmitted in plaintext to the frontend
-    - Stored static confidential-service responses redact `client_secret` as `"REDACTED"`
-    - Static public (`none`) and both CIMD service modes omit `client_secret` because they store no shared secret
-    - Static confidential-service secrets are encrypted at rest using AES-256-GCM
-    - Update operations support static confidential-service secret rotation
-    - PUT keeps the stored static confidential secret when `client_secret` is omitted, null, or empty and client identity and token destination are unchanged
-    - Discovery-backed DCR client secrets stay encrypted and never appear in responses
-    - Filesystem-service responses omit both `client_id` and `client_secret`, including redaction placeholders
+    - No response contains `client_secret` or a placeholder for it. `credential.secret_stored` reports whether the broker stores secret material
+    - Service secrets, including discovery-backed DCR client secrets, are encrypted at rest using AES-256-GCM
+    - `PUT /api/services/{service-id}/credential` rotates or replaces the credential. `PUT /api/services/{service-id}` refuses a secret with `400`
+    - Filesystem-service responses omit `credential.client_id`
 
     ### Credential Source Contract (Admin API 2.0.0)
 
-    - Every service response reports `credential_source: stored | filesystem`
-    - Creation omission selects stored. Update omission preserves the existing source. Explicit null and unknown values are invalid
+    - Every service response reports `credential.credential_source: stored | filesystem`
+    - Creation omission selects stored. A credential write requires the member. Explicit null and unknown values are invalid
     - Filesystem mode requires a valid canonical ID and rejects either inline credential field, including null or empty input
     - Static public, all CIMD, Google-flavor, and protected-resource-discovery services reject filesystem mode
     - Administrative requests and responses contain no credential-file paths, file values, or internal source-transition marker
@@ -232,17 +295,17 @@ info:
 
     `client_registration` selects the source of the client identifier. It is independent of
     `token_endpoint_auth_method`, which selects token-endpoint authentication. Every service
-    response reports `static` or `cimd`.
+    response reports `static` or `cimd` in its `credential` block.
 
     - `static` with absent or null authentication is static confidential. `static` with `none` is static public.
     - `cimd` with `private_key_jwt` is CIMD confidential. `cimd` with `none` is CIMD public.
     - Discovery-selected hosted CIMD reports `cimd`. Discovery-selected DCR reports `static`.
       `discovery.client_method` remains the authoritative discovery method. Discovery never selects CIMD public.
-    - Omission on create or full-replacement PUT resolves to `cimd` for `private_key_jwt`, and `static` otherwise.
+    - Omission on create or on a credential write resolves to `cimd` for `private_key_jwt`, and `static` otherwise.
       Omission never infers CIMD public. Explicit null, empty, and unknown registrations return `400`.
     - `static` with `private_key_jwt`, `cimd` with absent or null authentication, and `cimd` with
       Google flavor or filesystem credentials return `400` before discovery or provider traffic.
-    - A request with `discovery.resource_url` must omit `client_registration`. Presence returns `400` before discovery traffic.
+    - A create request with `discovery.resource_url` must omit `credential`. A credential member returns `400` before discovery traffic.
     - Both CIMD modes use the broker-hosted client identifier URL and reject a non-empty caller
       `client_id` or `client_secret`. CIMD public needs no CIMD client-authentication key.
     - Stored services from before this change report `cimd` for `private_key_jwt`, and `static` otherwise.
@@ -287,7 +350,6 @@ info:
     `issuer_change_requires_no_sessions` return `409`. Local storage or encryption
     failures return `500` without a failure code. Only `issuer_selection_required`
     adds the validated `authorization_servers` list to its authenticated error response.
-
 
     ## Trace Correlation
 
@@ -1195,10 +1257,9 @@ paths:
 
         Returns a direct array of service objects (no envelope).
 
-        Every object reports `credential_source` and `client_registration`.
-        Static confidential services return their client ID and `"REDACTED"` secret.
-        Static public, CIMD, and DCR services omit the secret. Filesystem services omit inline credentials.
-        Listing never reads files or returns paths or file values.
+        Every object carries the non-secret `credential` block. No object contains a secret.
+        Filesystem services omit `credential.client_id`.
+        Listing never decrypts a secret, reads files, or returns paths or file values.
         Configured `icon_svg` is the exact accepted SVG source. The property is omitted when absent.
         It uses the existing administrator access boundary, not a separate image endpoint.
       operationId: listServices
@@ -1227,12 +1288,15 @@ paths:
                     - id: 770e8400-e29b-41d4-a716-446655440002
                       display_name: GitHub Production
                       icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
-                      credential_source: stored
-                      client_registration: static
+                      credential:
+                        credential_source: stored
+                        client_registration: static
+                        token_endpoint_auth_method: null
+                        client_id: Iv1.1234567890abcdef
+                        secret_stored: true
+                        managed_by: operator
+                        changed_at: '2025-12-01T09:00:00Z'
                       oauth2_flavor: github
-                      client_id: Iv1.1234567890abcdef
-                      client_secret: REDACTED
-                      token_endpoint_auth_method: null
                       issuer_uri: https://github.com
                       discovery:
                         enable_discovery: true
@@ -1249,12 +1313,15 @@ paths:
                       updated_at: '2025-12-15T14:30:00Z'
                     - id: 880e8400-e29b-41d4-a716-446655440003
                       display_name: Google Cloud
-                      credential_source: stored
-                      client_registration: static
+                      credential:
+                        credential_source: stored
+                        client_registration: static
+                        token_endpoint_auth_method: null
+                        client_id: 123456789-abcdef.apps.googleusercontent.com
+                        secret_stored: true
+                        managed_by: operator
+                        changed_at: '2025-12-05T11:20:00Z'
                       oauth2_flavor: google
-                      client_id: 123456789-abcdef.apps.googleusercontent.com
-                      client_secret: REDACTED
-                      token_endpoint_auth_method: null
                       issuer_uri: https://accounts.google.com
                       discovery:
                         enable_discovery: true
@@ -1270,10 +1337,14 @@ paths:
                     - id: 990e8400-e29b-41d4-a716-446655440004
                       canonical_id: zalando-platform
                       display_name: Zalando Platform
-                      credential_source: filesystem
-                      client_registration: static
+                      credential:
+                        credential_source: filesystem
+                        client_registration: static
+                        token_endpoint_auth_method: null
+                        secret_stored: false
+                        managed_by: operator
+                        changed_at: '2026-10-08T09:00:00Z'
                       oauth2_flavor: standard
-                      token_endpoint_auth_method: null
                       issuer_uri: https://oauth.example.com
                       discovery:
                         enable_discovery: false
@@ -1296,10 +1367,12 @@ paths:
 
         **Validation Rules**:
         - `display_name`: Required, max 255 characters
+        - `credential`: The first credential. The rules below name its members. A top-level `client_secret`,
+          `client_id`, `credential_source`, `client_registration` or `token_endpoint_auth_method` returns `400`
         - `credential_source`: `stored` or `filesystem`; omission selects `stored`; explicit null and unknown values are invalid
         - `client_registration`: Optional `static` or `cimd`. Omission selects `cimd` for `private_key_jwt` and `static` otherwise. Explicit null, empty, or unknown values return `400`
         - Stored manual `client_id`: Required and unique under existing validation, except Google derives it and CIMD generates it; discovery selects the client identity
-        - Stored `client_secret`: Required for static confidential services. Static public and both CIMD modes accept omitted, null, or empty secret input
+        - Stored `client_secret`: Required for static confidential services. Static public and both CIMD modes accept omitted, null, or empty secret input. The exact text `REDACTED` returns `400`
         - Filesystem: Requires a valid canonical ID, shared-secret authentication, and standard/GitHub flavor
         - Filesystem: Rejects either inline field whenever present, including null or empty input
         - Manual `issuer_uri`: Required and HTTPS, subject to existing Google service-account rules; optional for protected-resource discovery with one issuer
@@ -1323,9 +1396,8 @@ paths:
         authorization-server document. The existing manual-endpoint fallback remains unchanged.
 
         **Protected-resource discovery**: Set `discovery.resource_url` with
-        `enable_discovery: true`. Omit `client_registration`, manual endpoints, client credentials,
-        `metadata_url`, and `token_endpoint_auth_method`. A supplied registration returns `400`
-        before discovery traffic. An issuer selection is optional for one issuer.
+        `enable_discovery: true`. Omit `credential`, manual endpoints and `metadata_url`.
+        A supplied credential member returns `400` before discovery traffic. An issuer selection is optional for one issuer.
         The broker derives `authorization_params.resource` unless the request supplies an
         explicit value. A selected DCR client needs a non-blank broker client name from
         deployment configuration, not the service display name. Failures do not create a service.
@@ -1349,8 +1421,9 @@ paths:
                 summary: Create a service with labels and annotations
                 value:
                   display_name: Atlas Files
-                  client_id: atlas-broker-public
-                  token_endpoint_auth_method: none
+                  credential:
+                    token_endpoint_auth_method: none
+                    client_id: atlas-broker-public
                   issuer_uri: https://atlas.example.com
                   discovery:
                     enable_discovery: false
@@ -1369,8 +1442,9 @@ paths:
                 summary: Create Atlas Files with original SVG artwork
                 value:
                   display_name: Atlas Files
-                  client_id: atlas-broker-public
-                  token_endpoint_auth_method: none
+                  credential:
+                    token_endpoint_auth_method: none
+                    client_id: atlas-broker-public
                   issuer_uri: https://atlas.example.com
                   discovery:
                     enable_discovery: false
@@ -1385,8 +1459,9 @@ paths:
                 summary: GitHub with automatic discovery
                 value:
                   display_name: GitHub Production
-                  client_id: Iv1.1234567890abcdef
-                  client_secret: ghp_secretkey1234567890abcdef
+                  credential:
+                    client_id: Iv1.1234567890abcdef
+                    client_secret: ghp_secretkey1234567890abcdef
                   issuer_uri: https://github.com
                   discovery:
                     enable_discovery: true
@@ -1401,8 +1476,9 @@ paths:
                 summary: Custom OAuth2 provider with manual endpoints
                 value:
                   display_name: Corporate SSO
-                  client_id: corp-sso-client-123
-                  client_secret: secret-value-never-exposed
+                  credential:
+                    client_id: corp-sso-client-123
+                    client_secret: secret-value-never-exposed
                   issuer_uri: https://sso.corp.example.com
                   discovery:
                     enable_discovery: false
@@ -1418,9 +1494,10 @@ paths:
                 summary: Create a CIMD public ServiceNow client without credentials
                 value:
                   display_name: ServiceNow
-                  credential_source: stored
-                  client_registration: cimd
-                  token_endpoint_auth_method: none
+                  credential:
+                    credential_source: stored
+                    client_registration: cimd
+                    token_endpoint_auth_method: none
                   oauth2_flavor: standard
                   issuer_uri: https://auth.example.com
                   discovery:
@@ -1442,7 +1519,8 @@ paths:
                 value:
                   canonical_id: zalando-platform
                   display_name: Zalando Platform
-                  credential_source: filesystem
+                  credential:
+                    credential_source: filesystem
                   oauth2_flavor: standard
                   issuer_uri: https://oauth.example.com
                   discovery:
@@ -1463,10 +1541,14 @@ paths:
                   value:
                     id: 880e8400-e29b-41d4-a716-446655440010
                     display_name: Atlas Files
-                    credential_source: stored
-                    client_registration: static
-                    client_id: atlas-broker-public
-                    token_endpoint_auth_method: none
+                    credential:
+                      credential_source: stored
+                      client_registration: static
+                      token_endpoint_auth_method: none
+                      client_id: atlas-broker-public
+                      secret_stored: false
+                      managed_by: operator
+                      changed_at: '2026-11-18T10:00:00Z'
                     oauth2_flavor: standard
                     issuer_uri: https://atlas.example.com
                     discovery:
@@ -1485,12 +1567,15 @@ paths:
                   value:
                     id: 770e8400-e29b-41d4-a716-446655440002
                     display_name: GitHub Production
-                    credential_source: stored
-                    client_registration: static
+                    credential:
+                      credential_source: stored
+                      client_registration: static
+                      token_endpoint_auth_method: null
+                      client_id: Iv1.1234567890abcdef
+                      secret_stored: true
+                      managed_by: operator
+                      changed_at: '2025-12-19T10:30:00Z'
                     oauth2_flavor: github
-                    client_id: Iv1.1234567890abcdef
-                    client_secret: REDACTED
-                    token_endpoint_auth_method: null
                     issuer_uri: https://github.com
                     discovery:
                       enable_discovery: true
@@ -1510,10 +1595,14 @@ paths:
                   value:
                     id: 770e8400-e29b-41d4-a716-446655440002
                     display_name: ServiceNow
-                    credential_source: stored
-                    client_registration: cimd
-                    client_id: https://broker.example.com/.well-known/oauth-client/770e8400-e29b-41d4-a716-446655440002
-                    token_endpoint_auth_method: none
+                    credential:
+                      credential_source: stored
+                      client_registration: cimd
+                      token_endpoint_auth_method: none
+                      client_id: https://broker.example.com/.well-known/oauth-client/770e8400-e29b-41d4-a716-446655440002
+                      secret_stored: false
+                      managed_by: operator
+                      changed_at: '2026-10-22T10:00:00Z'
                     oauth2_flavor: standard
                     issuer_uri: https://auth.example.com
                     discovery:
@@ -1529,10 +1618,14 @@ paths:
                   value:
                     id: 880e8400-e29b-41d4-a716-446655440003
                     display_name: Example MCP
-                    credential_source: stored
-                    client_registration: static
-                    client_id: dcr-client-123
-                    token_endpoint_auth_method: client_secret_basic
+                    credential:
+                      credential_source: stored
+                      client_registration: static
+                      token_endpoint_auth_method: client_secret_basic
+                      client_id: dcr-client-123
+                      secret_stored: true
+                      managed_by: discovery
+                      changed_at: '2026-10-06T10:00:00Z'
                     oauth2_flavor: standard
                     issuer_uri: https://auth.example.com/tenant
                     discovery:
@@ -1552,10 +1645,14 @@ paths:
                   value:
                     id: 880e8400-e29b-41d4-a716-446655440004
                     display_name: Files MCP
-                    credential_source: stored
-                    client_registration: static
-                    client_id: dcr-files-client
-                    token_endpoint_auth_method: none
+                    credential:
+                      credential_source: stored
+                      client_registration: static
+                      token_endpoint_auth_method: none
+                      client_id: dcr-files-client
+                      secret_stored: false
+                      managed_by: discovery
+                      changed_at: '2026-10-06T10:00:00Z'
                     oauth2_flavor: standard
                     issuer_uri: https://auth.example.com/tenant
                     discovery:
@@ -1575,10 +1672,14 @@ paths:
                   value:
                     id: 880e8400-e29b-41d4-a716-446655440005
                     display_name: Files MCP
-                    credential_source: stored
-                    client_registration: static
-                    client_id: dcr-files-client-2
-                    token_endpoint_auth_method: none
+                    credential:
+                      credential_source: stored
+                      client_registration: static
+                      token_endpoint_auth_method: none
+                      client_id: dcr-files-client-2
+                      secret_stored: false
+                      managed_by: discovery
+                      changed_at: '2026-10-06T10:00:00Z'
                     oauth2_flavor: standard
                     issuer_uri: https://auth.example.com/tenant
                     discovery:
@@ -1626,6 +1727,12 @@ paths:
                   value:
                     error: validation failed
                     message: incompatible client registration and authentication method
+                create_top_level_member:
+                  $ref: '#/components/examples/CreateTopLevelMember'
+                placeholder:
+                  value:
+                    error: validation failed
+                    message: client_secret must not be a redaction placeholder
         '409':
           description: Manual client-ID conflict, duplicate issuer-scoped DCR identity, or protected-resource ownership conflict
           content:
@@ -1663,10 +1770,9 @@ paths:
       description: |
         Retrieve detailed configuration for a specific OAuth2 service.
 
-        Every response reports `credential_source` and `client_registration` without reading files.
-        Stored responses always include `client_id`. Static confidential secrets return only
-        `"REDACTED"`; static public, CIMD, and DCR responses omit the secret.
-        Filesystem responses omit both inline credential fields, file paths, and file values.
+        Every response carries the non-secret `credential` block, built without decryption and
+        without reading files. It contains no secret. Stored responses always include
+        `credential.client_id`. Filesystem responses omit it, file paths, and file values.
         Configured `icon_svg` is the exact accepted source, omitted when absent.
         The existing proxy administrator access boundary and service ETag semantics are unchanged.
       operationId: getService
@@ -1695,12 +1801,15 @@ paths:
                 id: 770e8400-e29b-41d4-a716-446655440002
                 display_name: GitHub Production
                 icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
-                credential_source: stored
-                client_registration: static
+                credential:
+                  credential_source: stored
+                  client_registration: static
+                  token_endpoint_auth_method: null
+                  client_id: Iv1.1234567890abcdef
+                  secret_stored: true
+                  managed_by: operator
+                  changed_at: '2025-12-19T10:30:00Z'
                 oauth2_flavor: github
-                client_id: Iv1.1234567890abcdef
-                client_secret: REDACTED
-                token_endpoint_auth_method: null
                 issuer_uri: https://github.com
                 discovery:
                   enable_discovery: true
@@ -1727,45 +1836,27 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
     put:
-      summary: Update OAuth2 service
+      summary: Update OAuth2 service configuration
       description: |
-        Update configuration for an existing OAuth2 service.
+        Replace the configuration of an existing OAuth2 service. This is a configuration write:
+        it never creates, replaces or erases a secret.
 
         **Update Semantics**:
-        - PUT remains a full replacement, not PATCH. Existing documented omission exceptions remain unchanged
-        - `credential_source` omission preserves the current source. Explicit null and unknown selectors are invalid
-        - Omitted `client_registration` resolves to `cimd` for `private_key_jwt` and `static` otherwise, not to the old value. Explicit null, empty, or unknown values return `400`
-        - CIMD public must repeat `client_registration: cimd`. Without it, PUT resolves to `static` and fails without an operator `client_id`
-        - For manual replacements, omitted or null `token_endpoint_auth_method` means shared-secret authentication. Stored mode requires a non-empty secret unless the stored client secret retention rule applies. Filesystem mode forbids inline credentials. Protected-resource refresh keeps the broker-selected method and credentials
-        - `token_endpoint_auth_method: private_key_jwt` requires `client_id` to be omitted or null and `client_secret` to be omitted, null, or empty. A valid replacement removes any prior static secret and assigns the stable broker-generated HTTPS Client ID Metadata Document URL.
-        - CIMD confidential to CIMD public or back keeps the client identifier URL. Switching to CIMD confidential requires a usable CIMD client-authentication key
-        - Switching `static` to `cimd` replaces the operator client ID and removes a stored secret only after validation. Switching back requires an operator `client_id`. Static confidential also requires a new secret
-        - A switch to `static` makes the hosted document return `404`. Providers can cache the previous document for up to 300 seconds. The broker never falls back to another token authentication method
-        - Updating a service to `token_endpoint_auth_method: none` removes the stored credential.
+        - PUT remains a full replacement of the configuration, not PATCH. The omission rules below are the exceptions
+        - A top-level `client_secret`, `client_id`, `credential_source`, `client_registration` or `token_endpoint_auth_method`, and `credential.client_secret`, return `400` with any JSON value. Send them to `PUT /api/services/{service-id}/credential`
+        - A `credential` block echoed from a read is compared and never applied. A difference in `credential_source`, `client_registration`, `token_endpoint_auth_method` or `client_id` returns `409`
+        - `oauth2_flavor` omitted: keeps the stored flavor. A change to or from `google` returns `409`
+        - `canonical_id` omitted: preserves the existing ID. A change on a filesystem service returns `409`, and null cannot clear its canonical ID
+        - `issuer_uri` omitted: keeps the stored issuer. A change of the issuer or of the resolved token endpoint returns `409` for a service with an operator secret, stored or mounted
         - `icon_svg` omitted: preserves the current icon. Explicit null clears it. A permitted string replaces it exactly
         - Empty, whitespace-only, non-string, URL, path, malformed, oversized, or prohibited SVG input returns `400` without changing any service properties
-        - Icon validation precedes discovery, credential changes, and persistence. The broker never fetches resources referenced by an icon
-        - `metadata` omitted: preserves the stored labels and annotations. Sent: replaces both maps, and a missing or `null` member means empty. `{}` clears both. `"metadata": null` returns `400`. Metadata validation precedes discovery, credential changes, and persistence
+        - Icon validation precedes discovery and persistence. The broker never fetches resources referenced by an icon
+        - `metadata` omitted: preserves the stored labels and annotations. Sent: replaces both maps, and a missing or `null` member means empty. `{}` clears both. `"metadata": null` returns `400`. Metadata validation precedes discovery and persistence
+        - `protected_resources` omitted or `null`: preserves the current protected-resource set
+        - `protected_resources` present (including `[]`): replaces the entire set and requires `If-Match`
         - `created_at` timestamp is preserved
         - `updated_at` timestamp is set to current time
-
-        **Source Transitions**:
-        - Stored to filesystem requires explicit `filesystem`, a valid resulting canonical ID, and neither inline field
-        - The source change, removal of both stored credentials, and irreversible internal transition evidence commit atomically
-        - Filesystem to stored requires explicit `stored` and explicitly supplied non-empty `client_id` and `client_secret`
-        - Returning to stored encrypts the supplied secret before the atomic update. Files never supply reverse-transition credentials
-        - No-op source selections preserve transition evidence. A source round trip never resets it or rewrites established identities
-        - Omitted canonical ID preserves the existing ID. Null cannot clear a filesystem canonical ID
-        - Filesystem rejects static public, both CIMD methods, and Google-flavor replacements and either inline field, including null or empty input
-        - Validation failures and version conflicts leave the previous source, credentials, and transition evidence unchanged
-        - Updates never read files or require available bindings. File paths and transition evidence are not administrative inputs
-
-        **Secret Rotation**:
-        - Provide a new `client_secret` to rotate stored static confidential-service credentials
-        - To keep an eligible stored secret, omit `client_secret` or send `null` or an empty string. Keep `client_id`, `issuer_uri`, and the resolved `endpoints.token_endpoint` unchanged
-        - Remove the `"REDACTED"` value from a GET-derived request. The broker treats any non-empty value as a replacement credential
-        - New secret is encrypted before storage
-        - Old secret is securely discarded
+        - The write never reads credential files and does not require available bindings
 
         **Discovery Re-run**:
         - If `enable_discovery: true`, endpoints are re-fetched
@@ -1775,41 +1866,28 @@ paths:
         only if fresh resource metadata still advertises it. A different issuer requires
         explicit selection and zero user sessions. An effective `authorization_params.resource`
         change also requires zero user sessions, even when the issuer stays the same.
-        Keep the client method and the exact token authentication method. Preserve the
-        client ID and secret for an unchanged issuer. For a discovery-backed refresh,
-        omitted `authorization_params` keeps the map and its explicit or derived source.
-        A replacement without `resource` restores the derived resource. On replacement
-        with manual configuration, omission keeps the parameter map but clears the
-        discovery source and resource source marker. For a manual replacement, an explicit
-        empty map clears all parameters. A discovery-backed rejection writes a safe
-        failure-only status without changing the active service ETag. A manual conversion
-        rejected for an audience change writes no discovery status.
-        A request with `discovery.resource_url` must omit `client_registration`. Presence
-        returns `400` before discovery traffic. Hosted CIMD reports `cimd`. DCR reports
-        `static`. The selected `discovery.client_method` remains authoritative.
+        The broker keeps the client method and the exact token authentication method, and
+        preserves the client for an unchanged issuer. A changed issuer can register a new DCR
+        client; that client and `credential.changed_at` are stored with the configuration in
+        one step. For a discovery-backed refresh, omitted `authorization_params` keeps the map
+        and its explicit or derived source. A replacement without `resource` restores the
+        derived resource. For a manual service, an explicit empty map clears all parameters.
+        A discovery-backed rejection writes a safe failure-only status without changing the
+        active service ETag.
+        Adding `discovery.resource_url` to a service with a stored operator secret returns `409`
+        before any outbound request. Removing it from a discovery-backed service returns `409`.
 
-        **Security**: Static confidential-service `client_secret` values are redacted in responses.
-        Static public, CIMD, and DCR responses omit the property. Filesystem responses omit inline
-        credentials, paths, and file values. Every response reports `credential_source` and `client_registration`.
-        - `protected_resources` omitted or `null`: preserves the current protected-resource set
-        - `protected_resources` present (including `[]`): replaces the entire set and requires `If-Match`
-
-        **Icon concurrency**: An otherwise valid full replacement that changes only the icon does not require `If-Match`.
-        Omit `protected_resources` or send null to retain that set. Replacing that set still requires its existing precondition.
-        Existing service row-version checks remain active. Concurrent modification returns `409` without partial icon, credential, or metadata changes.
-        The successful response returns the current strong ETag and exact source, or omits cleared source.
+        **Concurrency**: `If-Match` is required when the body replaces `protected_resources`, and
+        that check precedes the lookup. On every other configuration write it is optional: a supplied
+        malformed value returns `400`, and a stale one returns `412`.
+        Existing service row-version checks remain active. Concurrent modification without `If-Match`
+        returns `409` without partial changes.
+        The successful response returns the current strong ETag and exact icon source, or omits cleared source.
         Existing proxy administrator authorization, not-found errors, and response formats remain unchanged.
 
-        **Effect on user sessions**: When the update changes the service's stored client ID,
-        including a switch between `static` and `cimd` client registration or a change from
-        `filesystem` to `stored` credentials, every user session of this service that was not
-        established with the new client ID is invalid from that commit on. Affected
-        users must connect the service again; agents receive `invalid_grant` with a reconnection
-        `error_uri` until they do. A change back to an earlier client ID does not restore
-        invalidated sessions. A change to `filesystem` credentials invalidates nothing at commit;
-        the broker compares each session with the client-ID file when the session is next used.
-        Secret rotation, a repeated client ID, and changes to the icon, scopes, metadata, or
-        protected resources invalidate nothing. A rejected update invalidates nothing.
+        **Effect on user sessions**: A configuration write of an operator-managed service invalidates
+        no session. A new DCR registration requires zero user sessions. A rejected update
+        invalidates nothing.
 
       operationId: updateService
       tags:
@@ -1826,11 +1904,9 @@ paths:
               $ref: '#/components/schemas/ServiceUpdateRequest'
             examples:
               replace_icon:
-                summary: Full replacement changes the icon without requiring If-Match
+                summary: Change the icon; the credential is not part of the request
                 value:
                   display_name: Atlas Files
-                  client_id: atlas-broker-public
-                  token_endpoint_auth_method: none
                   issuer_uri: https://atlas.example.com
                   discovery:
                     enable_discovery: false
@@ -1842,11 +1918,9 @@ paths:
                       description: Read files
                   icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle fill="currentColor" cx="12" cy="12" r="8"/></svg>'
               preserve_icon:
-                summary: Full replacement omits icon_svg and preserves its current source
+                summary: Omit icon_svg and preserve its current source
                 value:
                   display_name: Atlas Files
-                  client_id: atlas-broker-public
-                  token_endpoint_auth_method: none
                   issuer_uri: https://atlas.example.com
                   discovery:
                     enable_discovery: false
@@ -1857,11 +1931,9 @@ paths:
                     - scope_value: files.read
                       description: Read files
               clear_icon:
-                summary: Full replacement clears the icon with explicit null
+                summary: Clear the icon with explicit null
                 value:
                   display_name: Atlas Files
-                  client_id: atlas-broker-public
-                  token_endpoint_auth_method: none
                   issuer_uri: https://atlas.example.com
                   discovery:
                     enable_discovery: false
@@ -1872,41 +1944,32 @@ paths:
                     - scope_value: files.read
                       description: Read files
                   icon_svg: null
-              update_icon_keep_secret:
-                summary: Change the GitHub icon without resending the stored client secret
+              echoed_credential:
+                summary: Send a read response back with a new icon; the credential block is compared, never applied
                 value:
                   display_name: GitHub Production
-                  client_id: Iv1.1234567890abcdef
                   issuer_uri: https://github.com
+                  discovery:
+                    enable_discovery: true
+                  scopes:
+                    - scope_value: repo
+                      description: Full control of private repositories
+                    - scope_value: read:org
+                      description: Read organization membership
                   oauth2_flavor: github
-                  discovery:
-                    enable_discovery: true
-                  scopes:
-                    - scope_value: repo
-                      description: Full control of private repositories
-                    - scope_value: read:org
-                      description: Read organization membership
+                  credential:
+                    credential_source: stored
+                    client_registration: static
+                    token_endpoint_auth_method: null
+                    client_id: Iv1.1234567890abcdef
+                    secret_stored: true
+                    managed_by: operator
+                    changed_at: '2026-12-13T11:05:00Z'
                   icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle fill="currentColor" cx="12" cy="12" r="8"/></svg>'
-              rotate_secret:
-                summary: Rotate client secret
-                value:
-                  display_name: GitHub Production
-                  client_id: Iv1.1234567890abcdef
-                  client_secret: ghp_newsecretkey9876543210zyxwvu
-                  issuer_uri: https://github.com
-                  discovery:
-                    enable_discovery: true
-                  scopes:
-                    - scope_value: repo
-                      description: Full control of private repositories
-                    - scope_value: read:org
-                      description: Read organization membership
               add_scopes:
                 summary: Add new OAuth2 scopes
                 value:
                   display_name: GitHub Production
-                  client_id: Iv1.1234567890abcdef
-                  client_secret: ghp_secretkey1234567890abcdef
                   issuer_uri: https://github.com
                   discovery:
                     enable_discovery: true
@@ -1917,19 +1980,6 @@ paths:
                       description: Read organization membership
                     - scope_value: workflow
                       description: Update GitHub Actions workflows
-              cimd_public:
-                summary: Replace a CIMD public service while keeping its hosted client identifier URL
-                value:
-                  display_name: ServiceNow
-                  client_registration: cimd
-                  token_endpoint_auth_method: none
-                  oauth2_flavor: standard
-                  issuer_uri: https://auth.example.com
-                  discovery:
-                    enable_discovery: false
-                  endpoints:
-                    token_endpoint: https://auth.example.com/oauth/token
-                    authorize_endpoint: https://auth.example.com/oauth/authorize
               refresh_protected_resource:
                 summary: Refresh discovery without changing the stored client
                 value:
@@ -1937,36 +1987,8 @@ paths:
                   discovery:
                     enable_discovery: true
                     resource_url: https://mcp.example.com/mcp
-              stored_to_filesystem:
-                summary: Remove stored credentials atomically without reading files
-                value:
-                  canonical_id: zalando-platform
-                  display_name: Zalando Platform
-                  credential_source: filesystem
-                  oauth2_flavor: standard
-                  issuer_uri: https://oauth.example.com
-                  discovery:
-                    enable_discovery: false
-                  endpoints:
-                    token_endpoint: https://oauth.example.com/token
-                    authorize_endpoint: https://oauth.example.com/authorize
-              filesystem_to_stored:
-                summary: Supply both explicit credentials for the reverse transition
-                value:
-                  canonical_id: zalando-platform
-                  display_name: Zalando Platform
-                  credential_source: stored
-                  oauth2_flavor: standard
-                  client_id: platform-client
-                  client_secret: replacement-secret
-                  issuer_uri: https://oauth.example.com
-                  discovery:
-                    enable_discovery: false
-                  endpoints:
-                    token_endpoint: https://oauth.example.com/token
-                    authorize_endpoint: https://oauth.example.com/authorize
-              preserve_filesystem_source:
-                summary: Full filesystem replacement with omitted source and preserved canonical ID
+              filesystem_service:
+                summary: Rename a filesystem service without reading its credential files
                 value:
                   display_name: Renamed Zalando Platform
                   oauth2_flavor: standard
@@ -1993,12 +2015,15 @@ paths:
                 id: 770e8400-e29b-41d4-a716-446655440002
                 display_name: GitHub Production
                 icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle fill="currentColor" cx="12" cy="12" r="8"/></svg>'
-                credential_source: stored
-                client_registration: static
+                credential:
+                  credential_source: stored
+                  client_registration: static
+                  token_endpoint_auth_method: null
+                  client_id: Iv1.1234567890abcdef
+                  secret_stored: true
+                  managed_by: operator
+                  changed_at: '2025-12-19T10:30:00Z'
                 oauth2_flavor: github
-                client_id: Iv1.1234567890abcdef
-                client_secret: REDACTED
-                token_endpoint_auth_method: null
                 issuer_uri: https://github.com
                 discovery:
                   enable_discovery: true
@@ -2027,39 +2052,38 @@ paths:
                   value:
                     error: validation failed
                     message: icon_svg contains prohibited content
-                client_secret_required_for_changed_destination:
-                  summary: Omitting the secret cannot change the client identity or token destination
-                  value:
-                    error: validation failed
-                    message: 'client_secret is required when client_id, issuer_uri, or token_endpoint changes'
+                configuration_refuses_secret:
+                  $ref: '#/components/examples/ConfigurationRefusesSecret'
                 discovery_failure:
                   value:
                     error: discovery failed
                     message: authorization_server_metadata_invalid
-                invalid_client_registration:
-                  summary: Explicit null, empty, unknown, or discovery-supplied registration
-                  value:
-                    error: validation failed
-                    message: invalid client_registration
-                incompatible_client_registration:
-                  summary: Registration and authentication method do not match
-                  value:
-                    error: validation failed
-                    message: incompatible client registration and authentication method
         '404':
           $ref: '#/components/responses/NotFoundError'
         '409':
           description: |
-            Issuer or audience change with sessions, duplicate client identity or identifier,
-            protected-resource ownership conflict, or concurrent service modification.
-            A concurrent update leaves this request's source, credentials, and transition evidence unchanged.
-            Read the current service and reconcile the full replacement before retrying.
-            A stale If-Match on protected-resource replacement returns 412 instead.
+            A change that needs a credential write, an issuer or audience change with sessions,
+            duplicate client identity or identifier, protected-resource ownership conflict, or
+            concurrent service modification. Nothing changes.
+            After a concurrent modification, read the current service and reconcile the full
+            replacement before retrying. A stale If-Match returns 412 instead.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               examples:
+                destination_change:
+                  $ref: '#/components/examples/DestinationChange'
+                credential_block_differs:
+                  $ref: '#/components/examples/CredentialBlockDiffers'
+                flavor_google:
+                  $ref: '#/components/examples/FlavorGoogle'
+                discovery_conversion:
+                  $ref: '#/components/examples/DiscoveryConversion'
+                discovery_leave:
+                  $ref: '#/components/examples/DiscoveryLeave'
+                filesystem_binding:
+                  $ref: '#/components/examples/FilesystemBinding'
                 issuer_change_with_sessions:
                   value:
                     error: conflict
@@ -2076,10 +2100,6 @@ paths:
                   value:
                     error: conflict
                     message: duplicate_client_identity
-                manual_duplicate:
-                  value:
-                    error: conflict
-                    message: Service with client_id 'Iv1.1234567890abcdef' already exists
                 duplicate_identifier:
                   value:
                     error: conflict
@@ -2154,6 +2174,229 @@ paths:
                   value:
                     error: conflict
                     message: 'cannot delete service: 1 service account(s) are attached to it'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/services/{service-id}/credential:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      summary: Read a service's credential metadata
+      description: |
+        Returns the same `credential` block as `GET /api/services/{service-id}`, with the
+        strong ETag of the service. The response contains no secret.
+      operationId: getServiceCredential
+      tags: [Services]
+      responses:
+        '200':
+          description: The credential metadata of the service.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ServiceETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceCredentialMetadata'
+              examples:
+                stored_confidential:
+                  $ref: '#/components/examples/CredentialStoredConfidential'
+                static_public:
+                  $ref: '#/components/examples/CredentialStaticPublic'
+                cimd_confidential:
+                  $ref: '#/components/examples/CredentialCimdConfidential'
+                cimd_public:
+                  $ref: '#/components/examples/CredentialCimdPublic'
+                google:
+                  $ref: '#/components/examples/CredentialGoogle'
+                filesystem:
+                  $ref: '#/components/examples/CredentialFilesystem'
+                discovery_dcr:
+                  $ref: '#/components/examples/CredentialDiscoveryDcr'
+                set_before_5_0_0:
+                  $ref: '#/components/examples/CredentialSetBeforeUpgrade'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      summary: Replace a service's credential
+      description: |
+        States the complete resulting credential. Nothing is kept by omission:
+        `credential_source` is required, a mode with an operator client ID requires `client_id`,
+        and a mode that stores a secret requires a non-empty `client_secret`. A body with only a
+        secret answers `400`.
+
+        `If-Match` is required and is checked before the body is read. A request that is both
+        invalid and stale answers `400`.
+
+        An accepted write changes no configuration member, except:
+
+        - `issuer_uri` and `endpoints`, when the request names them: with source `stored` and a
+          secret, with source `filesystem`, or with a change of `oauth2_flavor` away from
+          `google`. Endpoints are resolved as a configuration write resolves them.
+        - `oauth2_flavor`, when the request states a change to or from `google`.
+        - the client ID, token endpoint and issuer that a Google key defines, on every write
+          that carries a key.
+        - `canonical_id`, when a request with source `filesystem` names it.
+        - the discovery state of a discovery-backed service, which the write ends.
+
+        The broker does not compare the submitted secret with the stored one. Each accepted
+        write sets `changed_at`, changes the ETag and writes one audit record.
+
+        **Effect on user sessions**: The write rewrites no session. When it changes the stored
+        client ID, including a switch between `static` and `cimd` or from `filesystem` to
+        `stored`, every session that was not established with the new client ID is invalid from
+        that commit on. Affected users connect the service again; agents receive `invalid_grant`
+        with a reconnection `error_uri` until they do. A change back to an earlier client ID does
+        not restore those sessions. A change to `filesystem` invalidates nothing at commit; the
+        broker compares each session with the client-ID file when the session is next used.
+        Secret rotation with the same client ID invalidates nothing.
+      operationId: replaceServiceCredential
+      tags: [Services]
+      parameters:
+        - $ref: '#/components/parameters/ServiceUuid'
+        - $ref: '#/components/parameters/CredentialIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCredentialWriteRequest'
+            examples:
+              rotate_secret:
+                summary: Rotate the secret of a stored confidential client
+                value:
+                  credential_source: stored
+                  client_registration: static
+                  client_id: Iv1.1234567890abcdef
+                  client_secret: synthetic-secret-2026-12
+              move_token_destination:
+                summary: Supply the secret again for a new token endpoint
+                value:
+                  credential_source: stored
+                  client_registration: static
+                  client_id: atlas-broker
+                  client_secret: synthetic-atlas-secret
+                  issuer_uri: https://atlas.example.com
+                  endpoints:
+                    authorize_endpoint: https://atlas.example.com/authorize
+                    token_endpoint: https://login.atlas.example.com/token
+              to_filesystem:
+                summary: Use mounted credential files
+                value:
+                  credential_source: filesystem
+              rebind_filesystem:
+                summary: Bind a filesystem service to the credential files of another canonical ID
+                value:
+                  credential_source: filesystem
+                  canonical_id: files-b
+              to_public:
+                summary: Become a static public client
+                value:
+                  credential_source: stored
+                  client_registration: static
+                  token_endpoint_auth_method: none
+                  client_id: atlas-public
+              to_cimd_confidential:
+                summary: Use the broker-hosted client metadata document with private_key_jwt
+                value:
+                  credential_source: stored
+                  client_registration: cimd
+                  token_endpoint_auth_method: private_key_jwt
+              to_cimd_public:
+                summary: Use the broker-hosted client metadata document as a public client
+                value:
+                  credential_source: stored
+                  client_registration: cimd
+                  token_endpoint_auth_method: none
+              google_key:
+                summary: Replace the JSON key of a Google-flavor service
+                value:
+                  credential_source: stored
+                  client_secret: '{"type":"service_account","client_id":"100000000000000000001","client_email":"broker@synthetic-project.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token","private_key":"synthetic"}'
+              to_google:
+                summary: Convert a standard-flavor service to Google flavor
+                value:
+                  credential_source: stored
+                  oauth2_flavor: google
+                  issuer_uri: https://oauth2.googleapis.com
+                  client_secret: '{"type":"service_account","client_id":"100000000000000000001","client_email":"broker@synthetic-project.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token","private_key":"synthetic"}'
+              from_google:
+                summary: Convert a Google-flavor service to a standard confidential client
+                value:
+                  credential_source: stored
+                  oauth2_flavor: standard
+                  client_registration: static
+                  client_id: atlas-broker
+                  client_secret: synthetic-atlas-secret
+                  issuer_uri: https://atlas.example.com
+                  endpoints:
+                    authorize_endpoint: https://atlas.example.com/authorize
+                    token_endpoint: https://atlas.example.com/token
+      responses:
+        '200':
+          description: The credential was replaced. The body is the new credential metadata.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ServiceETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceCredentialMetadata'
+              examples:
+                rotated:
+                  value:
+                    credential_source: stored
+                    client_registration: static
+                    token_endpoint_auth_method: null
+                    client_id: Iv1.1234567890abcdef
+                    secret_stored: true
+                    managed_by: operator
+                    changed_at: '2026-12-13T11:05:00Z'
+        '400':
+          description: |
+            The request is malformed, `If-Match` is weak or malformed, or the stated credential
+            breaks a rule. Nothing changes. The message names a member or a rule and never
+            repeats a submitted value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                placeholder:
+                  value:
+                    error: validation failed
+                    message: client_secret must not be a redaction placeholder
+                source_missing:
+                  value:
+                    error: validation failed
+                    message: credential_source is required
+                combination:
+                  value:
+                    error: validation failed
+                    message: token_endpoint_auth_method private_key_jwt requires client_registration cimd
+                canonical_path:
+                  value:
+                    error: validation failed
+                    message: a credential write addresses the service by its UUID
+        '401':
+          $ref: '#/components/responses/OperatorRequired'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: |
+            A rule on stored state refuses the write: user sessions exist for a changed issuer,
+            audience or discovery state, or no usable CIMD client key exists. Nothing changes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/CredentialPreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -2552,17 +2795,17 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
     put:
-      summary: Rotate the credential, change the ceiling or rename
+      summary: Change the ceiling, the metadata or the name
       description: |
         - `scopes` is required and replaces the ceiling.
-        - `credential`, when present, replaces the stored credential in place; the summary,
-          fingerprint and status are recomputed. When omitted, the stored credential is kept.
+        - `credential` is refused with `400`, with any JSON value. Use
+          `PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential`.
         - `canonical_id`, when present and different, renames the account within the service.
           When omitted, it is kept.
         - `kind`, when present, must equal the account's kind.
         - `metadata`, when present, replaces both maps; a missing `labels` or `annotations`
           member means empty, and `{}` clears both. When omitted, the stored metadata is kept.
-          A metadata change increments the ETag and does not re-encrypt the credential.
+          A metadata change increments the ETag.
         - `null` is not accepted for any member.
         - The request body is at most 512 KiB.
 
@@ -2583,12 +2826,9 @@ paths:
             schema:
               $ref: '#/components/schemas/ServiceAccountUpdateRequest'
             examples:
-              rotate_and_widen:
+              widen:
                 value:
                   scopes: [read, write]
-                  credential:
-                    format: signed_jwt
-                    jwt: eyJ...T2
               ceiling_only:
                 value:
                   scopes: [read]
@@ -2658,6 +2898,92 @@ paths:
                 message: service account is linked by an agent
         '412':
           $ref: '#/components/responses/ServiceAccountPreconditionFailed'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/services/{service-id}/service-accounts/{service-account-id}/credential:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+      - $ref: '#/components/parameters/ServiceAccountId'
+    get:
+      summary: Read a service account's credential summary
+      description: Returns the credential summary and the strong ETag of the account. Never the JWT.
+      operationId: getServiceAccountCredential
+      tags: [Service Accounts]
+      responses:
+        '200':
+          description: The credential summary.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ServiceAccountETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialSummary'
+              examples:
+                signed_jwt:
+                  value:
+                    format: signed_jwt
+                    use: access_token
+                    iss: https://idp.example.com
+                    sub: triage-bot
+                    kid: 2026-11
+                    exp: 1798675200
+                    fingerprint: SHA256:fhbwk8g0dDlEiuXzadc7Ytx+R1pSlxRBBNgzBxN+3UQ
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/OperatorRequired'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      summary: Replace a service account's credential
+      description: |
+        Takes the credential document that create takes, applies the same validation and
+        recomputes the summary, the fingerprint and the status. The account keeps its ID, name,
+        kind, ceiling and metadata. `If-Match` is required. A valid request that repeats the stored
+        credential answers `200` with the same ETag and changes nothing; an expired repeated JWT
+        fails validation and answers `400`.
+      operationId: replaceServiceAccountCredential
+      tags: [Service Accounts]
+      parameters:
+        - $ref: '#/components/parameters/ServiceUuid'
+        - $ref: '#/components/parameters/ServiceAccountUuid'
+        - $ref: '#/components/parameters/CredentialIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceAccountCredential'
+            examples:
+              signed_jwt:
+                value:
+                  format: signed_jwt
+                  use: access_token
+                  jwt: eyJ...T2
+      responses:
+        '200':
+          description: The new credential summary, or the unchanged one for a repeated credential.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ServiceAccountETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialSummary'
+        '400':
+          $ref: '#/components/responses/ServiceAccountValidationError'
+        '401':
+          $ref: '#/components/responses/OperatorRequired'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/ServiceAccountPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/CredentialPreconditionRequired'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -3884,8 +4210,8 @@ components:
       description: |
         Required when a service update request includes `protected_resources`, because that field replaces
         the complete set. Supply the current strong service ETag from a prior GET or protected-resource
-        collection GET. Omit it only when `protected_resources` is omitted or `null`; a missing required
-        header returns 428 and a stale value returns 412.
+        collection GET. It is optional when `protected_resources` is omitted or `null`. A missing required
+        header returns 428, a weak or malformed value returns 400, and a stale value returns 412.
       schema:
         type: string
 
@@ -3951,6 +4277,39 @@ components:
       schema:
         type: string
       example: '"1"'
+    ServiceUuid:
+      name: service-id
+      in: path
+      required: true
+      description: |
+        The UUID of the service. A credential write does not accept a canonical ID: a canonical
+        ID answers `400`, because a name can pass to a new entity that starts at the same
+        version (FR-037). Overrides the path-level `ServiceId` on the credential writes.
+      schema:
+        type: string
+        format: uuid
+      example: 770e8400-e29b-41d4-a716-446655440002
+    ServiceAccountUuid:
+      name: service-account-id
+      in: path
+      required: true
+      description: The UUID of the service account. A canonical ID answers `400` (FR-037).
+      schema:
+        type: string
+        format: uuid
+      example: 990e8400-e29b-41d4-a716-446655440031
+    CredentialIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: |
+        The strong ETag of the entity from its last read, for example `"8"`. Required on every
+        credential write. Absent answers `428`; weak or malformed answers `400`; stale answers
+        `412`.
+      schema:
+        type: string
+        pattern: '^"[1-9][0-9]*"$'
+      example: '"8"'
 
   headers:
     AgentSelfGrantETag:
@@ -3976,6 +4335,12 @@ components:
       schema:
         type: string
       example: '"1"'
+    ServiceETag:
+      description: Strong ETag of the service. Configuration writes and credential writes change it.
+      schema:
+        type: string
+        pattern: '^"[1-9][0-9]*"$'
+      example: '"9"'
 
   schemas:
     ServiceAccountLinks:
@@ -4680,123 +5045,63 @@ components:
         client identifier URL. This field never selects token-endpoint authentication.
       example: static
 
-    ServiceCredentialMetadataBoundary:
-      type: object
-      description: File paths belong only to operator configuration. The source-transition marker is internal, not administrative input or output.
-      not:
-        anyOf:
-          - required: [client_id_file]
-          - required: [client_secret_file]
-          - required: [credential_files]
-          - required: [credential_source_transitioned]
-
-    FilesystemServiceFields:
+    ServiceCredentialMetadata:
       type: object
       description: |
-        Eligible filesystem credentials require neither inline field. Presence alone is invalid,
-        including null or empty input. Only standard/GitHub shared-secret authentication is eligible.
-        Creation and responses require canonical_id. An update can omit it to preserve the current ID,
-        but the resulting filesystem service must retain a valid canonical ID.
+        Credential Metadata: the non-secret view of a Service Credential. Read-only. It
+        contains no secret, no placeholder, no digest of a secret, and no file path. The Service
+        Credential itself, which includes the secret, has no response schema.
+      required: [credential_source, client_registration, token_endpoint_auth_method, secret_stored, managed_by, changed_at]
+      additionalProperties: false
       properties:
-        discovery:
-          type: object
-          properties:
-            resource_url:
-              type: string
-              nullable: true
-              enum: [null]
-        canonical_id:
+        credential_source:
           type: string
-          minLength: 1
-          maxLength: 128
-          pattern: '^[A-Za-z0-9._-]+$'
-          not:
-            anyOf:
-              - pattern: '^[0-9A-Fa-f]{32}$'
-              - pattern: '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
-              - pattern: '^[A-Za-z0-9._-][0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}[A-Za-z0-9._-]$'
+          enum: [stored, filesystem]
         client_registration:
-          type: string
-          enum: [static]
+          $ref: '#/components/schemas/ClientRegistration'
         token_endpoint_auth_method:
           type: string
           nullable: true
-          enum: [null]
-        oauth2_flavor:
+          enum: [none, private_key_jwt, client_secret_basic, client_secret_post, null]
+          description: |
+            `null` for a confidential client that uses the provider default.
+            `client_secret_basic` and `client_secret_post` occur only for a discovery-backed
+            client.
+        client_id:
           type: string
-          enum: [standard, github]
-      not:
-        anyOf:
-          - required: [client_id]
-          - required: [client_secret]
+          description: |
+            The client ID in use. Absent for `filesystem`. For `cimd` it is the broker-hosted
+            client identifier URL. For Google flavor it is the client ID that the key defines.
+        secret_stored:
+          type: boolean
+          description: Whether the broker stores secret material for this service.
+        managed_by:
+          type: string
+          enum: [operator, discovery]
+          description: |
+            `discovery` when protected-resource discovery selected or registered the client.
+            `operator` otherwise.
+        changed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When the credential last changed. `null` for a credential that was set before Admin
+            API 5.0.0. A configuration write of an operator-managed service never changes it.
 
-    StoredServiceCredentialsRequest:
-      type: object
-      description: Stored manual credentials and broker-selected protected-resource clients.
-      oneOf:
-        - title: Manual stored credentials
-          allOf:
-            - $ref: '#/components/schemas/ManualStoredServiceCredentialsRequest'
-          properties:
-            discovery:
-              type: object
-              properties:
-                resource_url:
-                  type: string
-                  nullable: true
-                  enum: [null]
-        - title: Protected-resource discovery
-          type: object
-          required: [discovery]
-          not:
-            required: [client_registration]
-          properties:
-            discovery:
-              type: object
-              required: [resource_url, enable_discovery]
-              properties:
-                enable_discovery:
-                  type: boolean
-                  enum: [true]
-                resource_url:
-                  type: string
-                  format: uri
-                metadata_url:
-                  type: string
-                  nullable: true
-                  enum: [null]
-                client_method:
-                  type: string
-                  nullable: true
-                  enum: [null]
-            oauth2_flavor:
-              type: string
-              enum: [standard]
-            token_endpoint_auth_method:
-              type: string
-              nullable: true
-              enum: [null]
-            client_id:
-              type: string
-              nullable: true
-              enum: ['', null]
-            client_secret:
-              type: string
-              nullable: true
-              enum: ['', null]
-            endpoints:
-              type: object
-              nullable: true
-              enum: [null]
-
-    ManualStoredServiceCredentialsRequest:
-      type: object
-      description: Manual stored credentials. Registration and authentication form four valid combinations.
-      oneOf:
-        - title: Stored shared-secret authentication
-          type: object
+    ServiceCredentialModeMembers:
+      description: |
+        The members that each credential mode needs, and the members that it refuses. For a public
+        or CIMD client, a null or an empty `client_secret` has the meaning of an omitted one, and
+        so has a null or an empty `client_id` of a CIMD client. A filesystem client accepts neither
+        member with any value.
+      anyOf:
+        - title: Static confidential client, or a Google service-account key
           required: [client_secret]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             client_registration:
               type: string
               enum: [static]
@@ -4804,119 +5109,201 @@ components:
               type: string
               nullable: true
               enum: [null]
+            client_id:
+              type: string
+              minLength: 1
             client_secret:
               type: string
               minLength: 1
-          oneOf:
-            - title: Standard or GitHub credentials
-              type: object
-              required: [client_id]
-              properties:
-                oauth2_flavor:
-                  type: string
-                  enum: [standard, github]
-                client_id:
-                  type: string
-                  minLength: 1
-            - title: Google service account credentials
-              type: object
-              required: [oauth2_flavor]
-              properties:
-                oauth2_flavor:
-                  type: string
-                  enum: [google]
-        - title: Stored static public authentication
-          type: object
+        - title: Static public client
           required: [token_endpoint_auth_method, client_id]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             client_registration:
               type: string
               enum: [static]
             token_endpoint_auth_method:
               type: string
               enum: [none]
-            oauth2_flavor:
-              type: string
-              enum: [standard, github]
             client_id:
               type: string
               minLength: 1
             client_secret:
               type: string
               nullable: true
-              enum: ['', null]
-        - title: Stored CIMD public authentication
-          type: object
+              maxLength: 0
+        - title: CIMD public client
           required: [client_registration, token_endpoint_auth_method]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             client_registration:
               type: string
               enum: [cimd]
             token_endpoint_auth_method:
               type: string
               enum: [none]
-            oauth2_flavor:
-              type: string
-              enum: [standard, github]
             client_id:
               type: string
               nullable: true
-              enum: [null]
+              maxLength: 0
             client_secret:
               type: string
               nullable: true
-              enum: ['', null]
-        - title: Stored CIMD confidential authentication
-          type: object
+              maxLength: 0
+        - title: CIMD confidential client
           required: [token_endpoint_auth_method]
           properties:
+            credential_source:
+              type: string
+              enum: [stored]
             client_registration:
               type: string
               enum: [cimd]
             token_endpoint_auth_method:
               type: string
               enum: [private_key_jwt]
-            oauth2_flavor:
-              type: string
-              enum: [standard, github]
             client_id:
               type: string
               nullable: true
-              enum: [null]
+              maxLength: 0
             client_secret:
               type: string
               nullable: true
-              enum: ['', null]
-
-    ManualStoredServiceSecretRetentionRequest:
-      type: object
-      description: Manual stored static confidential PUT with an absent secret. The broker checks the stored service and resolved endpoint at runtime.
-      required: [client_id]
-      properties:
-        client_id:
-          type: string
-          minLength: 1
-        client_secret:
-          type: string
-          nullable: true
-          enum: ['', null]
-        client_registration:
-          type: string
-          enum: [static]
-        token_endpoint_auth_method:
-          type: string
-          nullable: true
-          enum: [null]
-        oauth2_flavor:
-          type: string
-          enum: [standard, github]
-        discovery:
-          type: object
+              maxLength: 0
+        - title: Filesystem client
+          required: [credential_source]
           properties:
-            resource_url:
+            credential_source:
+              type: string
+              enum: [filesystem]
+            client_registration:
+              type: string
+              enum: [static]
+            token_endpoint_auth_method:
               type: string
               nullable: true
               enum: [null]
+          not:
+            anyOf:
+              - required: [client_id]
+              - required: [client_secret]
+
+    ServiceCredentialCreateRequest:
+      type: object
+      description: |
+        The first credential of a service. The defaults of create apply: an omitted
+        `credential_source` selects `stored`, and an omitted `client_registration` resolves to
+        `cimd` for `private_key_jwt` and to `static` otherwise.
+      allOf:
+        - $ref: '#/components/schemas/ServiceCredentialModeMembers'
+      additionalProperties: false
+      properties:
+        credential_source:
+          type: string
+          enum: [stored, filesystem]
+          default: stored
+        client_registration:
+          $ref: '#/components/schemas/ClientRegistration'
+        token_endpoint_auth_method:
+          type: string
+          nullable: true
+          enum: [none, private_key_jwt, null]
+          description: Omitted or `null` for a client that authenticates with a client secret.
+        client_id:
+          type: string
+          nullable: true
+          description: |
+            Required for a static client with source `stored`, except Google flavor. Omitted or
+            `null` for a CIMD client.
+        client_secret:
+          type: string
+          nullable: true
+          writeOnly: true
+          description: |
+            Required for a static confidential client with source `stored`. For Google flavor
+            it carries the service-account JSON key. A static public client and a CIMD client
+            accept it omitted, `null` or empty. The exact text `REDACTED` is refused.
+
+    ServiceCredentialWriteRequest:
+      type: object
+      description: |
+        The complete resulting credential of a service. One closed object: the credential
+        members share their definitions with `ServiceCredentialCreateRequest`, and the
+        destination, flavor and binding members exist only here. Create refuses them inside its
+        `credential` member.
+      required: [credential_source]
+      allOf:
+        - $ref: '#/components/schemas/ServiceCredentialModeMembers'
+      additionalProperties: false
+      properties:
+        credential_source:
+          type: string
+          enum: [stored, filesystem]
+          description: Required. Nothing is kept by omission.
+        client_registration:
+          $ref: '#/components/schemas/ClientRegistration'
+        token_endpoint_auth_method:
+          $ref: '#/components/schemas/ServiceCredentialCreateRequest/properties/token_endpoint_auth_method'
+        client_id:
+          $ref: '#/components/schemas/ServiceCredentialCreateRequest/properties/client_id'
+        client_secret:
+          $ref: '#/components/schemas/ServiceCredentialCreateRequest/properties/client_secret'
+        issuer_uri:
+          type: string
+          format: uri
+          description: |
+            A new issuer. Accepted with source `stored` and a non-empty `client_secret`, with
+            source `filesystem`, or with a change of `oauth2_flavor` away from `google`. A write
+            with a Google key keeps an omitted issuer, and the scheme and host of the issuer must
+            equal those of `token_uri` in the key.
+        endpoints:
+          allOf:
+            - $ref: '#/components/schemas/OAuth2EndpointsRequest'
+          description: New endpoints, under the rule of `issuer_uri`.
+        oauth2_flavor:
+          type: string
+          enum: [standard, github, google]
+          description: |
+            Accepted only to state a change to or from `google`. A change between `standard`
+            and `github` is a configuration write. A change away from `google` needs
+            `issuer_uri` and `endpoints`.
+        canonical_id:
+          type: string
+          description: |
+            The binding key of a filesystem service. Accepted only with source `filesystem`.
+            The service's `canonical_id` becomes this value in the same write.
+
+    ServiceCredentialEcho:
+      type: object
+      description: |
+        A `credential` block that a configuration write repeats from a read response. Every
+        member is optional. The broker compares the stated `credential_source`,
+        `client_registration`, `token_endpoint_auth_method` and `client_id` with the stored state
+        and answers `409` on a difference. It ignores `secret_stored`, `managed_by`,
+        `changed_at` and any other non-secret member. It has no secret member: `client_secret`
+        here answers `400`, and the schema refuses it.
+      additionalProperties: true
+      not:
+        required: [client_secret]
+      properties:
+        credential_source:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/credential_source'
+        client_registration:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/client_registration'
+        token_endpoint_auth_method:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/token_endpoint_auth_method'
+        client_id:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/client_id'
+        secret_stored:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/secret_stored'
+        managed_by:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/managed_by'
+        changed_at:
+          $ref: '#/components/schemas/ServiceCredentialMetadata/properties/changed_at'
 
     AgentIconSvg:
       allOf:
@@ -4967,94 +5354,45 @@ components:
     Service:
       type: object
       description: |
-        Source-aware representation for list, get, create, and update responses.
-        Stored services always include client_id. Static confidential responses include only REDACTED,
-        while static public, CIMD, and DCR responses omit client_secret. Filesystem responses omit both inline fields.
-        This representation never resolves files or returns file paths, values, or transition evidence.
+        Representation for list, get, create, and update responses. The `credential` block is
+        the non-secret Credential Metadata. No response contains a client secret or a placeholder,
+        a file path, a file value, or internal source-transition evidence.
+        A filesystem service always has a canonical_id.
         Configured icon_svg is the exact accepted source. The server omits the property when no icon is configured.
-      allOf:
-        - $ref: '#/components/schemas/ServiceCredentialMetadataBoundary'
-      oneOf:
-        - title: Stored service response
+      not:
+        anyOf:
+          - required: [client_secret]
+          - required: [client_id]
+          - required: [credential_source]
+          - required: [client_registration]
+          - required: [token_endpoint_auth_method]
+      anyOf:
+        - title: Stored credential
           type: object
-          required: [client_id]
           properties:
-            credential_source:
-              type: string
-              enum: [stored]
-          oneOf:
-            - title: Stored confidential redaction
-              type: object
-              required: [client_secret]
-              properties:
-                client_registration:
-                  type: string
-                  enum: [static]
-                token_endpoint_auth_method:
-                  type: string
-                  nullable: true
-                  enum: [null]
-                discovery:
-                  type: object
-                  properties:
-                    client_method:
-                      type: string
-                      nullable: true
-                      enum: [null]
-                client_secret:
-                  type: string
-                  enum: [REDACTED]
-            - title: Stored static public or DCR service
+            credential:
               type: object
               properties:
-                client_registration:
+                credential_source:
                   type: string
-                  enum: [static]
-                token_endpoint_auth_method:
-                  type: string
-                  enum: [none, client_secret_basic, client_secret_post]
-                discovery:
-                  type: object
-                  properties:
-                    client_method:
-                      type: string
-                      nullable: true
-                      enum: [dcr, null]
-              not:
-                required: [client_secret]
-            - title: Stored CIMD public or confidential service
-              type: object
-              properties:
-                client_registration:
-                  type: string
-                  enum: [cimd]
-                token_endpoint_auth_method:
-                  type: string
-                  enum: [none, private_key_jwt]
-                discovery:
-                  type: object
-                  properties:
-                    client_method:
-                      type: string
-                      nullable: true
-                      enum: [cimd, null]
-              not:
-                required: [client_secret]
-        - title: Filesystem service response
+                  enum: [stored]
+        - title: Filesystem credential
           type: object
           required: [canonical_id]
           properties:
-            credential_source:
+            canonical_id:
               type: string
-              enum: [filesystem]
-          allOf:
-            - $ref: '#/components/schemas/FilesystemServiceFields'
+              minLength: 1
+            credential:
+              type: object
+              properties:
+                credential_source:
+                  type: string
+                  enum: [filesystem]
       required:
         - id
         - display_name
-        - credential_source
-        - client_registration
-        - token_endpoint_auth_method
+        - credential
         - oauth2_flavor
         - issuer_uri
         - discovery
@@ -5062,18 +5400,9 @@ components:
         - created_at
         - updated_at
       properties:
-        credential_source:
-          type: string
-          enum: [stored, filesystem]
-          description: Registered credential source. Reported without resolving files.
-          readOnly: true
-        client_registration:
+        credential:
           allOf:
-            - $ref: '#/components/schemas/ClientRegistration'
-          description: |
-            Resolved client identifier source. Present on every service response.
-            `cimd` uses the broker-hosted client identifier URL. Hosted CIMD discovery reports `cimd`.
-            DCR discovery reports `static`. `discovery.client_method` remains the discovery method.
+            - $ref: '#/components/schemas/ServiceCredentialMetadata'
           readOnly: true
         id:
           type: string
@@ -5098,54 +5427,6 @@ components:
             - $ref: '#/components/schemas/ServiceIconSvg'
           readOnly: true
           description: Exact accepted source in create, update, detail, and list responses. The server omits absent source.
-        client_id:
-          type: string
-          description: |
-            Stored OAuth2 client_id for this service. Always present in stored mode and omitted in filesystem mode.
-
-            For stored `oauth2_flavor: standard`, an operator supplies the value for static confidential
-            and static public services. For `oauth2_flavor: google`, the broker extracts it from the
-            service account JSON credential. For `client_registration: cimd`, the broker generates
-            `<enduser-public-url>/.well-known/oauth-client/<service-id>` after allocating the ID.
-            The URL stays the same while registration is `cimd`. A switch to `static` replaces the identity.
-            For discovery-backed DCR, the authorization server issues this value. The broker
-            scopes its identity to the selected `issuer_uri`; a client ID alone is not unique.
-          example: Iv1.1234567890abcdef
-        client_secret:
-          type: string
-          description: |
-            Authentication credential for a static confidential service. The meaning varies by
-            `oauth2_flavor`:
-            - **standard**: Plain OAuth2 client secret string
-            - **google**: Serialized Google service account JSON key document
-
-            **SECURITY**: Stored static confidential services return only `"REDACTED"`.
-            Static public, CIMD public, CIMD confidential, filesystem, and discovery-backed DCR
-            services omit this property entirely, even when DCR stores an encrypted secret.
-            Filesystem services also omit `client_id`. Stored encryption remains unchanged.
-            The broker never sends a stored credential in an administrative response.
-          example: REDACTED
-          readOnly: true
-        token_endpoint_auth_method:
-          type: string
-          nullable: true
-          enum: [none, private_key_jwt, client_secret_basic, client_secret_post, null]
-          readOnly: true
-          description: |
-            Client authentication method for this service's upstream token endpoint.
-
-            - `none` — the service is static public or CIMD public, as selected by
-              `client_registration`. It stores no credential and sends none upstream.
-              Authorization-code exchange uses the PKCE code verifier.
-            - `private_key_jwt` — the service is a CIMD **confidential client**. The broker assigns
-              its stable HTTPS Client ID Metadata Document URL, stores no shared secret, and
-              authenticates upstream with an ES256 client assertion from the dedicated CIMD
-              client-authentication key set.
-            - `client_secret_basic` or `client_secret_post` — a discovery-backed confidential DCR
-              client. The broker uses only the selected method and never returns its secret.
-            - `null` — the service is a **shared-secret confidential client**. Stored mode uses its
-              stored client secret. Filesystem mode uses its configured file pair at authentication.
-          example: none
         oauth2_flavor:
           type: string
           enum:
@@ -5160,11 +5441,10 @@ components:
             - **google**: Google service account JSON key; `client_id` is derived from the credential
             - **github**: GitHub OAuth2 app; scopes in token responses are comma-separated
 
-            For `google` flavor, the `client_secret` field contains a serialized Google service account
-            JSON document. The `client_id` in responses is extracted automatically from the JSON's
-            `client_id` field; it need not be provided in requests.
+            For `google` flavor, `credential.client_id` in responses is the `client_id` of the
+            Google service account JSON key; it need not be provided in requests.
 
-            If omitted, the flavor is auto-detected as `github` when the token endpoint host
+            If omitted on create, the flavor is auto-detected as `github` when the token endpoint host
             equals `github.com`; otherwise defaults to `standard`.
           example: standard
         issuer_uri:
@@ -5225,54 +5505,30 @@ components:
     ServiceCreateRequest:
       type: object
       description: |
-        For protected-resource discovery, use `discovery.resource_url` and omit endpoints,
-        client credentials, and token authentication method. The broker selects the issuer
-        and client method. An explicit `authorization_params.resource` must be a non-empty
-        absolute URI without a fragment. Direct metadata and manual requests retain their
-        existing requirements.
-        Omitted credential_source selects stored. Explicit null and unknown selectors are invalid.
-        Filesystem creation requires a valid canonical_id and neither inline credential field.
+        `credential` carries the first credential of the service. The same members at the top
+        level return `400`.
+        For protected-resource discovery, use `discovery.resource_url` and omit endpoints and
+        `credential`. The broker selects the issuer and the client. An explicit
+        `authorization_params.resource` must be a non-empty absolute URI without a fragment.
+        Direct metadata and manual requests retain their existing requirements.
+        Filesystem creation requires a valid canonical_id and neither `credential.client_id` nor
+        `credential.client_secret`.
         Registration never reads files. Missing bindings or files do not prevent registration.
         Omitted or null icon_svg creates no icon. A permitted string stores exact source.
-        Invalid icon input fails before discovery, credential changes, or persistence.
-      allOf:
-        - $ref: '#/components/schemas/ServiceCredentialMetadataBoundary'
-      oneOf:
-        - title: Stored creation (default)
-          type: object
-          properties:
-            credential_source:
-              type: string
-              enum: [stored]
-          allOf:
-            - $ref: '#/components/schemas/StoredServiceCredentialsRequest'
-        - title: Filesystem creation
-          type: object
-          required: [credential_source, canonical_id]
-          properties:
-            credential_source:
-              type: string
-              enum: [filesystem]
-          allOf:
-            - $ref: '#/components/schemas/FilesystemServiceFields'
+        Invalid icon input fails before discovery or persistence.
+      not:
+        anyOf:
+          - required: [client_secret]
+          - required: [client_id]
+          - required: [credential_source]
+          - required: [client_registration]
+          - required: [token_endpoint_auth_method]
       required:
         - display_name
         - discovery
       properties:
-        credential_source:
-          type: string
-          enum: [stored, filesystem]
-          default: stored
-          description: Omission selects stored. Null is invalid. Filesystem rejects inline fields and excluded authentication modes.
-        client_registration:
-          allOf:
-            - $ref: '#/components/schemas/ClientRegistration'
-          description: |
-            Optional on create. Omission resolves to `cimd` for `private_key_jwt`, or `static`
-            otherwise. An explicit null, empty, or unknown value returns `400`.
-            `cimd` requires `none` or `private_key_jwt` and stored, non-Google credentials.
-            `static` rejects `private_key_jwt`. Omit this field with `discovery.resource_url`.
-            The broker reports the registration selected by discovery.
+        credential:
+          $ref: '#/components/schemas/ServiceCredentialCreateRequest'
         canonical_id:
           type: string
           nullable: true
@@ -5301,9 +5557,9 @@ components:
             OAuth2 authentication variant. Defaults to `standard` if omitted.
             Auto-detected as `github` when the token endpoint host equals `github.com`.
 
-            - **standard**: Static confidential services require a non-empty plain `client_secret`;
-              static public services require `client_id`
-            - **google**: `client_secret` must be a valid Google service account JSON key (≤32 KB);
+            - **standard**: Static confidential services require a non-empty plain `credential.client_secret`;
+              static public services require `credential.client_id`
+            - **google**: `credential.client_secret` must be a valid Google service account JSON key (≤32 KB);
               `client_id` is derived from the JSON's `client_id` field and need not be provided;
               `issuer_uri` is optional; `endpoints` are derived from the service account JSON
             - **github**: Same as static confidential standard but scopes in token responses are parsed as comma-separated
@@ -5311,64 +5567,6 @@ components:
             `private_key_jwt` requires a non-credential-derived variant; `google` is rejected.
             Protected-resource discovery requires omitted or `standard` flavor.
           example: standard
-        client_id:
-          type: string
-          nullable: true
-          description: |
-            OAuth2 client_id for this service.
-
-            In stored mode, manual static `standard` or `github` clients require this field.
-            Stored `google` derives it from the service account JSON. Both CIMD methods require
-            omission or null. The broker assigns the HTTPS client identifier URL after it allocates
-            the service ID. Protected-resource discovery selects the identity.
-            Filesystem mode requires omission, including null or empty input.
-
-            For protected-resource discovery, this property must be omitted, null, or empty.
-          example: Iv1.1234567890abcdef
-        client_secret:
-          type: string
-          nullable: true
-          description: |
-            Authentication credential for a static confidential service.
-
-            The content depends on `oauth2_flavor`:
-            - **standard** / **github**: Non-empty OAuth2 client secret string
-            - **google**: Serialized Google service account JSON key document. Must contain:
-                `type` (must be `"service_account"`), `private_key` (non-empty),
-                `client_email` (non-empty), `token_uri` (non-empty), `client_id` (non-empty).
-                Maximum size: 32 KB.
-
-            **SECURITY**: Static confidential-service secrets are encrypted at rest using AES-256-GCM
-            and return only as `"REDACTED"` on read responses.
-            The literal string `"REDACTED"` in a write body is a non-empty credential, not an omission.
-
-            For manual stored services, an omitted or null `token_endpoint_auth_method` requires
-            a non-empty static secret. Manual `none` and `private_key_jwt` accept only omitted,
-            null, or empty secrets. For protected-resource discovery, this property must also
-            be omitted, null, or empty. The broker never accepts a caller-supplied DCR secret.
-            Filesystem mode requires this property to be absent, including null or empty input.
-          example: ghp_secretkey1234567890abcdef
-          writeOnly: true
-        token_endpoint_auth_method:
-          type: string
-          nullable: true
-          enum: [none, private_key_jwt, null]
-          description: |
-            Client authentication method for the upstream token endpoint. Omit it or send `null` for
-            shared-secret authentication for manual clients. Stored mode requires client_secret. Filesystem mode forbids inline credentials.
-
-            When `none`, the service is static public unless `client_registration: cimd` is explicit.
-            Static public requires `client_id`. CIMD public requires omission or null `client_id`.
-            Both reject a non-empty `client_secret` and `oauth2_flavor: google`.
-
-            When `private_key_jwt`, the service is CIMD confidential. The caller omits `client_id`
-            or sends null, and omits `client_secret` or sends null or `""`.
-            The broker rejects a non-empty value before discovery or provider traffic.
-            It assigns the HTTPS client identifier URL after it allocates the service ID.
-
-            With `discovery.resource_url`, omit or set this method to null. The broker
-            chooses one method; `client_secret_basic` and `client_secret_post` are response-only.
-          example: none
         issuer_uri:
           type: string
           format: uri
@@ -5419,85 +5617,48 @@ components:
     ServiceUpdateRequest:
       type: object
       description: |
-        Protected-resource refresh uses fresh resource and issuer metadata. An omitted
-        `issuer_uri` keeps the active issuer if still advertised. A new issuer requires
-        explicit selection and zero user sessions. Omit manual endpoints and credentials.
-        The broker keeps the exact client and token authentication methods. On a
-        discovery-backed refresh, omitted `authorization_params` keeps the map and its
-        resource source. A replacement without `resource` restores the verified resource
-        URL. On replacement with manual configuration, omission keeps the parameter map
-        but clears the discovery source and resource source marker. For a manual replacement,
-        an explicit empty map clears all parameters.
-        PUT remains a full replacement with existing documented omission exceptions.
-        Omitted, null, or empty `client_secret` keeps the stored secret of a stored static confidential service under the retention rule.
-        Omitted credential_source preserves the current source, not a stored default.
-        Explicit null and unknown selectors are invalid. The omission branch models both possible
-        request shapes; the domain validates the body against the existing source and canonical ID.
-        A resulting filesystem service rejects either inline field and requires a valid canonical ID.
-        An explicit stored-to-filesystem transition atomically removes both credentials and records
-        irreversible internal transition evidence. The reverse requires explicitly supplied non-empty
-        client_id and client_secret, with encryption before the atomic update. Files never supply them.
-        Invalid input or a version conflict preserves the entire previous state. No administrative
-        operation reads files. Existing If-Match requirements remain unchanged.
+        The configuration write owns `display_name`, `canonical_id`, `icon_svg`, `oauth2_flavor`
+        (`standard`, `github`), `issuer_uri`, `discovery`, `endpoints`, `scopes`,
+        `protected_resources`, `authorization_params` and `metadata`.
+
+        Refused with `400`: a top-level `client_secret`, `client_id`, `credential_source`,
+        `client_registration` or `token_endpoint_auth_method`, and `credential.client_secret`,
+        with any JSON value. Operator-owned `metadata` keys are not refused.
+
+        A body built from a read response may contain `credential`. The broker never applies
+        it. It compares the `credential_source`, `client_registration`,
+        `token_endpoint_auth_method` and `client_id` that the block states with the stored
+        state and answers `409` on a difference. It ignores `secret_stored`, `managed_by`,
+        `changed_at`, `id`, `created_at` and `updated_at`.
+
+        Discovery-backed writes must still omit read-only `endpoints` and `discovery.client_method`.
+        They should omit an unchanged `authorization_params`: a stated `resource` pins the audience.
+        A protected-resource refresh uses fresh resource and issuer metadata. The broker keeps
+        the exact client and token authentication methods.
         Omitted icon_svg preserves the current source. Explicit null clears it. A permitted string replaces it exactly.
-        Invalid icon input preserves all service properties and fails before discovery, credential changes, or persistence.
-        An icon-only change in an otherwise valid full replacement does not require If-Match.
-      allOf:
-        - $ref: '#/components/schemas/ServiceCredentialMetadataBoundary'
-      oneOf:
-        - title: Explicit stored update
-          type: object
-          required: [credential_source]
-          properties:
-            credential_source:
-              type: string
-              enum: [stored]
-          oneOf:
-            - $ref: '#/components/schemas/StoredServiceCredentialsRequest'
-            - $ref: '#/components/schemas/ManualStoredServiceSecretRetentionRequest'
-        - title: Explicit filesystem update
-          type: object
-          required: [credential_source]
-          properties:
-            credential_source:
-              type: string
-              enum: [filesystem]
-          allOf:
-            - $ref: '#/components/schemas/FilesystemServiceFields'
-        - title: Preserve existing source
-          type: object
-          not:
-            required: [credential_source]
-          oneOf:
-            - $ref: '#/components/schemas/StoredServiceCredentialsRequest'
-            - $ref: '#/components/schemas/ManualStoredServiceSecretRetentionRequest'
-            - $ref: '#/components/schemas/FilesystemServiceFields'
+        Invalid icon input preserves all service properties and fails before discovery or persistence.
+      not:
+        anyOf:
+          - required: [client_secret]
+          - required: [client_id]
+          - required: [credential_source]
+          - required: [client_registration]
+          - required: [token_endpoint_auth_method]
       required:
         - display_name
         - discovery
       properties:
-        credential_source:
-          type: string
-          enum: [stored, filesystem]
-          description: Omission preserves the existing source. Explicit null is invalid. No creation default applies to PUT.
-        client_registration:
+        credential:
           allOf:
-            - $ref: '#/components/schemas/ClientRegistration'
-          description: |
-            Optional on full-replacement PUT. Omission resolves to `cimd` for `private_key_jwt`,
-            or `static` otherwise; it never preserves the existing registration.
-            An explicit null, empty, or unknown value returns `400`.
-            A CIMD public replacement must send `cimd` again. Without it, the request resolves
-            to `static` and fails unless the caller supplies a static `client_id`.
-            Omit this field with `discovery.resource_url`. The broker keeps or selects the
-            discovery-backed registration from the selected client method.
+            - $ref: '#/components/schemas/ServiceCredentialEcho'
+          description: Accepted as an echo of a read response, whole or in part. Compared, never applied.
         canonical_id:
           type: string
           nullable: true
           minLength: 1
           maxLength: 128
           pattern: '^[A-Za-z0-9._-]+$'
-          description: Omission preserves the current ID. Null clears it only in stored mode. Filesystem mode requires a valid resulting ID.
+          description: Omission preserves the current ID. Null clears it only in stored mode. A change on a filesystem service returns `409`.
           example: github-prod
         display_name:
           type: string
@@ -5515,100 +5676,21 @@ components:
             - standard
             - google
             - github
-          default: standard
           description: |
-            OAuth2 authentication variant. Defaults to `standard` if omitted.
-            Auto-detected as `github` when the token endpoint host equals `github.com`.
-
-            - **standard**: Static confidential services require a non-empty plain `client_secret`
-              unless the retention rule applies. Static public services require `client_id`
-            - **google**: `client_secret` must be a valid Google service account JSON key (≤32 KB);
-              `client_id` is derived from the JSON's `client_id` field and need not be provided;
-              `issuer_uri` is optional; `endpoints` are derived from the service account JSON
-            - **github**: Same as static confidential standard but scopes in token responses are parsed as comma-separated
-
-            `private_key_jwt` requires a non-credential-derived variant; `google` is rejected.
+            OAuth2 authentication variant. Omission keeps the stored flavor. A change between
+            `standard` and `github` is a configuration write. A change to or from `google` returns
+            `409`; use `PUT /api/services/{service-id}/credential`.
             Protected-resource discovery requires omitted or `standard` flavor.
           example: standard
-        client_id:
-          type: string
-          nullable: true
-          description: |
-            OAuth2 client_id for this service.
-
-            In stored mode, manual static `standard` or `github` clients require this field.
-            Stored `google` derives it from the service account JSON. Both CIMD methods require
-            omission or null. The broker assigns the same HTTPS client identifier URL while
-            registration stays `cimd`. Protected-resource discovery keeps or selects the identity.
-            Filesystem mode requires omission. A filesystem-to-stored transition requires an explicit
-            non-empty value.
-
-            For protected-resource discovery, this property must be omitted, null, or empty.
-          example: Iv1.1234567890abcdef
-        client_secret:
-          type: string
-          nullable: true
-          description: |
-            Authentication credential for a static confidential service. Provide a new value to rotate.
-
-            The content depends on `oauth2_flavor`:
-            - **standard** / **github**: Non-empty OAuth2 client secret string
-            - **google**: Serialized Google service account JSON key document (≤32 KB)
-
-            **SECURITY**: Static confidential-service secrets are encrypted at rest and never returned
-            in responses.
-
-            For manual stored services, omission, null, or an empty string keeps the encrypted secret
-            only under the stored client secret retention rule. The client ID, issuer, and resolved
-            token endpoint must remain unchanged. Google flavor is excluded. `"REDACTED"` remains
-            a literal new credential, not an instruction to keep the stored value.
-            Manual public and CIMD modes accept omitted, null, or empty values. Protected-resource
-            updates also require an omitted, null, or empty value and keep eligible DCR credentials.
-            Filesystem mode forbids this property, including null or empty input.
-            Returning to stored requires an explicit non-empty secret.
-          example: ghp_newsecretkey9876543210zyxwvu
-          writeOnly: true
-        token_endpoint_auth_method:
-          type: string
-          nullable: true
-          enum: [none, private_key_jwt, null]
-          description: |
-            Client authentication method for the upstream token endpoint. This request retains the
-            existing full-replacement semantics: the method is evaluated from the complete replacement
-            request. Omit this property, or send `null`, for shared-secret authentication.
-            Manual stored mode requires a non-empty client_secret unless the retention rule applies.
-            Filesystem mode forbids inline credentials.
-            When `none`, the service is static public unless `client_registration: cimd` is explicit.
-            Static public requires `client_id`. CIMD public requires omission or null `client_id`.
-            Both accept omitted, null, or empty `client_secret` and reject Google flavor.
-            A valid update removes any stored secret.
-
-            When `private_key_jwt`, the service is CIMD confidential. Omit `client_id` or send null.
-            Omit `client_secret` or send null or `""`. The broker rejects a non-empty value before
-            provider traffic. A switch to this mode requires a usable CIMD client-authentication key.
-
-            CIMD confidential and CIMD public keep the same client identifier URL when switching.
-            A switch from `static` to `cimd` replaces the operator ID with the broker URL.
-            The broker removes a stored secret only after the full replacement validates.
-            A switch from `cimd` to `static` requires an operator `client_id`.
-            Static confidential also requires a new non-empty `client_secret`.
-            The old hosted document returns `404` after a switch to `static`.
-            Providers can cache the previous document for up to 300 seconds.
-            The broker never retries token acquisition with another method after provider rejection.
-
-            With `discovery.resource_url`, omit or set the method to null. The broker
-            keeps the exact active method. Basic and POST DCR modes are response-only.
-          example: none
         issuer_uri:
           type: string
           format: uri
           description: |
             OAuth2 issuer URI.
 
-            Required for manual standard services and HTTPS. For protected-resource
-            discovery, omission keeps the active issuer if fresh metadata advertises it.
+            HTTPS. Omission keeps the stored issuer. A change on a service with an operator
+            secret returns `409`. For protected-resource discovery, omission keeps the active issuer if fresh metadata advertises it.
             A different issuer needs explicit selection and zero user sessions.
-            Google retains its existing service-account rules.
           example: https://github.com
         discovery:
           $ref: '#/components/schemas/DiscoveryConfigRequest'
@@ -5636,8 +5718,7 @@ components:
         authorization_params:
           type: object
           description: |
-            Provider parameters. Omission preserves the map, including on replacement with
-            manual configuration. For a manual replacement, an explicit empty object clears
+            Provider parameters. Omission preserves the map. For a manual service, an explicit empty object clears
             the map. For discovery-backed services, a replacement with `resource` sets an
             explicit absolute URI without a fragment. A replacement without `resource`
             clears the override and restores the verified resource URL, including when the
@@ -6137,9 +6218,9 @@ components:
       type: object
       additionalProperties: false
       description: |
-        Shared shape of the create and update request. `kind` selects which credential formats
-        are accepted (see the table in the API description). Members that a later kind adds
-        (#474-#477) extend this schema without changing the `jwt_bearer` shape.
+        The create request. `kind` selects which credential formats are accepted (see the table
+        in the API description). Members that a later kind adds (#474-#477) extend this schema
+        without changing the `jwt_bearer` shape.
       properties:
         canonical_id:
           type: string
@@ -6167,10 +6248,31 @@ components:
         - type: object
           required: [canonical_id, kind, scopes, credential]
     ServiceAccountUpdateRequest:
-      allOf:
-        - $ref: '#/components/schemas/ServiceAccountRequest'
-        - type: object
-          required: [scopes]
+      type: object
+      additionalProperties: false
+      description: |
+        The configuration write owns `canonical_id`, `scopes` and `metadata`; `kind` may repeat
+        the stored kind. `credential` is refused with `400`.
+      required: [scopes]
+      properties:
+        canonical_id:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,128}$'
+          description: Administrator-chosen name, unique within the service. Must not be UUID-shaped.
+          example: platform-triage-bot
+        kind:
+          type: string
+          enum: [jwt_bearer]
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+          description: The ceiling. Not compared with anything inside the stored JWT.
+        metadata:
+          $ref: '#/components/schemas/ObjectMetadata'
     ServiceAccountCredential:
       writeOnly: true
       oneOf:
@@ -6963,6 +7065,16 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
 
+    CredentialPreconditionRequired:
+      description: The credential write omitted the required If-Match header. Nothing is read or changed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: precondition required
+            message: If-Match is required
+
     OperatorRequired:
       description: The request carries no operator principal. Nothing is read.
       content:
@@ -7022,6 +7134,8 @@ components:
               value:
                 error: validation failed
                 message: credential is required
+            service_account_configuration_refuses_credential:
+              $ref: '#/components/examples/ServiceAccountConfigurationRefusesCredential'
     ServiceAccountNameConflict:
       description: Another account of this service holds the `canonical_id`.
       content:
@@ -7051,6 +7165,131 @@ components:
             error: internal server error
 
   examples:
+    CredentialStoredConfidential:
+      summary: Stored static confidential client
+      value:
+        credential_source: stored
+        client_registration: static
+        token_endpoint_auth_method: null
+        client_id: Iv1.1234567890abcdef
+        secret_stored: true
+        managed_by: operator
+        changed_at: '2026-12-01T09:00:00Z'
+    CredentialStaticPublic:
+      summary: Static public client
+      value:
+        credential_source: stored
+        client_registration: static
+        token_endpoint_auth_method: none
+        client_id: atlas-public
+        secret_stored: false
+        managed_by: operator
+        changed_at: '2026-12-13T12:00:00Z'
+    CredentialCimdConfidential:
+      summary: Broker-hosted client metadata document with private_key_jwt
+      value:
+        credential_source: stored
+        client_registration: cimd
+        token_endpoint_auth_method: private_key_jwt
+        client_id: https://broker.example.com/.well-known/oauth-client/660e8400-e29b-41d4-a716-446655440005
+        secret_stored: false
+        managed_by: operator
+        changed_at: '2026-12-13T12:05:00Z'
+    CredentialCimdPublic:
+      summary: Broker-hosted client metadata document, public client
+      value:
+        credential_source: stored
+        client_registration: cimd
+        token_endpoint_auth_method: none
+        client_id: https://broker.example.com/.well-known/oauth-client/660e8400-e29b-41d4-a716-446655440005
+        secret_stored: false
+        managed_by: operator
+        changed_at: '2026-12-13T12:10:00Z'
+    CredentialGoogle:
+      summary: Google flavor; the client ID comes from the JSON key
+      value:
+        credential_source: stored
+        client_registration: static
+        token_endpoint_auth_method: null
+        client_id: '100000000000000000001'
+        secret_stored: true
+        managed_by: operator
+        changed_at: '2026-12-13T12:15:00Z'
+    CredentialFilesystem:
+      summary: Mounted credential files; no client ID, path or value is shown
+      value:
+        credential_source: filesystem
+        client_registration: static
+        token_endpoint_auth_method: null
+        secret_stored: false
+        managed_by: operator
+        changed_at: '2026-12-13T12:20:00Z'
+    CredentialDiscoveryDcr:
+      summary: Client registered by protected-resource discovery
+      value:
+        credential_source: stored
+        client_registration: static
+        token_endpoint_auth_method: client_secret_basic
+        client_id: dcr-7f3a9c
+        secret_stored: true
+        managed_by: discovery
+        changed_at: '2026-12-13T12:25:00Z'
+    CredentialSetBeforeUpgrade:
+      summary: Credential that was set before Admin API 5.0.0
+      value:
+        credential_source: stored
+        client_registration: static
+        token_endpoint_auth_method: null
+        client_id: legacy-client
+        secret_stored: true
+        managed_by: operator
+        changed_at: null
+    ConfigurationRefusesSecret:
+      summary: 400 on PUT /api/services/{service-id}
+      value:
+        error: validation failed
+        message: client_secret is not accepted here; use PUT /api/services/{service-id}/credential
+    CreateTopLevelMember:
+      summary: 400 on POST /api/services
+      value:
+        error: validation failed
+        message: client_id is not accepted here; use the credential member
+    ServiceAccountConfigurationRefusesCredential:
+      summary: 400 on PUT .../service-accounts/{service-account-id}
+      value:
+        error: validation failed
+        message: credential is not accepted here; use PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential
+    DestinationChange:
+      summary: 409 on PUT /api/services/{service-id}
+      value:
+        error: conflict
+        message: issuer_uri or token_endpoint change requires a credential write
+    CredentialBlockDiffers:
+      summary: 409 on PUT /api/services/{service-id}
+      value:
+        error: conflict
+        message: credential differs from the stored credential; use PUT /api/services/{service-id}/credential
+    FlavorGoogle:
+      summary: 409 on PUT /api/services/{service-id}
+      value:
+        error: conflict
+        message: oauth2_flavor change to or from google requires a credential write; use PUT /api/services/{service-id}/credential
+    DiscoveryConversion:
+      summary: 409 on PUT /api/services/{service-id}
+      value:
+        error: conflict
+        message: conversion to a discovery-backed client requires a service without a stored secret
+    DiscoveryLeave:
+      summary: 409 on PUT /api/services/{service-id}
+      value:
+        error: conflict
+        message: leaving discovery management requires a credential write; use PUT /api/services/{service-id}/credential
+    FilesystemBinding:
+      summary: 409 on PUT /api/services/{service-id}
+      value:
+        error: conflict
+        message: canonical_id change of a filesystem service requires a credential write; use PUT /api/services/{service-id}/credential
+
     MetadataReservedKeyRejected:
       summary: Reserved prefix rejected without echoing the key
       value:

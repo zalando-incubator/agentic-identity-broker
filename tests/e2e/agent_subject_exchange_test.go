@@ -111,7 +111,7 @@ var _ = Describe("Agent-subject token exchange", func() {
 
 		BeforeEach(func() {
 			withoutExp = fixtures.AgentSubjectStoredJWTWithoutExp("triage-bot", "read")
-			broker.UpdatePlatformAccount(broker.Cast.TriageAccountID, []string{"read"}, withoutExp)
+			broker.RotatePlatformAccount(broker.Cast.TriageAccountID, withoutExp)
 		})
 
 		// Scenario 1.6 from specs/20261218-123735-agent-token-exchange/spec.md (User Story 1)

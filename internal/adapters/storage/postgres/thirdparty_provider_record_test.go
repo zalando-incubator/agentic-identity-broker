@@ -54,6 +54,30 @@ func TestProviderRecord_AuthorizationParamsRoundTrip(t *testing.T) {
 	assert.Equal(t, map[string]string{"business_partner_id": "12345"}, roundTripped.AuthorizationParams)
 }
 
+func TestProviderRecord_CredentialChangedAtRoundTrip(t *testing.T) {
+	changedAt := time.Date(2026, 12, 13, 12, 5, 0, 0, time.FixedZone("CET", 3600))
+	for name, stored := range map[string]*time.Time{"recorded": &changedAt, "not recorded": nil} {
+		t.Run(name, func(t *testing.T) {
+			entity := newTestEntity()
+			entity.CredentialChangedAt = stored
+			record, err := entityToRecord(entity)
+			require.NoError(t, err)
+
+			roundTripped, err := recordToEntity(record)
+
+			require.NoError(t, err)
+			if stored == nil {
+				assert.Nil(t, roundTripped.CredentialChangedAt)
+				return
+			}
+			require.NotNil(t, roundTripped.CredentialChangedAt)
+			assert.Equal(t, changedAt.UTC(), *roundTripped.CredentialChangedAt)
+			*roundTripped.CredentialChangedAt = time.Time{}
+			assert.Equal(t, changedAt, *entity.CredentialChangedAt)
+		})
+	}
+}
+
 func TestEntityToRecord_Success(t *testing.T) {
 	entity := newTestEntity()
 	record, err := entityToRecord(entity)
@@ -370,7 +394,6 @@ func TestProviderRecord_FilesystemCredentialsRoundTrip(t *testing.T) {
 			assert.True(t, roundTripped.Secret.IsAbsent())
 			assert.False(t, roundTripped.CredentialSourceProvided)
 			assert.False(t, roundTripped.ClientIDProvided)
-			assert.False(t, roundTripped.ClientSecretProvided)
 		})
 	}
 }

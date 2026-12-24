@@ -88,6 +88,29 @@ func (r *adminProviderRepository) UpdateWithClientIdentityChange(ctx context.Con
 	return nil
 }
 
+func (r *adminProviderRepository) UpdateConfiguration(ctx context.Context, service *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	return r.write(ctx, service, expectedVersion)
+}
+
+func (r *adminProviderRepository) ReplaceCredential(ctx context.Context, service *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, identityChange *model.ClientIdentityChange) error {
+	if err := r.write(ctx, service, expectedVersion); err != nil {
+		return err
+	}
+	if identityChange != nil {
+		service.ClientIdentityEpoch++
+		r.services[service.ID] = service.Copy()
+	}
+	return nil
+}
+
+// write applies one versioned write and fails with the stale cause of the PostgreSQL adapter.
+func (r *adminProviderRepository) write(ctx context.Context, service *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	if previous := r.services[service.ID]; previous != nil && previous.Version != expectedVersion {
+		return storage.NewStorageError("UpdateService", storage.ErrorKindConflict, storage.ErrProviderVersionStale, "service version is stale")
+	}
+	return r.Update(ctx, service, &expectedVersion)
+}
+
 type metadataAgentRepository struct {
 	ports.AgentRepository
 	agents []*storage.Agent

@@ -49,8 +49,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
   -w "\n%{http_code}" \
   -d "{
     \"display_name\": \"Mock OAuth2 Service (Dev)\",
-    \"client_id\": \"mock-oauth2-client-dev\",
-    \"client_secret\": \"mock-oauth2-secret-12345\",
+    \"credential\": {\"client_id\": \"mock-oauth2-client-dev\", \"client_secret\": \"mock-oauth2-secret-12345\"},
     \"issuer_uri\": \"${MOCK_SERVER_URL}\",
     \"discovery\": {\"enable_discovery\": false},
     \"endpoints\": {

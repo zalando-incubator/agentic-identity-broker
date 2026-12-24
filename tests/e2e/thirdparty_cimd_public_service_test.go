@@ -32,12 +32,11 @@ var _ = Describe("CIMD public third-party service registration", func() {
 
 	publicRequest := func() map[string]any {
 		return map[string]any{
-			"display_name":               "cimd public service",
-			"oauth2_flavor":              "standard",
-			"client_registration":        "cimd",
-			"token_endpoint_auth_method": "none",
-			"issuer_uri":                 "https://public-provider.example.test",
-			"discovery":                  map[string]any{"enable_discovery": false},
+			"display_name":  "cimd public service",
+			"oauth2_flavor": "standard",
+			"credential":    map[string]any{"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "none"},
+			"issuer_uri":    "https://public-provider.example.test",
+			"discovery":     map[string]any{"enable_discovery": false},
 			"endpoints": map[string]any{
 				"authorize_endpoint": "https://public-provider.example.test/authorize",
 				"token_endpoint":     "https://public-provider.example.test/token",
@@ -53,6 +52,11 @@ var _ = Describe("CIMD public third-party service registration", func() {
 		response, err := adminServer.DirectRequest(method, path, principal, map[string]string{"Content-Type": "application/json"}, bytes.NewReader(body))
 		Expect(err).NotTo(HaveOccurred())
 		return response
+	}
+
+	writeCredential := func(serviceID string, request map[string]any) *http.Response {
+		GinkgoHelper()
+		return replaceServiceCredential(adminServer, principal, serviceID, credentialOf(request))
 	}
 
 	readService := func(serviceID string) map[string]any {
@@ -130,14 +134,14 @@ var _ = Describe("CIMD public third-party service registration", func() {
 		created := createPublic()
 		serviceID := created["id"].(string)
 		clientID := fixtures.CIMDEndUserPublicURL + "/.well-known/oauth-client/" + serviceID
-		Expect(created).To(HaveKeyWithValue("client_registration", "cimd"))
-		Expect(created).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-		Expect(created).To(HaveKeyWithValue("client_id", clientID))
-		Expect(created).NotTo(HaveKey("client_secret"))
+		Expect(credentialOf(created)).To(HaveKeyWithValue("client_registration", "cimd"))
+		Expect(credentialOf(created)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+		Expect(credentialOf(created)).To(HaveKeyWithValue("client_id", clientID))
+		expectStoredSecret(created, false)
 		stored := readService(serviceID)
-		Expect(stored).To(HaveKeyWithValue("client_registration", "cimd"))
-		Expect(stored).To(HaveKeyWithValue("client_id", clientID))
-		Expect(stored).NotTo(HaveKey("client_secret"))
+		Expect(credentialOf(stored)).To(HaveKeyWithValue("client_registration", "cimd"))
+		Expect(credentialOf(stored)).To(HaveKeyWithValue("client_id", clientID))
+		expectStoredSecret(stored, false)
 	})
 
 	// US6-S2 from specs/046-cimd-upstream-client/spec.md
@@ -149,11 +153,11 @@ var _ = Describe("CIMD public third-party service registration", func() {
 		replacement["display_name"] = "Replaced keyless CIMD public service"
 		updated := serviceJSON(http.MethodPut, "/api/services/"+serviceID, replacement)
 		Expect(updated.StatusCode).To(Equal(http.StatusOK))
-		Expect(decodeJSON[map[string]any](updated)).To(HaveKeyWithValue("client_id", created["client_id"]))
+		Expect(credentialOf(decodeJSON[map[string]any](updated))).To(HaveKeyWithValue("client_id", credentialOf(created)["client_id"]))
 		Expect(keyList()).To(BeEmpty())
 
 		confidential := publicRequest()
-		confidential["token_endpoint_auth_method"] = "private_key_jwt"
+		credentialOf(confidential)["token_endpoint_auth_method"] = "private_key_jwt"
 		rejected := serviceJSON(http.MethodPost, "/api/services", confidential)
 		Expect(rejected.StatusCode).To(BeNumerically(">=", http.StatusBadRequest))
 		Expect(rejected.Body.Close()).To(Succeed())
@@ -178,22 +182,21 @@ var _ = Describe("CIMD public third-party service registration", func() {
 			serviceID := created["id"].(string)
 			for _, field := range []string{"client_id", "client_secret"} {
 				request := publicRequest()
-				request[field] = "caller-controlled-credential"
+				credentialOf(request)[field] = "caller-controlled-credential"
 				request["issuer_uri"] = provider.URL
 				request["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": provider.URL + "/.well-known/oauth-authorization-server"}
 				delete(request, "endpoints")
-				for _, method := range []string{http.MethodPost, http.MethodPut} {
-					path := "/api/services"
-					if method == http.MethodPut {
-						path += "/" + serviceID
-					}
-					response := serviceJSON(method, path, request)
-					Expect(response.StatusCode).To(Equal(http.StatusBadRequest), field, method)
+				for _, write := range []func() *http.Response{
+					func() *http.Response { return serviceJSON(http.MethodPost, "/api/services", request) },
+					func() *http.Response { return writeCredential(serviceID, request) },
+				} {
+					response := write()
+					Expect(response.StatusCode).To(Equal(http.StatusBadRequest), field)
 					body := decodeJSON[map[string]any](response)
 					Expect(body).To(HaveKeyWithValue("error", "validation failed"))
 					Expect(body["message"]).To(ContainSubstring(field))
 					Expect(traffic.Load()).To(BeZero())
-					Expect(readService(serviceID)).To(HaveKeyWithValue("client_id", created["client_id"]))
+					Expect(credentialOf(readService(serviceID))).To(HaveKeyWithValue("client_id", credentialOf(created)["client_id"]))
 				}
 			}
 			Expect(readService(serviceID)).To(HaveKeyWithValue("display_name", created["display_name"]))
@@ -203,26 +206,26 @@ var _ = Describe("CIMD public third-party service registration", func() {
 	// US6-S4 from specs/046-cimd-upstream-client/spec.md
 	It("should reject CIMD registration for Google and filesystem while allowing static", Label("cimd-upstream-client", "cimd-public-client"), func() {
 		google := fixtures.ValidGoogleServiceRequest()
-		google["client_registration"] = "cimd"
+		credentialOf(google)["client_registration"] = "cimd"
 		response := serviceJSON(http.MethodPost, "/api/services", google)
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		googleError := decodeJSON[map[string]any](response)
 		Expect(googleError).To(HaveKeyWithValue("error", "validation failed"))
 		Expect(googleError["message"]).To(ContainSubstring("google"))
-		google["client_registration"] = "static"
+		credentialOf(google)["client_registration"] = "static"
 		response = serviceJSON(http.MethodPost, "/api/services", google)
 		Expect(response.StatusCode).To(Equal(http.StatusCreated))
-		Expect(decodeJSON[map[string]any](response)).To(HaveKeyWithValue("client_registration", "static"))
+		Expect(credentialOf(decodeJSON[map[string]any](response))).To(HaveKeyWithValue("client_registration", "static"))
 
 		filesystem := fixtures.CredentialServiceRequest("keyless-filesystem", "https://public-provider.example.test", "filesystem")
-		filesystem["client_registration"] = "cimd"
+		credentialOf(filesystem)["client_registration"] = "cimd"
 		response = serviceJSON(http.MethodPost, "/api/services", filesystem)
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(decodeJSON[map[string]any](response)["message"]).To(ContainSubstring("filesystem"))
-		filesystem["client_registration"] = "static"
+		credentialOf(filesystem)["client_registration"] = "static"
 		response = serviceJSON(http.MethodPost, "/api/services", filesystem)
 		Expect(response.StatusCode).To(Equal(http.StatusCreated))
-		Expect(decodeJSON[map[string]any](response)).To(HaveKeyWithValue("client_registration", "static"))
+		Expect(credentialOf(decodeJSON[map[string]any](response))).To(HaveKeyWithValue("client_registration", "static"))
 	})
 
 	// US6-S5 from specs/046-cimd-upstream-client/spec.md
@@ -230,28 +233,30 @@ var _ = Describe("CIMD public third-party service registration", func() {
 		created := createPublic()
 		serviceID := created["id"].(string)
 		confidential := publicRequest()
-		confidential["token_endpoint_auth_method"] = "private_key_jwt"
-		rejected := serviceJSON(http.MethodPut, "/api/services/"+serviceID, confidential)
+		credentialOf(confidential)["token_endpoint_auth_method"] = "private_key_jwt"
+		rejected := writeCredential(serviceID, confidential)
 		Expect(rejected.StatusCode).To(BeNumerically(">=", http.StatusBadRequest))
 		Expect(rejected.Body.Close()).To(Succeed())
-		Expect(readService(serviceID)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+		Expect(credentialOf(readService(serviceID))).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
 		provisionKey()
-		response := serviceJSON(http.MethodPut, "/api/services/"+serviceID, confidential)
+		response := writeCredential(serviceID, confidential)
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
-		updated := decodeJSON[map[string]any](response)
-		Expect(updated).To(HaveKeyWithValue("client_id", created["client_id"]))
-		Expect(updated).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
-		Expect(updated).NotTo(HaveKey("client_secret"))
+		Expect(response.Body.Close()).To(Succeed())
+		updated := readService(serviceID)
+		Expect(credentialOf(updated)).To(HaveKeyWithValue("client_id", credentialOf(created)["client_id"]))
+		Expect(credentialOf(updated)).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
+		expectStoredSecret(updated, false)
 		metadata, err := enduserServer.PublicGET("/.well-known/oauth-client/" + serviceID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(metadata.StatusCode).To(Equal(http.StatusOK))
 		Expect(decodeJSON[map[string]any](metadata)).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
-		response = serviceJSON(http.MethodPut, "/api/services/"+serviceID, publicRequest())
+		response = writeCredential(serviceID, publicRequest())
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
-		updated = decodeJSON[map[string]any](response)
-		Expect(updated).To(HaveKeyWithValue("client_id", created["client_id"]))
-		Expect(updated).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
-		Expect(updated).NotTo(HaveKey("client_secret"))
+		Expect(response.Body.Close()).To(Succeed())
+		updated = readService(serviceID)
+		Expect(credentialOf(updated)).To(HaveKeyWithValue("client_id", credentialOf(created)["client_id"]))
+		Expect(credentialOf(updated)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+		expectStoredSecret(updated, false)
 		metadata, err = enduserServer.PublicGET("/.well-known/oauth-client/" + serviceID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(metadata.StatusCode).To(Equal(http.StatusOK))
@@ -261,51 +266,53 @@ var _ = Describe("CIMD public third-party service registration", func() {
 	// US6-S6 from specs/046-cimd-upstream-client/spec.md
 	It("should change identity only after validating static and CIMD replacements", Label("cimd-upstream-client", "cimd-public-client"), func() {
 		static := publicRequest()
-		static["client_registration"] = "static"
-		delete(static, "token_endpoint_auth_method")
-		static["client_id"] = "operator-confidential-client"
-		static["client_secret"] = "operator-confidential-secret"
+		credentialOf(static)["client_registration"] = "static"
+		delete(credentialOf(static), "token_endpoint_auth_method")
+		credentialOf(static)["client_id"] = "operator-confidential-client"
+		credentialOf(static)["client_secret"] = "operator-confidential-secret"
 		response := serviceJSON(http.MethodPost, "/api/services", static)
 		Expect(response.StatusCode).To(Equal(http.StatusCreated))
 		created := decodeJSON[map[string]any](response)
 		serviceID := created["id"].(string)
-		Expect(created).To(HaveKeyWithValue("client_secret", "REDACTED"))
+		expectStoredSecret(created, true)
 
 		invalid := publicRequest()
-		invalid["client_secret"] = "must-not-be-retained"
-		response = serviceJSON(http.MethodPut, "/api/services/"+serviceID, invalid)
+		credentialOf(invalid)["client_secret"] = "must-not-be-retained"
+		response = writeCredential(serviceID, invalid)
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(decodeJSON[map[string]any](response)["message"]).To(ContainSubstring("client_secret"))
 		unchanged := readService(serviceID)
-		Expect(unchanged).To(HaveKeyWithValue("client_id", "operator-confidential-client"))
-		Expect(unchanged).To(HaveKeyWithValue("client_secret", "REDACTED"))
+		Expect(credentialOf(unchanged)).To(HaveKeyWithValue("client_id", "operator-confidential-client"))
+		expectStoredSecret(unchanged, true)
 
-		response = serviceJSON(http.MethodPut, "/api/services/"+serviceID, publicRequest())
+		response = writeCredential(serviceID, publicRequest())
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
-		converted := decodeJSON[map[string]any](response)
+		Expect(response.Body.Close()).To(Succeed())
+		converted := readService(serviceID)
 		clientID := fixtures.CIMDEndUserPublicURL + "/.well-known/oauth-client/" + serviceID
-		Expect(converted).To(HaveKeyWithValue("client_id", clientID))
-		Expect(converted).To(HaveKeyWithValue("client_registration", "cimd"))
-		Expect(converted).NotTo(HaveKey("client_secret"))
+		Expect(credentialOf(converted)).To(HaveKeyWithValue("client_id", clientID))
+		Expect(credentialOf(converted)).To(HaveKeyWithValue("client_registration", "cimd"))
+		expectStoredSecret(converted, false)
 		published, err := enduserServer.PublicGET("/.well-known/oauth-client/" + serviceID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(published.StatusCode).To(Equal(http.StatusOK))
 		Expect(decodeJSON[map[string]any](published)).To(HaveKeyWithValue("client_id", clientID))
 
 		staticPublic := publicRequest()
-		staticPublic["client_registration"] = "static"
-		response = serviceJSON(http.MethodPut, "/api/services/"+serviceID, staticPublic)
+		credentialOf(staticPublic)["client_registration"] = "static"
+		response = writeCredential(serviceID, staticPublic)
 		Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 		Expect(decodeJSON[map[string]any](response)["message"]).To(ContainSubstring("client_id"))
-		Expect(readService(serviceID)).To(HaveKeyWithValue("client_id", clientID))
+		Expect(credentialOf(readService(serviceID))).To(HaveKeyWithValue("client_id", clientID))
 
-		staticPublic["client_id"] = "operator-public-client"
-		response = serviceJSON(http.MethodPut, "/api/services/"+serviceID, staticPublic)
+		credentialOf(staticPublic)["client_id"] = "operator-public-client"
+		response = writeCredential(serviceID, staticPublic)
 		Expect(response.StatusCode).To(Equal(http.StatusOK))
-		restored := decodeJSON[map[string]any](response)
-		Expect(restored).To(HaveKeyWithValue("client_registration", "static"))
-		Expect(restored).To(HaveKeyWithValue("client_id", "operator-public-client"))
-		Expect(restored).NotTo(HaveKey("client_secret"))
+		Expect(response.Body.Close()).To(Succeed())
+		restored := readService(serviceID)
+		Expect(credentialOf(restored)).To(HaveKeyWithValue("client_registration", "static"))
+		Expect(credentialOf(restored)).To(HaveKeyWithValue("client_id", "operator-public-client"))
+		expectStoredSecret(restored, false)
 		unpublished, err := enduserServer.PublicGET("/.well-known/oauth-client/" + serviceID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(unpublished.StatusCode).To(Equal(http.StatusNotFound))

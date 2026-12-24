@@ -283,6 +283,7 @@ var _ = Describe("Service icons", func() {
 
 			By("replacing only the artwork in a full service PUT without a new If-Match requirement")
 			replacement := maps.Clone(serviceRequest)
+			delete(replacement, "credential")
 			replacement["icon_svg"] = replacementSVG
 			updated := writeService(http.MethodPut, "/api/services/"+serviceID, replacement, http.StatusOK)
 			Expect(updated).To(And(HaveKeyWithValue("id", serviceID), HaveKeyWithValue("icon_svg", replacementSVG)))
@@ -347,14 +348,13 @@ var _ = Describe("Service icons", func() {
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(decodeJSON[map[string]any](response)["data"]).To(BeNil())
 
-			By("rejecting active content atomically even alongside metadata and credential replacement")
+			By("rejecting active content atomically even alongside metadata replacement")
 			beforeService, beforeETag := readService()
 			beforeSession, beforeGrants := readSession(), readGrants()
 			invalid := maps.Clone(serviceRequest)
+			delete(invalid, "credential")
 			invalid["icon_svg"] = `<svg xmlns="http://www.w3.org/2000/svg"><script>document.title='rejected-icon'</script></svg>`
 			invalid["display_name"] = "Rejected service rename"
-			invalid["client_id"] = fixtures.AlternateCredentialClientID
-			invalid["client_secret"] = fixtures.RotatedCredentialSecret
 			rejected := writeService(http.MethodPut, "/api/services/"+serviceID, invalid, http.StatusBadRequest)
 			Expect(rejected["error"]).To(Equal("validation failed"))
 			Expect(rejected["message"]).To(ContainSubstring("icon_svg"))

@@ -38,10 +38,11 @@ API. Create the service with `POST /api/services`.
 The core fields:
 
 - `display_name` — The human-readable name in the admin interface.
-- `credential_source` — Select `stored` or `filesystem`. Omitted creation selects `stored`. Omitted PUT preserves the current source.
-- `client_registration` — Select `static` for an operator client ID or `cimd` for a broker-hosted client identifier URL. This is independent of `token_endpoint_auth_method`.
-- `token_endpoint_auth_method` — Omit it or send `null` for a shared secret. Use `none` for no client authentication or `private_key_jwt` for a signed assertion.
-- `client_id` / `client_secret` — Inline credentials for stored shared-secret services. The broker encrypts the secret and returns `"REDACTED"`.
+- `credential` — The client that the broker uses at the provider:
+  - `credential_source` — `stored` or `filesystem`. The default is `stored`.
+  - `client_registration` — `static` for an operator client ID or `cimd` for a broker-hosted client identifier URL. This is independent of `token_endpoint_auth_method`.
+  - `token_endpoint_auth_method` — Omit it or send `null` for a shared secret. Use `none` for no client authentication or `private_key_jwt` for a signed assertion.
+  - `client_id` / `client_secret` — The client of a stored shared-secret service. The broker encrypts the secret and never returns it.
 - `issuer_uri` — The provider issuer. It must be an HTTPS URL.
 - `discovery.enable_discovery` — When `true`, the broker gets provider endpoints from
   `{issuer_uri}/.well-known/oauth-authorization-server`. When `false`, provide
@@ -64,8 +65,10 @@ curl -X POST http://localhost:14000/api/services \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "GitHub",
-    "client_id": "Iv1.1234567890abcdef",
-    "client_secret": "ghp_secretkey1234567890abcdef",
+    "credential": {
+      "client_id": "Iv1.1234567890abcdef",
+      "client_secret": "ghp_secretkey1234567890abcdef"
+    },
     "issuer_uri": "https://github.com",
     "discovery": { "enable_discovery": true },
     "scopes": [
@@ -84,8 +87,10 @@ curl -X POST http://localhost:14000/api/services \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "Corporate SSO",
-    "client_id": "corp-sso-client-123",
-    "client_secret": "secret-value-never-exposed",
+    "credential": {
+      "client_id": "corp-sso-client-123",
+      "client_secret": "secret-value-never-exposed"
+    },
     "issuer_uri": "https://sso.corp.example.com",
     "discovery": { "enable_discovery": false },
     "endpoints": {
@@ -103,8 +108,10 @@ For an IdP that does not accept scopes, omit `scopes` entirely:
 ```json
 {
   "display_name": "Corporate session IdP",
-  "client_id": "corporate-session-client",
-  "client_secret": "secret-value-never-exposed",
+  "credential": {
+    "client_id": "corporate-session-client",
+    "client_secret": "secret-value-never-exposed"
+  },
   "issuer_uri": "https://idp.corp.example.com",
   "discovery": { "enable_discovery": false },
   "endpoints": {
@@ -117,8 +124,7 @@ For an IdP that does not accept scopes, omit `scopes` entirely:
 Add this service to a permission set with `"scopes": []`. A mandatory service still requires
 a user session. It does not require a scope match.
 
-The response contains a generated service `id` and its `credential_source`. Stored shared-secret responses redact the secret. Filesystem responses omit both credential fields.
-The response also includes the resolved `client_registration`. Admin API 2.1.0 adds this field to the 2.0.0 contract without changing its routes.
+The response contains a generated service `id` and a `credential` object. The object describes the credential and contains no secret. See [Read the credential of a service](#read-the-credential-of-a-service).
 
 ### Increment 2 (issue #264): Select client registration
 
@@ -129,7 +135,7 @@ The response also includes the resolved `client_registration`. Admin API 2.1.0 a
 | `cimd` | `private_key_jwt` | CIMD confidential service |
 | `cimd` | `none` | CIMD public service |
 
-On create or full-replacement PUT, an omitted `client_registration` resolves to `cimd` for `private_key_jwt` and `static` otherwise. The broker never infers CIMD public. **Repeat `"client_registration": "cimd"` on every CIMD public PUT.** Otherwise, the request resolves to static and fails because it has no operator `client_id`.
+On create and in a credential write, an omitted `client_registration` resolves to `cimd` for `private_key_jwt` and `static` otherwise. The broker never infers CIMD public. **State `"client_registration": "cimd"` in every CIMD public credential.** Otherwise, the request resolves to static and fails because it has no operator `client_id`.
 
 The broker rejects `static` with `private_key_jwt` and `cimd` with an absent or `null` method. It returns HTTP 400 before discovery or provider traffic. An explicit `null`, empty, or unknown `client_registration` also returns HTTP 400. Google services and filesystem credential services cannot use `cimd`; explicit `static` remains valid.
 
@@ -143,33 +149,153 @@ The broker prevents deletion of a service that a grant references. `DELETE
 before you delete the service.
 :::
 
-## Update a stored service without resending its client secret
+## Update a service
 
-For an existing static confidential service with stored credentials, omit `client_secret` from a full `PUT /api/services/{service-id}`. You can also send `null` or an empty string. Keep the client ID, issuer, and resolved token endpoint unchanged. If one of those fields changes, send a non-empty secret with the replacement.
+Two requests change a service. Each one leaves the part that the other owns unchanged.
 
-If you build the request from a GET response, remove the `client_secret` field. The response shows `"REDACTED"`, but a write treats that string as a literal credential, not as a request to keep the secret.
+| Request | Changes | `If-Match` |
+| --- | --- | --- |
+| `PUT /api/services/{service-id}` | The configuration: names, scopes, endpoints, resources, icon, and metadata | Required only when the body contains `protected_resources` |
+| `PUT /api/services/{service-id}/credential` | The credential: source, registration, method, client ID, and secret | Always required |
 
-Omit `protected_resources` to keep the current set. If you include the field to replace the set, send the current GET ETag in `If-Match`.
+Both requests change the `ETag` of the service.
 
-This rule does not apply to Google-flavor services or protected-resource discovery. A switch from filesystem to stored credentials still requires both inline credentials.
+### Change the configuration
 
-## Migrate administrative consumers to Admin API 2.0.0
+Read the service, change the fields that you want, and send the result. You do not need the client secret.
 
-Admin API `2.0.0` is an unreleased breaking change from the `1.0.0` contract in broker release `v0.1.81`.
-The existing `/api/services` routes remain unchanged. There is no compatibility endpoint or shim.
+```bash
+curl --fail-with-body -sS -D headers.txt -o service.json \
+  -H 'X-Remote-User: admin@example.com' \
+  "http://localhost:14000/api/services/${SERVICE_ID}"
+ETAG=$(sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' headers.txt | tr -d '\r')
 
-Before deployment:
+jq '.display_name = "GitHub Production"' service.json |
+  curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}" \
+    -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+    -H "If-Match: ${ETAG}" --data-binary @-
+```
 
-1. Update administrative consumers to read `credential_source` and accept filesystem responses without `client_id` or `client_secret`.
-2. Preserve stored-mode handling: responses include the stored client ID and redact applicable secrets as `REDACTED`.
-3. For filesystem registration, supply a canonical ID and `credential_source: "filesystem"`. Omit both inline credential fields, including null placeholders.
-4. Apply database migrations 039 and 040 before new broker pods start.
-5. Enable filesystem mode only after all old broker pods are replaced.
+The body can contain the `credential` object from the read, or you can remove it. The broker compares the object with the stored credential and never applies it.
 
-Filesystem authentication acquires current credentials for each exchange or refresh attempt. Missing bindings or unusable files fail closed without stored-credential fallback.
-Client-ID changes can require a new connection. The [filesystem service instructions](#register-and-update-a-filesystem-service) describe configuration and source transitions.
+Omit `protected_resources` to keep the current set. If you include the field to replace the set, send the current `ETag` in `If-Match`. Omit `issuer_uri` or `oauth2_flavor` to keep the stored value.
 
-Guarded database downgrade refuses filesystem services and prior source transitions. A compatible downgrade discards non-secret session client-ID associations.
+For a service that uses [protected-resource discovery](#discover-a-protected-resource-with-hosted-cimd-or-dcr), remove three more members before you send the body:
+
+```bash
+jq '.display_name = "Files Production" | del(.endpoints, .discovery.client_method, .authorization_params)' service.json
+```
+
+The broker refuses `endpoints` and `discovery.client_method` in this request. If `authorization_params` is absent, the broker keeps the stored parameters. A read always shows `authorization_params.resource`, also when the broker derives it from `discovery.resource_url`. If you send that value back, you pin it, and it no longer follows a change of the resource URL.
+
+The broker refuses these requests and changes nothing:
+
+| Status | Cause |
+| --- | --- |
+| `400` | The body has `client_secret`, `client_id`, `credential_source`, `client_registration`, or `token_endpoint_auth_method` at the top level, or `credential.client_secret` |
+| `409` | The `credential` object differs from the stored credential |
+| `409` | The issuer or the token endpoint changes while an operator secret is in use |
+| `409` | The canonical ID of a filesystem service changes |
+| `409` | The flavor changes to or from `google` |
+| `409` | `discovery.resource_url` is removed from a discovery-backed service, or added to a service with a stored operator secret |
+| `412` | The service changed after you read it |
+
+A `409` message that names a credential resource tells you to send a credential write. To move a service with a stored secret to protected-resource discovery, register a new service instead.
+
+### Read the credential of a service
+
+Every service response contains a `credential` object. You can also read it alone. The response has the same `ETag` as the service.
+
+```bash
+curl --fail-with-body -i -H 'X-Remote-User: admin@example.com' \
+  "http://localhost:14000/api/services/${SERVICE_ID}/credential"
+```
+
+```json
+{
+  "credential_source": "stored",
+  "client_registration": "static",
+  "token_endpoint_auth_method": null,
+  "client_id": "Iv1.1234567890abcdef",
+  "secret_stored": true,
+  "managed_by": "operator",
+  "changed_at": "2026-12-20T09:30:00Z"
+}
+```
+
+- `secret_stored` tells you whether the broker stores a secret for this service.
+- `managed_by` is `discovery` when protected-resource discovery selected or registered the client. Otherwise it is `operator`.
+- `changed_at` is the time of the last credential change. It is `null` when the credential is older than Admin API 5.0.0.
+- `client_id` is absent for a filesystem service.
+
+### Rotate a client secret
+
+State the complete credential, not only the member that changes. The broker keeps nothing that you omit, and `credential_source` is required. Use the service UUID in the path. A canonical ID returns `400`.
+
+```bash
+jq -n '{credential_source: "stored", client_id: env.PROVIDER_CLIENT_ID, client_secret: env.PROVIDER_CLIENT_SECRET}' |
+  curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/credential" \
+    -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+    -H "If-Match: ${ETAG}" --data-binary @-
+```
+
+The response is the new credential object and a new `ETag`. A request without `If-Match` returns `428`. A request with an old `ETag` returns `412`; read the service again before you retry. Existing user sessions continue while the client ID stays the same.
+
+### Move a service to another issuer or token endpoint
+
+The issuer and the token endpoint decide where the broker sends the secret. To change either one, state the secret again and add the new destination:
+
+```json
+{
+  "credential_source": "stored",
+  "client_id": "corp-sso-client-123",
+  "client_secret": "secret-value-never-exposed",
+  "issuer_uri": "https://sso-new.corp.example.com",
+  "endpoints": {
+    "token_endpoint": "https://sso-new.corp.example.com/oauth/token",
+    "authorize_endpoint": "https://sso-new.corp.example.com/oauth/authorize"
+  }
+}
+```
+
+If the service uses endpoint discovery, `endpoints` is used only when discovery fails. A static public service or a CIMD service has no operator secret. Change its issuer and endpoints with a configuration write.
+
+### Convert a service to or from Google
+
+To convert to Google, send `"credential_source": "stored"`, `"oauth2_flavor": "google"`, and the service account JSON as `client_secret`. The broker takes the client ID and the token endpoint from the JSON.
+
+The broker keeps the current issuer if you do not send `issuer_uri`. The scheme and host of the issuer must equal those of `token_uri` in the JSON. If they differ, also send the new issuer:
+
+```json
+{
+  "credential_source": "stored",
+  "oauth2_flavor": "google",
+  "issuer_uri": "https://oauth2.googleapis.com",
+  "client_secret": "<service account JSON as a string>"
+}
+```
+
+To convert from Google, state the target `oauth2_flavor`, the complete target credential, `issuer_uri`, and `endpoints`.
+
+## Migrate administrative consumers to Admin API 5.0.0
+
+Admin API `5.0.0` separates the credential from the update of a service and of a service account. It is a breaking change on the existing routes. There is no compatibility endpoint.
+
+| Admin API 4.x | Admin API 5.0.0 |
+| --- | --- |
+| `client_secret: "REDACTED"` in a service response | Removed. Read `credential.secret_stored` |
+| `client_id`, `credential_source`, `client_registration`, and `token_endpoint_auth_method` in a service response | The same names inside `credential` |
+| The credential members at the top level of `POST /api/services` | The same names inside `credential` |
+| `PUT /api/services/{service-id}` with `client_secret`, to rotate the secret | `PUT /api/services/{service-id}/credential` |
+| `PUT /api/services/{service-id}` without `client_secret`, to keep the secret | `PUT /api/services/{service-id}`. No credential member is necessary |
+| `PUT /api/services/{service-id}` that changes the source, registration, or authentication method | `PUT /api/services/{service-id}/credential` |
+| `PUT /api/services/{service-id}` that changes the issuer or token endpoint of a service with a secret | `PUT /api/services/{service-id}/credential` with `issuer_uri`, `endpoints`, and the secret |
+| `PUT /api/services/{service-id}` that removes `discovery.resource_url` and supplies a client | `PUT /api/services/{service-id}/credential` |
+| `PUT /api/services/{service-id}` that renames a filesystem service | `PUT /api/services/{service-id}/credential` with `credential_source: "filesystem"` and `canonical_id` |
+| `PUT /api/services/{service-id}` without `oauth2_flavor`, which selected a flavor again | The stored flavor is kept |
+| `PUT .../service-accounts/{service-account-id}` with `credential` | `PUT .../service-accounts/{service-account-id}/credential` |
+
+The broker never returns the text `REDACTED`. If you send it as a client secret, the broker answers `400`.
 
 ## Register and update a filesystem service
 
@@ -177,14 +303,14 @@ Filesystem mode supports standard and GitHub shared-secret authentication. Stati
 The operator configures both paths in `third_party_oauth2.credential_files`, keyed by the exact, case-sensitive canonical ID.
 See [credential file configuration](/docs/configuration#third-party-oauth2-credential-files) for configuration sources and publication rules.
 
-Create a complete request without either inline credential field, including null-valued fields:
+Create the service without an inline client ID or secret. Do not send them as `null`:
 
 ```bash
 cat > service-request.json <<'JSON'
 {
   "canonical_id": "corporate-api",
   "display_name": "Corporate API",
-  "credential_source": "filesystem",
+  "credential": {"credential_source": "filesystem"},
   "issuer_uri": "https://idp.corp.example.com",
   "discovery": {"enable_discovery": false},
   "endpoints": {
@@ -200,6 +326,7 @@ curl --fail-with-body -X POST http://localhost:14000/api/services \
 ```
 
 Registration and metadata operations read no files. Missing bindings or files fail only when authentication requires them.
+The broker reads the current files for each exchange or refresh attempt. It never uses a stored credential instead.
 For the returned UUID in `$SERVICE_ID`, inspect metadata without resolving credentials:
 
 ```bash
@@ -207,28 +334,20 @@ curl --fail-with-body -H 'X-Remote-User: admin@example.com' \
   "http://localhost:14000/api/services/${SERVICE_ID}"
 ```
 
-A full PUT can preserve filesystem mode by omitting `credential_source`. Keep the canonical ID, or omit it to preserve the existing ID.
-To switch from stored to filesystem, send the complete filesystem request. The update atomically removes both stored credentials.
+A [configuration write](#change-the-configuration) keeps the source. To switch from stored to filesystem, send a credential write. The broker removes the stored client ID and secret in the same step.
 
 ```bash
-curl --fail-with-body -X PUT \
+curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/credential" \
   -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
-  --data-binary @service-request.json \
-  "http://localhost:14000/api/services/${SERVICE_ID}"
+  -H "If-Match: ${ETAG}" \
+  -d '{"credential_source": "filesystem"}'
 ```
 
-To return to stored, send a complete request with `credential_source: "stored"` and both explicit, non-empty inline credentials.
-Do not copy `REDACTED` from a response. The broker encrypts the supplied secret and imports no file value.
-Set provider-issued credentials in the `PROVIDER_CLIENT_ID` and `PROVIDER_CLIENT_SECRET` environment variables for this request:
+The service must have a canonical ID. The canonical ID selects the credential files, so only a credential write can change it. To select another binding, add the new `canonical_id` to this request.
 
-```bash
-jq '. + {credential_source:"stored", client_id:env.PROVIDER_CLIENT_ID, client_secret:env.PROVIDER_CLIENT_SECRET}' \
-  service-request.json | curl --fail-with-body -X PUT \
-  -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
-  --data-binary @- "http://localhost:14000/api/services/${SERVICE_ID}"
-```
+To return to stored, [state a client ID and a secret](#rotate-a-client-secret). The broker imports no value from the files.
 
-For protected-resource replacement, retain the existing strong `If-Match` requirement. A source transition never changes established client identities.
+A source transition never changes established client identities.
 Matching recorded identities can continue. Different or missing identities require a new connection after a transition, including a return to stored.
 
 ## Change a service's client ID
@@ -237,16 +356,17 @@ Each user session records the client ID that obtained its tokens. When that clie
 
 These changes stop the affected sessions:
 
-- An Admin API update that changes the client ID that the broker stores for the service. This applies to every service kind. The sessions stop when the update is saved.
-- An Admin API update from filesystem to stored credentials. Sessions whose client ID is not the new stored client ID stop when the update is saved.
+- A credential write that changes the client ID that the broker stores for the service. This applies to every service kind. The sessions stop when the write is saved.
+- A credential write from filesystem to stored credentials. Sessions whose client ID is not the new stored client ID stop when the write is saved.
 - For a filesystem service, a client-ID file that contains a different value when the broker next uses the session.
 
-An Admin API update from stored to filesystem credentials does not stop sessions when it is saved. The broker compares each session with the client-ID file when it next uses that session. A session whose client ID is in the file continues to work. Other sessions stop.
+A credential write from stored to filesystem credentials does not stop sessions when it is saved. The broker compares each session with the client-ID file when it next uses that session. A session whose client ID is in the file continues to work. Other sessions stop.
 
 These changes keep sessions working:
 
 - A secret rotation that keeps the client ID.
-- An Admin API update that sends the same client ID again.
+- A credential write that sends the same client ID again.
+- A configuration write of a service with an operator client.
 
 A revert does not restore a stopped session. If you change the client ID back to its earlier value, the user must still reconnect.
 
@@ -265,7 +385,7 @@ Use `private_key_jwt` when the broker must authenticate to the provider without 
 
 Set `server.enduser.public_url` to the stable public HTTPS URL of the broker first.
 
-Do not send `client_id` or `client_secret` in this request. The broker allocates the service ID. It then generates the Client ID Metadata URL.
+Do not send `credential.client_id` or `credential.client_secret` in this request. The broker allocates the service ID. It then generates the Client ID Metadata URL.
 
 Before registration, list the broker-global CIMD client-authentication keys:
 
@@ -301,8 +421,10 @@ curl -X POST http://localhost:14000/api/services \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "Corporate SSO with CIMD",
-    "client_registration": "cimd",
-    "token_endpoint_auth_method": "private_key_jwt",
+    "credential": {
+      "client_registration": "cimd",
+      "token_endpoint_auth_method": "private_key_jwt"
+    },
     "issuer_uri": "https://sso.corp.example.com",
     "discovery": { "enable_discovery": false },
     "endpoints": {
@@ -315,11 +437,11 @@ curl -X POST http://localhost:14000/api/services \
   }'
 ```
 
-The response contains `client_registration: "cimd"`, `token_endpoint_auth_method: "private_key_jwt"`, and a broker-generated `client_id`. It omits `client_secret`.
+The `credential` object in the response contains `client_registration: "cimd"`, `token_endpoint_auth_method: "private_key_jwt"`, and a broker-generated `client_id`. Its `secret_stored` is `false`.
 
 The provider retrieves the public metadata document from `client_id`. It retrieves the CIMD public JWK Set from `<client_id>/jwks.json`.
 
-For a static confidential service, send a complete replacement with `client_registration: "static"`, an operator `client_id`, and a non-empty `client_secret`. For a CIMD public service, keep `client_registration: "cimd"`, set the method to `none`, and omit both credentials.
+To convert the service, send a [credential write](#rotate-a-client-secret). For a static confidential client, state `client_registration: "static"`, an operator `client_id`, and a non-empty `client_secret`. For a CIMD public client, state `client_registration: "cimd"` and the method `none`, and omit the client ID and secret.
 
 ### Increment 2 (issue #264): Register a CIMD public service
 
@@ -333,8 +455,10 @@ curl --fail-with-body -X POST http://localhost:14000/api/services \
   -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
   -d '{
     "display_name": "ServiceNow with CIMD",
-    "client_registration": "cimd",
-    "token_endpoint_auth_method": "none",
+    "credential": {
+      "client_registration": "cimd",
+      "token_endpoint_auth_method": "none"
+    },
     "issuer_uri": "https://servicenow.example.com",
     "discovery": { "enable_discovery": false },
     "endpoints": {
@@ -345,13 +469,13 @@ curl --fail-with-body -X POST http://localhost:14000/api/services \
   }'
 ```
 
-Record the response `id` as `SERVICE_ID`. The response reports `client_registration: "cimd"`, `token_endpoint_auth_method: "none"`, and a broker-hosted `client_id`. It has no `client_secret`.
+Record the response `id` as `SERVICE_ID`. The `credential` object in the response reports `client_registration: "cimd"`, `token_endpoint_auth_method: "none"`, and a broker-hosted `client_id`. Its `secret_stored` is `false`.
 
 Read the returned `client_id` from the service, then fetch its public document:
 
 ```bash
 CLIENT_ID=$(curl --fail-with-body -sS -H 'X-Remote-User: admin@example.com' \
-  "http://localhost:14000/api/services/${SERVICE_ID}" | jq -r '.client_id')
+  "http://localhost:14000/api/services/${SERVICE_ID}" | jq -r '.credential.client_id')
 curl -i "${CLIENT_ID}"
 curl -i "${CLIENT_ID}/jwks.json"
 ```
@@ -360,28 +484,20 @@ The first response is HTTP 200 with `Content-Type: application/json` and `Cache-
 
 Add the service to a permission set and connect through the broker's normal user flow. Authorization uses the URL as `client_id` and PKCE S256. Code exchange sends `client_id`, `code`, and `code_verifier` without a secret, assertion, or Authorization header. Refresh sends `client_id` and `refresh_token` without client authentication. The broker stores the encrypted session and replacement tokens. A provider rejection fails closed; the broker does not retry with another method.
 
-For a full-replacement PUT, send the same complete service fields and repeat `"client_registration": "cimd"`. Keep `client_id` and `client_secret` absent.
-
-CIMD public and CIMD confidential can switch methods while retaining the same client identifier URL. A switch to CIMD confidential requires a usable CIMD key. On a static-to-CIMD switch, the broker replaces the operator client ID with its URL. It removes any stored secret only after validation.
+CIMD public and CIMD confidential can switch methods with a credential write while retaining the same client identifier URL. A switch to CIMD confidential requires a usable CIMD key. On a static-to-CIMD switch, the broker replaces the operator client ID with its URL. It removes any stored secret only after validation.
 
 On a CIMD-to-static switch, supply an operator `client_id`. Static confidential also requires a non-empty secret. The old hosted document then returns `404`. If the provider rejects old refresh tokens after the identity change, the user reconnects. Providers can cache the previous document for up to 300 seconds.
 
-For example, replace the ServiceNow-style service without changing its registration:
+For example, switch the ServiceNow-style service to CIMD confidential:
 
 ```bash
-curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}" \
+curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/credential" \
   -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
+  -H "If-Match: ${ETAG}" \
   -d '{
-    "display_name": "ServiceNow with CIMD",
+    "credential_source": "stored",
     "client_registration": "cimd",
-    "token_endpoint_auth_method": "none",
-    "issuer_uri": "https://servicenow.example.com",
-    "discovery": { "enable_discovery": false },
-    "endpoints": {
-      "authorize_endpoint": "https://servicenow.example.com/oauth_auth.do",
-      "token_endpoint": "https://servicenow.example.com/oauth_token.do"
-    },
-    "scopes": []
+    "token_endpoint_auth_method": "private_key_jwt"
   }'
 ```
 
@@ -406,10 +522,10 @@ If the CIMD key set is empty, follow the key steps in
 before creation.
 
 For either method, set `discovery.enable_discovery` to `true` and supply
-`discovery.resource_url`. Omit `discovery.metadata_url`, `endpoints`, `client_id`,
-`client_secret`, and `token_endpoint_auth_method`. The broker selects the client
-method. Do not supply manual endpoints or credentials as a fallback in this request.
-`discovery.resource_url` requests must omit `client_registration`. A supplied value returns HTTP 400 before discovery traffic. Discovery never selects CIMD public.
+`discovery.resource_url`. Omit `discovery.metadata_url`, `endpoints`, and `credential`.
+The broker selects the client method. Do not supply manual endpoints or credentials as a
+fallback in this request. A supplied `credential` returns HTTP 400 before discovery
+traffic. Discovery never selects CIMD public.
 
 ### Create a discovery-backed service
 
@@ -437,9 +553,15 @@ these fields, along with the other service fields:
 ```json
 {
   "id": "6c84fb90-12c4-11e1-840d-7b25c5ee775a",
-  "client_id": "https://broker.example.com/.well-known/oauth-client/6c84fb90-12c4-11e1-840d-7b25c5ee775a",
-  "client_registration": "cimd",
-  "token_endpoint_auth_method": "private_key_jwt",
+  "credential": {
+    "credential_source": "stored",
+    "client_registration": "cimd",
+    "token_endpoint_auth_method": "private_key_jwt",
+    "client_id": "https://broker.example.com/.well-known/oauth-client/6c84fb90-12c4-11e1-840d-7b25c5ee775a",
+    "secret_stored": false,
+    "managed_by": "discovery",
+    "changed_at": "2026-12-20T09:30:00Z"
+  },
   "issuer_uri": "https://auth.example.com/tenant",
   "discovery": {
     "enable_discovery": true,
@@ -494,16 +616,22 @@ curl -X POST http://localhost:14000/api/services \
 ```
 
 Use a non-empty absolute URI without a fragment for this override. The response
-includes these fields for a confidential DCR selection. It omits `client_secret`
-even though the broker stores an encrypted credential:
+includes these fields for a confidential DCR selection. `secret_stored` is `true`
+because the broker stores the encrypted client secret:
 
 ```json
 {
   "id": "880e8400-e29b-41d4-a716-446655440003",
   "display_name": "Files MCP",
-  "client_id": "dcr-client-123",
-  "client_registration": "static",
-  "token_endpoint_auth_method": "client_secret_basic",
+  "credential": {
+    "credential_source": "stored",
+    "client_registration": "static",
+    "token_endpoint_auth_method": "client_secret_basic",
+    "client_id": "dcr-client-123",
+    "secret_stored": true,
+    "managed_by": "discovery",
+    "changed_at": "2026-12-20T09:30:00Z"
+  },
   "issuer_uri": "https://login.example.com",
   "discovery": {
     "enable_discovery": true,
@@ -721,8 +849,9 @@ It preserves the active issuer, client identity, credential, endpoints, effectiv
 owned protected resources, sessions, success time, and service ETag. An invalid request before discovery does not write status.
 For an audience conflict, discovery status records `failure_reason: resource_change_requires_no_sessions`.
 The discovery-status GET has no ETag. A failure-only status write does not change the service version.
-If an audience-changing PUT converts a discovery-backed service to manual configuration,
-the broker returns the same 409 without a discovery-status write.
+A PUT that removes `discovery.resource_url` returns 409 without a discovery-status write.
+To convert the service to manual configuration, send a [credential write](#rotate-a-client-secret)
+with your own client.
 An issuer change needs an explicit `issuer_uri` and no user sessions.
 The failure reason is a safe code, not a provider response or secret.
 
@@ -735,7 +864,7 @@ curl http://localhost:14000/api/services/880e8400-e29b-41d4-a716-446655440003 \
   -H "X-Remote-User: admin@example.com"
 ```
 
-Compare its `client_id`, endpoints, and `authorization_params.resource` with the
+Compare its `credential.client_id`, endpoints, and `authorization_params.resource` with the
 last successful response. Discovery and registration failures return safe codes
 in `message`, not remote response bodies.
 
@@ -868,13 +997,26 @@ From the instant the stored token's `exp` passes, every status read reports
 you replace the token. The broker does not renew tokens or send reminders, so whoever issues the
 token must replace it before it expires. An account whose token states no `exp` stays `ready`.
 
-### Rotate the token, change the ceiling or rename
+### Rotate the token
 
-Use `PUT` on the account. `scopes` is required and replaces the ceiling. The other members are
-optional:
+Send the new token to the `credential` resource of the account. Use UUIDs for the service and the account. `If-Match` is required and carries the current `ETag` of the account.
 
-- `credential` replaces the stored token in place. The account keeps its ID; the summary and
-  status are recomputed, and the previous token is no longer stored.
+```bash
+curl -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/service-accounts/${SERVICE_ACCOUNT_ID}/credential" \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "1"' \
+  -d '{ "format": "signed_jwt", "jwt": "eyJ..." }'
+```
+
+The response is the new `credential_summary` and a new `ETag`. The account keeps its ID, its name, and its ceiling. The previous token is no longer stored. A `GET` on the same path returns the current summary.
+
+If you send the stored token again, the broker answers `200` with the same `ETag`. A request without `If-Match` returns `428`. A request with an old `ETag` returns `412`. A refused token leaves the account unchanged.
+
+### Change the ceiling or rename
+
+Use `PUT` on the account. It never changes the stored token. A request with a `credential` member returns `400`. `scopes` is required and replaces the ceiling. The other members are optional:
+
 - `canonical_id` renames the account. The old name stops working at once and becomes free.
 - `kind`, when sent, must be the account's kind. It cannot change.
 - `metadata` replaces the account's labels and annotations. When you omit it, they are kept. See
@@ -885,16 +1027,13 @@ optional:
 curl -X PUT http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
-  -H 'If-Match: "1"' \
-  -d '{
-    "scopes": ["read", "write"],
-    "credential": { "format": "signed_jwt", "jwt": "eyJ..." }
-  }'
+  -H 'If-Match: "2"' \
+  -d '{ "scopes": ["read", "write"] }'
 ```
 
-`If-Match` is optional. With it, the broker answers `412` and changes nothing when the account
+`If-Match` is optional here. With it, the broker answers `412` and changes nothing when the account
 changed since you read it. Without it, the last writer wins. A request that changes nothing
-answers `200` with the same `ETag`. A refused token leaves the account unchanged.
+answers `200` with the same `ETag`.
 
 ### Remove a service account
 
@@ -903,7 +1042,7 @@ curl -X DELETE http://localhost:14000/api/services/company-platform/service-acco
   -H "X-Remote-User: admin@example.com"
 ```
 
-The broker answers `204` and erases the stored token. `If-Match` works as for `PUT`.
+The broker answers `204` and erases the stored token. `If-Match` is optional and works as for a ceiling change.
 Deletion returns `409` while any agent links the account, even without an active self-grant.
 Remove that link from every agent first; revoking a self-grant does not remove links.
 Renaming the account does not break UUID-based links.
@@ -1531,7 +1670,7 @@ leaves a service account's stored token untouched.
 curl -X PUT http://localhost:14000/api/services/company-platform/service-accounts/platform-triage-bot \
   -H "X-Remote-User: admin@example.com" \
   -H "Content-Type: application/json" \
-  -H 'If-Match: "2"' \
+  -H 'If-Match: "3"' \
   -d '{
     "scopes": ["read", "write"],
     "metadata": { "labels": { "environment": "staging" } }

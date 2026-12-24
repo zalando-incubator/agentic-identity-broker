@@ -61,7 +61,7 @@ var _ = Describe("Agent-subject token exchange refusals", func() {
 			response, body := broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
 			broker.ExpectStoredJWT(response, body, cast.PlannerJWT, cast.PlannerID, broker.PlatformSets(cast.ReaderID, cast.OperatorID))
 
-			broker.UpdatePlatformAccount(cast.PlannerAccountID, []string{"read"}, "")
+			broker.UpdatePlatformAccount(cast.PlannerAccountID, []string{"read"})
 
 			response, body = broker.Exchange(self, fixtures.AgentSubjectPlatformResource)
 			broker.ExpectAgentRefusal(response, body, agentDenialCeilingExceeded)

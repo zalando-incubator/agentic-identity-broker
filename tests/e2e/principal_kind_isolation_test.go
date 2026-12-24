@@ -103,8 +103,9 @@ func NewPrincipalKindUpgradeFixture() *PrincipalKindUpgradeFixture {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(version).To(Equal(uint(63)))
 	Expect(dirty).To(BeFalse())
-	// Migrations 064 and 065 add the service-account session and Agent icon columns that the current broker needs.
-	Expect(f.Postgres.MigrateTo(65)).To(Succeed())
+	// Migrations 064 to 066 add the service-account session, Agent icon and credential change columns that the
+	// current broker needs.
+	Expect(f.Postgres.MigrateTo(66)).To(Succeed())
 	logger := bootstrap.TestLogger(slog.LevelWarn)
 	config := fixtures.LocalConfig()
 	config.DomainEvents = fixtures.DomainEventConfig(f.Postgres.ConnectionURL, true).DomainEvents

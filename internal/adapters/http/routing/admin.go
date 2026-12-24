@@ -34,12 +34,16 @@ type AdminRouteConfig struct {
 //	GET    /api/services/{service-id}/discovery-status - Read stored discovery status
 //	PUT    /api/services/{service-id}  - Update service
 //	DELETE /api/services/{service-id}  - Delete service
+//	GET    /api/services/{service-id}/credential - Read credential metadata
+//	PUT    /api/services/{service-id}/credential - Replace credential
 //
 //	POST   /api/services/{service-id}/service-accounts                             - Create service account
 //	GET    /api/services/{service-id}/service-accounts                             - List service accounts
 //	GET    /api/services/{service-id}/service-accounts/{service-account-id}        - Get service account
 //	PUT    /api/services/{service-id}/service-accounts/{service-account-id}        - Update service account
 //	DELETE /api/services/{service-id}/service-accounts/{service-account-id}        - Delete service account
+//	GET    /api/services/{service-id}/service-accounts/{service-account-id}/credential - Read credential summary
+//	PUT    /api/services/{service-id}/service-accounts/{service-account-id}/credential - Replace credential
 //	GET    /api/services/{service-id}/service-accounts/{service-account-id}/status - Read service account status
 func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) {
 
@@ -65,9 +69,11 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 
 		// Services management routes
 		r.Route("/services", func(r chi.Router) {
-			r.Post("/", h.Services.CreateService)                                  // POST /api/services
-			r.Get("/", h.Services.ListServices)                                    // GET /api/services
-			r.Get("/{service-id}", h.Services.GetService)                          // GET /api/services/:service-id
+			r.Post("/", h.Services.CreateService)         // POST /api/services
+			r.Get("/", h.Services.ListServices)           // GET /api/services
+			r.Get("/{service-id}", h.Services.GetService) // GET /api/services/:service-id
+			r.Get("/{service-id}/credential", h.Services.GetServiceCredential)
+			r.Put("/{service-id}/credential", h.Services.ReplaceServiceCredential)
 			r.Get("/{service-id}/discovery-status", h.Services.GetDiscoveryStatus) // GET /api/services/:service-id/discovery-status
 			r.Put("/{service-id}", h.Services.UpdateService)                       // PUT /api/services/:service-id
 			r.Delete("/{service-id}", h.Services.DeleteService)                    // DELETE /api/services/:service-id
@@ -86,6 +92,8 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 				r.Get("/{service-account-id}", h.ServiceAccounts.Get)
 				r.Put("/{service-account-id}", h.ServiceAccounts.Update)
 				r.Delete("/{service-account-id}", h.ServiceAccounts.Delete)
+				r.Get("/{service-account-id}/credential", h.ServiceAccounts.GetCredential)
+				r.Put("/{service-account-id}/credential", h.ServiceAccounts.ReplaceCredential)
 				r.Get("/{service-account-id}/status", h.ServiceAccounts.Status)
 			})
 		})

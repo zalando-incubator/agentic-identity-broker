@@ -1,6 +1,7 @@
 package fixtures
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -184,7 +185,7 @@ func ValidGoogleServiceRequest() map[string]interface{} {
 	return map[string]interface{}{
 		"display_name":        "Google Test Service",
 		"oauth2_flavor":       "google",
-		"client_secret":       GoogleServiceAccountFixtureJSON(),
+		"credential":          map[string]interface{}{"client_secret": GoogleServiceAccountFixtureJSON()},
 		"discovery":           map[string]interface{}{"enable_discovery": false},
 		"scopes":              []map[string]interface{}{{"scope_value": "https://www.googleapis.com/auth/cloud-platform", "description": "Cloud Platform"}},
 		"protected_resources": []string{"https://test.googleapis.com"},
@@ -197,8 +198,7 @@ func ValidGitHubServiceRequest() map[string]interface{} {
 	return map[string]interface{}{
 		"display_name":  "GitHub Test Service",
 		"oauth2_flavor": "github",
-		"client_id":     "Iv1.1234567890abcdef",
-		"client_secret": "ghp_secretkey1234567890abcdef",
+		"credential":    map[string]interface{}{"client_id": "Iv1.1234567890abcdef", "client_secret": "ghp_secretkey1234567890abcdef"},
 		"issuer_uri":    "https://github.com",
 		"discovery":     map[string]interface{}{"enable_discovery": false},
 		"endpoints": map[string]interface{}{ // #nosec G101 -- fixed public GitHub OAuth2 endpoint URLs, not credentials.
@@ -217,6 +217,8 @@ const (
 	RotatedCredentialSecret     = "synthetic-secret-B"
 )
 
+// CredentialServiceRequest returns the create request of a service whose first credential has the
+// given source.
 func CredentialServiceRequest(canonicalID, providerURL, source string) map[string]any {
 	request := map[string]any{
 		"canonical_id": canonicalID,
@@ -230,14 +232,68 @@ func CredentialServiceRequest(canonicalID, providerURL, source string) map[strin
 		"scopes":              []map[string]any{{"scope_value": "profile", "description": "Synthetic profile"}},
 		"protected_resources": []string{providerURL + "/resource"},
 	}
+	credential := map[string]any{}
 	if source != "" {
-		request["credential_source"] = source
+		credential["credential_source"] = source
 	}
 	if source != "filesystem" {
-		request["client_id"] = CredentialClientID
-		request["client_secret"] = CredentialClientSecret
+		credential["client_id"] = CredentialClientID
+		credential["client_secret"] = CredentialClientSecret
 	}
+	request["credential"] = credential
 	return request
+}
+
+// CredentialMode names one operator mode of the credential write.
+type CredentialMode string
+
+const (
+	CredentialModeStaticConfidential CredentialMode = "static confidential"
+	CredentialModeStaticPublic       CredentialMode = "static public"
+	CredentialModeCIMDConfidential   CredentialMode = "CIMD confidential"
+	CredentialModeCIMDPublic         CredentialMode = "CIMD public"
+	CredentialModeGoogle             CredentialMode = "Google flavor"
+	CredentialModeFilesystem         CredentialMode = "filesystem"
+)
+
+// ServiceCredentialWrite returns the complete credential statement of a mode. Modes whose client ID
+// or secret the operator does not state ignore clientID and clientSecret; the Google mode takes its
+// JSON key as clientSecret.
+func ServiceCredentialWrite(mode CredentialMode, clientID, clientSecret string) map[string]any {
+	switch mode {
+	case CredentialModeStaticConfidential:
+		return map[string]any{"credential_source": "stored", "client_registration": "static", "client_id": clientID, "client_secret": clientSecret}
+	case CredentialModeStaticPublic:
+		return map[string]any{"credential_source": "stored", "client_registration": "static", "token_endpoint_auth_method": "none", "client_id": clientID}
+	case CredentialModeCIMDConfidential:
+		return map[string]any{"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "private_key_jwt"} // #nosec G101 -- mode identifiers, not a credential.
+	case CredentialModeCIMDPublic:
+		return map[string]any{"credential_source": "stored", "client_registration": "cimd", "token_endpoint_auth_method": "none"}
+	case CredentialModeGoogle:
+		return map[string]any{"credential_source": "stored", "client_secret": clientSecret}
+	case CredentialModeFilesystem:
+		return map[string]any{"credential_source": "filesystem"}
+	default:
+		panic("unknown credential mode " + string(mode))
+	}
+}
+
+// GoogleServiceAccountKeyJSON returns a structurally valid, non-functional Google JSON key for the
+// client ID whose token requests go to tokenURI.
+func GoogleServiceAccountKeyJSON(clientID, tokenURI string) string {
+	encoded, err := json.Marshal(map[string]string{
+		"type":           "service_account",
+		"project_id":     "synthetic-project",
+		"private_key_id": "synthetic-key-" + clientID,
+		"private_key":    "-----BEGIN RSA PRIVATE KEY-----\nc3ludGhldGljLWtleS0=" + clientID + "\n-----END RSA PRIVATE KEY-----\n",
+		"client_email":   clientID + "@synthetic-project.iam.gserviceaccount.com",
+		"client_id":      clientID,
+		"token_uri":      tokenURI,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded)
 }
 
 // GitHubProductionService returns the incremental-authorization cast's GitHub Production

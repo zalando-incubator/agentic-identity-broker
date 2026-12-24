@@ -17,6 +17,12 @@ var ErrResourceChangeHasSessions = errors.New("user sessions block resource chan
 // ErrProtectedResourceOwned marks a URI claimed by another service.
 var ErrProtectedResourceOwned = errors.New("protected resource URI already owned")
 
+// ErrProviderVersionStale marks a service write whose expected version is no longer stored.
+var ErrProviderVersionStale = errors.New("service version is stale")
+
+// ErrServiceCanonicalIDTaken marks a canonical ID that another service holds.
+var ErrServiceCanonicalIDTaken = errors.New("service canonical ID already exists")
+
 // ErrorKind classifies the type of storage error for consistent handling.
 type ErrorKind string
 
