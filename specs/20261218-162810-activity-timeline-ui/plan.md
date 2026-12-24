@@ -40,20 +40,21 @@ No item is marked NEEDS CLARIFICATION. [research.md](./research.md) resolves eve
 ## Approval Items
 
 The spec gives the library choice and the ADR question to planning (FE-011, FR-034). The items
-below are the decisions of this plan that the maintainer must confirm before Phase 2 starts.
+below are the decisions of this plan that needed an answer before Phase 2 starts. The maintainer
+approved each item as recommended on 2026-12-24.
 
 | ID | Item | Where | Status |
 |---|---|---|---|
-| LIB | Add four OpenFeature packages to `web/package.json` (Apache-2.0, 9.4 kB gzip). The `localStorage` provider has a version below `1.0.0`. | [research R1](./research.md#r1--flag-library) | Open. Recommended |
-| ADR | Add one ADR with the slug `web-ui-preview-flags`. It extends `006-frontend-stack` and records the mechanism, the library, the rule "never an access control", and the removal of a flag. | [research R15](./research.md#r15--one-adr-for-the-preview-flag-mechanism) | Open. Recommended |
-| STORE | The stored key is `feature.activity`. The stored text for "on" is `true`; "off" removes the entry. | [research R2](./research.md#r2--flag-type-stored-key-and-stored-value) | Open. Recommended |
-| PARAM | A parameter that FR-006 ignores stays in the address. Only an applied parameter is removed. | [research R4](./research.md#r4--reading-the-parameter-and-changing-the-address) | Open. Recommended |
-| A11Y | The automated accessibility check of FR-032 and SC-008 is a Vitest run of the stories. It does not measure color contrast. Contrast is checked one time in the accessibility panel of Storybook. No Storybook job is added to CI. | [research R13](./research.md#r13--storybook-story-and-its-accessibility-check) | Open. Recommended |
-| MOTION | One CSS rule switches off the page entry animation of `AppLayout` for the reduced-motion preference. The rule applies to every page, not only to `/activity`. | [research R12](./research.md#r12--design-system) | Open. Recommended |
-| HEADER | Below the `md` width, the shared header hides the user's name and email, keeps the avatar, and uses a smaller title and gap. This applies to every page. Without it, each page is wider than 320 CSS pixels. Navigation at narrow widths stays with #131. | [research R12](./research.md#r12--design-system) | Open. Recommended |
-| RED-US2.1 | US2.1 describes the default state (no link, no page, no request). This is also the state before the feature, so its test passes before the implementation. | [Complexity Tracking](#complexity-tracking) | Open. Recommended to accept |
+| LIB | Add four OpenFeature packages to `web/package.json` (Apache-2.0, 9.4 kB gzip). The `localStorage` provider has a version below `1.0.0`. | [research R1](./research.md#r1--flag-library) | Approved 2026-12-24 |
+| ADR | Add one ADR with the slug `web-ui-preview-flags`. It extends `006-frontend-stack` and records the mechanism, the library, the rule "never an access control", and the removal of a flag. | [research R15](./research.md#r15--one-adr-for-the-preview-flag-mechanism) | Approved 2026-12-24 |
+| STORE | The stored key is `feature.activity`. The stored text for "on" is `true`; "off" removes the entry. | [research R2](./research.md#r2--flag-type-stored-key-and-stored-value) | Approved 2026-12-24 |
+| PARAM | A parameter that FR-006 ignores stays in the address. Only an applied parameter is removed. | [research R4](./research.md#r4--reading-the-parameter-and-changing-the-address) | Approved 2026-12-24 |
+| A11Y | The automated accessibility check of FR-032 and SC-008 is a Vitest run of the stories. It does not measure color contrast. Contrast is checked one time in the accessibility panel of Storybook. No Storybook job is added to CI. | [research R13](./research.md#r13--storybook-story-and-its-accessibility-check) | Approved 2026-12-24 |
+| MOTION | One CSS rule switches off the page entry animation of `AppLayout` for the reduced-motion preference. The rule applies to every page, not only to `/activity`. | [research R12](./research.md#r12--design-system) | Approved 2026-12-24 |
+| HEADER | Below the `md` width, the shared header hides the user's name and email, keeps the avatar, and uses a smaller title and gap. This applies to every page. Without it, each page is wider than 320 CSS pixels. Navigation at narrow widths stays with #131. | [research R12](./research.md#r12--design-system) | Approved 2026-12-24 |
+| RED-US2.1 | US2.1 describes the default state (no link, no page, no request). This is also the state before the feature, so its test passes before the implementation. | [Complexity Tracking](#complexity-tracking) | Accepted 2026-12-24 |
 
-No approval is inferred. The feature changes no API, so Principle X needs no API confirmation.
+The feature changes no API, so Principle X needs no API confirmation.
 
 ## Constitution Check
 
