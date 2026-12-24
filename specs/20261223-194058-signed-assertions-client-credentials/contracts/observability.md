@@ -33,8 +33,9 @@ No new key. For a failed token request the existing keys carry:
 | `token_exchange.agent.id`, `token_exchange.grant.id`, `token_exchange.grant.version` | as in Step 3 |
 | `token_exchange.service_account.id` | the linked account; present on every failure after the account was read |
 | `token_exchange.failure_stage` | `refresh` for provider failures; `session_lookup` otherwise |
-| `token_exchange.failure_detail` | `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `session_configuration`, `account_decryption_failed`, or an existing `session_*` detail |
-| `token_exchange.recovery_target` | `service_account` for `provider_client_rejected` and `session_configuration` of an agent subject *(changed from `broker_configuration` for agent subjects only)* |
+| `token_exchange.failure_detail` | `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `session_configuration`, `account_decryption_failed`, `refreshed_token_expired` for a provider token that expired before release, or an existing `session_*` detail |
+| `token_exchange.recovery_target` | `service_account` for `provider_client_rejected`, `provider_rejected` and `session_configuration` of an agent subject *(changed for agent subjects only, from `broker_configuration`, or from `none` for `provider_rejected`)* |
+| `token_exchange.recovery_action` | `fix_configuration` for the same three details; `provider_rejected` changes from `retry` for agent subjects only |
 | `token_exchange.session.operation` | `service_account_token` *(new value)* |
 | `token_exchange.session.detail`, `.kind` | from the source's error |
 | `token_exchange.session.dependency` | `provider`, `signing`, `encryption`, `provider_repository` or `none` |
@@ -64,7 +65,8 @@ The record has no `principal`, no agent ID and no cause text.
 |---|---|
 | Stage `refresh` | Description widened: requesting a token from the provider, which is a refresh for a user session and a token request for a service account |
 | `token_exchange.session.operation` | Gains `service_account_token` |
-| Recovery target of `provider_client_rejected` and `session_configuration` | `service_account` for an agent subject; unchanged for a human subject |
+| Recovery target of `provider_client_rejected`, `provider_rejected` and `session_configuration` | `service_account`, with the action `fix_configuration`, for an agent subject; unchanged for a human subject |
+| Detail `refreshed_token_expired` | Description widened: also a service-account token that expired before release |
 
 No new failure detail, stage, outcome or recovery action. The gateway's vocabulary does not change: it receives `server_error` as before.
 
@@ -98,5 +100,5 @@ Rationale: the new fingerprint identifies a public key and reveals nothing about
 - Tests inject a buffer logger through the production constructors and assert, for each new format: the exact key set of `created` and `credential_rotated`; the absence of the private key, the client secret, the Google JSON and any fragment of them; `subject` and `client_email` rendered by the principal policy.
 - A test asserts, for a refused write of each rule, that neither the response nor the `credential_rejected` record holds a submitted value or a library error.
 - Tests assert, for each failure class of a token request, the key set of the exchange record, the absence of the assertion, the client assertion, the provider's `error_description` and body, and that `oauth_code` holds only an allowlisted code or `unknown`.
-- A test asserts that the token-request span has a constant name and no attribute other than `error.type`.
-- The E2E suite scans every captured log record of the feature's specs for the test keys, secrets, assertions and provider tokens (SC-007).
+- Tests assert that each new span has its constant name and kind and no attribute other than `error.type`, and that no span attribute, event or status on the token-request path holds a key, a secret, an assertion or a provider token.
+- The E2E suite scans every captured log record, span and metric attribute of the feature's specs for the test keys, secrets, assertions and provider tokens (SC-007).

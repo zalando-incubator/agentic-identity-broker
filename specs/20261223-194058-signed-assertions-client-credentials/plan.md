@@ -54,7 +54,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 
 **Implementation Considerations**:
 
-- [x] **Security-First**: No switch weakens a check. A weak or unusable key is refused on the write. Every token-request failure is a server error with no fallback. The delegation check stays credential-free. Signature verification rules are untouched (SR-010).
+- [x] **Security-First**: No new switch weakens a check. The existing development setting `security.skip_thirdparty_https_validation`, off by default, also permits an HTTP token endpoint stored with a credential (D4); certificate verification stays on. A weak or unusable key is refused on the write. Every token-request failure is a server error with no fallback. The delegation check stays credential-free. Signature verification rules are untouched (SR-010).
 - [x] **Architecture Docs**: `ARCHITECTURE.md` updates the service-account section, the Token Source and session description, the agent-subject exchange flow, the storage section for `service_accounts`, the ADR table, the glossary and both API versions.
 - [x] **ADRs**: New ADR `20261223-223056-broker-signed-assertions-and-client-credentials`, status Accepted, drafted in [adrs/](adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) of the feature directory and moved to the repository's `adrs/` by the Setup phase (FR-001). Needs approval item ADR1.
 - [x] **Library-First Security**: Go `crypto/x509`, `crypto/rsa`, `crypto/ecdsa`, `crypto/sha256`, `crypto/subtle` and `lestrrat-go/jwx/v4`. No hand-written parser, signer or JOSE code (SR-004).
@@ -86,8 +86,8 @@ An agent that reaches a service as itself can now receive a token the provider i
 | D3 | Decision | The token request runs under the session lock, as Step 3 decision 6 orders the steps. It holds one locked-session slot and one connection for at most the upstream timeout | [research.md](research.md) R12 |
 | D4 | Decision | A token endpoint stored with a credential gets the URL rule of a service's token endpoint plus host, no user information and no fragment. No address filter is applied, as for manually configured services | [research.md](research.md) R6 |
 | D5 | Standard | LOGGING.md § 6.2 permits a key fingerprint in `service.service_account.*` records. `subject` and `client_email` of a summary are logged through the principal policy | [contracts/observability.md](contracts/observability.md) § 1, § 6 |
-| D6 | Decision | Diagnostics reuse stage `refresh` and the existing details. New operation value `service_account_token`. For an agent subject the recovery target of `provider_client_rejected` and `session_configuration` becomes `service_account` | [research.md](research.md) R15 |
-| D7 | Decision | A client-secret rotation is detected by decrypting the stored secret and comparing in constant time, so that a repeated write changes nothing | [research.md](research.md) R8 |
+| D6 | Decision | Diagnostics reuse stage `refresh` and the existing details. New operation value `service_account_token`. For an agent subject the recovery target of `provider_client_rejected`, `provider_rejected` and `session_configuration` becomes `service_account`, with the action `fix_configuration`. A provider token that expires before release is `refreshed_token_expired`, not `account_not_ready` | [research.md](research.md) R15 |
+| D7 | Decision | A client-secret rotation is detected by decrypting the stored secret and comparing in constant time, so that a repeated write changes nothing. SR-002 names this as its one exception | [research.md](research.md) R8 |
 | S1 | Spec | Journey 4 of the spec showed `error_description: failed to obtain the service-account token`. The merged token endpoint answers every `server_error` with `internal server error during token exchange`. The spec example is corrected to the merged text | [research.md](research.md) R15 |
 | ADR1 | ADR | New ADR `20261223-223056-broker-signed-assertions-and-client-credentials` (Status: Accepted; merging the PR accepts it) | [adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md](adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) |
 
@@ -144,6 +144,7 @@ internal/domain/oauth2session/
 internal/domain/storage/user_session.go                    # Reusable with the reuse rule
 internal/domain/tokenexchange/
   session_diagnostic.go, diagnostic.go                     # operation → stage, agent recovery target
+  service.go                                               # expired provider token, service-account reference on failures
 internal/ports/storage.go                                  # ServiceAccountTokenStatusRepository
 internal/adapters/storage/postgres/
   service_account_repository.go                            # new columns on reads, clearing on Update
@@ -284,7 +285,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 - **`oauth2session` sources**: `JWTBearerSource` dispatch, with the Step 3 `signed_jwt` tests unchanged; Google and generic requests; `ClientCredentialsSource` for basic, post and `private_key_jwt`; discovery-backed service uses the guarded client; missing token endpoint; undecodable document; wrong encryption context.
 - **`oauth2session` session service**: reuse rule per narrowing, including no stated expiry and the 60 s margin; a failed source leaves the session; concurrent requests share one token request; success and failure recorded once per acquisition with the account version; a failed recording does not change the result; no recording for `signed_jwt`.
 - **`storage.UserSession`**: `Reusable` for both rules.
-- **`tokenexchange`**: the new operation maps to stage `refresh`; recovery target `service_account` for an agent subject and unchanged for a human; the service-account ID on the failure's authorization reference.
+- **`tokenexchange`**: the new operation maps to stage `refresh`; recovery target `service_account` for an agent subject and unchanged for a human; a provider token that expires before release is a server error, an expired stored JWT stays `account_not_ready`; the service-account ID on the failure's authorization reference.
 - **`consent` agent grants**: a linked `client_credentials` account passes the kind check and gets the literal ceiling comparison; an unknown kind stays refused.
 - **Dependency allow-list**: the service-account session types with the two HTTP clients and the service reader (research R11).
 - **Handler**: credential members decoded strictly; unknown member is the body error; `last_token_request` rendered and omitted; no secret in any response.

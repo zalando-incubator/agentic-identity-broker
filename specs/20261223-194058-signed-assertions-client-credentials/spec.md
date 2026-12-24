@@ -162,7 +162,7 @@ Provider tokens live about an hour. The broker obtains a new one when the cached
 - A ceiling is declared wider than the provider allows for the credential. The provider rejects the request or returns less; the exchange fails and the status shows the failure. The broker never asks for more than the effective scopes.
 - A ceiling is declared narrower than the provider would allow. Agents receive at most the ceiling; nothing fails.
 - The key or secret is rotated while a token request is in flight. The request returns a token from the earlier or the new credential; the next exchange uses the new one (step 3 decision 6).
-- The key is revoked at the provider and not replaced in the broker. Every token request fails as "provider rejected the client" until an administrator replaces the credential; tokens issued earlier and still cached are handed out until they expire.
+- The key is revoked at the provider and not replaced in the broker. Every token request fails as "provider rejected the request" (`invalid_grant`, as Google answers) or "provider rejected the client" (`invalid_client`), depending on the error code the provider returns, until an administrator replaces the credential; tokens issued earlier and still cached are handed out until they expire.
 - The service of a `client_credentials` account has no usable token endpoint. The exchange fails as a configuration failure; nothing is sent.
 - The broker's clock differs from the provider's. An assertion that the provider considers not yet valid or expired is rejected by the provider and reported as "provider rejected the request".
 - An agent links a Google-format account on a service that also has the spec 018 flavor `google`. The service's own credential is not used; the account's is.
@@ -480,7 +480,7 @@ The account could obtain `invoices:write`; the broker asks for `invoices:read` o
 
 **Observable result**: `invoice-bot` receives `bil_…1` with `expires_in: 1800`. With `"format": "private_key_jwt"`, `client_id`, `private_key_pem` and `key_id` as the credential, the same request carries `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a `client_assertion` with `iss` and `sub` `broker-billing`, and no `Authorization` header.
 
-### Journey 4 — a wrong key at the provider, seen and repaired (User Story 5, Scenarios 5.4, 5.8 and 5.9; User Story 4, Scenario 4.6)
+### Journey 4 — a wrong key at the provider, seen and repaired (User Story 5, Scenarios 5.5, 5.8 and 5.9; User Story 4, Scenario 4.6)
 
 **Step 1 — 11:00: the Workspace administrator deletes key `4f2a9c1d7b3e` in Google.** Tokens Google issued earlier stay valid until they expire.
 
@@ -503,7 +503,7 @@ Cache-Control: no-store
 { "error": "server_error", "error_description": "internal server error during token exchange" }
 ```
 
-The broker's audit record of the exchange carries `subject_category: agent`, `agent_id`, `service_account_id: 990e8400-e29b-41d4-a716-446655440050`, the diagnostic detail `provider_rejected`, the dependency `provider` and the provider's error code `invalid_grant`. It carries neither the assertion nor the provider's description. Nothing is cached.
+The broker's audit record of the exchange carries `subject_category: agent`, `agent_id`, `service_account_id: 990e8400-e29b-41d4-a716-446655440050`, the diagnostic detail `provider_rejected`, the dependency `provider`, the provider's error code `invalid_grant` and the recovery target `service_account`. It carries neither the assertion nor the provider's description. Nothing is cached.
 
 **Step 3 — 11:06: Morgan reads the status.**
 
@@ -605,7 +605,10 @@ Content-Type: application/json
   - provider response invalid: FR-021 or FR-022 is not met;
   - signing failed, with the dependency `signing`;
   - the credential cannot be decrypted or decoded, and the session cannot be encrypted or stored, as in step 3;
-  - configuration: the service of a `client_credentials` account has no usable token endpoint.
+  - configuration: the service of a `client_credentials` account has no usable token endpoint;
+  - token expired before release: a token the provider issued ran out before the broker handed it out. The existing detail `refreshed_token_expired` is used. `account_not_ready` stays for an expired stored JWT only.
+
+  When the provider rejects the client or the request, or the configuration class applies, the diagnostic of an agent subject MUST name the service account as the recovery target.
 - **FR-028**: The denials of step 3 MUST keep their meaning and codes. No new denial code is added. A request that reaches a token request has passed every denial; `account_kind_unsupported` stays for kinds this release does not offer, and `account_not_ready` stays for an account whose derived status is not `ready`.
 - **FR-029**: The error body of a failed token request MUST carry a constant description. The provider's error code MAY be recorded in the audit record and in the diagnostic; the provider's free-text description, the response body, the assertion, the key and the secret MUST NOT appear in any response, log record, span or metric.
 
@@ -749,8 +752,8 @@ Changes are formalized in `api/admin/openapi.yaml` and approved by the maintaine
 ### Security Requirements *(mandatory for security-critical features)*
 
 - **SR-001**: Every step fails closed. A failure to decrypt, parse, sign, send, receive or store is a server error of the exchange. It is never a permit, never a fallback to another account, another credential, an earlier token or the human path, and never an empty or default token.
-- **SR-002**: Private keys, client secrets and the Google JSON are encrypted under the owning service's context with no plaintext fallback, decrypted only for a token request inside an exchange that passed every check, held in memory no longer than that request needs, and never written to a log record, span, metric, error message, response or audit record, whole or in part.
-- **SR-003**: A signed assertion and a provider access token are credentials under `coding-standards/LOGGING.md`. Neither appears in any signal. An assertion is sent only to the token endpoint it was made for, over TLS with certificate verification, and is never reused, stored or returned to a caller.
+- **SR-002**: Private keys, client secrets and the Google JSON are encrypted under the owning service's context with no plaintext fallback, decrypted only for a token request inside an exchange that passed every check, held in memory no longer than that operation needs, with one exception: an administrator's update that submits a `client_secret` credential with an otherwise equal summary decrypts the stored credential to compare the two secrets in constant time. They are never written to a log record, span, metric, error message, response or audit record, whole or in part.
+- **SR-003**: A signed assertion and a provider access token are credentials under `coding-standards/LOGGING.md`. Neither appears in any signal. An assertion is sent only to the token endpoint it was made for, and is never reused, stored or returned to a caller. Token requests use TLS, and certificate verification cannot be switched off for them. Plain HTTP is possible only where the URL rule of FR-004 allows it: for a loopback host, and for another host only under the existing development setting `security.skip_thirdparty_https_validation`, which is off by default.
 - **SR-004**: No custom cryptography (Principle III). Key parsing, signing and fingerprinting use Go `crypto/*` and the broker's existing JOSE library. Only RS256 with RSA of at least 2048 bits and ES256 with P-256 are offered; there is no algorithm negotiation and no `none`.
 - **SR-005**: The broker never asks a provider for more than the effective scopes of the request, and those never exceed the ceiling, checked on every request before any credential is read.
 - **SR-006**: A token obtained for one agent is never served to another agent, and a token obtained from one account version or for one scope set is never served for another (step 3 SR-005).
