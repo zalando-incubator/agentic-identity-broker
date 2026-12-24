@@ -9,7 +9,7 @@ user approves or denies the request in the consent interface.
 | Endpoint | Auth Method |
 |---|---|
 | `POST /api/approvals` | Subject token + client assertion (dual-auth) |
-| `GET /api/approvals` (sync) | Signature-verified client assertion, then selected CEL/OPA caller policy |
+| `GET /api/approvals` (sync) | Signature-verified client assertion, then the selected caller policy (CEL, OPA or both) |
 | `GET /api/approvals/permanent` | `X-Remote-User` header |
 | `GET /api/approvals/{id}` | `X-Remote-User` header |
 | `POST /api/approvals/{id}/approve` | `X-Remote-User` header |
@@ -18,8 +18,9 @@ user approves or denies the request in the consent interface.
 | `POST /api/approvals/{id}/revoke` | `X-Remote-User` header |
 
 Client assertions are signature-verified with the token-exchange client-assertion trust anchor,
-then authorized by the selected token-exchange caller policy: CEL by default, or the dedicated OPA
-decision with `token_exchange.authorization.type: opa`. CEL does not verify signatures. Create
+then authorized by the selected token-exchange caller policy: CEL by default, the dedicated OPA
+decision with `token_exchange.authorization.type: opa`, or CEL and then OPA with `cel+opa`, where
+both must allow. CEL does not verify signatures. Create
 requires the human subject bearer plus `X-Client-Assertion`; sync uses only the client assertion
 bearer. Authentication/authorization precede state access and the long-poll wait.
 
@@ -27,11 +28,13 @@ OPA receives `input.type: tool_approval` with `operation` `create` or `sync`, an
 `request.grant_type: approval_create` or `approval_sync`.
 Sync has empty `subject_token` claims; neither operation loads Service, Agent or delegation for
 policy input. A default-deny policy needs an explicit approval branch (see the
-[example policy](../../examples/config/opa/token-exchange/local/governance.rego)). Deny preserves
-401 `unauthorized` / `client assertion not authorized`; policy unavailability preserves 503.
-Under OPA, create and sync reject a query string that cannot be decoded with 400
-`invalid_request` / `malformed query string` before the policy runs, because the policy could not
-be shown the whole request. The CEL policy does not read the query, so it is unaffected.
+[example policy](../../examples/config/opa/token-exchange/local/governance.rego)). A rejection by
+CEL or OPA returns 401 `unauthorized` / `client assertion not authorized`; an evaluation failure
+returns 503.
+In the OPA stage (`opa` or `cel+opa`), create and sync reject a query string that cannot be decoded
+with 400 `invalid_request` / `malformed query string` before the policy runs, because the policy
+could not be shown the whole request. CEL does not read the query, so with `cel+opa` a CEL rejection
+still returns 401.
 Consume remains human subject-token-only with no client assertion or caller-policy evaluation;
 ownership checks and existing 401/403/503 outcomes are unchanged.
 
@@ -79,7 +82,7 @@ Content-Type: application/json
 
 Denied create makes no prompt; denied sync returns no state or ETag and does not wait.
 An invalid decision, evaluation error or timeout instead returns the existing
-`503 service_unavailable`, with no CEL fallback. Removing the approval allow branch from a
+`503 service_unavailable`. With `cel+opa`, the CEL result does not replace a failed OPA decision. Removing the approval allow branch from a
 default-deny policy denies these callers even if third-party exchange is allowed.
 
 ## Approval Flow
@@ -233,7 +236,7 @@ All error responses use the `ApprovalError` schema:
 |---|---|---|
 | `unauthorized` | 401 | Missing or invalid authentication |
 | `bad_request` | 400 | Invalid request body or parameters |
-| `invalid_request` | 400 | Supplied `tool_pattern` or another invalid request field, or a query string that cannot be decoded under the OPA caller policy |
+| `invalid_request` | 400 | Supplied `tool_pattern` or another invalid request field, or a query string that cannot be decoded in the OPA stage of the caller policy |
 | `forbidden` | 403 | Principal does not match approval owner |
 | `not_found` | 404 | Approval not found |
 | `gone` | 410 | Approval has expired |

@@ -26,7 +26,7 @@ const (
 	// reasonProhibitedBuiltin is set when a module calls a removed nondeterministic built-in such
 	// as http.send, even in a rule no decision reaches.
 	reasonProhibitedBuiltin revisionReason = "prohibited_builtin"
-	// reasonDecisionAbsent is set when an OPA rule's decision rule does not exist in the
+	// reasonDecisionAbsent is set when the decision rule of an OPA stage does not exist in the
 	// candidate; the log names the first failing rule.
 	reasonDecisionAbsent revisionReason = "decision_absent"
 	// reasonSnapshotFailed is set when the candidate's policy or data cannot be read or prepared.
@@ -52,7 +52,7 @@ type decisionQuery struct {
 }
 
 // revision is an immutable admitted snapshot. Every query was prepared from the same compiled
-// modules and the same data copy, so all OPA rules of one request see one policy and data version.
+// modules and the same data copy, so all OPA decisions of one request see one policy and data version.
 type revision struct {
 	label       string
 	admissionID string

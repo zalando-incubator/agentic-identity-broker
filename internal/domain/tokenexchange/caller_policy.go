@@ -15,15 +15,59 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// CallerPolicy is the deployment's selected caller authorization policy.
-type CallerPolicy interface {
-	Engine() string
-	PostResolution() bool
+// CallerPolicyStage is the evaluation of one engine of the caller policy.
+type CallerPolicyStage interface {
 	Authorize(context.Context, CallerPolicyInput) (PolicyDecisionRecord, error)
 }
 
+// CallerPolicy is the deployment's selected caller authorization policy. The CEL stage runs before
+// resource resolution, the OPA stage after it, and every set stage must allow.
+type CallerPolicy struct {
+	beforeResolution CallerPolicyStage
+	afterResolution  CallerPolicyStage
+}
+
+// NewCallerPolicy maps the configured type to its stages. It rejects a missing or surplus stage.
+func NewCallerPolicy(cfg ports.AuthorizationConfig, cel, opa CallerPolicyStage) (*CallerPolicy, error) {
+	if !cfg.UsesCEL() && !cfg.UsesOPA() {
+		return nil, errors.New("caller policy type has no stage")
+	}
+	if (cel != nil) != cfg.UsesCEL() {
+		return nil, errors.New("caller policy CEL stage does not match the configured type")
+	}
+	if (opa != nil) != cfg.UsesOPA() {
+		return nil, errors.New("caller policy OPA stage does not match the configured type")
+	}
+	return &CallerPolicy{beforeResolution: cel, afterResolution: opa}, nil
+}
+
+// Authorize runs every set stage in order and stops at the first error. It is for operations
+// without resource resolution.
+func (p *CallerPolicy) Authorize(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
+	record, err := p.authorizeBeforeResolution(ctx, in)
+	if err != nil || p.afterResolution == nil {
+		return record, err
+	}
+	return p.afterResolution.Authorize(ctx, in)
+}
+
+// authorizeBeforeResolution runs the first stage, if any. A policy without stages fails closed.
+func (p *CallerPolicy) authorizeBeforeResolution(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
+	if p.beforeResolution != nil {
+		return p.beforeResolution.Authorize(ctx, in)
+	}
+	if p.afterResolution == nil {
+		return PolicyDecisionRecord{}, callerPolicyUnavailable()
+	}
+	return PolicyDecisionRecord{}, nil
+}
+
+func callerPolicyUnavailable() *TokenExchangeError {
+	return NewServerError("caller policy is unavailable").WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailOPAEvaluationFailed))
+}
+
 // CallerPolicyInput carries validated claims and domain-selected operation facts.
-// Resolved objects are available only to post-resolution policies.
+// Resolved objects are available only to the stage after resolution.
 type CallerPolicyInput struct {
 	Type      string
 	Operation string
@@ -54,7 +98,7 @@ type opaCallerPolicy struct {
 
 // NewOPACallerPolicy creates the independent token-exchange caller policy engine.
 func NewOPACallerPolicy(cfg ports.TokenExchangeOPAConfig, factory ports.PolicySourceFactory, publicURL string) (*opaCallerPolicy, error) {
-	if err := ValidateAuthorization(ports.AuthorizationConfig{Type: "opa", OPA: cfg}); err != nil {
+	if err := ValidateAuthorization(ports.AuthorizationConfig{Type: ports.AuthorizationTypeOPA, OPA: cfg}); err != nil {
 		return nil, err
 	}
 	if factory == nil {
@@ -109,23 +153,35 @@ func (p *opaCallerPolicy) Close(ctx context.Context) error {
 // falls back to CEL authorization.
 type unwiredOPACallerPolicy struct{}
 
-func (unwiredOPACallerPolicy) Engine() string       { return "opa" }
-func (unwiredOPACallerPolicy) PostResolution() bool { return true }
 func (unwiredOPACallerPolicy) Authorize(context.Context, CallerPolicyInput) (PolicyDecisionRecord, error) {
-	return PolicyDecisionRecord{Engine: "opa"}, NewServerError("caller policy is unavailable").WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailOPAEvaluationFailed))
+	return PolicyDecisionRecord{Engine: "opa"}, callerPolicyUnavailable()
 }
 
-func (*opaCallerPolicy) Engine() string       { return "opa" }
-func (*opaCallerPolicy) PostResolution() bool { return true }
+// unwiredCallerPolicy applies the configured type for a service without a wired policy.
+func unwiredCallerPolicy(cfg ports.AuthorizationConfig, evaluator *CELEvaluator) *CallerPolicy {
+	var cel, opa CallerPolicyStage
+	if cfg.UsesCEL() {
+		cel = NewCELCallerPolicy(evaluator)
+	}
+	if cfg.UsesOPA() {
+		opa = unwiredOPACallerPolicy{}
+	}
+	policy, err := NewCallerPolicy(cfg, cel, opa)
+	if err != nil {
+		return &CallerPolicy{}
+	}
+	return policy
+}
+
 func (p *opaCallerPolicy) Authorize(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
-	record := PolicyDecisionRecord{Engine: p.Engine()}
+	record := PolicyDecisionRecord{Engine: "opa"}
 	input, err := buildPolicyInput(in, p.publicURL)
 	if err != nil {
 		return record, NewInvalidRequestError("invalid caller policy input").WithCause(err).WithDiagnostic(NewDiagnostic(StageRequestValidation, DetailRequestMalformed))
 	}
 	revision := p.source.Current()
 	if revision == nil {
-		return record, NewServerError("caller policy is unavailable").WithDiagnostic(NewDiagnostic(StageClientAuthorization, DetailOPAEvaluationFailed))
+		return record, callerPolicyUnavailable()
 	}
 	record.PolicyLabel, record.PolicyAdmissionID = revision.Label(), revision.AdmissionID()
 	action, err := revision.Evaluate(ctx, "token_exchange", input)
@@ -152,13 +208,11 @@ func (p *opaCallerPolicy) Authorize(ctx context.Context, in CallerPolicyInput) (
 type celCallerPolicy struct{ evaluator *CELEvaluator }
 
 // NewCELCallerPolicy wraps the existing pre-resolution CEL authorization.
-func NewCELCallerPolicy(evaluator *CELEvaluator) CallerPolicy {
+func NewCELCallerPolicy(evaluator *CELEvaluator) CallerPolicyStage {
 	return &celCallerPolicy{evaluator: evaluator}
 }
 
-func (*celCallerPolicy) Engine() string       { return "cel" }
-func (*celCallerPolicy) PostResolution() bool { return false }
 func (p *celCallerPolicy) Authorize(_ context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
 	_, err := p.evaluator.AuthorizePrivilegedClient(in.ClientClaims, in.SubjectClaims, in.Request)
-	return PolicyDecisionRecord{Engine: p.Engine()}, err
+	return PolicyDecisionRecord{Engine: "cel"}, err
 }

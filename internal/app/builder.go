@@ -764,14 +764,14 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		b.config.TokenExchange.ClaimExtraction.PrincipalExpression != "" ||
 		b.config.TokenExchange.ClaimExtraction.AgentIDExpression != "" ||
 		b.config.TokenExchange.Authorization.CEL.Expression != "" ||
-		b.config.TokenExchange.Authorization.Type == "opa"
+		b.config.TokenExchange.Authorization.UsesOPA()
 	if approvalAuthRequested && clientAssertionIssuerURI == "" {
 		return nil, fmt.Errorf("token exchange / approval authentication is configured (token_exchange.claim_extraction or authorization) but no client-assertion trust anchor is set: set token_exchange.client_assertion.issuer_uri (required in local mode; defaults to oauth2_authorization_server.proxy.upstream_issuer_uri in proxy/hybrid mode)")
 	}
 	tokenExchangeEnabled := clientAssertionIssuerURI != "" &&
 		b.config.TokenExchange.ClaimExtraction.PrincipalExpression != "" &&
 		(b.config.TokenExchange.Authorization.CEL.Expression != "" ||
-			b.config.TokenExchange.Authorization.Type == "opa")
+			b.config.TokenExchange.Authorization.UsesOPA())
 	approvalAuthEnabled := clientAssertionIssuerURI != "" && approvalAuthRequested
 
 	// Create OAuth2 service — mode-specific config drives all decisions.
@@ -1472,7 +1472,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 
 	var approvalJWTValidator *tokenexchange.JWTValidator
 	var approvalCELEvaluator *tokenexchange.CELEvaluator
-	var callerPolicy tokenexchange.CallerPolicy
+	var callerPolicy *tokenexchange.CallerPolicy
 	if approvalAuthEnabled {
 		if jwksPublisher == nil {
 			return nil, fmt.Errorf("approval authentication requires JWKS publisher, but none was wired")
@@ -1540,8 +1540,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create JWT validator for approval authentication: %w", err)
 		}
-		callerPolicy = tokenexchange.NewCELCallerPolicy(approvalCELEvaluator)
-		if b.config.TokenExchange.Authorization.Type == "opa" {
+		var celStage, opaStage tokenexchange.CallerPolicyStage
+		if b.config.TokenExchange.Authorization.UsesCEL() {
+			celStage = tokenexchange.NewCELCallerPolicy(approvalCELEvaluator)
+		}
+		if b.config.TokenExchange.Authorization.UsesOPA() {
 			policy, err := tokenexchange.NewOPACallerPolicy(b.config.TokenExchange.Authorization.OPA,
 				func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
 					return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.TokenExchangeConsumer, b.logger)
@@ -1550,7 +1553,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 				return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
 			}
 			app.addPolicyEngine(policyEngineLifecycle{await: policy.AwaitReady, ready: policy.Ready, close: policy.Close})
-			callerPolicy = policy
+			opaStage = policy
+		}
+		callerPolicy, err = tokenexchange.NewCallerPolicy(b.config.TokenExchange.Authorization, celStage, opaStage)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
 		}
 		approvalAuthorizer := tokenexchange.NewApprovalAuthorizationService(approvalJWTValidator, approvalCELEvaluator, callerPolicy, b.logger)
 		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticatorWithAuthorizer(approvalAuthorizer)

@@ -77,7 +77,6 @@ func (r requestContext) toMap() map[string]interface{} {
 // can enforce that a caller-controlled unverified-subject email is only minted when the predicate
 // binds subject_token.email, FR-006a).
 type authorizationProgram struct {
-	rule       string
 	program    cel.Program
 	references map[string]struct{}
 	binds      map[string]struct{}
@@ -130,10 +129,6 @@ func (p *authorizationProgram) Binds(variable, field string) bool {
 	return ok
 }
 
-func (p *authorizationProgram) label() string { return p.rule }
-
-func (p *authorizationProgram) engine() string { return engineCEL }
-
 // bindsSubjectField reports whether the predicate selects the field on subject_token.
 func (p *authorizationProgram) bindsSubjectField(field string) bool {
 	return p.Binds(celSubjectToken, field)
@@ -141,7 +136,8 @@ func (p *authorizationProgram) bindsSubjectField(field string) bool {
 
 // evaluate runs the predicate against the credential claims. It fails closed on evaluation
 // error or timeout (FR-007).
-func (p *authorizationProgram) evaluate(ctx context.Context, in policyInputs) (bool, error) {
+func (p *authorizationProgram) evaluate(ctx context.Context, in policyInputs) (authorizationDecision, error) {
+	decision := authorizationDecision{engine: engineCEL}
 	activation := map[string]interface{}{
 		celClientAssertion:   orEmptyMap(in.clientClaims),
 		celActorToken:        orEmptyMap(in.actorClaims),
@@ -151,15 +147,17 @@ func (p *authorizationProgram) evaluate(ctx context.Context, in policyInputs) (b
 	}
 	out, err := evaluateWithTimeout(ctx, p.program, activation, p.timeout)
 	if err != nil {
-		return false, err
+		return decision, err
 	}
 	switch v := out.(type) {
 	case bool:
-		return v, nil
+		decision.allowed = v
+		return decision, nil
 	case types.Bool:
-		return bool(v), nil
+		decision.allowed = bool(v)
+		return decision, nil
 	default:
-		return false, fmt.Errorf("authorization expression did not return a bool")
+		return decision, fmt.Errorf("authorization expression did not return a bool")
 	}
 }
 

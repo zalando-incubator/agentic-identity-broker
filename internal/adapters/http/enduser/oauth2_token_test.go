@@ -1,6 +1,7 @@
 package enduser
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -2450,12 +2451,14 @@ func TestOAuth2TokenHandler_OPAHTTPFactsAndOutcomes(t *testing.T) {
 			}, "https://broker.example.com")
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, policy.Close(context.Background())) })
+			callerPolicy, err := tokenexchange.NewCallerPolicy(ports.AuthorizationConfig{Type: "opa"}, nil, policy)
+			require.NoError(t, err)
 			repo := &tokenHTTPResourceRepo{oauth2TokenProviderRepo: &oauth2TokenProviderRepo{}, service: &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID()}}
 			agentRepo := &stubAgentRepo{err: ports.ErrNotFound}
 			if tc.missingGrant {
 				agentRepo = &stubAgentRepo{agent: &storage.Agent{ID: agentID}}
 			}
-			service := newTokenExchangeServiceForContextPropagationTest(t, keySet, repo, agentRepo).WithCallerPolicy(policy, nil)
+			service := newTokenExchangeServiceForContextPropagationTest(t, keySet, repo, agentRepo).WithCallerPolicy(callerPolicy, nil)
 			handler := &OAuth2TokenHandler{TokenExchange: service, Logger: slog.New(slog.DiscardHandler)}
 			claims := map[string]any{"iss": "https://auth.example.com", "aud": "agentic-identity-broker", "sub": "alice", "azp": agentID.String(), "exp": time.Now().Add(time.Hour), "iat": time.Now()}
 			form := url.Values{
@@ -3079,6 +3082,46 @@ func (s *capturingImpersonationService) Impersonate(_ context.Context, req *impe
 	s.request = req
 	err := tokenexchange.NewAccessDeniedError("denied")
 	return &impersonation.Outcome{Audit: s.audit}, err
+}
+
+func TestOAuth2TokenHandler_ImpersonationAuditOmitsAnAbsentRevision(t *testing.T) {
+	for _, tc := range []struct{ engine, label, admission string }{
+		{engine: "cel"}, {engine: "opa", label: "impersonation=r1", admission: "instance-7"}, {engine: "opa"},
+	} {
+		t.Run(tc.engine+tc.admission, func(t *testing.T) {
+			var logs bytes.Buffer
+			handler := &OAuth2TokenHandler{Logger: slog.New(slog.NewJSONHandler(&logs, nil)), Impersonation: &capturingImpersonationService{audit: impersonation.AuditRecord{
+				Outcome: "access_denied", SelectedRule: "governed", AuthorizationEngine: tc.engine, PolicyLabel: tc.label, PolicyAdmissionID: tc.admission,
+			}}}
+			form := url.Values{
+				"grant_type": {tokenexchange.TokenExchangeGrantType}, "audience": {"https://broker/impersonation/x"}, "scope": {"read"},
+				"client_assertion_type": {tokenexchange.JWTBearerType}, "client_assertion": {"a"},
+				"actor_token_type": {impersonation.JWTTokenType}, "actor_token": {"b"},
+				"subject_token_type": {impersonation.JWTTokenType}, "subject_token": {"c"},
+			}
+			req := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			var audit map[string]any
+			for line := range strings.Lines(logs.String()) {
+				var record map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &record))
+				if record["event"] == "impersonation.decision.recorded" {
+					audit = record
+				}
+			}
+			require.NotNil(t, audit, logs.String())
+			assert.Equal(t, tc.engine, audit["authorization_engine"])
+			if tc.admission == "" {
+				assert.NotContains(t, audit, "policy_label")
+				assert.NotContains(t, audit, "policy_admission_id")
+				return
+			}
+			assert.Equal(t, tc.label, audit["policy_label"])
+			assert.Equal(t, tc.admission, audit["policy_admission_id"])
+		})
+	}
 }
 
 func TestOAuth2TokenHandler_PassesTransportFactsToImpersonation(t *testing.T) {

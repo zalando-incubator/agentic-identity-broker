@@ -50,6 +50,9 @@ Service and attempting Agent/delegation resolution. The first post-Service failu
 with later resolution steps skipped; deny/fault hides it and only allow releases it. Invalid or
 unregistered resources still return before policy. The input has `type: token_exchange`, verified
 claims, authoritative Service, current loaded Agent labels, and all-or-nothing delegation members.
+With `cel+opa`, the CEL expression is evaluated first, before the resource is resolved, and the OPA
+policy only if CEL allows. A CEL rejection returns `403 forbidden`; an OPA denial returns the
+[denial decision](#opa-caller-policy-denial-end-user-api-330).
 See the [configuration example](../../examples/config/token-exchange-opa.yaml) and
 [complete closed input and default-deny policy](../reference/token-exchange.md#opa-third-party-caller-policy).
 `context.service.id` and its normalized `resource_uri` identify the resolved target even when
@@ -93,8 +96,9 @@ X-Request-ID: delegation-001
 - `subject.type`, `action.name` and `resource.type` must have exactly these values.
 - `resource.id` is an absolute URI, normalized as in token exchange.
 - `context` is optional. `context.agent` is an optional Agent UUID anchor; it must equal the agent
-  resolved from the verified subject token; no grant is read on mismatch. CEL returns 400 as before;
-  OPA holds that failure and returns it only on allow (deny/fault takes precedence).
+  resolved from the verified subject token; no grant is read on mismatch. Type `cel` returns 400;
+  with `opa` and `cel+opa`, the broker holds that failure and returns it only if OPA allows (deny/fault
+  takes precedence).
 - Unknown members, AuthZEN `properties` and other `context` members are ignored, as the AuthZEN
   HTTPS binding requires. They never influence the decision.
 - The body is limited to 64 KiB. A supplied `X-Request-ID` is echoed on every response.
@@ -207,7 +211,8 @@ matches the agent's declaration), the coverage codes `grant_empty`, `grant_servi
 `account_ceiling_exceeded` or `account_kind_unsupported`.
 ### OPA caller-policy denial (End-User API 3.3.0)
 
-OPA denial is a third decision variant, separate from consent denial. It carries no grant details,
+OPA denial, with type `opa` or `cel+opa`, is a third decision variant, separate from consent denial.
+It carries no grant details,
 consent URL, permit context or `reason_user`, even when delegation resolution failed. Like every
 denial it states `subject_category`, whose request was refused, but not which check refused it:
 
@@ -251,8 +256,8 @@ Errors are never decisions. Every error is `Cache-Control: no-store` and uses th
 |---|---|---|
 | 400 | `invalid_request` | Malformed or oversized body, wrong `Content-Type`, missing or unsupported member, invalid or expired subject token, `context.agent` mismatch, unregistered resource |
 | 401 | `unauthorized` | Missing, invalid or expired client assertion, or one without a `sub`; `WWW-Authenticate: Bearer`, with `error="invalid_token"` for an invalid credential |
-| 403 | `forbidden` | The CEL caller policy rejects the gateway or resource (`type: cel` only) |
-| 500 | `server_error` | Configuration or dependency failure, such as a grant-repository outage (OPA releases held resolution faults only on allow) |
+| 403 | `forbidden` | The CEL caller policy rejects the gateway or resource (types `cel` and `cel+opa`) |
+| 500 | `server_error` | Configuration or dependency failure, such as a grant-repository outage or a CEL evaluation error (OPA releases held resolution faults only on allow) |
 | 503 | `server_error` | OPA caller policy has no valid decision or evaluation fails, times out or is canceled; message `access evaluation failed`, never a decision |
 
 ## ExtProc consumer

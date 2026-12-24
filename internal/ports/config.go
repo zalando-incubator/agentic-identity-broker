@@ -827,8 +827,8 @@ type ImpersonationConfig struct {
 	AudiencePrefix string `mapstructure:"audience_prefix"`
 	// Rules is a non-empty, ordered list evaluated first-match (CR-002, FR-004a).
 	Rules []ImpersonationRuleConfig `mapstructure:"rules"`
-	// OPA is the one OPA engine shared by every rule whose authorization type is "opa". It is
-	// required when a rule selects OPA and must be empty otherwise.
+	// OPA is the one OPA engine shared by every rule whose authorization type is "opa" or
+	// "cel+opa". It is required when a rule selects OPA and must be empty otherwise.
 	OPA OPAEngineConfig `mapstructure:"opa"`
 }
 
@@ -887,13 +887,31 @@ type OPAPolicyLocation struct {
 	Path string `mapstructure:"path"`
 }
 
-// ImpersonationAuthorizationConfig is one impersonation rule's authorization: exactly one of a
-// CEL predicate and an OPA decision.
+// Values of authorization.type at the token-exchange caller policy and at each impersonation rule.
+const (
+	AuthorizationTypeCEL = "cel"
+	AuthorizationTypeOPA = "opa"
+	// AuthorizationTypeCELOPA is a conjunction: the CEL stage, then the OPA stage.
+	AuthorizationTypeCELOPA = "cel+opa"
+)
+
+// ImpersonationAuthorizationConfig is one impersonation rule's authorization: a CEL
+// predicate, an OPA decision, or both.
 type ImpersonationAuthorizationConfig struct {
-	// Type is "cel" or "opa".
+	// Type is "cel", "opa" or "cel+opa".
 	Type string                       `mapstructure:"type"`
 	CEL  CELAuthorizationConfig       `mapstructure:"cel"`
 	OPA  ImpersonationRuleOPADecision `mapstructure:"opa"`
+}
+
+// UsesCEL reports whether the type has a CEL stage. An empty type is invalid in a rule.
+func (c ImpersonationAuthorizationConfig) UsesCEL() bool {
+	return c.Type == AuthorizationTypeCEL || c.Type == AuthorizationTypeCELOPA
+}
+
+// UsesOPA reports whether the type has an OPA stage.
+func (c ImpersonationAuthorizationConfig) UsesOPA() bool {
+	return c.Type == AuthorizationTypeOPA || c.Type == AuthorizationTypeCELOPA
 }
 
 // ImpersonationRuleOPADecision names one rule's decision in the shared OPA engine. Defaults are
@@ -1030,7 +1048,7 @@ type ClaimExtractionConfig struct {
 
 	// EvaluationTimeout bounds each claim-extraction and agent-subject evaluation, including
 	// resolveAgentIdByClientId lookups. Zero uses authorization.cel.evaluation_timeout, or 100ms
-	// when that is zero (always with OPA). Nonzero values must be 10ms-5s.
+	// when that is zero (always with type "opa"). Nonzero values must be 10ms-5s.
 	EvaluationTimeout time.Duration `mapstructure:"evaluation_timeout"`
 }
 
@@ -1038,15 +1056,26 @@ type ClaimExtractionConfig struct {
 // It does not control ExtProc request/tool authorization in internal/extproc, which is a
 // separate service boundary with its own configuration schema.
 type AuthorizationConfig struct {
-	// Type selects CEL (the default) or the independent OPA caller-policy engine.
-	Type string `mapstructure:"type" validate:"omitempty,oneof=cel opa"`
+	// Type selects the caller policy: CEL (the default), the independent OPA engine, or "cel+opa",
+	// where CEL and then OPA must allow.
+	Type string `mapstructure:"type" validate:"omitempty,oneof=cel opa cel+opa"`
 
 	// CEL contains CEL-based authorization configuration.
-	// This is used when Type is "cel".
+	// This is used when Type is "cel" or "cel+opa".
 	CEL CELAuthorizationConfig `mapstructure:"cel"`
 
 	// OPA is independent of the impersonation and ExtProc engines.
 	OPA TokenExchangeOPAConfig `mapstructure:"opa"`
+}
+
+// UsesCEL reports whether the type has a CEL stage. An empty type selects CEL.
+func (c AuthorizationConfig) UsesCEL() bool {
+	return c.Type == "" || c.Type == AuthorizationTypeCEL || c.Type == AuthorizationTypeCELOPA
+}
+
+// UsesOPA reports whether the type has an OPA stage.
+func (c AuthorizationConfig) UsesOPA() bool {
+	return c.Type == AuthorizationTypeOPA || c.Type == AuthorizationTypeCELOPA
 }
 
 // CELAuthorizationConfig defines CEL-based authorization for token exchange.

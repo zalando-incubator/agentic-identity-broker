@@ -110,3 +110,40 @@ func TestOPACallerPolicyRequestDeadlineAndCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestUnwiredCombinedCallerPolicyFailsClosedAfterCEL(t *testing.T) {
+	for _, tc := range []struct {
+		name, expression, code string
+		detail                 FailureDetail
+		engine                 string
+	}{
+		{"CEL allows", "true", "server_error", DetailOPAEvaluationFailed, "opa"},
+		{"CEL denies", "false", "access_denied", DetailClientPolicyDenied, "cel"},
+		{"CEL fault", "client_assertion.missing == 'value'", "server_error", DetailCELEvaluationFailed, "cel"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newExchangeFixture(t, exchangeFixtureConfig{sessionRepo: &MockSessionRepository{}, refreshRepo: &MockSessionRepository{}})
+			cfg := validTokenExchangeConfig(t)
+			cfg.AuthorizationExpression = tc.expression
+			evaluator, err := NewCELEvaluator(cfg)
+			require.NoError(t, err)
+			f.svc.celEvaluator = evaluator
+			f.svc.config = &ports.TokenExchangeConfig{Authorization: ports.AuthorizationConfig{
+				Type: ports.AuthorizationTypeCELOPA,
+				CEL:  ports.CELAuthorizationConfig{Expression: tc.expression},
+				OPA:  ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/policy/bundle"}},
+			}}
+			f.svc.callerPolicy = nil
+
+			response, err := f.svc.Exchange(t.Context(), f.req)
+
+			assert.Nil(t, response)
+			var exchangeErr *TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, tc.code, exchangeErr.Code())
+			assert.Equal(t, StageClientAuthorization, exchangeErr.Diagnostic().Stage())
+			assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+			assert.Equal(t, PolicyDecisionRecord{Engine: tc.engine}, exchangeErr.PolicyDecision())
+		})
+	}
+}

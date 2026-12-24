@@ -62,11 +62,11 @@ type ApprovalIdentityExtractor interface {
 type ApprovalAuthorizationService struct {
 	validator ApprovalJWTValidator
 	extractor ApprovalIdentityExtractor
-	policy    CallerPolicy
+	policy    *CallerPolicy
 	logger    *slog.Logger
 }
 
-func NewApprovalAuthorizationService(validator ApprovalJWTValidator, extractor ApprovalIdentityExtractor, policy CallerPolicy, logger *slog.Logger) *ApprovalAuthorizationService {
+func NewApprovalAuthorizationService(validator ApprovalJWTValidator, extractor ApprovalIdentityExtractor, policy *CallerPolicy, logger *slog.Logger) *ApprovalAuthorizationService {
 	return &ApprovalAuthorizationService{validator: validator, extractor: extractor, policy: policy, logger: logger}
 }
 

@@ -71,3 +71,46 @@ func TestExceptionalModesExampleConstrainsUnsignedSubjects(t *testing.T) {
 		})
 	}
 }
+
+// The combined examples leave the caller checks to the CEL stage, so their policies decide only on
+// the governance data.
+func TestCombinedExamplesDecideOnGovernanceData(t *testing.T) {
+	evaluate := func(t *testing.T, example, pkg string, consumer Consumer) func(ports.PolicyInput) ports.PolicyAction {
+		t.Helper()
+		dir, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "examples", "config", "opa", example, "local"))
+		require.NoError(t, err)
+		src, err := NewPolicySource(ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: dir}},
+			[]ports.PolicyDecisionRef{{Name: "example", Package: pkg, Decision: "result", EvaluationTimeout: time.Second}},
+			requireDecisions("example"), consumer, discardLogger())
+		require.NoError(t, err)
+		t.Cleanup(func() { src.Stop(context.Background()) })
+		require.NoError(t, awaitReady(t, src, time.Second))
+		return func(input ports.PolicyInput) ports.PolicyAction {
+			action, err := src.Current().Evaluate(context.Background(), "example", input)
+			require.NoError(t, err)
+			return action
+		}
+	}
+
+	t.Run("token exchange", func(t *testing.T) {
+		decide := evaluate(t, "token-exchange-cel-opa", "aib.broker.token_exchange", TokenExchangeConsumer)
+		exchange := func(labels map[string]any) ports.PolicyInput {
+			return ports.PolicyInput{"type": "token_exchange", "context": map[string]any{"agent": map[string]any{"labels": labels}}}
+		}
+		assert.Equal(t, ports.PolicyAllow, decide(exchange(map[string]any{"application": "inventory-api"})))
+		assert.Equal(t, ports.PolicyDeny, decide(exchange(map[string]any{"application": "reporting"})), "blocked in the CMDB data")
+		assert.Equal(t, ports.PolicyDeny, decide(exchange(map[string]any{"application": "unknown"})))
+		assert.Equal(t, ports.PolicyDeny, decide(exchange(map[string]any{})))
+		assert.Equal(t, ports.PolicyDeny, decide(ports.PolicyInput{"type": "token_exchange", "context": map[string]any{}}), "a held failure without an agent")
+		assert.Equal(t, ports.PolicyAllow, decide(ports.PolicyInput{"type": "tool_approval", "context": map[string]any{}}))
+	})
+	t.Run("impersonation", func(t *testing.T) {
+		decide := evaluate(t, "impersonation-cel-opa", "company.impersonation", ImpersonationConsumer)
+		target := func(externalID string) ports.PolicyInput {
+			return ports.PolicyInput{"context": map[string]any{"agent": map[string]any{"external_id": externalID}}}
+		}
+		assert.Equal(t, ports.PolicyAllow, decide(target("inventory-agent")))
+		assert.Equal(t, ports.PolicyDeny, decide(target("reporting-agent")))
+		assert.Equal(t, ports.PolicyDeny, decide(target("unknown")))
+	})
+}

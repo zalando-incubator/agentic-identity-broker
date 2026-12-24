@@ -53,8 +53,13 @@ type approvalPolicyDouble struct {
 	authorize func(context.Context, CallerPolicyInput) (PolicyDecisionRecord, error)
 }
 
-func (p approvalPolicyDouble) Engine() string       { return p.engine }
-func (p approvalPolicyDouble) PostResolution() bool { return p.engine == "opa" }
+func (p approvalPolicyDouble) policy() *CallerPolicy {
+	if p.engine == "opa" {
+		return &CallerPolicy{afterResolution: p}
+	}
+	return &CallerPolicy{beforeResolution: p}
+}
+
 func (p approvalPolicyDouble) Authorize(ctx context.Context, in CallerPolicyInput) (PolicyDecisionRecord, error) {
 	return p.authorize(ctx, in)
 }
@@ -141,7 +146,7 @@ func newApprovalAuthorizerFixture(t *testing.T, engine, operation string) *appro
 }
 
 func (f *approvalAuthorizerFixture) service() *ApprovalAuthorizationService {
-	return NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	return NewApprovalAuthorizationService(f.validator, f.extraction, f.policy.policy(), slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 }
 
 func (f *approvalAuthorizerFixture) records(t *testing.T) []map[string]any {
@@ -370,7 +375,7 @@ func TestApprovalAuthorizer_MalformedQueryIsARequestError(t *testing.T) {
 			}
 			f.req.HTTP.RawQuery = "principal=review&x=%zz"
 			source := &callerSource{}
-			service := NewApprovalAuthorizationService(f.validator, f.extraction, &opaCallerPolicy{source: source}, slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			service := NewApprovalAuthorizationService(f.validator, f.extraction, opaOnlyPolicy(t, &opaCallerPolicy{source: source}), slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 
 			identity, err := service.Authorize(f.ctx, f.req)
 			var authErr *ApprovalAuthorizationError
@@ -387,7 +392,7 @@ func TestApprovalAuthorizer_MalformedQueryIsARequestError(t *testing.T) {
 
 func TestApprovalAuthorizer_RequiresLogger(t *testing.T) {
 	f := newApprovalAuthorizerFixture(t, "opa", "approval_create")
-	_, err := NewApprovalAuthorizationService(f.validator, f.extraction, f.policy, nil).Authorize(f.ctx, f.req)
+	_, err := NewApprovalAuthorizationService(f.validator, f.extraction, f.policy.policy(), nil).Authorize(f.ctx, f.req)
 	var authErr *ApprovalAuthorizationError
 	require.ErrorAs(t, err, &authErr)
 	assert.Equal(t, 503, authErr.Status)
@@ -471,6 +476,105 @@ func TestApprovalAuthorizer_PolicyOutcomes(t *testing.T) {
 					}
 					assert.NotContains(t, f.logs.String(), "raw-subject-credential")
 					assert.NotContains(t, f.logs.String(), "raw-client-credential")
+				})
+			}
+		}
+	}
+}
+
+func TestApprovalAuthorizer_CombinedPolicyMalformedQuery(t *testing.T) {
+	for _, operation := range []string{"approval_create", "approval_sync"} {
+		for _, tc := range []struct {
+			name, expression, code string
+			status, records        int
+		}{
+			{"CEL allows", "true", "invalid_request", 400, 0},
+			{"CEL rejects", "false", "unauthorized", 401, 1},
+		} {
+			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+				f := newApprovalAuthorizerFixture(t, "", operation)
+				if operation == "approval_sync" {
+					f.req.SubjectToken = ""
+				}
+				f.req.HTTP.RawQuery = "x=%zz"
+				cfg := validTokenExchangeConfig(t)
+				cfg.AuthorizationExpression = tc.expression
+				evaluator, err := NewCELEvaluator(cfg)
+				require.NoError(t, err)
+				rev := policyStageOutcomes[0].revision()
+				policy, _ := combinedPolicy(t, evaluator, rev)
+				service := NewApprovalAuthorizationService(f.validator, f.extraction, policy, slog.New(slog.NewJSONHandler(f.logs, nil)))
+
+				_, err = service.Authorize(f.ctx, f.req)
+				var authErr *ApprovalAuthorizationError
+				require.ErrorAs(t, err, &authErr)
+				assert.Equal(t, tc.status, authErr.Status)
+				assert.Equal(t, tc.code, authErr.Code)
+				assert.Zero(t, rev.calls)
+				assert.Len(t, f.records(t), tc.records)
+			})
+		}
+	}
+}
+
+func TestApprovalAuthorizer_CombinedPolicyMatrix(t *testing.T) {
+	for _, operation := range []string{"approval_create", "approval_sync", "approval_consume"} {
+		for _, cel := range policyStageOutcomes {
+			for _, opa := range policyStageOutcomes {
+				t.Run(operation+"/cel "+cel.name+"/opa "+opa.name, func(t *testing.T) {
+					f := newApprovalAuthorizerFixture(t, "", operation)
+					if operation == "approval_sync" {
+						f.req.SubjectToken = ""
+					}
+					cfg := validTokenExchangeConfig(t)
+					cfg.AuthorizationExpression = cel.expression
+					evaluator, err := NewCELEvaluator(cfg)
+					require.NoError(t, err)
+					rev := opa.revision()
+					policy, _ := combinedPolicy(t, evaluator, rev)
+					service := NewApprovalAuthorizationService(f.validator, f.extraction, policy, slog.New(slog.NewJSONHandler(f.logs, nil)))
+
+					identity, err := service.Authorize(f.ctx, f.req)
+
+					if operation == "approval_consume" {
+						require.NoError(t, err, "consume runs no caller-policy stage")
+						assert.Zero(t, rev.calls)
+						assert.Empty(t, f.records(t))
+						return
+					}
+					decided, engine, faultReason, evaluations := cel.name, "cel", "cel_evaluation_failed", 0
+					if cel.name == "allow" {
+						decided, engine, faultReason, evaluations = opa.name, "opa", "opa_evaluation_failed", 1
+					}
+					assert.Equal(t, evaluations, rev.calls)
+					if evaluations == 1 {
+						assert.Equal(t, "tool_approval", rev.inputs[0]["type"])
+						assert.Equal(t, strings.TrimPrefix(operation, "approval_"), rev.inputs[0]["operation"])
+					}
+					if decided == "allow" {
+						require.NoError(t, err)
+						assert.Equal(t, "gateway", identity.GatewayClientID)
+						assert.Empty(t, f.records(t))
+						return
+					}
+					var authErr *ApprovalAuthorizationError
+					require.ErrorAs(t, err, &authErr)
+					assert.Equal(t, ApprovalIdentity{}, identity)
+					status, code, reason := 401, "unauthorized", "client_policy_denied"
+					if decided == "fault" {
+						status, code, reason = 503, "service_unavailable", faultReason
+					}
+					assert.Equal(t, status, authErr.Status)
+					assert.Equal(t, code, authErr.Code)
+					records := f.records(t)
+					require.Len(t, records, 1)
+					assert.Equal(t, engine, records[0]["authorization_engine"])
+					assert.Equal(t, reason, records[0]["reason"])
+					if engine == "opa" {
+						assert.Equal(t, "revision-1", records[0]["policy_admission_id"])
+					} else {
+						assert.NotContains(t, records[0], "policy_admission_id")
+					}
 				})
 			}
 		}

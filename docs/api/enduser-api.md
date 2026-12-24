@@ -7,7 +7,8 @@ When token exchange is configured, it also serves the AuthZEN delegation PDP. Se
 ## Third-party caller policy (End-User API 3.3.0)
 
 Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
-policy with `token_exchange.authorization.type`: CEL by default, or a dedicated OPA engine.
+policy with `token_exchange.authorization.type`: CEL by default, a dedicated OPA engine, or both with
+`cel+opa`.
 This does not change impersonation policy ownership, credential verification, claim extraction,
 request shapes, Admin API or the third-party token response.
 
@@ -29,8 +30,14 @@ never bypasses delegation, session usability or later exchange checks. Undefined
 evaluation failures, timeouts and cancellation return `500 server_error`, with no policy-produced
 text or consent recovery. CEL ordering and non-OPA statuses remain unchanged.
 
+With `cel+opa`, CEL is evaluated first, before the resource is resolved. A CEL rejection returns
+`403 access_denied` with `token exchange is not authorized` (for an agent subject,
+`privileged client authorization denied by CEL policy`), also for an unregistered resource, and
+OPA is not evaluated. If CEL allows, the OPA behavior above applies. See
+[the responses by stage](../reference/token-exchange.md#cel-and-opa-together).
+
 [AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-330) describes the
-OPA-only HTTP 200 denial variant and HTTP 503 faults. Evaluation and exchange can intentionally
+HTTP 200 denial variant of an OPA denial and HTTP 503 faults. Evaluation and exchange can intentionally
 differ when policies use their actual endpoint envelopes. Each decision authorizes only its own
 operation; ExtProc requires both a valid permit and successful compatible exchange. Its terminal
 403 caller-policy denial is a downstream immediate response, not a broker route. See also
@@ -235,7 +242,7 @@ The published `1.2.0` contract could mint a human impersonation token with an ac
 
 In local mode, a privileged client can request a token for a registered agent acting for itself. The [canonical OpenAPI](../../api/enduser/openapi.yaml) defines the contract. Use the complete [agent-subject configuration](../../examples/config/impersonation-agent-subject.yaml) and [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance).
 
-Classification is rule-local. A raw string `sub` equal to the audience-selected target UUID is agent-category when the subject is signed and verified or, for an unsigned (`verification: none`) subject, when the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target subject remains human and needs human eligibility and consent. On an OPA rule the policy is the only control on which agents a client may represent, so it must constrain `input.context.subject_token.sub`. A subject whose `sub` or extracted principal names another registered agent is also agent-category but always ineligible, when the subject is signed or, for an unsigned subject, when the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`. Other subjects are human. There is no request category field. Aliases and alternate UUID spellings never select agent issuance. The target must exist, and existing scope limits still apply. Every credential validation, principal extraction and the rule's authorization must succeed. The actor and client assertion always require signatures.
+Classification is rule-local. A raw string `sub` equal to the audience-selected target UUID is agent-category when the subject is signed and verified or, for an unsigned (`verification: none`) subject, when the rule has type `opa` or its CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target subject remains human and needs human eligibility and consent. On a rule with type `opa` the policy is the only control on which agents a client may represent, so it must constrain `input.context.subject_token.sub`. A subject whose `sub` or extracted principal names another registered agent is also agent-category but always ineligible, when the subject is signed or, for an unsigned subject, when the rule has type `opa` or its CEL predicate binds `subject_token.sub`. Other subjects are human. There is no request category field. Aliases and alternate UUID spellings never select agent issuance. The target must exist, and existing scope limits still apply. Every credential validation, principal extraction and the rule's authorization must succeed. The actor and client assertion always require signatures.
 
 | `allowed_subject_categories` | Human | Exact-target agent subject |
 | --- | --- | --- |
@@ -243,13 +250,13 @@ Classification is rule-local. A raw string `sub` equal to the audience-selected 
 | `[agent]` | Ineligible | No human consent required |
 | `[human, agent]` (either order) | Consent required | No human consent required |
 
-Category-ineligible rules fall through. A human consent failure is terminal, with the `invalid_grant` recovery `error_uri` described above; no automatic agent retry is allowed. An unsigned-subject rule may list `agent`; it permits consent-free self-agent issuance only if the subject's raw `sub` equals the target UUID and the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`.
+Category-ineligible rules fall through. A human consent failure is terminal, with the `invalid_grant` recovery `error_uri` described above; no automatic agent retry is allowed. An unsigned-subject rule may list `agent`; it permits consent-free self-agent issuance only if the subject's raw `sub` equals the target UUID and the rule has type `opa` or its CEL predicate binds `subject_token.sub`.
 
 ### Policy decisions
 
 API version 2.2.0 documents policy decisions on `POST /oauth2/token`, whose requests and responses are unchanged, and adds [`GET /ready`](#health-and-readiness).
 
-Each impersonation rule selects a CEL predicate or an operator-managed Open Policy Agent (OPA) policy (`authorization.type`). Selecting OPA never replaces credential validation, subject-category eligibility, cross-agent rejection, human consent, scope checks, or local minting. A rule's policy either allows the request or explicitly denies it. An explicit denial makes the rule not match, and later rules are evaluated in order; if none matches and this denial is the selected failure, the response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`. An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`). A policy that cannot produce a valid allow or deny decision, an evaluation error, or a timeout stops rule evaluation; later rules are not tried and no token is issued:
+Each impersonation rule selects a CEL predicate, an operator-managed Open Policy Agent (OPA) policy, or both (`authorization.type`: `cel`, `opa` or `cel+opa`). With `cel+opa` the CEL predicate is evaluated first, the OPA policy only if the predicate is true, and both must allow. Selecting OPA never replaces credential validation, subject-category eligibility, cross-agent rejection, human consent, scope checks, or local minting. A rule's policy either allows the request or explicitly denies it. An explicit denial makes the rule not match, and later rules are evaluated in order; if none matches and this denial is the selected failure, the response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`. An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`). A policy that cannot produce a valid allow or deny decision, an evaluation error, or a timeout stops rule evaluation; later rules are not tried and no token is issued:
 
 ```http
 HTTP/1.1 500 Internal Server Error

@@ -163,7 +163,11 @@ info:
     Supplied approval: mjungsbluth, 2026-12-11T20:13:50Z,
     https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155.
 
-  version: 3.3.0
+    End-User API 3.3.1 changes descriptions only. Token-exchange caller authorization can combine
+    both engines with type `cel+opa`: the CEL expression and then the OPA policy must allow. Each
+    stage answers as its engine does when it is selected alone.
+
+  version: 3.3.1
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -2068,8 +2072,13 @@ paths:
         Exchange a token issued by the Upstream OAuth2 Server for a third-party OAuth2 token
         stored in the token vault.
 
-        With `token_exchange.authorization.type: opa`, an unregistered `resource` returns
-        `invalid_target` before the policy. The policy runs once after agent and delegation
+        With `token_exchange.authorization.type: cel+opa`, the CEL expression runs first, before
+        the resource is resolved, and answers as with `type: cel`. If it allows, the OPA policy
+        runs after resolution as with `type: opa`. Both must allow.
+
+        With an OPA stage (`token_exchange.authorization.type: opa` or `cel+opa`), an
+        unregistered `resource` returns
+        `invalid_target` before the OPA policy. The OPA policy runs once after agent and delegation
         resolution is attempted. A deny returns `403 access_denied` ("privileged client
         authorization failed") without `error_uri` or a scope hint, whatever the grant state;
         only an allowed caller receives an agent, grant or coverage failure unchanged, including
@@ -2094,7 +2103,7 @@ paths:
         `resource` values return `400 invalid_target` because the broker returns one service
         token.
 
-        The default CEL token exchange flow (OPA uses the service-first order above):
+        The default CEL token exchange flow (an OPA stage uses the service-first order above):
         1. Gateway authenticates using client_assertion JWT (gateway identity)
         2. System validates subject_token JWT (contains principal + agent identifier)
         3. System evaluates CEL authorization policy
@@ -2191,8 +2200,10 @@ paths:
         returns `400 invalid_scope` (`service scopes require a user authorization`). Granted
         virtual scopes appear in their requested form.
         Signed credentials are validated for signature, issuer, audience, expiry, and not-before
-        before the rule's authorization decides the request. Each rule selects exactly one engine:
-        a CEL predicate or an operator-managed Open Policy Agent (OPA) policy. Selecting OPA never
+        before the rule's authorization decides the request. Each rule is authorized by a CEL
+        predicate, an operator-managed Open Policy Agent (OPA) policy, or both in this order
+        (`cel+opa`). In a `cel+opa` rule, both must allow, and the CEL predicate must bind
+        unsigned subject values as in a `cel` rule. Selecting OPA never
         replaces credential validation, subject-category eligibility, cross-agent rejection, user
         delegation, scope checks, or local minting. Bare suffixes and suffixes matching
         neither identifier form return `invalid_request`; a well-formed UUID or canonical-ID suffix
@@ -2241,10 +2252,10 @@ paths:
         or both. Omission means `[human]`. No request parameter selects the category. A raw
         string `sub` byte-for-byte equal to the audience-selected canonical target UUID is
         agent-category when signed and verified; when explicitly unverified (`verification: none`),
-        it is agent-category on an OPA-authorized rule, and on a CEL-authorized rule only when the
-        predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target
+        it is agent-category on a rule of type `opa`, and on a rule of type `cel` or `cel+opa`
+        only when the CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target
         subject remains human and requires human eligibility and consent. For an unverified subject
-        on an OPA rule, the policy is the only control on which agents a client may represent, so it
+        on a rule of type `opa`, the policy is the only control on which agents a client may represent, so it
         must constrain `input.context.subject_token.sub`.
         Aliases and different UUID spellings do not qualify. A signed subject, or an unsigned
         subject classified as above, whose raw `sub` or extracted principal is another registered
@@ -2691,11 +2702,12 @@ paths:
         Called by ExtProc when a tool call is intercepted that requires approval.
         Dual-auth required: subject token + client assertion. The subject token binds the request to user/agent context, while the client assertion proves the trusted gateway caller that is allowed to mint approval prompts.
         Both credentials are signature-verified before the selected token-exchange caller policy
-        (CEL by default, OPA with `token_exchange.authorization.type: opa`). OPA receives
+        (CEL by default, OPA with `token_exchange.authorization.type: opa`; with `cel+opa`, the CEL
+        expression and then the OPA decision must allow). OPA receives
         `input.type: tool_approval`, `request.grant_type: approval_create`, verified subject claims,
         and no Service, Agent or delegation. Authorization precedes state access; policy denial
         keeps 401 `unauthorized` ("client assertion not authorized"), policy faults keep 503.
-        Under OPA, a query string that cannot be decoded is rejected with 400 `invalid_request`
+        In the OPA stage (`opa` or `cel+opa`), a query string that cannot be decoded is rejected with 400 `invalid_request`
         before the policy runs, because the policy could not be shown the whole request.
         Consume remains subject-token-only with no caller-policy call.
         Idempotent: returns existing record for duplicate pending requests.
@@ -2727,7 +2739,7 @@ paths:
                 $ref: "#/components/schemas/CreateApprovalResponse"
         "400":
           description: |
-            Query string cannot be decoded (OPA caller policy only): `invalid_request`,
+            Query string cannot be decoded (OPA stage of the caller policy only): `invalid_request`,
             "malformed query string".
           content:
             application/json:
@@ -2768,13 +2780,14 @@ paths:
         Supports long-poll via If-None-Match + X-Long-Poll-Timeout headers.
         Auth: client assertion only, signature-verified with the token-exchange client-assertion
         trust anchor, then authorized by the selected token-exchange caller policy (CEL expression
-        by default, or the OPA decision when `token_exchange.authorization.type: opa`).
-        Under OPA the domain authorizer uses `input.type: tool_approval` and `request.grant_type:
+        by default, or the OPA decision when `token_exchange.authorization.type: opa`; with
+        `cel+opa`, the CEL expression and then the OPA decision must allow).
+        In the OPA stage the domain authorizer uses `input.type: tool_approval` and `request.grant_type:
         approval_sync`, with empty `subject_token` claims and no Service, Agent or delegation.
         No subject token is required because this is a gateway control-plane sync channel rather
         than a user-facing operation. Caller-policy denial keeps the existing 401 `unauthorized`
         ("client assertion not authorized"); policy unavailability keeps the existing 503.
-        Under OPA, a query string that cannot be decoded is rejected with 400 `invalid_request`
+        In the OPA stage (`opa` or `cel+opa`), a query string that cannot be decoded is rejected with 400 `invalid_request`
         before the policy runs.
         Authorization precedes state access and the long-poll wait.
       tags:
@@ -2819,7 +2832,7 @@ paths:
           description: No changes within long-poll timeout
         "400":
           description: |
-            Query string cannot be decoded (OPA caller policy only): `invalid_request`,
+            Query string cannot be decoded (OPA stage of the caller policy only): `invalid_request`,
             "malformed query string".
           content:
             application/json:
@@ -3605,16 +3618,17 @@ paths:
         as not ready can still be permitted here. The evaluation uses the same authoritative resolution
         as RFC 8693 token exchange (subject and caller validation, selected token-exchange
         caller policy, resource normalization and grant authorization) but never reads or
-        refreshes a provider session and never returns a credential. The CEL caller policy is
-        unchanged: `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and
+        refreshes a provider session and never returns a credential. The CEL caller policy
+        (types `cel` and `cel+opa`) is unchanged: `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and
         empty `request.scope`; its result equals an exchange without `scope`. A policy that
         conditions on `request.scope` must treat the empty scope deliberately (ADR 048 §2).
 
         With `token_exchange.authorization.type: opa`, the dedicated token-exchange OPA decision
-        replaces the CEL expression. It runs once after Service resolution and attempted Agent
+        replaces the CEL expression. With `cel+opa`, the CEL expression runs first and a rejection
+        or fault returns before Service resolution without an OPA decision. The OPA decision runs once after Service resolution and attempted Agent
         and delegation resolution, on `input.type: token_exchange`. The first post-Service
         failure is held unchanged; later resolution steps are skipped. Deny/fault hides the held
-        failure, only allow releases it. Unregistered resources return before policy. Under
+        failure, only allow releases it. Unregistered resources return before the OPA policy. Under
         unchanged state/revision, equal credentials/resource/empty scope give equal `input.context`
         to token exchange, not equal actual endpoint envelopes. The broker sets `operation:
         evaluation` here and `operation: exchange` on token exchange. Each decision authorizes only
@@ -3626,7 +3640,7 @@ paths:
           `Cache-Control: private, max-age=<0..60>`, bounded by the grant expiry.
         - A grant denial returns `decision: false` with the diagnostic code and, for a human
           subject, the consent URL. An agent-subject denial carries no consent URL.
-        - OPA caller-policy denial returns `decision: false` with the detected
+        - OPA caller-policy denial (types `opa` and `cel+opa`) returns `decision: false` with the detected
           `context.subject_category` and `context.reason_admin.code: client_policy_denied`, no
           `reason_user` and no delegation information, hiding any Agent, grant or coverage failure.
         - Request, authentication, CEL caller-policy and dependency failures return an
@@ -3900,7 +3914,7 @@ paths:
                     error: unauthorized
                     message: client authentication required
         "403":
-          description: 'The token-exchange CEL caller policy rejects the gateway or resource (`type: cel` only).'
+          description: 'The token-exchange CEL caller policy rejects the gateway or resource (types `cel` and `cel+opa`).'
           headers:
             Cache-Control:
               $ref: "#/components/headers/AuthZENNoStore"
@@ -3938,7 +3952,8 @@ paths:
         "503":
           description: |
             The OPA caller policy produced no valid decision (`opa_decision_invalid`) or its
-            evaluation failed, timed out or was canceled (`opa_evaluation_failed`). OPA only.
+            evaluation failed, timed out or was canceled (`opa_evaluation_failed`). Types `opa` and
+            `cel+opa` only.
             Never a decision; no consent URL or permit.
           headers:
             Cache-Control:
@@ -3974,7 +3989,8 @@ components:
       description: |
         Gateway client assertion signature-verified with the token-exchange client-assertion
         trust anchor, then authorized by the token-exchange caller policy: the CEL expression,
-        or with `token_exchange.authorization.type: opa` the OPA decision (`input.type`
+        with `token_exchange.authorization.type: opa` the OPA decision, or with `cel+opa` both in
+        this order (OPA `input.type`
         `token_exchange` for AuthZEN Access Evaluation, `tool_approval` for machine-facing approval
         create/sync). Policy authorization never replaces credential validation.
     PrincipalHeader:
@@ -4166,7 +4182,8 @@ components:
         OPA caller-policy denial. Carries no consent URL and no delegation information.
         `subject_category` states whose request was refused, as on every other denial; it is
         never a sign of which check refused it.
-        Returned only when `token_exchange.authorization.type` is `opa`. `Cache-Control: no-store`.
+        Returned only when `token_exchange.authorization.type` is `opa` or `cel+opa`.
+        `Cache-Control: no-store`.
       required: [decision, context]
       additionalProperties: false
       properties:

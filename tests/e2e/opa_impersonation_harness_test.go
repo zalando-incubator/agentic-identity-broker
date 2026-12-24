@@ -214,6 +214,23 @@ func (j *opaImpersonation) boot(config *ports.Config) {
 	Expect(j.build(config)).To(Succeed())
 }
 
+// bootObserved starts the broker and returns the count of its OPA evaluations for a rule, or for
+// every rule when the name is empty.
+func (j *opaImpersonation) bootObserved(config *ports.Config) func(rule string) int {
+	provider, spans := bootstrap.NewInMemoryTracerProvider()
+	DeferCleanup(func() { Expect(provider.Shutdown(context.Background())).To(Succeed()) })
+	Expect(j.buildWith(config, provider)).To(Succeed())
+	return func(rule string) int {
+		count := 0
+		for _, span := range spans.Ended() {
+			if span.Name() == opaEvaluateSpan && (rule == "" || spanAttribute(span, "impersonation.rule") == rule) {
+				count++
+			}
+		}
+		return count
+	}
+}
+
 func (j *opaImpersonation) targetAudience(agent *storage.Agent) string {
 	return fixtures.ImpersonationAudience + "/" + agent.ID.String()
 }
