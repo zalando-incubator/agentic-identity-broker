@@ -3,6 +3,7 @@ package opa
 import (
 	"testing"
 
+	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -63,6 +64,24 @@ func TestImportAliasNamedLikeARemovedBuiltinIsAllowed(t *testing.T) {
 	require.NotNil(t, compiled)
 }
 
+func TestRestrictedCapabilitiesMatchCurrentOPANondeterminism(t *testing.T) {
+	caps, removed := restrictedCapabilities()
+	kept := map[string]bool{}
+	for _, builtin := range caps.Builtins {
+		kept[builtin.Name] = true
+	}
+	exceptions := map[string]bool{"time.now_ns": true, "io.jwt.decode_verify": true}
+	assert.Equal(t, exceptions, clockBuiltins, "adding exceptions changes the security contract")
+	for _, builtin := range ast.CapabilitiesForThisVersion().Builtins {
+		prohibited := builtin.Nondeterministic && !exceptions[builtin.Name]
+		assert.Equal(t, prohibited, removed[builtin.Name], builtin.Name)
+		assert.Equal(t, !prohibited, kept[builtin.Name], builtin.Name)
+	}
+	for name := range exceptions {
+		assert.True(t, kept[name], name)
+	}
+}
+
 func TestRestrictedCapabilitiesKeepClockBuiltins(t *testing.T) {
 	compiled, rej := compileSources(t, map[string]string{
 		"/decision.rego": "package aib.broker.impersonation\n\nimport rego.v1\n\n" +
@@ -97,11 +116,11 @@ func TestDecisionPresenceUsesExactRuleLookup(t *testing.T) {
 		"/nested.rego":  "package company.nested.result\n\nimport rego.v1\n\nallow := true\n",
 	})
 	require.Nil(t, rej)
-	present := compiled.decisionPresence([]ports.ImpersonationPolicyDecisionRef{
-		{Rule: "defined", Package: "company.impersonation", Decision: "result"},
-		{Rule: "nested-only", Package: "company.nested", Decision: "result"},
-		{Rule: "data-only", Package: "governance", Decision: "agents"},
-		{Rule: "missing", Package: "aib.broker.impersonation", Decision: "result"},
+	present := compiled.decisionPresence([]ports.PolicyDecisionRef{
+		{Name: "defined", Package: "company.impersonation", Decision: "result"},
+		{Name: "nested-only", Package: "company.nested", Decision: "result"},
+		{Name: "data-only", Package: "governance", Decision: "agents"},
+		{Name: "missing", Package: "aib.broker.impersonation", Decision: "result"},
 	})
 	assert.Equal(t, map[string]bool{"defined": true, "nested-only": false, "data-only": false, "missing": false}, present)
 }

@@ -123,7 +123,51 @@ info:
     follow it reject a document without one. It identifies the broker or its platform, never a
     service. The change is additive.
 
-  version: 2.5.0
+    ## Client-ID Session Invalidation (End-User API 3.0.0)
+
+    Replaces `2.5.0` on existing routes. Changing a service's OAuth client ID invalidates sessions
+    established with another client ID: third-party token exchange returns `400 invalid_grant` with
+    the service-specific recovery `error_uri` even when the stored access token has not expired, and
+    `POST /api/third-party/{serviceId}/session/refresh` returns `409 refresh_unavailable`. On first
+    detection of a changed filesystem client-ID file, and after an Admin client-ID change on a
+    shared-secret service, it returned `500 internal_error` in `2.x`. Response shapes do not change.
+
+    ## Agent-Subject Token Exchange (End-User API 3.1.0)
+
+    An agent that holds a broker token for itself (an agent-subject token) can exchange it for
+    the token of the service account an administrator linked to it, and the delegation check
+    answers such a token with a permit or a denial instead of `400`
+    (ADR `20261218-132438-agent-subject-token-exchange`). Permits, delegation denials and
+    third-party exchange responses gain `subject_category` (`human` or `agent`). An agent permit
+    carries no `subject`, the agent as `agent.id` and `grant.version`. An agent-subject
+    exchange response carries no `principal` and no `scope`. An agent denial carries no consent
+    link: no `reason_user` on the delegation check, no `error_uri` and no `scope` on the
+    exchange, whose error body carries `subject_category: agent`. New denial codes:
+    `grant_stale`, `account_link_missing`, `account_ceiling_exceeded`,
+    `account_kind_unsupported`. Human responses change only by `subject_category: human`.
+
+    ## Agent Icons (End-User API 3.2.0)
+
+    Adds current Agent icon source to delegation entries, Agent detail, and single-approval detail.
+    Introduces owner-neutral `IconSvg`; `ServiceIconSvg` remains a compatible wrapper.
+    Deprecates unpopulated 3.x `logoUrl` members in favor of `iconSvg`/`icon_svg`;
+    removal targets 4.0.0, not 3.2.0. `AgentDetail` retains its mixed-casing compatibility fields.
+    Approval lists are unchanged.
+
+    ## Token-Exchange Caller Policy (End-User API 3.3.0)
+
+    Opt-in token-exchange OPA adds an AuthZEN caller-policy denial decision and HTTP 503 policy
+    faults. Existing permit and consent-denial schemas, CEL statuses, token wire format, approval
+    statuses and request shapes are unchanged. Approval create/sync use verified client-assertion
+    authentication followed by the selected CEL/OPA caller policy.
+    Supplied approval: mjungsbluth, 2026-12-11T20:13:50Z,
+    https://github.com/zalando-incubator/agentic-identity-broker/pull/726#issuecomment-7629785155.
+
+    End-User API 3.3.1 changes descriptions only. Token-exchange caller authorization can combine
+    both engines with type `cel+opa`: the CEL expression and then the OPA policy must allow. Each
+    stage answers as its engine does when it is selected alone.
+
+  version: 3.3.1
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -600,12 +644,15 @@ paths:
       summary: List agents with active delegations
       description: |
         Returns a list of all agents to which the current user has granted access.
+        Existing principal authentication applies; `401` responses contain no icon bytes.
+        Optional `iconSvg` uses the current Agent value, not a grant snapshot. Absent source
+        is omitted; clients accept omission or null and replace prior state. No public image endpoint exists.
 
         Each agent delegation includes:
 
         - **Agent ID**: Unique identifier for the agent
         - **Display Name**: Human-readable agent name
-        - **Logo URL**: Optional agent logo/icon
+        - **Agent Icon**: Optional exact current SVG source in `iconSvg`; legacy `logoUrl` is deprecated and unpopulated
         - **Active Grant Count**: Number of third-party services delegated
         - **Last Modified**: When the delegation was last updated
         - **Expires At**: Optional expiration date (null = indefinite)
@@ -638,7 +685,7 @@ paths:
                     data:
                       - agentId: 550e8400-e29b-41d4-a716-446655440000
                         displayName: Data Analysis Assistant
-                        logoUrl: https://cdn.example.com/agents/data-assistant.png
+                        iconSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                         activeGrantCount: 3
                         lastModifiedAt: "2025-12-17T14:30:00Z"
                         expiresAt: null
@@ -663,7 +710,7 @@ paths:
 
         **Agent Detail Includes**:
 
-        - Agent metadata (name, description, logo)
+        - Agent metadata (name, description, optional current `data.agent.icon_svg` source; legacy `logoUrl` is deprecated and unpopulated)
         - Governance documentation URL
         - User documentation URL
         - Agent interface URL
@@ -692,7 +739,9 @@ paths:
         from every selected covering permission set. Unselected unusable candidates do not block
         Save. Login or refresh invalidates the snapshot; submission verifies fresh server state.
 
-        Icon source appears only on existing `data.services` entries and follows the same service filtering.
+        Agent icon source appears in optional `data.agent.icon_svg` from the current Agent,
+        never a grant snapshot. This Agent display data remains available to authenticated principals.
+        Service icon source appears only on existing `data.services` entries and follows the same service filtering.
         Permission-set service rows reuse this metadata. No extra icon catalog or SVG copies on permission-set scope records are added.
         The server omits absent icons. Clients accept omitted or null values and discard stale source on fresh data.
         Existing principal authentication applies. An unauthenticated request returns `401` without SVG bytes.
@@ -756,7 +805,7 @@ paths:
                         agentId: 550e8400-e29b-41d4-a716-446655440000
                         displayName: Data Analysis Assistant
                         description: Analyzes datasets and generates insights using advanced algorithms
-                        logoUrl: https://cdn.example.com/agents/data-assistant.png
+                        icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                         governanceUrl: https://example.com/governance/data-assistant
                         userDocumentationUrl: https://docs.example.com/agents/data-assistant
                         agentInterfaceUrl: https://agents.example.com/data-assistant
@@ -1700,9 +1749,11 @@ paths:
         "409":
           description: |
             The session cannot be refreshed. `refresh_unavailable` means no refresh token is
-            stored. `refresh_rejected` means the provider already rejected the stored refresh
-            token with `invalid_grant`; the broker does not contact the provider again and the
-            user must log in to the service again.
+            stored, or the session was invalidated by a service client-ID change (no provider
+            refresh request is sent even if a refresh token is stored; reconnect the service to
+            obtain a new session). `refresh_rejected` means the provider already rejected the stored
+            refresh token with `invalid_grant`; the broker does not contact the provider again and
+            the user must log in to the service again.
           content:
             application/json:
               schema:
@@ -2021,6 +2072,20 @@ paths:
         Exchange a token issued by the Upstream OAuth2 Server for a third-party OAuth2 token
         stored in the token vault.
 
+        With `token_exchange.authorization.type: cel+opa`, the CEL expression runs first, before
+        the resource is resolved, and answers as with `type: cel`. If it allows, the OPA policy
+        runs after resolution as with `type: opa`. Both must allow.
+
+        With an OPA stage (`token_exchange.authorization.type: opa` or `cel+opa`), an
+        unregistered `resource` returns
+        `invalid_target` before the OPA policy. The OPA policy runs once after agent and delegation
+        resolution is attempted. A deny returns `403 access_denied` ("privileged client
+        authorization failed") without `error_uri` or a scope hint, whatever the grant state;
+        only an allowed caller receives an agent, grant or coverage failure unchanged, including
+        its `error_uri`. The first post-Service failure is held and later resolution steps are
+        skipped. An invalid decision or failed, timed-out or canceled evaluation returns
+        `500 server_error`. Allow never bypasses delegation, session usability or later checks.
+
         Third-party exchange requires the exact `subject_token_type`
         `urn:ietf:params:oauth:token-type:access_token` and `client_assertion_type`
         `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`. Missing, empty, or different
@@ -2038,7 +2103,7 @@ paths:
         `resource` values return `400 invalid_target` because the broker returns one service
         token.
 
-        The token exchange flow:
+        The default CEL token exchange flow (an OPA stage uses the service-first order above):
         1. Gateway authenticates using client_assertion JWT (gateway identity)
         2. System validates subject_token JWT (contains principal + agent identifier)
         3. System evaluates CEL authorization policy
@@ -2048,7 +2113,7 @@ paths:
         7. System returns RFC 8693 compliant response
 
         **Authentication for Token Exchange:**
-        - client_assertion: Gateway JWT authenticated against upstream OAuth2 JWKS
+        - client_assertion: Gateway JWT signature-verified against the dedicated token-exchange client-assertion trust anchor
         - subject_token: User JWT containing principal and agent identifier
         - Both validated to have correct issuer, audience, and expiration
 
@@ -2060,7 +2125,7 @@ paths:
 
         **User Grant Verification:**
         - User must have active (non-revoked, non-expired) grant to agent+service
-        - A missing, expired, or unusable grant returns 403 `access_denied` with
+        - After caller-policy allow, a missing, expired, or unusable grant returns 403 `access_denied` with
           `error_uri` set to the agent consent-management page
           (`<public URL>/agents/{agent-id}`). This includes empty grants, uncovered services,
           and undeclared or removed permission sets. The broker denies before any token-vault lookup.
@@ -2135,8 +2200,10 @@ paths:
         returns `400 invalid_scope` (`service scopes require a user authorization`). Granted
         virtual scopes appear in their requested form.
         Signed credentials are validated for signature, issuer, audience, expiry, and not-before
-        before the rule's authorization decides the request. Each rule selects exactly one engine:
-        a CEL predicate or an operator-managed Open Policy Agent (OPA) policy. Selecting OPA never
+        before the rule's authorization decides the request. Each rule is authorized by a CEL
+        predicate, an operator-managed Open Policy Agent (OPA) policy, or both in this order
+        (`cel+opa`). In a `cel+opa` rule, both must allow, and the CEL predicate must bind
+        unsigned subject values as in a `cel` rule. Selecting OPA never
         replaces credential validation, subject-category eligibility, cross-agent rejection, user
         delegation, scope checks, or local minting. Bare suffixes and suffixes matching
         neither identifier form return `invalid_request`; a well-formed UUID or canonical-ID suffix
@@ -2185,10 +2252,10 @@ paths:
         or both. Omission means `[human]`. No request parameter selects the category. A raw
         string `sub` byte-for-byte equal to the audience-selected canonical target UUID is
         agent-category when signed and verified; when explicitly unverified (`verification: none`),
-        it is agent-category on an OPA-authorized rule, and on a CEL-authorized rule only when the
-        predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target
+        it is agent-category on a rule of type `opa`, and on a rule of type `cel` or `cel+opa`
+        only when the CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target
         subject remains human and requires human eligibility and consent. For an unverified subject
-        on an OPA rule, the policy is the only control on which agents a client may represent, so it
+        on a rule of type `opa`, the policy is the only control on which agents a client may represent, so it
         must constrain `input.context.subject_token.sub`.
         Aliases and different UUID spellings do not qualify. A signed subject, or an unsigned
         subject classified as above, whose raw `sub` or extracted principal is another registered
@@ -2212,23 +2279,29 @@ paths:
         remains policy-owned. Issuer, signing, lifetime, scope and audience policy are unchanged.
 
         #### Third-party exchange of agent-subject tokens
-        After validating credentials and extracting the principal, before agent-ID extraction,
-        authorization, resources, grants or sessions, third-party exchange evaluates
+        After validating credentials and extracting the principal, before authorization,
+        resources, grants or sessions, third-party exchange evaluates
         `token_exchange.claim_extraction.agent_subject_expression`. Its guarded default is
         `has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id`.
-        A match returns `403 access_denied` with description
-        `agent-subject tokens cannot be exchanged for third-party service tokens`, no `error_uri`,
-        and no human grant, session or provider access, including same-text human state.
-        Default detection also rejects equal-claim legacy, mapped/unsigned human and trusted
-        external issuer tokens. An evaluation error, timeout or dynamic non-boolean output
-        returns `500 server_error` without consent recovery or human-state access, never false.
+        A match takes the agent-subject path (End-User API 3.1.0). The owner is the registered
+        agent from the token; no human grant, session or provider access happens, including
+        same-text human state. In this order the broker requires: an agent grant that exists
+        and has not expired; a grant that still matches the agent's declaration (not stale);
+        coverage of the requested service; an account link for that service; effective scopes
+        within the linked account's ceiling; and a linked account whose status is `ready`. It
+        then returns the account's token, for a stored-JWT account the stored JWT unchanged,
+        with `subject_category: agent`, the agent UUID as `agent_id`, no `principal` and no
+        `scope`. Every refusal is `403 access_denied` with a constant description, no
+        `error_uri`, no `scope` and `subject_category: agent` on the error body. An evaluation
+        error, timeout or dynamic non-boolean output returns `500 server_error` without consent
+        recovery or human-state access, never false.
 
         A configured expression replaces the default entirely, with no additional built-in check.
         It must reference `subject_token.sub`; otherwise the broker refuses to start, so `false`
         cannot be configured. Operators must retain broker agent-token matching, for example by
-        preserving the default as a disjunct. A non-matching result continues existing checks,
+        preserving the default as a disjunct. A non-matching result continues the human path,
         which may read matching human grants/sessions and return consent errors. Such overrides
-        remove categorical rejection and same-text human-credential isolation.
+        remove the agent-subject path and same-text human-credential isolation for those tokens.
       operationId: tokenExchange
       tags:
         - OAuth2 Token
@@ -2346,6 +2419,24 @@ paths:
                     token_type: "Bearer"
                     issued_token_type: "urn:ietf:params:oauth:token-type:access_token"
                     expires_in: 3600
+                    principal: alice@example.com
+                    agent_id: 550e8400-e29b-41d4-a716-446655440000
+                    subject_category: human
+                agent-subject-exchange:
+                  summary: Agent-subject exchange returns the linked account's stored JWT unchanged
+                  description: |
+                    No `principal` and no `scope`. `expires_in` counts to the stored JWT's `exp` and is
+                    omitted when it states none.
+                  value:
+                    access_token: "eyJ…triage-v1"
+                    token_type: "Bearer"
+                    issued_token_type: "urn:ietf:params:oauth:token-type:access_token"
+                    expires_in: 2642395
+                    granted_permission_sets:
+                      770e8400-e29b-41d4-a716-446655440001:
+                        - 880e8400-e29b-41d4-a716-446655440010
+                    agent_id: 550e8400-e29b-41d4-a716-446655440000
+                    subject_category: agent
                 impersonation_agent_subject_success:
                   summary: Agent-subject impersonation response
                   description: |
@@ -2489,7 +2580,11 @@ paths:
                     error: "invalid_client"
                     error_description: "client assertion is not trusted for impersonation"
         "403":
-          description: Forbidden - User has not granted access or CEL authorization failed
+          description: |
+            Forbidden - User has not granted access, the selected caller policy denied
+            authorization, or the agent-subject path refused an agent-subject token. Agent-subject
+            refusals carry no `error_uri` and no `scope`, and their error body carries
+            `subject_category: agent`.
           content:
             application/json:
               schema:
@@ -2517,11 +2612,54 @@ paths:
                   value:
                     error: "access_denied"
                     error_description: "impersonation not permitted"
-                agent_subject_third_party_exchange:
-                  summary: Third-party exchange - detector matches an agent-subject token
+                agent_subject_grant_missing:
+                  summary: Agent subject - no agent grant
                   value:
                     error: "access_denied"
-                    error_description: "agent-subject tokens cannot be exchanged for third-party service tokens"
+                    error_description: "the agent holds no grant for its own use"
+                    subject_category: agent
+                agent_subject_grant_expired:
+                  summary: Agent subject - agent grant expired
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent's grant has expired"
+                    subject_category: agent
+                agent_subject_grant_stale:
+                  summary: Agent subject - agent grant no longer matches the declaration
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent's grant no longer matches the agent's declaration"
+                    subject_category: agent
+                agent_subject_service_not_covered:
+                  summary: Agent subject - grant does not cover the service
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent's grant does not cover the requested service"
+                    subject_category: agent
+                agent_subject_account_link_missing:
+                  summary: Agent subject - no account link for the service
+                  value:
+                    error: "access_denied"
+                    error_description: "the agent links no service account for the requested service"
+                    subject_category: agent
+                agent-subject-denial-ceiling:
+                  summary: Agent subject - granted access exceeds the account's ceiling
+                  value:
+                    error: "access_denied"
+                    error_description: "the granted access exceeds the ceiling of the linked service account"
+                    subject_category: agent
+                agent_subject_account_kind_unsupported:
+                  summary: Agent subject - account kind not supported
+                  value:
+                    error: "access_denied"
+                    error_description: "the kind of the linked service account is not supported"
+                    subject_category: agent
+                agent_subject_account_not_ready:
+                  summary: Agent subject - linked account not ready (exchange only)
+                  value:
+                    error: "access_denied"
+                    error_description: "the linked service account is not ready"
+                    subject_category: agent
         "500":
           description: Internal Server Error; consent-check repository failures have no recovery URI
           content:
@@ -2563,6 +2701,15 @@ paths:
         Creates a pending approval record for a tool invocation that requires human-in-the-loop authorization.
         Called by ExtProc when a tool call is intercepted that requires approval.
         Dual-auth required: subject token + client assertion. The subject token binds the request to user/agent context, while the client assertion proves the trusted gateway caller that is allowed to mint approval prompts.
+        Both credentials are signature-verified before the selected token-exchange caller policy
+        (CEL by default, OPA with `token_exchange.authorization.type: opa`; with `cel+opa`, the CEL
+        expression and then the OPA decision must allow). OPA receives
+        `input.type: tool_approval`, `request.grant_type: approval_create`, verified subject claims,
+        and no Service, Agent or delegation. Authorization precedes state access; policy denial
+        keeps 401 `unauthorized` ("client assertion not authorized"), policy faults keep 503.
+        In the OPA stage (`opa` or `cel+opa`), a query string that cannot be decoded is rejected with 400 `invalid_request`
+        before the policy runs, because the policy could not be shown the whole request.
+        Consume remains subject-token-only with no caller-policy call.
         Idempotent: returns existing record for duplicate pending requests.
       tags:
         - Approvals
@@ -2590,6 +2737,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreateApprovalResponse"
+        "400":
+          description: |
+            Query string cannot be decoded (OPA stage of the caller policy only): `invalid_request`,
+            "malformed query string".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalError"
         "401":
           description: Missing or invalid subject token or client assertion
           content:
@@ -2623,7 +2778,18 @@ paths:
       description: |
         Returns all active approvals grouped by (principal, agent) pair.
         Supports long-poll via If-None-Match + X-Long-Poll-Timeout headers.
-        Auth: client assertion only (CEL-validated). No subject token is required because this is a gateway control-plane sync channel rather than a user-facing operation.
+        Auth: client assertion only, signature-verified with the token-exchange client-assertion
+        trust anchor, then authorized by the selected token-exchange caller policy (CEL expression
+        by default, or the OPA decision when `token_exchange.authorization.type: opa`; with
+        `cel+opa`, the CEL expression and then the OPA decision must allow).
+        In the OPA stage the domain authorizer uses `input.type: tool_approval` and `request.grant_type:
+        approval_sync`, with empty `subject_token` claims and no Service, Agent or delegation.
+        No subject token is required because this is a gateway control-plane sync channel rather
+        than a user-facing operation. Caller-policy denial keeps the existing 401 `unauthorized`
+        ("client assertion not authorized"); policy unavailability keeps the existing 503.
+        In the OPA stage (`opa` or `cel+opa`), a query string that cannot be decoded is rejected with 400 `invalid_request`
+        before the policy runs.
+        Authorization precedes state access and the long-poll wait.
       tags:
         - Approvals
       security:
@@ -2664,6 +2830,14 @@ paths:
                 $ref: "#/components/schemas/ApprovalSyncResponse"
         "304":
           description: No changes within long-poll timeout
+        "400":
+          description: |
+            Query string cannot be decoded (OPA stage of the caller policy only): `invalid_request`,
+            "malformed query string".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalError"
         "401":
           description: Missing or invalid client assertion
           content:
@@ -2677,6 +2851,7 @@ paths:
       summary: List pending approvals for the acting user
       description: |
         Returns all pending approvals for the authenticated user.
+        Uses the unchanged ToolApprovalDetail base without agent_icon_svg; list cards keep initials.
         Used by the approval and tool authorization UIs.
         Auth: acting user principal from the browser auth layer (for example `X-Remote-User` in pre-auth deployments).
       tags:
@@ -2708,6 +2883,7 @@ paths:
       summary: List permanent approvals for the acting user
       description: |
         Returns all permanent approvals and denials for the authenticated user.
+        Uses the unchanged ToolApprovalDetail base without agent_icon_svg; list cards keep initials.
         Used by the consent management UI.
         Auth: acting user principal from the browser auth layer (for example `X-Remote-User` in pre-auth deployments).
       tags:
@@ -2740,6 +2916,10 @@ paths:
       description: |
         Retrieves a tool approval record by ID for the Approval UI.
         Auth: acting user principal from the browser auth layer; principal must match.
+        Only this detail response includes optional current `agent_icon_svg`; pending and
+        permanent lists never include it. If the Agent lookup fails, both the display name
+        and icon are absent. Existing 401 and ownership-403 responses contain no icon bytes.
+        Source is authenticated JSON, not a public image endpoint or an SVG document route.
       tags:
         - Approvals
       security:
@@ -3429,23 +3609,43 @@ paths:
           description: Token exchange is not configured.
   /access/v1/evaluation:
     post:
-      summary: AuthZEN Access Evaluation for a user delegation
+      summary: AuthZEN Access Evaluation for a user or agent delegation
       description: |
         Evaluates whether the verified user's delegation to the agent identified by the subject
-        token covers one protected resource. The evaluation uses the same authoritative resolution
-        as RFC 8693 token exchange (subject and caller validation, the unchanged
-        `token_exchange.authorization.cel.expression` with
-        `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and an empty
-        `request.scope`, resource normalization and grant authorization) but never reads or
-        refreshes a provider session and never returns a credential. The caller-policy result
-        therefore equals that of an exchange without `scope`; a policy that conditions on
-        `request.scope` must treat the empty scope deliberately (ADR 048 §2).
+        token covers one protected resource. For an agent-subject token it evaluates the agent's
+        own agent grant, account link and the linked account's ceiling (End-User API 3.1.0); it
+        never reads the account's credential or status, so an account that the exchange refuses
+        as not ready can still be permitted here. The evaluation uses the same authoritative resolution
+        as RFC 8693 token exchange (subject and caller validation, selected token-exchange
+        caller policy, resource normalization and grant authorization) but never reads or
+        refreshes a provider session and never returns a credential. The CEL caller policy
+        (types `cel` and `cel+opa`) is unchanged: `request.grant_type = urn:ietf:params:oauth:grant-type:token-exchange` and
+        empty `request.scope`; its result equals an exchange without `scope`. A policy that
+        conditions on `request.scope` must treat the empty scope deliberately (ADR 048 §2).
+
+        With `token_exchange.authorization.type: opa`, the dedicated token-exchange OPA decision
+        replaces the CEL expression. With `cel+opa`, the CEL expression runs first and a rejection
+        or fault returns before Service resolution without an OPA decision. The OPA decision runs once after Service resolution and attempted Agent
+        and delegation resolution, on `input.type: token_exchange`. The first post-Service
+        failure is held unchanged; later resolution steps are skipped. Deny/fault hides the held
+        failure, only allow releases it. Unregistered resources return before the OPA policy. Under
+        unchanged state/revision, equal credentials/resource/empty scope give equal `input.context`
+        to token exchange, not equal actual endpoint envelopes. The broker sets `operation:
+        evaluation` here and `operation: exchange` on token exchange. Each decision authorizes only
+        its own operation; neither allow overrides the other's deny/fault. Consumers require both
+        an unexpired permit and successful compatible exchange. Existing permits retain their
+        original freshness (at most 60 seconds), even after policy admission or label updates.
 
         - A permit returns `decision: true` with a Grant Context and
           `Cache-Control: private, max-age=<0..60>`, bounded by the grant expiry.
-        - A grant denial returns `decision: false` with the diagnostic code and the consent URL.
-        - Request, authentication, caller-policy and dependency failures return an
-          `ErrorResponse` and never a decision.
+        - A grant denial returns `decision: false` with the diagnostic code and, for a human
+          subject, the consent URL. An agent-subject denial carries no consent URL.
+        - OPA caller-policy denial (types `opa` and `cel+opa`) returns `decision: false` with the detected
+          `context.subject_category` and `context.reason_admin.code: client_policy_denied`, no
+          `reason_user` and no delegation information, hiding any Agent, grant or coverage failure.
+        - Request, authentication, CEL caller-policy and dependency failures return an
+          `ErrorResponse` and never a decision. Invalid OPA decisions and failed, timed-out or
+          canceled OPA evaluations return 503, never a decision.
 
         Unknown request members, including AuthZEN `properties` and other `context` members, are
         ignored as required by the AuthZEN 1.0 HTTPS binding; the supported values below are
@@ -3482,7 +3682,7 @@ paths:
                     agent: 550e8400-e29b-41d4-a716-446655440000
       responses:
         "200":
-          description: A permit or a delegation denial
+          description: A permit, delegation denial or OPA caller-policy denial
           headers:
             Cache-Control:
               description: "`private, max-age=<0..60>` for a permit, `no-store` for a denial"
@@ -3496,12 +3696,22 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AccessEvaluationPermit"
                   - $ref: "#/components/schemas/AccessEvaluationDenial"
+                  - $ref: "#/components/schemas/AccessEvaluationPolicyDenial"
               examples:
+                denyClientPolicy:
+                  summary: The OPA caller policy denied the gateway or agent (OPA only)
+                  value:
+                    decision: false
+                    context:
+                      subject_category: human
+                      reason_admin:
+                        code: client_policy_denied
                 permit:
                   summary: Permit with canonical IDs
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3531,6 +3741,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3557,6 +3768,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3584,6 +3796,7 @@ paths:
                   value:
                     decision: true
                     context:
+                      subject_category: human
                       subject:
                         id: alice@example.com
                       agent:
@@ -3615,15 +3828,51 @@ paths:
                   value:
                     decision: false
                     context:
+                      subject_category: human
                       reason_admin:
                         code: grant_missing
                       reason_user:
                         consent_url: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000
+                agent-permit:
+                  summary: Permit for an agent acting as itself; no subject, the agent is agent.id
+                  value:
+                    decision: true
+                    context:
+                      subject_category: agent
+                      agent:
+                        id: 550e8400-e29b-41d4-a716-446655440000
+                        canonical_id: triage-bot
+                      resource:
+                        service_id: 880e8400-e29b-41d4-a716-446655440010
+                        canonical_id: platform
+                        resource_uri: https://mcp.platform.example.com/issues
+                        scopes: ["read"]
+                      grant:
+                        id: aa0e8400-e29b-41d4-a716-446655440030
+                        version: 1
+                        updated_at: "2026-12-18T09:00:00Z"
+                      permission_sets:
+                        - id: 770e8400-e29b-41d4-a716-446655440001
+                          canonical_id: platform-reader
+                          services:
+                            - id: 880e8400-e29b-41d4-a716-446655440010
+                              canonical_id: platform
+                              scopes: ["read"]
+                      granted_capabilities:
+                        - id: 660e8400-e29b-41d4-a716-446655440001
+                          canonical_id: platform-read
+                agent-denial-grant-missing:
+                  summary: Agent without an agent grant; no consent URL
+                  value:
+                    decision: false
+                    context:
+                      subject_category: agent
+                      reason_admin:
+                        code: grant_missing
         "400":
           description: |
             Malformed or oversized body, missing or unsupported member, invalid or expired
-            subject token, an agent-subject token (ADR 045), `context.agent` mismatch, or
-            unregistered resource.
+            subject token, `context.agent` mismatch, or unregistered resource.
           headers:
             Cache-Control:
               $ref: "#/components/headers/AuthZENNoStore"
@@ -3665,7 +3914,7 @@ paths:
                     error: unauthorized
                     message: client authentication required
         "403":
-          description: The token-exchange caller policy rejects the gateway or resource.
+          description: 'The token-exchange CEL caller policy rejects the gateway or resource (types `cel` and `cel+opa`).'
           headers:
             Cache-Control:
               $ref: "#/components/headers/AuthZENNoStore"
@@ -3700,6 +3949,26 @@ paths:
                   value:
                     error: server_error
                     message: access evaluation failed
+        "503":
+          description: |
+            The OPA caller policy produced no valid decision (`opa_decision_invalid`) or its
+            evaluation failed, timed out or was canceled (`opa_evaluation_failed`). Types `opa` and
+            `cel+opa` only.
+            Never a decision; no consent URL or permit.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/AuthZENNoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/AuthZENRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                policyUnavailable:
+                  value:
+                    error: server_error
+                    message: access evaluation failed
 components:
   securitySchemes:
     SessionAuth:
@@ -3718,9 +3987,12 @@ components:
       type: http
       scheme: bearer
       description: |
-        Gateway client assertion validated via CEL expression for machine-facing approval endpoints
-        and for AuthZEN Access Evaluation (the token-exchange client-assertion trust anchor and the
-        unchanged token-exchange caller policy).
+        Gateway client assertion signature-verified with the token-exchange client-assertion
+        trust anchor, then authorized by the token-exchange caller policy: the CEL expression,
+        with `token_exchange.authorization.type: opa` the OPA decision, or with `cel+opa` both in
+        this order (OPA `input.type`
+        `token_exchange` for AuthZEN Access Evaluation, `tool_approval` for machine-facing approval
+        create/sync). Policy authorization never replaces credential validation.
     PrincipalHeader:
       type: apiKey
       in: header
@@ -3839,7 +4111,8 @@ components:
               format: uuid
               description: |
                 Optional consistency anchor. Must equal the agent resolved from the verified subject
-                token; a mismatch returns 400 before any grant is read.
+                token. No grant is read on mismatch. CEL returns 400; OPA holds this failure
+                and returns it only on allow (caller-policy deny/fault takes precedence).
     AccessEvaluationPermit:
       type: object
       required: [decision, context]
@@ -3858,8 +4131,10 @@ components:
           enum: [false]
         context:
           type: object
-          required: [reason_admin, reason_user]
+          required: [subject_category, reason_admin]
           properties:
+            subject_category:
+              $ref: "#/components/schemas/SubjectCategory"
             reason_admin:
               type: object
               required: [code]
@@ -3870,6 +4145,14 @@ components:
                     `grant_service_definition_missing` is no longer returned since End-User API
                     2.3.0, because a service that a grant includes is always defined by one of its
                     capabilities. It stays in the enumeration for compatibility.
+
+                    An agent-subject denial carries `grant_missing`, `grant_expired`,
+                    `grant_stale`, a coverage code (`grant_empty`, `grant_service_omitted`,
+                    `grant_service_requirement_excluded`, `grant_scope_intersection_empty`),
+                    `account_link_missing`, `account_ceiling_exceeded` or
+                    `account_kind_unsupported`. `grant_permission_set_undeclared` and
+                    `grant_permission_set_missing` are not returned for an agent; `grant_stale`
+                    covers them.
                   enum:
                     - grant_missing
                     - grant_expired
@@ -3880,14 +4163,50 @@ components:
                     - grant_service_definition_missing
                     - grant_service_requirement_excluded
                     - grant_scope_intersection_empty
+                    - grant_stale
+                    - account_link_missing
+                    - account_ceiling_exceeded
+                    - account_kind_unsupported
             reason_user:
               type: object
+              description: Present exactly when `subject_category` is `human`; omitted for an agent subject.
               required: [consent_url]
               properties:
                 consent_url:
                   type: string
                   format: uri
                   example: https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000
+    AccessEvaluationPolicyDenial:
+      type: object
+      description: |
+        OPA caller-policy denial. Carries no consent URL and no delegation information.
+        `subject_category` states whose request was refused, as on every other denial; it is
+        never a sign of which check refused it.
+        Returned only when `token_exchange.authorization.type` is `opa` or `cel+opa`.
+        `Cache-Control: no-store`.
+      required: [decision, context]
+      additionalProperties: false
+      properties:
+        decision:
+          type: boolean
+          enum: [false]
+        context:
+          type: object
+          required: [subject_category, reason_admin]
+          additionalProperties: false
+          properties:
+            subject_category:
+              type: string
+              enum: [human, agent]
+              description: Outcome of agent-subject detection for the refused request.
+            reason_admin:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  enum: [client_policy_denied]
     GrantEntityRef:
       type: object
       required: [id]
@@ -3912,13 +4231,25 @@ components:
           minLength: 1
           maxLength: 128
           description: The capability's canonical ID, the key that policies match.
+    SubjectCategory:
+      type: string
+      enum: [human, agent]
+      description: |
+        Outcome of agent-subject detection (`token_exchange.claim_extraction.agent_subject_expression`)
+        for the subject token: `agent` for an agent acting as itself, otherwise `human`.
     GrantContext:
       type: object
-      description: Credential-free grant context. Optional members are omitted when unset, never null.
-      required: [subject, agent, resource, grant, permission_sets, granted_capabilities]
+      description: |
+        Credential-free grant context. Optional members are omitted when unset, never null. For an
+        agent subject it projects the agent's own agent grant: `subject` is omitted, the agent is
+        `agent.id`, and `grant.version` is present.
+      required: [subject_category, agent, resource, grant, permission_sets, granted_capabilities]
       properties:
+        subject_category:
+          $ref: "#/components/schemas/SubjectCategory"
         subject:
           type: object
+          description: Present exactly when `subject_category` is `human`; omitted for an agent subject.
           required: [id]
           properties:
             id:
@@ -3955,9 +4286,18 @@ components:
             id:
               type: string
               format: uuid
+            version:
+              type: integer
+              format: int64
+              minimum: 1
+              description: |
+                Version of the agent grant's Grant Revision. Present exactly when
+                `subject_category` is `agent`; together with `id` it identifies the revision a
+                permit belongs to.
             updated_at:
               type: string
               format: date-time
+              description: Last change of the grant; a timestamp, not a revision.
             valid_until:
               type: string
               format: date-time
@@ -4124,8 +4464,20 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Optional URL to agent's logo or icon
+          deprecated: true
+          description: Legacy URL kept unpopulated in 3.x; use iconSvg. Removal targets 4.0.0, not 3.2.0. Not an SVG-source alias or a browser fallback.
           example: https://cdn.example.com/agents/data-assistant.png
+        iconSvg:
+          allOf:
+            - $ref: "#/components/schemas/IconSvg"
+          description: |
+            Optional exact SVG source of the Agent's current icon, not a URL or snapshot.
+            The server omits absent source. Clients accept omission or null and replace prior state.
+            Render only as a URI-encoded decorative <img> data image with empty alt text,
+            never inline SVG, object, embed, iframe, or an active document.
+            Keep the visible Agent name and existing initial while absent, loading, or failed.
+            Neither logoUrl nor cimd_metadata.logo_uri supplies an identity-block fallback.
+          example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         activeGrantCount:
           type: integer
           minimum: 0
@@ -4164,6 +4516,10 @@ components:
             Array of agent delegations. Empty array if user has no active delegations.
     AgentDetail:
       type: object
+      description: |
+        Mixed-casing compatibility object: icon_svg follows current snake_case Agent metadata
+        such as display_name and governance_url; deprecated logoUrl remains camelCase.
+        Existing unrelated schema/wire casing drift is not changed.
       required:
         - agentId
         - displayName
@@ -4188,8 +4544,20 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Optional URL to agent's logo or icon
+          deprecated: true
+          description: Legacy URL kept unpopulated in 3.x; use icon_svg. Removal targets 4.0.0, not 3.2.0. Historical camelCase compatibility member; not an SVG-source alias or a browser fallback.
           example: https://cdn.example.com/agents/data-assistant.png
+        icon_svg:
+          allOf:
+            - $ref: "#/components/schemas/IconSvg"
+          description: |
+            Optional exact SVG source of the Agent's current icon, not a URL or snapshot.
+            The server omits absent source. Clients accept omission or null and replace prior state.
+            Render only as a URI-encoded decorative <img> data image with empty alt text,
+            never inline SVG, object, embed, iframe, or an active document.
+            Keep the visible Agent name and existing initial while absent, loading, or failed.
+            Neither logoUrl nor cimd_metadata.logo_uri supplies an identity-block fallback.
+          example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         governanceUrl:
           type: string
           format: uri
@@ -4272,10 +4640,40 @@ components:
           nullable: true
           description: Human-readable description of scope permissions
           example: Read user profile information
-    ServiceIconSvg:
+    IconSvg:
       type: string
       nullable: true
       minLength: 1
+      description: |
+        Optional exact SVG document, not a URL, path, or encoded data URI.
+        After JSON decoding, non-null source must be valid UTF-8 and contain 1–65536 bytes.
+        Empty and whitespace-only strings are invalid. OpenAPI character-length keywords cannot enforce the byte bound or XML rules.
+
+        Strict XML parsing requires one root `svg` in `http://www.w3.org/2000/svg`, properly nested elements, and no trailing non-whitespace content.
+        Malformed XML, duplicate attributes, and unknown entity references are invalid.
+        Ordinary comments, harmless metadata, namespace aliases, and visual content are permitted.
+        One pre-root SVG DOCTYPE is permitted, including an external PUBLIC or SYSTEM identifier, but no internal subset.
+        Internal subsets, entity declarations, other XML directives, and processing instructions are prohibited, except one initial UTF-8 XML declaration.
+        The parser never resolves a DTD, installs an external resolver or custom entity table, or fetches referenced resources.
+
+        On the root and descendants, element local names `script`, `a`, and `foreignObject` are prohibited, ASCII case-insensitively in every namespace.
+        Attribute local names starting with `on` are prohibited, ASCII case-insensitively, including namespaced forms.
+        Decoded attribute values must not start with `javascript:` or `vbscript:` after ASCII control/space removal and ASCII-insensitive comparison.
+        These named checks do not certify all CSS, references, animated values, or arbitrary inline/document use.
+        Styles, text, gradients, masks, filters, patterns, markers, clipping, local reuse, embedded media, and declarative visual animation are not rejection reasons themselves.
+        External references can remain in accepted source. Browser SVG image mode prevents their loads.
+        Missing references, duplicate IDs, unusual geometry, and browser-ignored values are rendering concerns, not automatic upload errors.
+
+        Accepted source is retained exactly, without normalization or sanitization.
+        Render only as URI-encoded exact source in `<img src="data:image/svg+xml;charset=utf-8,...">` with empty alt text.
+        Never insert the source into the page DOM or use object, embed, iframe, or SVG document delivery.
+        No image endpoint exists. Authentication controls receipt of JSON, not reuse of bytes copied by an authorized client.
+        The byte bound is an input limit, not a browser rendering-resource budget.
+      example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>'
+
+    ServiceIconSvg:
+      allOf:
+        - $ref: "#/components/schemas/IconSvg"
       description: |
         Current service's exact accepted SVG source, not a URL, path, or data URI.
         Non-null source is valid UTF-8 and contains 1–65536 bytes after JSON decoding.
@@ -4504,7 +4902,11 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Logo URL from the CIMD document, if present. Always an absolute HTTPS URL.
+          description: |
+            Client-asserted informational logo URI from the client metadata document, if present.
+            Always an absolute HTTPS URL. Never Agent identity artwork: it cannot override operator SVG
+            or supply an absent, loading, or failed icon fallback, and the CIMD section renders no artwork.
+            Retained without deprecation; type, optionality, and value delivery are unchanged.
           example: https://agent.example.com/logo.png
     DelegatedToken:
       type: object
@@ -5364,10 +5766,15 @@ components:
           type: boolean
           description: |
             True when the broker cannot obtain another access token for this session: the
-            provider rejected the stored refresh token with `invalid_grant`, or the access token
-            expired and no refresh token is stored. A recorded rejection takes effect even while
-            the stored access token has not expired. An expired access token with a stored,
-            not-rejected refresh token does not require reauthentication.
+            provider rejected the stored refresh token with `invalid_grant`, the access token
+            expired and no refresh token is stored, or the broker recorded that the service's
+            client ID changed after the session was established. A credential-file change is
+            recorded when the session is next used (token request, refresh, or sweep). A recorded
+            rejection or client-ID change takes effect even while the stored access token has not
+            expired. A client-ID change stays in effect if the client ID later changes back. An
+            expired access token with a stored, not-rejected
+            refresh token does not require reauthentication. Connect the service again to clear
+            this state.
         is_expired:
           type: boolean
           deprecated: true
@@ -5696,13 +6103,21 @@ components:
             after the ExtProc grant-context resolver ships.
         principal:
           type: string
-          description: Verified subject-token principal; omitted when unresolved.
+          description: Verified subject-token principal; omitted when unresolved and for an agent subject.
           example: alice@example.com
         agent_id:
           type: string
           format: uuid
           description: Resolved canonical agent ID from the verified subject token; omitted when unresolved.
           example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        subject_category:
+          allOf:
+            - $ref: "#/components/schemas/SubjectCategory"
+          description: |
+            Present on every third-party exchange response; absent on impersonation and other
+            grant responses. For `agent` the access token is the linked service account's token,
+            `principal` and `scope` are omitted, and `granted_permission_sets` is built from the
+            agent grant.
     OAuth2Error:
       type: object
       required:
@@ -5740,6 +6155,13 @@ components:
             by one of its declared permission sets. Never present on unresolved or non-recoverable
             errors. Gateways may use it in an insufficient_scope challenge.
           example: https://broker.example.com/sessions/github
+        subject_category:
+          type: string
+          enum: [agent]
+          description: |
+            Present only on a refusal of the agent-subject path of third-party exchange, with
+            `error: access_denied` and without `error_uri` and `scope`. A human error body never
+            carries it. Gateways use it to answer the caller with `403`.
 
     # ---- Tool Approval Schemas ----
     ApprovalError:
@@ -5814,7 +6236,7 @@ components:
         - data
       properties:
         data:
-          $ref: "#/components/schemas/ToolApprovalDetail"
+          $ref: "#/components/schemas/ToolApprovalSingleDetail"
 
     ToolApprovalDetail:
       type: object
@@ -5862,6 +6284,29 @@ components:
         denied_at: { type: string, format: date-time, nullable: true }
         consumed_at: { type: string, format: date-time, nullable: true }
         expires_at: { type: string, format: date-time }
+
+    ToolApprovalSingleDetail:
+      description: |
+        Single-approval detail only. Pending and permanent lists retain ToolApprovalDetail
+        without agent_icon_svg. Existing principal authentication and approval ownership apply.
+        An Agent lookup failure omits both agent_display_name and agent_icon_svg, retaining
+        the existing name fallback. There is no standalone image endpoint or public asset.
+      allOf:
+        - $ref: "#/components/schemas/ToolApprovalDetail"
+        - type: object
+          properties:
+            agent_icon_svg:
+              allOf:
+                - $ref: "#/components/schemas/IconSvg"
+              description: |
+                Optional exact current Agent SVG source, not a snapshot or URL.
+                The server omits absent source. Clients accept omission or null and replace prior state.
+                Render only as a URI-encoded decorative <img> data image with empty alt text,
+                hidden from assistive technology and without a focus target. Never insert source
+                as markup or use object, embed, iframe, or document delivery. Keep the visible
+                Agent name and original initial while absent, loading, or failed. Changed source
+                retries a failed image. Neither legacy logoUrl nor CIMD logo_uri is a fallback.
+              example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
 
     ApproveRequest:
       type: object

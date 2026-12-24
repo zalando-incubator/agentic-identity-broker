@@ -2,7 +2,6 @@ package opa
 
 import (
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/open-policy-agent/opa/v1/plugins"
@@ -11,18 +10,20 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/telemetryhttp"
 )
 
-// bundleTracing marks the distributed-tracing options of the broker's OPA engine. OPA's REST
+// bundleTracing marks the distributed-tracing options of one broker OPA consumer. OPA's REST
 // client hands them to the registered tracing service when it builds each configured service's
 // HTTP client, whatever its credentials, so every bundle download gets a telemetryhttp span.
-type bundleTracing struct{}
+type bundleTracing struct{ consumer Consumer }
 
 // bundleTracingService wraps only clients built with the bundleTracing marker. OPA keeps one
 // registered service per process.
 type bundleTracingService struct{}
 
 func (bundleTracingService) NewTransport(base http.RoundTripper, opts opatracing.Options) http.RoundTripper {
-	if slices.Contains(opts, any(bundleTracing{})) {
-		return telemetryhttp.NewTransport(base)
+	for _, option := range opts {
+		if _, ok := option.(bundleTracing); ok {
+			return telemetryhttp.NewTransport(base)
+		}
 	}
 	return base
 }
@@ -34,7 +35,7 @@ func (bundleTracingService) NewHandler(handler http.Handler, _ string, _ opatrac
 var registerBundleTracing sync.Once
 
 // bundleTracingOption registers the tracing service once and selects it for one OPA engine.
-func bundleTracingOption() func(*plugins.Manager) {
+func bundleTracingOption(consumer Consumer) func(*plugins.Manager) {
 	registerBundleTracing.Do(func() { opatracing.RegisterHTTPTracing(bundleTracingService{}) })
-	return plugins.WithDistributedTracingOpts(opatracing.NewOptions(bundleTracing{}))
+	return plugins.WithDistributedTracingOpts(opatracing.NewOptions(bundleTracing{consumer: consumer}))
 }

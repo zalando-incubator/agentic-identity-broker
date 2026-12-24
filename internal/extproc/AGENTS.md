@@ -122,7 +122,7 @@ Some agentgateway scenarios use Docker and `Ordered` to share the expensive cont
 | Type/Symbol | Purpose |
 |---|---|
 | `Exchanger` interface | Port: `Exchange(ctx, subjectToken, resourceURI string) (ExchangeResult, error)`, `ExchangeBound(ctx, subjectToken, resourceURI, observed *ExchangeResult, ExchangeResultBinding)` + `Shutdown()` |
-| `ExchangeResultBinding` | Permit principal/agent UUID, sorted, de-duplicated resource scopes and parsed grant-update instant; exchange identities must match; never broker grant-version provenance |
+| `ExchangeResultBinding` | Human permit: principal, agent UUID, sorted, de-duplicated resource scopes and parsed grant-update instant. Agent permit: subject category, agent UUID, scopes and Grant Revision `(GrantID, Version)`, no principal. Exchange identities must match; an absent category from an older broker compares as `human` |
 | `ApprovalGate` interface | Port: `Evaluate(context.Context, approval.Invocation) approval.Outcome` |
 | `PermitResolver` interface | Port: `Resolve(ctx, subjectToken, resourceURI) (grantcontext.Result, hit bool, error)` + `Shutdown()` (ADR 048) |
 | `Server` struct | Implements `ExternalProcessorServer`. Fields: `cfg`, `exchanger`, `authorizer`, `approvalGate`, optional `grantContextResolver`, `logger` |
@@ -293,6 +293,7 @@ Read `internal/extproc/config/validate.go` for current validation rules rather t
 - Keep token-bound permission sets and broker identity in the same cache window.
 - Keep bounded stale-token fallback separate from approval freshness rules.
 - Do not extend the fixed `staleUntil` deadline after transient failures.
+- Remove the cached token on an `access_denied` broker answer without a recovery URL, so a later transient failure cannot fall back to refused access. Keep it on other rejections, such as a refused gateway assertion.
 
 - Only absent or null `expires_in` uses `cache.default_ttl`. Explicit nonpositive lifetime is not cached or available for outage fallback.
 - Positive lifetime uses a fresh-cache margin of `max(10s, 10% of lifetime)`, limited to half the lifetime. There is no one-second minimum. `cache.max_ttl` caps all cache use.

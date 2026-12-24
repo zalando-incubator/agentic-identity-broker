@@ -251,6 +251,10 @@ func (m *mockServiceRepo) Update(ctx context.Context, entity *model.ThirdpartyOA
 	return nil
 }
 
+func (m *mockServiceRepo) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, _ id.ClientID, _ time.Time) error {
+	return m.Update(ctx, entity, &expectedVersion)
+}
+
 func (m *mockServiceRepo) Delete(ctx context.Context, serviceID id.ServiceID) error {
 	if m.err != nil {
 		return m.err

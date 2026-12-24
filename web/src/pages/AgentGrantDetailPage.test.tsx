@@ -215,11 +215,8 @@ describe('AgentGrantDetailPage', () => {
       screen.getByText('AI agent that helps with research tasks'),
     ).toBeInTheDocument();
 
-    // Check agent logo
-    expect(screen.getByAltText('Research Assistant logo')).toHaveAttribute(
-      'src',
-      'https://example.com/agent-logo.png',
-    );
+    expect(screen.getByText('R')).toBeInTheDocument();
+    expect(screen.queryByAltText('Research Assistant logo')).not.toBeInTheDocument();
   });
 
   it('renders agent links when provided', () => {

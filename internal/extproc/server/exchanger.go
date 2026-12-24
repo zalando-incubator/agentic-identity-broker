@@ -71,6 +71,7 @@ type cachedToken struct {
 	grantedPermissionSets map[string][]string
 	principal             string
 	agentID               string
+	subjectCategory       string
 	reAuthErr             error
 	expiresAt             time.Time
 	staleUntil            time.Time
@@ -88,6 +89,7 @@ type tokenExchangeResponse struct {
 	GrantedPermissionSets map[string][]string `json:"granted_permission_sets,omitempty"`
 	Principal             string              `json:"principal,omitempty"`
 	AgentID               string              `json:"agent_id,omitempty"`
+	SubjectCategory       string              `json:"subject_category,omitempty"`
 }
 
 func cloneGrantedPermissionSets(src map[string][]string) map[string][]string {
@@ -107,6 +109,8 @@ type brokerErrorBody struct {
 	Description string `json:"error_description"`
 	ErrorURI    string `json:"error_uri,omitempty"`
 	Scope       string `json:"scope,omitempty"`
+	// SubjectCategory is "agent" only on an agent-subject denial.
+	SubjectCategory string `json:"subject_category,omitempty"`
 }
 
 // BrokerExchangeError is returned by Exchange when the broker responds with a non-200 status
@@ -120,6 +124,15 @@ type BrokerExchangeError struct {
 	ErrorURI    string
 	// Scope is the broker's Virtual Service Scope for the resolved service, if any.
 	Scope string
+	// SubjectCategory is "agent" when the broker refused the agent-subject path.
+	SubjectCategory string
+}
+
+// isAgentSubjectDenial reports a broker refusal of the agent-subject path: access_denied without
+// a consent link and with subject_category agent. Other denials without error_uri keep their
+// existing 500 mapping.
+func (e *BrokerExchangeError) isAgentSubjectDenial() bool {
+	return e.Code == "access_denied" && e.ErrorURI == "" && e.SubjectCategory == agentSubjectCategory
 }
 
 func (e *BrokerExchangeError) Error() string {
@@ -272,11 +285,19 @@ func (te *TokenExchanger) exchange(ctx context.Context, subjectToken, resourceUR
 			result, window, err := te.doExchange(exchangeCtx, subjectToken, resourceURI)
 			if err != nil {
 				var brokerErr *BrokerExchangeError
-				if errors.As(err, &brokerErr) && brokerErr.ErrorURI != "" && !isTransientBrokerError(err) {
+				if errors.As(err, &brokerErr) && !isTransientBrokerError(err) {
 					te.cacheMu.Lock()
-					te.cache[key] = &cachedToken{
-						reAuthErr: err,
-						expiresAt: time.Now().Add(reAuthCooldownTTL),
+					switch {
+					case brokerErr.ErrorURI != "":
+						te.cache[key] = &cachedToken{
+							reAuthErr: err,
+							expiresAt: time.Now().Add(reAuthCooldownTTL),
+						}
+					case brokerErr.Code == "access_denied":
+						// The broker refused this access, so a later transient failure must not
+						// fall back to the cached token. Other rejections, such as a refused
+						// gateway assertion, keep the entry.
+						delete(te.cache, key)
 					}
 					te.cacheMu.Unlock()
 				}
@@ -307,6 +328,7 @@ func (te *TokenExchanger) exchange(ctx context.Context, subjectToken, resourceUR
 				grantedPermissionSets: cachedPermSets,
 				principal:             result.Principal,
 				agentID:               result.AgentID,
+				subjectCategory:       result.SubjectCategory,
 				expiresAt:             now.Add(window.fresh),
 				staleUntil:            staleUntil,
 			}
@@ -506,7 +528,8 @@ func (te *TokenExchanger) doExchange(ctx context.Context, subjectToken, resource
 	if resp.StatusCode != http.StatusOK {
 		var errBody brokerErrorBody
 		_ = json.Unmarshal(body, &errBody)
-		brokerErr := &BrokerExchangeError{StatusCode: resp.StatusCode, Code: errBody.Code, Description: errBody.Description, ErrorURI: errBody.ErrorURI, Scope: errBody.Scope}
+		brokerErr := &BrokerExchangeError{StatusCode: resp.StatusCode, Code: errBody.Code, Description: errBody.Description, ErrorURI: errBody.ErrorURI, Scope: errBody.Scope,
+			SubjectCategory: errBody.SubjectCategory}
 		logOperationError(ctx, logger, slog.LevelWarn, "token exchange returned broker error", brokerErr.Metadata(), brokerErr.Diagnostic())
 		return ExchangeResult{}, tokenLifetimes{}, NewOperationError(brokerErr.Metadata(), brokerErr)
 	}
@@ -517,7 +540,11 @@ func (te *TokenExchanger) doExchange(ctx context.Context, subjectToken, resource
 	if response.AccessToken == "" {
 		return ExchangeResult{}, tokenLifetimes{}, NewOperationError(NewErrorMetadata(OperationExchange, KindInvalidResponse, DependencyBroker, resp.StatusCode, ""), errors.New("token exchange response missing access_token"))
 	}
-	return ExchangeResult{handle: &tokenResultHandle{}, Token: response.AccessToken, GrantedPermissionSets: cloneGrantedPermissionSets(response.GrantedPermissionSets), Principal: response.Principal, AgentID: response.AgentID}, te.computeTTL(response.ExpiresIn), nil
+	if !validSubjectCategory(response.SubjectCategory) {
+		return ExchangeResult{}, tokenLifetimes{}, NewOperationError(NewErrorMetadata(OperationExchange, KindInvalidResponse, DependencyBroker, resp.StatusCode, ""), errors.New("token exchange response has an invalid subject_category"))
+	}
+	return ExchangeResult{handle: &tokenResultHandle{}, Token: response.AccessToken, GrantedPermissionSets: cloneGrantedPermissionSets(response.GrantedPermissionSets),
+		Principal: response.Principal, AgentID: response.AgentID, SubjectCategory: response.SubjectCategory}, te.computeTTL(response.ExpiresIn), nil
 }
 
 // minExpiryMargin is the smallest safety margin kept between serving a cached token and the

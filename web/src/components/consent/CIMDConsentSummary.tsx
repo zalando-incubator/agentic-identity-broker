@@ -2,20 +2,11 @@ interface CIMDConsentSummaryProps {
   domain: string;
   agentName: string;
   accessTarget: string;
-  agentLogoUrl?: string | null;
 }
 
-export function CIMDConsentSummary({ domain, agentName, accessTarget, agentLogoUrl }: CIMDConsentSummaryProps) {
+export function CIMDConsentSummary({ domain, agentName, accessTarget }: CIMDConsentSummaryProps) {
   return (
     <div className="flex items-start gap-4 p-4 bg-neutral-50 rounded-lg border border-neutral-200">
-      {agentLogoUrl && (
-        <img
-          src={agentLogoUrl}
-          alt={`${agentName} logo`}
-          className="w-12 h-12 rounded-lg object-contain flex-shrink-0"
-          referrerPolicy="no-referrer"
-        />
-      )}
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-1.5">
           <svg className="w-4 h-4 text-success-primary flex-shrink-0" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">

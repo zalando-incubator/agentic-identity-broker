@@ -36,6 +36,9 @@ coding-standards/LOGGING.md that need type information:
   principal-sink   an id.Principal never reaches metric attributes, span names, span events,
                    span status descriptions, or fmt.Errorf
   credential       credential types are never log or span attribute values
+  principal-log    a value under a reserved principal log key is an id.Principal, and a principal
+                   is never a string in a log/slog call
+  event-key        a domainevent.Definition is logged only under the constant key event
 
 Test files are not checked. A span helper that forwards its name or options parameter to
 Tracer.Start in the same package is checked at each of its call sites instead.`
@@ -124,8 +127,25 @@ func (c *checker) run() {
 		}
 	}
 	c.report = true
+	flow := c.valueFlow(files)
+	var spread map[ast.Expr][]sliceSpan
+	if !c.isPrincipalLogExempt() {
+		var spreads []ast.Expr
+		for _, f := range files {
+			for node := range ast.Preorder(f) {
+				if call, ok := node.(*ast.CallExpr); ok && call.Ellipsis.IsValid() && c.callsSlog(call) {
+					spreads = append(spreads, call.Args[len(call.Args)-1])
+				}
+			}
+		}
+		spread = flow.sources(spreads...)
+	}
 	for _, f := range files {
 		c.walkFile(f)
+		if spread != nil {
+			c.checkPrincipalLogs(f, flow, spread)
+		}
+		c.checkEventKeys(f, flow)
 	}
 }
 
@@ -451,34 +471,65 @@ func (c *checker) checkCredential(ctx *funcCtx, arg ast.Expr) {
 // derives reports whether expr is a value of the target type, a conversion of one, the result of
 // one of its methods, or a concatenation or fmt.Sprint* formatting that includes one.
 func (c *checker) derives(expr ast.Expr, target qualifiedType) bool {
+	return c.derivesThrough(expr, target, nil)
+}
+
+// derivesThrough is derives for the text of a value when variable is not nil. It asks variable about
+// each variable that is not of the target type. It also follows the operand of a slice expression
+// and the receiver argument of a method expression. It does not follow a value that is a boolean or
+// a number, such as the result of a comparison.
+func (c *checker) derivesThrough(expr ast.Expr, target qualifiedType, variable func(*ast.Ident) bool) bool {
 	expr = ast.Unparen(expr)
 	if t := c.info.TypeOf(expr); t != nil && isNamed(t, target.path, target.name) {
 		return true
 	}
+	text := variable != nil
+	if text && isBoolOrNumber(c.info.TypeOf(expr)) {
+		return false
+	}
+	switch expr := expr.(type) {
+	case *ast.Ident:
+		return text && variable(expr)
+	case *ast.SliceExpr:
+		return text && c.derivesThrough(expr.X, target, variable)
+	}
 	if bin, ok := expr.(*ast.BinaryExpr); ok {
-		return c.derives(bin.X, target) || c.derives(bin.Y, target)
+		return c.derivesThrough(bin.X, target, variable) || c.derivesThrough(bin.Y, target, variable)
 	}
 	call, ok := expr.(*ast.CallExpr)
 	if !ok {
 		return false
 	}
 	if tv, ok := c.info.Types[call.Fun]; ok && tv.IsType() {
-		return len(call.Args) == 1 && c.derives(call.Args[0], target)
+		return len(call.Args) == 1 && c.derivesThrough(call.Args[0], target, variable)
 	}
 	if fn, _ := typeutil.Callee(c.info, call).(*types.Func); fn != nil && isFunc(fn, pkgFmt, "") && strings.HasPrefix(fn.Name(), "Sprint") {
 		for _, arg := range call.Args {
-			if c.derives(arg, target) {
+			if c.derivesThrough(arg, target, variable) {
 				return true
 			}
 		}
 		return false
 	}
 	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		if s := c.info.Selections[sel]; s != nil && s.Kind() == types.MethodVal {
-			return c.derives(sel.X, target)
+		s := c.info.Selections[sel]
+		switch {
+		case s == nil:
+		case s.Kind() == types.MethodVal:
+			return c.derivesThrough(sel.X, target, variable)
+		case s.Kind() == types.MethodExpr && text && len(call.Args) > 0:
+			return c.derivesThrough(call.Args[0], target, variable)
 		}
 	}
 	return false
+}
+
+func isBoolOrNumber(typ types.Type) bool {
+	if typ == nil {
+		return false
+	}
+	basic, ok := typ.Underlying().(*types.Basic)
+	return ok && basic.Info()&(types.IsBoolean|types.IsNumeric) != 0
 }
 
 // optionsHave reports whether the arguments from index start include a call to a function that

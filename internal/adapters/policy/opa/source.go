@@ -1,4 +1,4 @@
-// Package opa is the driven adapter that owns the one shared impersonation OPA engine. It builds
+// Package opa is the driven adapter that owns independent consumer OPA engines. It builds
 // immutable, broker-admitted revisions from managed bundles or a local bundle directory and
 // evaluates rule decisions against them. It imports no other adapter and nothing from ExtProc.
 package opa
@@ -33,8 +33,9 @@ const defaultEvaluationTimeout = 100 * time.Millisecond
 // source is the shared engine. The active revision is swapped atomically; in-flight requests keep
 // the revision they read.
 type source struct {
-	decisions []ports.ImpersonationPolicyDecisionRef
-	admit     ports.ImpersonationPolicyAdmission
+	consumer  Consumer
+	decisions []ports.PolicyDecisionRef
+	admit     ports.PolicyAdmission
 	telemetry *telemetry
 	instance  string
 	sequence  atomic.Uint64
@@ -46,8 +47,6 @@ type source struct {
 	admitted     chan struct{}
 	admittedOnce sync.Once
 	sdkReady     chan struct{}
-	final        chan struct{}
-	localMode    bool
 
 	mu            sync.Mutex
 	lastRejection *rejection
@@ -58,28 +57,31 @@ type source struct {
 	stopOnce sync.Once
 }
 
-var _ ports.ImpersonationPolicySource = (*source)(nil)
+var _ ports.PolicySource = (*source)(nil)
 
-// NewImpersonationPolicySource starts the shared engine without waiting for readiness. Managed
+// NewPolicySource starts the shared engine without waiting for readiness. Managed
 // mode reads the bootstrap and starts the OPA SDK; local mode reads the bundle directory once.
-func NewImpersonationPolicySource(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef,
-	admit ports.ImpersonationPolicyAdmission, logger *slog.Logger,
-) (ports.ImpersonationPolicySource, error) {
+func NewPolicySource(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef,
+	admit ports.PolicyAdmission, consumer Consumer, logger *slog.Logger,
+) (ports.PolicySource, error) {
 	if logger == nil {
-		return nil, errors.New("impersonation policy logger is required")
+		return nil, fmt.Errorf("%s logger is required", consumer.LogSubject)
 	}
 	if admit == nil {
-		return nil, errors.New("impersonation policy admission is required")
+		return nil, fmt.Errorf("%s admission is required", consumer.LogSubject)
+	}
+	if consumer.ConfigField == "" {
+		return nil, errors.New("policy consumer is required")
 	}
 	s := &source{
-		decisions:    append([]ports.ImpersonationPolicyDecisionRef(nil), decisions...),
+		consumer:     consumer,
+		decisions:    append([]ports.PolicyDecisionRef(nil), decisions...),
 		admit:        admit,
-		telemetry:    newTelemetry(logger),
+		telemetry:    newConsumerTelemetry(consumer, logger),
 		instance:     uuid.NewString(),
 		started:      time.Now(),
 		admitted:     make(chan struct{}),
 		sdkReady:     make(chan struct{}),
-		final:        make(chan struct{}),
 		lastRequest:  map[string]time.Time{},
 		lastDownload: map[string]time.Time{},
 	}
@@ -105,7 +107,7 @@ func NewImpersonationPolicySource(cfg ports.ImpersonationOPAEngineConfig, decisi
 		}
 		s.telemetry.startupFailed(reason, "", time.Since(s.started))
 		s.Stop(context.Background())
-		return nil, err
+		return nil, consumer.configurationError(err)
 	}
 	return s, nil
 }
@@ -139,7 +141,7 @@ func (s *source) startManaged(path string) error {
 		Logger:        logging.NewNoOpLogger(),
 		ConsoleLogger: logging.NewNoOpLogger(),
 		Plugins:       factories,
-		ManagerOpts:   []func(*plugins.Manager){bundleTracingOption()},
+		ManagerOpts:   []func(*plugins.Manager){bundleTracingOption(s.consumer)},
 	})
 	if err != nil {
 		return &configError{field: "policy.config_file", reason: reasonInvalidOPAConfiguration}
@@ -260,9 +262,9 @@ func (s *source) build(ctx context.Context, in candidateInput) (*revision, *reje
 	}
 	if err := s.admit(compiled.decisionPresence(s.decisions)); err != nil {
 		rej := &rejection{reason: reasonDecisionAbsent}
-		var admissionErr *ports.ImpersonationPolicyAdmissionError
+		var admissionErr *ports.PolicyAdmissionError
 		if errors.As(err, &admissionErr) {
-			rej.rule = admissionErr.Rule
+			rej.rule = admissionErr.Name
 		}
 		return nil, rej
 	}
@@ -295,7 +297,7 @@ func (s *source) build(ctx context.Context, in candidateInput) (*revision, *reje
 		if timeout <= 0 {
 			timeout = defaultEvaluationTimeout
 		}
-		queries[decision.Rule] = decisionQuery{query: query, timeout: timeout}
+		queries[decision.Name] = decisionQuery{query: query, timeout: timeout}
 	}
 	return &revision{label: in.label, queries: queries, telemetry: s.telemetry}, nil
 }
@@ -319,8 +321,6 @@ func (s *source) AwaitReady(ctx context.Context) error {
 	for _, ready := range []<-chan struct{}{s.sdkReady, s.admitted} {
 		select {
 		case <-ready:
-		case <-s.final:
-			return s.notReady("local_bundle_invalid")
 		case <-ctx.Done():
 			// A cancelled wait is a shutdown, not a startup failure.
 			if errors.Is(ctx.Err(), context.Canceled) {
@@ -336,17 +336,17 @@ func (s *source) notReady(reason string) error {
 	s.mu.Lock()
 	last := s.lastRejection
 	s.mu.Unlock()
-	err := &ports.ImpersonationPolicyNotReadyError{}
+	err := &ports.PolicyNotReadyError{}
 	if last != nil {
 		err.Reason = string(last.reason)
-		err.Rule = last.rule
+		err.Name = last.rule
 	}
-	s.telemetry.startupFailed(reason, err.Rule, time.Since(s.started))
+	s.telemetry.startupFailed(reason, err.Name, time.Since(s.started))
 	return err
 }
 
 // Current returns the active revision, or nil before the first admission.
-func (s *source) Current() ports.ImpersonationPolicyRevision {
+func (s *source) Current() ports.PolicyRevision {
 	if rev := s.current.Load(); rev != nil {
 		return rev
 	}

@@ -1329,21 +1329,17 @@ func TestUnmarshalAcceptsRuleOPADecisionWithoutDefaults(t *testing.T) {
 	cfg, err = unmarshalYAML(t, fmt.Sprintf(opaRuleYAML, "            {}"))
 	require.NoError(t, err)
 	assert.Equal(t, ports.ImpersonationRuleOPADecision{}, cfg.OAuth2AuthServer.Impersonation.Rules[1].Authorization.OPA, "defaults apply at use")
-	assert.Equal(t, ports.ImpersonationOPAEngineConfig{}, cfg.OAuth2AuthServer.Impersonation.OPA)
+	assert.Equal(t, ports.OPAEngineConfig{}, cfg.OAuth2AuthServer.Impersonation.OPA)
 }
 
-func TestValidateRejectsOrdinaryExchangeOPA(t *testing.T) {
-	err := tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: "opa"})
-	require.Error(t, err)
-	assert.Equal(t, "token_exchange.authorization.type: OPA is supported only on impersonation rules", err.Error())
-	for _, value := range []string{"OPA", "Opa"} {
-		err = tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: value})
-		require.EqualError(t, err, "token_exchange.authorization.type: OPA is supported only on impersonation rules", value)
+func TestValidateExchangeAuthorizationSelector(t *testing.T) {
+	err := tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: "opa"})
+	require.EqualError(t, err, "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path")
+	for _, value := range []string{"OPA", "Opa", "rego", "CEL", "cel ", "opa+cel", "CEL+OPA"} {
+		err = tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: value})
+		require.EqualError(t, err, `token_exchange.authorization.type: must be "cel", "opa" or "cel+opa"`, value)
 	}
-	for _, value := range []string{"rego", "CEL", "cel "} {
-		err = tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: value})
-		require.EqualError(t, err, `token_exchange.authorization.type: must be "cel"`, value)
-	}
-	assert.NoError(t, tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{Type: "cel"}))
-	assert.NoError(t, tokenexchange.ValidateAuthorizationType(ports.AuthorizationConfig{}))
+	assert.NoError(t, tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: "cel"}))
+	assert.NoError(t, tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{}))
+	assert.NoError(t, tokenexchange.ValidateAuthorization(ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/bundle"}}}))
 }

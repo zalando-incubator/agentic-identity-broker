@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -231,6 +232,32 @@ type credentialDocument struct {
 	Format CredentialFormat `json:"format"`
 	Use    CredentialUse    `json:"use"`
 	JWT    string           `json:"jwt"`
+}
+
+// StoredSignedJWT is a decrypted signed_jwt credential document. The JWT is a bearer credential.
+type StoredSignedJWT struct {
+	Use CredentialUse
+	JWT Secret
+}
+
+// ErrCredentialDocumentInvalid means a decrypted credential document is not a signed_jwt document.
+var ErrCredentialDocumentInvalid = errors.New("stored credential document is invalid")
+
+// DecodeSignedJWTCredential decodes a decrypted credential document of format signed_jwt. Its
+// errors never quote the document.
+func DecodeSignedJWTCredential(document []byte) (*StoredSignedJWT, error) {
+	var decoded credentialDocument
+	if err := json.Unmarshal(document, &decoded); err != nil {
+		return nil, ErrCredentialDocumentInvalid
+	}
+	if decoded.Format != CredentialFormatSignedJWT || decoded.JWT == "" {
+		return nil, ErrCredentialDocumentInvalid
+	}
+	use := decoded.Use
+	if use == "" {
+		use = CredentialUseAccessToken
+	}
+	return &StoredSignedJWT{Use: use, JWT: NewPlaintextSecret(decoded.JWT)}, nil
 }
 
 // CredentialFingerprint returns the fingerprint of a stored credential.

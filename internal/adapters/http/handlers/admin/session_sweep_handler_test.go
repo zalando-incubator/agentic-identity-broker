@@ -78,6 +78,7 @@ func assertSweepAudit(t *testing.T, audit map[string]any, operator, outcome stri
 	assert.Equal(t, float64(result.Skipped), audit["skipped"])
 	assert.Equal(t, float64(result.Failed), audit["failed"])
 	assert.Equal(t, float64(result.TotalEvaluated), audit["total_evaluated"])
+	assert.Equal(t, float64(result.ServiceAccountSessionsRemoved), audit["service_account_sessions_removed"])
 	assert.Contains(t, audit, "lookahead")
 	assert.Contains(t, audit, "page_size")
 	duration, ok := audit["duration_ms"].(float64)
@@ -144,6 +145,12 @@ func TestSessionSweepHandlerRequestAndSummary(t *testing.T) {
 			request:  oauth2session.SweepRequest{},
 			response: oauth2session.SweepResult{Failed: 7, TotalEvaluated: 7},
 		},
+		{
+			name:     "removed service account sessions are reported separately from refresh candidates",
+			body:     `{}`,
+			request:  oauth2session.SweepRequest{},
+			response: oauth2session.SweepResult{Refreshed: 1, TotalEvaluated: 1, ServiceAccountSessionsRemoved: 3},
+		},
 	}
 
 	for _, tt := range tests {
@@ -162,12 +169,13 @@ func TestSessionSweepHandlerRequestAndSummary(t *testing.T) {
 			var body map[string]any
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 			assert.Equal(t, map[string]any{
-				"refreshed":       float64(tt.response.Refreshed),
-				"skipped":         float64(tt.response.Skipped),
-				"failed":          float64(tt.response.Failed),
-				"total_evaluated": float64(tt.response.TotalEvaluated),
-				"dry_run":         tt.response.DryRun,
-			}, body, "the admin response must contain only the five documented summary fields")
+				"refreshed":                        float64(tt.response.Refreshed),
+				"skipped":                          float64(tt.response.Skipped),
+				"failed":                           float64(tt.response.Failed),
+				"total_evaluated":                  float64(tt.response.TotalEvaluated),
+				"dry_run":                          tt.response.DryRun,
+				"service_account_sessions_removed": float64(tt.response.ServiceAccountSessionsRemoved),
+			}, body, "the admin response must contain only the six documented summary fields")
 			assertSweepAudit(t, sweepAudit(t, &logs), "operator@example.test", "completed", tt.response)
 		})
 	}
@@ -195,7 +203,7 @@ func TestSessionSweepHandlerAuditsServiceReportedEffectiveControls(t *testing.T)
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	assert.Equal(t, map[string]any{
 		"refreshed": float64(2), "skipped": float64(1), "failed": float64(0),
-		"total_evaluated": float64(3), "dry_run": false,
+		"total_evaluated": float64(3), "service_account_sessions_removed": float64(0), "dry_run": false,
 	}, body, "effective controls are audit-only, not extra HTTP response fields")
 }
 

@@ -784,6 +784,7 @@ type ApprovalDetail struct {
 	Principal        id.Principal                 `json:"principal"`
 	AgentID          id.AgentID                   `json:"agent_id"`
 	AgentDisplayName string                       `json:"agent_display_name,omitempty"`
+	AgentIconSVG     *string                      `json:"agent_icon_svg,omitempty"`
 	MCPSessionID     *string                      `json:"mcp_session_id,omitempty"`
 	AgentSessionID   *string                      `json:"agent_session_id,omitempty"`
 	ToolInvocationID *string                      `json:"tool_invocation_id,omitempty"`
@@ -842,14 +843,15 @@ func (s *Service) enrichApproval(ctx context.Context, approval *storage.ToolAppr
 		return nil
 	}
 
-	agentDisplayName := ""
+	detail := newApprovalDetail(approval, "")
 	if s.agents != nil {
 		if agent, err := s.agents.Get(ctx, approval.AgentID); err == nil {
-			agentDisplayName = agent.DisplayName
+			detail.AgentDisplayName = agent.DisplayName
+			detail.AgentIconSVG = agent.IconSVG
 		}
 	}
 
-	return newApprovalDetail(approval, agentDisplayName)
+	return detail
 }
 
 // enrichApprovals resolves agent display names for a slice of approvals.

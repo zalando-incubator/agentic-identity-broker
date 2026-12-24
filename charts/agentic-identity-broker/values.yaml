@@ -540,7 +540,8 @@ broker:
     # config unless set. Keys use the broker config's snake_case names and are copied
     # verbatim into config.yaml, including the shared OPA engine block `opa` and each rule's
     # `authorization.opa` decision. See examples/config/impersonation.yaml for a full
-    # annotated example and examples/config/impersonation-opa.yaml for OPA rules. Mount the
+    # annotated example, examples/config/impersonation-opa.yaml for OPA rules, and
+    # examples/config/impersonation-cel-opa.yaml for rules of type cel+opa. Mount the
     # OPA bootstrap, local bundle, and bundle token files with extraVolumes/extraVolumeMounts.
     # impersonation:
     #   # CR-001: routing-only prefix. Requests append one target agent's canonical lower-case UUID or canonical_id.
@@ -675,8 +676,9 @@ broker:
       # Compile/type errors and expressions not referencing subject_token.sub fail startup;
       # runtime errors/timeouts/non-boolean results fail closed.
       # Overrides must preserve broker agent-token matching, e.g. keep the default as a disjunct.
-      # A non-matching override that references sub removes categorical rejection and protection
-      # against access to same-text human credentials. Equal-claim human/external tokens also match.
+      # Matches take the agent-subject path; equal-claim human/external tokens also match. A
+      # non-matching override that references sub sends those tokens down the human path and
+      # removes protection against access to same-text human credentials.
       agentSubjectExpression: ""
       # -- CEL expression to extract the user principal from subject_token.
       # Default: "subject_token.sub"
@@ -688,15 +690,24 @@ broker:
       # When multiAgentClient.enabled = true: read the agent ID claim directly:
       #   "subject_token.x_agent_id"  (use your configured agentIdClaimName)
       agentIdExpression: "resolveAgentIdByClientId(subject_token.azp)"
+      # -- Timeout for each claim-extraction and agent-subject evaluation, including
+      # resolveAgentIdByClientId lookups. Empty/0 uses authorization.cel.evaluationTimeout, or
+      # 100ms with type opa (which leaves the cel block empty). Otherwise 10ms..5s.
+      evaluationTimeout: ""
     authorization:
-      # -- Authorization type: "cel" (recommended)
+      # -- "cel", "opa", or "cel+opa" (CEL first, then OPA; both must allow). Only the blocks of
+      # the selected type render.
       type: "cel"
-      cel:
-        # -- CEL boolean expression evaluated per token exchange request.
-        # Default: "true" (allow all valid clients with valid JWTs).
-        expression: "true"
-        # -- CEL evaluation timeout (e.g. "100ms", "5s")
-        evaluationTimeout: "100ms"
+      # -- expression defaults to "true" only with type cel; cel+opa requires an explicit
+      # expression. evaluationTimeout defaults to "100ms" with cel and cel+opa.
+      cel: {}
+      # -- OPA policy.configFile (managed bootstrap) OR policy.path (local bundle), absolute paths.
+      # Mount bootstrap, bundle and rotating token through extraVolumes/extraVolumeMounts.
+      # Optional startupTimeout: 0s (default 30s) or 1s..5m; evaluationTimeout: 0s (default
+      # 100ms) or 10ms..5s. Defaults apply in the broker, never to an inactive block.
+      # Optional package: aib.broker.token_exchange; decision: result.
+      # Unknown keys and legacy policyUrl/policyPath are rejected; impersonation is unchanged.
+      opa: {}
 
   # Proactive third-party token refresh
   tokenRefresh:

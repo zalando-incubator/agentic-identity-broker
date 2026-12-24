@@ -26,7 +26,7 @@ func TestTokenPluginReadsTheTokenBeforeEveryRequest(t *testing.T) {
 	var logs bytes.Buffer
 	path := filepath.Join(t.TempDir(), "token")
 	writeToken(t, path, "SYNTHETIC-TOKEN-ONE\n")
-	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newTelemetry(slog.New(slog.NewJSONHandler(&logs, nil)))}
+	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newConsumerTelemetry(ImpersonationConsumer, slog.New(slog.NewJSONHandler(&logs, nil)))}
 
 	prepare := func() (string, error) {
 		req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/b.tar.gz", nil)
@@ -58,10 +58,36 @@ func TestTokenPluginRejectsALinkOutsideItsDirectory(t *testing.T) {
 	writeToken(t, outside, "OTHER-SECRET")
 	path := filepath.Join(dir, "token")
 	require.NoError(t, os.Symlink(outside, path))
-	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newTelemetry(discardLogger())}
+	plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newConsumerTelemetry(ImpersonationConsumer, discardLogger())}
 	req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/b.tar.gz", nil)
 	require.ErrorIs(t, plugin.Prepare(req), errTokenUnavailable)
 	assert.Empty(t, req.Header.Get("Authorization"))
+}
+
+func TestTokenPluginFailsClosedAfterInvalidRotationAndRecovers(t *testing.T) {
+	for _, consumer := range []Consumer{ImpersonationConsumer, TokenExchangeConsumer} {
+		t.Run(consumer.LogSubject, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "token")
+			plugin := &tokenPlugin{cfg: tokenFileConfig{path: path, scheme: "Bearer"}, telemetry: newConsumerTelemetry(consumer, discardLogger())}
+			for _, tc := range []struct{ name, token string }{
+				{"empty", " \n"}, {"oversize", strings.Repeat("a", maxTokenBytes+1)},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					writeToken(t, path, "VALID-FIRST")
+					req := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/policy", nil)
+					require.NoError(t, plugin.Prepare(req))
+					assert.Equal(t, "Bearer VALID-FIRST", req.Header.Get("Authorization"))
+					writeToken(t, path, tc.token)
+					invalid := httptest.NewRequest(http.MethodGet, "https://bundles.example.com/policy", nil)
+					require.ErrorIs(t, plugin.Prepare(invalid), errTokenUnavailable)
+					assert.Empty(t, invalid.Header.Get("Authorization"), "an invalid rotation must not reuse the previous token")
+					writeToken(t, path, "VALID-RECOVERED")
+					require.NoError(t, plugin.Prepare(invalid))
+					assert.Equal(t, "Bearer VALID-RECOVERED", invalid.Header.Get("Authorization"))
+				})
+			}
+		})
+	}
 }
 
 func TestManagedSourceResolvesTheTokenPluginThroughTheSDK(t *testing.T) {
@@ -80,5 +106,5 @@ func TestManagedSourceResolvesTheTokenPluginThroughTheSDK(t *testing.T) {
 	assert.Equal(t, "impersonation=r1", src.Current().Label(), "a rejected token keeps the active revision")
 	writeToken(t, path, "T2")
 	require.Eventually(t, func() bool { return src.Current().Label() == "impersonation=r2" }, 10*time.Second, 50*time.Millisecond)
-	assert.Equal(t, ports.ImpersonationPolicyDeny, evaluate(t, src.Current()))
+	assert.Equal(t, ports.PolicyDeny, evaluate(t, src.Current()))
 }

@@ -23,6 +23,13 @@ type testSessionRepository struct {
 	mu        sync.RWMutex
 	sessions  map[testSessionKey]*storage.UserSession
 	gates     map[testSessionKey]chan struct{}
+	// beforeLock, when set, runs before each locked refresh acquires the session lock.
+	beforeLock func()
+	// insideLock, when set, runs before and after each locked callback.
+	insideLock func(entering bool)
+	// commitErr, when set, fails each write that a locked callback asks for, as a failed commit
+	// that leaves the stored row unchanged.
+	commitErr error
 }
 
 func (r *testSessionRepository) lock(ctx context.Context, key testSessionKey) (func(), error) {
@@ -104,12 +111,20 @@ func (r *testSessionRepository) create(ctx context.Context, session *storage.Use
 	return cloneTestSession(stored), nil
 }
 
+// read returns a copy with ClientIdentitySuperseded derived as the PostgreSQL reads do; a value
+// that a test stored directly is kept.
+func (r *testSessionRepository) read(session *storage.UserSession) *storage.UserSession {
+	current := cloneTestSession(session)
+	current.ClientIdentitySuperseded = current.ClientIdentitySuperseded || r.providers.clientIdentitySuperseded(current)
+	return current
+}
+
 func (r *testSessionRepository) Get(_ context.Context, sessionID id.SessionID) (*storage.UserSession, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, session := range r.sessions {
 		if session.ID == sessionID {
-			return cloneTestSession(session), nil
+			return r.read(session), nil
 		}
 	}
 	return nil, storage.NewStorageError("GetSession", storage.ErrorKindNotFound, ports.ErrNotFound, "session not found")
@@ -122,10 +137,13 @@ func (r *testSessionRepository) FindByPrincipalAndService(_ context.Context, pri
 	if session == nil {
 		return nil, nil
 	}
-	return cloneTestSession(session), nil
+	return r.read(session), nil
 }
 
 func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+	if r.beforeLock != nil {
+		r.beforeLock()
+	}
 	key := testSessionKey{principal, serviceID}
 	unlock, err := r.lock(ctx, key)
 	if err != nil {
@@ -139,13 +157,33 @@ func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal
 	if current == nil {
 		return nil, nil
 	}
-	session := cloneTestSession(current)
+	session := r.read(current)
+	if r.providers != nil {
+		r.providers.mu.RLock()
+		if provider := r.providers.providers[serviceID]; provider != nil {
+			session.LockedService = &storage.LockedServiceState{Version: provider.Version, CredentialSource: provider.CredentialSource, CanonicalID: provider.CanonicalID}
+		}
+		r.providers.mu.RUnlock()
+	}
+	if r.insideLock != nil {
+		r.insideLock(true)
+	}
 	updated, err := refresh(ctx, session)
+	if r.insideLock != nil {
+		r.insideLock(false)
+	}
 	if err != nil {
 		return nil, err
 	}
+	if updated && r.commitErr != nil {
+		return nil, r.commitErr
+	}
 	if session.CallbackID == current.CallbackID {
 		session.UpstreamClientID = cloneTestValue(current.UpstreamClientID)
+		session.ClientIdentityEpoch = current.ClientIdentityEpoch
+		if current.ClientIDInvalidatedAt != nil {
+			session.ClientIDInvalidatedAt = cloneTestValue(current.ClientIDInvalidatedAt)
+		}
 	}
 	if updated {
 		if err := ctx.Err(); err != nil {
@@ -154,9 +192,15 @@ func (r *testSessionRepository) WithLockedSession(ctx context.Context, principal
 		if err := session.Validate(); err != nil {
 			return nil, err
 		}
+		stored := cloneTestSession(session)
+		stored.LockedService = nil
+		stored.ClientIdentitySuperseded = current.ClientIdentitySuperseded && session.CallbackID == current.CallbackID
 		r.mu.Lock()
-		r.sessions[key] = cloneTestSession(session)
+		r.sessions[key] = stored
 		r.mu.Unlock()
+		if session.CallbackID != current.CallbackID {
+			session.ClientIdentitySuperseded = r.providers.clientIdentitySuperseded(session)
+		}
 	}
 	return session, nil
 }
@@ -206,7 +250,8 @@ func (r *testSessionRepository) CountByService(_ context.Context, serviceID id.S
 func (r *testSessionRepository) sessionsFor(principal id.Principal, activeOnly bool) []*storage.UserSession {
 	r.mu.RLock()
 	var sessions []*storage.UserSession
-	for key, session := range r.sessions {
+	for key, stored := range r.sessions {
+		session := r.read(stored)
 		if key.principal == principal && (!activeOnly || !session.RequiresReauthentication()) {
 			sessions = append(sessions, session)
 		}
@@ -256,7 +301,7 @@ func (r *testSessionRepository) ListExpiringSessions(ctx context.Context, thresh
 	r.mu.RLock()
 	var due []*storage.UserSession
 	for _, session := range r.sessions {
-		if session.RefreshRejected() || session.AccessTokenExpiresAt == nil || session.AccessTokenExpiresAt.After(threshold) {
+		if session.RefreshRejected() || r.read(session).ClientIDInvalidated() || session.AccessTokenExpiresAt == nil || session.AccessTokenExpiresAt.After(threshold) {
 			continue
 		}
 		if !cursor.ID.IsZero() && compareTestSessionExpiry(session, cursor.AccessTokenExpiresAt, cursor.ID) <= 0 {
@@ -287,6 +332,8 @@ func cloneTestSession(session *storage.UserSession) *storage.UserSession {
 	copy.UpstreamClientID = cloneTestValue(session.UpstreamClientID)
 	copy.AccessTokenExpiresAt = cloneTestValue(session.AccessTokenExpiresAt)
 	copy.RefreshRejectedAt = cloneTestValue(session.RefreshRejectedAt)
+	copy.ClientIDInvalidatedAt = cloneTestValue(session.ClientIDInvalidatedAt)
+	copy.LockedService = cloneTestValue(session.LockedService)
 	copy.EncryptedAccessToken = slices.Clone(session.EncryptedAccessToken)
 	copy.EncryptedRefreshToken = slices.Clone(session.EncryptedRefreshToken)
 	copy.Scope = slices.Clone(session.Scope)

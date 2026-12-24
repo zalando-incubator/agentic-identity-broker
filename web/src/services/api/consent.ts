@@ -125,6 +125,7 @@ export class ConsentApiService {
     const agent: AgentDetail = {
       agentId: responseData.agent.agentId,
       displayName: responseData.agent.display_name,
+      iconSvg: responseData.agent.icon_svg,
       description: responseData.agent.description,
       governanceUrl: responseData.agent.governance_url,
       userDocumentationUrl: responseData.agent.user_documentation_url,

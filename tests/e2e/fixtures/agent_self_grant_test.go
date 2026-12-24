@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -121,15 +122,24 @@ func (s *sessionSQL) ExecContext(_ context.Context, query string, args ...any) (
 func TestSeedAgentKindSession(t *testing.T) {
 	owner := id.NewAgentID()
 	session := fixtures.SessionForService(owner.String(), id.NewServiceID())
+	account := id.NewServiceAccountID()
+	version := int64(4)
+	session.ServiceAccountID = &account
+	session.ServiceAccountVersion = &version
+	session.RequestedScopes = []string{"read"}
+	session.EncryptedRefreshToken = nil
 	db := &sessionSQL{}
 	require.NoError(t, fixtures.SeedAgentKindSession(context.Background(), db, owner, session))
 	require.Contains(t, db.query, "principal_kind")
 	require.Contains(t, db.query, "'agent'")
+	require.Contains(t, db.query, "$4, NULL, $5", "an agent-kind session stores no refresh token")
 	require.NotContains(t, db.query, "principal_agent_id")
 	require.Equal(t, owner.String(), db.args[1])
 	require.Equal(t, session.EncryptedAccessToken, db.args[3])
-	require.Equal(t, session.EncryptedRefreshToken, db.args[4])
-	require.Equal(t, session.EncryptionContext, db.args[9])
+	require.Equal(t, session.EncryptionContext, db.args[8])
+	require.Equal(t, &account, db.args[14])
+	require.Equal(t, &version, db.args[15])
+	require.Equal(t, pq.Array([]string{"read"}), db.args[16])
 	db.err = errors.New("owner foreign key violation")
 	require.ErrorContains(t, fixtures.SeedAgentKindSession(context.Background(), db, owner, session), "owner foreign key violation")
 }

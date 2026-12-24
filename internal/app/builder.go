@@ -10,7 +10,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/telemetryhttp"
 	"github.com/lestrrat-go/jwx/v4/jwk"
@@ -52,6 +55,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/impersonation"
 	domjwe "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwe"
 	domjwtauth "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtauth"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	oauth2service "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2"
 	domaincimd "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/cimd"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2/servermode"
@@ -77,12 +81,15 @@ type Storage interface {
 	Agents() ports.AgentRepository
 	AgentGrantAgents() ports.AgentGrantAgentReader
 	AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
+	AgentDefinitions() ports.AgentDefinitionSnapshotReader
 	AgentGrants() ports.AgentGrantRepository
 	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
 	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
+	ServiceAccountSessions() ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository
 	UserGrants() ports.UserGrantRepository
 	UserSessions() ports.UserSessionRepository
 	UserGrantQueries() ports.UserGrantQueryRepository
@@ -162,27 +169,61 @@ type App struct {
 	jwksPublisherHealth ports.JWKSPublisherHealthPort
 	keyFileHealth       []ports.JWKSHealthPort
 
-	impersonationPolicy *impersonation.Service
+	policyEngines []policyEngineLifecycle
 
 	// Shutdown must be called on graceful shutdown to release background resources
 	// (e.g. permission-set eviction and OAuth2 expired-record cleanup).
 	Shutdown func(context.Context) error
 }
 
-// AwaitStartup completes the startup steps that run once the servers serve: it waits up to
-// startup_timeout for the impersonation policy engine's first admitted revision. An error means
-// startup failed and the broker must stop.
-func (a *App) AwaitStartup(ctx context.Context) error {
-	if a == nil || a.impersonationPolicy == nil {
-		return nil
-	}
-	return a.impersonationPolicy.AwaitPolicyEngine(ctx)
+type policyEngineLifecycle struct {
+	await func(context.Context) error
+	ready func() bool
+	close func(context.Context) error
 }
 
-// EnduserReady reports whether the end-user server may receive traffic: the impersonation policy
-// engine, when configured, has admitted its first revision.
+func (a *App) addPolicyEngine(engine policyEngineLifecycle) {
+	var once sync.Once
+	var closeErr error
+	closeEngine := engine.close
+	engine.close = func(ctx context.Context) error {
+		once.Do(func() { closeErr = closeEngine(ctx) })
+		return closeErr
+	}
+	a.policyEngines = append(a.policyEngines, engine)
+	a.chainShutdown(engine.close)
+}
+
+// AwaitStartup awaits every configured engine concurrently. Each engine owns its startup deadline;
+// any failure cancels the other waits and closes all engines before startup fails.
+func (a *App) AwaitStartup(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	group, waitCtx := errgroup.WithContext(ctx)
+	for _, engine := range a.policyEngines {
+		group.Go(func() error { return engine.await(waitCtx) })
+	}
+	if err := group.Wait(); err != nil {
+		var closeErr error
+		for _, engine := range a.policyEngines {
+			closeErr = errors.Join(closeErr, engine.close(context.WithoutCancel(ctx)))
+		}
+		return errors.Join(err, closeErr)
+	}
+	return nil
+}
+
+// EnduserReady requires an admitted revision from every configured policy engine.
 func (a *App) EnduserReady() bool {
-	return a == nil || a.impersonationPolicy == nil || a.impersonationPolicy.PolicyEngineReady()
+	if a != nil {
+		for _, engine := range a.policyEngines {
+			if !engine.ready() {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // EnduserHealthComponents returns optional component-level health for the public /health endpoint.
@@ -219,11 +260,11 @@ func (a *App) addKeyFileHealth(components map[string]string) {
 
 // newImpersonationPolicyFactory builds the shared impersonation OPA engine on demand; NewService
 // calls it only when a rule selects OPA.
-func (b *Builder) newImpersonationPolicyFactory() impersonation.PolicySourceFactory {
-	return func(cfg ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef,
-		admit ports.ImpersonationPolicyAdmission,
-	) (ports.ImpersonationPolicySource, error) {
-		return policyopa.NewImpersonationPolicySource(cfg, decisions, admit, b.logger)
+func (b *Builder) newImpersonationPolicyFactory() ports.PolicySourceFactory {
+	return func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef,
+		admit ports.PolicyAdmission,
+	) (ports.PolicySource, error) {
+		return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.ImpersonationConsumer, b.logger)
 	}
 }
 
@@ -474,7 +515,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		}
 	}()
 
-	if err := tokenexchange.ValidateAuthorizationType(b.config.TokenExchange.Authorization); err != nil {
+	if err := tokenexchange.ValidateAuthorization(b.config.TokenExchange.Authorization); err != nil {
 		return nil, err
 	}
 
@@ -722,13 +763,15 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	approvalAuthRequested := b.config.TokenExchange.ClaimExtraction.AgentSubjectExpression != "" ||
 		b.config.TokenExchange.ClaimExtraction.PrincipalExpression != "" ||
 		b.config.TokenExchange.ClaimExtraction.AgentIDExpression != "" ||
-		b.config.TokenExchange.Authorization.CEL.Expression != ""
+		b.config.TokenExchange.Authorization.CEL.Expression != "" ||
+		b.config.TokenExchange.Authorization.UsesOPA()
 	if approvalAuthRequested && clientAssertionIssuerURI == "" {
 		return nil, fmt.Errorf("token exchange / approval authentication is configured (token_exchange.claim_extraction or authorization) but no client-assertion trust anchor is set: set token_exchange.client_assertion.issuer_uri (required in local mode; defaults to oauth2_authorization_server.proxy.upstream_issuer_uri in proxy/hybrid mode)")
 	}
 	tokenExchangeEnabled := clientAssertionIssuerURI != "" &&
 		b.config.TokenExchange.ClaimExtraction.PrincipalExpression != "" &&
-		b.config.TokenExchange.Authorization.CEL.Expression != ""
+		(b.config.TokenExchange.Authorization.CEL.Expression != "" ||
+			b.config.TokenExchange.Authorization.UsesOPA())
 	approvalAuthEnabled := clientAssertionIssuerURI != "" && approvalAuthRequested
 
 	// Create OAuth2 service — mode-specific config drives all decisions.
@@ -1171,7 +1214,9 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		CIMDClientKeys:   admin.NewCIMDClientKeysHandler(app.CIMDKeyService, b.logger),
 	}
 	app.AdminHandlers.SessionSweep = admin.NewSessionSweepHandler(
-		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger), b.logger)
+		oauth2session.NewSessionSweepService(b.storage.SessionExpiry(), app.OAuth2SessionService, b.logger).
+			WithServiceAccountSessions(b.storage.ServiceAccountSessionSweep(), b.storage.AgentGrants(),
+				b.storage.AgentServiceAccountLinks(), time.Now), b.logger)
 
 	agentDetailHandler := consent.NewAgentDetailHandler(app.ConsentService, b.logger, app.SessionTokenService)
 
@@ -1414,16 +1459,20 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if serviceScopes != nil {
 			svc.WithServiceScopes(serviceScopes, serviceScopeEvaluator)
 		}
-		app.chainShutdown(svc.Close)
-		app.impersonationPolicy = svc
+		app.addPolicyEngine(policyEngineLifecycle{
+			await: svc.AwaitPolicyEngine,
+			ready: svc.PolicyEngineReady,
+			close: svc.Close,
+		})
 		impersonationService = svc
 		b.logger.Info("oauth2 impersonation enabled", "audience_prefix", impCfg.AudiencePrefix, "rules", len(impCfg.Rules))
 	}
 
-	app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(nil, nil)
+	app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticatorWithAuthorizer(nil)
 
 	var approvalJWTValidator *tokenexchange.JWTValidator
 	var approvalCELEvaluator *tokenexchange.CELEvaluator
+	var callerPolicy *tokenexchange.CallerPolicy
 	if approvalAuthEnabled {
 		if jwksPublisher == nil {
 			return nil, fmt.Errorf("approval authentication requires JWKS publisher, but none was wired")
@@ -1438,6 +1487,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			AgentIDExpression:       b.config.TokenExchange.ClaimExtraction.AgentIDExpression,
 			AuthorizationExpression: b.config.TokenExchange.Authorization.CEL.Expression,
 			EvaluationTimeout:       b.config.TokenExchange.Authorization.CEL.EvaluationTimeout,
+			ExtractionTimeout:       b.config.TokenExchange.ClaimExtraction.EvaluationTimeout,
 		}
 		if !ov.multiAgentClient.Enabled {
 			celConfig.ResolveAgentIDByClientID = newTokenExchangeAgentIDResolver(agentService, b.config.Storage.Timeouts.Read)
@@ -1490,7 +1540,27 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to create JWT validator for approval authentication: %w", err)
 		}
-		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticator(approvalJWTValidator, approvalCELEvaluator)
+		var celStage, opaStage tokenexchange.CallerPolicyStage
+		if b.config.TokenExchange.Authorization.UsesCEL() {
+			celStage = tokenexchange.NewCELCallerPolicy(approvalCELEvaluator)
+		}
+		if b.config.TokenExchange.Authorization.UsesOPA() {
+			policy, err := tokenexchange.NewOPACallerPolicy(b.config.TokenExchange.Authorization.OPA,
+				func(cfg ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
+					return policyopa.NewPolicySource(cfg, decisions, admit, policyopa.TokenExchangeConsumer, b.logger)
+				}, b.config.Server.EndUser.PublicURL)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
+			}
+			app.addPolicyEngine(policyEngineLifecycle{await: policy.AwaitReady, ready: policy.Ready, close: policy.Close})
+			opaStage = policy
+		}
+		callerPolicy, err = tokenexchange.NewCallerPolicy(b.config.TokenExchange.Authorization, celStage, opaStage)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create token exchange caller policy: %w", err)
+		}
+		approvalAuthorizer := tokenexchange.NewApprovalAuthorizationService(approvalJWTValidator, approvalCELEvaluator, callerPolicy, b.logger)
+		app.ApprovalRequestAuthenticator = httpmiddleware.NewApprovalRequestAuthenticatorWithAuthorizer(approvalAuthorizer)
 	}
 
 	var authzenConfiguration *enduser.AuthZENConfigurationHandler
@@ -1514,6 +1584,30 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		tokenExchangeService.WithCapabilities(app.CapabilityService)
+		storedJWTSource, err := oauth2session.NewStoredJWTSource(encryptor)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create stored JWT source: %w", err)
+		}
+		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
+			b.storage.ServiceAccountSessions(),
+			b.storage.ServiceAccounts(),
+			b.storage.AgentServiceAccountLinks(),
+			encryptor,
+			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
+			time.Now,
+			b.logger,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create service-account session service: %w", err)
+		}
+		tokenExchangeService.WithAgentSubject(tokenexchange.AgentSubjectDependencies{
+			Grants:      b.storage.AgentGrants(),
+			Definitions: b.storage.AgentDefinitions(),
+			Ceilings:    b.storage.ServiceAccountCeilings(),
+			Tokens:      serviceAccountSessions,
+			Now:         time.Now,
+		})
+		tokenExchangeService.WithCallerPolicy(callerPolicy, app.ProviderService)
 		app.TokenExchangeService = tokenExchangeService
 
 		accessEvaluationService, err := tokenexchange.NewAccessEvaluationService(tokenExchangeService.GrantResolver(), app.ProviderService)

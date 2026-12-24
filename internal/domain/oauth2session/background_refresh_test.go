@@ -281,10 +281,12 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 			service, store, _ := newBackgroundFixture(t, session)
 			var providerLookups atomic.Int32
 			service.providerService = thirdparty.NewThirdpartyOAuth2ProviderService(
-				operationProviderRepository{get: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+				operationProviderRepository{get: func(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 					providerLookups.Add(1)
-					return nil, errors.New("unexpected provider lookup")
-				}}, operationEncryption{}, operationBranchKeyManager{}, nil, false, service.logger,
+					return &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, ClientID: "client", Secret: model.NewEncryptedSecret([]byte("not-decrypted"))}, nil
+				}}, operationEncryption{decrypt: func(context.Context, []byte, map[string]string) ([]byte, error) {
+					return nil, errors.New("unexpected client secret decryption")
+				}}, operationBranchKeyManager{}, nil, false, service.logger,
 			)
 			service.background = newBackgroundRefresher(service, 1)
 			defer func() { assert.NoError(t, service.Close(context.Background())) }()
@@ -301,7 +303,7 @@ func TestGetValidAccessToken_UnusableRefreshTokenDoesNotAdmitBackgroundWork(t *t
 				assert.Equal(t, "old-unrefreshable-user", token)
 			}
 			require.NoError(t, service.Close(context.Background()))
-			assert.Zero(t, providerLookups.Load())
+			assert.Equal(t, int32(1), providerLookups.Load(), "the release reads the service once, without its client secret")
 			assertBackgroundMetrics(t, reader, map[string]int64{
 				"oauth2session.proactive_refresh.triggered": 0,
 				"oauth2session.proactive_refresh.dropped":   0,
@@ -536,7 +538,7 @@ func TestBackgroundRefresh_ShortLivedOnDemandRenewalIsNotRepeated(t *testing.T) 
 	require.True(t, shared.refreshed)
 	require.True(t, shared.session.AccessTokenExpiresBy(time.Now().Add(5*time.Minute)))
 	pool := newBackgroundRefresher(service, 1)
-	continued, err := pool.continueSharedRefresh(context.Background(), session.Principal, session.ServiceID, 5*time.Minute, shared)
+	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, backgroundDue{lookahead: 5 * time.Minute, observedToken: session.EncryptedAccessToken}, shared)
 	require.NoError(t, err)
 	require.True(t, continued.refreshed)
 	require.NoError(t, pool.Close(context.Background()))
@@ -554,12 +556,12 @@ func TestBackgroundRefresh_OnDemandNoOpStillRefreshesInsideLookahead(t *testing.
 		requests.Add(1)
 		return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-access","refresh_token":"renewed-refresh","expires_in":3600}`), nil
 	})
-	current, changed, _, err := service.refreshDueSession(context.Background(), session.Principal, session.ServiceID, time.Now, RefreshTriggerOnDemand)
+	current, changed, _, err := service.refreshDueSession(context.Background(), generationOf(session), session.Principal, session.ServiceID, dueNow, RefreshTriggerOnDemand)
 	require.NoError(t, err)
 	require.False(t, changed)
 	require.EqualValues(t, 0, requests.Load())
 	pool := newBackgroundRefresher(service, 1)
-	continued, err := pool.continueSharedRefresh(context.Background(), session.Principal, session.ServiceID, 5*time.Minute,
+	continued, err := pool.continueSharedRefresh(context.Background(), generationOf(session), session.Principal, session.ServiceID, backgroundDue{lookahead: 5 * time.Minute, observedToken: session.EncryptedAccessToken},
 		refreshFlightResult{session: current, refreshed: changed, trigger: RefreshTriggerOnDemand})
 	require.NoError(t, err)
 	require.True(t, continued.refreshed)
@@ -616,6 +618,147 @@ func TestOnDemandRefresh_RechecksExpiryAfterDelayedLock(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []byte("sealed:upstream-access"), stored.EncryptedAccessToken)
 	})
+}
+
+func TestBackgroundRefresh_DelayedLockNeverHandsAnExpiredReplacementToAJoiningRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := backgroundSession(id.NewServiceID(), "delayed-background-user")
+		observed := time.Now().Add(time.Second)
+		session.AccessTokenExpiresAt = &observed
+		service, store, _ := newBackgroundFixture(t, session)
+		var requests atomic.Int32
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			requests.Add(1)
+			return operationTokenResponse(http.StatusOK, `{"access_token":"upstream-access","refresh_token":"upstream-refresh","expires_in":3600}`), nil
+		})
+		lockGate := make(chan struct{})
+		var lockCalls atomic.Int32
+		service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+			lockCalls.Add(1)
+			<-lockGate
+			return store.withLocked(ctx, principal, serviceID, refresh)
+		})
+		pool := newBackgroundRefresher(service, 1)
+		submitBackground(t, pool, context.Background(), session)
+		synctest.Wait()
+
+		// Another replica renews the same generation with a token that expires after the one the
+		// worker observed, and that token expires before the worker takes the lock.
+		record := store.record(session.Principal, session.ServiceID)
+		record.mu.Lock()
+		replacement := *record.session
+		replacementExpiry := time.Now().Add(2 * time.Second)
+		replacement.EncryptedAccessToken, replacement.AccessTokenExpiresAt = []byte("sealed:replacement-access"), &replacementExpiry
+		record.session = &replacement
+		record.mu.Unlock()
+		time.Sleep(3 * time.Second)
+
+		type result struct {
+			token string
+			err   error
+		}
+		caller := &joinedFlightContext{Context: context.Background(), joined: make(chan struct{})}
+		done := make(chan result, 1)
+		go func() {
+			_, token, err := service.GetValidAccessToken(caller, session.Principal, session.ServiceID)
+			done <- result{token, err}
+		}()
+		synctest.Wait()
+		requireJoinedHeldFlight(t, caller, &lockCalls)
+		close(lockGate)
+
+		got := <-done
+		require.NoError(t, pool.Close(context.Background()))
+		require.NoError(t, got.err)
+		assert.Equal(t, "upstream-access", got.token, "a joining request must never receive an expired token")
+		assert.EqualValues(t, 1, requests.Load())
+		stored, err := store.find(context.Background(), session.Principal, session.ServiceID)
+		require.NoError(t, err)
+		assert.Equal(t, []byte("sealed:upstream-access"), stored.EncryptedAccessToken)
+	})
+}
+
+func TestBackgroundRefresh_ReplacementThatExpiresAfterTheSkipIsRenewedForAJoiningRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		providerLifetime int
+		renewalDelay     time.Duration
+		wantToken        string
+	}{
+		{name: "renewed token released", providerLifetime: 3600, wantToken: "upstream-access"},
+		// The renewed token also expires before the request receives it. The request withholds it
+		// and does not report a reconnect, because the session generation never changed.
+		{name: "renewed token expires before release", providerLifetime: 1, renewalDelay: 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				observed := backgroundSession(id.NewServiceID(), "expiring-replacement-user")
+				observedExpiry := time.Now().Add(time.Second)
+				observed.AccessTokenExpiresAt = &observedExpiry
+				replacement := *observed
+				replacementExpiry := time.Now().Add(2 * time.Second)
+				replacement.EncryptedAccessToken, replacement.AccessTokenExpiresAt = []byte("sealed:replacement-access"), &replacementExpiry
+				// Another replica renewed the session after the request that submitted the worker read it.
+				service, store, _ := newBackgroundFixture(t, &replacement)
+				var requests atomic.Int32
+				service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+					requests.Add(1)
+					return operationTokenResponse(http.StatusOK, fmt.Sprintf(`{"access_token":"upstream-access","refresh_token":"upstream-refresh","expires_in":%d}`, tc.providerLifetime)), nil
+				})
+				afterSkip := make(chan struct{})
+				var lockCalls atomic.Int32
+				service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+					current, err := store.withLocked(ctx, principal, serviceID, refresh)
+					switch lockCalls.Add(1) {
+					case 1:
+						<-afterSkip
+					case 2:
+						time.Sleep(tc.renewalDelay)
+					}
+					return current, err
+				})
+				pool := newBackgroundRefresher(service, 1)
+				submitBackground(t, pool, context.Background(), observed)
+				synctest.Wait()
+				require.Zero(t, requests.Load(), "the worker must skip the still-valid replacement")
+
+				time.Sleep(3 * time.Second)
+				type result struct {
+					token string
+					err   error
+				}
+				caller := &joinedFlightContext{Context: context.Background(), joined: make(chan struct{})}
+				done := make(chan result, 1)
+				go func() {
+					_, token, err := service.GetValidAccessToken(caller, observed.Principal, observed.ServiceID)
+					done <- result{token, err}
+				}()
+				synctest.Wait()
+				requireJoinedHeldFlight(t, caller, &lockCalls)
+				close(afterSkip)
+
+				got := <-done
+				require.NoError(t, pool.Close(context.Background()))
+				assert.EqualValues(t, 1, requests.Load())
+				assert.EqualValues(t, 2, lockCalls.Load(), "the request must evaluate the returned session exactly once more")
+				stored, err := store.find(context.Background(), observed.Principal, observed.ServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, []byte("sealed:upstream-access"), stored.EncryptedAccessToken)
+				if tc.wantToken != "" {
+					require.NoError(t, got.err)
+					assert.Equal(t, tc.wantToken, got.token, "a joining request must never receive an expired token")
+					return
+				}
+				require.Error(t, got.err)
+				assert.Empty(t, got.token, "an expired token must never be released")
+				require.NotErrorIs(t, got.err, ErrSessionChanged, "an unchanged generation is not a reconnect")
+				var operationErr *OperationError
+				require.ErrorAs(t, got.err, &operationErr)
+				assert.Equal(t, DetailRefreshedTokenExpired, operationErr.Metadata().Detail())
+				assert.Equal(t, OperationRefresh, operationErr.Metadata().Operation())
+			})
+		})
+	}
 }
 
 func TestBackgroundRefresh_AdmittedRequestJoinsOnDemandNoOpAndRenews(t *testing.T) {
@@ -680,6 +823,113 @@ func TestBackgroundRefresh_AdmittedRequestJoinsOnDemandNoOpAndRenews(t *testing.
 	})
 }
 
+func TestBackgroundRefresh_JoinedFlightOfAnotherGenerationNeitherRenewsNorFailsTheWorkersSession(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rejectA  bool
+		wantAErr bool
+		// renewedExpiry, when set, gives the expiry of a valid token that another request of the
+		// worker's generation issues before the worker evaluates its session.
+		renewedExpiry func(observed time.Time) time.Time
+	}{
+		{name: "older generation renewed"},
+		{name: "older generation rejected", rejectA: true, wantAErr: true},
+		{name: "own generation renewed meanwhile with a later expiry", renewedExpiry: func(observed time.Time) time.Time { return observed.Add(time.Minute) }},
+		{name: "own generation renewed meanwhile with an earlier expiry", renewedExpiry: func(observed time.Time) time.Time { return observed.Add(-time.Minute) }},
+		{name: "own generation renewed meanwhile with the same expiry", renewedExpiry: func(observed time.Time) time.Time { return observed }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reader := backgroundMetrics(t)
+				older := backgroundSession(id.NewServiceID(), "reconnected-user")
+				older.CallbackID = "callback-a"
+				expired := time.Now().Add(-time.Minute)
+				older.AccessTokenExpiresAt = &expired
+				service, store, logs := newBackgroundFixture(t, older)
+				var olderRequests, newerRequests atomic.Int32
+				service.httpClient.Transport = operationTransport(func(r *http.Request) (*http.Response, error) {
+					if err := r.ParseForm(); err != nil {
+						return nil, err
+					}
+					if r.Form.Get("refresh_token") == "refresh-b" {
+						newerRequests.Add(1)
+						return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-b","refresh_token":"renewed-refresh-b","expires_in":3600}`), nil
+					}
+					olderRequests.Add(1)
+					if tc.rejectA {
+						return operationTokenResponse(http.StatusBadRequest, `{"error":"invalid_grant"}`), nil
+					}
+					return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-a","refresh_token":"renewed-refresh-a","expires_in":3600}`), nil
+				})
+				afterCommit := make(chan struct{})
+				var lockCalls atomic.Int32
+				service.refreshRepo = operationRefreshRepository(func(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *storage.UserSession) (bool, error)) (*storage.UserSession, error) {
+					current, err := store.withLocked(ctx, principal, serviceID, refresh)
+					if lockCalls.Add(1) == 1 {
+						<-afterCommit
+					}
+					return current, err
+				})
+				pool := newBackgroundRefresher(service, 1)
+				service.background = pool
+
+				olderDone := make(chan error, 1)
+				go func() {
+					_, _, err := service.GetValidAccessToken(context.Background(), older.Principal, older.ServiceID)
+					olderDone <- err
+				}()
+				synctest.Wait()
+				require.EqualValues(t, 1, olderRequests.Load(), "the older generation's refresh must have committed")
+
+				newer := backgroundSession(older.ServiceID, older.Principal)
+				newer.ID, newer.CallbackID = older.ID, "callback-b"
+				newer.EncryptedAccessToken = []byte("sealed:access-b")
+				newer.EncryptedRefreshToken = []byte("sealed:refresh-b")
+				record := store.record(older.Principal, older.ServiceID)
+				record.mu.Lock()
+				record.session = newer
+				record.mu.Unlock()
+
+				_, token, err := service.GetValidAccessToken(context.Background(), newer.Principal, newer.ServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, "access-b", token)
+				synctest.Wait()
+				wantToken, wantNewer := []byte("sealed:renewed-b"), int32(1)
+				if tc.renewedExpiry != nil {
+					// Another request of the worker's generation renews the token before the worker
+					// evaluates its session. The new token is valid and within the lookahead.
+					renewed := *newer
+					shortLived := tc.renewedExpiry(*newer.AccessTokenExpiresAt)
+					renewed.EncryptedAccessToken, renewed.AccessTokenExpiresAt = []byte("sealed:short-b"), &shortLived
+					record.mu.Lock()
+					record.session = &renewed
+					record.mu.Unlock()
+					wantToken, wantNewer = renewed.EncryptedAccessToken, 0
+				}
+				close(afterCommit)
+				olderErr := <-olderDone
+				require.NoError(t, pool.Close(context.Background()))
+
+				assert.Equal(t, tc.wantAErr, olderErr != nil, "older generation result: %v", olderErr)
+				assert.EqualValues(t, 1, olderRequests.Load())
+				assert.Equal(t, wantNewer, newerRequests.Load(), "the worker renews only the token its request observed, once")
+				stored, err := store.find(context.Background(), newer.Principal, newer.ServiceID)
+				require.NoError(t, err)
+				assert.Equal(t, "callback-b", stored.CallbackID)
+				assert.Equal(t, wantToken, stored.EncryptedAccessToken)
+				assert.Nil(t, stored.RefreshRejectedAt, "the older generation's rejection must not reach the newer session")
+				assertBackgroundMetrics(t, reader, map[string]int64{
+					"oauth2session.proactive_refresh.triggered": 1,
+					"oauth2session.proactive_refresh.failed":    0,
+				})
+				for _, event := range logs.events(t, "session.oauth2.refresh_failed") {
+					assert.NotEqual(t, string(RefreshTriggerBackground), event["triggered_by"], "no failure may be attributed to the worker's session")
+				}
+			})
+		})
+	}
+}
+
 func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -721,7 +971,10 @@ func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 					record.session.AccessTokenExpiresAt = &soon
 					record.mu.Unlock()
 				}
-				submitBackground(t, pool, context.Background(), first)
+				// A request submits the session that it read, here the row as the first refresh left it.
+				current, err := store.find(context.Background(), first.Principal, first.ServiceID)
+				require.NoError(t, err)
+				submitBackground(t, pool, context.Background(), current)
 				synctest.Wait()
 				assert.EqualValues(t, 3, calls.Load())
 				storedFirst, err := store.find(context.Background(), first.Principal, first.ServiceID)
@@ -738,6 +991,19 @@ func TestBackgroundRefresh_OpenPoolAdmitsWorkAfterEachCompletion(t *testing.T) {
 			})
 		})
 	}
+}
+
+// requireJoinedHeldFlight checks, while a test gate still holds the background flight, that the
+// request waits on a flight and has made no WithLockedSession call of its own, so it joined the
+// held flight.
+func requireJoinedHeldFlight(t *testing.T, caller *joinedFlightContext, lockCalls *atomic.Int32) {
+	t.Helper()
+	select {
+	case <-caller.joined:
+	default:
+		require.FailNow(t, "the request must wait on the held background flight")
+	}
+	require.EqualValues(t, 1, lockCalls.Load(), "only the background flight may have called WithLockedSession")
 }
 
 // Done is first consulted after DoChan registers the on-demand caller with singleflight.

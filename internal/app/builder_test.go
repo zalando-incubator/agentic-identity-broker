@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
@@ -2076,7 +2077,7 @@ func opaBuilderConfig(t *testing.T, policy string) *ports.Config {
 	cfg := trustAnchorTestConfig(newTrustDir(t))
 	cfg.OAuth2AuthServer.Impersonation = &ports.ImpersonationConfig{
 		AudiencePrefix: "https://broker.example.com/impersonation",
-		OPA:            ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: bundle}, StartupTimeout: 2 * time.Second},
+		OPA:            ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: bundle}, StartupTimeout: 2 * time.Second},
 		Rules: []ports.ImpersonationRuleConfig{{
 			Name: "governed",
 			Roles: map[string]ports.ImpersonationRoleConfig{
@@ -2104,12 +2105,133 @@ func TestBuilderStartsAndStopsTheImpersonationPolicyEngine(t *testing.T) {
 	assert.Len(t, logs.records(t, "impersonation policy revision admitted"), 1)
 
 	app, logs, err = buildTrustAnchorApp(t, opaBuilderConfig(t, "package other\n\nimport rego.v1\n\nresult := 1\n"))
-	require.NoError(t, err, "building never waits for the policy")
-	assert.False(t, app.EnduserReady())
-	err = app.AwaitStartup(context.Background())
-	require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.opa.startup_timeout")
-	require.ErrorContains(t, err, "decision_absent for rules[0] (governed)")
+	require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.opa")
+	assert.Nil(t, app, "local admission must finish before servers can bind")
+	var notReady *ports.PolicyNotReadyError
+	require.ErrorAs(t, err, &notReady)
+	assert.Equal(t, "decision_absent", notReady.Reason)
+	assert.Equal(t, "governed", notReady.Name)
 	assert.Len(t, logs.records(t, "impersonation policy not ready"), 1)
+}
+
+type builderExchangeResourceRepo struct {
+	ports.ThirdpartyOAuth2ProviderRepository
+	service *model.ThirdpartyOAuth2ProviderEntity
+}
+
+func (r *builderExchangeResourceRepo) FindByProtectedResource(context.Context, string) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	return r.service, nil
+}
+
+func TestBuilderSelectedExchangeOPAStartupAndWiring(t *testing.T) {
+	key := newTrustAnchorKey(t, "gateway")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/jwks" {
+			_, _ = io.WriteString(w, key.set)
+			return
+		}
+		base := "http://" + r.Host
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": base, "jwks_uri": base + "/jwks", "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token"})
+	}))
+	t.Cleanup(upstream.Close)
+	for _, tc := range []struct {
+		name, policy string
+		ready        bool
+		status       int
+		detail       tokenexchange.FailureDetail
+	}{
+		{"deny", `result := {"action": "deny"}`, true, http.StatusForbidden, tokenexchange.DetailClientPolicyDenied},
+		{"allow retains missing agent", `result := {"action": "allow"}`, true, http.StatusInternalServerError, tokenexchange.DetailAgentMissing},
+		{"invalid decision", `result := {"action": "other"}`, true, http.StatusInternalServerError, tokenexchange.DetailOPADecisionInvalid},
+		{"missing decision", `other := true`, false, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := trustAnchorTestConfig(newTrustDir(t))
+			bundle := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(bundle, "exchange.rego"), []byte("package aib.broker.token_exchange\nimport rego.v1\n"+tc.policy+"\n"), 0o600))
+			cfg.OAuth2AuthServer.Mode = "proxy"
+			cfg.OAuth2AuthServer.Local = ports.LocalModeConfig{}
+			cfg.OAuth2AuthServer.Proxy = ports.ProxyModeConfig{UpstreamIssuerURI: upstream.URL, UpstreamAuthorizeEndpoint: upstream.URL + "/authorize", UpstreamTokenEndpoint: upstream.URL + "/token"}
+			cfg.TokenExchange = ports.TokenExchangeConfig{
+				ClientAssertion: ports.ClientAssertionTrustConfig{IssuerURI: upstream.URL, JWKS: key.set},
+				ClaimExtraction: ports.ClaimExtractionConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp"},
+				Authorization:   ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: bundle}, StartupTimeout: time.Second}},
+			}
+			store := storagefake.New()
+			resource := "https://api.example.com/data"
+			store.Repos.Services = &builderExchangeResourceRepo{ThirdpartyOAuth2ProviderRepository: store.Services(), service: &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), ProtectedResources: []string{resource}}}
+			store.Repos.Agents = &builderTestAgentRepo{}
+			logs := &logBuffer{}
+			app, err := NewBuilder().WithConfig(cfg).WithStorage(store).WithLogger(slog.New(slog.NewJSONHandler(logs, nil))).Build()
+			if !tc.ready {
+				require.ErrorContains(t, err, "token_exchange.authorization.opa.policy.path")
+				assert.Nil(t, app)
+				return
+			}
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, app.Shutdown(context.Background())) })
+			require.NotNil(t, app.TokenExchangeService, "OPA is a configured exchange policy without a CEL expression")
+			require.Len(t, app.policyEngines, 1, "the selected exchange engine participates in startup")
+			err = app.AwaitStartup(context.Background())
+			require.NoError(t, err)
+			assert.True(t, app.EnduserReady())
+			assert.Len(t, logs.records(t, "token exchange policy revision admitted"), 1)
+			assert.Empty(t, logs.records(t, "impersonation policy revision admitted"))
+			claims, err := jwt.NewBuilder().Issuer(upstream.URL).Audience([]string{tokenexchange.DefaultBrokerAudience}).Subject("alice").Claim("azp", id.NewAgentID().String()).Expiration(time.Now().Add(time.Hour)).IssuedAt(time.Now()).Build()
+			require.NoError(t, err)
+			signed, err := jwt.Sign(claims, jwt.WithKey(jwa.ES256(), key.private))
+			require.NoError(t, err)
+			req := tokenexchange.NewTokenExchangeRequest(tokenexchange.TokenExchangeGrantType, string(signed), tokenexchange.AccessTokenType, string(signed), tokenexchange.JWTBearerType, resource, "")
+			_, err = app.TokenExchangeService.Exchange(context.Background(), req)
+			var exchangeErr *tokenexchange.TokenExchangeError
+			require.ErrorAs(t, err, &exchangeErr)
+			assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+			assert.Empty(t, exchangeErr.ErrorURI())
+			form := url.Values{"grant_type": {req.GrantType}, "subject_token": {req.SubjectToken}, "subject_token_type": {req.SubjectTokenType}, "client_assertion": {req.ClientAssertion}, "client_assertion_type": {req.ClientAssertionType}, "resource": {resource}}
+			httpReq := httptest.NewRequest(http.MethodPost, "/oauth2/token", strings.NewReader(form.Encode()))
+			httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			recorder := httptest.NewRecorder()
+			app.EnduserHandlers.OAuth2Token.ServeHTTP(recorder, httpReq)
+			assert.Equal(t, tc.status, recorder.Code)
+			assert.NotContains(t, recorder.Body.String(), "error_uri")
+			approvalReq := httptest.NewRequest(http.MethodGet, "/api/approvals", nil)
+			approvalReq.Header.Set("Authorization", "Bearer "+string(signed))
+			recorder = httptest.NewRecorder()
+			httpmiddleware.RequireApprovalClientAssertion(app.ApprovalRequestAuthenticator)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(recorder, approvalReq)
+			switch tc.detail {
+			case tokenexchange.DetailClientPolicyDenied:
+				assert.Equal(t, http.StatusUnauthorized, recorder.Code, "approvals share the selected denying policy")
+				assert.JSONEq(t, `{"error":"unauthorized","message":"client assertion not authorized"}`, recorder.Body.String())
+			case tokenexchange.DetailAgentMissing:
+				assert.Equal(t, http.StatusNoContent, recorder.Code, "approval authorization performs no Agent lookup")
+			default:
+				assert.Equal(t, http.StatusServiceUnavailable, recorder.Code, "approval policy faults fail closed without CEL fallback")
+			}
+		})
+	}
+}
+
+func TestBuilderOwnsIndependentOPAPolicyEngines(t *testing.T) {
+	key := newTrustAnchorKey(t, "gateway")
+	cfg := opaBuilderConfig(t, "package aib.broker.impersonation\nimport rego.v1\nresult := {\"action\": \"allow\"}\n")
+	bundle := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bundle, "exchange.rego"), []byte("package aib.broker.token_exchange\nimport rego.v1\nresult := {\"action\": \"deny\"}\n"), 0o600))
+	cfg.TokenExchange = ports.TokenExchangeConfig{
+		ClientAssertion: ports.ClientAssertionTrustConfig{IssuerURI: "https://idp.example.com", JWKS: key.set},
+		ClaimExtraction: ports.ClaimExtractionConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp"},
+		Authorization:   ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: bundle}}},
+	}
+	app, logs, err := buildTrustAnchorApp(t, cfg)
+	require.NoError(t, err)
+	require.NotNil(t, app.TokenExchangeService)
+	require.Len(t, app.policyEngines, 2)
+	require.NoError(t, app.AwaitStartup(context.Background()))
+	assert.True(t, app.EnduserReady())
+	assert.Len(t, logs.records(t, "token exchange policy revision admitted"), 1)
+	assert.Len(t, logs.records(t, "impersonation policy revision admitted"), 1)
+	require.NoError(t, app.Shutdown(context.Background()))
+	assert.NoError(t, app.Shutdown(context.Background()), "both engine closures are idempotent")
 }
 
 func TestEnduserReadyWithoutImpersonation(t *testing.T) {
@@ -2119,9 +2241,149 @@ func TestEnduserReadyWithoutImpersonation(t *testing.T) {
 	assert.True(t, app.EnduserReady())
 }
 
-func TestBuilderRejectsOrdinaryExchangeOPA(t *testing.T) {
+type lifecyclePolicySource struct {
+	await    func(context.Context) error
+	revision atomic.Pointer[lifecyclePolicyRevision]
+	stopped  atomic.Int32
+}
+
+func (s *lifecyclePolicySource) AwaitReady(ctx context.Context) error { return s.await(ctx) }
+func (s *lifecyclePolicySource) Current() ports.PolicyRevision {
+	if revision := s.revision.Load(); revision != nil {
+		return revision
+	}
+	return nil
+}
+func (s *lifecyclePolicySource) Stop(context.Context) { s.stopped.Add(1) }
+
+type lifecyclePolicyRevision struct{}
+
+func (*lifecyclePolicyRevision) Label() string       { return "test" }
+func (*lifecyclePolicyRevision) AdmissionID() string { return "test-instance" }
+func (*lifecyclePolicyRevision) Evaluate(context.Context, string, ports.PolicyInput) (ports.PolicyAction, error) {
+	return ports.PolicyAllow, nil
+}
+
+func registerLifecycleSource(app *App, source ports.PolicySource, timeout time.Duration) {
+	app.addPolicyEngine(policyEngineLifecycle{
+		await: func(ctx context.Context) error {
+			waitCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			return source.AwaitReady(waitCtx)
+		},
+		ready: func() bool { return source.Current() != nil },
+		close: func(ctx context.Context) error { source.Stop(ctx); return nil },
+	})
+}
+
+func TestPolicyEnginesAwaitConcurrentlyWithIndependentDeadlines(t *testing.T) {
+	started := make(chan time.Duration, 2)
+	release := make(chan struct{})
+	app := &App{}
+	sources := []*lifecyclePolicySource{{}, {}}
+	for i, timeout := range []time.Duration{2 * time.Second, 4 * time.Second} {
+		source := sources[i]
+		source.await = func(ctx context.Context) error {
+			deadline, _ := ctx.Deadline()
+			started <- time.Until(deadline)
+			select {
+			case <-release:
+				source.revision.Store(&lifecyclePolicyRevision{})
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		registerLifecycleSource(app, source, timeout)
+	}
+	t.Cleanup(func() { assert.NoError(t, app.Shutdown(context.Background())) })
+	done := make(chan error, 1)
+	go func() { done <- app.AwaitStartup(context.Background()) }()
+	deadlines := make([]time.Duration, 0, 2)
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for range sources {
+		select {
+		case remaining := <-started:
+			deadlines = append(deadlines, remaining)
+		case <-timer.C:
+			close(release)
+			require.NoError(t, <-done)
+			t.Fatal("both engines must start awaiting before either is ready")
+		}
+	}
+	assert.False(t, app.EnduserReady())
+	sources[0].revision.Store(&lifecyclePolicyRevision{})
+	assert.False(t, app.EnduserReady(), "one ready engine is insufficient")
+	assert.InDelta(t, 6, (deadlines[0] + deadlines[1]).Seconds(), 0.3, "each engine keeps its own timeout")
+	close(release)
+	require.NoError(t, <-done)
+	assert.True(t, app.EnduserReady())
+}
+
+func TestPolicyEngineTimeoutClosesBoth(t *testing.T) {
+	for _, failing := range []int{0, 1} {
+		t.Run(fmt.Sprintf("engine_%d", failing), func(t *testing.T) {
+			app := &App{}
+			entered := make(chan struct{}, 2)
+			sources := []*lifecyclePolicySource{{}, {}}
+			canceled := make(chan struct{})
+			for i, source := range sources {
+				timeout := 5 * time.Second
+				if i == failing {
+					timeout = 100 * time.Millisecond
+				}
+				isFailing := i == failing
+				source.await = func(ctx context.Context) error {
+					entered <- struct{}{}
+					<-ctx.Done()
+					if !isFailing {
+						close(canceled)
+					}
+					return ctx.Err()
+				}
+				registerLifecycleSource(app, source, timeout)
+			}
+			err := app.AwaitStartup(context.Background())
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.Len(t, entered, 2, "the long engine cannot consume a serial startup budget")
+			select {
+			case <-canceled:
+			default:
+				t.Error("startup failure must cancel the other await")
+			}
+			for _, source := range sources {
+				assert.Equal(t, int32(1), source.stopped.Load())
+			}
+			assert.False(t, app.EnduserReady())
+			require.NoError(t, app.Shutdown(context.Background()))
+		})
+	}
+}
+
+func TestPolicyEnginesCloseOnBuildFailureAndShutdown(t *testing.T) {
+	for _, buildFailure := range []bool{false, true} {
+		t.Run(fmt.Sprintf("build_failure_%t", buildFailure), func(t *testing.T) {
+			app := &App{}
+			sources := []*lifecyclePolicySource{{}, {}}
+			for _, source := range sources {
+				registerLifecycleSource(app, source, time.Second)
+			}
+			if buildFailure {
+				require.ErrorIs(t, abortBuild(app, assert.AnError), assert.AnError)
+			} else {
+				require.NoError(t, app.Shutdown(context.Background()))
+			}
+			for _, source := range sources {
+				assert.Equal(t, int32(1), source.stopped.Load())
+			}
+		})
+	}
+}
+
+func TestBuilderRejectsExchangeOPAWithoutPolicySource(t *testing.T) {
 	cfg := trustAnchorTestConfig(newTrustDir(t))
 	cfg.TokenExchange.Authorization = ports.AuthorizationConfig{Type: "opa"}
 	_, _, err := buildTrustAnchorApp(t, cfg)
-	require.EqualError(t, err, "token_exchange.authorization.type: OPA is supported only on impersonation rules")
+	require.EqualError(t, err, "token_exchange.authorization.opa.policy: exactly one of policy.config_file and policy.path")
 }

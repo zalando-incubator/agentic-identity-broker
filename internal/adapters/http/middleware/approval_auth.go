@@ -9,17 +9,12 @@ import (
 	"strings"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
-	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/jwtclaims"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/policyenvelope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/principal"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 )
 
-const (
-	ApprovalClientAssertionHeaderName = "X-Client-Assertion"
-
-	approvalCreateGrantType = "approval_create"
-	approvalSyncGrantType   = "approval_sync"
-)
+const ApprovalClientAssertionHeaderName = "X-Client-Assertion"
 
 type ApprovalAuthContext struct {
 	Principal       id.Principal
@@ -39,274 +34,119 @@ func withApprovalAuthContext(ctx context.Context, values ApprovalAuthContext) co
 }
 
 type ApprovalRequestAuthenticator struct {
-	jwtValidator *tokenexchange.JWTValidator
-	celEvaluator *tokenexchange.CELEvaluator
+	authorizer tokenexchange.ApprovalAuthorizer
 }
 
-func NewApprovalRequestAuthenticator(jwtValidator *tokenexchange.JWTValidator, celEvaluator *tokenexchange.CELEvaluator) *ApprovalRequestAuthenticator {
-	return &ApprovalRequestAuthenticator{jwtValidator: jwtValidator, celEvaluator: celEvaluator}
+func NewApprovalRequestAuthenticatorWithAuthorizer(authorizer tokenexchange.ApprovalAuthorizer) *ApprovalRequestAuthenticator {
+	return &ApprovalRequestAuthenticator{authorizer: authorizer}
 }
 
-type approvalAuthError struct {
-	status  int
-	code    string
-	message string
-	cause   error
+func RequireApprovalSubjectTokenAndClientAssertion(auth *ApprovalRequestAuthenticator) func(http.Handler) http.Handler {
+	return requireApprovalAuthorization(auth, "approval_create")
 }
 
-func (e *approvalAuthError) Error() string {
-	return e.message
+func RequireApprovalClientAssertion(auth *ApprovalRequestAuthenticator) func(http.Handler) http.Handler {
+	return requireApprovalAuthorization(auth, "approval_sync")
 }
 
-func (e *approvalAuthError) Unwrap() error {
-	return e.cause
+func RequireApprovalSubjectToken(auth *ApprovalRequestAuthenticator) func(http.Handler) http.Handler {
+	return requireApprovalAuthorization(auth, "approval_consume")
 }
 
-func RequireApprovalSubjectTokenAndClientAssertion(auth *ApprovalRequestAuthenticator) func(next http.Handler) http.Handler {
+func requireApprovalAuthorization(auth *ApprovalRequestAuthenticator, operation string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			principalValue, agentID, gatewayClientID, err := auth.authenticateCreate(
-				r.Context(),
-				r.Header.Get("Authorization"),
-				r.Header.Get(ApprovalClientAssertionHeaderName),
-			)
-			if err != nil {
-				if mapApprovalAuthError(w, err) {
-					return
+			// Sync reports a missing or malformed assertion before unconfigured validation;
+			// create and consume report unconfigured validation first.
+			var req tokenexchange.ApprovalAuthorizationRequest
+			var err error
+			if operation == "approval_sync" {
+				req, err = parseApprovalAuthorization(r, operation)
+			}
+			if err == nil && (auth == nil || auth.authorizer == nil) {
+				message := "approval subject token validation is not configured"
+				if operation == "approval_sync" {
+					message = "approval client assertion validation is not configured"
 				}
-				writeApprovalAuthError(w, http.StatusInternalServerError, "internal_error", "failed to authenticate approval create request")
+				writeApprovalAuthError(w, http.StatusServiceUnavailable, "service_unavailable", message)
 				return
 			}
-
-			ctx := principal.WithPrincipal(r.Context(), principalValue)
-			ctx = withApprovalAuthContext(ctx, ApprovalAuthContext{
-				Principal:       principalValue,
-				AgentID:         agentID,
-				GatewayClientID: gatewayClientID,
-			})
-
-			next.ServeHTTP(w, r.WithContext(ctx))
+			if err == nil && operation != "approval_sync" {
+				req, err = parseApprovalAuthorization(r, operation)
+			}
+			if err == nil {
+				var identity tokenexchange.ApprovalIdentity
+				identity, err = auth.authorizer.Authorize(r.Context(), req)
+				if err == nil {
+					ctx := r.Context()
+					if identity.Principal != "" {
+						ctx = principal.WithPrincipal(ctx, identity.Principal)
+					}
+					ctx = withApprovalAuthContext(ctx, ApprovalAuthContext(identity))
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
+			}
+			if !mapApprovalAuthError(w, err) {
+				writeApprovalAuthError(w, http.StatusInternalServerError, "internal_error", "failed to authenticate approval request")
+			}
 		})
 	}
 }
 
-func RequireApprovalClientAssertion(auth *ApprovalRequestAuthenticator) func(next http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var principalFilter *id.Principal
-			if p := strings.TrimSpace(r.URL.Query().Get("principal")); p != "" {
-				principalValue := id.Principal(p)
-				principalFilter = &principalValue
-			}
-
-			gatewayClientID, err := auth.authenticateSync(r.Context(), r.Header.Get("Authorization"), principalFilter)
-			if err != nil {
-				if mapApprovalAuthError(w, err) {
-					return
-				}
-				writeApprovalAuthError(w, http.StatusInternalServerError, "internal_error", "failed to authenticate approval sync request")
-				return
-			}
-
-			ctx := withApprovalAuthContext(r.Context(), ApprovalAuthContext{GatewayClientID: gatewayClientID})
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
+func parseApprovalAuthorization(r *http.Request, operation string) (tokenexchange.ApprovalAuthorizationRequest, error) {
+	req := tokenexchange.ApprovalAuthorizationRequest{Operation: operation, HTTP: policyenvelope.RequestAttributes{
+		Method: r.Method, Path: r.URL.Path, RawQuery: r.URL.RawQuery,
+		Protocol: r.Proto, ContentType: r.Header.Get("Content-Type"), Headers: r.Header.Clone(),
+	}}
+	var err error
+	if operation == "approval_sync" {
+		req.ClientAssertion, err = extractBearerToken(r.Header.Get("Authorization"), "client assertion")
+		req.PrincipalFilter = id.Principal(strings.TrimSpace(r.URL.Query().Get("principal")))
+	} else {
+		req.SubjectToken, err = extractBearerToken(r.Header.Get("Authorization"), "subject token")
+		if err == nil && operation == "approval_create" {
+			req.ClientAssertion, err = extractTokenValue(r.Header.Get(ApprovalClientAssertionHeaderName), "client assertion")
+		}
 	}
-}
-
-func RequireApprovalSubjectToken(auth *ApprovalRequestAuthenticator) func(next http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			principalValue, err := auth.authenticateConsume(r.Context(), r.Header.Get("Authorization"))
-			if err != nil {
-				if mapApprovalAuthError(w, err) {
-					return
-				}
-				writeApprovalAuthError(w, http.StatusInternalServerError, "internal_error", "failed to authenticate approval consume request")
-				return
-			}
-
-			ctx := principal.WithPrincipal(r.Context(), principalValue)
-			ctx = withApprovalAuthContext(ctx, ApprovalAuthContext{Principal: principalValue})
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
+	return req, err
 }
 
 func mapApprovalAuthError(w http.ResponseWriter, err error) bool {
-	var authErr *approvalAuthError
+	var authErr *tokenexchange.ApprovalAuthorizationError
 	if !errors.As(err, &authErr) {
 		return false
 	}
-	writeApprovalAuthError(w, authErr.status, authErr.code, authErr.message)
+	writeApprovalAuthError(w, authErr.Status, authErr.Code, authErr.Message)
 	return true
 }
 
 func writeApprovalAuthError(w http.ResponseWriter, statusCode int, errCode, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"error":   errCode,
-		"message": message,
-	})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": errCode, "message": message})
 }
 
-func newUnauthorizedApprovalAuthError(message string, cause error) *approvalAuthError {
-	return &approvalAuthError{status: http.StatusUnauthorized, code: "unauthorized", message: message, cause: cause}
-}
-
-func newForbiddenApprovalAuthError(message string, cause error) *approvalAuthError {
-	return &approvalAuthError{status: http.StatusForbidden, code: "forbidden", message: message, cause: cause}
-}
-
-func newServiceUnavailableApprovalAuthError(message string, cause error) *approvalAuthError {
-	return &approvalAuthError{status: http.StatusServiceUnavailable, code: "service_unavailable", message: message, cause: cause}
-}
-
-func (a *ApprovalRequestAuthenticator) authenticateCreate(ctx context.Context, authorizationHeader, clientAssertionHeader string) (id.Principal, id.AgentID, string, error) {
-	principalValue, agentID, subjectClaims, err := a.authenticateSubjectToken(ctx, authorizationHeader)
-	if err != nil {
-		return "", id.AgentID{}, "", err
-	}
-
-	gatewayClientID, err := a.authenticateClientAssertion(ctx, clientAssertionHeader, subjectClaims, tokenexchange.CELRequestContext{
-		GrantType: approvalCreateGrantType,
-		Principal: principalValue,
-		AgentID:   agentID.String(),
-	})
-	if err != nil {
-		return "", id.AgentID{}, "", err
-	}
-
-	return principalValue, agentID, gatewayClientID, nil
-}
-
-func (a *ApprovalRequestAuthenticator) authenticateSync(ctx context.Context, authorizationHeader string, principalFilter *id.Principal) (string, error) {
-	requestContext := tokenexchange.CELRequestContext{GrantType: approvalSyncGrantType}
-	if principalFilter != nil {
-		requestContext.Principal = *principalFilter
-	}
-
-	clientAssertion, err := extractBearerToken(authorizationHeader, "client assertion")
-	if err != nil {
-		return "", err
-	}
-
-	return a.authorizeClientAssertion(ctx, clientAssertion, map[string]any{}, requestContext)
-}
-
-func (a *ApprovalRequestAuthenticator) authenticateConsume(ctx context.Context, authorizationHeader string) (id.Principal, error) {
-	principalValue, _, _, err := a.authenticateSubjectToken(ctx, authorizationHeader)
-	if err != nil {
-		return "", err
-	}
-	return principalValue, nil
-}
-
-func (a *ApprovalRequestAuthenticator) authenticateSubjectToken(ctx context.Context, authorizationHeader string) (id.Principal, id.AgentID, map[string]any, error) {
-	if a == nil || a.jwtValidator == nil || a.celEvaluator == nil {
-		return "", id.AgentID{}, nil, newServiceUnavailableApprovalAuthError("approval subject token validation is not configured", nil)
-	}
-
-	subjectToken, err := extractBearerToken(authorizationHeader, "subject token")
-	if err != nil {
-		return "", id.AgentID{}, nil, err
-	}
-
-	subjectJWT, err := a.jwtValidator.ValidateSubjectToken(ctx, subjectToken)
-	if err != nil {
-		if isServerSideTokenExchangeError(err) {
-			return "", id.AgentID{}, nil, newServiceUnavailableApprovalAuthError("subject token validation is unavailable", err)
-		}
-		return "", id.AgentID{}, nil, newUnauthorizedApprovalAuthError("invalid subject token", err)
-	}
-
-	subjectClaims := jwtclaims.FromToken(subjectJWT)
-	principalValue, agentIDValue, err := a.celEvaluator.ResolveHumanSubject(subjectClaims)
-	switch {
-	case errors.Is(err, tokenexchange.ErrAgentSubjectToken):
-		return "", id.AgentID{}, nil, newForbiddenApprovalAuthError("agent-subject tokens cannot authenticate approval requests", err)
-	case errors.Is(err, tokenexchange.ErrAgentSubjectDetection):
-		return "", id.AgentID{}, nil, newServiceUnavailableApprovalAuthError("agent-subject detection is unavailable", err)
-	case err != nil && principalValue == "":
-		return "", id.AgentID{}, nil, newUnauthorizedApprovalAuthError("subject token principal extraction failed", err)
-	case err != nil:
-		return "", id.AgentID{}, nil, newUnauthorizedApprovalAuthError("subject token agent extraction failed", err)
-	}
-
-	agentID, err := id.ParseAgentID(agentIDValue)
-	if err != nil {
-		return "", id.AgentID{}, nil, newUnauthorizedApprovalAuthError("subject token agent identity is invalid", err)
-	}
-
-	return principalValue, agentID, subjectClaims, nil
-}
-
-func (a *ApprovalRequestAuthenticator) authenticateClientAssertion(ctx context.Context, tokenSource string, subjectClaims map[string]any, requestContext tokenexchange.CELRequestContext) (string, error) {
-	clientAssertion, err := extractTokenValue(tokenSource, "client assertion")
-	if err != nil {
-		return "", err
-	}
-
-	return a.authorizeClientAssertion(ctx, clientAssertion, subjectClaims, requestContext)
-}
-
-func (a *ApprovalRequestAuthenticator) authorizeClientAssertion(ctx context.Context, clientAssertion string, subjectClaims map[string]any, requestContext tokenexchange.CELRequestContext) (string, error) {
-	if a == nil || a.jwtValidator == nil || a.celEvaluator == nil {
-		return "", newServiceUnavailableApprovalAuthError("approval client assertion validation is not configured", nil)
-	}
-
-	clientAssertionJWT, err := a.jwtValidator.ValidateClientAssertion(ctx, clientAssertion)
-	if err != nil {
-		if isServerSideTokenExchangeError(err) {
-			return "", newServiceUnavailableApprovalAuthError("client assertion validation is unavailable", err)
-		}
-		return "", newUnauthorizedApprovalAuthError("invalid client assertion", err)
-	}
-
-	clientAssertionClaims := jwtclaims.FromToken(clientAssertionJWT)
-	authorized, err := a.celEvaluator.AuthorizePrivilegedClient(clientAssertionClaims, subjectClaims, requestContext)
-	if err != nil {
-		if isServerSideTokenExchangeError(err) {
-			return "", newServiceUnavailableApprovalAuthError("client assertion authorization is unavailable", err)
-		}
-		return "", newUnauthorizedApprovalAuthError("client assertion not authorized", err)
-	}
-	if !authorized {
-		return "", newUnauthorizedApprovalAuthError("client assertion not authorized", nil)
-	}
-
-	gatewayClientID, _ := clientAssertionJWT.Subject()
-	if gatewayClientID == "" {
-		return "", newUnauthorizedApprovalAuthError("client assertion subject is missing", nil)
-	}
-
-	return gatewayClientID, nil
+func newUnauthorizedApprovalAuthError(message string, cause error) *tokenexchange.ApprovalAuthorizationError {
+	return &tokenexchange.ApprovalAuthorizationError{Status: http.StatusUnauthorized, Code: "unauthorized", Message: message, Cause: cause}
 }
 
 func extractBearerToken(headerValue, label string) (string, error) {
 	if strings.TrimSpace(headerValue) == "" {
 		return "", newUnauthorizedApprovalAuthError(fmt.Sprintf("missing %s", label), nil)
 	}
-
 	if !strings.HasPrefix(strings.ToLower(headerValue), "bearer ") {
 		return "", newUnauthorizedApprovalAuthError(fmt.Sprintf("%s must be supplied as a Bearer token", label), nil)
 	}
-
 	tokenValue := strings.TrimSpace(headerValue[len("Bearer "):])
 	if tokenValue == "" {
 		return "", newUnauthorizedApprovalAuthError(fmt.Sprintf("missing %s", label), nil)
 	}
-
 	return tokenValue, nil
 }
 
 func extractTokenValue(rawValue, label string) (string, error) {
 	trimmed := strings.TrimSpace(rawValue)
-	if trimmed == "" {
-		return "", newUnauthorizedApprovalAuthError(fmt.Sprintf("missing %s", label), nil)
-	}
-
 	if strings.HasPrefix(strings.ToLower(trimmed), "bearer ") {
 		trimmed = strings.TrimSpace(trimmed[len("Bearer "):])
 	}
@@ -314,12 +154,4 @@ func extractTokenValue(rawValue, label string) (string, error) {
 		return "", newUnauthorizedApprovalAuthError(fmt.Sprintf("missing %s", label), nil)
 	}
 	return trimmed, nil
-}
-
-func isServerSideTokenExchangeError(err error) bool {
-	var tokenErr *tokenexchange.TokenExchangeError
-	if !errors.As(err, &tokenErr) {
-		return false
-	}
-	return tokenErr.HTTPStatus() >= http.StatusInternalServerError
 }

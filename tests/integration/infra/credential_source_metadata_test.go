@@ -354,7 +354,15 @@ func TestCredentialSourceMetadataSourceErrorsAreSafeAtExchangeAndRefresh(t *test
 					assert.Empty(t, location.Query().Get("success"))
 					assertCredentialMetadataSafe(t, journey, binding, location.String())
 				}
-				assertCredentialMetadataReads(t, reads, 0, 1)
+				switch {
+				case operation == "code_exchange":
+					assertCredentialMetadataReads(t, reads, 0, 1)
+				case file == "client_id_file":
+					// Refresh compares the client-ID file with the Established Client ID before the pair.
+					assertCredentialMetadataReads(t, reads, 1, 0)
+				default:
+					assertCredentialMetadataReads(t, reads, 1, 1)
+				}
 				assert.Len(t, journey.Upstream.GetTokenRequests(), beforeTokens)
 				assert.Equal(t, beforeAuthorizations, journey.Upstream.GetAuthorizationRequestCount())
 				_, _, failures := reads.snapshot()
@@ -417,7 +425,12 @@ func TestCredentialSourceMetadataUsablePairProviderRejectionIsDistinctAndSafe(t 
 				assert.Equal(t, "callback_failed", location.Query().Get("error"))
 				assertCredentialMetadataSafe(t, journey, binding, location.String())
 			}
-			assertCredentialMetadataReads(t, reads, 0, 1)
+			if operation == "refresh" {
+				// Refresh compares the client-ID file with the Established Client ID before the pair.
+				assertCredentialMetadataReads(t, reads, 1, 1)
+			} else {
+				assertCredentialMetadataReads(t, reads, 0, 1)
+			}
 			_, _, failures := reads.snapshot()
 			assert.Empty(t, failures, "usable file acquisition succeeded before the provider rejected authentication")
 			requests := journey.Upstream.GetTokenRequests()

@@ -518,3 +518,49 @@ func TestNewHandler_AccessEvaluationDefersSecurityContextFinalization(t *testing
 	assert.Equal(t, "/access/v1/evaluation", afterFinalize.sc.RequestTarget)
 	assert.Equal(t, traceIDFromTraceResponse(t, res.Header().Get("traceresponse")), afterFinalize.sc.TraceID)
 }
+
+func TestNewHandler_ApprovalMachineRoutesDeferSecurityContextFinalization(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		method, pattern, target string
+		deferred                bool
+	}{
+		{http.MethodPost, "/api/approvals", "/api/approvals", true},
+		{http.MethodGet, "/api/approvals", "/api/approvals", true},
+		{http.MethodPost, "/api/approvals/{id}/consume", "/api/approvals/0b7c1f3e-5a54-4d8e-9a43-2f5f1d7b6a10/consume", true},
+		{http.MethodGet, "/api/approvals/pending", "/api/approvals/pending", false},
+		{http.MethodGet, "/api/approvals/{id}", "/api/approvals/0b7c1f3e-5a54-4d8e-9a43-2f5f1d7b6a10", false},
+		{http.MethodPost, "/api/approvals/{id}/approve", "/api/approvals/0b7c1f3e-5a54-4d8e-9a43-2f5f1d7b6a10/approve", false},
+		{http.MethodPost, "/api/approvals/{id}/deny", "/api/approvals/0b7c1f3e-5a54-4d8e-9a43-2f5f1d7b6a10/deny", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
+			t.Parallel()
+
+			var beforeFinalize, afterFinalize observedSecurityContext
+			handler := adapterhttp.NewHandler(newTestServerConfig(), func(r chi.Router) {
+				r.MethodFunc(tc.method, tc.pattern, func(w http.ResponseWriter, r *http.Request) {
+					beforeFinalize.sc, beforeFinalize.ok = security.FromContext(r.Context())
+					_, _ = security.FinalizeCaptureHolder(r.Context(), "alice@example.com", "gateway-client")
+					afterFinalize.sc, afterFinalize.ok = security.FromContext(r.Context())
+					w.WriteHeader(http.StatusNoContent)
+				})
+			}, slog.New(slog.DiscardHandler))
+
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, httptest.NewRequest(tc.method, tc.target, nil))
+
+			require.Equal(t, http.StatusNoContent, res.Code)
+			require.True(t, afterFinalize.ok)
+			if !tc.deferred {
+				assert.True(t, beforeFinalize.ok, "browser approval routes finalize before the handler")
+				assert.Empty(t, afterFinalize.sc.CallingPeer)
+				return
+			}
+			assert.False(t, beforeFinalize.ok, "machine approval routes must receive a deferred capture holder")
+			assert.Equal(t, id.Principal("alice@example.com"), afterFinalize.sc.Actor)
+			assert.Equal(t, "gateway-client", afterFinalize.sc.CallingPeer)
+		})
+	}
+}

@@ -18,28 +18,28 @@ func TestOPAAdmission(t *testing.T) {
 
 	t.Run("rejects the whole candidate at the first rule in rule order", func(t *testing.T) {
 		err := admit(map[string]bool{"first": true, "second": false, "third": false})
-		var admissionErr *ports.ImpersonationPolicyAdmissionError
+		var admissionErr *ports.PolicyAdmissionError
 		require.ErrorAs(t, err, &admissionErr)
-		assert.Equal(t, "second", admissionErr.Rule)
+		assert.Equal(t, "second", admissionErr.Name)
 		assert.ErrorIs(t, err, ErrPolicyDecisionAbsent)
 	})
 
 	t.Run("treats a missing flag as absent", func(t *testing.T) {
 		err := admit(map[string]bool{"first": true, "second": true})
-		var admissionErr *ports.ImpersonationPolicyAdmissionError
+		var admissionErr *ports.PolicyAdmissionError
 		require.ErrorAs(t, err, &admissionErr)
-		assert.Equal(t, "third", admissionErr.Rule)
+		assert.Equal(t, "third", admissionErr.Name)
 	})
 }
 
 func TestOPAAdmissionReceivesOnlyOPARules(t *testing.T) {
 	cfg := testImpersonationConfig("cel-rule", "opa-rule")
 	cfg.Rules[1].Authorization = ports.ImpersonationAuthorizationConfig{Type: "opa"}
-	cfg.OPA = ports.ImpersonationOPAEngineConfig{Policy: ports.ImpersonationOPAPolicyLocation{Path: "/policy"}}
+	cfg.OPA = ports.OPAEngineConfig{Policy: ports.OPAPolicyLocation{Path: "/policy"}}
 
-	var refs []ports.ImpersonationPolicyDecisionRef
-	var admission ports.ImpersonationPolicyAdmission
-	factory := func(_ ports.ImpersonationOPAEngineConfig, decisions []ports.ImpersonationPolicyDecisionRef, admit ports.ImpersonationPolicyAdmission) (ports.ImpersonationPolicySource, error) {
+	var refs []ports.PolicyDecisionRef
+	var admission ports.PolicyAdmission
+	factory := func(_ ports.OPAEngineConfig, decisions []ports.PolicyDecisionRef, admit ports.PolicyAdmission) (ports.PolicySource, error) {
 		refs, admission = decisions, admit
 		return newFakePolicySource(), nil
 	}
@@ -47,7 +47,7 @@ func TestOPAAdmissionReceivesOnlyOPARules(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Len(t, refs, 1)
-	assert.Equal(t, "opa-rule", refs[0].Rule)
+	assert.Equal(t, "opa-rule", refs[0].Name)
 	require.NoError(t, admission(map[string]bool{"opa-rule": true}))
 	assert.Error(t, admission(map[string]bool{"cel-rule": true}))
 }

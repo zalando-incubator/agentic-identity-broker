@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/http/middleware"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval"
 )
@@ -93,7 +95,9 @@ func TestApprovalHandlersRejectAgentBeforeHumanState(t *testing.T) {
 					AgentSubjectExpression: detector.expression, AuthorizationExpression: "true",
 				})
 				require.NoError(t, err)
-				auth := middleware.NewApprovalRequestAuthenticator(validator, evaluator)
+				callerPolicy, err := tokenexchange.NewCallerPolicy(ports.AuthorizationConfig{}, tokenexchange.NewCELCallerPolicy(evaluator), nil)
+				require.NoError(t, err)
+				auth := middleware.NewApprovalRequestAuthenticatorWithAuthorizer(tokenexchange.NewApprovalAuthorizationService(validator, evaluator, callerPolicy, slog.New(slog.DiscardHandler)))
 				var endpoint http.Handler = NewCreateHandler(&approval.Service{})
 				wrap := middleware.RequireApprovalSubjectTokenAndClientAssertion
 				if consume {

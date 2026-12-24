@@ -11,7 +11,8 @@ var errInvalidContext = errors.New("permit context violates the documented shape
 // Wire types decode the permit context. Unknown members are ignored at every level and
 // never copied. Pointers and raw optional members distinguish absent, null and empty values.
 type wireContext struct {
-	Subject *struct {
+	SubjectCategory *string `json:"subject_category"`
+	Subject         *struct {
 		ID *string `json:"id"`
 	} `json:"subject"`
 	Agent          *wireEntity           `json:"agent"`
@@ -41,6 +42,7 @@ type wireResource struct {
 
 type wireGrant struct {
 	ID         *string         `json:"id"`
+	Version    *int64          `json:"version"`
 	UpdatedAt  *string         `json:"updated_at"`
 	ValidUntil json.RawMessage `json:"valid_until"`
 }
@@ -65,14 +67,35 @@ func parsePermitContext(raw json.RawMessage) (Context, error) {
 	if err := json.Unmarshal(raw, &wire); err != nil || wire == nil {
 		return Context{}, errInvalidContext
 	}
-	if wire.Subject == nil || wire.Agent == nil || wire.Resource == nil || wire.Grant == nil || wire.PermissionSets == nil || wire.GrantedCapabilities == nil {
+	if wire.Agent == nil || wire.Resource == nil || wire.Grant == nil || wire.PermissionSets == nil || wire.GrantedCapabilities == nil {
 		return Context{}, errInvalidContext
 	}
-	principal, ok := required(wire.Subject.ID)
-	if !ok {
-		return Context{}, errInvalidContext
+	category := ""
+	if wire.SubjectCategory != nil {
+		category = *wire.SubjectCategory
+		if category != SubjectCategoryHuman && category != SubjectCategoryAgent {
+			return Context{}, errInvalidContext
+		}
 	}
-	result := Context{Principal: principal}
+	result := Context{SubjectCategory: category}
+	if category == SubjectCategoryAgent {
+		// An agent permit names the agent as agent.id and no subject, so no principal reaches
+		// the policy input; its grant revision is (grant.id, grant.version).
+		if wire.Subject != nil || wire.Grant.Version == nil || *wire.Grant.Version < 1 {
+			return Context{}, errInvalidContext
+		}
+		result.Grant.Version = *wire.Grant.Version
+	} else {
+		if wire.Subject == nil {
+			return Context{}, errInvalidContext
+		}
+		principal, ok := required(wire.Subject.ID)
+		if !ok {
+			return Context{}, errInvalidContext
+		}
+		result.Principal = principal
+	}
+	var ok bool
 
 	if result.Agent, ok = entity(wire.Agent.ID, wire.Agent.CanonicalID); !ok {
 		return Context{}, errInvalidContext
@@ -105,7 +128,7 @@ func parsePermitContext(raw json.RawMessage) (Context, error) {
 	if !ok || (validUntil != "" && !isRFC3339(validUntil)) {
 		return Context{}, errInvalidContext
 	}
-	result.Grant = Grant{ID: grantID, UpdatedAt: updatedAt, ValidUntil: validUntil}
+	result.Grant = Grant{ID: grantID, UpdatedAt: updatedAt, ValidUntil: validUntil, Version: result.Grant.Version}
 
 	if len(*wire.PermissionSets) == 0 {
 		return Context{}, errInvalidContext

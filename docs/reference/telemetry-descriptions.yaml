@@ -19,7 +19,7 @@ spans:
   encryption.encrypt: Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring.
   extproc.approval.gate: Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval.
   extproc.client_assertion.refresh: Obtains a new client assertion through the client credentials grant.
-  extproc.grant_context.evaluate: Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource.
+  extproc.grant_context.evaluate: Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery.
   extproc.grant_context.resolve: Returns the delegation permit for the subject token and the requested resource, from ExtProc's permit cache or from the broker. With `grant_context.enabled`, ExtProc resolves it once per request, in the headers phase, and uses it for every OPA decision of the request, including each message of an MCP batch. A permit that expires before a decision fails the request; ExtProc does not resolve it again.
   extproc.opa.evaluate: Evaluates the OPA policy for a request.
   extproc.token_exchange: Handles the request headers of one gateway request in ExtProc. It validates the request metadata and gets an exchanged token from ExtProc's cache or from the broker. For a request with a body, the OPA decision on the body comes after the span ends.
@@ -27,17 +27,22 @@ spans:
   jwks.fetch: Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call.
   oauth2.token_proxy: Forwards a token request to the upstream authorization server and returns its response.
   oauth2session.background_refresh: Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh.
+  oauth2session.service_account_acquire: Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
+  oauth2session.service_account_token: Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session.
   storage.add_protected_resource.thirdparty_provider: Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`.
   storage.append.domain_event: Inserts a ledger row through the connection pool, outside the state-change transaction.
   storage.approve.tool_approval: Transitions a pending tool approval to approved in PostgreSQL.
   storage.commit_bootstrap.signing_key: Commits the signing key bootstrap transaction, which releases the advisory lock.
   storage.commit_locked.user_session: Writes the tokens of a locked session when the refresh changed them, and commits the transaction, which releases the row lock.
+  storage.commit_locked.service_account_session: Stores the replacement of a locked service-account session, keeping its ID, and commits the transaction, which releases the advisory lock.
   storage.consume.client_assertion_replay: Records the `jti` of a client assertion, or reports a conflict when it is already recorded.
   storage.consume.tool_approval: Marks an approved tool approval with persistence `once` as consumed in PostgreSQL.
   storage.count.service_account: Counts the service accounts a third-party service holds.
   storage.count_active.signing_key: Counts the signing keys of a domain that are not removed.
   storage.count_agents_by_principal_and_service.user_grant: Counts the agents whose grants from a principal include a service, including expired grants.
   storage.count_by_expiry.user_session: Counts the sessions by service, access token expiry and refresh token usability for the session health gauge. It runs at each metric export, in a new trace.
+  storage.delete_unchanged.service_account_session: Removes a service-account session for the session sweep, only if it has not changed since the sweep listed it.
+  storage.find_by_agent_and_service.service_account_session: Reads the service-account session of an agent and a service, with its encrypted token.
   storage.count_by_service.permission_set: Counts the permission sets that include a capability that needs a service.
   storage.count_by_service.user_session: Counts the sessions of a service.
   storage.count_pending.tool_approval: Counts the pending approvals of a principal and agent pair that are not expired.
@@ -124,6 +129,7 @@ spans:
   storage.get_version.approval_sync: Retrieves the current approval sync version.
   storage.increment_version.approval_sync: Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent.
   storage.list.agent: Lists all agents with their client URIs.
+  storage.get_with_links.agent: Reads one agent's definition and its service account links in one statement, so agent-subject token exchange checks a declaration and links committed together.
   storage.load_links.agent: Loads the service account links of the given agents in one query. Admin agent reads, agent updates and reconciliation, and Agent Grant writes call it; OAuth2 client lookups and other agent reads do not.
   storage.list.capability_group: Lists all capability groups by name, with their capabilities and their service scopes.
   storage.list.permission_set: Lists all permission sets, or those that include a capability that needs one service.
@@ -141,10 +147,12 @@ spans:
   storage.list_by_principal.user_session: Lists the sessions of a principal, including those that require reauthentication.
   storage.list_by_principal_and_agent.user_grant: Lists the grants of a principal and agent pair, including expired ones.
   storage.list_expiring.user_session: Lists one page of sessions for the session sweep, whose access token expires by a threshold and whose refresh token the provider has not rejected.
+  storage.list.service_account_session: Lists one page of service-account sessions in ID order for the session sweep, without their tokens.
   storage.list_permanent.tool_approval: Lists the permanent approvals and denials of a principal.
   storage.list_protected_resources.thirdparty_provider: Lists the protected resources of a third-party service, with the service version.
   storage.list_summaries_by_principal.user_session: Lists the sessions of a principal without their tokens.
   storage.lock.user_session: Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends.
+  storage.lock.service_account_session: Waits for a locked-session slot and a connection, begins a transaction, takes the advisory lock over kind, agent and service, and reads the current service-account session. The token source runs after the span ends.
   storage.lock.capability_model: Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends.
   storage.lock_bootstrap.signing_key: Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends.
   storage.mark_used.authorization_code: Marks an unused authorization code as used.
@@ -171,10 +179,12 @@ spans:
   tokenexchange.exchange: RFC 8693 token exchange request in the broker.
   tokenexchange.get_valid_access_token: Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.
   tokenexchange.impersonation: RFC 8693 impersonation request in the broker.
+  tokenexchange.token_exchange.opa_evaluate: Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
   tokenexchange.impersonation.opa_evaluate: Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request.
+  tokenexchange.resolve_agent_grant: Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential.
   tokenexchange.verify_agent_access: Checks that the principal has an active grant for the agent.
 attributes:
-  access_evaluation.decision: Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`.
+  access_evaluation.decision: Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant, or a caller-policy denial without consent recovery. `error` is a failed request, with the status in `http.response.status_code`.
   access_evaluation.max_age: Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry.
   agent_id: ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent.
   approval.agent_id: ID of the agent that asked to call the tool.
@@ -196,7 +206,7 @@ attributes:
   authorization.result_code: 'How the policy evaluation ended: `ok` when the policy returned a supported action, otherwise the reason why it did not.'
   authorization.target_server_name: Name of the MCP server that the request targets.
   authorization.tool_name: Name of the MCP tool that the request calls.
-  bundle: Name of an impersonation policy bundle, from the bundles of the configured OPA bootstrap.
+  bundle: Operator-configured bundle name from the OPA engine's bootstrap. Each engine's bundle-name set bounds this metric dimension; it is never a URL or caller input.
   db.operation: Name of the storage operation, such as `GetAgent`.
   db.system: Database that the storage call uses.
   dry_run: Whether the sweep is a dry run.
@@ -212,10 +222,12 @@ attributes:
   impersonation.target_agent_id: ID of the agent that the impersonation request names as its audience.
   impersonation.rule: Name of the impersonation rule whose OPA decision the span evaluates, from the configured rule names.
   impersonation.authorization.action: Outcome of the OPA decision.
+  token_exchange.policy.input_type: Broker-selected policy input family. Token exchange and AuthZEN evaluation use `token_exchange`; approval create and sync use `tool_approval`.
+  token_exchange.authorization.action: Bounded outcome of the third-party caller policy evaluation (allow, deny, invalid, error or caller-canceled). Invalid decisions and evaluation failures fail closed; cancellation is not a span error.
   oauth2.refresh.outcome: "Result of the background refresh: `refreshed` when it stored new tokens, `not_due` when no refresh was needed or the session no longer exists, `failed` otherwise."
   oauth2.refresh.triggered_by: Always `background`, because a token exchange started the refresh.
   outcome: Result of the operation that the metric records. Each metric has its own values.
-  reason: Why a candidate impersonation policy revision was rejected, or `none` when it was admitted.
+  reason: 'Candidate OPA revision classification: none for admission; compile_failed, prohibited_builtin, decision_absent, snapshot_failed or bundles_incomplete for rejection. The instrument identifies the engine; manifest labels and admission IDs are not metric dimensions.'
   refreshable: Whether the stored session can be refreshed.
   service_id: Canonical ID of the service when one is set, otherwise its UUID.
   storage.outcome: "Result of a storage call that failed in a way the caller handles: `not_found`, `conflict`, `validation` or `canceled`. Absent on success. The span status stays unset."
@@ -227,6 +239,7 @@ attributes:
   token_exchange.failure_stage: Step of the exchange that failed. A successful metric observation has `none`.
   token_exchange.grant.id: ID of the user grant for the agent. Set on third-party exchanges and on access evaluations when the broker found the grant, also when it is expired.
   token_exchange.grant.updated_at: Time of the last change to the grant, in UTC as RFC 3339. Set on third-party exchanges and on access evaluations.
+  token_exchange.grant.version: Version of the agent's own grant, which with the grant ID names its revision. Set on third-party exchanges and access evaluations of an agent subject, once the grant is read.
   token_exchange.grant.valid_until: Expiry time of the grant, in UTC as RFC 3339. Set on third-party exchanges, and absent when the grant does not expire.
   token_exchange.oauth_error_code: OAuth error code of the response that rejected the operation, such as `invalid_grant`. A missing code, or one that is not on the allowlist, is `unknown`. `extproc.client_assertion.refresh` also sets it on success, as `unknown`.
   token_exchange.operation: ExtProc operation that failed. `extproc.client_assertion.refresh` also sets it on success, as `assertion_refresh`. The `extproc.grant_context.*` spans always set `grant_resolution`, and `tokenexchange.access_evaluation` always sets `access_evaluation`.
@@ -234,10 +247,12 @@ attributes:
   token_exchange.recovery_action: Recommended way to repair the failure. It is a diagnostic hint, and no component acts on it.
   token_exchange.recovery_target: What the recovery action applies to, such as the consent or the provider session.
   token_exchange.service.id: UUID of the registered service. Unlike the metric attribute `service_id`, it is never the canonical ID.
+  token_exchange.service_account.id: UUID of the service account the agent links for the requested service. Set on third-party exchanges and access evaluations of an agent subject, once the link is resolved.
   token_exchange.session.dependency: Dependency of the failed session operation, such as the provider or the session repository.
   token_exchange.session.detail: Detail code of the failed session operation.
   token_exchange.session.kind: Class of the session failure, such as a provider or an infrastructure failure.
   token_exchange.session.oauth_code: OAuth error code that the provider returned. A code that is not on the allowlist is `unknown`, and the key is absent when the provider returned no code.
   token_exchange.session.operation: Session operation that failed.
   token_exchange.session.status_code: HTTP status code that the provider returned. Absent when the failure has none.
+  token_exchange.subject_category: Whether the subject token is a user's (`human`) or an agent's own (`agent`), as the agent-subject expression decided. Set on third-party exchanges and access evaluations once the subject is classified.
   triggered_by: "Source of the refresh: `background` when a token exchange found the access token close to expiry, `sweep` when the admin session sweep refreshed the session."

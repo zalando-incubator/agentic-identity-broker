@@ -26,7 +26,7 @@ const (
 	// reasonProhibitedBuiltin is set when a module calls a removed nondeterministic built-in such
 	// as http.send, even in a rule no decision reaches.
 	reasonProhibitedBuiltin revisionReason = "prohibited_builtin"
-	// reasonDecisionAbsent is set when an OPA rule's decision rule does not exist in the
+	// reasonDecisionAbsent is set when the decision rule of an OPA stage does not exist in the
 	// candidate; the log names the first failing rule.
 	reasonDecisionAbsent revisionReason = "decision_absent"
 	// reasonSnapshotFailed is set when the candidate's policy or data cannot be read or prepared.
@@ -52,7 +52,7 @@ type decisionQuery struct {
 }
 
 // revision is an immutable admitted snapshot. Every query was prepared from the same compiled
-// modules and the same data copy, so all OPA rules of one request see one policy and data version.
+// modules and the same data copy, so all OPA decisions of one request see one policy and data version.
 type revision struct {
 	label       string
 	admissionID string
@@ -61,7 +61,7 @@ type revision struct {
 	telemetry   *telemetry
 }
 
-var _ ports.ImpersonationPolicyRevision = (*revision)(nil)
+var _ ports.PolicyRevision = (*revision)(nil)
 
 func (r *revision) Label() string       { return r.label }
 func (r *revision) AdmissionID() string { return r.admissionID }
@@ -69,16 +69,37 @@ func (r *revision) AdmissionID() string { return r.admissionID }
 // Evaluate runs the rule's decision within its evaluation timeout. The decision must be exactly
 // one object whose action is allow or deny; anything else is invalid. Errors, timeouts, and
 // cancellation are evaluation failures.
-func (r *revision) Evaluate(ctx context.Context, rule string, input ports.ImpersonationPolicyInput) (ports.ImpersonationPolicyAction, error) {
+func (r *revision) Evaluate(ctx context.Context, rule string, input ports.PolicyInput) (ports.PolicyAction, error) {
 	q, ok := r.queries[rule]
 	if !ok {
 		return "", fmt.Errorf("rule has no prepared decision: %w", ports.ErrPolicyEvaluationFailed)
 	}
+	if r.telemetry.consumer.tokenExchange() {
+		ctx, span := otel.Tracer(telemetryScope).Start(ctx, tokenExchangeEvaluateSpan, trace.WithSpanKind(trace.SpanKindInternal))
+		defer span.End()
+		switch input["type"] {
+		case string(inputTypeTokenExchange):
+			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeTokenExchange)))
+		case string(inputTypeToolApproval):
+			span.SetAttributes(attribute.String(attrTokenExchangeInputType, string(inputTypeToolApproval)))
+		}
+		return evaluateQuery(ctx, q, input, func(action evaluationAction, errorType evaluationErrorType) {
+			span.SetAttributes(attribute.String(attrTokenExchangeAction, string(action)))
+			recordEvaluationError(span, errorType, "token exchange policy evaluation failed")
+		})
+	}
 	ctx, span := otel.Tracer(telemetryScope).Start(ctx, evaluateSpan, trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attribute.String(attrRule, rule)))
 	defer span.End()
+	return evaluateQuery(ctx, q, input, func(action evaluationAction, errorType evaluationErrorType) {
+		span.SetAttributes(attribute.String(attrAction, string(action)))
+		recordEvaluationError(span, errorType, "impersonation policy evaluation failed")
+	})
+}
+
+func evaluateQuery(ctx context.Context, q decisionQuery, input ports.PolicyInput, record func(evaluationAction, evaluationErrorType)) (ports.PolicyAction, error) {
 	if ctx.Err() != nil {
-		recordEvaluation(span, actionCanceled, "")
+		record(actionCanceled, "")
 		return "", fmt.Errorf("policy evaluation canceled: %w: %w", ports.ErrPolicyEvaluationFailed, ctx.Err())
 	}
 	evalCtx, cancel := context.WithTimeout(ctx, q.timeout)
@@ -86,7 +107,7 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 
 	value, err := ast.InterfaceToValue(map[string]any(input))
 	if err != nil {
-		recordEvaluation(span, actionError, errorTypeEvaluationFailed)
+		record(actionError, errorTypeEvaluationFailed)
 		return "", fmt.Errorf("policy input conversion failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	results, err := q.query.Eval(evalCtx, rego.EvalParsedInput(value))
@@ -96,28 +117,28 @@ func (r *revision) Evaluate(ctx context.Context, rule string, input ports.Impers
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			recordEvaluation(span, actionCanceled, "")
+			record(actionCanceled, "")
 			return "", fmt.Errorf("policy evaluation canceled: %w: %w", ports.ErrPolicyEvaluationFailed, ctx.Err())
 		}
-		recordEvaluation(span, actionError, errorTypeEvaluationFailed)
+		record(actionError, errorTypeEvaluationFailed)
 		return "", fmt.Errorf("policy evaluation failed: %w", ports.ErrPolicyEvaluationFailed)
 	}
 	action, ok := parseDecision(results)
 	if !ok {
-		recordEvaluation(span, actionInvalid, errorTypeDecisionInvalid)
+		record(actionInvalid, errorTypeDecisionInvalid)
 		return "", fmt.Errorf("policy decision is not allow or deny: %w", ports.ErrPolicyDecisionInvalid)
 	}
-	if action == ports.ImpersonationPolicyAllow {
-		recordEvaluation(span, actionAllow, "")
+	if action == ports.PolicyAllow {
+		record(actionAllow, "")
 	} else {
-		recordEvaluation(span, actionDeny, "")
+		record(actionDeny, "")
 	}
 	return action, nil
 }
 
 // parseDecision accepts exactly one result whose value is an object with a string action of allow
 // or deny. Other members are ignored.
-func parseDecision(results rego.ResultSet) (ports.ImpersonationPolicyAction, bool) {
+func parseDecision(results rego.ResultSet) (ports.PolicyAction, bool) {
 	if len(results) != 1 || len(results[0].Expressions) != 1 {
 		return "", false
 	}
@@ -129,9 +150,9 @@ func parseDecision(results rego.ResultSet) (ports.ImpersonationPolicyAction, boo
 	if !ok {
 		return "", false
 	}
-	switch ports.ImpersonationPolicyAction(action) {
-	case ports.ImpersonationPolicyAllow, ports.ImpersonationPolicyDeny:
-		return ports.ImpersonationPolicyAction(action), true
+	switch ports.PolicyAction(action) {
+	case ports.PolicyAllow, ports.PolicyDeny:
+		return ports.PolicyAction(action), true
 	default:
 		return "", false
 	}

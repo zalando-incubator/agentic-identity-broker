@@ -3,11 +3,16 @@ package pages
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/mxschmitt/playwright-go"
 )
 
 const thirdPartySessionsRoute = "/sessions"
+
+// sessionStatusPattern matches the status badge labels of a session card.
+var sessionStatusPattern = regexp.MustCompile(`^(Active|Access Token Expired|Login required)$`)
 
 type SessionsPage struct {
 	*Page
@@ -245,8 +250,30 @@ func (sp *SessionsPage) TerminateAndConfirm(_ context.Context, serviceName strin
 	return nil
 }
 
+// SessionStatusBadge returns the status badge text of the session card for the service.
+func (sp *SessionsPage) SessionStatusBadge(_ context.Context, serviceName string) (string, error) {
+	badge := sp.sessionCardWithStatus(serviceName).GetByText(sessionStatusPattern).First()
+	if err := badge.WaitFor(playwright.LocatorWaitForOptions{
+		State:   playwright.WaitForSelectorStateVisible,
+		Timeout: playwright.Float(float64(sp.timeout.Milliseconds())),
+	}); err != nil {
+		return "", fmt.Errorf("status badge of %q did not appear: %w", serviceName, err)
+	}
+	text, err := badge.InnerText()
+	if err != nil {
+		return "", fmt.Errorf("failed to read status badge of %q: %w", serviceName, err)
+	}
+	return strings.TrimSpace(text), nil
+}
+
 func (sp *SessionsPage) sessionCard(serviceName string) playwright.Locator {
 	return sp.page().GetByRole("heading", playwright.PageGetByRoleOptions{Name: serviceName, Exact: playwright.Bool(true)}).Locator("xpath=ancestor::div[.//button[normalize-space()='Terminate']][1]")
+}
+
+// sessionCardWithStatus returns the whole session card, including its status row. sessionCard
+// returns only the card header with the heading and the actions.
+func (sp *SessionsPage) sessionCardWithStatus(serviceName string) playwright.Locator {
+	return sp.page().GetByRole("heading", playwright.PageGetByRoleOptions{Name: serviceName, Exact: playwright.Bool(true)}).Locator("xpath=ancestor::div[.//button[normalize-space()='Terminate'] and .//span[span[@aria-hidden='true']]][1]")
 }
 
 // sessionDetails returns the visible termination dialog panel. Headless UI puts the dialog role

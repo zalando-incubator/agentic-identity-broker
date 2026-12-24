@@ -1268,6 +1268,19 @@ func (cp *ConsentPage) ClickOverviewRevokeButton(ctx context.Context) error {
 	return nil
 }
 
+// ClickOverviewRevokeButtonForAgent clicks the "Revoke" action button for the named
+// agent on the consent overview page, opening the RevokeGrantDialog for that agent.
+func (cp *ConsentPage) ClickOverviewRevokeButtonForAgent(ctx context.Context, agentDisplayName string) error {
+	btn := cp.page().GetByLabel("Revoke access for "+agentDisplayName, playwright.PageGetByLabelOptions{Exact: playwright.Bool(true)})
+	if err := btn.WaitFor(); err != nil {
+		return fmt.Errorf("no Revoke button found on overview page for agent %q: %w", agentDisplayName, err)
+	}
+	if err := btn.Click(); err != nil {
+		return fmt.Errorf("failed to click overview Revoke button for agent %q: %w", agentDisplayName, err)
+	}
+	return nil
+}
+
 // WaitForRevokeDialogDismissed waits for the RevokeGrantDialog to fully close.
 // Should be called after CancelRevoke or ConfirmRevoke to ensure the dialog has
 // fully animated out before asserting on page state.

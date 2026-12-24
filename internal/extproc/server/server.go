@@ -58,6 +58,8 @@ type ExchangeResult struct {
 	GrantedPermissionSets map[string][]string
 	Principal             string
 	AgentID               string
+	// SubjectCategory is the broker's `human` or `agent`, empty when the broker stated none.
+	SubjectCategory string
 }
 
 // Exchanger performs RFC 8693 token exchange with in-memory caching.
@@ -109,6 +111,7 @@ type requestState struct {
 	grantedPermissionSets map[string][]string
 	principal             string
 	agentID               string
+	subjectCategory       string
 	agentSessionID        string
 	// delegation is the enabled-mode permit; policy may use it only before its Deadline.
 	grantContext      *grantcontext.Result
@@ -122,7 +125,8 @@ func (st *requestState) policyContext() authorization.ContextInput {
 	if st.grantContext != nil {
 		return contextInputFromGrantContext(st.grantContext, st.agentSessionID)
 	}
-	return authorization.ContextInput{GrantedPermissionSetsAvailable: st.grantedPermissionSets != nil, GrantedPermissionSets: st.grantedPermissionSets, AgentSessionID: st.agentSessionID}
+	return authorization.ContextInput{SubjectCategory: st.subjectCategory, GrantedPermissionSetsAvailable: st.grantedPermissionSets != nil,
+		GrantedPermissionSets: st.grantedPermissionSets, AgentSessionID: st.agentSessionID}
 }
 
 type tokenExchangeInput struct {
@@ -581,6 +585,7 @@ func (s *Server) processRequestHeadersOPA(ctx context.Context, endOfStream bool,
 	state.grantedPermissionSets = exchangeResult.GrantedPermissionSets
 	state.principal = exchangeResult.Principal
 	state.agentID = exchangeResult.AgentID
+	state.subjectCategory = exchangeResult.SubjectCategory
 	logDiagnostic(ctx, logger, slog.LevelDebug, "opa: token exchanged in headers phase, buffering body for opa evaluation", diagnostic)
 	return requestBodyBufferingResponseWithAuth("Bearer " + exchangeResult.Token), state
 }
@@ -1010,6 +1015,11 @@ func (s *Server) exchangeErrorResponse(ctx context.Context, err error, resourceM
 		}
 	}
 	logger := loggerFromContext(ctx, s.logger)
+	if hasBrokerError && brokerErr.isAgentSubjectDenial() && !isTransientBrokerError(err) {
+		logOperationError(ctx, logger, slog.LevelWarn, "token exchange denied for an agent subject", metadata, diagnostic,
+			slog.String("event", "extproc.token_exchange.agent_subject_denied"), slog.String("subject_category", agentSubjectCategory))
+		return agentSubjectDenialResponse(brokerErr.Description), diagnostic
+	}
 	if hasBrokerError && brokerErr.ErrorURI != "" && !isTransientBrokerError(err) {
 		metadataURL := challengeResourceMetadataURL(ctx, logger, resourceMetadata, metadata, diagnostic)
 		logOperationError(ctx, logger, slog.LevelInfo, "token exchange requires re-authentication — returning 403 insufficient_scope challenge", metadata, diagnostic,

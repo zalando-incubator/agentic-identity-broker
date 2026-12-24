@@ -5,11 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
@@ -17,6 +21,31 @@ import (
 
 func redactPolicy(principal string) string {
 	return "redacted:" + principal
+}
+
+// The telemetrylint principal-log rule checks the keys of .golangci.yml, and the policy handler
+// renders the keys of reservedPrincipalKeys (coding-standards/LOGGING.md section 5.1, rule 5).
+func TestReservedPrincipalKeysMatchLintSettings(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../../.golangci.yml")
+	require.NoError(t, err)
+	var lint struct {
+		Linters struct {
+			Settings struct {
+				Custom struct {
+					Telemetrylint struct {
+						Settings struct {
+							PrincipalLogKeys []string `yaml:"principal-log-keys"`
+						} `yaml:"settings"`
+					} `yaml:"telemetrylint"`
+				} `yaml:"custom"`
+			} `yaml:"settings"`
+		} `yaml:"linters"`
+	}
+	require.NoError(t, yaml.Unmarshal(raw, &lint))
+
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(reservedPrincipalKeys)), lint.Linters.Settings.Custom.Telemetrylint.Settings.PrincipalLogKeys)
 }
 
 func TestPrincipalPolicyHandler_RendersTopLevelPrincipalAttribute(t *testing.T) {

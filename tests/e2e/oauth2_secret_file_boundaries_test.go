@@ -686,14 +686,27 @@ var _ = Describe("OAuth2 credential source metadata and transitions", Label("oau
 	assertEstablishedContexts := func(tc transitionCase, selectedSecret string) {
 		j := tc.journey
 		before := len(j.Upstream.GetTokenRequests())
+		current, err := j.Storage.Services().Get(context.Background(), tc.serviceID)
+		Expect(err).NotTo(HaveOccurred())
+		session, err := j.Storage.UserSessions().FindByPrincipalAndService(context.Background(), id.Principal(j.Principal), tc.serviceID)
+		Expect(err).NotTo(HaveOccurred())
 		response, err := j.Refresh(tc.serviceID)
 		Expect(err).NotTo(HaveOccurred())
 		blocked := tc.missingIdentity || tc.selectedID != fixtures.CredentialClientID
 		if blocked {
-			Expect(response.StatusCode).To(Equal(http.StatusInternalServerError))
 			body, err := helpers.CredentialResponseObject(response)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(body).To(HaveKeyWithValue("error", "internal_error"))
+			if tc.missingIdentity && current.CredentialSource == model.CredentialSourceStored && !session.ClientIDInvalidated() {
+				// A legacy session on a transitioned stored service that migration 063 did not mark
+				// keeps its non-persistent refusal.
+				Expect(response.StatusCode).To(Equal(http.StatusInternalServerError))
+				Expect(body).To(HaveKeyWithValue("error", "internal_error"))
+			} else {
+				// A file-detected difference, or an Admin client-ID change, is a Client-ID
+				// Invalidation (specs/20261202-140239-client-id-session-invalidation FR-005).
+				Expect(response.StatusCode).To(Equal(http.StatusConflict))
+				Expect(body).To(HaveKeyWithValue("error", "refresh_unavailable"))
+			}
 		} else {
 			Expect(response.StatusCode).To(Equal(http.StatusOK))
 			Expect(response.Body.Close()).To(Succeed())

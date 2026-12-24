@@ -98,11 +98,13 @@ func NewPrincipalKindUpgradeFixture() *PrincipalKindUpgradeFixture {
   FROM user_sessions WHERE id=$1`, f.HumanSessionID).Scan(&f.HumanSessionBefore)).To(Succeed())
 
 	// No broker or job runs during this stop-the-world transition (research R18).
-	Expect(f.Postgres.MigrateTo(61)).To(Succeed())
+	Expect(f.Postgres.MigrateTo(63)).To(Succeed())
 	version, dirty, err = f.Postgres.MigrationVersion()
 	Expect(err).NotTo(HaveOccurred())
-	Expect(version).To(Equal(uint(61)))
+	Expect(version).To(Equal(uint(63)))
 	Expect(dirty).To(BeFalse())
+	// Migrations 064 and 065 add the service-account session and Agent icon columns that the current broker needs.
+	Expect(f.Postgres.MigrateTo(65)).To(Succeed())
 	logger := bootstrap.TestLogger(slog.LevelWarn)
 	config := fixtures.LocalConfig()
 	config.DomainEvents = fixtures.DomainEventConfig(f.Postgres.ConnectionURL, true).DomainEvents
@@ -336,14 +338,7 @@ var _ = Describe("Principal kind isolation", func() {
 		selfGrantPath = "/api/agents/" + fixture.AgentID.String() + "/self-grant"
 		humanGrantPath = "/api/consent/agents/" + fixture.AgentID.String() + "/grants"
 		sessionPath = "/api/third-party/" + fixture.ServiceID.String() + "/session"
-		session := fixtures.SessionForServiceWithScopes(fixture.AgentID.String(), fixture.ServiceID, []string{"read", "machine-only"})
-		session.EncryptedAccessToken = fixtures.EncryptedToken(fixture.ServiceID.String(), "machine-only-access")
-		session.EncryptedRefreshToken = fixtures.EncryptedToken(fixture.ServiceID.String(), "machine-only-refresh")
-		machineSession = session.ID
 		humanBefore := storedState("human")
-		Expect(fixtures.SeedAgentKindSession(context.Background(), fixture.DB, fixture.AgentID, session)).To(Succeed())
-		Expect(storedState("human")).To(Equal(humanBefore))
-		agentBefore := storedState("agent")
 		accountCredential = fixtures.ServiceAccountTokenT1()
 		account := admin(http.MethodPost, "/api/services/"+fixture.ServiceID.String()+"/service-accounts",
 			fixtures.ServiceAccountCreateBody("platform-triage", []string{"read"}, accountCredential), http.StatusCreated)
@@ -352,8 +347,21 @@ var _ = Describe("Principal kind isolation", func() {
 		accountID, ok := created["id"].(string)
 		Expect(ok).To(BeTrue())
 		Expect(accountID).NotTo(BeEmpty())
+		accountUUID, err := id.ParseServiceAccountID(accountID)
+		Expect(err).NotTo(HaveOccurred())
 		Expect(storedState("human")).To(Equal(humanBefore))
-		Expect(storedState("agent")).To(Equal(agentBefore))
+		session := fixtures.SessionForServiceWithScopes(fixture.AgentID.String(), fixture.ServiceID, []string{"read", "machine-only"})
+		session.PrincipalKind = id.PrincipalKindAgent
+		session.EncryptedAccessToken = fixtures.EncryptedToken(fixture.ServiceID.String(), "machine-only-access")
+		session.EncryptedRefreshToken = nil
+		accountVersion := int64(1)
+		session.ServiceAccountID = &accountUUID
+		session.ServiceAccountVersion = &accountVersion
+		session.RequestedScopes = []string{"read"}
+		machineSession = session.ID
+		Expect(fixtures.SeedAgentKindSession(context.Background(), fixture.DB, fixture.AgentID, session)).To(Succeed())
+		Expect(storedState("human")).To(Equal(humanBefore))
+		agentBefore := storedState("agent")
 		admin(http.MethodPut, "/api/agents/"+fixture.AgentID.String(), map[string]any{
 			"display_name": "Triage bot", "description": "Triages platform issues", "external_id": "platform/triage-bot",
 			"redirect_uris":         []string{"https://client.example.com/cb"},

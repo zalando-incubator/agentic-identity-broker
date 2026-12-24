@@ -231,6 +231,34 @@ jq '. + {credential_source:"stored", client_id:env.PROVIDER_CLIENT_ID, client_se
 For protected-resource replacement, retain the existing strong `If-Match` requirement. A source transition never changes established client identities.
 Matching recorded identities can continue. Different or missing identities require a new connection after a transition, including a return to stored.
 
+## Change a service's client ID
+
+Each user session records the client ID that obtained its tokens. When that client ID is no longer current, the session stops working, and the user must reconnect the service.
+
+These changes stop the affected sessions:
+
+- An Admin API update that changes the client ID that the broker stores for the service. This applies to every service kind. The sessions stop when the update is saved.
+- An Admin API update from filesystem to stored credentials. Sessions whose client ID is not the new stored client ID stop when the update is saved.
+- For a filesystem service, a client-ID file that contains a different value when the broker next uses the session.
+
+An Admin API update from stored to filesystem credentials does not stop sessions when it is saved. The broker compares each session with the client-ID file when it next uses that session. A session whose client ID is in the file continues to work. Other sessions stop.
+
+These changes keep sessions working:
+
+- A secret rotation that keeps the client ID.
+- An Admin API update that sends the same client ID again.
+
+A revert does not restore a stopped session. If you change the client ID back to its earlier value, the user must still reconnect.
+
+The broker checks a client-ID file only when it uses a session. If the file changes from `client-a` to `client-b` and back to `client-a` before the broker uses a session, that session continues to work. If the broker uses the session while the file contains `client-b`, the session stops. A later change back to `client-a` does not restore it.
+
+The broker does not delete stopped sessions. A stopped session releases no token, and the broker sends no refresh request for it. The user can reconnect in one of these ways:
+
+- On the Sessions page, the service shows **Login required**. Select **Login** to connect the service again.
+- An agent that requests a token receives `400 invalid_grant` with an `error_uri`. Open that URL to connect the service again.
+
+The user can also terminate the session and then connect the service again.
+
 ## Register a broker-hosted outbound CIMD confidential service
 
 Use `private_key_jwt` when the broker must authenticate to the provider without a shared secret. This is **outbound CIMD client authentication**: the broker acts as the client of the third-party authorization server. It is separate from inbound CIMD client resolution for agents that authenticate to the broker.
@@ -755,8 +783,10 @@ example a JWT that your identity provider signed for one agent. You attach it to
 service, the same service that users already hold sessions with, and give it a scope ceiling:
 the most the account may ever obtain. A service can hold any number of service accounts.
 
-In this release, a service account is an inventory entry. No agent can use it yet, and it has no
-effect on user or agent requests.
+An agent uses a service account when the account is linked on the agent and the agent's own
+grant covers the request (see
+[Grant an agent capabilities for its own use](#grant-an-agent-capabilities-for-its-own-use)).
+A service account never affects user requests.
 
 The first kind is `jwt_bearer` with the credential format `signed_jwt`: a ready-signed JWT that
 the broker stores and later hands out unchanged as an access token. The broker stores the JWT
@@ -1234,10 +1264,10 @@ The fetched CIMD document must also list `github-app://oauth/callback`. Without 
 
 Admin API **4.2.0** adds one self-grant per agent on the admin server. An administrator
 selects capabilities and, separately, links service accounts on the agent definition.
-These are saved administrative choices only: this release enables no machine token exchange,
-machine sessions, agent AuthZEN/OPA context or approval authentication. Future machine access
-belongs to issue #473. This resource is not Self-Agent Issuance (local impersonation), which
-continues independently. Human consent and the end-user API are unchanged, even for a human
+Since End-User API **3.1.0**, these choices decide an agent's own token exchange: when the
+agent calls with its own token, the broker hands out the linked account's stored JWT for the
+resources its grant covers. Agents never obtain human approval. This resource is not Self-Agent
+Issuance (local impersonation), which continues independently and consumes no grant. Human consent and the end-user API are unchanged, even for a human
 whose principal text equals the agent UUID.
 
 ### Choose accounts with a complete agent definition
@@ -1395,7 +1425,33 @@ These are **advisory checks at write time**, not runtime authorization or perman
 Valid declaration/link changes, link removal, ceiling tightening and permitted capability-scope
 changes remain possible even when they make a saved grant stale. Reads retain saved choices;
 rewrites revalidate them. No credential is decrypted or returned by self-grant/link management.
-Issue #473 must implement current-state, expiry and ceiling enforcement before machine access.
+
+### What is enforced on every request
+
+When an agent exchanges its own token, the broker checks the current state on every request,
+never the result of an earlier write:
+
+1. The grant exists and has not expired.
+2. The grant still fits the agent's declaration; a declaration change that removes a granted
+   set or capability makes it stale.
+3. The grant covers the requested resource and its scopes.
+4. The agent links an account at the resource's service.
+5. The account is `ready`, of kind `jwt_bearer`, and its ceiling contains the requested scopes.
+
+A failed check returns `403 access_denied` without a consent link, and the broker names the
+reason (see [agent-subject denials](/docs/reference/token-exchange#agent-subject-denials)). The
+AuthZEN delegation check applies steps 1–5 without decrypting the account, so it can permit an
+agent whose stored JWT has expired; the exchange then refuses. A `signed_jwt` account cannot be
+narrowed: the agent receives the stored JWT with every scope it carries. The broker does not read
+those scopes; it treats the ceiling as what the token carries, so keep the ceiling in line with
+the credential. The exchange audit record lists the ceiling's scopes beyond the request as
+`excess_scopes`. Use the gateway's tool policy for the finer line.
+
+The broker caches the token it obtained for an agent at a service and reuses it only for the
+same account, credential version and scopes. Replacing the credential, linking another account
+or changing the grant takes effect on the next exchange. A
+[session sweep](../operations/session-sweep.md) removes cached tokens whose grant is missing or
+expired or whose link changed, and reports them as `service_account_sessions_removed`.
 
 A database rollback through migration **061 loses saved account choices**. Re-establish links
 explicitly after re-upgrade; the broker never reconstructs them or chooses a default account.
@@ -1484,9 +1540,10 @@ curl -X PUT http://localhost:14000/api/services/company-platform/service-account
 
 The service account status read does not include `metadata`.
 
-Agent `PUT` requests, service account requests and capability group requests accept bodies up to
-512 KiB, so they can carry the largest allowed annotations. In a capability group the limit covers
-the group and all its capabilities; split a group whose metadata does not fit.
+Agent `PUT` requests accept bodies up to 1 MiB, so they can carry the largest allowed annotations
+and the largest allowed icon. Service account requests and capability group requests have separate
+limits of 512 KiB each. In a capability group the limit covers the group and all its capabilities;
+split a group whose metadata does not fit.
 
 ### What metadata does not do
 

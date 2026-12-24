@@ -239,12 +239,18 @@ func expectCredentialSourceFailure(subject *credentialFailureSubject, operation,
 		expectCredentialFailureSafe(subject, string(encoded))
 	}
 	if operation == "automatic_refresh" {
+		// Token release reads the client-ID file before it refreshes, so an unavailable client-ID
+		// file fails at release (specs/20261202-140239-client-id-session-invalidation US2.3).
 		operation = "refresh"
+		stage := "refresh"
+		if subject.fileKey == "client_id_file" {
+			operation, stage = "token_release", "session_lookup"
+		}
 		records, err := subject.logs.Records()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(records).To(ContainElement(SatisfyAll(
 			HaveKeyWithValue("token_exchange.failure_detail", "credential_source_unavailable"),
-			HaveKeyWithValue("token_exchange.failure_stage", "refresh"),
+			HaveKeyWithValue("token_exchange.failure_stage", stage),
 			HaveKeyWithValue("token_exchange.outcome", "infrastructure_error"),
 		)))
 	}

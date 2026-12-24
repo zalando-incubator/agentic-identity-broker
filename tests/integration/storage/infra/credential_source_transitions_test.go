@@ -310,8 +310,17 @@ func TestCredentialSourcePostgresTransitionsAndSessionIdentity(t *testing.T) {
 				require.Len(t, listed, 1)
 				active, err := h.sessions.ListActiveByPrincipal(h.ctx, session.Principal)
 				require.NoError(t, err)
-				require.Len(t, active, 1)
-				for _, projection := range []*storage.UserSession{get, find, listed[0], active[0]} {
+				projections := []*storage.UserSession{get, find, listed[0]}
+				if source == model.CredentialSourceStored {
+					// The recorded client ID differs from the stored one, so rule (a) of the
+					// Client-ID Invalidation makes the session unusable.
+					assert.Empty(t, active)
+					assert.True(t, find.ClientIdentitySuperseded)
+				} else {
+					require.Len(t, active, 1)
+					projections = append(projections, active[0])
+				}
+				for _, projection := range projections {
 					require.NotNil(t, projection.UpstreamClientID)
 					assert.Equal(t, identity, *projection.UpstreamClientID)
 					*projection.UpstreamClientID = "caller-mutation"

@@ -16,9 +16,14 @@ type ServiceRef struct {
 
 // AuthorizationRef holds resolved, credential-free agent and grant observation context.
 type AuthorizationRef struct {
-	Principal          id.Principal
-	AgentID            id.AgentID
-	GrantID            id.GrantID
+	// SubjectCategory is empty until the subject is classified.
+	SubjectCategory id.SubjectCategory
+	Principal       id.Principal
+	AgentID         id.AgentID
+	GrantID         id.GrantID
+	// GrantVersion and ServiceAccountID are set for an agent subject only, once known.
+	GrantVersion       int64
+	ServiceAccountID   id.ServiceAccountID
 	GrantUpdatedAt     time.Time
 	GrantValidUntil    time.Time
 	GrantHasValidUntil bool
@@ -78,10 +83,16 @@ type TokenExchangeResponse struct {
 	// Keys are permission set UUID strings, values are arrays of service UUID strings.
 	GrantedPermissionSets map[string][]string `json:"granted_permission_sets,omitempty"`
 
-	Principal     id.Principal     `json:"principal,omitempty"`
-	AgentID       string           `json:"agent_id,omitempty"`
-	Service       ServiceRef       `json:"-"`
-	Authorization AuthorizationRef `json:"-"`
+	Principal id.Principal `json:"principal,omitempty"`
+	AgentID   string       `json:"agent_id,omitempty"`
+	// SubjectCategory is set on every third-party exchange response and absent on impersonation.
+	SubjectCategory id.SubjectCategory `json:"subject_category,omitempty"`
+	// ExcessScopes are the scopes a handed-out service-account token carries beyond the effective
+	// scopes; recorded in the audit record, never rendered.
+	ExcessScopes   []string             `json:"-"`
+	Service        ServiceRef           `json:"-"`
+	Authorization  AuthorizationRef     `json:"-"`
+	PolicyDecision PolicyDecisionRecord `json:"-"`
 }
 
 // NewTokenExchangeResponse creates a new token exchange response.

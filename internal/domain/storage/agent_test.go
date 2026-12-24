@@ -881,3 +881,17 @@ func TestAgentObjectMetadata(t *testing.T) {
 		assert.NoError(t, reserved.Validate())
 	})
 }
+
+func TestAgent_LinksAccount(t *testing.T) {
+	serviceID, accountID := id.NewServiceID(), id.NewServiceAccountID()
+	agent := &Agent{ServiceAccountLinks: map[id.ServiceID]id.ServiceAccountID{serviceID: accountID}}
+	assert.True(t, agent.LinksAccount(serviceID, accountID))
+	assert.False(t, agent.LinksAccount(serviceID, id.NewServiceAccountID()), "a link to another account")
+	assert.False(t, agent.LinksAccount(id.NewServiceID(), accountID), "no link at that service")
+	assert.False(t, (&Agent{}).LinksAccount(serviceID, accountID), "unloaded or empty links")
+	linked, ok := agent.LinkedAccount(serviceID)
+	assert.True(t, ok)
+	assert.Equal(t, accountID, linked)
+	_, ok = agent.LinkedAccount(id.NewServiceID())
+	assert.False(t, ok)
+}

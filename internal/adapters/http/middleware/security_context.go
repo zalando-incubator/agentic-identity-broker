@@ -127,9 +127,28 @@ func actorFromContext(ctx context.Context) string {
 }
 
 // shouldDeferSecurityContextFinalization selects the machine-facing routes whose verified
-// actor and calling peer are known only after credential validation (ADR 033, ADR 048).
+// actor and calling peer are known only after credential validation (ADR 033, ADR 048):
+// token exchange, AuthZEN evaluation and approval create, sync and consume. Browser
+// approval routes keep immediate finalization.
 func shouldDeferSecurityContextFinalization(r *http.Request) bool {
-	return r.Method == http.MethodPost && (r.URL.Path == "/oauth2/token" || r.URL.Path == "/access/v1/evaluation")
+	path := r.URL.Path
+	switch r.Method {
+	case http.MethodPost:
+		return path == "/oauth2/token" || path == "/access/v1/evaluation" || path == "/api/approvals" || isApprovalConsumePath(path)
+	case http.MethodGet:
+		return path == "/api/approvals"
+	default:
+		return false
+	}
+}
+
+func isApprovalConsumePath(path string) bool {
+	approvalID, ok := strings.CutPrefix(path, "/api/approvals/")
+	if !ok {
+		return false
+	}
+	approvalID, ok = strings.CutSuffix(approvalID, "/consume")
+	return ok && approvalID != "" && !strings.Contains(approvalID, "/")
 }
 
 // FinalizeRequestSecurityContext finalizes a still-open deferred capture holder

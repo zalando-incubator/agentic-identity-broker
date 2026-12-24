@@ -16,6 +16,7 @@ import type { AgentDelegation } from '../../types/consent';
 import { Card } from '@design-system/components/data-display/Card';
 import { Stack } from '@design-system/components/layout/Stack';
 import { Avatar } from '@design-system/components/primitives/Avatar';
+import { AgentIcon } from '@components/icons/AgentIcon';
 import { Button } from '@design-system/components/primitives/Button';
 
 interface DelegationCardProps {
@@ -37,7 +38,7 @@ function DelegationCardComponent({
   onClick,
   onRevoke,
 }: DelegationCardProps) {
-  const { displayName, logoUrl, activeGrantCount, lastModifiedAt, expiresAt } =
+  const { displayName, iconSvg, activeGrantCount, lastModifiedAt, expiresAt } =
     delegation;
 
   // Format last modified time as relative (e.g., "2 days ago")
@@ -62,13 +63,17 @@ function DelegationCardComponent({
         {/* Agent logo, name, and arrow */}
         <Stack direction="row" gap="md" align="start">
           {/* Logo */}
-          <Avatar
-            src={logoUrl}
-            alt={`${displayName} logo`}
-            initials={displayName.charAt(0).toUpperCase()}
-            shape="rounded"
-            size="lg"
-            className="flex-shrink-0"
+          <AgentIcon
+            iconSvg={iconSvg}
+            className="w-12 h-12 rounded-md overflow-hidden"
+            fallback={
+              <Avatar
+                initials={displayName.charAt(0).toUpperCase()}
+                shape="rounded"
+                size="lg"
+                className="flex-shrink-0"
+              />
+            }
           />
 
           {/* Agent info */}
@@ -159,6 +164,7 @@ export const DelegationCard = memo(
     // Custom comparison: only re-render if delegation, onClick, or onRevoke changed
     return (
       prevProps.delegation.agentId === nextProps.delegation.agentId &&
+      prevProps.delegation.iconSvg === nextProps.delegation.iconSvg &&
       prevProps.delegation.lastModifiedAt ===
         nextProps.delegation.lastModifiedAt &&
       prevProps.delegation.activeGrantCount ===

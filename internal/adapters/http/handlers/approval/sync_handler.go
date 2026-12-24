@@ -160,13 +160,21 @@ func (h *SyncHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				timer := time.NewTimer(timeout)
 				defer timer.Stop()
 
-				select {
-				case <-ch:
-				case <-timer.C:
-					w.WriteHeader(http.StatusNotModified)
-					return
-				case <-r.Context().Done():
-					return
+				for currentVersion == clientVersion {
+					select {
+					case <-ch:
+						// Coalesced notifications can describe a version the client already has.
+						currentVersion, err = h.service.GetVersion(r.Context())
+						if err != nil {
+							writeError(w, http.StatusInternalServerError, "internal_error", "failed to get sync version")
+							return
+						}
+					case <-timer.C:
+						w.WriteHeader(http.StatusNotModified)
+						return
+					case <-r.Context().Done():
+						return
+					}
 				}
 			}
 		} else {

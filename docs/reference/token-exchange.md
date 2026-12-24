@@ -102,6 +102,314 @@ the user and agent. The grant must permit the agent to use the target service. W
 active, unexpired grant, the broker denies token exchange. This enforces consent at request
 time.
 
+## OPA third-party caller policy
+
+Select `token_exchange.authorization.type: opa` to authorize third-party token exchange,
+AuthZEN evaluation and approval create/sync with a dedicated OPA engine. CEL remains the
+default, and `cel+opa` combines both ([below](#cel-and-opa-together)). This engine is independent
+of impersonation and standalone ExtProc; it never falls back to CEL authorization. Signature, issuer, audience and lifetime validation, the human-subject
+boundary, CEL identity/extraction expressions, user delegation, coverage and provider-session
+checks remain mandatory. An OPA allow cannot bypass any of them.
+
+See [configuration sources, defaults and bounds](../configuration.md#token-exchange-caller-authorization)
+and the [configuration/bundle example](../../examples/config/token-exchange-opa.yaml).
+
+### Closed policy input
+
+For exchange and evaluation, these are the complete top-level members:
+
+| Member | Meaning |
+| --- | --- |
+| `type` | `token_exchange`. |
+| `operation` | Broker-set `exchange` for `POST /oauth2/token`, `evaluation` for `POST /access/v1/evaluation`; never taken from caller data. |
+| `version` | `{"ext_authz":"v3","encoding":"protojson"}`. |
+| `attributes.request.http` | Actual `method`, `path`, `protocol`, sanitized `headers`; `host` and `scheme` come from `server.enduser.public_url`. |
+| `parsed_path` | Percent-decoded path segments. |
+| `parsed_query` | Query values as string arrays; malformed queries fail with `invalid_request` before policy. |
+| `parsed_body` | Form values as sorted string arrays, with credential fields excluded; `null` for non-form bodies, including AuthZEN JSON. No raw body is included. |
+| `truncated_body` | Always `false`. |
+| `context` | Exactly the members below, with the stated conditional presence. |
+
+Headers are lower-cased and repeated values joined with `", "`. `authorization`,
+`proxy-authorization`, `cookie` and pseudo-headers are removed. Form fields `client_assertion`,
+`subject_token`, `actor_token`, `client_secret`, `refresh_token`, `code` and `code_verifier`
+are removed. Validated claim maps remain available, but raw credentials do not. Do not send
+secrets through other request fields or put them in labels.
+
+| Context member | Presence and shape |
+| --- | --- |
+| `client_assertion` | Always: validated assertion claim map, with existing CEL-equivalent types and missing-claim semantics. |
+| `subject_token` | Always: validated subject claim map, with the same type semantics. |
+| `subject_category` | Always: `human`, or `agent` when the agent-subject detector matches; see [agent-subject token exchange](../api/enduser-api.md#agent-subject-token-exchange). |
+| `request` | Always: `{resource, grant_type, scope, principal, agent_id}`; resource is the raw caller value, identity is extracted, and evaluation scope is `""`. |
+| `service` | Always: `{id, canonical_id?, resource_uri, labels}` from the resource-resolved Service; URI is normalized, empty labels are `{}`. |
+| `agent` | Only if loaded: `{id, canonical_id?, external_id?, labels}` from the resolved Agent; external ID is literal and empty labels are `{}`. |
+| `principal` | Delegation resolved, human subject only: string equal to the permit's `subject.id`. An agent subject has no principal. |
+| `resource` | Delegation resolved: `{service_id, canonical_id?, resource_uri, scopes[]}`. |
+| `grant` | Delegation resolved: `{id, version?, updated_at, valid_until?}`; times are RFC 3339 UTC. `version` is the agent grant version, present for an agent subject only. |
+| `permission_sets` | Delegation resolved: `[{id, canonical_id?, services:[{id, canonical_id?, scopes[]}]}]`. |
+| `granted_capabilities` | Delegation resolved: `[{id, canonical_id}]`, de-duplicated and sorted by canonical ID. |
+
+The delegation members (`principal` for a human subject, `resource`, `grant`, `permission_sets`,
+`granted_capabilities`) appear **together or not at all**, only after Agent lookup, the optional
+AuthZEN Agent anchor match, unexpired grant, coverage and canonical service IDs resolve. For an
+agent subject, the agent's own grant, its account link and the account ceiling must also pass.
+A partially loaded grant never produces a partial delegation context. Optional unset members
+are omitted, not `null` or empty strings; scope and capability lists remain arrays, even empty.
+No annotations, Capability Group/Capability Object Metadata, `service_account`, `actor_token`,
+`subject_unverified`, availability flags or compatibility permission-set maps are added.
+The wire permit does not gain labels, claims, external ID or the policy's request/service members.
+
+**Target authority:** Match `context.service.id` and its normalized `resource_uri`, including
+when delegation is absent. When present, `context.resource.service_id` and `resource_uri` match
+the Service; `context.resource.scopes` is the authoritative effective scope ceiling.
+`context.request.resource` and query/form resource spellings are informational, not authoritative
+target identifiers. Caller headers and bundled governance data cannot replace broker-resolved
+identity or labels.
+
+This synthetic exchange input has abbreviated validated claims; real input retains all validated
+claims. The example assumes claim extraction has resolved the Agent UUID:
+
+```json
+{
+  "type": "token_exchange",
+  "operation": "exchange",
+  "version": {"ext_authz": "v3", "encoding": "protojson"},
+  "attributes": {"request": {"http": {
+    "method": "POST", "path": "/oauth2/token", "protocol": "HTTP/1.1",
+    "host": "broker.example.com", "scheme": "https",
+    "headers": {"content-type": "application/x-www-form-urlencoded"}
+  }}},
+  "parsed_path": ["oauth2", "token"],
+  "parsed_query": {},
+  "parsed_body": {
+    "grant_type": ["urn:ietf:params:oauth:grant-type:token-exchange"],
+    "resource": ["https://mcp.platform.example.com"],
+    "subject_token_type": ["urn:ietf:params:oauth:token-type:access_token"],
+    "client_assertion_type": ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"]
+  },
+  "truncated_body": false,
+  "context": {
+    "client_assertion": {"sub": "system:serviceaccount:gateway:agentgateway"},
+    "subject_token": {"sub": "alice@example.com", "azp": "550e8400-e29b-41d4-a716-446655440000"},
+    "subject_category": "human",
+    "request": {
+      "resource": "https://mcp.platform.example.com",
+      "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+      "scope": "", "principal": "alice@example.com",
+      "agent_id": "550e8400-e29b-41d4-a716-446655440000"
+    },
+    "service": {
+      "id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "company-platform",
+      "resource_uri": "https://mcp.platform.example.com", "labels": {"environment": "production"}
+    },
+    "agent": {
+      "id": "550e8400-e29b-41d4-a716-446655440000", "canonical_id": "inventory-assistant",
+      "external_id": "inventory-agent", "labels": {"application": "inventory-assistant"}
+    },
+    "principal": "alice@example.com",
+    "resource": {
+      "service_id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "company-platform",
+      "resource_uri": "https://mcp.platform.example.com", "scopes": ["platform.read"]
+    },
+    "grant": {
+      "id": "990e8400-e29b-41d4-a716-446655440020",
+      "updated_at": "2026-12-01T09:00:00Z", "valid_until": "2027-03-01T00:00:00Z"
+    },
+    "permission_sets": [{
+      "id": "770e8400-e29b-41d4-a716-446655440001", "canonical_id": "platform-reader",
+      "services": [{"id": "880e8400-e29b-41d4-a716-446655440010", "canonical_id": "company-platform", "scopes": ["platform.read"]}]
+    }],
+    "granted_capabilities": [{"id": "9a7e0000-0000-4000-8000-000000000001", "canonical_id": "platform-read"}]
+  }
+}
+```
+
+### Default-deny governance policy
+
+This policy matches the [runnable local example](../../examples/config/opa/token-exchange/local/governance.rego).
+Governance data is bundled, for example
+`{"cmdb":{"applications":{"inventory-assistant":{"status":"approved"}}}}`;
+`data.cmdb` is not a live CMDB connection. The production branch requires the Agent's application
+label to select an approved record. A missing environment label denies (Rego's missing value
+is undefined, not a non-production value). The non-production branch accepts any present value
+other than `production`; use an explicit environment allowlist if that is too broad for your policy.
+
+```rego
+package aib.broker.token_exchange
+
+import rego.v1
+
+default result := {"action": "deny"}
+
+trusted_gateway if input.context.client_assertion.sub == "system:serviceaccount:gateway:agentgateway"
+
+result := {"action": "allow"} if {
+    input.type == "tool_approval"
+    trusted_gateway
+}
+
+result := {"action": "allow"} if {
+    input.type == "token_exchange"
+    trusted_gateway
+    input.context.service.labels.environment != "production"
+}
+
+result := {"action": "allow"} if {
+    input.type == "token_exchange"
+    trusted_gateway
+    input.context.service.labels.environment == "production"
+    app := data.cmdb.applications[input.context.agent.labels.application]
+    app.status == "approved"
+}
+```
+
+**Approval branch:** Create and sync use `type: tool_approval`, with top-level `operation` `create` or `sync`.
+Their `context` contains exactly `client_assertion`, `subject_token` and `request`.
+Create has validated human subject claims; sync has `subject_token: {}`. The request map has
+`grant_type: approval_create` or `approval_sync`, empty `resource`/`scope`, and extracted
+`principal`/`agent_id` where known. For sync, `request.principal` is the caller's query filter,
+not an authenticated user. There is no Service, Agent or delegation lookup.
+The real approval envelope is retained, except `x-client-assertion` is also removed
+case-insensitively; neither credential header nor the JSON body reaches policy.
+Deny returns the existing `401 unauthorized` / `client assertion not authorized`; invalid or
+failed policy evaluation returns `503 service_unavailable`. A token-exchange-only default-deny
+policy therefore denies approval create/sync. Approval consume is subject-token-only human
+authentication, with no assertion or caller-policy evaluation; ownership and existing 401/403/503
+outcomes are unchanged. See [approval examples](../api/approval-endpoints.md#authentication).
+
+### Decisions and held errors
+
+Only exactly one object with string `action: allow` or `action: deny` is valid. Other object
+members are ignored, never returned or exported. Undefined, multiple results, non-object,
+missing/non-string action or another action (including `approval_required`) is an invalid
+decision, not a denial or approval request. Strict built-in errors, evaluation errors, deadline
+expiry and cancellation are evaluation failures. A disconnected caller has no response guarantee.
+
+Credentials and identity are checked first, then the resource resolves to a Service. An
+unregistered resource returns `400 invalid_target` before policy; a resource-repository failure
+returns 500. Registration is intentionally visible to credential-validated callers, unlike held
+grant state. The broker then attempts Agent/anchor/grant/coverage/canonical-ID resolution,
+holds the first failure unchanged, skips subsequent resolution steps, and evaluates policy once.
+
+| Policy result | Token exchange | AuthZEN evaluation |
+| --- | --- | --- |
+| Deny, with or without held failure | `403 access_denied`, `privileged client authorization failed`, no `error_uri`; an agent subject's body adds `"subject_category":"agent"`, as for every agent-subject denial. Diagnostic `client_authorization/client_policy_denied`. | `200 {"decision":false,"context":{"subject_category":"human","reason_admin":{"code":"client_policy_denied"}}}` (or `agent`), `Cache-Control: no-store`; no consent URL or grant details. |
+| Invalid decision, with or without held failure | `500 server_error`; diagnostic `client_authorization/opa_decision_invalid`. | `503` error response, `Cache-Control: no-store`, not a decision. |
+| Evaluation failure, timeout or cancellation | `500 server_error`; diagnostic `client_authorization/opa_evaluation_failed`. | Same 503 error response, not a decision. |
+| Allow with held failure | Original error unchanged, including any existing recovery URI (for example missing grant). | Original consent denial or 400/500 failure classification. |
+| Allow with resolved delegation | Continue session lookup, refresh and scope checks; no automatic issuance. | Existing credential-free permit with the same Grant Context. |
+
+Deny/fault hides post-Service failures regardless of whether a grant exists; this is response-content
+non-disclosure, not a constant-time guarantee. No provider credentials are accessed before allow.
+With type `cel`, CEL runs before resource resolution. See [end-user response examples](../api/enduser-api.md#third-party-caller-policy-end-user-api-330).
+
+### CEL and OPA together
+
+With `token_exchange.authorization.type: cel+opa`, the CEL expression runs first, before resource
+resolution. The OPA decision runs only if CEL allows, after resolution. Both must allow. Each stage
+keeps the responses of its engine:
+
+| Result | Token exchange | AuthZEN evaluation | Approval create and sync |
+| --- | --- | --- | --- |
+| CEL rejects | `403 access_denied`, `token exchange is not authorized`; for an agent subject, `privileged client authorization denied by CEL policy` with `"subject_category":"agent"` | `403 forbidden` | `401 unauthorized` |
+| CEL error or timeout | `500 server_error` | `500 server_error` | `503 service_unavailable` |
+| CEL allows, query string cannot be decoded | `400 invalid_request` | `400 invalid_request` | `400 invalid_request` |
+| CEL allows, resource not registered | `400 invalid_target` | `400 invalid_request` | — |
+| OPA denies | `403 access_denied`, `privileged client authorization failed`, no `error_uri` | `200` with `"decision": false` and `client_policy_denied` | `401 unauthorized` |
+| OPA has no valid decision, fails or times out | `500 server_error` | `503 server_error` | `503 service_unavailable` |
+| Both allow | Continues; a held failure is returned unchanged | Permit, or the held failure | Continues |
+
+A caller that CEL rejects does not learn whether a resource is registered. The OPA input is the
+same as with type `opa`: it contains neither the CEL result nor the policy type. The OPA policy can
+only remove access that CEL allows.
+
+To build the OPA input, the broker reads the canonical IDs of the granted services, as with type
+`opa`. If this read fails, the exchange fails, also with an OPA policy that always allows.
+
+### Policy audit attributes
+
+The audit records of token exchange and AuthZEN evaluation state which policy engine decided. For
+approval create and sync, only the records of a caller-policy denial or failure do:
+
+| Attribute | Value |
+| --- | --- |
+| `authorization_engine` | The engine evaluated last: `cel` or `opa`. With `cel+opa`, `opa` means that CEL allowed and the OPA stage was reached. |
+| `policy_label`, `policy_admission_id` | The policy revision that the OPA stage used. With `authorization_engine: cel` they are absent. If OPA was reached without an admitted revision, they are empty or absent. |
+
+The records contain no expression, claims or policy content.
+
+### Exchange/evaluation authority and parity
+
+Use `context` for equivalent decisions across exchange and evaluation: equivalent extracted
+identities, resource, empty requested scope, unchanged broker state and the same policy/data
+revision yield the same context. This is not a cross-request atomic snapshot guarantee.
+The envelope always describes the **actual** endpoint: evaluation has JSON content type,
+`parsed_path: ["access","v1","evaluation"]` and `parsed_body: null`; exchange has a form body
+and `parsed_path: ["oauth2","token"]`. Headers and query/form values can also differ.
+For deliberate operation-specific policy use the broker-set `operation`, not inferred paths.
+
+Each decision authorizes only its operation: evaluation permits delegation; exchange permits
+issuance. Neither allow overrides the other's denial or fault:
+
+- **Exchange allows; evaluation denies:** the token response is not a delegation permit;
+  enabled ExtProc must not forward without a valid permit.
+- **Evaluation allows; exchange denies:** the permit does not authorize token issuance or
+  override the exchange denial/fault; ExtProc must not forward.
+
+One bounded exception applies to faults, not denials. An exchange fault is `500 server_error`,
+which ExtProc cannot tell apart from a broker outage. With an unexpired permit, ExtProc may then
+serve its cached token for the same request identity, issued by an earlier allowed exchange, until
+the stale window of that cached result ends (the token lifetime plus a short cooldown, capped by
+the exchange cache's maximum TTL). This is the existing stale fallback, unchanged by OPA. An
+explicit deny is `403 access_denied`, which is authoritative: ExtProc removes the cached token, so
+a later fault cannot fall back to it. Only a request that was already waiting on an earlier failed
+exchange can still forward the token that exchange captured, until its fallback deadline.
+
+ExtProc still requires an unexpired permit, successful identity-compatible exchange and all
+remaining local policy/approval controls. An allow at either broker endpoint is not a promise
+that the other endpoint or the gateway will allow.
+
+### Label trust, revisions and freshness
+
+Agent/Service labels come only from the current request's broker object lookups. Admin writers
+of those objects are authorization-policy authorities when policies use labels. Labels must not
+contain secrets; annotations are excluded, and labels do not automatically become token claims.
+A write completed before its object lookup is visible; a later racing write may affect only a
+later request. One admitted immutable policy/data revision is pinned per decision, with no mixed
+policy/data inside it. There is no atomic snapshot across separate object lookups and policy
+admission, nor a wall-clock freshness bound on in-flight requests.
+
+Managed governance updates follow bundle polling and admission; no request-time CMDB fetch or
+policy-time networking is allowed. The [restricted bootstrap and built-ins](#opa-impersonation-policies)
+apply here too: decision logs are disabled, `http.send` and other prohibited nondeterministic
+built-ins are rejected; the existing `time.now_ns` and `io.jwt.decode_verify` exceptions remain.
+Candidates must contain all configured bundles and the exact configured decision rule.
+Rejected replacements or failed downloads retain the last admitted revision **without a new
+maximum-age cutoff**, so it can become stale. Local bundles are admitted once at startup;
+policy/data changes require restart. The two broker engines update independently.
+
+Existing ExtProc permits may be reused until their **original expiry**, at most 60 seconds
+(and bounded by grant expiry and ExtProc's configured staleness), even after a newly denying
+revision or label write. Updates neither extend that expiry nor add a revision/label cache key
+or change identity-compatible result binding. Policy/data and label changes do **not**
+automatically revoke issued tokens, including provider credentials already delivered.
+
+### Coordinated ExtProc compatibility
+
+Use an ExtProc version that recognizes the End-User API 3.3.0 caller-policy-denial variant when
+enabling this broker OPA policy with grant context. Older consumers may treat its no-consent
+denial as an invalid response/503 rather than the intended terminal 403; it is not consent recovery.
+On both header-only and body-bearing paths, updated ExtProc recognizes exactly
+`client_policy_denied` with a `subject_category` and without `reason_user` and returns `403 access_denied`, description
+`privileged client authorization failed`, `Cache-Control: no-store`, no `error_uri` and no
+`WWW-Authenticate`. It takes precedence over concurrent resolution/exchange errors, adds no
+consent link, caches no denial, and performs no local OPA, approval lookup/consume, upstream
+forwarding or stale fallback after denial. Agent denials keep their own handling; any other denial
+without consent recovery remains `invalid_response`/503. Disabled mode and ordinary consent-denial
+behavior are unchanged.
+See [AuthZEN consumer examples](../api/authzen-evaluation.md#terminal-caller-policy-denial).
+
 ## Third-party token exchange request
 
 `POST /oauth2/token` with `Content-Type: application/x-www-form-urlencoded`. This section
@@ -223,7 +531,7 @@ Descriptions are credential-free summaries, not stable diagnostic identifiers. C
 | 400 | `invalid_target` | The `resource` matches no configured service, or repeated resource values identify distinct targets. |
 | 400 | `invalid_grant` | Rejected subject credentials, a missing or unusable provider session, or human impersonation consent that is not ready. |
 | 401 | `invalid_client` | The `client_assertion` (or broker credentials) cannot be verified. |
-| 403 | `access_denied` | Missing, expired, or insufficient consent for third-party exchange, or CEL policy denial. |
+| 403 | `access_denied` | Missing, expired, or insufficient consent for third-party exchange, or selected CEL/OPA caller-policy denial (no consent recovery for policy denial). |
 | 500 | `server_error` | Configuration or infrastructure failure, including ambiguous registered resources. |
 
 ### 400 invalid_request
@@ -290,9 +598,14 @@ can also be expired or have no broker audience.
 }
 ```
 
-Missing, revoked, expired, empty, stale, or insufficient grants return `access_denied` with the agent consent-management `error_uri`.
+Missing, revoked, expired, empty, stale, or insufficient grants return `access_denied` with the agent consent-management `error_uri`. For an agent subject they return `access_denied` without `error_uri` (see Agent-subject denials).
 The broker denies these requests before token-vault access. A false CEL policy also returns `access_denied`, without a consent recovery URI.
 CEL compilation or configuration failure instead returns `server_error`.
+Missing, revoked, expired, empty, stale, or insufficient grants return `access_denied` with the agent consent-management `error_uri`.
+The broker denies these requests before token-vault access. A false CEL policy or OPA deny also
+returns `access_denied`, without a consent recovery URI. Under OPA, only policy allow releases
+held grant errors; deny hides them. With `cel+opa`, this applies to the OPA stage. Invalid/failing OPA decisions and CEL compilation or
+configuration failure instead return `server_error`.
 
 ### 500 server_error
 
@@ -313,7 +626,7 @@ Logs, spans, and metrics use the following bounded attributes:
 | `token_exchange.failure_stage` | `request_validation`, `exchange_routing`, `subject_validation`, `client_validation`, `identity_resolution`, `client_authorization`, `resource_resolution`, `grant_authorization`, `session_lookup`, `refresh`, `scope_validation`, `response_write` |
 | `token_exchange.failure_detail` | Typed origin detail; unknown failures use `internal_unclassified` at the known stage |
 | `token_exchange.recovery_action` | `reconsent`, `reauthenticate`, `fix_configuration`, `retry`, `none` |
-| `token_exchange.recovery_target` | `consent`, `subject_identity`, `calling_client`, `provider_session`, `broker_configuration`, `none` |
+| `token_exchange.recovery_target` | `consent`, `agent_delegation`, `service_account`, `subject_identity`, `calling_client`, `provider_session`, `broker_configuration`, `none` |
 | `token_exchange.exchange_kind` | `third_party`, `impersonation`. ExtProc uses `unknown` when the broker profile is not observable. |
 
 Successful logs and spans omit failure-only stage/detail fields. Successful metric observations use `none` for those fields.
@@ -341,6 +654,22 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 
 `grant_missing` and `grant_expired` retain their existing meanings. An originally empty scope union remains covered. `RequireAllScopes` bypasses the ceiling; an agent with no service requirements uses the permission-set union directly.
 
+#### Agent-subject denials
+
+For an agent subject, nobody can consent: an administrator repairs the agent's grant, its account link or the service account. Every agent-subject denial is `authorization_denied` with `fix_configuration`, never `reconsent`, and returns `access_denied` without `error_uri` and `scope`. `grant_missing`, `grant_expired` and the coverage details above keep their names and stage, with the recovery target `agent_delegation` instead of `consent`. These details are added:
+
+| Detail | Stage | Outcome | Recovery action | Recovery target | Meaning |
+|---|---|---|---|---|---|
+| `grant_stale` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The agent grant names a permission set or capability the agent no longer declares, or misses a currently mandatory one. |
+| `account_link_missing` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The agent links no service account for the requested service. |
+| `account_ceiling_exceeded` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The effective scopes are not within the linked account's ceiling. |
+| `account_kind_unsupported` | `grant_authorization` | `authorization_denied` | `fix_configuration` | `agent_delegation` | The linked account's kind cannot be used in this release. |
+| `account_not_ready` | `session_lookup` | `authorization_denied` | `fix_configuration` | `service_account` | The linked account's status is not `ready`, for example because its stored JWT has expired. Only the exchange checks it. |
+| `account_repository_unavailable` | `grant_authorization` or `session_lookup` | `infrastructure_error` | `retry` | `none` | The service account could not be read. |
+| `account_decryption_failed` | `session_lookup` | `infrastructure_error` | `fix_configuration` | `broker_configuration` | The stored credential could not be decrypted. |
+
+Service-account session read, encryption and persistence failures reuse the `session_*` details. `subject_category_unsupported` is produced only by the approval endpoints. The exchange kind stays `third_party`.
+
 Human impersonation uses different session diagnostics from third-party token-vault exchange. These consent conditions, and the shared grant details above, return `400 invalid_grant` with the consent `error_uri` and `reconsent` targeting `consent`. A repository error instead returns `500 server_error` with `grant_repository_unavailable` or `session_repository_unavailable` and no recovery URI.
 
 | Impersonation detail | Consent condition |
@@ -359,6 +688,7 @@ Provider client-authentication rejection instead indicates broker configuration 
 Credential-file availability failures use `credential_source_unavailable` with outcome `infrastructure_error` at the affected session stage.
 They return `server_error` without a recovery URI. Missing or mismatched established client identity instead uses `credential_identity_changed`, `reauth_required`, and `reauthenticate` targeting `provider_session`.
 Identity failures return `invalid_grant` with the same service-specific `error_uri` before provider authentication.
+A Client-ID Invalidation also uses `credential_identity_changed`: the session's established client ID is no longer current after an Admin API change of the service's client ID, or because the service's client-ID file holds a different value. The response is `400 invalid_grant` with the same recovery `error_uri`, even when the access token has not expired. The broker releases no token and sends no provider request until the user reconnects. A revert of the client ID does not restore the session.
 
 Session `OperationError` carries immutable operation/detail/kind/dependency/status/allowlisted-code metadata.
 Origin metadata maps to exchange diagnostics without inspecting error text.
@@ -498,16 +828,16 @@ The unverified-subject profile is a broker extension. A matching rule declares
 `verification: none`. It accepts an unsigned `alg:none` JWT as `subject_token`. It rejects
 signed JWSs on this path. It does not allow unsigned client assertions, actors, or signed
 subjects. A signed client assertion and the rule's authorization authorize caller-provided
-claims. On a CEL rule the predicate must reference `subject_token`, and must bind
+claims. On a `cel` or `cel+opa` rule the CEL predicate must reference `subject_token`, and must bind
 `subject_token.email` before the broker issues an email claim. On an OPA rule there is no such
 static check: the policy is the only control on the caller-asserted subject and email
 ([OPA impersonation policies](#opa-impersonation-policies)).
 
 ### Category eligibility
 
-`allowed_subject_categories` is rule-local: omission means `[human]`; `[agent]` permits only agents and `[human, agent]` permits both (either order). A request is agent-category only when its signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target UUID. An unsigned subject with that exact `sub` is agent-category on an OPA rule, and on a CEL rule only when the predicate binds `subject_token.sub`. A `sub` or extracted subject principal that is another registered agent's canonical UUID is rejected on every rule, without human fallback. Other subjects are human. No aliases, UUID normalization, principal-expression mapping or request category input selects agent issuance. Signed equality is ineligible on human-only/omitted rules even with active same-text delegation. Ineligibility falls through, and no eligible rule returns generic `403 access_denied` (`impersonation not permitted`) without `error_uri`.
+`allowed_subject_categories` is rule-local: omission means `[human]`; `[agent]` permits only agents and `[human, agent]` permits both (either order). A request is agent-category only when its signed subject credential verifies and its raw string `sub` exactly equals the audience-selected target UUID. An unsigned subject with that exact `sub` is agent-category on an OPA rule, and on a `cel` or `cel+opa` rule only when the predicate binds `subject_token.sub`. A `sub` or extracted subject principal that is another registered agent's canonical UUID is rejected on every rule, without human fallback. Other subjects are human. No aliases, UUID normalization, principal-expression mapping or request category input selects agent issuance. Signed equality is ineligible on human-only/omitted rules even with active same-text delegation. Ineligibility falls through, and no eligible rule returns generic `403 access_denied` (`impersonation not permitted`) without `error_uri`.
 
-Every principal extraction and the rule's authorization remain mandatory. Eligible agents skip the human consent check and credential email extraction, create no grant/session, and mint reserved `sub == agent_id == target UUID` with existing `act` and no category claim. Output email and audience remain policy-owned. Humans retain the extracted principal as minted subject and consent principal. Their consent status uses the same checks as local browser `/oauth2/authorize`: active grant, current declared permission sets, usable sessions for every included service, and mandatory service presence, usable sessions, and required scopes. Missing, expired, or stale grants and unmet service conditions are terminal consent denials. A denied human never retries as an agent. An unsigned rule may list `agent`, but only an unsigned subject with a target-matching `sub` on an OPA rule, or on a CEL rule whose predicate binds `subject_token.sub`, qualifies.
+Every principal extraction and the rule's authorization remain mandatory. Eligible agents skip the human consent check and credential email extraction, create no grant/session, and mint reserved `sub == agent_id == target UUID` with existing `act` and no category claim. Output email and audience remain policy-owned. Humans retain the extracted principal as minted subject and consent principal. Their consent status uses the same checks as local browser `/oauth2/authorize`: active grant, current declared permission sets, usable sessions for every included service, and mandatory service presence, usable sessions, and required scopes. Missing, expired, or stale grants and unmet service conditions are terminal consent denials. A denied human never retries as an agent. An unsigned rule may list `agent`, but only an unsigned subject with a target-matching `sub` on an OPA rule, or on a `cel` or `cel+opa` rule whose predicate binds `subject_token.sub`, qualifies.
 
 ### Response and errors
 
@@ -584,17 +914,22 @@ The event records `invalid_request` and the resolved target, without unvalidated
 Separate token-exchange diagnostic fields distinguish missing and expired grants.
 The event excludes routing audiences, issuer URLs, free-form failure categories, credentials, issued access tokens, and signing keys.
 
-Rules decided by OPA add `authorization_engine` (`cel` or `opa`), and for OPA
-`policy_label` and `policy_admission_id`, which identify the deciding policy revision even
-when bundle manifest revisions are empty or reused.
+After a rule's authorization starts, the event also contains `authorization_engine`, the engine that
+the rule evaluated last (`cel` or `opa`). If the rule used an OPA policy revision, `policy_label` and
+`policy_admission_id` identify it, even when bundle manifest revisions are empty or reused. A
+`cel+opa` rule that its CEL predicate rejects records `cel` and no revision.
+
+One request produces one event. If no rule matches, the event describes the first rule whose failure
+has the returned error code. Its engine and revision are those of that rule, even if a later rule
+reached OPA.
 
 See [Configuration](/docs/configuration) and
 `examples/config/impersonation.yaml` for operator setup and examples.
 
 ### OPA impersonation policies
 
-Each rule selects `authorization.type: cel` or `opa`. Every OPA rule decides through one engine
-configured under `oauth2_authorization_server.impersonation.opa` ([configuration](../configuration.md#opa-impersonation-policies),
+Each rule selects `authorization.type: cel`, `opa` or `cel+opa`. Every rule with type `opa` or
+`cel+opa` decides through one engine configured under `oauth2_authorization_server.impersonation.opa` ([configuration](../configuration.md#opa-impersonation-policies),
 `examples/config/impersonation-opa.yaml`). OPA replaces only the rule's authorization
 predicate. Credential validation, audience absence, category eligibility, cross-agent
 rejection, human consent, scope checks, and minting still apply, in the same order.
@@ -616,6 +951,20 @@ deny, and it also stops later rules. ExtProc treats the same documents different
 is a deny there, and `approval_required` starts an approval), so a bundle shared with ExtProc
 puts impersonation decisions in a package of their own.
 
+**CEL and OPA in one rule.** A `cel+opa` rule evaluates its CEL predicate first and its OPA decision
+only if the predicate is true. The rule matches only if both allow:
+
+| Result | Effect |
+| --- | --- |
+| CEL false | The rule does not match, without an OPA decision; later rules are tried |
+| CEL error or timeout | `500 server_error`; later rules are not tried |
+| CEL true, then OPA | The table above |
+
+The broker checks the bindings of the CEL predicate as on a `cel` rule: it must reference an unsigned
+subject and the token of each role without an audience, and it must bind `subject_token.email` or
+`subject_token.sub` before the broker issues an unverified email or accepts an unsigned agent
+subject. A reference in the Rego policy does not count.
+
 **Input.** The input is Envoy-compatible: `attributes.request.http` (`method`, `path`,
 `protocol`, `headers` with lower-case names and repeated values joined with `, `, and `host`
 and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parsed_query`, and
@@ -631,8 +980,8 @@ and `scheme` from `server.enduser.public_url`), `version`, `parsed_path`, `parse
 
 `parsed_body` is the parsed form without `client_assertion`, `actor_token`, `subject_token`,
 `client_secret`, `refresh_token`, `code`, and `code_verifier`, and `null` for any other
-content type. A query string that does not parse returns `400 invalid_request` when an OPA rule
-is reached, and later rules do not run. The `authorization`, `proxy-authorization`, and
+content type. A query string that does not parse returns `400 invalid_request` when the OPA
+decision of a rule is reached, and later rules do not run. The `authorization`, `proxy-authorization`, and
 `cookie` headers are removed.
 
 **Target labels.** Policies may check `input.context.agent.labels.application == "inventory-api"` instead of maintaining a separate External ID-to-application map. Labels keep their literal keys and string values, including empty values. A missing key makes that condition undefined, so keep an explicit default-deny decision. Labels always come from the target Agent as registered in the broker; caller claims, headers, form fields and bundles cannot supply or override them. A label change made through the Admin API applies to later token requests and does not revoke issued tokens.
@@ -668,7 +1017,7 @@ members (`principal`, `resource`, `grant`, `permission_sets`, `granted_permissio
 decision reaches, rejects the revision before it activates, so the call never runs. `print` is
 disabled. External governance data reaches the policy only through bundles; target labels come from the broker's Agent registry.
 
-**Exceptional credential modes.** On an OPA rule the broker does not check which token maps the
+**Exceptional credential modes.** On a rule with type `opa` the broker does not check which token maps the
 policy reads. The operator's policy is the only control on:
 
 - an unsigned subject (`verification: none`): constrain `context.subject_token`, including
@@ -683,13 +1032,15 @@ another registered agent's UUID is still a rejected cross-agent request.
 
 **Rule order.** Rules stay first-match: after an explicit OPA deny a later rule can still
 authorize the request, so apply a universal governance restriction to every rule that could
-permit the request. A request that falls through N OPA rules can wait up to the sum of their
-`evaluation_timeout` values. Every OPA rule of one request decides on the same revision.
+permit the request. A request that falls through several rules can wait up to the sum of their
+`evaluation_timeout` values; a `cel+opa` rule adds both of its values. All OPA decisions of one
+request use the same revision. These sums cover policy evaluation only: principal extraction,
+credential validation and other work add time.
 
 **Managed revisions.** After each bundle activation the broker builds a candidate revision from
 the activated policy and data, checks the built-ins, requires every configured bundle in the
-same snapshot, and admits it only if every OPA rule's decision rule exists. Admission is
-all-or-nothing for all OPA rules. A rejected candidate, a failed download, or an unreadable
+same snapshot, and admits it only if the decision rule of every rule with type `opa` or `cel+opa`
+exists. Admission is all-or-nothing for all of these rules. A rejected candidate, a failed download, or an unreadable
 token keeps the last admitted revision, with no maximum age, so policy can grow stale while
 updates fail. A rejected bundle blocks updates of other bundles until it is republished,
 because every later candidate contains it. Each broker instance activates updates on its own
@@ -713,20 +1064,20 @@ receives no response.
 
 ## Agent-subject boundary
 
-Third-party exchange evaluates `token_exchange.claim_extraction.agent_subject_expression` after validated principal extraction and security capture finalization, before agent extraction, authorization, resources, grants or sessions. The default is:
+Third-party exchange and the delegation check evaluate `token_exchange.claim_extraction.agent_subject_expression` after validated principal extraction, before authorization, resources, grants or sessions. The default is:
 
 ```cel
 has(subject_token.sub) && has(subject_token.agent_id) && subject_token.sub == subject_token.agent_id
 ```
 
-A matching result returns `403 access_denied`, description `agent-subject tokens cannot be exchanged for third-party service tokens`, with no `error_uri` or human grant/session/provider access, even with same-text human state. Default detection also rejects equal-claim legacy, mapped-principal/unsigned human and trusted external issuer tokens. An evaluation error/timeout returns `500 server_error` (`identity_resolution/cel_evaluation_failed`); dynamic non-boolean output returns `500 server_error` (`identity_resolution/cel_configuration`). Neither is treated as false or consults human state. Compilation errors, static output types other than boolean/dynamic, and expressions that do not reference `subject_token.sub` fail startup.
+A matching result takes the agent-subject path: the agent's own grant, account link and the linked account's ceiling decide, with no human grant/session/provider access, even with same-text human state (see Agent-subject denials). Default detection also matches equal-claim legacy, mapped-principal/unsigned human and trusted external issuer tokens; such a token needs an agent grant and an account link to receive anything. An evaluation error/timeout returns `500 server_error` (`identity_resolution/cel_evaluation_failed`); dynamic non-boolean output returns `500 server_error` (`identity_resolution/cel_configuration`). Neither is treated as false or consults human state. Compilation errors, static output types other than boolean/dynamic, and expressions that do not reference `subject_token.sub` fail startup.
 
-A non-empty override **replaces the default entirely**. A configured expression must reference `subject_token.sub` (field selection, `has()`, or `subject_token["sub"]`); otherwise startup fails with a CEL configuration error, so `false`, `true`, or an `azp`-only comparison cannot be configured. Operators must retain broker agent-token matching, for example by preserving the default as a disjunct. **A non-matching override that references `sub`, such as `has(subject_token.sub) && subject_token.sub == 'nobody'`, removes categorical rejection and same-text human-credential isolation.** Existing checks can then read human grants/sessions and return consent errors. This is not supported third-party agent identity or guaranteed exchange success.
+A non-empty override **replaces the default entirely**. A configured expression must reference `subject_token.sub` (field selection, `has()`, or `subject_token["sub"]`); otherwise startup fails with a CEL configuration error, so `false`, `true`, or an `azp`-only comparison cannot be configured. Operators must retain broker agent-token matching, for example by preserving the default as a disjunct. **A non-matching override that references `sub`, such as `has(subject_token.sub) && subject_token.sub == 'nobody'`, sends those tokens down the human path and removes the agent-subject path and same-text human-credential isolation for them.** Existing checks can then read human grants/sessions and return consent errors; such a token never receives a service-account token.
 
 | Diagnostic detail | Failure stage | Exchange kind | External result |
 | --- | --- | --- | --- |
 | `subject_category_ineligible` | `client_authorization` | `impersonation` | Rule fall-through; no match is generic `403 access_denied`, no `error_uri` |
-| `subject_category_unsupported` | `identity_resolution` | `third_party` | `403 access_denied`, no `error_uri` |
+| `subject_category_unsupported` | `identity_resolution` | approval endpoints only | `403 forbidden` |
 | `opa_decision_invalid` | `client_authorization` | `impersonation` | `500 server_error`; later rules are not tried |
 | `opa_evaluation_failed` | `client_authorization` | `impersonation` | `500 server_error`; later rules are not tried |
 
@@ -741,7 +1092,8 @@ matter most:
 - **Claim extraction** — CEL expressions get the principal and agent identifier from the
   subject token.
 - **Authorization** — A CEL expression evaluates `client_assertion` claims. It determines
-  whether a privileged client can exchange a token.
+  whether a privileged client can exchange a token. An [OPA policy](#opa-third-party-caller-policy)
+  can replace the CEL expression or [follow it](#cel-and-opa-together).
 
 ```yaml
 token_exchange:

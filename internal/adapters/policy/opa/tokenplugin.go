@@ -3,6 +3,7 @@ package opa
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/open-policy-agent/opa/v1/plugins"
@@ -78,6 +79,9 @@ func (p *tokenPlugin) Prepare(req *http.Request) error {
 			}
 		}
 		p.telemetry.tokenUnavailable(reason)
+		if p.telemetry.consumer.tokenExchange() {
+			return fmt.Errorf("%s.plugins.%s.path: %w", p.telemetry.consumer.ConfigField, tokenPluginName, errTokenUnavailable)
+		}
 		return errTokenUnavailable
 	}
 	req.Header.Set("Authorization", p.cfg.scheme+" "+token)

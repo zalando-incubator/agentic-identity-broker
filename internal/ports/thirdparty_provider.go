@@ -3,6 +3,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -40,6 +41,13 @@ type ThirdpartyOAuth2ProviderRepository interface {
 	// GetByIDs retrieves existing providers once per ID, in requested order; missing IDs are omitted.
 	GetByIDs(ctx context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error)
 	Update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64) error
+	// UpdateWithClientIdentityChange applies Update with a required expected version. In the same
+	// transaction it increments client_identity_epoch and appends one ClientIdentityChange
+	// {epoch: new epoch, client_id: current, changed_at: changedAt}. It writes no session row and
+	// takes no session lock. On success it sets entity.ClientIdentityEpoch. Any error leaves the
+	// service and its history unchanged.
+	UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity,
+		expectedVersion int64, current id.ClientID, changedAt time.Time) error
 	Delete(ctx context.Context, id id.ServiceID) error
 	List(ctx context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error)
 	FindByProtectedResource(ctx context.Context, resourceURI string) (*model.ThirdpartyOAuth2ProviderEntity, error)

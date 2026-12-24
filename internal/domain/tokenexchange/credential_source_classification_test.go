@@ -143,7 +143,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 
 			agentID, svcID, psID := id.NewAgentID(), id.NewServiceID(), id.NewPermissionSetID()
 			canonicalID := "filesystem-provider"
-			repo := &resolvingServiceRepository{MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
+			repo := &resolvingServiceRepository{MockServiceRepository: MockServiceRepository{service: &model.ThirdpartyOAuth2ProviderEntity{
 				ID: svcID, CanonicalID: &canonicalID, DisplayName: "Example Service",
 				CredentialSource: model.CredentialSourceFilesystem, Secret: model.NewAbsentSecret(),
 				ProtectedResources: []string{"https://api.example.com/resource"},
@@ -175,6 +175,15 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 			}}
 			if tc.missingIdentity {
 				sessionRepo.session.UpstreamClientID = nil
+			}
+			sessionRepo.binding = &storagedomain.LockedServiceState{CredentialSource: model.CredentialSourceFilesystem, CanonicalID: &canonicalID}
+			// Token release reads the client-ID file and compares it before it refreshes, so
+			// client-ID file failures and identity differences stop at release (FR-005).
+			identityChanged := tc.missingIdentity || tc.mismatchedIdentity
+			atRelease := identityChanged || tc.sourceReason == model.CredentialSourceReasonMissingBinding || strings.HasPrefix(tc.fileProblem, "client_id")
+			wantStage, wantOperation, wantEventOperation := StageRefresh, oauth2session.OperationRefresh, "refresh"
+			if atRelease {
+				wantStage, wantOperation, wantEventOperation = StageSessionLookup, oauth2session.OperationSessionLookup, "token_release"
 			}
 			config := oauth2session.DefaultConfig()
 			config.CallbackBaseURL = "https://broker.example.com"
@@ -250,12 +259,20 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				}
 				diagnostic := tokenErr.Diagnostic()
 				assert.Equal(t, wantDetail, diagnostic.Detail())
-				assert.Equal(t, StageRefresh, diagnostic.Stage())
+				assert.Equal(t, wantStage, diagnostic.Stage())
 				assert.Equal(t, wantOutcome, diagnostic.Outcome())
 				assert.Equal(t, wantAction, diagnostic.RecoveryAction())
 				assert.Equal(t, wantTarget, diagnostic.RecoveryTarget())
 				assert.Equal(t, ExchangeThirdParty, diagnostic.ExchangeKind())
-				if tc.sourceReason != "" {
+				if identityChanged {
+					require.ErrorIs(t, err, oauth2session.ErrClientIDInvalidated)
+					require.NotErrorIs(t, err, model.ErrCredentialSourceUnavailable)
+					var operationErr *oauth2session.OperationError
+					require.ErrorAs(t, err, &operationErr)
+					assert.Equal(t, wantOperation, operationErr.Metadata().Operation())
+					assert.Equal(t, oauth2session.DetailClientIDInvalidated, operationErr.Metadata().Detail())
+					assert.NotNil(t, sessionRepo.session.ClientIDInvalidatedAt, "a file-detected difference is persisted")
+				} else if tc.sourceReason != "" {
 					require.ErrorIs(t, err, model.ErrCredentialSourceUnavailable)
 					require.NotErrorIs(t, err, oauth2session.ErrRefreshFailed)
 					require.NotErrorIs(t, err, oauth2session.ErrRefreshRejected)
@@ -265,7 +282,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 					}
 					var operationErr *oauth2session.OperationError
 					require.ErrorAs(t, err, &operationErr)
-					assert.Equal(t, oauth2session.OperationRefresh, operationErr.Metadata().Operation())
+					assert.Equal(t, wantOperation, operationErr.Metadata().Operation())
 					assert.Equal(t, oauth2session.DetailCredentialSourceUnavailable, operationErr.Metadata().Detail())
 					assert.Equal(t, oauth2session.KindInfrastructure, operationErr.Metadata().Kind())
 					assert.Equal(t, oauth2session.DependencyCredentialSource, operationErr.Metadata().Dependency())
@@ -318,7 +335,7 @@ func TestExchange_AutomaticRefreshCredentialSourceClassification(t *testing.T) {
 				}
 				eventNames = append(eventNames, event)
 				assert.Equal(t, svcID.String(), entry["service_id"])
-				assert.Equal(t, "refresh", entry["operation"])
+				assert.Equal(t, wantEventOperation, entry["operation"])
 				switch event {
 				case "session.oauth2.credential_files_used":
 					assert.Equal(t, "used", entry["outcome"])

@@ -541,7 +541,7 @@ func TestRunRejectsMemoryStorageBackend(t *testing.T) {
 	require.Contains(t, err.Error(), "in-memory storage backend has been removed")
 }
 
-func TestRunServesLivenessWhileTheImpersonationPolicyIsPendingAndExitsAtTheBound(t *testing.T) {
+func TestRunServesLivenessWhileThePolicyIsPendingAndExitsAtTheBound(t *testing.T) {
 	useFakeCLIStorage(t)
 	enduserPort := freeBrokerPort(t)
 	adminPort := freeBrokerPort(t)

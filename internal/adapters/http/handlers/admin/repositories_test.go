@@ -79,6 +79,15 @@ func (r *adminProviderRepository) Update(_ context.Context, service *model.Third
 	return nil
 }
 
+func (r *adminProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, service *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, _ id.ClientID, _ time.Time) error {
+	if err := r.Update(ctx, service, &expectedVersion); err != nil {
+		return err
+	}
+	service.ClientIdentityEpoch = r.services[service.ID].ClientIdentityEpoch + 1
+	r.services[service.ID] = service.Copy()
+	return nil
+}
+
 type metadataAgentRepository struct {
 	ports.AgentRepository
 	agents []*storage.Agent

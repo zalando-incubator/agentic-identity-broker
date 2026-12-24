@@ -143,6 +143,14 @@ func agentSessionInsertSQL(principal string) string {
 		VALUES ('agent', '` + principal + `', '` + grantMigrationService + `', decode('9988','hex'), '{"service_id":"` + grantMigrationService + `"}')`
 }
 
+// Migration 064 requires every agent-kind session to name its service account.
+func serviceAccountSessionSQL() string {
+	return `INSERT INTO user_sessions (principal_kind, principal, service_id, encrypted_access_token, encryption_context,
+		service_account_id, service_account_version, requested_scopes)
+		VALUES ('agent', '` + grantMigrationAgent + `', '` + grantMigrationService + `', decode('9988','hex'),
+		'{"service_id":"` + grantMigrationService + `"}', '` + grantMigrationAccount + `', 7, ARRAY['read'])`
+}
+
 func assertGrantMigrationVersion(t *testing.T, f *MigrationTestFramework, want uint) {
 	t.Helper()
 	version, dirty, err := f.Version(t)
@@ -584,7 +592,7 @@ func assertGrantFixtureStopped(t *testing.T, url string) {
 
 func startKindAwareGrantBroker(t *testing.T, f *MigrationTestFramework) (*e2ebootstrap.TestServer, func()) {
 	t.Helper()
-	assertGrantMigrationVersion(t, f, 61)
+	assertGrantMigrationVersion(t, f, 65)
 	cfg := fixtures.LocalConfig()
 	cfg.Storage.Postgres.ConnectionURL = f.connStr
 	logger := e2ebootstrap.TestLogger(slog.LevelError)
@@ -644,11 +652,11 @@ func TestPrincipalKindStoppedBrokerTransition(t *testing.T) {
 	assertGrantFixtureStopped(t, legacyURL)
 
 	// The operator owns this drain: migration SQL cannot stop old brokers or their jobs.
-	require.NoError(t, f.Up(t, 61))
+	require.NoError(t, f.Up(t, 65))
 	broker, stop := startKindAwareGrantBroker(t, f)
 	assertKindAwareHumanGrant(t, broker)
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
-	require.NoError(t, f.ExecuteSQL(t, agentSessionInsertSQL(grantMigrationAgent)))
+	require.NoError(t, f.ExecuteSQL(t, serviceAccountSessionSQL()))
 	assertKindAwareHumanGrant(t, broker)
 	assert.Equal(t, before, agentGrantsHistoricalData(t, f))
 	stop()
@@ -663,10 +671,10 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	assertHistoricalGrantFixture(t, legacyURL)
 	stopLegacy()
 	assertGrantFixtureStopped(t, legacyURL)
-	require.NoError(t, f.Up(t, 61))
+	require.NoError(t, f.Up(t, 65))
 	broker, stop := startKindAwareGrantBroker(t, f)
 	require.NoError(t, f.ExecuteSQL(t, agentGrantInsertSQL()))
-	require.NoError(t, f.ExecuteSQL(t, agentSessionInsertSQL(grantMigrationAgent)))
+	require.NoError(t, f.ExecuteSQL(t, serviceAccountSessionSQL()))
 	require.NoError(t, f.ExecuteSQL(t, `INSERT INTO agent_service_account_links (agent_id, service_id, service_account_id)
 		VALUES ('`+grantMigrationAgent+`', '`+grantMigrationService+`', '`+grantMigrationAccount+`')`))
 	assertKindAwareHumanGrant(t, broker)
@@ -689,7 +697,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 	require.Equal(t, "false", preflight, "preflight refuses before any down migration, including link loss")
 	conn, _ := grantMigrationConnection(t, f)
 	require.ErrorContains(t, principalKindGuardAttempt(context.Background(), conn, principalKindDownSQL(t, f)), "migration 059 down aborted")
-	assertGrantMigrationVersion(t, f, 61)
+	assertGrantMigrationVersion(t, f, 65)
 	count, err := f.CountRows(t, "agent_service_account_links")
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), count, "preflight refusal must not discard account choices")
@@ -700,7 +708,7 @@ func TestPrincipalKindRollbackTransition(t *testing.T) {
 		AND NOT EXISTS (SELECT 1 FROM user_sessions WHERE principal_kind = 'agent')`)
 	require.NoError(t, err)
 	require.Equal(t, "true", preflight)
-	for _, version := range []uint{60, 59, 58} {
+	for _, version := range []uint{64, 63, 62, 61, 60, 59, 58} {
 		require.NoError(t, f.Down(t, version))
 		assertGrantMigrationVersion(t, f, version)
 	}

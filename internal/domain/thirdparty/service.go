@@ -453,7 +453,7 @@ func (s *ThirdpartyOAuth2ProviderService) Create(
 	ctx context.Context,
 	entity *model.ThirdpartyOAuth2ProviderEntity,
 ) (resultErr error) {
-	if err := model.ValidateServiceIcon(entity.IconSVG); err != nil {
+	if err := model.ValidateIconSVG(entity.IconSVG); err != nil {
 		return err
 	}
 	if err := entity.ObjectMetadata.Validate(); err != nil {
@@ -630,14 +630,50 @@ func (s *ThirdpartyOAuth2ProviderService) GetForTokenAcquisition(ctx context.Con
 	if entity == nil || entity.ID != serviceID {
 		return nil, ErrProviderConfiguration
 	}
-	if entity.CredentialSource == model.CredentialSourceFilesystem || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Secret.IsPlaintext() {
-		return entity, nil
-	}
-	decrypted, err := s.decryptSecret(ctx, entity)
+	decrypted, recorded, err := s.DecryptTokenAcquisitionSecret(ctx, entity)
 	if err != nil {
-		return nil, errors.Join(ErrSecretDecryption, err)
+		return nil, err
+	}
+	if recorded {
+		s.RecordSecretDecrypted(ctx, entity.ID)
 	}
 	return decrypted, nil
+}
+
+// DecryptTokenAcquisitionSecret returns entity with its stored client secret decrypted, as
+// GetForTokenAcquisition does, for a caller that read the entity with GetWithoutSecret and
+// decrypts inside a storage transaction. It writes no audit record. When decrypted is true, the
+// caller calls RecordSecretDecrypted once after the transaction ends, whether it committed or not.
+// Entities without a stored secret return unchanged.
+func (s *ThirdpartyOAuth2ProviderService) DecryptTokenAcquisitionSecret(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (result *model.ThirdpartyOAuth2ProviderEntity, decrypted bool, err error) {
+	if entity.CredentialSource == model.CredentialSourceFilesystem || entity.IsPublicClient() || entity.IsCIMDConfidentialClient() || entity.Secret.IsPlaintext() {
+		return entity, false, nil
+	}
+	result, err = s.decryptSecretUnrecorded(ctx, entity)
+	if err != nil {
+		return nil, false, errors.Join(ErrSecretDecryption, err)
+	}
+	return result, true, nil
+}
+
+// RecordSecretDecrypted writes the service.thirdparty.secret_decrypted audit record for one
+// successful decryption that DecryptTokenAcquisitionSecret reported.
+func (s *ThirdpartyOAuth2ProviderService) RecordSecretDecrypted(ctx context.Context, serviceID id.ServiceID) {
+	s.logger.InfoContext(ctx, "service secret decrypted",
+		"event", "service.thirdparty.secret_decrypted",
+		"service_id", serviceID)
+}
+
+// GetWithoutSecret reads a service entity without decrypting its stored client secret.
+func (s *ThirdpartyOAuth2ProviderService) GetWithoutSecret(ctx context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	entity, err := s.repo.Get(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	if entity == nil || entity.ID != serviceID {
+		return nil, ErrProviderConfiguration
+	}
+	return entity, nil
 }
 
 // DiscoveryStatusView exposes only the stored discovery state, never credentials.
@@ -797,7 +833,7 @@ func (s *ThirdpartyOAuth2ProviderService) prepareRetainedSecretUpdate(ctx contex
 
 func (s *ThirdpartyOAuth2ProviderService) prepareUpdate(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 	entity.ClientSecretRetained = false
-	if err := model.ValidateServiceIcon(entity.IconSVG); err != nil {
+	if err := model.ValidateIconSVG(entity.IconSVG); err != nil {
 		return nil, err
 	}
 	if err := entity.ObjectMetadata.Validate(); err != nil {
@@ -1002,7 +1038,16 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 		entity.ProtectedResources = persisted.ProtectedResources
 		expectedVersion = &persisted.Version
 	}
-	if err := s.repo.Update(ctx, entity, expectedVersion); err != nil {
+	basis := persisted
+	if discovered {
+		basis = persistedDiscovery
+	}
+	if *expectedVersion != basis.Version {
+		err = storage.NewStorageError("UpdateProvider", storage.ErrorKindConflict, nil, "provider version does not match")
+	} else {
+		err = s.storeUpdate(ctx, basis, entity, *expectedVersion)
+	}
+	if err != nil {
 		if !discovered && entity.IsCIMDClient() {
 			s.auditCIMD(ctx, entity, "update", "rejected")
 		}
@@ -1022,6 +1067,16 @@ func (s *ThirdpartyOAuth2ProviderService) Update(
 	}
 	s.logger.InfoContext(ctx, "provider updated", "event", "service.thirdparty.provider_updated", "service_id", entity.ID, "display_name", entity.DisplayName, "public_client", entity.IsPublicClient())
 	return nil
+}
+
+// storeUpdate writes the update and, when it changes the effective stored client ID of basis,
+// records the Client Identity Epoch increment and its change-history row in the same write.
+func (s *ThirdpartyOAuth2ProviderService) storeUpdate(ctx context.Context, basis, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) error {
+	current, changed := model.EffectiveClientIDChange(basis, entity)
+	if changed {
+		return s.repo.UpdateWithClientIdentityChange(ctx, entity, expectedVersion, current, time.Now().UTC())
+	}
+	return s.repo.Update(ctx, entity, &expectedVersion)
 }
 
 // List retrieves all providers and decrypts confidential secrets.
@@ -1214,6 +1269,18 @@ func (s *ThirdpartyOAuth2ProviderService) decryptSecret(
 	ctx context.Context,
 	entity *model.ThirdpartyOAuth2ProviderEntity,
 ) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+	result, err := s.decryptSecretUnrecorded(ctx, entity)
+	if err != nil {
+		return nil, err
+	}
+	s.RecordSecretDecrypted(ctx, entity.ID)
+	return result, nil
+}
+
+func (s *ThirdpartyOAuth2ProviderService) decryptSecretUnrecorded(
+	ctx context.Context,
+	entity *model.ThirdpartyOAuth2ProviderEntity,
+) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 	ciphertext, err := entity.Secret.GetCiphertext()
 	if err != nil {
 		return nil, fmt.Errorf("entity has no encrypted secret: %w", err)
@@ -1229,10 +1296,5 @@ func (s *ThirdpartyOAuth2ProviderService) decryptSecret(
 	// Work on a copy to avoid mutating the entity returned by the repository
 	result := entity.Copy()
 	result.Secret = model.NewPlaintextSecret(string(plaintext))
-
-	s.logger.InfoContext(ctx, "service secret decrypted",
-		"event", "service.thirdparty.secret_decrypted",
-		"service_id", entity.ID)
-
 	return result, nil
 }

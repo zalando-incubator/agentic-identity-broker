@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -81,6 +83,8 @@ type sessionKindFixture struct {
 	adapter      *Adapter
 	repo         *PostgresUserSessionRepository
 	human, agent *storage.UserSession
+	owner        id.AgentID
+	account      *model.ServiceAccount
 }
 
 func readSessionKindRow(t *testing.T, adapter *Adapter, sessionID id.SessionID) *storage.UserSession {
@@ -100,20 +104,26 @@ func newSessionKindFixture(t *testing.T) *sessionKindFixture {
 	owner := createUserGrantTestAgent(t, agents, "session-kind-isolation")
 	serviceID := id.NewServiceID()
 	insertTestService(t, adapter, serviceID)
-	f := &sessionKindFixture{adapter: adapter, repo: NewUserSessionRepository(adapter)}
+	account := serviceAccountIntegrationFixture(serviceID, "session-kind-account")
+	require.NoError(t, NewServiceAccountRepository(adapter).Create(context.Background(), account))
+	f := &sessionKindFixture{adapter: adapter, repo: NewUserSessionRepository(adapter), owner: owner.ID, account: account}
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	expiry := now.Add(-time.Minute)
 	for _, kind := range []id.PrincipalKind{id.PrincipalKindHuman, id.PrincipalKindAgent} {
+		// An agent row is a Service Account Session: it names its source and has no refresh token.
+		refresh, accountID, version, requested := []byte(kind+"-refresh"), any(nil), any(nil), any(nil)
 		if kind == id.PrincipalKindAgent {
 			expiry = expiry.Add(500 * time.Millisecond)
+			refresh, accountID, version, requested = nil, account.ID, account.Version, pq.Array([]string{"read"})
 		}
 		sessionID := id.NewSessionID()
 		_, err := adapter.db.ExecContext(context.Background(), `INSERT INTO user_sessions
 			(id, principal_kind, principal, service_id, encrypted_access_token, encrypted_refresh_token,
-			 token_type, access_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, 'Bearer', $7, ARRAY['read'], $8, $9, $9, $9)`,
-			sessionID, kind, owner.ID.String(), serviceID, []byte(kind+"-access"), []byte(kind+"-refresh"),
-			expiry, storage.EncryptionContext{ServiceID: serviceID}, now)
+			 token_type, access_token_expires_at, scope, encryption_context, initiated_at, created_at, updated_at,
+			 service_account_id, service_account_version, requested_scopes)
+			VALUES ($1, $2, $3, $4, $5, $6, 'Bearer', $7, ARRAY['read'], $8, $9, $9, $9, $10, $11, $12)`,
+			sessionID, kind, owner.ID.String(), serviceID, []byte(kind+"-access"), refresh,
+			expiry, storage.EncryptionContext{ServiceID: serviceID}, now, accountID, version, requested)
 		require.NoError(t, err)
 		if kind == id.PrincipalKindHuman {
 			f.human = readSessionKindRow(t, adapter, sessionID)
@@ -236,7 +246,10 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 			called := false
 			session, err := f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
 				called = true
-				assert.Equal(t, f.human, current)
+				require.NotNil(t, current.LockedService, "the locked read carries the service state it compared")
+				locked := *current
+				locked.LockedService = nil
+				assert.Equal(t, f.human, &locked)
 				current.EncryptedAccessToken = []byte("refreshed-human")
 				return true, nil
 			})
@@ -245,12 +258,15 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 			stored := readSessionKindRow(t, f.adapter, f.human.ID)
 			assert.False(t, stored.UpdatedAt.Before(session.UpdatedAt))
 			session.UpdatedAt = stored.UpdatedAt
+			session.LockedService = nil
 			assert.Equal(t, session, stored)
 			before := readSessionKindRow(t, f.adapter, f.human.ID)
 			failure := errors.New("provider refresh failed")
 			for _, updated := range []bool{false, true} {
 				result, err := f.repo.WithLockedSession(ctx, f.human.Principal, f.human.ServiceID, func(_ context.Context, current *storage.UserSession) (bool, error) {
-					assert.Equal(t, before, current)
+					locked := *current
+					locked.LockedService = nil
+					assert.Equal(t, before, &locked)
 					current.EncryptedAccessToken = []byte("must-rollback")
 					if updated {
 						return true, failure
@@ -360,6 +376,85 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 	assert.ElementsMatch(t, inventory, executed, "every interface method must execute its isolation assertions")
 }
 
+// TestServiceAccountSessionPrincipalKindMethodInventory runs every method of the agent-kind
+// session ports against a same-text human row and requires that row to stay unchanged.
+func TestServiceAccountSessionPrincipalKindMethodInventory(t *testing.T) {
+	ctx := context.Background()
+	cases := map[string]func(*testing.T, *sessionKindFixture, *ServiceAccountSessionRepository){
+		"ServiceAccountSessionRepository.FindByAgentAndService": func(t *testing.T, f *sessionKindFixture, repo *ServiceAccountSessionRepository) {
+			session, err := repo.FindByAgentAndService(ctx, f.owner, f.human.ServiceID)
+			require.NoError(t, err)
+			assert.Equal(t, f.agent.ID, session.ID)
+			assert.Equal(t, id.PrincipalKindAgent, session.PrincipalKind)
+			_, err = f.adapter.db.ExecContext(ctx, `DELETE FROM user_sessions WHERE id = $1`, f.agent.ID)
+			require.NoError(t, err)
+			_, err = repo.FindByAgentAndService(ctx, f.owner, f.human.ServiceID)
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr, "the same-text human row is never returned")
+			assert.Equal(t, storage.ErrorKindNotFound, storageErr.Kind)
+		},
+		"ServiceAccountSessionRepository.WithLockedServiceAccountSession": func(t *testing.T, f *sessionKindFixture, repo *ServiceAccountSessionRepository) {
+			replacement := newServiceAccountSession(f.owner, f.account, "replaced-agent", []string{"read"})
+			stored, err := repo.WithLockedServiceAccountSession(ctx, f.owner, f.human.ServiceID,
+				func(_ context.Context, current *storage.UserSession) (*storage.UserSession, error) {
+					require.NotNil(t, current)
+					assert.Equal(t, f.agent.ID, current.ID, "the callback sees the agent row, never the human row")
+					return replacement, nil
+				})
+			require.NoError(t, err)
+			assert.Equal(t, f.agent.ID, stored.ID)
+			_, err = f.adapter.db.ExecContext(ctx, `DELETE FROM user_sessions WHERE id = $1`, f.agent.ID)
+			require.NoError(t, err)
+			kept, err := repo.WithLockedServiceAccountSession(ctx, f.owner, f.human.ServiceID,
+				func(_ context.Context, current *storage.UserSession) (*storage.UserSession, error) {
+					assert.Nil(t, current, "the same-text human row never reaches the callback")
+					return nil, nil
+				})
+			require.NoError(t, err)
+			assert.Nil(t, kept)
+		},
+		"ServiceAccountSessionSweepRepository.ListServiceAccountSessions": func(t *testing.T, f *sessionKindFixture, repo *ServiceAccountSessionRepository) {
+			sessions, err := repo.ListServiceAccountSessions(ctx, id.SessionID{}, 10)
+			require.NoError(t, err)
+			require.Len(t, sessions, 1)
+			assert.Equal(t, f.agent.ID, sessions[0].ID)
+		},
+		"ServiceAccountSessionSweepRepository.DeleteUnchanged": func(t *testing.T, f *sessionKindFixture, repo *ServiceAccountSessionRepository) {
+			removed, err := repo.DeleteUnchanged(ctx, f.human.ID, f.human.UpdatedAt)
+			require.NoError(t, err)
+			assert.False(t, removed, "a human row is never removed")
+			removed, err = repo.DeleteUnchanged(ctx, f.agent.ID, f.agent.UpdatedAt)
+			require.NoError(t, err)
+			assert.True(t, removed)
+		},
+	}
+	interfaces := []reflect.Type{
+		reflect.TypeFor[ports.ServiceAccountSessionRepository](),
+		reflect.TypeFor[ports.ServiceAccountSessionSweepRepository](),
+	}
+	var inventory, registered, executed []string
+	for _, port := range interfaces {
+		for i := 0; i < port.NumMethod(); i++ {
+			inventory = append(inventory, port.Name()+"."+port.Method(i).Name)
+		}
+	}
+	for key := range cases {
+		registered = append(registered, key)
+	}
+	slices.Sort(registered)
+	require.ElementsMatch(t, inventory, registered, "missing or stale same-text behavioral case")
+	for _, key := range registered {
+		if t.Run(key, func(t *testing.T) {
+			f := newSessionKindFixture(t)
+			cases[key](t, f, NewServiceAccountSessionRepository(f.adapter))
+			assert.Equal(t, f.human, readSessionKindRow(t, f.adapter, f.human.ID), "agent operation changed the same-text human row")
+		}) {
+			executed = append(executed, key)
+		}
+	}
+	assert.ElementsMatch(t, inventory, executed, "every interface method must execute its isolation assertions")
+}
+
 func TestSessionPrincipalKindAllKindReferences(t *testing.T) {
 	f := newSessionKindFixture(t)
 	var counter ports.ServiceSessionReferenceCounter = f.repo
@@ -401,6 +496,9 @@ func TestSessionPrincipalKindAllKindReferences(t *testing.T) {
 			require.NoError(t, err)
 		}
 	}
+	// The agent row's source account is held by the service; accounts protect a service on their own.
+	_, err := f.adapter.db.ExecContext(ctx, `DELETE FROM service_accounts WHERE id = $1`, f.account.ID)
+	require.NoError(t, err)
 	require.NoError(t, NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter).Delete(ctx, f.human.ServiceID), "last session removal releases service protection")
 }
 

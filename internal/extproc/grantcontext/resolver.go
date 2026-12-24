@@ -2,6 +2,7 @@ package grantcontext
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"time"
@@ -83,6 +84,10 @@ func (r *PermitResolver) Resolve(ctx context.Context, subjectToken, resourceURI 
 			return resolved{result: cached, hit: true}, nil
 		}
 		evaluated, evalErr := r.evaluator.Evaluate(context.WithoutCancel(ctx), subjectToken, resourceURI)
+		var policyDenied *PolicyDeniedError
+		if errors.As(evalErr, &policyDenied) {
+			return resolved{}, policyDenied
+		}
 		if evalErr != nil {
 			return resolved{}, evalErr
 		}

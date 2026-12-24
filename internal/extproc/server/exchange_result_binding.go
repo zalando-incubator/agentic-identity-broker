@@ -7,14 +7,21 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
 )
 
 // ExchangeResultBinding identifies the permit that first claims an exchange result, not exchange provenance.
 type ExchangeResultBinding struct {
-	Principal      string
-	AgentID        string
-	Scopes         []string
-	GrantUpdatedAt time.Time
+	// SubjectCategory, GrantID and GrantVersion bind an agent subject's result to its Grant
+	// Revision; Principal is empty for an agent subject.
+	SubjectCategory string
+	Principal       string
+	AgentID         string
+	Scopes          []string
+	GrantUpdatedAt  time.Time
+	GrantID         string
+	GrantVersion    int64
 }
 
 func (ExchangeResultBinding) String() string         { return "exchange result binding [redacted]" }
@@ -46,8 +53,10 @@ func (h *tokenResultHandle) bindOnce(binding ExchangeResultBinding) bool {
 		copy := binding.normalized()
 		h.binding = &copy
 	}
-	return h.binding.Principal == binding.Principal && h.binding.AgentID == binding.AgentID &&
-		slices.Equal(h.binding.Scopes, binding.Scopes) && h.binding.GrantUpdatedAt.Equal(binding.GrantUpdatedAt)
+	return sameSubjectCategory(h.binding.SubjectCategory, binding.SubjectCategory) && h.binding.Principal == binding.Principal &&
+		h.binding.AgentID == binding.AgentID && slices.Equal(h.binding.Scopes, binding.Scopes) &&
+		h.binding.GrantUpdatedAt.Equal(binding.GrantUpdatedAt) && h.binding.GrantID == binding.GrantID &&
+		h.binding.GrantVersion == binding.GrantVersion
 }
 
 func (te *TokenExchanger) ExchangeBound(ctx context.Context, subjectToken, resourceURI string, observed *ExchangeResult, binding ExchangeResultBinding) (ExchangeResult, error) {
@@ -103,10 +112,26 @@ func (te *TokenExchanger) ExchangeBound(ctx context.Context, subjectToken, resou
 	return result, nil
 }
 
+// matchesIdentity checks the exchange response against the permit before a result is claimed:
+// agent and subject category always, and the principal, which is empty for an agent.
 func (r ExchangeResult) matchesIdentity(binding ExchangeResultBinding) bool {
-	return r.Principal == binding.Principal && r.AgentID == binding.AgentID
+	return sameSubjectCategory(r.SubjectCategory, binding.SubjectCategory) && r.Principal == binding.Principal && r.AgentID == binding.AgentID
+}
+
+// sameSubjectCategory compares two broker-stated categories. A broker older than End-User API
+// 3.1.0 states none and only ever answers for a human, so an absent category equals human during a
+// rolling upgrade; an agent category always has to match exactly.
+func sameSubjectCategory(a, b string) bool {
+	if a == "" {
+		a = grantcontext.SubjectCategoryHuman
+	}
+	if b == "" {
+		b = grantcontext.SubjectCategoryHuman
+	}
+	return a == b
 }
 
 func (c *cachedToken) result() ExchangeResult {
-	return ExchangeResult{handle: c.handle, Token: c.accessToken, GrantedPermissionSets: cloneGrantedPermissionSets(c.grantedPermissionSets), Principal: c.principal, AgentID: c.agentID}
+	return ExchangeResult{handle: c.handle, Token: c.accessToken, GrantedPermissionSets: cloneGrantedPermissionSets(c.grantedPermissionSets),
+		Principal: c.principal, AgentID: c.agentID, SubjectCategory: c.subjectCategory}
 }

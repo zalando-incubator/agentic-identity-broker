@@ -1550,6 +1550,50 @@ func TestAgentRepository_ServiceAccountLinks_ReadForms(t *testing.T) {
 	}
 }
 
+func TestAgentRepository_GetWithServiceAccountLinksReadsOneCommittedState(t *testing.T) {
+	adapter, cleanup := setupAgentTestDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	repo := NewAgentRepository(adapter)
+	firstAccount, secondAccount := newLinkTestAccount(t, adapter), newLinkTestAccount(t, adapter)
+	linked := newLinkTestAgent(t, adapter, "linked definition")
+	empty := newLinkTestAgent(t, adapter, "unlinked definition")
+	empty.PermissionSets = linked.PermissionSets
+	for _, agent := range []*storage.Agent{linked, empty} {
+		require.NoError(t, repo.Create(ctx, agent))
+	}
+	linked.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{
+		firstAccount.ServiceID: firstAccount.ID, secondAccount.ServiceID: secondAccount.ID,
+	}
+	seedAgentAccountLinks(t, adapter, linked.ID, linked.ServiceAccountLinks)
+
+	got, err := repo.GetWithServiceAccountLinks(ctx, linked.ID)
+	require.NoError(t, err)
+	assert.Equal(t, linked.ID, got.ID)
+	assert.Equal(t, linked.PermissionSets, got.PermissionSets)
+	assert.Equal(t, linked.ServiceRequirements, got.ServiceRequirements)
+	assert.True(t, maps.Equal(linked.ServiceAccountLinks, got.ServiceAccountLinks), "want links %v, got %v", linked.ServiceAccountLinks, got.ServiceAccountLinks)
+
+	got, err = repo.GetWithServiceAccountLinks(ctx, empty.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, got.ServiceAccountLinks)
+	assert.Empty(t, got.ServiceAccountLinks)
+
+	_, err = repo.GetWithServiceAccountLinks(ctx, id.NewAgentID())
+	require.ErrorIs(t, err, ports.ErrNotFound)
+
+	// A link replaced in one agent update is seen together with that update's declaration.
+	updated := linked.Copy()
+	updated.Description = "replaced together with its links"
+	updated.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{secondAccount.ServiceID: secondAccount.ID}
+	updated.UpdatedAt = time.Now().UTC()
+	require.NoError(t, repo.Update(ctx, updated))
+	got, err = repo.GetWithServiceAccountLinks(ctx, linked.ID)
+	require.NoError(t, err)
+	assert.Equal(t, updated.Description, got.Description)
+	assert.Equal(t, updated.ServiceAccountLinks, got.ServiceAccountLinks)
+}
+
 func TestAgentRepository_ServiceAccountLinks_CreateAndReplace(t *testing.T) {
 	adapter, cleanup := setupAgentTestDB(t)
 	defer cleanup()

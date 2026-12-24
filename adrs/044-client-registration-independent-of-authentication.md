@@ -4,6 +4,7 @@
 **Date**: 2026-10-22
 **Feature**: 046-cimd-upstream-client, Increment 2 (issue #264)
 **Supersedes**: None
+**Superseded in part**: [20261212-221836-client-id-session-invalidation](20261212-221836-client-id-session-invalidation.md) applies established-identity checks to every service kind, so a client-ID switch invalidates sessions of the previous client ID. The registration, authentication and migration rules stay in force.
 
 > **Superseded in part by [20261217-082004-cimd-document-client-name](./20261217-082004-cimd-document-client-name.md)**: both hosted documents also carry the deployment-wide `client_name` when it is set; the rest of D-C stands.
 

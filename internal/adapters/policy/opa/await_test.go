@@ -13,12 +13,12 @@ import (
 )
 
 func TestAwaitReadyEndsOnACancelledWaitWithoutAStartupFailure(t *testing.T) {
-	newPending := func(t *testing.T, logs *lockedBuffer) ports.ImpersonationPolicySource {
+	newPending := func(t *testing.T, logs *lockedBuffer) ports.PolicySource {
 		t.Helper()
 		server := newBundleServer(t)
-		src, err := NewImpersonationPolicySource(ports.ImpersonationOPAEngineConfig{
-			Policy: ports.ImpersonationOPAPolicyLocation{ConfigFile: server.bootstrap(t, "", "impersonation")},
-		}, []ports.ImpersonationPolicyDecisionRef{governedDecision}, admitAll, slog.New(slog.NewJSONHandler(logs, nil)))
+		src, err := NewPolicySource(ports.OPAEngineConfig{
+			Policy: ports.OPAPolicyLocation{ConfigFile: server.bootstrap(t, "", "impersonation")},
+		}, []ports.PolicyDecisionRef{governedDecision}, admitAll, ImpersonationConsumer, slog.New(slog.NewJSONHandler(logs, nil)))
 		require.NoError(t, err)
 		t.Cleanup(func() { src.Stop(context.Background()) })
 		return src
@@ -38,7 +38,7 @@ func TestAwaitReadyEndsOnACancelledWaitWithoutAStartupFailure(t *testing.T) {
 		var logs lockedBuffer
 		src := newPending(t, &logs)
 		err := awaitReady(t, src, 100*time.Millisecond)
-		var notReady *ports.ImpersonationPolicyNotReadyError
+		var notReady *ports.PolicyNotReadyError
 		require.ErrorAs(t, err, &notReady)
 		assert.Contains(t, logs.String(), `"event":"oauth2_server.impersonation_policy.startup_failed"`)
 		assert.Contains(t, logs.String(), `"reason":"timeout"`)

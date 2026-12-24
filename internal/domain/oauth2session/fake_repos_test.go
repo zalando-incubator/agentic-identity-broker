@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -21,6 +22,10 @@ type testProviderRepository struct {
 	ports.ThirdpartyOAuth2ProviderCanonicalIDRepository
 	mu        sync.RWMutex
 	providers map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	history   map[id.ServiceID][]model.ClientIdentityChange
+	// getErr, when set, fails each Get; gets counts the Get calls.
+	getErr error
+	gets   int
 }
 
 func (r *testProviderRepository) Create(_ context.Context, provider *model.ThirdpartyOAuth2ProviderEntity) error {
@@ -44,8 +49,12 @@ func (r *testProviderRepository) Create(_ context.Context, provider *model.Third
 }
 
 func (r *testProviderRepository) Get(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gets++
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	if provider := r.providers[serviceID]; provider != nil {
 		return provider.Copy(), nil
 	}
@@ -113,6 +122,46 @@ func (r *testProviderRepository) Update(_ context.Context, provider *model.Third
 	provider.Version = current.Version + 1
 	r.providers[provider.ID] = storedTestProvider(provider)
 	return nil
+}
+
+func (r *testProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, provider *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	if err := r.Update(ctx, provider, &expectedVersion); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	stored := r.providers[provider.ID]
+	stored.ClientIdentityEpoch++
+	provider.ClientIdentityEpoch = stored.ClientIdentityEpoch
+	if r.history == nil {
+		r.history = make(map[id.ServiceID][]model.ClientIdentityChange)
+	}
+	r.history[provider.ID] = append(r.history[provider.ID], model.ClientIdentityChange{Epoch: stored.ClientIdentityEpoch, ClientID: current, ChangedAt: changedAt})
+	return nil
+}
+
+// clientIdentitySuperseded applies the derived rule as the PostgreSQL session reads do.
+func (r *testProviderRepository) clientIdentitySuperseded(session *storage.UserSession) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	provider := r.providers[session.ServiceID]
+	if provider == nil {
+		return false
+	}
+	source := provider.CredentialSource
+	if source == "" {
+		source = model.CredentialSourceStored
+	}
+	var after []model.ClientIdentityChange
+	for _, change := range r.history[session.ServiceID] {
+		if change.Epoch > session.ClientIdentityEpoch {
+			after = append(after, change)
+		}
+	}
+	return storage.ClientIdentitySuperseded(session.UpstreamClientID, session.ClientIdentityEpoch, storage.ServiceClientIdentity{CredentialSource: source, ClientID: provider.ClientID}, after)
 }
 
 func storedTestProvider(provider *model.ThirdpartyOAuth2ProviderEntity) *model.ThirdpartyOAuth2ProviderEntity {

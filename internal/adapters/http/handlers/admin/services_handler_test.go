@@ -83,6 +83,17 @@ func (m *MockProviderRepository) Update(ctx context.Context, entity *model.Third
 	return args.Error(0)
 }
 
+// UpdateWithClientIdentityChange answers from its own expectation when the test sets one, and
+// otherwise as the Update expectation, for tests that do not assert client-identity routing.
+func (m *MockProviderRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	for _, call := range m.ExpectedCalls {
+		if call.Method == "UpdateWithClientIdentityChange" {
+			return m.Called(ctx, entity, expectedVersion, current, changedAt).Error(0)
+		}
+	}
+	return m.Update(ctx, entity, &expectedVersion)
+}
+
 func (m *MockProviderRepository) RecordDiscoveryFailure(ctx context.Context, serviceID id.ServiceID, version int64, completedAt time.Time, code string) error {
 	args := m.Called(ctx, serviceID, version, completedAt, code)
 	return args.Error(0)
@@ -1140,9 +1151,9 @@ func TestServicesHandler_UpdateService(t *testing.T) {
 		}
 		bodyBytes, _ := json.Marshal(reqBody)
 
-		mockRepo.On("Update", mock.Anything, mock.MatchedBy(func(e *model.ThirdpartyOAuth2ProviderEntity) bool {
+		mockRepo.On("UpdateWithClientIdentityChange", mock.Anything, mock.MatchedBy(func(e *model.ThirdpartyOAuth2ProviderEntity) bool {
 			return e.ID == serviceID && e.DisplayName == "GitHub Updated" && e.Secret.IsEncrypted()
-		}), &persisted.Version).Return(nil)
+		}), persisted.Version, id.ClientID("github-client-id-new"), mock.AnythingOfType("time.Time")).Return(nil)
 
 		req := httptest.NewRequest(http.MethodPut, "/api/third-party/oauth2/clients/"+serviceID.String(), bytes.NewReader(bodyBytes))
 		req.Header.Set("Content-Type", "application/json")
@@ -1173,7 +1184,7 @@ func TestServicesHandler_UpdateService(t *testing.T) {
 		persisted := expectStoredProviderForUpdate(mockRepo, serviceID, 1)
 		reqBody := ServiceRequest{
 			DisplayName:  "Scope-less IdP",
-			ClientID:     "scope-less-client",
+			ClientID:     "stored-client",
 			ClientSecret: "scope-less-secret",
 			IssuerURI:    "https://idp.example.com",
 			Discovery:    DiscoveryConfigRequest{EnableDiscovery: false},
@@ -3197,12 +3208,13 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 			serviceID := id.NewServiceID()
 			for _, outcome := range []struct {
 				name, etag string
+				persisted  int64
 				repoErr    error
 				wantStatus int
 			}{
-				{name: "owned URI", etag: `"7"`, repoErr: ownershipErr, wantStatus: http.StatusConflict},
-				{name: "stale resource ETag takes precedence", etag: `"7"`, repoErr: storage.NewStorageError("Update", storage.ErrorKindConflict, nil, "provider version is stale"), wantStatus: http.StatusPreconditionFailed},
-				{name: "missing If-Match takes precedence", wantStatus: http.StatusPreconditionRequired},
+				{name: "owned URI", etag: `"7"`, persisted: 7, repoErr: ownershipErr, wantStatus: http.StatusConflict},
+				{name: "stale resource ETag takes precedence", etag: `"7"`, persisted: 8, wantStatus: http.StatusPreconditionFailed},
+				{name: "missing If-Match takes precedence", persisted: 8, wantStatus: http.StatusPreconditionRequired},
 			} {
 				t.Run(outcome.name, func(t *testing.T) {
 					repo := new(MockProviderRepository)
@@ -3213,7 +3225,7 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 							Secret: model.NewAbsentSecret(), TokenEndpointAuthMethod: model.TokenEndpointAuthMethodPrivateKeyJWT,
 							IssuerURI: adminTestIssuer, Discovery: model.DiscoveryConfig{EnableDiscovery: true, ResourceURL: ptrAdminResourceURL(), ClientMethod: model.ClientBootstrapCIMD},
 							Endpoints:           model.OAuth2Endpoints{AuthorizeEndpoint: adminTestIssuer + "/authorize", TokenEndpoint: adminTestIssuer + "/token"},
-							AuthorizationParams: map[string]string{"resource": adminTestResource}, Version: 8,
+							AuthorizationParams: map[string]string{"resource": adminTestResource}, Version: outcome.persisted,
 						}
 						reads := 1
 						if outcome.etag != "" {
@@ -3222,7 +3234,7 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 						repo.On("Get", mock.Anything, serviceID).Return(active, nil).Times(reads)
 					}
 					if !discovered {
-						expectStoredProviderForUpdate(repo, serviceID, 8)
+						expectStoredProviderForUpdate(repo, serviceID, outcome.persisted)
 					}
 					if outcome.repoErr != nil {
 						repo.On("Update", mock.Anything, mock.MatchedBy(func(entity *model.ThirdpartyOAuth2ProviderEntity) bool {
@@ -3241,7 +3253,7 @@ func TestServicesHandler_ProtectedResourceOwnershipConflictFromStorage(t *testin
 					if outcome.wantStatus == http.StatusConflict {
 						assertConflict(response)
 					}
-					if outcome.wantStatus == http.StatusPreconditionRequired {
+					if outcome.repoErr == nil {
 						repo.AssertNotCalled(t, "Update")
 					}
 					assert.Zero(t, repo.protectedResourceLookupCalls.Load(), "service updates must not preflight resource ownership")

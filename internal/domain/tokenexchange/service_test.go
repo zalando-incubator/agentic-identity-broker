@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -288,6 +289,10 @@ func (m *MockServiceRepository) Update(ctx context.Context, entity *model.Thirdp
 	return nil
 }
 
+func (m *MockServiceRepository) UpdateWithClientIdentityChange(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64, id.ClientID, time.Time) error {
+	return nil
+}
+
 func (m *MockServiceRepository) Delete(ctx context.Context, serviceID id.ServiceID) error {
 	return nil
 }
@@ -416,6 +421,7 @@ func (m *MockGrantRepository) CountGrantsReferencingPermissionSet(_ context.Cont
 type MockSessionRepository struct {
 	ports.UserSessionRepository
 	session                        *storagedomain.UserSession
+	binding                        *storagedomain.LockedServiceState
 	err                            error
 	findByPrincipalAndServiceCalls int
 	findByPrincipalAndServiceFunc  func(context.Context, id.Principal, id.ServiceID) (*storagedomain.UserSession, error)
@@ -446,6 +452,7 @@ func (m *MockSessionRepository) WithLockedSession(ctx context.Context, _ id.Prin
 		return nil, nil
 	}
 	working := *m.session
+	working.LockedService = m.binding
 	changed, err := refresh(ctx, &working)
 	if err != nil {
 		return nil, err
@@ -1881,6 +1888,7 @@ func TestExchange_UncoveredServiceDeniedBeforeSessionLookup(t *testing.T) {
 			}
 			assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 			assert.Equal(t, AuthorizationRef{
+				SubjectCategory:    id.SubjectCategoryHuman,
 				Principal:          id.Principal("user@example.com"),
 				AgentID:            fixture.agentID,
 				GrantID:            fixture.grant.ID,
@@ -2050,6 +2058,7 @@ func TestExchange_PermissionSetRepositoryFailureBeforeSessionLookup(t *testing.T
 	assert.Equal(t, DetailGrantRepositoryUnavailable, tokenErr.Diagnostic().Detail())
 	assert.Equal(t, ServiceRef{ID: fixture.serviceID}, tokenErr.Service())
 	assert.Equal(t, AuthorizationRef{
+		SubjectCategory:    id.SubjectCategoryHuman,
 		Principal:          id.Principal("user@example.com"),
 		AgentID:            fixture.agentID,
 		GrantID:            fixture.grant.ID,
@@ -2573,7 +2582,7 @@ func TestExchange_AuthorizationContext(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(fixture, sessionRepo)
 			}
-			wantAuthorization := AuthorizationRef{Principal: id.Principal("user@example.com"), AgentID: fixture.agentID}
+			wantAuthorization := AuthorizationRef{SubjectCategory: id.SubjectCategoryHuman, Principal: id.Principal("user@example.com"), AgentID: fixture.agentID}
 			if tc.wantGrant {
 				wantAuthorization.GrantID = fixture.grant.ID
 				wantAuthorization.GrantUpdatedAt = fixture.grant.UpdatedAt
@@ -2665,7 +2674,7 @@ func TestExchange_UnresolvedAgentDoesNotExportCandidateIdentity(t *testing.T) {
 			assert.Equal(t, tc.wantDetail, tokenErr.Diagnostic().Detail())
 			assert.Equal(t, "server_error", tokenErr.Code())
 			assert.Equal(t, http.StatusInternalServerError, tokenErr.HTTPStatus())
-			assert.Equal(t, AuthorizationRef{Principal: id.Principal("user@example.com")}, tokenErr.Authorization())
+			assert.Equal(t, AuthorizationRef{SubjectCategory: id.SubjectCategoryHuman, Principal: id.Principal("user@example.com")}, tokenErr.Authorization())
 			wantService := ServiceRef{}
 			if tc.wantService {
 				wantService.ID = fixture.serviceID
@@ -2698,6 +2707,7 @@ func TestExchange_CancellationPreservesOnlyResolvedAuthorizationContext(t *testi
 			fixture := newExchangeFixture(t, exchangeFixtureConfig{sessionRepo: sessionRepo, encryption: &MockEncryption{}})
 			wantService := ServiceRef{ID: fixture.serviceID}
 			wantAuthorization := AuthorizationRef{
+				SubjectCategory:    id.SubjectCategoryHuman,
 				Principal:          id.Principal("user@example.com"),
 				AgentID:            fixture.agentID,
 				GrantID:            fixture.grant.ID,
@@ -2732,6 +2742,91 @@ func TestExchange_CancellationPreservesOnlyResolvedAuthorizationContext(t *testi
 
 // FR-015, FR-016: the deprecated granted_permission_sets member maps each granted set to the
 // services of its granted capabilities, and the response gains no capability member.
+func TestExchange_OPAPreservesSessionAndScopeChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		action  ports.PolicyAction
+		scopes  []string
+		detail  FailureDetail
+		refresh bool
+	}{
+		{"allow returns provider token", ports.PolicyAllow, []string{"read"}, DetailNone, false},
+		{"allow still checks session scopes", ports.PolicyAllow, []string{"other"}, DetailSessionScopeInsufficient, false},
+		{"deny never reads session", ports.PolicyDeny, []string{"read"}, DetailClientPolicyDenied, false},
+		{"allow transparently refreshes", ports.PolicyAllow, []string{"read"}, DetailNone, true},
+		{"deny never refreshes", ports.PolicyDeny, []string{"read"}, DetailClientPolicyDenied, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			future := time.Now().Add(time.Hour)
+			sessionRepo := &MockSessionRepository{session: &storagedomain.UserSession{
+				ID: id.NewSessionID(), Principal: "user@example.com", EncryptedAccessToken: []byte("provider-token"),
+				AccessTokenExpiresAt: &future, TokenType: BearerTokenType, Scope: tc.scopes,
+			}}
+			var refreshes atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				refreshes.Add(1)
+				assert.NoError(t, r.ParseForm())
+				assert.Equal(t, "refresh_token", r.Form.Get("grant_type"))
+				assert.Equal(t, "refresh-token", r.Form.Get("refresh_token"))
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "provider-token", "token_type": "Bearer", "expires_in": 3600, "scope": "read"})
+			}))
+			t.Cleanup(provider.Close)
+			if tc.refresh {
+				expired := time.Now().Add(-time.Hour)
+				sessionRepo.session.AccessTokenExpiresAt = &expired
+				sessionRepo.session.EncryptedAccessToken = []byte("expired-token")
+				sessionRepo.session.EncryptedRefreshToken = []byte("refresh-token")
+			}
+			fixture := newExchangeFixture(t, exchangeFixtureConfig{callbackBaseURL: "https://broker.example.com", sessionRepo: sessionRepo, refreshRepo: sessionRepo, encryption: &MockEncryption{}, tokenEndpoint: provider.URL})
+			fixture.setScopes("read")
+			sessionRepo.session.ServiceID = fixture.serviceID
+			reads := 0
+			sessionRepo.findByPrincipalAndServiceFunc = func(context.Context, id.Principal, id.ServiceID) (*storagedomain.UserSession, error) {
+				reads++
+				return sessionRepo.session, nil
+			}
+			revision := &callerRevision{action: tc.action, label: "policy=r1", admission: "pinned-admission"}
+			canonical := &stubCanonicalIDs{ids: map[id.ServiceID]string{fixture.serviceID: "provider"}}
+			fixture.svc.WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: &callerSource{revision: revision}}), canonical)
+			resolver := fixture.svc.GrantResolver()
+			assert.Same(t, fixture.svc.callerPolicy, resolver.callerPolicy)
+			assert.Same(t, canonical, resolver.canonicalIDs)
+			response, err := fixture.svc.Exchange(context.Background(), fixture.req)
+			require.Equal(t, 1, revision.calls)
+			assert.Equal(t, "exchange", revision.inputs[0]["operation"])
+			assert.Equal(t, 1, canonical.calls, "grant projection reads canonical IDs once")
+			if tc.detail == DetailNone {
+				require.NoError(t, err)
+				require.NotNil(t, response)
+				assert.Equal(t, "provider-token", response.AccessToken)
+				assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: revision.Label(), PolicyAdmissionID: revision.AdmissionID()}, response.PolicyDecision)
+			} else {
+				var exchangeErr *TokenExchangeError
+				require.ErrorAs(t, err, &exchangeErr)
+				assert.Nil(t, response)
+				assert.Equal(t, tc.detail, exchangeErr.Diagnostic().Detail())
+				assert.Equal(t, PolicyDecisionRecord{Engine: "opa", PolicyLabel: revision.Label(), PolicyAdmissionID: revision.AdmissionID()}, exchangeErr.PolicyDecision())
+				if tc.action == ports.PolicyDeny {
+					assert.Empty(t, exchangeErr.ErrorURI())
+				} else {
+					assert.NotEmpty(t, exchangeErr.ErrorURI())
+				}
+			}
+			if tc.action == ports.PolicyDeny {
+				assert.Zero(t, reads)
+			} else {
+				assert.Equal(t, 1, reads)
+			}
+			if tc.refresh && tc.action == ports.PolicyAllow {
+				assert.EqualValues(t, 1, refreshes.Load())
+			} else {
+				assert.Zero(t, refreshes.Load())
+			}
+		})
+	}
+}
+
 func TestExchange_GrantedPermissionSetsDerivedFromCapabilities(t *testing.T) {
 	t.Parallel()
 	future := time.Now().Add(time.Hour)
@@ -2781,4 +2876,29 @@ func (r *MockSessionRepository) ListSummariesByPrincipal(ctx context.Context, pr
 
 func (r *MockSessionRepository) ListActiveServiceIDsByPrincipal(ctx context.Context, principal id.Principal) ([]id.ServiceID, error) {
 	panic("unexpected ListActiveServiceIDsByPrincipal")
+}
+
+func TestGrantResolverFailsClosedWhenOPAIsSelectedWithoutItsCallerPolicy(t *testing.T) {
+	t.Parallel()
+	celEvaluator, err := NewCELEvaluator(validTokenExchangeConfig(t))
+	require.NoError(t, err)
+	service, err := NewTokenExchangeService(
+		&JWTValidator{},
+		celEvaluator,
+		newTestProviderService(&MockServiceRepository{}),
+		&oauth2session.OAuth2SessionService{},
+		&consent.Service{},
+		newMockPermissionSetService(),
+		&MockAgentRepository{},
+		&ports.TokenExchangeConfig{Authorization: ports.AuthorizationConfig{Type: "opa", OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/bundle"}}}},
+	)
+	require.NoError(t, err)
+
+	policy := service.GrantResolver().callerPolicy
+	require.NotNil(t, policy, "selecting OPA must never fall back to CEL authorization")
+	assert.Nil(t, policy.beforeResolution)
+	record, err := policy.Authorize(context.Background(), CallerPolicyInput{})
+	assert.Equal(t, PolicyDecisionRecord{Engine: "opa"}, record)
+	tokenErr := assertOriginDiagnostic(t, err, "server_error", OutcomeInfrastructureError, StageClientAuthorization, DetailOPAEvaluationFailed)
+	assert.Equal(t, "caller policy is unavailable", tokenErr.Description())
 }

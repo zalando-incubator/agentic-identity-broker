@@ -111,11 +111,11 @@ func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 func admitAll(map[string]bool) error { return nil }
 
 // requireDecisions admits a candidate only when every listed rule's decision exists.
-func requireDecisions(rules ...string) ports.ImpersonationPolicyAdmission {
+func requireDecisions(rules ...string) ports.PolicyAdmission {
 	return func(present map[string]bool) error {
 		for _, rule := range rules {
 			if !present[rule] {
-				return &ports.ImpersonationPolicyAdmissionError{Rule: rule, Err: fmt.Errorf("decision_absent")}
+				return &ports.PolicyAdmissionError{Name: rule, Err: fmt.Errorf("decision_absent")}
 			}
 		}
 		return nil
@@ -128,8 +128,8 @@ func governance(allowed bool) map[string]any {
 	return map[string]any{"governance": map[string]any{"allowed": allowed}}
 }
 
-func decision(rule, pkg, name string) ports.ImpersonationPolicyDecisionRef {
-	return ports.ImpersonationPolicyDecisionRef{Rule: rule, Package: pkg, Decision: name, EvaluationTimeout: time.Second}
+func decision(rule, pkg, name string) ports.PolicyDecisionRef {
+	return ports.PolicyDecisionRef{Name: rule, Package: pkg, Decision: name, EvaluationTimeout: time.Second}
 }
 
 // lockedBuffer is a log sink safe for concurrent engine writes and test reads.

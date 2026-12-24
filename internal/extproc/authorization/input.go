@@ -19,6 +19,9 @@ type OPAInput = map[string]any
 // every member except AgentSessionID comes from a fresh broker delegation permit, and the
 // five grant-context members are present (ADR 048).
 type ContextInput struct {
+	// SubjectCategory is the broker's `human` or `agent`, passed as received and never defaulted;
+	// absent when the broker stated none.
+	SubjectCategory                string                 `json:"subject_category,omitempty"`
 	GrantedPermissionSetsAvailable bool                   `json:"granted_permission_sets_available"`
 	GrantedPermissionSets          map[string][]string    `json:"granted_permission_sets,omitempty"`
 	AgentSessionID                 string                 `json:"agent_session_id,omitempty"`

@@ -58,6 +58,7 @@ Lint also enforces these rules in production code with `repolint` analyzers:
 
 - `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
 - `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+- `builderwiring` (`tools/repolint/builderwiring.go`) checks that local and hybrid mode share one wiring of the local OAuth2 server in `internal/app/builder.go`. The file calls each of `oauth2server.NewSigningKeyService`, `oauth2server.NewClientAuthService`, `admin.NewClientCredentialsHandler`, and `admin.NewSigningKeysHandler` one time, and does not use one of them as a function value. The function `buildLocalProvider` does not reference the two service constructors. The analyzer counts constructor calls. It does not check which instance a consumer receives. The diagnostic for an absent constructor or an absent `buildLocalProvider` is at the package clause of `builder.go`.
 - `handlercomment` (`tools/repolint/handlercomment.go`) rejects a comment of the form `handles <METHOD> <path>` that names a route that `internal/adapters/http/routing/` does not register. It reads the comments of routing and of the packages that routing imports. The diagnostic is at the first route setup function of routing and starts with the file and the line of the comment.
 
 `just lint` also runs `just openapi-routes` (`tools/repolint/cmd/openapiroutes`). It compares the method and the path of each route in `internal/adapters/http/routing/` with the operations of the OpenAPI document of that server, in both directions.
@@ -91,13 +92,14 @@ domain/
   oauth2server/    Broker OAuth2 authorization-server logic
   oauth2session/   OAuth2 session lifecycle and token vault
   permissionset/   Permission-set lifecycle and resolution
+  policyenvelope/  Shared credential-free HTTP envelope and Agent policy projection
   principal/       Principal context extraction
   security/        Request security context and audit identity
   server/          Server lifecycle configuration
   servicescope/    Virtual Service Scopes, requested services and shared grant coverage
   storage/         Domain data models and endpoint discovery
   thirdparty/      Third-party OAuth2 provider management
-  tokenexchange/   RFC 8693 token exchange, shared GrantResolver, AuthZEN AccessEvaluationService, CEL
+  tokenexchange/   RFC 8693 exchange, shared GrantResolver, AuthZEN evaluation, CEL/OPA caller policy, approval authorization
   trustanchor/     Trust-anchor key-source resolution and local key-set validation
   urivalidation/   Redirect and resource URI validation
 
@@ -106,7 +108,7 @@ ports/             Port contracts; read the `.go` files before editing
   cimd.go           CIMD fetch and client-resolution contracts
   cimd_client.go    Outbound CIMD key, metadata, and assertion contracts
   config.go         ConfigPort and Config
-  impersonation_policy.go  ImpersonationPolicySource and revisions
+  policy.go         Consumer-neutral PolicySource and immutable revisions
   encryption.go     EncryptionPort and branch-key contracts
   jwks.go           JWKSPort and JWKSHealthPort
   jwks_publisher.go JWKSPublisherPort and publisher health contracts
@@ -134,7 +136,7 @@ adapters/
     upstream/      Upstream OAuth2 proxy integration
   jwks/            JWKS fetcher, published-JWKS, static (inline), and file key-set adapters
   jwtauth/         JWT authenticator
-  policy/opa/      Shared impersonation OPA engine and broker-admitted policy revisions
+  policy/opa/      Independent impersonation and token-exchange engines, broker-admitted policy revisions
   storage/
     factory.go     PostgreSQL storage adapter factory
     postgres/      PostgreSQL storage with sqlx and pgx v5
@@ -163,6 +165,7 @@ ptr/               Pointer helper
 
 - Give routing pre-wired handler structs. Do not create services in routing.
 - Add handlers to `internal/app/handlers.go`. Create them in `internal/app/builder.go`. Register their routes in `internal/adapters/http/routing/`.
+- Construct the local OAuth2 server services and their admin handlers one time for local and hybrid mode, outside `buildLocalProvider`. Pass the signing key service to `buildLocalProvider`. The `builderwiring` analyzer checks the constructor calls.
 - Make driven adapters depend on port interfaces, not concrete infrastructure. Give HTTP routing pre-wired handlers.
 
 ### Handler Structs
@@ -237,7 +240,7 @@ Keep adapter records in adapter packages.
 | OAuth2 | `OAuth2Service`, `OAuth2ModeConfig` | `ports/oauth2*.go` |
 | OAuth2 Server | Signing-key and credential contracts | `ports/oauth2server.go` |
 | CEL | `CELCompilerPort` | `ports/cel.go` |
-| Impersonation Policy | `ImpersonationPolicySource` | `ports/impersonation_policy.go` |
+| Broker Policy | `PolicySource`, `PolicyRevision` | `ports/policy.go` |
 | Outbound CIMD | Key lifecycle, readiness, metadata, and assertion interfaces | `ports/cimd_client.go` |
 | Upstream Token Proxy | `OAuth2TokenProxy` | `ports/oauth2_token_proxy.go` |
 | Principal Policy | `PrincipalPolicy` | `ports/principal_policy.go` |

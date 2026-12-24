@@ -17,6 +17,34 @@ const (
 	brokerInternal = brokerModule + "/internal"
 )
 
+func TestBuilderWiring(t *testing.T) {
+	for _, variant := range []string{"wired", "duplicate", "funcvalue", "absent", "factory", "declared", "nofactory", "reassigned", "otherfile"} {
+		t.Run(variant, func(t *testing.T) {
+			analysistest.Run(t, analysistest.TestData(), repolint.BuilderWiring, brokerModule+"/builderwiring/"+variant+"/internal/app")
+		})
+	}
+	t.Run("missing builder.go in production internal/app", func(t *testing.T) {
+		dir, cleanup, err := analysistest.WriteFiles(map[string]string{
+			brokerInternal + "/app/wire.go": "package app // want `^internal/app does not contain builder\\.go; keep local OAuth2 wiring in builder\\.go so that builderwiring checks it \\(constitution Principle XII, tools/repolint/builderwiring\\.go\\)$`\n",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		analysistest.Run(t, dir, repolint.BuilderWiring, brokerInternal+"/app")
+	})
+	t.Run("fixture internal/app without builder.go is skipped", func(t *testing.T) {
+		dir, cleanup, err := analysistest.WriteFiles(map[string]string{
+			brokerModule + "/tools/lintrules/testdata/handlercomment/internal/app/app.go": "package app\n",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		analysistest.Run(t, dir, repolint.BuilderWiring, brokerModule+"/tools/lintrules/testdata/handlercomment/internal/app")
+	})
+}
+
 func TestErrorText(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), repolint.ErrorText, "errortext")
 }
@@ -153,7 +181,7 @@ func TestPlugin(t *testing.T) {
 	for _, analyzer := range analyzers {
 		names[analyzer.Name] = true
 	}
-	if len(names) != len(analyzers) || !names["errortext"] || !names["handlercomment"] || !names["idconversion"] || !names["mustparseid"] ||
+	if len(names) != len(analyzers) || !names["builderwiring"] || !names["errortext"] || !names["handlercomment"] || !names["idconversion"] || !names["mustparseid"] ||
 		!names["portbypass"] || !names["routingwiring"] || !names["sqlprojection"] || !names["testcanfail"] {
 		t.Fatalf("BuildAnalyzers() returned %d analyzers named %v", len(analyzers), names)
 	}

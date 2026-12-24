@@ -493,7 +493,7 @@ func (f *grantDiagnosticsFixture) AssertLifecycleExchange(service *model.Thirdpa
 		for key := range body {
 			keys = append(keys, key)
 		}
-		expectedKeys := []string{"access_token", "token_type", "issued_token_type", "expires_in", "principal", "agent_id", "granted_permission_sets"}
+		expectedKeys := []string{"access_token", "token_type", "issued_token_type", "expires_in", "principal", "agent_id", "subject_category", "granted_permission_sets"}
 		if service.ID != f.S0.ID {
 			expectedKeys = append(expectedKeys, "scope")
 		}
@@ -640,7 +640,7 @@ var _ = Describe("Grant Observation Context", func() {
 				for key := range body {
 					keys = append(keys, key)
 				}
-				Expect(keys).To(ConsistOf("access_token", "token_type", "issued_token_type", "expires_in", "scope", "principal", "agent_id", "granted_permission_sets"), "authorization context must not add fields to the established JSON response")
+				Expect(keys).To(ConsistOf("access_token", "token_type", "issued_token_type", "expires_in", "scope", "principal", "agent_id", "subject_category", "granted_permission_sets"), "authorization context must not add fields to the established JSON response")
 				accessToken, ok := body["access_token"].(string)
 				Expect(ok && accessToken == "token-"+fixture.S1.ID.String()).To(BeTrue(), "the existing encrypted session token must be returned without printing it")
 				Expect(body["token_type"]).To(Equal("Bearer"))

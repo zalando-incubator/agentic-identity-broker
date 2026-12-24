@@ -12,11 +12,12 @@ import (
 func observeResolution(span trace.Span, err error) {
 	outcome, detail := "success", "none"
 	var denied *DeniedError
+	var policyDenied *PolicyDeniedError
 	switch {
 	case err == nil:
 	case errors.Is(err, context.Canceled):
 		outcome, detail = "canceled", "caller_canceled"
-	case errors.As(err, &denied):
+	case errors.As(err, &denied), errors.As(err, &policyDenied):
 		outcome, detail = "authorization_denied", "grant_context_denied"
 	default:
 		outcome, detail = "infrastructure_error", "grant_context_unavailable"

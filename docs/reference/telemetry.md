@@ -43,7 +43,7 @@ Error status: whether the span can end with status `Error`.
 | [`encryption.encrypt`](#encryptionencrypt) | Client | `encryption` | Yes | Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring. |
 | [`extproc.approval.gate`](#extprocapprovalgate) | Internal | `extproc` | No | Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval. |
 | [`extproc.client_assertion.refresh`](#extprocclient_assertionrefresh) | Internal | `extproc` | Yes | Obtains a new client assertion through the client credentials grant. |
-| [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. |
+| [`extproc.grant_context.evaluate`](#extprocgrant_contextevaluate) | Client | `extproc` | Yes | Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery. |
 | [`extproc.grant_context.resolve`](#extprocgrant_contextresolve) | Internal | `extproc` | Yes | Returns the delegation permit for the subject token and the requested resource, from ExtProc's permit cache or from the broker. With `grant_context.enabled`, ExtProc resolves it once per request, in the headers phase, and uses it for every OPA decision of the request, including each message of an MCP batch. A permit that expires before a decision fails the request; ExtProc does not resolve it again. |
 | [`extproc.opa.evaluate`](#extprocopaevaluate) | Internal | `extproc` | No | Evaluates the OPA policy for a request. |
 | [`extproc.token_exchange`](#extproctoken_exchange) | Server | `extproc` | Yes | Handles the request headers of one gateway request in ExtProc. It validates the request metadata and gets an exchanged token from ExtProc's cache or from the broker. For a request with a body, the OPA decision on the body comes after the span ends. |
@@ -51,10 +51,13 @@ Error status: whether the span can end with status `Error`.
 | [`jwks.fetch`](#jwksfetch) | Internal | `jwks` | Yes | Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call. |
 | [`oauth2.token_proxy`](#oauth2token_proxy) | Internal | `upstream` | Yes | Forwards a token request to the upstream authorization server and returns its response. |
 | [`oauth2session.background_refresh`](#oauth2sessionbackground_refresh) | Internal | `oauth2session` | No | Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh. |
+| [`oauth2session.service_account_acquire`](#oauth2sessionservice_account_acquire) | Internal | `oauth2session` | Yes | Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting. |
+| [`oauth2session.service_account_token`](#oauth2sessionservice_account_token) | Internal | `oauth2session` | Yes | Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session. |
 | [`storage.add_protected_resource.thirdparty_provider`](#storageadd_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`. |
 | [`storage.append.domain_event`](#storageappenddomain_event) | Client | `storage` | Yes | Inserts a ledger row through the connection pool, outside the state-change transaction. |
 | [`storage.approve.tool_approval`](#storageapprovetool_approval) | Client | `storage` | Yes | Transitions a pending tool approval to approved in PostgreSQL. |
 | [`storage.commit_bootstrap.signing_key`](#storagecommit_bootstrapsigning_key) | Client | `storage` | Yes | Commits the signing key bootstrap transaction, which releases the advisory lock. |
+| [`storage.commit_locked.service_account_session`](#storagecommit_lockedservice_account_session) | Client | `storage` | Yes | Stores the replacement of a locked service-account session, keeping its ID, and commits the transaction, which releases the advisory lock. |
 | [`storage.commit_locked.user_session`](#storagecommit_lockeduser_session) | Client | `storage` | Yes | Writes the tokens of a locked session when the refresh changed them, and commits the transaction, which releases the row lock. |
 | [`storage.consume.client_assertion_replay`](#storageconsumeclient_assertion_replay) | Client | `storage` | Yes | Records the `jti` of a client assertion, or reports a conflict when it is already recorded. |
 | [`storage.consume.tool_approval`](#storageconsumetool_approval) | Client | `storage` | Yes | Marks an approved tool approval with persistence `once` as consumed in PostgreSQL. |
@@ -106,11 +109,13 @@ Error status: whether the span can end with status `Error`.
 | [`storage.delete_expired.pkce_session`](#storagedelete_expiredpkce_session) | Client | `storage` | Yes | Deletes the expired PKCE sessions. |
 | [`storage.delete_expired.refresh_token_session`](#storagedelete_expiredrefresh_token_session) | Client | `storage` | Yes | Deletes the expired refresh token sessions. |
 | [`storage.delete_recorded_before.domain_event`](#storagedelete_recorded_beforedomain_event) | Client | `storage` | Yes | Deletes one batch of ledger rows older than the retention cutoff, oldest first. |
+| [`storage.delete_unchanged.service_account_session`](#storagedelete_unchangedservice_account_session) | Client | `storage` | Yes | Removes a service-account session for the session sweep, only if it has not changed since the sweep listed it. |
 | [`storage.deny.tool_approval`](#storagedenytool_approval) | Client | `storage` | Yes | Transitions a pending tool approval to denied in PostgreSQL. |
 | [`storage.exists_other_with_client_id.agent`](#storageexists_other_with_client_idagent) | Client | `storage` | Yes | Checks whether an agent other than the given one uses a `client_id`. |
 | [`storage.find.authorization_code`](#storagefindauthorization_code) | Client | `storage` | Yes | Retrieves an authorization code that is not expired by its code hash. |
 | [`storage.find.pkce_session`](#storagefindpkce_session) | Client | `storage` | Yes | Retrieves a PKCE session by its signature. |
 | [`storage.find.refresh_token_session`](#storagefindrefresh_token_session) | Client | `storage` | Yes | Retrieves a refresh token session by its signature. |
+| [`storage.find_by_agent_and_service.service_account_session`](#storagefind_by_agent_and_serviceservice_account_session) | Client | `storage` | Yes | Reads the service-account session of an agent and a service, with its encrypted token. |
 | [`storage.find_by_principal_and_agent.user_grant`](#storagefind_by_principal_and_agentuser_grant) | Client | `storage` | Yes | Retrieves the grant of a principal and agent pair. |
 | [`storage.find_by_principal_and_service.user_session`](#storagefind_by_principal_and_serviceuser_session) | Client | `storage` | Yes | Retrieves the session of a principal and service. A missing session is a success with no result. |
 | [`storage.find_by_protected_resource.thirdparty_provider`](#storagefind_by_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Retrieves the third-party service that lists a protected resource. An unregistered resource is `not_found`. |
@@ -145,12 +150,14 @@ Error status: whether the span can end with status `Error`.
 | [`storage.get_key_set_version.signing_key`](#storageget_key_set_versionsigning_key) | Client | `storage` | Yes | Reads the version of the signing key set, which changes with every committed key change. |
 | [`storage.get_references.domain_event`](#storageget_referencesdomain_event) | Client | `storage` | Yes | Reads current operator-defined display names for agents, permission sets, and third-party services in one query for typed audit records. Missing IDs are left out. |
 | [`storage.get_version.approval_sync`](#storageget_versionapproval_sync) | Client | `storage` | Yes | Retrieves the current approval sync version. |
+| [`storage.get_with_links.agent`](#storageget_with_linksagent) | Client | `storage` | Yes | Reads one agent's definition and its service account links in one statement, so agent-subject token exchange checks a declaration and links committed together. |
 | [`storage.increment_version.approval_sync`](#storageincrement_versionapproval_sync) | Client | `storage` | Yes | Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent. |
 | [`storage.is_linked.service_account_link`](#storageis_linkedservice_account_link) | Client | `storage` | Yes | Checks whether any agent links a service account, independently of saved grants. |
 | [`storage.list.agent`](#storagelistagent) | Client | `storage` | Yes | Lists all agents with their client URIs. |
 | [`storage.list.capability_group`](#storagelistcapability_group) | Client | `storage` | Yes | Lists all capability groups by name, with their capabilities and their service scopes. |
 | [`storage.list.permission_set`](#storagelistpermission_set) | Client | `storage` | Yes | Lists all permission sets, or those that include a capability that needs one service. |
 | [`storage.list.service_account`](#storagelistservice_account) | Client | `storage` | Yes | Lists the service accounts of a service in canonical ID byte order. |
+| [`storage.list.service_account_session`](#storagelistservice_account_session) | Client | `storage` | Yes | Lists one page of service-account sessions in ID order for the session sweep, without their tokens. |
 | [`storage.list.thirdparty_provider`](#storagelistthirdparty_provider) | Client | `storage` | Yes | Lists all third-party services. |
 | [`storage.list.user_grants_by_principal`](#storagelistuser_grants_by_principal) | Client | `storage` | Yes | Retrieves the active grants of a principal across all agents. |
 | [`storage.list_active.signing_key`](#storagelist_activesigning_key) | Client | `storage` | Yes | Lists the signing keys of a domain that are not removed. |
@@ -168,6 +175,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list_summaries_by_principal.user_session`](#storagelist_summaries_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal without their tokens. |
 | [`storage.load_links.agent`](#storageload_linksagent) | Client | `storage` | Yes | Loads the service account links of the given agents in one query. Admin agent reads, agent updates and reconciliation, and Agent Grant writes call it; OAuth2 client lookups and other agent reads do not. |
 | [`storage.lock.capability_model`](#storagelockcapability_model) | Client | `storage` | Yes | Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends. |
+| [`storage.lock.service_account_session`](#storagelockservice_account_session) | Client | `storage` | Yes | Waits for a locked-session slot and a connection, begins a transaction, takes the advisory lock over kind, agent and service, and reads the current service-account session. The token source runs after the span ends. |
 | [`storage.lock.user_session`](#storagelockuser_session) | Client | `storage` | Yes | Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends. |
 | [`storage.lock_bootstrap.signing_key`](#storagelock_bootstrapsigning_key) | Client | `storage` | Yes | Takes the advisory lock that serializes signing key bootstrap across replicas. The bootstrap runs after the span ends. |
 | [`storage.mark_used.authorization_code`](#storagemark_usedauthorization_code) | Client | `storage` | Yes | Marks an unused authorization code as used. |
@@ -196,6 +204,8 @@ Error status: whether the span can end with status `Error`.
 | [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead. |
 | [`tokenexchange.impersonation`](#tokenexchangeimpersonation) | Internal | `tokenexchange` | Yes | RFC 8693 impersonation request in the broker. |
 | [`tokenexchange.impersonation.opa_evaluate`](#tokenexchangeimpersonationopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request. |
+| [`tokenexchange.resolve_agent_grant`](#tokenexchangeresolve_agent_grant) | Internal | `tokenexchange` | Yes | Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential. |
+| [`tokenexchange.token_exchange.opa_evaluate`](#tokenexchangetoken_exchangeopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed. |
 | [`tokenexchange.verify_agent_access`](#tokenexchangeverify_agent_access) | Internal | `tokenexchange` | Yes | Checks that the principal has an active grant for the agent. |
 
 ## Metrics
@@ -217,11 +227,16 @@ Error status: whether the span can end with status `Error`.
 | [`oauth2session.sweep.duration`](#oauth2sessionsweepduration) | Float64Histogram | `s` | `oauth2session` | Duration of admin session sweep requests by outcome |
 | [`oauth2session.sweep.failed`](#oauth2sessionsweepfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates that could not be refreshed |
 | [`oauth2session.sweep.refreshed`](#oauth2sessionsweeprefreshed) | Int64Counter | `{refresh}` | `oauth2session` | Sessions refreshed and committed by an admin sweep |
+| [`oauth2session.sweep.service_account_sessions_removed`](#oauth2sessionsweepservice_account_sessions_removed) | Int64Counter | `{session}` | `oauth2session` | Service-account sessions removed by an admin sweep |
 | [`oauth2session.sweep.skipped`](#oauth2sessionsweepskipped) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates skipped because they were already refreshed or deleted |
 | [`tokenexchange.impersonation_opa.bundle_download_age`](#tokenexchangeimpersonation_opabundle_download_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since each impersonation policy bundle was last downloaded successfully |
 | [`tokenexchange.impersonation_opa.bundle_downloads`](#tokenexchangeimpersonation_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Impersonation policy bundle download attempts by bundle and outcome |
 | [`tokenexchange.impersonation_opa.revision_age`](#tokenexchangeimpersonation_oparevision_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since the active impersonation policy revision was admitted |
 | [`tokenexchange.impersonation_opa.revisions`](#tokenexchangeimpersonation_oparevisions) | Int64Counter | `{revision}` | `tokenexchange` | Candidate impersonation policy revisions by outcome and reason |
+| [`tokenexchange.token_exchange_opa.bundle_download_age`](#tokenexchangetoken_exchange_opabundle_download_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since each token exchange policy bundle was last downloaded successfully |
+| [`tokenexchange.token_exchange_opa.bundle_downloads`](#tokenexchangetoken_exchange_opabundle_downloads) | Int64Counter | `{download}` | `tokenexchange` | Token exchange policy bundle download attempts by bundle and outcome |
+| [`tokenexchange.token_exchange_opa.revision_age`](#tokenexchangetoken_exchange_oparevision_age) | Float64ObservableGauge | `s` | `tokenexchange` | Seconds since the active token exchange policy revision was admitted |
+| [`tokenexchange.token_exchange_opa.revisions`](#tokenexchangetoken_exchange_oparevisions) | Int64Counter | `{revision}` | `tokenexchange` | Candidate token exchange policy revisions by outcome and reason |
 
 ## Span attributes
 
@@ -400,7 +415,7 @@ Started in `internal/extproc/server/exchanger.go`.
 
 ### extproc.grant_context.evaluate
 
-Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource.
+Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery.
 
 Started in `internal/extproc/grantcontext/client.go`.
 
@@ -506,6 +521,26 @@ Started in `internal/domain/oauth2session/background_refresh.go`.
 | `oauth2.refresh.outcome` | `failed`, `not_due`, `refreshed` |
 | `oauth2.refresh.triggered_by` | `background` |
 
+### oauth2session.service_account_acquire
+
+Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
+
+Started in `internal/domain/oauth2session/service_account_session.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | any `string` |
+
+### oauth2session.service_account_token
+
+Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session.
+
+Started in `internal/domain/oauth2session/service_account_session.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | any `string` |
+
 ### storage.add_protected_resource.thirdparty_provider
 
 Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`.
@@ -554,6 +589,19 @@ Started in `internal/adapters/storage/postgres/signing_key_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `SigningKeyRepo.WithBootstrapLock` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.commit_locked.service_account_session
+
+Stores the replacement of a locked service-account session, keeping its ID, and commits the transaction, which releases the advisory lock.
+
+Started in `internal/adapters/storage/postgres/service_account_session_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `WithLockedServiceAccountSession` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -1221,6 +1269,19 @@ Started in `internal/adapters/storage/postgres/domain_event.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.delete_unchanged.service_account_session
+
+Removes a service-account session for the session sweep, only if it has not changed since the sweep listed it.
+
+Started in `internal/adapters/storage/postgres/service_account_session_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `DeleteUnchanged` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.deny.tool_approval
 
 Transitions a pending tool approval to denied in PostgreSQL.
@@ -1282,6 +1343,19 @@ Started in `internal/adapters/storage/postgres/refresh_token_session_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `RefreshTokenSessionRepo.FindBySignature` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.find_by_agent_and_service.service_account_session
+
+Reads the service-account session of an agent and a service, with its encrypted token.
+
+Started in `internal/adapters/storage/postgres/service_account_session_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `FindByAgentAndService` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -1728,6 +1802,19 @@ Started in `internal/adapters/storage/postgres/approval_sync_state_repository.go
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.get_with_links.agent
+
+Reads one agent's definition and its service account links in one statement, so agent-subject token exchange checks a declaration and links committed together.
+
+Started in `internal/adapters/storage/postgres/agent_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `GetAgentWithServiceAccountLinks` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.increment_version.approval_sync
 
 Increments the approval sync version and issues `NOTIFY`. With the PostgreSQL approval repository, a trigger increments the version and this span is absent.
@@ -1802,6 +1889,19 @@ Started in `internal/adapters/storage/postgres/service_account_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `ListByService` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.list.service_account_session
+
+Lists one page of service-account sessions in ID order for the session sweep, without their tokens.
+
+Started in `internal/adapters/storage/postgres/service_account_session_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ListServiceAccountSessions` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -2023,6 +2123,19 @@ Started in `internal/adapters/storage/postgres/capability_model_lock.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `CapabilityModelLock.WithLock` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.lock.service_account_session
+
+Waits for a locked-session slot and a connection, begins a transaction, takes the advisory lock over kind, agent and service, and reads the current service-account session. The token source runs after the span ends.
+
+Started in `internal/adapters/storage/postgres/service_account_session_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `WithLockedServiceAccountSession` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -2342,11 +2455,14 @@ Started in `internal/adapters/http/enduser/authzen_evaluation.go`.
 | `token_exchange.failure_stage` | [`internal/domain/tokenexchange.FailureStage`](#internaldomaintokenexchangefailurestage) |
 | `token_exchange.grant.id` | any `string` |
 | `token_exchange.grant.updated_at` | any `string` |
+| `token_exchange.grant.version` | any `int64` |
 | `token_exchange.operation` | `access_evaluation` |
 | `token_exchange.outcome` | [`internal/domain/tokenexchange.Outcome`](#internaldomaintokenexchangeoutcome) |
 | `token_exchange.recovery_action` | [`internal/domain/tokenexchange.RecoveryAction`](#internaldomaintokenexchangerecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/domain/tokenexchange.RecoveryTarget`](#internaldomaintokenexchangerecoverytarget) |
 | `token_exchange.service.id` | any `string` |
+| `token_exchange.service_account.id` | any `string` |
+| `token_exchange.subject_category` | [`internal/domain/id.SubjectCategory`](#internaldomainidsubjectcategory) |
 
 ### tokenexchange.exchange
 
@@ -2364,16 +2480,19 @@ Started in `internal/adapters/http/enduser/oauth2_token.go`.
 | `token_exchange.grant.id` | any `string` |
 | `token_exchange.grant.updated_at` | any `string` |
 | `token_exchange.grant.valid_until` | any `string` |
+| `token_exchange.grant.version` | any `int64` |
 | `token_exchange.outcome` | [`internal/domain/tokenexchange.Outcome`](#internaldomaintokenexchangeoutcome) |
 | `token_exchange.recovery_action` | [`internal/domain/tokenexchange.RecoveryAction`](#internaldomaintokenexchangerecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/domain/tokenexchange.RecoveryTarget`](#internaldomaintokenexchangerecoverytarget) |
 | `token_exchange.service.id` | any `string` |
+| `token_exchange.service_account.id` | any `string` |
 | `token_exchange.session.dependency` | [`internal/domain/oauth2session.Dependency`](#internaldomainoauth2sessiondependency) |
 | `token_exchange.session.detail` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
 | `token_exchange.session.kind` | [`internal/domain/oauth2session.ErrorKind`](#internaldomainoauth2sessionerrorkind) |
 | `token_exchange.session.oauth_code` | any `string` |
 | `token_exchange.session.operation` | [`internal/domain/oauth2session.Operation`](#internaldomainoauth2sessionoperation) |
 | `token_exchange.session.status_code` | any `int` |
+| `token_exchange.subject_category` | [`internal/domain/id.SubjectCategory`](#internaldomainidsubjectcategory) |
 
 ### tokenexchange.get_valid_access_token
 
@@ -2399,16 +2518,19 @@ The `tokenexchange.exchange` span, renamed while it runs. It has the same attrib
 | `token_exchange.grant.id` | any `string` |
 | `token_exchange.grant.updated_at` | any `string` |
 | `token_exchange.grant.valid_until` | any `string` |
+| `token_exchange.grant.version` | any `int64` |
 | `token_exchange.outcome` | [`internal/domain/tokenexchange.Outcome`](#internaldomaintokenexchangeoutcome) |
 | `token_exchange.recovery_action` | [`internal/domain/tokenexchange.RecoveryAction`](#internaldomaintokenexchangerecoveryaction) |
 | `token_exchange.recovery_target` | [`internal/domain/tokenexchange.RecoveryTarget`](#internaldomaintokenexchangerecoverytarget) |
 | `token_exchange.service.id` | any `string` |
+| `token_exchange.service_account.id` | any `string` |
 | `token_exchange.session.dependency` | [`internal/domain/oauth2session.Dependency`](#internaldomainoauth2sessiondependency) |
 | `token_exchange.session.detail` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
 | `token_exchange.session.kind` | [`internal/domain/oauth2session.ErrorKind`](#internaldomainoauth2sessionerrorkind) |
 | `token_exchange.session.oauth_code` | any `string` |
 | `token_exchange.session.operation` | [`internal/domain/oauth2session.Operation`](#internaldomainoauth2sessionoperation) |
 | `token_exchange.session.status_code` | any `int` |
+| `token_exchange.subject_category` | [`internal/domain/id.SubjectCategory`](#internaldomainidsubjectcategory) |
 
 ### tokenexchange.impersonation.opa_evaluate
 
@@ -2421,6 +2543,28 @@ Started in `internal/adapters/policy/opa/revision.go`.
 | `error.type` | [`internal/adapters/policy/opa.evaluationErrorType`](#internaladapterspolicyopaevaluationerrortype) |
 | `impersonation.authorization.action` | [`internal/adapters/policy/opa.evaluationAction`](#internaladapterspolicyopaevaluationaction) |
 | `impersonation.rule` | any `string` |
+
+### tokenexchange.resolve_agent_grant
+
+Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential.
+
+Started in `internal/domain/tokenexchange/agent_subject_grant.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | [`internal/domain/tokenexchange.FailureDetail`](#internaldomaintokenexchangefailuredetail) |
+
+### tokenexchange.token_exchange.opa_evaluate
+
+Evaluates the third-party caller policy for exchange, AuthZEN evaluation or approval authentication on one pinned OPA revision. An allow continues authorization; a deny stops it; an invalid decision or evaluation failure fails closed.
+
+Started in `internal/adapters/policy/opa/revision.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | [`internal/adapters/policy/opa.evaluationErrorType`](#internaladapterspolicyopaevaluationerrortype) |
+| `token_exchange.authorization.action` | [`internal/adapters/policy/opa.evaluationAction`](#internaladapterspolicyopaevaluationaction) |
+| `token_exchange.policy.input_type` | `token_exchange`, `tool_approval` |
 
 ### tokenexchange.verify_agent_access
 
@@ -2569,6 +2713,14 @@ Created in `internal/domain/oauth2session/sweep.go`.
 | `service_id` | any `string` |
 | `triggered_by` | `sweep` |
 
+### oauth2session.sweep.service_account_sessions_removed
+
+Created in `internal/domain/oauth2session/sweep.go`.
+
+| Attribute | Values |
+|---|---|
+| `triggered_by` | `sweep` |
+
 ### oauth2session.sweep.skipped
 
 Created in `internal/domain/oauth2session/sweep.go`.
@@ -2609,11 +2761,43 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `outcome` | `admitted`, `rejected` |
 | `reason` | `none`, [`internal/adapters/policy/opa.revisionReason`](#internaladapterspolicyoparevisionreason) |
 
+### tokenexchange.token_exchange_opa.bundle_download_age
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `bundle` | any `string` |
+
+### tokenexchange.token_exchange_opa.bundle_downloads
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `bundle` | any `string` |
+| `outcome` | [`internal/adapters/policy/opa.downloadOutcome`](#internaladapterspolicyopadownloadoutcome) |
+
+### tokenexchange.token_exchange_opa.revision_age
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+No attributes.
+
+### tokenexchange.token_exchange_opa.revisions
+
+Created in `internal/adapters/policy/opa/telemetry.go`.
+
+| Attribute | Values |
+|---|---|
+| `outcome` | `admitted`, `rejected` |
+| `reason` | `none`, [`internal/adapters/policy/opa.revisionReason`](#internaladapterspolicyoparevisionreason) |
+
 ## Attributes
 
 | Attribute | Description |
 |---|---|
-| `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant. `error` is a failed request, with the status in `http.response.status_code`. |
+| `access_evaluation.decision` | Decision that the broker returned. `deny` is a consent problem, such as a missing or expired grant, or a caller-policy denial without consent recovery. `error` is a failed request, with the status in `http.response.status_code`. |
 | `access_evaluation.max_age` | Number of seconds for which the caller can reuse the permit, as in the `Cache-Control` response header. Set only on a permit. The broker caps it at 60 seconds and at the grant expiry. |
 | `agent_id` | ID of the agent that requested the approvals. Operators bound the set, because only the Admin API registers agents and each approval references a registered agent. |
 | `approval.agent_id` | ID of the agent that asked to call the tool. |
@@ -2635,7 +2819,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `authorization.result_code` | How the policy evaluation ended: `ok` when the policy returned a supported action, otherwise the reason why it did not. |
 | `authorization.target_server_name` | Name of the MCP server that the request targets. |
 | `authorization.tool_name` | Name of the MCP tool that the request calls. |
-| `bundle` | Name of an impersonation policy bundle, from the bundles of the configured OPA bootstrap. |
+| `bundle` | Operator-configured bundle name from the OPA engine's bootstrap. Each engine's bundle-name set bounds this metric dimension; it is never a URL or caller input. |
 | `db.operation` | Name of the storage operation, such as `GetAgent`. |
 | `db.system` | Database that the storage call uses. |
 | `dry_run` | Whether the sweep is a dry run. |
@@ -2654,11 +2838,12 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `oauth2.refresh.outcome` | Result of the background refresh: `refreshed` when it stored new tokens, `not_due` when no refresh was needed or the session no longer exists, `failed` otherwise. |
 | `oauth2.refresh.triggered_by` | Always `background`, because a token exchange started the refresh. |
 | `outcome` | Result of the operation that the metric records. Each metric has its own values. |
-| `reason` | Why a candidate impersonation policy revision was rejected, or `none` when it was admitted. |
+| `reason` | Candidate OPA revision classification: none for admission; compile_failed, prohibited_builtin, decision_absent, snapshot_failed or bundles_incomplete for rejection. The instrument identifies the engine; manifest labels and admission IDs are not metric dimensions. |
 | `refreshable` | Whether the stored session can be refreshed. |
 | `service_id` | Canonical ID of the service when one is set, otherwise its UUID. |
 | `storage.outcome` | Result of a storage call that failed in a way the caller handles: `not_found`, `conflict`, `validation` or `canceled`. Absent on success. The span status stays unset. |
 | `token_exchange.agent.id` | ID of the agent that the exchange or the access evaluation is for. Set on third-party exchanges and on access evaluations, after the broker resolves a registered agent. |
+| `token_exchange.authorization.action` | Bounded outcome of the third-party caller policy evaluation (allow, deny, invalid, error or caller-canceled). Invalid decisions and evaluation failures fail closed; cancellation is not a span error. |
 | `token_exchange.broker_status_code` | HTTP status code of the broker's response. Set when the broker answered with a status other than 200. |
 | `token_exchange.dependency` | Dependency that the operation used: ExtProc itself (`local`), the broker, or the OAuth provider. |
 | `token_exchange.exchange_kind` | Kind of exchange: a third-party service token or user impersonation. ExtProc always sets `unknown`. |
@@ -2667,18 +2852,22 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `token_exchange.grant.id` | ID of the user grant for the agent. Set on third-party exchanges and on access evaluations when the broker found the grant, also when it is expired. |
 | `token_exchange.grant.updated_at` | Time of the last change to the grant, in UTC as RFC 3339. Set on third-party exchanges and on access evaluations. |
 | `token_exchange.grant.valid_until` | Expiry time of the grant, in UTC as RFC 3339. Set on third-party exchanges, and absent when the grant does not expire. |
+| `token_exchange.grant.version` | Version of the agent's own grant, which with the grant ID names its revision. Set on third-party exchanges and access evaluations of an agent subject, once the grant is read. |
 | `token_exchange.oauth_error_code` | OAuth error code of the response that rejected the operation, such as `invalid_grant`. A missing code, or one that is not on the allowlist, is `unknown`. `extproc.client_assertion.refresh` also sets it on success, as `unknown`. |
 | `token_exchange.operation` | ExtProc operation that failed. `extproc.client_assertion.refresh` also sets it on success, as `assertion_refresh`. The `extproc.grant_context.*` spans always set `grant_resolution`, and `tokenexchange.access_evaluation` always sets `access_evaluation`. |
 | `token_exchange.outcome` | Result class of the exchange, the access evaluation or the grant context resolution, such as `success`, `authorization_denied` or `reauth_required`. |
+| `token_exchange.policy.input_type` | Broker-selected policy input family. Token exchange and AuthZEN evaluation use `token_exchange`; approval create and sync use `tool_approval`. |
 | `token_exchange.recovery_action` | Recommended way to repair the failure. It is a diagnostic hint, and no component acts on it. |
 | `token_exchange.recovery_target` | What the recovery action applies to, such as the consent or the provider session. |
 | `token_exchange.service.id` | UUID of the registered service. Unlike the metric attribute `service_id`, it is never the canonical ID. |
+| `token_exchange.service_account.id` | UUID of the service account the agent links for the requested service. Set on third-party exchanges and access evaluations of an agent subject, once the link is resolved. |
 | `token_exchange.session.dependency` | Dependency of the failed session operation, such as the provider or the session repository. |
 | `token_exchange.session.detail` | Detail code of the failed session operation. |
 | `token_exchange.session.kind` | Class of the session failure, such as a provider or an infrastructure failure. |
 | `token_exchange.session.oauth_code` | OAuth error code that the provider returned. A code that is not on the allowlist is `unknown`, and the key is absent when the provider returned no code. |
 | `token_exchange.session.operation` | Session operation that failed. |
 | `token_exchange.session.status_code` | HTTP status code that the provider returned. Absent when the failure has none. |
+| `token_exchange.subject_category` | Whether the subject token is a user's (`human`) or an agent's own (`agent`), as the agent-subject expression decided. Set on third-party exchanges and access evaluations once the subject is classified. |
 | `triggered_by` | Source of the refresh: `background` when a token exchange found the access token close to expiry, `sweep` when the admin session sweep refreshed the session. |
 
 ## Attribute values
@@ -2696,7 +2885,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `allow` | Set when the decision allowed the request. |
 | `canceled` | Set when the caller canceled the request during evaluation. |
-| `deny` | Set when the decision explicitly denied the request; later rules still run. |
+| `deny` | Set when the decision explicitly denied the request; for impersonation, later rules still run. |
 | `error` | Set when evaluation failed or timed out; the request failed with server_error. |
 | `invalid` | Set when the decision was undefined, malformed, or an unsupported action; the request failed with server_error. |
 
@@ -2713,7 +2902,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `bundles_incomplete` | Set when the candidate does not contain every configured bundle. Before the first admission it is only the startup failure reason, not a rejected revision. |
 | `compile_failed` | Set when a module does not parse or compile; fix the policy and publish a new revision. |
-| `decision_absent` | Set when an OPA rule's decision rule does not exist in the candidate; the log names the first failing rule. |
+| `decision_absent` | Set when the decision rule of an OPA stage does not exist in the candidate; the log names the first failing rule. |
 | `none` | Set on an admitted revision. |
 | `prohibited_builtin` | Set when a module calls a removed nondeterministic built-in such as http.send, even in a rule no decision reaches. |
 | `snapshot_failed` | Set when the candidate's policy or data cannot be read or prepared. |
@@ -2743,6 +2932,13 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `integrity_violation` | The ciphertext integrity check failed. This suggests tampering, corruption, or using wrong decryption context. |
 | `kek_unavailable` | The Key Encryption Key (KEK) cannot be used: its configuration or AWS KMS failed at startup, the adapter is not initialized, or an operation was canceled or ran past the DynamoDB timeout or the caller's deadline. |
 
+### internal/domain/id.SubjectCategory
+
+| Value | Meaning |
+|---|---|
+| `agent` | The subject token is an agent's own token, so the agent acts as itself. |
+| `human` | The subject token speaks for a user. |
+
 ### internal/domain/oauth2session.Dependency
 
 | Value | Meaning |
@@ -2761,6 +2957,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 |---|---|
 | `access_token_expired` | The access token has expired and the session has no refresh token, so the user must reconnect to the service. |
 | `caller_canceled` | The request was canceled, or its deadline passed, before the session operation finished. A refresh that other requests share keeps running and reports its own result. |
+| `client_id_invalidated` | The service's client ID no longer matches the one that established the session, so the user must reconnect to the service. The session stays unusable even if the client ID changes back. |
 | `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. |
 | `credential_source_unavailable` | No credential files are configured for the service, the broker could not read them, or the recorded client ID is missing or differs from the configured one. A token exchange reports the client ID cases as `credential_identity_changed`. |
 | `decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
@@ -2773,7 +2970,9 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx, or signing the client assertion failed. The dependency is `signing` for the signing case. |
 | `refresh_rejected` | The provider answered a refresh with a 4xx `invalid_grant` error, now or earlier, so the user must reconnect to the service. The broker records the rejection and stops refreshing the session until the user reconnects. |
 | `refresh_unavailable` | A refresh was due or requested but the session has no refresh token, so the user must reconnect to the service; if the access token has already expired when a refresh is due, the detail is `access_token_expired` instead. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `repository_unavailable` | The broker could not read or lock the stored session, or read the service registration, so check the storage backend. The session sweep stops at this failure instead of counting it. |
+| `session_changed` | The user reconnected to the service while the broker refreshed or checked the session, twice for a token release, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
 | `session_missing` | No session is stored for the user and the service, so the user must connect to the service. The background refresh and the session sweep skip such sessions instead of counting a failure. |
 
 ### internal/domain/oauth2session.ErrorKind
@@ -2785,7 +2984,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `infrastructure` | A dependency failed: the provider was unavailable, or storage, encryption, signing or the credential files failed. |
 | `internal` | The broker could not classify the failure. |
 | `provider` | The provider rejected the request, including a rejected refresh token, or answered a refresh with an invalid response. |
-| `session` | No session is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service. |
+| `session` | The stored session prevented the operation: none is stored, or a due refresh is impossible because the session has no refresh token, so the user must connect to the service; or the user reconnected during the operation, or the session's access token expired before release, so a retry can succeed. |
 
 ### internal/domain/oauth2session.Operation
 
@@ -2845,6 +3044,12 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | Value | Meaning |
 |---|---|
 | `access_token_expired` | The stored access token has expired and the session has no refresh token, so the user must reconnect the service. |
+| `account_ceiling_exceeded` | The agent's effective scopes for the service are not within the linked service account's ceiling. |
+| `account_decryption_failed` | The broker could not decrypt the linked service account's credential, so check the encryption keys. |
+| `account_kind_unsupported` | The linked service account's kind cannot be used in this release. |
+| `account_link_missing` | The agent links no service account for the requested service. |
+| `account_not_ready` | The linked service account's status is not ready, for example because its stored JWT has expired. Only the exchange checks it. |
+| `account_repository_unavailable` | The broker could not read the agent's account link or the linked service account. |
 | `agent_invalid` | The agent ID from the token claims is not a valid agent UUID, or the client ID that it is resolved from matches several registered agents. |
 | `agent_missing` | No registered agent matches the agent ID that the token claims resolve to, or that the impersonation `audience` names, in which case the caller may have named the wrong agent. |
 | `agent_repository_unavailable` | Looking up the agent in storage failed for a reason other than the agent not existing. |
@@ -2859,7 +3064,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `consent_mandatory_scope_insufficient` | An agent-required service's session lacks a required scope. |
 | `consent_mandatory_session_missing` | An agent-required service has no stored session, even when the grant did not select that service. |
 | `consent_mandatory_session_unusable` | An agent-required service's session needs reconnection. |
-| `credential_identity_changed` | The service's configured client ID differs from the one that the session recorded, or the session recorded none, so the user must reconnect. |
+| `credential_identity_changed` | The service's configured client ID differs from the one that the session recorded, or the session recorded none, or an Admin update changed the service's client ID after the session was established (a Client-ID Invalidation, which a later change back does not undo), so the user must reconnect. |
 | `credential_source_unavailable` | No credential files are configured for the service, or the broker could not read them during refresh. |
 | `grant_empty` | The user's grant for the agent has no permission set entries. |
 | `grant_expired` | The user's grant for the agent has passed its expiry time, so the user must renew it on the agent's consent page. |
@@ -2871,24 +3076,27 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `grant_service_definition_missing` | No longer emitted: a service included by a grant is always defined by one of its capabilities. It remains a recognized value so that existing consumers keep parsing it. |
 | `grant_service_omitted` | None of the grant's permission set entries includes the requested service. |
 | `grant_service_requirement_excluded` | The grant covers the requested service, but the agent declares service requirements that do not list it, so check those requirements. |
+| `grant_stale` | The agent's own grant names a permission set or capability that the agent no longer declares, or misses one that is now mandatory, so an administrator must rewrite the grant. |
 | `internal_unclassified` | The broker has no specific classification for the failure, and the failure stage shows where it happened. |
 | `jwks_unavailable` | The broker could not fetch the signing keys that it needs to verify the subject token, an actor token or the client assertion. |
 | `jwt_configuration` | The token validation settings, such as issuers, audience or clock skew, are invalid, which stops the broker at startup instead of failing a request. |
 | `none` | The exchange or access evaluation succeeded, and broker spans and logs then leave out the failure detail. |
-| `opa_decision_invalid` | An impersonation rule's OPA decision was undefined for the request or was not exactly one allow or deny object. Give the policy a default decision. Later rules are not tried. |
-| `opa_evaluation_failed` | An impersonation rule's OPA policy failed, raised a built-in error, or timed out while it ran. The request fails without trying later rules. |
+| `opa_decision_invalid` | An OPA decision was undefined for the request or was not exactly one allow or deny object during third-party caller authorization or impersonation. Give the policy a default decision. Impersonation does not try later rules. |
+| `opa_evaluation_failed` | An OPA policy failed, raised a built-in error, or timed out during third-party caller authorization or impersonation. The request fails closed; impersonation does not try later rules. |
 | `provider_client_rejected` | The provider answered the refresh with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the service. |
 | `provider_rejected` | The provider refused the refresh with a 4xx error that is neither a client rejection nor `invalid_grant`. |
 | `provider_response_invalid` | The provider answered the refresh with a success status but a malformed or oversized body, or one without an access token. |
 | `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx during refresh, or signing the client assertion failed. |
 | `refresh_rejected` | The provider rejected the session's refresh token with `invalid_grant`, now or on an earlier refresh, so the user must reconnect the service. |
 | `refresh_unavailable` | The broker had to renew the access token but found no usable refresh token, so the user must reconnect the service. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
 | `request_malformed` | A parameter or the request body was missing, repeated or invalid, repeated `resource` values differ, an impersonation asked for a scope that the target agent does not allow, or the `context.agent` of an access evaluation does not match the subject token. |
 | `resource_ambiguous` | More than one registered service claims the requested resource; storage keeps each resource unique to one service, so the broker does not currently set it. |
 | `resource_missing` | The third-party exchange request had no `resource` parameter. |
 | `resource_repository_unavailable` | Looking up the service for the resource failed in storage, or an access evaluation could not load canonical service IDs. |
 | `resource_unregistered` | No registered service lists the requested resource among its protected resources. |
 | `response_write_failed` | The broker could not encode or fully write its response to the client. |
+| `session_changed` | The user reconnected the service while the broker refreshed or checked the stored session, twice for a token release, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
 | `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. |
 | `session_decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `session_encryption_failed` | The broker could not encrypt the tokens from a refresh before storing them, so check the encryption keys. |
@@ -2897,7 +3105,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `session_repository_unavailable` | The broker could not read or lock the stored session, or read the service registration for a refresh. |
 | `session_scope_insufficient` | The user's stored session lacks scopes that the grant gives the agent for the service, so the user must reconnect the service, which helps only if the service registration requests those scopes. |
 | `subject_category_ineligible` | An impersonation rule does not allow the subject's category, human or agent, or the subject is a different registered agent. |
-| `subject_category_unsupported` | The agent-subject expression matched, so the subject token is an agent's own token, which third-party exchange and access evaluation reject. |
+| `subject_category_unsupported` | The agent-subject expression matched, so the subject token is an agent's own token, which the approval endpoints reject. |
 | `subject_expired` | The subject token, or an impersonation actor token, has expired, so the caller needs a new one. |
 | `subject_invalid` | The subject token, or an impersonation actor token, failed parsing or its signature, issuer, audience or claim checks. |
 
@@ -2927,7 +3135,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `authorization_denied` | The credentials were valid, but the authorization policy, the subject category or the user's grant did not allow the exchange. |
 | `canceled` | The request was canceled or its deadline passed before the broker finished it, usually because the caller disconnected. |
 | `configuration_error` | The broker configuration or an agent or service registration prevents the exchange, so a retry fails the same way until an operator fixes it. |
-| `infrastructure_error` | Storage, the signing key set, encryption, the provider, a CEL evaluation or the response write failed, or the failure is unclassified. |
+| `infrastructure_error` | Storage, the signing key set, encryption, the provider, a CEL evaluation or the response write failed, the user reconnected the service during the exchange, or the failure is unclassified. |
 | `invalid_request` | The request was malformed, had no resource, or named a resource that no service registers. |
 | `reauth_required` | The user's stored session with the service is missing or unusable, so the broker answered `invalid_grant` with an `error_uri` to reconnect it. |
 | `success` | The broker issued the requested token, or an access evaluation permitted the request. |
@@ -2946,11 +3154,13 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 
 | Value | Meaning |
 |---|---|
+| `agent_delegation` | The agent's own grant, its declaration, its account link or the linked account's ceiling, which an administrator repairs for an agent subject; nobody can consent for an agent. |
 | `broker_configuration` | The broker configuration or an agent or service registration, which an operator must fix. |
 | `calling_client` | The calling client's client assertion, which the client must replace with a new, valid one. |
 | `consent` | The user's grant for the agent, which the user manages on the agent's consent page; it goes with `reconsent`. |
 | `none` | The recovery action has no target, which holds for `none` and `retry`. |
 | `provider_session` | The user's stored session with the service, which the user reconnects through the `error_uri` of the `invalid_grant` response. |
+| `service_account` | The linked service account itself, such as its expired stored credential, which an administrator replaces. |
 | `subject_identity` | The subject token, or an impersonation actor token, which the caller must replace with a new, valid one. |
 
 ### internal/extproc/server.Dependency
@@ -2997,7 +3207,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `configuration` | ExtProc's own configuration is unusable: it could not build the request to the broker, or the client assertion type is neither `id_token` nor `access_token`. |
 | `consent_required` | The broker answered `access_denied` with an `error_uri`, and ExtProc returned that URL to the client in a 403 `insufficient_scope` challenge. |
 | `credential_rejected` | The broker answered `invalid_grant` without an `error_uri`, which it does only when the subject token fails validation, or the OAuth provider did so during refresh. The client gets no sign-in URL. |
-| `grant_context_denied` | The broker's grant context evaluation denied the delegation, and ExtProc answered 403 `access_denied` with the consent URL as `error_uri`. |
+| `grant_context_denied` | The broker denied delegation or caller policy, and ExtProc answered 403 `access_denied`: a human consent denial carries the consent URL as `error_uri`; an agent-subject denial and a caller-policy denial carry none. |
 | `grant_context_unavailable` | ExtProc had no usable delegation permit and answered 503: the broker evaluation failed or could not run, the request was canceled meanwhile, the permit expired or was invalid, or the exchange result did not match it. |
 | `internal_unclassified` | ExtProc could not classify the failure, such as an unexpected error or an OAuth error code that it does not map to a detail. |
 | `none` | Nothing failed; metrics of successful requests and successful `extproc.grant_context.*` spans carry it, while other successful spans and logs leave out the failure detail. |
@@ -3049,10 +3259,10 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 
 | Value | Meaning |
 |---|---|
-| `fix_configuration` | An operator should fix ExtProc's configuration or the gateway's metadata; ExtProc suggests it for `configuration` and `policy_configuration`. |
+| `fix_configuration` | An operator should fix ExtProc's configuration or the gateway's metadata, or an administrator an agent's grant, account link or service account; ExtProc suggests it for `configuration`, `policy_configuration` and an agent `grant_context_denied`. |
 | `none` | ExtProc suggests no recovery: the request succeeded or was canceled, or no listed action fits, as for rejected credentials and policy denials. |
 | `reauthenticate` | The user should sign in again at the `error_uri` that ExtProc returned; ExtProc suggests it only for `session_reauth_required`. |
-| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and `grant_context_denied`. |
+| `reconsent` | The user should grant consent again at the URL that ExtProc returned; ExtProc suggests it for `consent_required` and a human consent denial in `grant_context_denied`. |
 | `retry` | The failure may be temporary and a later request may succeed; ExtProc suggests it for every `infrastructure_error` outcome. |
 
 ### internal/extproc/server.RecoveryTarget

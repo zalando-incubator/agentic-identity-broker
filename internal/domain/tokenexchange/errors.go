@@ -35,9 +35,10 @@ type TokenExchangeError struct {
 	// errors that carry errorURI and occur after the resource resolved to a service.
 	scope string
 
-	diagnostic    Diagnostic
-	service       ServiceRef
-	authorization AuthorizationRef
+	diagnostic     Diagnostic
+	service        ServiceRef
+	authorization  AuthorizationRef
+	policyDecision PolicyDecisionRecord
 }
 
 var (
@@ -59,6 +60,16 @@ func (e *TokenExchangeError) Service() ServiceRef {
 
 func (e *TokenExchangeError) Authorization() AuthorizationRef {
 	return e.authorization
+}
+
+// PolicyDecision identifies the caller decision preceding this failure.
+func (e *TokenExchangeError) PolicyDecision() PolicyDecisionRecord { return e.policyDecision }
+
+// WithPolicyDecision preserves credential-free caller authorization metadata.
+func (e *TokenExchangeError) WithPolicyDecision(decision PolicyDecisionRecord) *TokenExchangeError {
+	clone := *e
+	clone.policyDecision = decision
+	return &clone
 }
 
 // Error implements the error interface, returning a formatted error message.

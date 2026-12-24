@@ -197,7 +197,7 @@ var _ = Describe("Capability Model Upgrade", func() {
 		Expect(postgres.MigrateTo(0)).To(Succeed())
 		version, dirty, err := postgres.MigrationVersion()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(version).To(Equal(uint(61)))
+		Expect(version).To(Equal(uint(65)))
 		Expect(dirty).To(BeFalse())
 
 		By("starting the dual servers on the migrated store")

@@ -212,6 +212,7 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 - If an audit record reports a state change, write it after the mutation commits. Do not write a success record for an operation that changed nothing.
 - Do not write an audit record inside a storage transaction. The record can reach the sinks before commit. If the transaction rolls back, the record reports a change that did not happen.
 - Each audit record contains `event`, the IDs of the affected resources, and `principal` or `operator_principal`.
+- An audit record of a request whose subject is an agent identifies the subject with `agent_id` and `subject_category`. It has no `principal` key, because an agent UUID under a reserved principal key would be attributed to a person with the same text ([20261218-132438-agent-subject-token-exchange](../adrs/20261218-132438-agent-subject-token-exchange.md)).
 - Use a `*Context` method. The context supplies `trace_id`, `actor`, and `calling_peer`.
 - Use the prefix `previous_observed_` for state that the operation read before the write.
 - Write an audit record for each security-critical operation (Constitution Principle I). These include create, update, and delete of credentials, grants, and keys; token issuance; and authentication and authorization failures.
@@ -221,9 +222,6 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 - Inject a `slog.NewJSONHandler(&buf, ...)` logger through the production constructor. Do not add test-only APIs.
 - For each path that handles a credential, assert that the buffer does not contain the credential under test. Examples: `internal/extproc/server/exchange_safety_test.go`, `internal/extproc/authorization/authorizer_safety_test.go`.
 - For each path that logs a principal, assert that the attribute value is the policy output.
-- `TestLoggedPrincipalsAreTyped` (`internal/adapters/telemetry`) type-checks every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It fails when a value under a reserved principal key is not an `id.Principal`. It checks key-value arguments, key-value pairs in `[]any` literals and in `append` calls on a `[]any` (lists spread with `args...`), and `slog.Attr` literals, where the value must be `slog.AnyValue` of an `id.Principal` (section 5.1, rules 2 and 5).
-- The guard test in `internal/adapters/telemetry/domain_event_logging_guard_test.go` type-checks every `log/slog` call in `internal/` and `cmd/`, except ExtProc. It rejects a `domainevent.Definition` under a key other than `event`.
-  The guard treats reassigned variables that closures capture as unknown.
 - Assert `event` and the key attributes. Do not assert message text.
 
 ## 10. Review Checklist
@@ -240,18 +238,43 @@ If the ledger is enabled, the handler in the builder chain attempts to store eac
 
 ## 11. Lint Enforcement
 
-`just check` runs `golangci-lint` with `.golangci.yml` and the `telemetrylint` module plugin (`tools/telemetrylint`, built from `.custom-gcl.yml` by `scripts/golangci-lint-custom.sh`). `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when a rule does not report its violation. The lint rules apply to `cmd/` and `internal/`. Test code and `tests/` may use the default logger and capitalized messages.
+`just check` runs `golangci-lint` with `.golangci.yml` and the `telemetrylint` module plugin (`tools/telemetrylint`, built from `.custom-gcl.yml` by `scripts/golangci-lint-custom.sh`). `tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when a rule does not report its violation. The lint rules apply to all non-test, non-generated Go files in the repository, except where `.golangci.yml` excludes a path. Test code and `tests/` may use the default logger and capitalized messages.
+
+The lint rules do not check a generated file, which has a `// Code generated ... DO NOT EDIT.` comment. If a generator writes a `log/slog` call, review the call in the generator template against this standard.
 
 | Checklist item (section 10) | Lint | Still needs review |
 |---|---|---|
 | `*Context` method with the request `ctx` | `sloglint` `context: scope`. `sloglint` `no-global: all` and `forbidigo` reject the default and global loggers and `slog.Default()` (section 1). | — |
 | Constant lowercase message. `event` on audit and security records | `sloglint` `static-msg` and `msg-style: lowercased` | Presence and name of `event` |
+| A ledger domain event uses one package-level `domainevent.Definition` only under `event` | `telemetrylint` `event-key` rejects a `domainevent.Definition` that `log/slog` receives under a key other than the constant `event`, or in a group with a name (section 8). | One package-level definition for each event |
 | `snake_case`, canonical keys. The error key is `error` | `sloglint` `key-naming-case: snake` and `forbidden-keys: [err, cause, action]` | Canonical keys (section 2.3) |
 | Level. The failure is logged one time | — | All |
-| Principals as `id.Principal` under a reserved key | `gocritic` ruleguard (`tools/lintrules/ruleguard/rules.go`) rejects `slog.String` under a reserved key and a principal rendered with `String()` or `string(p)`. `telemetrylint` rejects a principal in `fmt.Errorf` (section 4). `TestLoggedPrincipalsAreTyped` checks every other `log/slog` call (section 9). | Where section 5 permits a principal |
+| Principals as `id.Principal` under a reserved key | `telemetrylint` `principal-log` rejects a value under a reserved key that is not an `id.Principal`, and a principal that a `log/slog` call receives as a string (section 5.1, rules 2 and 5). `telemetrylint` `principal-sink` rejects a principal in `fmt.Errorf` (section 4). In test files, `gocritic` ruleguard (`tools/lintrules/ruleguard/rules.go`) rejects `slog.String` under a reserved key and a principal rendered with `String()` or `string(p)`. | Where section 5 permits a principal |
 | No section 6.1 data, section 6.2 data in derived form, no full structs | `telemetrylint` rejects a value of a `credential-types` type (`model.Secret`, `model.ContinuationParameter`), or a value derived from one, as a log attribute. | All other data classes |
 | Sensitive types implement `slog.LogValuer`, `fmt.Stringer`, and `fmt.GoStringer` | — | All. Add the type to `credential-types` in `.golangci.yml`. |
 | A test asserts that credentials are not in the logs | — | All |
+
+`principal-log` checks these places in all non-test, non-generated Go files of the repository (except the ExtProc packages in `principal-log-exempt-packages`):
+
+- The key-value arguments of each `log/slog` call, which include `slog.String` and `slog.Any`.
+  A principal as a string includes the result of `Principal.LogValue()`. The rule also reads a variable as its first assigned value, if no later statement assigns the variable before the call. It follows such a value through other variables, and through a concatenation, a conversion, a string slice, or a `fmt.Sprint*` call. It does not follow a boolean or a number, such as the result of `Principal.IsZero()`. It treats a reassigned variable that a closure captures as unknown.
+- The key-value pairs in a `[]any` literal and in an `append` call on a `[]any`. A call spreads these lists with `args...`.
+  The rule checks each reserved key in all such lists. A reserved key can be the last element of a list, and its value the first argument of the `append` statement that directly follows.
+  It rejects a principal as a string only in a list that a `log/slog` call in the same package spreads.
+  It follows the spread argument to its variable, and an assignment to that variable to its value. It does not follow a function result, a struct field, or a parameter.
+  When the call spreads a part of a list with constant bounds, such as `args[2:]`, the rule reads the pairs from the start of that part and ignores the elements outside it. When it does not know the length of the list before an `append` call, it can also report an appended element that is outside the part.
+  It ignores an assignment after the last call that spreads the variable.
+  It also ignores an assignment when a later statement assigns a new literal to the variable before the call. That statement must be in the block of the call, or in a block around it.
+  It does not ignore an assignment when the assignment or the call is in a loop, a closure, or a function with a `goto` statement, or when the variable is a package-level variable.
+- Each `slog.Attr` literal. Its value must be `slog.AnyValue` of an `id.Principal`.
+
+`principal-log` does not check test files. The ruleguard rule `principalLogString` checks `slog.String` calls there, in ExtProc also. The tests of the principal policy handler are exempt, because they log a plain string under a reserved key on purpose.
+
+`principal-log` does not check ExtProc, which logs the raw principal under a reserved key (section 5.1, rule 10). `principal-log-exempt-packages` in `.golangci.yml` lists the ExtProc packages, and `principal-log-keys` lists the reserved keys. `TestReservedPrincipalKeysMatchLintSettings` (`internal/adapters/telemetry`) fails when `principal-log-keys` and the keys of the principal policy handler are different.
+
+`event-key` checks the same places across all non-test, non-generated Go files of the repository, including ExtProc (it has no package exemptions). It also finds the initial value of a `slog.Value` variable, and the `append` call that supplies the value of a key in a `[]any`. It treats a reassigned variable that a closure captures as unknown.
+A definition in `slog.AnyValue` or in a conversion to `any` is a definition: the rule rejects it under a different key.
+The rule also rejects a definition under `event` in a `slog.Group` or `slog.GroupAttrs` call with a constant name that is not empty, because the ledger reads `event` only at the top level of a record. A group with an empty name is permitted at the top level, but not in a group with a name. The rule also reads a variable in the arguments of the call as its first assigned value. It follows a slice that the call spreads as `principal-log` does, which includes each `append` call. It does not read a group that `slog.GroupValue` makes.
 
 `forbidigo` also rejects `fmt.Print*`, the `log` package, and `*log.Logger` methods outside `cmd/` and `tools/` (section 7).
 

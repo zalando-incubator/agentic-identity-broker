@@ -4,6 +4,81 @@ The end-user API serves OAuth2 authorization, token, and metadata requests. The 
 
 When token exchange is configured, it also serves the AuthZEN delegation PDP. See [AuthZEN Delegation Evaluation](authzen-evaluation.md).
 
+## Third-party caller policy (End-User API 3.3.0)
+
+Third-party `POST /oauth2/token`, AuthZEN evaluation and approval create/sync select one caller
+policy with `token_exchange.authorization.type`: CEL by default, a dedicated OPA engine, or both with
+`cel+opa`.
+This does not change impersonation policy ownership, credential verification, claim extraction,
+request shapes, Admin API or the third-party token response.
+
+For OPA exchange, an unregistered resource returns `invalid_target` before policy. After Service
+resolution, the broker attempts Agent/delegation resolution, holds the first failure unchanged and
+skips later resolution steps, then evaluates once. Deny returns the following response regardless
+of grant state; it has no `error_uri` or scope hint:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+
+{"error":"access_denied","error_description":"privileged client authorization failed"}
+```
+
+Only allow releases the original Agent/grant/coverage error (including its recovery URI); allow
+never bypasses delegation, session usability or later exchange checks. Undefined/malformed decisions,
+evaluation failures, timeouts and cancellation return `500 server_error`, with no policy-produced
+text or consent recovery. CEL ordering and non-OPA statuses remain unchanged.
+
+With `cel+opa`, CEL is evaluated first, before the resource is resolved. A CEL rejection returns
+`403 access_denied` with `token exchange is not authorized` (for an agent subject,
+`privileged client authorization denied by CEL policy`), also for an unregistered resource, and
+OPA is not evaluated. If CEL allows, the OPA behavior above applies. See
+[the responses by stage](../reference/token-exchange.md#cel-and-opa-together).
+
+[AuthZEN guidance](authzen-evaluation.md#opa-caller-policy-denial-end-user-api-330) describes the
+HTTP 200 denial variant of an OPA denial and HTTP 503 faults. Evaluation and exchange can intentionally
+differ when policies use their actual endpoint envelopes. Each decision authorizes only its own
+operation; ExtProc requires both a valid permit and successful compatible exchange. Its terminal
+403 caller-policy denial is a downstream immediate response, not a broker route. See also
+[approval authentication](approval-endpoints.md#authentication) and the
+[configuration overlay](../../examples/config/token-exchange-opa.yaml).
+
+For example, the default-deny [bundled-governance policy](../reference/token-exchange.md#default-deny-governance-policy)
+allows a trusted gateway accessing a production Service only when the loaded Agent's application
+label selects an approved record in `data.cmdb.applications`. Changing that record to blocked in
+a newly admitted bundle gives the 403 above, even if the user's grant is missing. Restoring
+policy approval without restoring the grant instead releases the existing consent error:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"access_denied","error_description":"user has not granted permission for this agent to access the requested service","error_uri":"https://broker.example.com/agents/550e8400-e29b-41d4-a716-446655440000"}
+```
+
+Both responses deny issuance, but only the second offers consent recovery. An allow still needs
+a usable provider session. Policy faults instead return a non-recoverable server error:
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+Cache-Control: no-store
+Pragma: no-cache
+
+{"error":"server_error","error_description":"internal server error during token exchange"}
+```
+
+See the [complete closed policy input](../reference/token-exchange.md#closed-policy-input),
+[operation authority and parity](../reference/token-exchange.md#exchangeevaluation-authority-and-parity)
+and [coordinated ExtProc compatibility](../reference/token-exchange.md#coordinated-extproc-compatibility).
+A permit may remain reusable until its original expiry (at most 60 seconds) after a denying
+policy/label change; neither update automatically revokes issued tokens. Existing
+permit/consent-denial schemas and request shapes are preserved in
+[the canonical OpenAPI 3.3.0](../../api/enduser/openapi.yaml).
+
 ## Activity
 
 API version 2.4.0 adds `GET /api/me/activity`. A signed-in user reads the record of what happened to their own access. [`api/enduser/openapi.yaml`](../../api/enduser/openapi.yaml) is the authoritative contract.
@@ -98,7 +173,6 @@ An empty `data` list has two meanings:
 A `404` means that the deployment does not offer activity. The operator offers it with [`domain_events.enabled`](../configuration.md).
 
 The responses of this operation have `Cache-Control: no-store`. Do not store them in a shared cache.
-
 ## Authorization Redirect URIs
 
 For an opaque Agent, an HTTPS callback registration may use `*` within one or more subdomain labels. A wildcard matches characters in one label only; it does not match a dot. Keep the public suffix and effective registrable domain literal. The scheme, port, path, and query must match the registration.
@@ -168,7 +242,7 @@ The published `1.2.0` contract could mint a human impersonation token with an ac
 
 In local mode, a privileged client can request a token for a registered agent acting for itself. The [canonical OpenAPI](../../api/enduser/openapi.yaml) defines the contract. Use the complete [agent-subject configuration](../../examples/config/impersonation-agent-subject.yaml) and [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance).
 
-Classification is rule-local. A raw string `sub` equal to the audience-selected target UUID is agent-category when the subject is signed and verified or, for an unsigned (`verification: none`) subject, when the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target subject remains human and needs human eligibility and consent. On an OPA rule the policy is the only control on which agents a client may represent, so it must constrain `input.context.subject_token.sub`. A subject whose `sub` or extracted principal names another registered agent is also agent-category but always ineligible, when the subject is signed or, for an unsigned subject, when the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`. Other subjects are human. There is no request category field. Aliases and alternate UUID spellings never select agent issuance. The target must exist, and existing scope limits still apply. Every credential validation, principal extraction and the rule's authorization must succeed. The actor and client assertion always require signatures.
+Classification is rule-local. A raw string `sub` equal to the audience-selected target UUID is agent-category when the subject is signed and verified or, for an unsigned (`verification: none`) subject, when the rule has type `opa` or its CEL predicate binds `subject_token.sub`. Without that CEL binding an unsigned exact-target subject remains human and needs human eligibility and consent. On a rule with type `opa` the policy is the only control on which agents a client may represent, so it must constrain `input.context.subject_token.sub`. A subject whose `sub` or extracted principal names another registered agent is also agent-category but always ineligible, when the subject is signed or, for an unsigned subject, when the rule has type `opa` or its CEL predicate binds `subject_token.sub`. Other subjects are human. There is no request category field. Aliases and alternate UUID spellings never select agent issuance. The target must exist, and existing scope limits still apply. Every credential validation, principal extraction and the rule's authorization must succeed. The actor and client assertion always require signatures.
 
 | `allowed_subject_categories` | Human | Exact-target agent subject |
 | --- | --- | --- |
@@ -176,13 +250,13 @@ Classification is rule-local. A raw string `sub` equal to the audience-selected 
 | `[agent]` | Ineligible | No human consent required |
 | `[human, agent]` (either order) | Consent required | No human consent required |
 
-Category-ineligible rules fall through. A human consent failure is terminal, with the `invalid_grant` recovery `error_uri` described above; no automatic agent retry is allowed. An unsigned-subject rule may list `agent`; it permits consent-free self-agent issuance only if the subject's raw `sub` equals the target UUID and the rule is OPA-authorized or its CEL predicate binds `subject_token.sub`.
+Category-ineligible rules fall through. A human consent failure is terminal, with the `invalid_grant` recovery `error_uri` described above; no automatic agent retry is allowed. An unsigned-subject rule may list `agent`; it permits consent-free self-agent issuance only if the subject's raw `sub` equals the target UUID and the rule has type `opa` or its CEL predicate binds `subject_token.sub`.
 
 ### Policy decisions
 
 API version 2.2.0 documents policy decisions on `POST /oauth2/token`, whose requests and responses are unchanged, and adds [`GET /ready`](#health-and-readiness).
 
-Each impersonation rule selects a CEL predicate or an operator-managed Open Policy Agent (OPA) policy (`authorization.type`). Selecting OPA never replaces credential validation, subject-category eligibility, cross-agent rejection, human consent, scope checks, or local minting. A rule's policy either allows the request or explicitly denies it. An explicit denial makes the rule not match, and later rules are evaluated in order; if none matches and this denial is the selected failure, the response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`. An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`). A policy that cannot produce a valid allow or deny decision, an evaluation error, or a timeout stops rule evaluation; later rules are not tried and no token is issued:
+Each impersonation rule selects a CEL predicate, an operator-managed Open Policy Agent (OPA) policy, or both (`authorization.type`: `cel`, `opa` or `cel+opa`). With `cel+opa` the CEL predicate is evaluated first, the OPA policy only if the predicate is true, and both must allow. Selecting OPA never replaces credential validation, subject-category eligibility, cross-agent rejection, human consent, scope checks, or local minting. A rule's policy either allows the request or explicitly denies it. An explicit denial makes the rule not match, and later rules are evaluated in order; if none matches and this denial is the selected failure, the response is `403 access_denied` (`token exchange is not authorized`) without `error_uri`. An earlier rule's subject-category rejection has the same precedence and is selected instead (`impersonation not permitted`). A policy that cannot produce a valid allow or deny decision, an evaluation error, or a timeout stops rule evaluation; later rules are not tried and no token is issued:
 
 ```http
 HTTP/1.1 500 Internal Server Error
@@ -248,16 +322,35 @@ Content-Type: application/json
 {"error":"access_denied","error_description":"impersonation not permitted"}
 ```
 
-For an otherwise valid third-party exchange using the issued token as `subject_token`, resource `https://api.thirdparty.example.com`, and a fresh valid third-party client assertion, default detection rejects before agent extraction, authorization or human grant/session/provider access. A matching compliant override has the same result:
+### Agent-subject token exchange
+
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{"access_token":"eyJ…triage-v1","token_type":"Bearer",
+ "issued_token_type":"urn:ietf:params:oauth:token-type:access_token","expires_in":2642395,
+ "granted_permission_sets":{"770e8400-e29b-41d4-a716-446655440001":["880e8400-e29b-41d4-a716-446655440010"]},
+ "agent_id":"550e8400-e29b-41d4-a716-446655440000","subject_category":"agent"}
+```
+
+The response has no `principal` and no `scope`. `expires_in` is omitted when the stored JWT states no `exp`. A human exchange response gains `"subject_category":"human"` and is otherwise unchanged.
+
+Every refusal is `403 access_denied` with a constant description, no `error_uri`, no `scope` and `subject_category: agent`:
 
 ```http
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
 
-{"error":"access_denied","error_description":"agent-subject tokens cannot be exchanged for third-party service tokens"}
+{"error":"access_denied","error_description":"the granted access exceeds the ceiling of the linked service account","subject_category":"agent"}
 ```
 
-There is no `error_uri`: human consent cannot recover this denial. Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output instead return `500 server_error`, also without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) removes categorical rejection and same-text human-credential isolation. Existing checks may then consult human grants/sessions or return consent errors; this is not support for third-party agent identity or guaranteed exchange success.
+The descriptions are `the agent holds no grant for its own use`, `the agent's grant has expired`, `the agent's grant no longer matches the agent's declaration`, `the agent's grant does not cover the requested service`, `the agent links no service account for the requested service`, `the granted access exceeds the ceiling of the linked service account`, `the kind of the linked service account is not supported` and `the linked service account is not ready`. Human consent cannot recover these refusals; an administrator repairs them.
+
+Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output return `500 server_error`, without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path, which removes the agent-subject path and same-text human-credential isolation for them.
 
 See the [exchange concepts](../concepts/token-exchange.md#agent-subject-boundary), [diagnostic reference](../reference/token-exchange.md#agent-subject-boundary), and [detector example](../../examples/config/token-exchange.yaml).
 
@@ -277,7 +370,7 @@ A detection failure returns `503 service_unavailable`. `GET /api/approvals` auth
 The [configuration reference](../configuration.md#subject-categories-and-self-agent-issuance), [concepts](../concepts/token-exchange.md#agent-subject-boundary), [field reference](../reference/token-exchange.md#agent-subject-boundary) and [example configurations](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/examples/config/README.md#impersonation-agent-subjectyaml--signed-self-agent-issuance) describe the same contract.
 ## Health and Readiness
 
-`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until startup work that finishes after the server begins serving is done. With an `impersonation.opa` engine that loads managed bundles, that work is admitting the first policy revision. If no revision is admitted within `impersonation.opa.startup_timeout`, the broker exits. A local bundle (`policy.path`) is admitted before the server starts. Point readiness probes at `/ready` and liveness probes at `/health`.
+`GET /health` reports liveness, and `GET /ready` reports whether the server should receive traffic. Neither requires authentication, and both return the same body. `/ready` returns `503` with `"status": "starting"` until every configured managed OPA engine (token exchange and/or impersonation) admits its first complete policy revision. Each engine has its own startup deadline; exceeding either stops the broker. The token-exchange engine defaults to a bounded 30 seconds, including when its timeout is explicitly zero. A local bundle (`policy.path`) is admitted before the server starts, and invalid contents fail startup. Point readiness probes at `/ready` and liveness probes at `/health`.
 
 ## Incremental Service Authorization
 
@@ -290,6 +383,143 @@ API version 2.1.0 adds Virtual Service Scopes, `<public URL>/sessions/<canonical
 - `POST /oauth2/token`: recoverable token-exchange errors include `scope` when the agent may request the service. Local responses and JWT `scope` claims include granted virtual scopes. Refresh never widens: adding a scope returns `invalid_scope`. Narrowing applies to the access token only; the refresh token keeps its original scope. A virtual scope the refresh names is checked again: one that is no longer satisfied returns `invalid_scope`, and unverifiable usability of a selected service returns `server_error`. A named service the grant no longer selects returns `invalid_scope` even when its usability is unverifiable. None of these rotate the refresh token. Proxy refresh validates broker-prefixed syntax, current service existence and agent eligibility before forwarding: `400 invalid_scope` (`requested service scope is not permitted`) or lookup-failure `500 server_error` makes no upstream call. Valid virtual scopes are removed; ordinary-only requests add no lookup, and upstream response/rotation remain unchanged. No session-usability or grant-coverage check runs.
 - `POST /oauth2/token` impersonation (local mode): virtual scopes are exempt from the target's `allowed_scopes`. After the human consent check, a human subject's virtual scope must name an existing, eligible service covered by the subject's grant; otherwise `400 invalid_scope`, or `500 server_error` when lookup or usability cannot be verified. A covered service without a usable session fails the consent check first, with `400 invalid_grant` and the consent `error_uri`. An agent subject with a virtual scope returns `400 invalid_scope` (`service scopes require a user authorization`).
 - `GET /api/third-party/sessions/{service}` returns the service, the caller's session (or `null`) and the caller's dependent agents for a canonical ID or UUID, and `404` for an unknown service.
+
+## Client-ID Invalidation (End-User API 3.0.0)
+
+End-User API `3.0.0` is a breaking change. A user session stops working when the client ID that obtained its tokens is no longer current for its service. This happens after an Admin API change of the service's client ID, or when a filesystem service's client-ID file holds a different value. A revert does not restore the session.
+
+- `POST /oauth2/token`: an exchange for such a session returns `400 invalid_grant` with the service-specific reconnection `error_uri` and, when the agent may request the service, `scope`, even when the access token has not expired. These fields are the client contract. Earlier versions released the unexpired access token. The diagnostic `credential_identity_changed` is in broker logs and traces only, not in the response body.
+- `POST /api/third-party/{serviceId}/session/refresh`: returns `409 refresh_unavailable` and sends no provider request, even when a refresh token is stored. For a changed client-ID file, earlier versions returned `500 internal_error`.
+- Session listings report `requires_reauthentication: true` for such a session. The user reconnects the service to restore access.
+
+Response shapes do not change. Clients that already treat `invalid_grant` with an `error_uri` as a request for browser action need no change.
+
+## Agent Icons
+
+Agent artwork is optional display data added in the End-User API `3.2.0` contract.
+The existing `2.3.0` granted-capabilities contract remains unchanged.
+Operators manage exact SVG source through the existing Admin Agent definition writes;
+clients do not fetch an image URL or a separate asset endpoint.
+
+| Response | Optional member | Meaning |
+| --- | --- | --- |
+| `GET /api/consent/agents` → `data[]` | `iconSvg` | Current icon of each delegated Agent |
+| `GET /api/consent/agents/{agent-id}` → `data.agent` | `icon_svg` | Current icon of this Agent |
+| `GET /api/approvals/{id}` → `data` | `agent_icon_svg` | Current icon of the requesting Agent; single detail only |
+
+### Canonical concept and wire aliases
+
+| Canonical domain concept | End-User 3.2.0 wire alias | Read model |
+| --- | --- | --- |
+| Agent Icon (`Agent.IconSVG`) | `iconSvg` | `AgentDelegation` |
+| Agent Icon (`Agent.IconSVG`) | `icon_svg` | `AgentDetail` |
+| Agent Icon (`Agent.IconSVG`) | `agent_icon_svg` | `ToolApprovalSingleDetail` |
+
+These are projections of one current Agent Icon, not three artwork sources. The
+compatibility target is to align all three projections on `agent_icon_svg` as part
+of the End-User API `4.0.0` `logoUrl` removal. No member is renamed or removed in
+`3.2.0`; clients continue to use the wire aliases above.
+
+All three members reference the owner-neutral `IconSvg` schema. Both OpenAPI documents
+publish the same SVG policy; the retained `ServiceIconSvg` schemas and Admin `AgentIconSvg`
+are compatible wrappers with unchanged effective constraints.
+
+`AgentDetail` is a mixed-casing compatibility object: `icon_svg` follows current
+snake_case Agent metadata such as `display_name` and `governance_url`, while the legacy
+`logoUrl` member remains camelCase. Unrelated existing schema/wire casing drift is unchanged.
+
+These members contain the exact accepted SVG document, not a URL and not a grant or
+approval snapshot. The server omits absent source. Clients must accept either omission
+or `null` and replace earlier icon state on fresh data, rather than merge stale source
+back into the view. A replacement source gets a new image-load attempt after an earlier
+failure; removal restores the initial. Existing cache and refresh lifetimes do not change.
+
+Existing principal authentication applies: unauthenticated requests return `401` without
+icon bytes. The delegation overview includes only the principal's delegated Agents;
+Agent detail display data is available to authenticated principals. Approval detail
+requires the approval owner (`403` for another principal). If its Agent lookup fails,
+both `agent_display_name` and `agent_icon_svg` are absent, preserving the existing name
+fallback. There is no public image resource, SVG document route, or fetch proxy.
+
+### Delegation overview example
+
+`GET /api/consent/agents`:
+
+```json
+{
+  "data": [{
+    "agentId": "550e8400-e29b-41d4-a716-446655440000",
+    "displayName": "Research Assistant",
+    "iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "activeGrantCount": 1,
+    "lastModifiedAt": "2026-12-08T10:00:00Z"
+  }]
+}
+```
+
+### Agent detail example (excerpt)
+
+`GET /api/consent/agents/550e8400-e29b-41d4-a716-446655440000`:
+
+```json
+{
+  "data": {
+    "agent": {
+      "agentId": "550e8400-e29b-41d4-a716-446655440000",
+      "display_name": "Research Assistant",
+      "description": "Helps with academic research",
+      "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>"
+    }
+  }
+}
+```
+
+### Approval detail example (excerpt)
+
+`GET /api/approvals/0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b`:
+
+```json
+{
+  "data": {
+    "id": "0f6c1e2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "agent_id": "550e8400-e29b-41d4-a716-446655440000",
+    "agent_display_name": "Research Assistant",
+    "agent_icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg>",
+    "tool_name": "read_document",
+    "status": "pending"
+  }
+}
+```
+
+Only this single-detail response uses `ToolApprovalSingleDetail`, an `allOf` extension
+of `ToolApprovalDetail`. `GET /api/approvals/pending` and `GET /api/approvals/permanent`
+retain the base schema and never include `agent_icon_svg`; approval list cards keep
+their initial.
+
+### Image-only display and compatibility
+
+Use URI-encoded exact source in `<img alt="" src="data:image/svg+xml;charset=utf-8,...">`.
+Treat the image as decorative, hide it from assistive technology, and add no focus
+target. Never insert source into the page DOM as inline SVG or use `object`, `embed`,
+`iframe`, or active-document delivery. Accepted source is not certified safe outside
+browser image mode. The shared [service-icon acceptance policy](#service-icons) applies;
+the 65,536-decoded-UTF-8-byte limit is not a browser rendering-resource budget.
+
+Keep the visible Agent name as the accessible identity and retain working controls.
+On the delegation card, Agent header, and approval detail, use only operator SVG or
+the existing initial while absent, loading, or failed. Preserve the existing sizes
+(`lg` rounded Avatar, 80 px tile, and `sm` rounded Avatar, respectively).
+Both `AgentDelegation.logoUrl` and `AgentDetail.logoUrl` remain for compatibility but
+are deprecated in favor of `iconSvg` and `icon_svg`. The broker keeps them unpopulated
+throughout 3.x; removal targets End-User API `4.0.0`, not `3.2.0`. They are neither
+SVG-source aliases nor browser fallbacks.
+
+`CIMDMetadata.logo_uri` (`cimd_metadata.logo_uri`) remains optional, client-asserted
+informational URI metadata, without deprecation or removal. Its type and value
+delivery are unchanged. It is never Agent identity artwork: it cannot override
+operator SVG or supply an absent, loading, or failed icon fallback. The separate
+CIMD information section displays no artwork from `logoUrl`, `logo_uri`, or Agent
+SVG; its non-artwork information is unchanged.
 
 ## Service Icons
 

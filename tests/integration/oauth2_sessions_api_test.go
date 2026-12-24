@@ -1487,6 +1487,53 @@ func TestRefreshSession_ReturnsConflictWhenRefreshTokenUnavailable(t *testing.T)
 	assert.Contains(t, w.Body.String(), "refresh_unavailable")
 }
 
+func TestRefreshSession_ReturnsConflictForAClientIDInvalidatedSessionWithARefreshToken(t *testing.T) {
+	ctx := context.Background()
+	sessionRepo := newInMemorySessionRepo()
+	serviceRepo := newInMemoryProviderRepo()
+	grantRepo := newInMemoryGrantRepo()
+	principal := "user@example.com"
+	serviceUUID := id.NewServiceID()
+	expiry := time.Now().Add(-time.Minute)
+	invalidatedAt := time.Now().Add(-time.Hour)
+
+	session := &storage.UserSession{
+		ID:                    id.NewSessionID(),
+		PrincipalKind:         id.PrincipalKindHuman,
+		Principal:             id.Principal(principal),
+		ServiceID:             serviceUUID,
+		EncryptedAccessToken:  encryptSecretForTest(t, serviceUUID.String(), "old-access-token"),
+		EncryptedRefreshToken: encryptSecretForTest(t, serviceUUID.String(), "old-refresh-token"),
+		TokenType:             "Bearer",
+		Scope:                 []string{"repo"},
+		InitiatedAt:           time.Now(),
+		CreatedAt:             time.Now(),
+		AccessTokenExpiresAt:  &expiry,
+		ClientIDInvalidatedAt: &invalidatedAt,
+	}
+	require.NoError(t, sessionRepo.Create(ctx, session))
+
+	service := createOAuth2SessionService(t,
+		serviceRepo,
+		sessionRepo, sessionRepo, sessionRepo,
+		grantRepo,
+		nil,
+		createTestJWEKey(t),
+		oauth2session.DefaultConfig(),
+	)
+
+	handler := oauth2_sessions.NewHandler(service, slog.Default())
+	router := setupTestRouter(handler)
+	req := httptest.NewRequest(http.MethodPost, "/api/third-party/"+serviceUUID.String()+"/session/refresh", nil)
+	req.Header.Set("X-Remote-User", principal)
+	w := httptest.NewRecorder()
+
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "refresh_unavailable")
+}
+
 func TestRefreshSession_ReturnsConflictWhenProviderRejectedRefreshToken(t *testing.T) {
 	ctx := context.Background()
 	sessionRepo := newInMemorySessionRepo()

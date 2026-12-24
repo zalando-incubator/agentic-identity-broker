@@ -46,9 +46,16 @@ Fallback can return a cached token within its stale window if the assertion rema
 Sources: [fallback and circuit breaker in `TokenExchanger.Exchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go), [classifier `isTransientBrokerError`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go), and [response errors in `TokenExchanger.doExchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go).
 
 A non-transient broker error with `error_uri` replaces the entry with a five-second re-authentication error.
-Other exchange errors do not delete the previous entry.
-A rejection represented by `BrokerExchangeError` returns an error for that call, but does not generally erase the old token.
+A non-transient `access_denied` without `error_uri` deletes the entry, so a later transient failure cannot fall back to access the broker refused.
+A request that was already waiting on an earlier failed exchange can still use the fallback that exchange captured, until its fixed deadline.
+Other exchange errors do not delete the previous entry; for example, a rejected gateway assertion (`401`) keeps it.
 Source: [error population and propagation in `TokenExchanger.Exchange`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/exchanger.go).
+
+After a service client-ID change, a cached provider token stays in use until its fresh expiry (`expiresAt`, capped by `cache.max_ttl`).
+Fresh expiry is not a hard cutoff.
+After fresh expiry, the first authoritative non-transient response, the broker's `400 invalid_grant` recovery error with `error_uri`, replaces the entry.
+Until that response arrives, a transient failure can return the previous token within the original stale window (`staleUntil`, also capped by `cache.max_ttl`) if the assertion remains usable.
+Transient failures include an unreachable broker, an open circuit, and a broker `500 server_error`, for example for an unreadable client-ID file.
 
 ## Retention, capacity, and cleanup
 
@@ -72,6 +79,25 @@ For body-bearing requests, token exchange precedes OPA evaluation. The OPA input
 The broker-issued principal and agent ID go to the approval gate, not the OPA input.
 For header-only requests, `processHeadersOnlyOPA` evaluates OPA before token exchange. OPA does not receive the returned token-bound metadata on that path.
 Sources: [`Server.processRequestHeaders`, `Server.processRequestHeadersOPA`, `Server.processRequestBody`, and `Server.processHeadersOnlyOPA`](https://github.com/zalando-incubator/agentic-identity-broker/blob/main/internal/extproc/server/server.go).
+
+## Agent subjects
+
+An agent subject's exchange result is cached like a human's, keyed by the subject token, with the
+same lifetimes. The stored JWT's `expires_in` is the service account's credential expiry, so a
+replaced credential or a new account link reaches the MCP only after the cached entry lapses, at
+most `cache.max_ttl`, or after a stale window that the rules above allow. An expired or withdrawn
+agent grant follows the same cache rules with grant context disabled. With grant context enabled,
+the gateway resolves a permit before it uses a cached token, so it refuses such a grant once the
+permit's freshness of at most 60 seconds has lapsed, even while the cached token is fresh.
+The broker's agent-subject refusals carry no `error_uri`, so they never become five-second
+re-authentication entries; as `access_denied` they delete the entry instead. Agents never obtain
+human approval.
+
+With grant context enabled, a reused result for an agent is bound to the permit's subject
+category, agent UUID, scope set and grant revision `(grant ID, version)` instead of a principal.
+A permit for a different revision does not reuse the earlier result.
+`input.context.subject_category` reaches OPA on the body path from the permit or the exchange
+response, and on the header-only path only from a permit.
 
 ## Unresolved policy conflict
 

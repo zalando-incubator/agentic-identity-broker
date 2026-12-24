@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/domainevent"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 )
@@ -35,10 +36,16 @@ func Shape(ctx context.Context, logger *slog.Logger, agentID string, err error) 
 
 func Principals(ctx context.Context, logger *slog.Logger, p id.Principal, s model.Secret) error {
 	logger.InfoContext(ctx, "grant revoked", "principal", p)
-	logger.InfoContext(ctx, "grant revoked", slog.String("principal", "someone")) // want gocritic `slog\.String under a reserved principal key`
-	logger.InfoContext(ctx, "grant revoked", slog.String("owner", p.String()))    // want gocritic `principal logged as a string`
+	logger.InfoContext(ctx, "grant revoked", slog.String("principal", "someone")) // want telemetrylint `principal-log: key "principal" is reserved for principals`
+	logger.InfoContext(ctx, "grant revoked", "operator_principal", p.String())    // want telemetrylint `principal-log: key "operator_principal" is reserved for principals`
+	logger.InfoContext(ctx, "grant revoked", slog.String("owner", p.String()))    // want telemetrylint `principal-log: a principal is logged as a string`
 	logger.InfoContext(ctx, "client registered", "client_secret", s)              // want telemetrylint `credential: a Secret value must not be`
 	return fmt.Errorf("grant for %s not found", p)                                // want telemetrylint `principal-sink: a principal must not be in an error string`
+}
+
+func Events(ctx context.Context, logger *slog.Logger, definition domainevent.Definition) {
+	logger.InfoContext(ctx, "grant revoked", "event", definition)
+	logger.InfoContext(ctx, "grant revoked", "outcome", definition) // want telemetrylint `event-key: a domainevent\.Definition value is logged under a key that is not the constant "event"`
 }
 
 func Continuation(ctx context.Context, logger *slog.Logger, c model.ContinuationParameter) {

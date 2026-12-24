@@ -50,6 +50,44 @@ func MissingMandatorySets(declared []storage.AgentPermissionSetEntry, selected [
 	return missing
 }
 
+// AgentGrantStale reports whether a saved agent grant no longer matches the agent's current
+// declaration and definitions. It replays the write-time rule AgentGrantSelection on the saved
+// entries: a grant is stale when the rule refuses them (an undeclared set, a capability outside
+// the agent entry's effective capabilities, a missing set or capability definition, a duplicate)
+// or would change them (a declared mandatory set or a mandatory effective capability is missing).
+// Order is ignored. It never trims or fills a grant.
+//
+// The missing-mandatory part has no human counterpart (servicescope.FirstStaleCapability): a
+// person completes a newly mandatory set through the consent flow, while nobody consents for an
+// agent, so the broker refuses an agent grant that no longer satisfies the declaration instead.
+func AgentGrantStale(agent *storage.Agent, sets map[id.PermissionSetID]*storage.PermissionSet, defs Definitions, entries []storage.GrantedPermissionSetEntry) bool {
+	replayed, err := AgentGrantSelection(agent, sets, defs, entries)
+	return err != nil || !sameGrantEntries(replayed, entries)
+}
+
+// sameGrantEntries compares two grants as sets of permission sets, each with its set of capabilities.
+func sameGrantEntries(a, b []storage.GrantedPermissionSetEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	capabilities := make(map[id.PermissionSetID][]id.CapabilityID, len(a))
+	for _, entry := range a {
+		capabilities[entry.PermissionSetID] = entry.GrantedCapabilityIDs
+	}
+	for _, entry := range b {
+		other, ok := capabilities[entry.PermissionSetID]
+		if !ok || len(other) != len(entry.GrantedCapabilityIDs) {
+			return false
+		}
+		for _, capabilityID := range entry.GrantedCapabilityIDs {
+			if !slices.Contains(other, capabilityID) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // SelectionError identifies an invalid permission-set or capability selection.
 type SelectionError struct {
 	PermissionSetID id.PermissionSetID

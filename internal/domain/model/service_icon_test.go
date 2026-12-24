@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateServiceIcon(t *testing.T) {
+func TestValidateIconSVG(t *testing.T) {
 	const root = `<svg xmlns="http://www.w3.org/2000/svg"`
 	cases := []struct {
 		name   string
@@ -26,6 +26,7 @@ func TestValidateServiceIcon(t *testing.T) {
 		{"system doctype", `<!DOCTYPE svg SYSTEM "https://dtd.invalid/svg.dtd">` + root + `/>`, true},
 		{"quoted system brackets", `<!DOCTYPE svg SYSTEM "https://dtd.invalid/[svg].dtd">` + root + `/>`, true},
 		{"public doctype", `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">` + root + `/>`, true},
+		{"public doctype with single quote in double quotes", `<!DOCTYPE svg PUBLIC "id'1 -()+,./:=?;!*#@$_%" "urn:example:dtd">` + root + `/>`, true},
 		{"aliases and metadata", `<s:svg xmlns:s="http://www.w3.org/2000/svg" xmlns:m="urn:metadata"><m:description note="harmless">export</m:description><s:rect width="8" height="8"/></s:svg>`, true},
 		{"prefix shadowing restored", root + ` xmlns:p="urn:outer" xmlns:q="urn:inner"><g xmlns:p="urn:inner"/><g p:width="8" q:width="9"/></svg>`, true},
 		{"child namespace does not leak", root + `><g xmlns:p="urn:child"/><p:g/></svg>`, false},
@@ -74,6 +75,9 @@ func TestValidateServiceIcon(t *testing.T) {
 		{"invalid doctype tail", `<!DOCTYPE svg garbage>` + root + `/>`, false},
 		{"invalid system doctype", `<!DOCTYPE svg SYSTEM>` + root + `/>`, false},
 		{"invalid public doctype", `<!DOCTYPE svg PUBLIC "identifier">` + root + `/>`, false},
+		{"doctype whitespace after open", `<! DOCTYPE svg>` + root + `/>`, false},
+		{"invalid public doctype pubid char bracket", `<!DOCTYPE svg PUBLIC "id[" "urn:example:dtd">` + root + `/>`, false},
+		{"invalid public doctype pubid char tab", "<!DOCTYPE svg PUBLIC \"id\t1\" \"urn:example:dtd\">" + root + `/>`, false},
 		{"stylesheet instruction", `<?xml-stylesheet href="https://external.invalid/x.css"?>` + root + `/>`, false},
 		{"instruction inside root", root + `><?export ready?></svg>`, false},
 		{"declaration after whitespace", "\n<?xml version=\"1.0\"?>" + root + `/>`, false},
@@ -81,6 +85,8 @@ func TestValidateServiceIcon(t *testing.T) {
 		{"declaration after root", root + `/><?xml version="1.0"?>`, false},
 		{"nonUTF8 declaration", `<?xml version="1.0" encoding="ISO-8859-1"?>` + root + `/>`, false},
 		{"malformed declaration", `<?xml garbage?>` + root + `/>`, false},
+		{"declaration character reference in standalone", `<?xml version="1.0" standalone="y&#101;s"?>` + root + `/>`, false},
+		{"declaration character reference in encoding", `<?xml version="1.0" encoding="&#85;TF-8"?>` + root + `/>`, false},
 		{"script", root + `><script>alert(1)</script></svg>`, false},
 		{"case script", root + `><ScRiPt/></svg>`, false},
 		{"foreign script", root + ` xmlns:x="urn:foreign"><x:script/></svg>`, false},
@@ -101,7 +107,7 @@ func TestValidateServiceIcon(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.source
-			err := ValidateServiceIcon(&tc.source)
+			err := ValidateIconSVG(&tc.source)
 			if tc.valid {
 				require.NoError(t, err)
 			} else {
@@ -112,16 +118,16 @@ func TestValidateServiceIcon(t *testing.T) {
 			assert.Equal(t, before, tc.source, "validation must not rewrite source")
 		})
 	}
-	t.Run("absent", func(t *testing.T) { require.NoError(t, ValidateServiceIcon(nil)) })
+	t.Run("absent", func(t *testing.T) { require.NoError(t, ValidateIconSVG(nil)) })
 }
 
-func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
+func TestValidateIconSVGDecodedByteLimit(t *testing.T) {
 	const prefix = `<svg xmlns="http://www.w3.org/2000/svg"><text>`
 	const suffix = `</text></svg>`
 	for _, size := range []int{65535, 65536, 65537} {
 		source := prefix + strings.Repeat("x", size-len(prefix)-len(suffix)) + suffix
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
-			err := ValidateServiceIcon(&source)
+			err := ValidateIconSVG(&source)
 			if size <= 65536 {
 				require.NoError(t, err)
 			} else {
@@ -130,7 +136,7 @@ func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
 		})
 	}
 	unicode := prefix + strings.Repeat("星", 22000) + suffix
-	require.Error(t, ValidateServiceIcon(&unicode), "measure UTF-8 bytes, not code points")
+	require.Error(t, ValidateIconSVG(&unicode), "measure UTF-8 bytes, not code points")
 	source := prefix + strings.Repeat("星", 20000) + suffix
 	wire, err := json.Marshal(source)
 	require.NoError(t, err)
@@ -138,17 +144,17 @@ func TestValidateServiceIconDecodedByteLimit(t *testing.T) {
 	require.Greater(t, len(escaped), 65536)
 	var decoded string
 	require.NoError(t, json.Unmarshal([]byte(escaped), &decoded))
-	require.NoError(t, ValidateServiceIcon(&decoded))
+	require.NoError(t, ValidateIconSVG(&decoded))
 	assert.Equal(t, source, decoded)
 }
 
-func BenchmarkValidateServiceIconNested(b *testing.B) {
+func BenchmarkValidateIconSVGNested(b *testing.B) {
 	for _, depth := range []int{1024, 8192} {
 		source := `<svg xmlns="http://www.w3.org/2000/svg">` + strings.Repeat("<g>", depth) + strings.Repeat("</g>", depth) + `</svg>`
 		b.Run(strconv.Itoa(depth), func(b *testing.B) {
 			b.SetBytes(int64(len(source)))
 			for b.Loop() {
-				if err := ValidateServiceIcon(&source); err != nil {
+				if err := ValidateIconSVG(&source); err != nil {
 					b.Fatal(err)
 				}
 			}

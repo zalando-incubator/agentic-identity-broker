@@ -40,12 +40,15 @@ func TestGrantContextContractConformance(t *testing.T) {
 		codes := schemas["AccessEvaluationDenial"].Properties["context"].Properties["reason_admin"].Properties["code"].Enum
 		require.NotEmpty(t, codes)
 		constants := grantContextStringConstants(t, "../../internal/domain/tokenexchange/diagnostic.go")
-		domainCodes := grantContextMapKeys(t, "../../internal/domain/tokenexchange/evaluation.go", "consentDenialDetails", constants)
+		consentCodes := grantContextMapKeys(t, "../../internal/domain/tokenexchange/evaluation.go", "consentDenialDetails", constants)
+		agentCodes := grantContextMapKeys(t, "../../internal/domain/tokenexchange/evaluation.go", "agentSubjectDenialDetails", constants)
+		domainCodes := grantContextUnion(consentCodes, agentCodes)
 		extprocCodes := grantContextMapKeys(t, "../../internal/extproc/grantcontext/client.go", "allowlistedDenialCodes", nil)
 		assert.ElementsMatch(t, codes, domainCodes, "domain denial set must match OpenAPI exactly")
 		assert.ElementsMatch(t, codes, extprocCodes, "ExtProc allowlist must match OpenAPI exactly")
 		for _, code := range codes {
-			assert.True(t, tokenexchange.IsConsentDenialDetail(tokenexchange.FailureDetail(code)), code)
+			detail := tokenexchange.FailureDetail(code)
+			assert.True(t, tokenexchange.IsConsentDenialDetail(detail) || tokenexchange.IsAgentSubjectDenialDetail(detail), code)
 		}
 		assert.False(t, tokenexchange.IsConsentDenialDetail("grant_unknown"))
 	})
@@ -101,6 +104,20 @@ func grantContextStringConstants(t *testing.T, path string) map[string]string {
 
 // The private wire types and allowlists stay private: this cross-process contract
 // check inspects their declarations instead of adding test-only production APIs.
+func grantContextUnion(sets ...[]string) []string {
+	seen := make(map[string]bool)
+	var union []string
+	for _, set := range sets {
+		for _, value := range set {
+			if !seen[value] {
+				seen[value] = true
+				union = append(union, value)
+			}
+		}
+	}
+	return union
+}
+
 func grantContextMapKeys(t *testing.T, path, name string, constants map[string]string) []string {
 	t.Helper()
 	var keys []string

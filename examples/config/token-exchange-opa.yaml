@@ -1,0 +1,48 @@
+# Broker configuration overlay; merge with your existing secure broker configuration.
+# This configures neither impersonation nor the standalone ExtProc OPA runtime.
+# Credentials, storage, encryption and trust anchors remain required in the base configuration.
+# Synthetic URLs/paths only; the bootstrap's signing key is deliberately not usable.
+# Defaults: type cel; no OPA block. With opa, omit cel entirely (no fallback).
+token_exchange:
+  authorization:
+    type: opa
+    opa:
+      policy:
+        # Exactly one absolute path: managed bootstrap OR local bundle directory.
+        config_file: /etc/aib/opa/token-exchange-bootstrap.yaml
+        # Local alternative: remove config_file and uncomment path. Read once; restart to update.
+        # path: /etc/aib/opa/token-exchange-bundle
+      # Default 30s; omitted/0s also selects 30s. Range 1s..5m inclusive.
+      # Validated in both modes; deadline applies to managed startup only.
+      startup_timeout: 30s
+      # Dot-separated Rego identifiers, no data. prefix. Default shown.
+      package: aib.broker.token_exchange
+      # Single Rego identifier; exact data.<package>.<decision> rule must exist at admission.
+      decision: result
+      # Default 100ms; omitted/0s also selects 100ms. Range 10ms..5s inclusive.
+      evaluation_timeout: 100ms
+
+# Managed source: opa/token-exchange/bootstrap.yaml pulls signed policy/data bundles and admits
+# updates without restart. Mount bootstrap, signer public key contents and rotating token separately.
+# Local source: mount opa/token-exchange/local/ at the path above; invalid bundles fail startup.
+# /ready requires both configured broker engines ready; managed admission exceeding its effective
+# timeout stops the broker. Impersonation's source, defaults and policy ownership are unchanged.
+#
+# Inactive blocks must be empty: with cel omit opa; with opa omit cel.expression and any nonzero
+# cel.evaluation_timeout. Negative/out-of-range durations, relative paths, unknown keys and removed
+# opa.policy_url / opa.policy_path fail startup. Zero never disables either deadline.
+#
+# Same-key precedence: explicit CLI flag > environment variable > file > use-time default.
+# Environment prefix: IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_
+#   TYPE, OPA_POLICY_CONFIG_FILE, OPA_POLICY_PATH, OPA_STARTUP_TIMEOUT,
+#   OPA_PACKAGE, OPA_DECISION, OPA_EVALUATION_TIMEOUT
+# Flags: --token_exchange.authorization.type and --token_exchange.authorization.opa.<snake_case_key>
+# (policy.config_file / policy.path are nested keys). An explicit 0s overrides a lower-priority
+# positive value, then selects the default. Unset bindings do not materialize inactive blocks.
+#
+# The local policy has a separate input.type == "tool_approval" branch for create/sync, which have no
+# Service/Agent/delegation. A token-exchange-only default-deny policy denies approval calls.
+# Decide on context for exchange/evaluation parity; actual endpoint envelopes can intentionally
+# differ. Each allow authorizes only its own operation, never overrides the other's deny/fault.
+# Labels are current object-lookup snapshots. Admin Agent/Service writers are policy authorities.
+# Bundled cmdb data is admitted with policy: no policy-time networking or usable secrets here.

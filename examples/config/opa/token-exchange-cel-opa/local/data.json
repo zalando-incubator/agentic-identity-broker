@@ -1,0 +1,12 @@
+{
+  "cmdb": {
+    "applications": {
+      "inventory-api": {
+        "status": "approved"
+      },
+      "reporting": {
+        "status": "blocked"
+      }
+    }
+  }
+}

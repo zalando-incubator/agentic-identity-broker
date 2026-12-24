@@ -602,6 +602,9 @@ func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 				"error":   "refresh_unavailable",
 				"message": "no valid refresh token available for this session",
 			})
+		case errors.Is(err, oauth2session.ErrSessionChanged):
+			// The service logged the reconnect race; a retry uses the new session.
+			writeJSONError(w, http.StatusInternalServerError, "internal_error", "failed to refresh session")
 		case errors.Is(err, oauth2session.ErrRefreshFailed):
 			h.logSessionFailure(ctx, "force refresh failed at upstream", principalValue, serviceIDStr, err)
 			w.Header().Set("Content-Type", "application/json")

@@ -155,9 +155,32 @@ type ThirdpartyOAuth2ProviderEntity struct {
 	DiscoveryStatus              DiscoveryStatus
 	ProtectedResources           []string
 	Version                      int64
-	ServiceRequirements          []ServiceRequirement
-	CreatedAt                    time.Time
-	UpdatedAt                    time.Time
+	// ClientIdentityEpoch counts changes of the effective stored client ID. Only
+	// UpdateWithClientIdentityChange writes it; request input and responses ignore it.
+	ClientIdentityEpoch int64
+	ServiceRequirements []ServiceRequirement
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// ClientIdentityChange is one recorded change of a service's effective stored client ID.
+type ClientIdentityChange struct {
+	Epoch     int64 // > 0, unique per service, increases by 1 per change
+	ClientID  id.ClientID
+	ChangedAt time.Time
+}
+
+// EffectiveClientIDChange reports whether an update from previous to proposed changes the
+// effective stored client ID at commit, and returns the new stored client ID. Callers pass
+// entities after credential-source defaulting and CIMD derivation.
+func EffectiveClientIDChange(previous, proposed *ThirdpartyOAuth2ProviderEntity) (id.ClientID, bool) {
+	if proposed.CredentialSource == CredentialSourceFilesystem {
+		return "", false
+	}
+	if previous.CredentialSource == CredentialSourceFilesystem {
+		return proposed.ClientID, true
+	}
+	return proposed.ClientID, previous.ClientID != proposed.ClientID
 }
 
 // IsPublicClient reports whether the provider uses no token-endpoint client authentication.
@@ -267,7 +290,7 @@ func CIMDClientID(publicURL string, serviceID id.ServiceID) (id.ClientID, error)
 // Validate performs basic validation on the entity.
 // It checks that required fields are present and the secret is in a valid state.
 func (e *ThirdpartyOAuth2ProviderEntity) Validate() error {
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	if err := e.validateCredentialSource(); err != nil {
@@ -457,7 +480,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateDiscoveryRequest() error {
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	if e.ClientRegistrationProvided || e.ClientRegistration != "" {
@@ -643,7 +666,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForCreate(skipHTTPSValidation b
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	e.CredentialSourceTransitioned = false
@@ -758,7 +781,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
-	if err := ValidateServiceIcon(e.IconSVG); err != nil {
+	if err := ValidateIconSVG(e.IconSVG); err != nil {
 		return err
 	}
 	if err := e.validateDiscoverySelection(); err != nil {
@@ -1041,9 +1064,10 @@ func (e *ThirdpartyOAuth2ProviderEntity) Copy() *ThirdpartyOAuth2ProviderEntity 
 			AuthorizeEndpoint: e.Endpoints.AuthorizeEndpoint,
 			JWKsURI:           e.Endpoints.JWKsURI,
 		},
-		CreatedAt: e.CreatedAt,
-		UpdatedAt: e.UpdatedAt,
-		Version:   e.Version,
+		CreatedAt:           e.CreatedAt,
+		UpdatedAt:           e.UpdatedAt,
+		Version:             e.Version,
+		ClientIdentityEpoch: e.ClientIdentityEpoch,
 	}
 	if e.CanonicalID != nil {
 		canonicalID := *e.CanonicalID

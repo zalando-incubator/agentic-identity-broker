@@ -1188,7 +1188,7 @@
                       },
                       "authorization": {
                         "type": "object",
-                        "description": "Exactly one engine: a CEL predicate (type cel, CR-005) or an OPA decision in the shared impersonation.opa engine (type opa)",
+                        "description": "A CEL predicate (type cel, CR-005), an OPA decision in the shared impersonation.opa engine (type opa), or both in this order (type cel+opa)",
                         "oneOf": [
                           {
                             "type": "object",
@@ -1227,6 +1227,54 @@
                                 "type": "string",
                                 "const": "opa",
                                 "description": "OPA decision in the shared impersonation.opa engine"
+                              },
+                              "opa": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "package": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+                                    "description": "Rego package of the decision without the data. prefix; default aib.broker.impersonation"
+                                  },
+                                  "decision": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                    "description": "Rule name whose value is the decision document; default result"
+                                  },
+                                  "evaluation_timeout": {
+                                    "type": "string",
+                                    "description": "OPA decision timeout in [10ms,5s]; default 100ms"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["type", "cel"],
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "cel+opa",
+                                "description": "CEL predicate first, then the OPA decision; both must allow"
+                              },
+                              "cel": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["expression"],
+                                "properties": {
+                                  "expression": {
+                                    "type": "string",
+                                    "pattern": "\\S",
+                                    "description": "CEL boolean predicate; compiled at startup"
+                                  },
+                                  "evaluation_timeout": {
+                                    "type": "string",
+                                    "description": "CEL evaluation timeout in [10ms,5s]; default 100ms"
+                                  }
+                                }
                               },
                               "opa": {
                                 "type": "object",
@@ -1345,7 +1393,7 @@
               "properties": {
                 "agentSubjectExpression": {
                   "type": "string",
-                  "description": "Optional replacing CEL detector. Empty uses guarded sub == agent_id. Must reference subject_token.sub or startup fails. Preserve broker-token matching; a non-matching override removes categorical rejection and same-text human credential isolation. Evaluation failures fail closed."
+                  "description": "Optional replacing CEL detector. Empty uses guarded sub == agent_id. Must reference subject_token.sub or startup fails. Matches take the agent-subject path (agent grant, account link and ceiling decide). Preserve broker-token matching; a non-matching override sends those tokens down the human path and removes same-text human credential isolation. Evaluation failures fail closed."
                 },
                 "principalExpression": {
                   "type": "string",
@@ -1354,17 +1402,27 @@
                 "agentIdExpression": {
                   "type": "string",
                   "description": "CEL expression to extract the agent identifier from subject_token"
+                },
+                "evaluationTimeout": {
+                  "type": "string",
+                  "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                  "description": "Per-evaluation timeout for claim extraction and agent-subject detection. Empty or zero uses the CEL authorization timeout, or 100ms with OPA; positive range 10ms..5s, validated by the broker."
                 }
               }
             },
             "authorization": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Authorization configuration",
+              "description": "Token-exchange caller policy: cel, opa, or cel+opa (CEL first, then OPA; both must allow). Defaults apply only at use.",
               "properties": {
                 "type": {
                   "type": "string",
-                  "description": "Authorization type (cel)"
+                  "enum": [
+                    "",
+                    "cel",
+                    "opa",
+                    "cel+opa"
+                  ]
                 },
                 "cel": {
                   "type": "object",
@@ -1380,8 +1438,198 @@
                       "description": "CEL evaluation timeout (e.g. 100ms, 5s)"
                     }
                   }
+                },
+                "opa": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "configFile": {
+                          "type": "string",
+                          "pattern": "^(/.*)?$"
+                        },
+                        "path": {
+                          "type": "string",
+                          "pattern": "^(/.*)?$"
+                        }
+                      }
+                    },
+                    "startupTimeout": {
+                      "type": "string",
+                      "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "description": "Zero selects 30s at use; positive range 1s..5m, validated by the broker."
+                    },
+                    "package": {
+                      "type": "string",
+                      "pattern": "^($|[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*)$",
+                      "not": {
+                        "pattern": "^data\\."
+                      }
+                    },
+                    "decision": {
+                      "type": "string",
+                      "pattern": "^($|[a-zA-Z_][a-zA-Z0-9_]*)$"
+                    },
+                    "evaluationTimeout": {
+                      "type": "string",
+                      "pattern": "^($|0|([0-9]+([.][0-9]+)?(ns|us|µs|μs|ms|s|m|h))+)$",
+                      "description": "Zero selects 100ms at use; positive range 10ms..5s, validated by the broker."
+                    }
+                  }
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "opa"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "cel": {
+                        "properties": {
+                          "expression": {
+                            "const": ""
+                          },
+                          "evaluationTimeout": {
+                            "type": "string",
+                            "pattern": "^(|0([.]0+)?(ns|us|µs|μs|ms|s|m|h)?)+$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "cel+opa"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "cel"
+                    ],
+                    "properties": {
+                      "cel": {
+                        "required": [
+                          "expression"
+                        ],
+                        "properties": {
+                          "expression": {
+                            "pattern": "\\S"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "opa",
+                          "cel+opa"
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "opa"
+                    ],
+                    "properties": {
+                      "opa": {
+                        "required": [
+                          "policy"
+                        ],
+                        "properties": {
+                          "policy": {
+                            "oneOf": [
+                              {
+                                "required": [
+                                  "configFile"
+                                ],
+                                "properties": {
+                                  "configFile": {
+                                    "minLength": 1
+                                  },
+                                  "path": {
+                                    "const": ""
+                                  }
+                                }
+                              },
+                              {
+                                "required": [
+                                  "path"
+                                ],
+                                "properties": {
+                                  "path": {
+                                    "minLength": 1
+                                  },
+                                  "configFile": {
+                                    "const": ""
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "opa": {
+                        "properties": {
+                          "policy": {
+                            "properties": {
+                              "configFile": {
+                                "const": ""
+                              },
+                              "path": {
+                                "const": ""
+                              }
+                            }
+                          },
+                          "startupTimeout": {
+                            "type": "string",
+                            "pattern": "^(|0([.]0+)?(ns|us|µs|μs|ms|s|m|h)?)+$"
+                          },
+                          "evaluationTimeout": {
+                            "type": "string",
+                            "pattern": "^(|0([.]0+)?(ns|us|µs|μs|ms|s|m|h)?)+$"
+                          },
+                          "package": {
+                            "const": ""
+                          },
+                          "decision": {
+                            "const": ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
             }
           }
         },

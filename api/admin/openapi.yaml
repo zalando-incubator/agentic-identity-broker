@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.2.0
+  version: 4.4.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -33,6 +33,22 @@ info:
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
 
+    ### Agent Icons (Admin API 4.4.0)
+
+    Admin API 4.4.0 adds the optional nullable `icon_svg` member to Agent create, ID-addressed
+    update, External-ID reconciliation, detail, and list operations, using the shared owner-neutral
+    `IconSvg` policy. Omission preserves stored artwork on updates, explicit `null` removes it,
+    and reconciliation no-op comparisons include exact source. Agent `PUT` request bodies accept
+    up to 1 MiB while Capability Group writes retain their independent 512 KiB cap.
+
+    ### Service-Account Sessions in the Session Sweep (Admin API 4.3.0)
+
+    `POST /api/sessions/sweep` also removes service-account sessions, the tokens the broker
+    obtained for agents through their linked service accounts, when the agent has no agent
+    grant, its grant has expired, or it no longer links the account the session came from. The
+    result gains the required count `service_account_sessions_removed`. The change is additive.
+    Every other admin contract is unchanged.
+
     ### Agent Self-Grants and Service-Account Links (Admin API 4.2.0)
 
     Agents carry explicit `service_account_links` from service UUID to service-account UUID.
@@ -55,8 +71,8 @@ info:
     `ObjectMetadata` rules of the other resources and has no runtime effect. A group `POST` or
     `PUT` replaces the group's metadata and every capability's metadata in full; an omitted
     member means empty. Permission-set capability entries and the End-User API do not carry
-    capability metadata. A capability-group request body is at most 512 KiB, as for Agent and
-    Service Account writes.
+    capability metadata. A capability-group request body is at most 512 KiB. This cap is
+    independent of the 1 MiB Agent `PUT` cap and of the 512 KiB Service Account cap.
 
     ### Capability Groups and Capability-Based Permission Sets (Admin API 4.0.0)
 
@@ -510,6 +526,10 @@ paths:
         returns `409 conflict` with message `external_id is already held by another agent`.
         Omit `external_id` or send `null` for agents without one; any number of agents may omit it.
 
+        **Agent icon**: Optional `icon_svg` is exact SVG source, not a URL. Omission or null
+        creates no icon; a permitted string is stored exactly. Invalid source creates no Agent
+        and is never echoed in errors. POST body-read behavior is unchanged.
+
         **ID Generation**: System generates a UUID for the agent ID. `client_id` is not auto-generated — omit it for agents that do not need one.
       operationId: createAgent
       tags:
@@ -527,6 +547,15 @@ paths:
                   client_id: agent-simple-assistant
                   display_name: Simple Assistant
                   description: A basic AI assistant for general tasks
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
+              with_icon:
+                summary: Agent with operator artwork
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
                   permission_sets:
                     - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                       requirement_type: mandatory
@@ -585,8 +614,9 @@ paths:
                 service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T10:30:00Z'
+                icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          $ref: '#/components/responses/AgentWriteBadRequest'
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '500':
@@ -624,12 +654,22 @@ paths:
         | --- | --- | --- | --- |
         | `client_id` | preserved | `400 validation failed` | replaced |
         | `canonical_id` | preserved | removed | replaced |
+        | `icon_svg` | preserved | removed | replaced exactly |
         | `governance_url`, `user_documentation_url`, `agent_interface_url` | removed | removed | replaced |
         | `service_requirements`, `redirect_uris`, `allowed_scopes`, `client_uris` | emptied | emptied | replaced |
         | `display_name`, `description`, `permission_sets` | `400` | `400` | replaced |
         | `service_account_links` | emptied | emptied | replaced |
         | `metadata` | emptied | `400 validation failed` | replaced |
         | `metadata.labels`, `metadata.annotations` | emptied | emptied | replaced |
+
+        The no-op comparison includes exact `icon_svg` source. When the effective definition
+        is unchanged, omitting the icon, repeating the same source, or removing an already
+        absent icon writes nothing, records no mutation, and preserves `updated_at` and UUID.
+        On creation, omitted or null `icon_svg` creates no icon. Invalid source creates no
+        Agent and changes none; error messages never echo source. A non-string, non-null
+        icon uses the existing decode-error message under `400 invalid request body`.
+        The request body is at most 1 MiB (1,048,576 bytes). A larger body returns
+        `400 invalid request body` with `request body exceeds limit or cannot be read`.
 
         The no-op comparison treats `metadata.labels` and `metadata.annotations` as maps, so a
         replay that only reorders their keys writes nothing and emits no audit record.
@@ -657,6 +697,14 @@ paths:
             schema:
               $ref: '#/components/schemas/AgentCreateRequest'
             examples:
+              preserve_icon_replay:
+                summary: Omitted icon preserves current artwork; unchanged effective definition is a no-op
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
               desired_state:
                 summary: Desired agent definition
                 value:
@@ -720,7 +768,7 @@ paths:
                 created_at: '2026-10-30T08:00:00Z'
                 updated_at: '2026-10-30T08:00:00Z'
         '400':
-          description: Invalid selector, body external_id, or agent definition. No agent changes.
+          description: Invalid selector, body external_id, request body, or agent definition. Non-string, non-null icon values use the existing decode error under invalid request body; no Agent changes and no source is echoed.
           content:
             application/json:
               schema:
@@ -758,6 +806,22 @@ paths:
                   value:
                     error: validation failed
                     message: at least one permission set entry is required
+                invalid_icon_bytes:
+                  value:
+                    error: validation failed
+                    message: icon_svg must contain 1 to 65536 UTF-8 bytes
+                invalid_icon_document:
+                  value:
+                    error: validation failed
+                    message: icon_svg must be a well-formed SVG document
+                prohibited_icon_content:
+                  value:
+                    error: validation failed
+                    message: icon_svg contains prohibited content
+                body_too_large:
+                  value:
+                    error: invalid request body
+                    message: request body exceeds limit or cannot be read
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '500':
@@ -998,7 +1062,9 @@ paths:
         **Update Semantics**:
         - PUT is a full replacement, not PATCH. Send every field you want to keep
         - Omitted or null `external_id`, `governance_url`, `user_documentation_url`, `agent_interface_url`, `service_requirements`, `redirect_uris`, `allowed_scopes`, and `client_uris` are cleared
-        - `canonical_id` and `client_id` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - `canonical_id`, `client_id`, and `icon_svg` are the exceptions: omitted preserves the existing value, and explicit null clears it
+        - A permitted `icon_svg` string replaces the source exactly; invalid source changes no Agent and is never echoed in errors
+        - The request body is at most 1 MiB (1,048,576 bytes); a larger body returns `400 invalid request body` with `request body exceeds limit or cannot be read`
         - `created_at` timestamp is preserved
         - `updated_at` timestamp is set to current time
 
@@ -1033,6 +1099,24 @@ paths:
                   permission_sets:
                     - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
                       requirement_type: mandatory
+              replace_icon:
+                summary: Replace artwork while preserving omitted canonical and client IDs
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
+              remove_icon:
+                summary: Remove artwork explicitly
+                value:
+                  display_name: Research Assistant
+                  description: Helps with academic research
+                  icon_svg: null
+                  permission_sets:
+                    - permission_set_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                      requirement_type: mandatory
               update_urls:
                 summary: Set documentation URLs on an agent with no other optional fields
                 value:
@@ -1062,8 +1146,9 @@ paths:
                 service_account_links: {}
                 created_at: '2025-12-19T10:30:00Z'
                 updated_at: '2025-12-19T15:45:00Z'
+                icon_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          $ref: '#/components/responses/AgentWriteBadRequest'
         '409':
           $ref: '#/components/responses/AgentConflictError'
         '404':
@@ -1714,6 +1799,17 @@ paths:
         Existing service row-version checks remain active. Concurrent modification returns `409` without partial icon, credential, or metadata changes.
         The successful response returns the current strong ETag and exact source, or omits cleared source.
         Existing proxy administrator authorization, not-found errors, and response formats remain unchanged.
+
+        **Effect on user sessions**: When the update changes the service's stored client ID,
+        including a switch between `static` and `cimd` client registration or a change from
+        `filesystem` to `stored` credentials, every user session of this service that was not
+        established with the new client ID is invalid from that commit on. Affected
+        users must connect the service again; agents receive `invalid_grant` with a reconnection
+        `error_uri` until they do. A change back to an earlier client ID does not restore
+        invalidated sessions. A change to `filesystem` credentials invalidates nothing at commit;
+        the broker compares each session with the client-ID file when the session is next used.
+        Secret rotation, a repeated client ID, and changes to the icon, scopes, metadata, or
+        protected resources invalidate nothing. A rejected update invalidates nothing.
 
       operationId: updateService
       tags:
@@ -3489,7 +3585,9 @@ paths:
         **Selection**: A session is a candidate when its access token has a recorded expiry at or
         before `now + lookahead_duration`. Sessions with no access-token expiry are never
         candidates. Healthy sessions outside the window are not evaluated and do not appear in any
-        count.
+        count. Sessions that are client-ID invalidated, whether recorded or derived from a client-ID
+        change of their service, are not candidates. They appear in no count, and the provider is
+        not contacted until the user reconnects.
 
         **Processing**: Candidates are read in pages of `page_size` and refreshed one at a time
         using each session's stored refresh token. Newly issued tokens are encrypted before they
@@ -3500,10 +3598,17 @@ paths:
         `invalid_grant` (other than `429`), the broker records the rejection and counts that
         attempt as `failed`. Later sweeps exclude the session from their candidates, so it
         contributes to no count and the provider is not contacted again until the user reconnects.
+        A candidate that becomes client-ID invalidated after it was selected (for example, by a
+        concurrent client-ID change or by a detection on another replica) is counted as `skipped`.
+        For a candidate of a `filesystem` service, the broker first reads the client-ID file. When
+        it differs from the client ID that established the session, the broker records client-ID
+        invalidation, counts the candidate as `failed`, and sends no provider request; later
+        sweeps exclude the session. This applies with or without a stored refresh token.
 
         **Dry run**: With `dry_run: true`, candidates are classified without calling any upstream
         provider and without writing. Candidates that would be refreshed are counted in
-        `refreshed`.
+        `refreshed`. A dry run reads no client-ID file. It classifies candidates by their recorded
+        state, so a client-ID file change that no request has detected yet is not reported.
 
         **Concurrency**: Safe to invoke concurrently on several broker replicas. Each session is
         refreshed under a row lock, so concurrent sweeps never refresh the same session twice and
@@ -3518,6 +3623,15 @@ paths:
         every candidate failed. `500` is returned if the sweep cannot continue because of an
         infrastructure failure or the request lacks an operator principal. The response contains
         only counts and never token material.
+
+        **Service-account sessions**: After the refresh pass, the sweep removes each
+        service-account session whose agent has no agent grant, whose agent grant has expired,
+        or whose agent no longer links the account the session came from. A grant that no longer
+        matches the agent's declaration removes nothing, and a stored-JWT session is otherwise
+        left as it is; the next exchange decides. Service-account sessions are never refresh
+        candidates and are counted only in `service_account_sessions_removed`. This pass pages
+        with `page_size`, ignores `lookahead_duration`, and with `dry_run: true` counts without
+        removing.
 
         Every invocation is audit-logged with the operator principal.
       operationId: sweepSessions
@@ -3561,6 +3675,7 @@ paths:
                     skipped: 3
                     failed: 1
                     total_evaluated: 46
+                    service_account_sessions_removed: 0
                     dry_run: false
                 all_failed:
                   summary: Every candidate failed (still 200)
@@ -3569,6 +3684,7 @@ paths:
                     skipped: 0
                     failed: 7
                     total_evaluated: 7
+                    service_account_sessions_removed: 0
                     dry_run: false
                 dry_run:
                   summary: Dry run
@@ -3577,7 +3693,17 @@ paths:
                     skipped: 0
                     failed: 4
                     total_evaluated: 124
+                    service_account_sessions_removed: 0
                     dry_run: true
+                service_account_sessions:
+                  summary: One human session refreshed, two service-account sessions removed
+                  value:
+                    refreshed: 1
+                    skipped: 0
+                    failed: 0
+                    total_evaluated: 1
+                    service_account_sessions_removed: 2
+                    dry_run: false
         '400':
           description: Invalid request body
           content:
@@ -4116,6 +4242,13 @@ components:
           description: Timestamp when the agent was last updated (whole-second UTC RFC 3339 format)
           example: '2025-12-19T15:45:00Z'
           readOnly: true
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          readOnly: true
+          description: |
+            Exact accepted source in create, update, reconcile, detail, and list responses.
+            The server omits this member when no icon is configured.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -4274,6 +4407,13 @@ components:
             format: uri
           example:
             - https://chatgpt.com/oauth/codex/*/client.json
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          description: |
+            Optional SVG source. On creation, including the creation branch of reconciliation,
+            omission or null creates no icon. On the update branch of reconciliation, omission
+            preserves the stored icon, null removes it, and a permitted string replaces it exactly.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -4440,6 +4580,11 @@ components:
             format: uri
           example:
             - https://chatgpt.com/oauth/codex/*/client.json
+        icon_svg:
+          allOf:
+            - $ref: '#/components/schemas/AgentIconSvg'
+          description: |
+            Omission preserves the stored icon. Null removes it. A permitted string replaces it exactly.
         metadata:
           $ref: '#/components/schemas/ObjectMetadata'
 
@@ -4773,7 +4918,22 @@ components:
               nullable: true
               enum: [null]
 
+    AgentIconSvg:
+      allOf:
+        - $ref: '#/components/schemas/IconSvg'
+      description: |
+        Optional exact SVG document owned by an Agent, using the owner-neutral IconSvg acceptance policy.
+        Non-null source contains 1–65,536 decoded UTF-8 bytes and is retained exactly.
+        Render only as a URI-encoded image (an `<img>` data URI), never inline markup or a document.
+        A number, object, array, empty or whitespace-only string, URL, path, or data URI is invalid.
+      example: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
+
     ServiceIconSvg:
+      allOf:
+        - $ref: '#/components/schemas/IconSvg'
+      description: Retained service-owned schema name; unchanged SVG Icon policy.
+
+    IconSvg:
       type: string
       nullable: true
       minLength: 1
@@ -5934,10 +6094,12 @@ components:
         - skipped
         - failed
         - total_evaluated
+        - service_account_sessions_removed
         - dry_run
       description: |
         Summary of one sweep. `refreshed + skipped + failed = total_evaluated`. Sessions outside
         the lookahead window are not evaluated and appear in no count.
+        `service_account_sessions_removed` is outside that invariant.
       properties:
         refreshed:
           type: integer
@@ -5948,17 +6110,25 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Candidates that no longer needed a refresh when evaluated (already refreshed by another request or replica, or deleted during the sweep).
+          description: Candidates that no longer needed a refresh when evaluated (already refreshed by another request or replica, deleted, or client-ID invalidated during the sweep).
         failed:
           type: integer
           format: int32
           minimum: 0
-          description: Candidates that needed a refresh but could not be refreshed (refresh token missing or expired, upstream error, provider misconfiguration). Their stored sessions are unchanged.
+          description: Candidates that needed a refresh but could not be refreshed (refresh token missing or expired, upstream error, provider misconfiguration, or first detection of a changed client-ID file on a `filesystem` service, which records client-ID invalidation so later sweeps exclude the session). Apart from these records, their stored sessions are unchanged.
         total_evaluated:
           type: integer
           format: int32
           minimum: 0
           description: Candidates evaluated in this sweep.
+        service_account_sessions_removed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |
+            Service-account sessions removed because the agent has no agent grant, its grant has
+            expired, or the agent no longer links the account the session came from. With
+            `dry_run: true`, the number a real run would remove.
         dry_run:
           type: boolean
           description: Whether this sweep was a dry run.
@@ -6589,6 +6759,48 @@ components:
         docs.example.com/runbook: 'Ask #platform before granting.'
 
   responses:
+    AgentWriteBadRequest:
+      description: |
+        Invalid request body or Agent validation failure; no Agent is created or changed.
+        Icon errors never echo source. On `POST` and ID-addressed `PUT`, a member with the
+        wrong JSON type, such as a non-string, non-null `icon_svg`, returns
+        `invalid request body` with `<member> has an invalid JSON type`, and a non-null,
+        non-object JSON body (such as an array or primitive) returns
+        `request body must be a JSON object`; these messages name no internal types. A
+        top-level JSON `null` body decodes as an empty definition and fails validation
+        (`validation failed`). External-ID reconciliation keeps its fixed decode message.
+        Size/UTF-8 (including malformed wire UTF-8 or unpaired UTF-16 surrogates in
+        `icon_svg`), document, and named-content failures use the fixed messages below.
+        Only Agent PUT bodies have the 1 MiB cap; POST body-read behavior is unchanged.
+        Other Agent validation errors are unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalid_icon_bytes:
+              value:
+                error: validation failed
+                message: icon_svg must contain 1 to 65536 UTF-8 bytes
+            invalid_icon_document:
+              value:
+                error: validation failed
+                message: icon_svg must be a well-formed SVG document
+            prohibited_icon_content:
+              value:
+                error: validation failed
+                message: icon_svg contains prohibited content
+            invalid_member_type:
+              summary: Member with the wrong JSON type on POST or ID-addressed PUT
+              value:
+                error: invalid request body
+                message: icon_svg has an invalid JSON type
+            body_too_large:
+              summary: Agent PUT body exceeds 1 MiB
+              value:
+                error: invalid request body
+                message: request body exceeds limit or cannot be read
+
     AgentSelfGrantValidationError:
       description: The self-grant was not written. The message names the affected permission set, capability or service.
       content:

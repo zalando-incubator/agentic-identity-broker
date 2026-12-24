@@ -41,7 +41,7 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 | `internal/domain/model/` | Shared domain entities and value objects | `Secret`, `OAuthScope`, `ThirdpartyOAuth2ProviderEntity` |
 | `internal/domain/oauth2/` | OAuth2 authorization, CIMD, and JWKS publishing | `AuthorizationService` |
 | `internal/domain/oauth2server/` | Broker OAuth2 authorization-server logic | `Provider`, `SigningKeyService` |
-| `internal/domain/oauth2session/` | OAuth2 session lifecycle and token vault | `OAuth2SessionService` |
+| `internal/domain/oauth2session/` | OAuth2 session lifecycle and token vault; agent-kind Service Account Sessions, their Token Sources and the session sweep | `OAuth2SessionService`, `ServiceAccountSessionService`, `StoredJWTSource`, `SessionSweepService` |
 | `internal/domain/permissionset/` | Permission-set lifecycle and resolution | `Service` |
 | `internal/domain/principal/` | Authenticated identity context | `WithPrincipal()`, `FromContext()` |
 | `internal/domain/security/` | Request security context and identity normalization | `SecurityContext`, `CaptureHolder` |
@@ -49,7 +49,8 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 | `internal/domain/servicescope/` | Virtual Service Scope grammar, requested-service resolution, shared grant coverage and requested-service evaluation (ADR 20261106-141214-virtual-service-scopes) | `Parse()`, `Resolver`, `Cover()`, `Evaluator` |
 | `internal/domain/storage/` | Domain data models and endpoint discovery | `Agent`, `UserGrant`, `UserSession` |
 | `internal/domain/thirdparty/` | Third-party OAuth2 provider management | `ThirdpartyOAuth2ProviderService` |
-| `internal/domain/tokenexchange/` | RFC 8693 token exchange and CEL evaluation | `TokenExchangeService` |
+| `internal/domain/policyenvelope/` | Shared credential-free HTTP envelope and Agent projection for broker policy consumers | `RequestAttributes`, `Build`, `AgentContext` |
+| `internal/domain/tokenexchange/` | RFC 8693 exchange, shared grant resolution, AuthZEN evaluation, CEL/OPA caller policy and approval authorization | `TokenExchangeService`, `GrantResolver`, `AccessEvaluationService`, `CallerPolicy`, `ApprovalAuthorizationService` |
 | `internal/domain/trustanchor/` | Trust-anchor key-source resolution and local key-set validation | `ResolveKeySetSource()`, `ParseLocalKeySet()` |
 | `internal/domain/urivalidation/` | Redirect and resource URI validation | `IsRegisteredRedirectURI()`, `RedirectURIClientKind`, `IsAgentRedirectURIHostPattern()`, `MatchesRedirectURI()`, `MatchesAgentRedirectURI()`, `NormalizeResourceURI()` |
 

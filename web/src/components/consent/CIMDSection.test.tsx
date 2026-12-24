@@ -18,6 +18,26 @@ const matchingService: ThirdpartyService = {
 };
 
 describe('CIMDSection', () => {
+  it('keeps domain, Agent name, service target and details without legacy or client artwork', () => {
+    const legacyProps = { agentLogoUrl: 'https://legacy.example.com/logo.png' };
+    const meta = { ...baseMeta, logo_uri: 'https://client.example.com/logo.png' };
+    const { container } = render(
+      <CIMDSection
+        {...legacyProps}
+        cimdMeta={meta}
+        agentDisplayName="My Agent"
+        services={[matchingService]}
+      />,
+    );
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('agent.example.com')).toBeVisible();
+    expect(screen.getByText('My Agent')).toBeVisible();
+    expect(screen.getByText('GitHub')).toBeVisible();
+    expect(screen.getByText(/wants to access/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /Advanced Details/i })).toBeVisible();
+  });
+
   it('renders summary and advanced details without localhost warning when redirect_uri is not localhost', () => {
     render(
       <CIMDSection

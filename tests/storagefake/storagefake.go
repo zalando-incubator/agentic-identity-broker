@@ -25,9 +25,12 @@ type Repositories struct {
 	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts                ports.ServiceAccountRepository
 	ServiceAccountCeilings         ports.ServiceAccountCeilingReader
+	ServiceAccountSessions         ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep     ports.ServiceAccountSessionSweepRepository
 	AgentGrants                    ports.AgentGrantRepository
 	AgentGrantAgents               ports.AgentGrantAgentReader
 	AgentServiceAccountLinks       ports.AgentServiceAccountLinkLoader
+	AgentDefinitions               ports.AgentDefinitionSnapshotReader
 	ServiceAccountLinks            ports.ServiceAccountLinkRepository
 	UserGrants                     ports.UserGrantRepository
 	UserSessions                   ports.UserSessionRepository
@@ -68,22 +71,27 @@ type Storage struct {
 
 // New returns a Storage with the default fake repositories.
 func New() *Storage {
-	providers := &providerRepository{byID: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity)}
-	sessions := &sessionRepository{byID: make(map[id.SessionID]*domstorage.UserSession), byKey: make(map[string]id.SessionID)}
+	providers := &providerRepository{byID: make(map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity), history: make(map[id.ServiceID][]model.ClientIdentityChange)}
+	sessions := &sessionRepository{byID: make(map[id.SessionID]*domstorage.UserSession), byKey: make(map[string]id.SessionID), providers: providers}
 	approvals := approvalRepository{}
 	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
 	events := &domainEventRepository{}
 	return &Storage{Repos: Repositories{
-		Users:                    struct{ ports.UserRepository }{},
-		Agents:                   agentRepository{},
-		Services:                 providers,
-		DiscoveryStatusWriter:    providers,
-		ServiceAccounts:          struct{ ports.ServiceAccountRepository }{},
-		UserGrants:               struct{ ports.UserGrantRepository }{},
-		UserSessions:             sessions,
-		UserGrantQueries:         struct{ ports.UserGrantQueryRepository }{},
-		UserSessionQueries:       sessions,
-		ServiceSessionReferences: sessions,
+		Users:                 struct{ ports.UserRepository }{},
+		Agents:                agentRepository{},
+		Services:              providers,
+		DiscoveryStatusWriter: providers,
+		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
+		ServiceAccountSessions: struct {
+			ports.ServiceAccountSessionRepository
+		}{},
+		ServiceAccountSessionSweep: noServiceAccountSessions{},
+		AgentServiceAccountLinks:   noServiceAccountLinks{},
+		UserGrants:                 struct{ ports.UserGrantRepository }{},
+		UserSessions:               sessions,
+		UserGrantQueries:           struct{ ports.UserGrantQueryRepository }{},
+		UserSessionQueries:         sessions,
+		ServiceSessionReferences:   sessions,
 		PermissionSetGrantReferences: struct {
 			ports.PermissionSetGrantReferenceCounter
 		}{},
@@ -135,8 +143,42 @@ func (s *Storage) AgentGrants() ports.AgentGrantRepository              { return
 func (s *Storage) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader {
 	return s.Repos.AgentServiceAccountLinks
 }
+
+// AgentDefinitions reads the agent and its links through the configured repositories, unless a
+// test sets its own reader.
+func (s *Storage) AgentDefinitions() ports.AgentDefinitionSnapshotReader {
+	if s.Repos.AgentDefinitions != nil {
+		return s.Repos.AgentDefinitions
+	}
+	return agentDefinitions{agents: s.Repos.Agents, links: s.Repos.AgentServiceAccountLinks}
+}
+
+// agentDefinitions composes the agent and link fakes; fakes have no concurrent writers, so two
+// reads stand for one snapshot.
+type agentDefinitions struct {
+	agents ports.AgentRepository
+	links  ports.AgentServiceAccountLinkLoader
+}
+
+func (d agentDefinitions) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*domstorage.Agent, error) {
+	agent, err := d.agents.Get(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.links.LoadServiceAccountLinks(ctx, []*domstorage.Agent{agent}); err != nil {
+		return nil, err
+	}
+	return agent, nil
+}
+
 func (s *Storage) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return s.Repos.ServiceAccountCeilings
+}
+func (s *Storage) ServiceAccountSessions() ports.ServiceAccountSessionRepository {
+	return s.Repos.ServiceAccountSessions
+}
+func (s *Storage) ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository {
+	return s.Repos.ServiceAccountSessionSweep
 }
 func (s *Storage) ServiceAccountLinks() ports.ServiceAccountLinkRepository {
 	return s.Repos.ServiceAccountLinks
@@ -244,8 +286,9 @@ func (replayRepository) DeleteExpired(context.Context) (int, error) { return 0, 
 
 type providerRepository struct {
 	ports.ThirdpartyOAuth2ProviderRepository
-	mu   sync.RWMutex
-	byID map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	mu      sync.RWMutex
+	byID    map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity
+	history map[id.ServiceID][]model.ClientIdentityChange
 }
 
 func (r *providerRepository) Create(_ context.Context, entity *model.ThirdpartyOAuth2ProviderEntity) error {
@@ -284,6 +327,47 @@ func (r *providerRepository) Update(_ context.Context, entity *model.ThirdpartyO
 	entity.Version = cur.Version + 1
 	r.byID[entity.ID] = entity.Copy()
 	return nil
+}
+
+func (r *providerRepository) UpdateWithClientIdentityChange(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, current id.ClientID, changedAt time.Time) error {
+	r.mu.RLock()
+	epoch := int64(0)
+	if stored, ok := r.byID[entity.ID]; ok {
+		epoch = stored.ClientIdentityEpoch
+	}
+	r.mu.RUnlock()
+	if err := r.Update(ctx, entity, &expectedVersion); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entity.ClientIdentityEpoch = epoch + 1
+	r.byID[entity.ID] = entity.Copy()
+	r.history[entity.ID] = append(r.history[entity.ID], model.ClientIdentityChange{Epoch: entity.ClientIdentityEpoch, ClientID: current, ChangedAt: changedAt})
+	return nil
+}
+
+// clientIdentitySuperseded applies storage.ClientIdentitySuperseded, the rule that the
+// PostgreSQL session reads project into SQL.
+func (r *providerRepository) clientIdentitySuperseded(session *domstorage.UserSession) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	service, ok := r.byID[session.ServiceID]
+	if !ok {
+		return false
+	}
+	source := service.CredentialSource
+	if source == "" {
+		source = model.CredentialSourceStored
+	}
+	var after []model.ClientIdentityChange
+	for _, change := range r.history[session.ServiceID] {
+		if change.Epoch > session.ClientIdentityEpoch {
+			after = append(after, change)
+		}
+	}
+	return domstorage.ClientIdentitySuperseded(session.UpstreamClientID, session.ClientIdentityEpoch,
+		domstorage.ServiceClientIdentity{CredentialSource: source, ClientID: service.ClientID}, after)
 }
 
 func (r *providerRepository) List(context.Context) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
@@ -644,6 +728,18 @@ type sessionRepository struct {
 	byKey   map[string]id.SessionID
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
+	// providers supplies the client identity and change history that each read derives
+	// ClientIdentitySuperseded from.
+	providers *providerRepository
+}
+
+// read returns a copy of a stored session with ClientIdentitySuperseded derived.
+func (r *sessionRepository) read(s *domstorage.UserSession) *domstorage.UserSession {
+	cp := copyUserSession(s)
+	if cp != nil && r.providers != nil {
+		cp.ClientIdentitySuperseded = r.providers.clientIdentitySuperseded(cp)
+	}
+	return cp
 }
 
 func (r *sessionRepository) pairLock(key string) *sync.Mutex {
@@ -701,7 +797,7 @@ func (r *sessionRepository) Get(_ context.Context, sessionID id.SessionID) (*dom
 	if !ok {
 		return nil, domstorage.NewStorageError("Get", domstorage.ErrorKindNotFound, ports.ErrNotFound, "not found")
 	}
-	return copyUserSession(s), nil
+	return r.read(s), nil
 }
 
 func (r *sessionRepository) FindByPrincipalAndService(_ context.Context, principal id.Principal, serviceID id.ServiceID) (*domstorage.UserSession, error) {
@@ -711,7 +807,7 @@ func (r *sessionRepository) FindByPrincipalAndService(_ context.Context, princip
 	if !ok {
 		return nil, nil
 	}
-	return copyUserSession(r.byID[sid]), nil
+	return r.read(r.byID[sid]), nil
 }
 
 func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.Principal, serviceID id.ServiceID, refresh func(context.Context, *domstorage.UserSession) (bool, error)) (*domstorage.UserSession, error) {
@@ -724,7 +820,7 @@ func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.
 	sid, ok := r.byKey[key]
 	var current *domstorage.UserSession
 	if ok {
-		current = copyUserSession(r.byID[sid])
+		current = r.read(r.byID[sid])
 	}
 	r.mu.Unlock()
 
@@ -738,7 +834,7 @@ func (r *sessionRepository) WithLockedSession(ctx context.Context, principal id.
 		r.byKey[key] = current.ID
 		r.mu.Unlock()
 	}
-	return copyUserSession(current), nil
+	return r.read(current), nil
 }
 
 // ListExpiringSessions reports no sessions: proactive refresh has nothing to do in wiring tests.
@@ -764,4 +860,26 @@ func (r *sessionRepository) ListActiveByPrincipal(ctx context.Context, principal
 
 func (r *sessionRepository) CountByService(ctx context.Context, serviceID id.ServiceID) (int, error) {
 	panic("unexpected CountByService")
+}
+
+// noServiceAccountSessions is an empty Service Account Session store, so a sweep through the
+// default fake has nothing to remove.
+type noServiceAccountSessions struct{}
+
+func (noServiceAccountSessions) ListServiceAccountSessions(context.Context, id.SessionID, int) ([]*domstorage.UserSession, error) {
+	return nil, nil
+}
+
+func (noServiceAccountSessions) DeleteUnchanged(context.Context, id.SessionID, time.Time) (bool, error) {
+	return false, nil
+}
+
+// noServiceAccountLinks reports that no agent links a service account.
+type noServiceAccountLinks struct{}
+
+func (noServiceAccountLinks) LoadServiceAccountLinks(_ context.Context, agents []*domstorage.Agent) error {
+	for _, agent := range agents {
+		agent.ServiceAccountLinks = map[id.ServiceID]id.ServiceAccountID{}
+	}
+	return nil
 }

@@ -140,7 +140,7 @@ func TestCapabilityGroupsHandler_ObjectMetadataRejections(t *testing.T) {
 			entries[i] = capabilityMetadataEntry(service, "", fmt.Sprintf("large-%d", i), large)
 		}
 		body := capabilityGroupMetadataBody(large, entries...)
-		require.Greater(t, len(body), maxAgentWriteBody)
+		require.Greater(t, len(body), maxCapabilityGroupWriteBody)
 
 		recorder := h.do(http.MethodPost, "/api/capability-groups", body)
 
