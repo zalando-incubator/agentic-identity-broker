@@ -14,7 +14,8 @@ A token request is made only inside an agent-subject exchange that passed every 
 | Time bound | The broker's upstream timeout (`oauth2_authorization_server.proxy.upstream_timeout`; 30 s in local mode) |
 | Transport | The broker's existing outbound settings: environment proxy, system trust, certificate verification. A `client_credentials` account on a discovery-backed service uses the guarded discovery client |
 | `scope` | The effective scopes of the request, sorted, unique, joined by one space. Absent when there are none. Never the ceiling |
-| Destination | Only the token endpoint stored with the credential, or the token endpoint of the account's service |
+| Destination | Only the token endpoint stored with the credential, or the token endpoint of the account's service. The latter passes the URL rule of [admin-api.md](admin-api.md) § 2 before every request; otherwise nothing is sent (`configuration`) |
+| Service parameters | `client_credentials` only: the service's `authorization_params`, as the code exchange and the refresh send them, without the reserved names (such as `grant_type`, `scope` and `client_id`) and without `client_assertion` and `client_assertion_type`. A discovery-backed service sends exactly one effective `resource`; when it is missing or duplicated, nothing is sent (`configuration`) |
 
 ## 2. Requests per format
 
@@ -51,6 +52,7 @@ Authorization: Basic <base64(urlencode(client_id) ":" urlencode(client_secret))>
 Content-Type: application/x-www-form-urlencoded
 
 grant_type=client_credentials&scope=<effective scopes>
+&<service parameters, § 1>
 ```
 
 With `client_secret_post`: no `Authorization` header; `client_id` and `client_secret` are form parameters.
@@ -66,6 +68,7 @@ grant_type=client_credentials
 &client_id=<client_id>
 &client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
 &client_assertion=<signed client assertion>
+&<service parameters, § 1>
 ```
 
 Client assertion: header `alg` (the key's algorithm), `typ: JWT`, `kid` = `key_id`. Claims: `iss` = `sub` = `client_id`; `aud` = one-element array with the service's token endpoint exactly as configured; `iat`; `exp = iat + 300`; `jti`. No secret and no `Authorization` header.
@@ -80,7 +83,7 @@ No request. The stored JWT is handed out as in Step 3.
 |---|---|
 | `2xx`, body at most 1 MiB, a JSON object with a non-empty `access_token` and `token_type` equal to `Bearer` (any case) | Success |
 | Success with `expires_in` (number or numeric string) greater than zero | Expiry = request time + `expires_in` |
-| Success without `expires_in` | No expiry: handed out without `expires_in`, never reused |
+| Success without `expires_in` | No expiry: handed out without `expires_in`, never stored or reused by the broker |
 | Success with `expires_in` of zero or less | Provider response invalid |
 | Success with `scope` | Carried scopes = the stated scopes. A requested scope that is missing: provider response invalid. Additional scopes: success, listed as `excess_scopes` in the exchange's audit record |
 | Success without `scope` | Carried scopes = the requested scopes |

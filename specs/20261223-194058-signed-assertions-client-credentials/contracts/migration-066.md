@@ -49,7 +49,7 @@ ALTER TABLE service_accounts
     DROP COLUMN last_token_success_at;
 ```
 
-The previous comment on `credential_summary` is restored. The down direction changes no account, no credential and no session. Accounts of the new kind or formats stay stored; a broker of the previous version refuses to use them (`account_kind_unsupported`, or an undecodable credential document), which is fail closed.
+The previous comment on `credential_summary` is restored. The down direction changes no account, no credential and no session. Accounts of the new kind or formats stay stored; a broker of the previous version refuses to use them (`account_kind_unsupported`, or an undecodable credential document), which is fail closed. One exception: that version checks a cached session before it decodes the credential, so it serves a token of a new `jwt_bearer` format that is already cached until the token's stated expiry. A token without a stated expiry is never stored, so none is served without limit.
 
 ## Statements that write the columns
 

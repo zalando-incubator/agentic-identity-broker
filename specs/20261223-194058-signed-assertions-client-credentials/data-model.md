@@ -96,7 +96,7 @@ Encrypted under the owning service's `service_id` context, as today. `format` di
 
 The last request is the one whose outcome the broker determined last. An earlier outcome that is written late changes nothing.
 
-`TokenRequestFailureClass`: `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `signing_failed`, `credential_unreadable`, `configuration`.
+`TokenRequestFailureClass`: `provider_unavailable`, `provider_client_rejected`, `provider_rejected`, `provider_response_invalid`, `signing_failed`, `credential_unreadable`, `configuration`. The class and the names in the exchange record correspond as [contracts/observability.md](contracts/observability.md) § 4 lists.
 
 The facts appear only on the status resource. They take part in no decision, no reuse rule, no ETag and no audit record of an administrative change.
 
@@ -108,7 +108,7 @@ No field changes. For a token from a provider:
 |---|---|
 | `RequestedScopes` | The effective scopes of the request, sorted and unique |
 | `Scope` | The scopes the response stated, or the requested scopes when it stated none |
-| `AccessTokenExpiresAt` | Request time plus `expires_in`; nil when the response stated none |
+| `AccessTokenExpiresAt` | Request time plus `expires_in`. A token without a stated lifetime is not stored |
 | `TokenType` | `Bearer` |
 | `EncryptedRefreshToken` | Always empty; a refresh token in the response is dropped |
 
@@ -125,7 +125,7 @@ No field changes. For a token from a provider:
 present ──exchange: token expired or within 60 s of expiry (narrowing scope)──▶ replaced (same row)
 ```
 
-A failed token request leaves the row as it is. No transition grants access.
+A failed token request, and a token without a stated lifetime, leave the row as it is. The row is not bound to the service's token endpoint: a token from an earlier endpoint is served until the margin (ADR decision 17). No transition grants access.
 
 ## Value objects
 
@@ -154,7 +154,7 @@ A failed token request leaves the row as it is. No transition grants access.
 2. Reuse the session under the reuse rule of the account's narrowing.
 3. Otherwise, under the session lock: re-read the link, call the source of the account's kind.
 4. The source decrypts the document, builds the request (and signs when the format needs it), sends it once and classifies the answer.
-5. Store the session; after commit, record the token-request fact.
+5. Store the session when the token states a lifetime; after commit, record the token-request fact.
 6. `tokenexchange` re-checks grant, declaration and link (`recheckAgentAuthority`) and returns the token.
 
 A failure in step 4 or 5 is a `server_error`; the fact of step 5 is then a failure, when the failure was a token request.

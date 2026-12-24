@@ -20,9 +20,9 @@
 - A finding outside this scope is described to the user, who decides whether to file an issue. An approved issue URL is recorded under a `Future Work` note, never as a task.
 - Expanding the scope needs the user's approval and an update of spec.md and this file first.
 
-**Approval gate**: T022 records the maintainer's decision on approval items A1, A2, D1–D7, S1 and ADR1 of plan.md. The maintainer approved all of them in the planning session on 2026-12-23. D2, D6, SR-002 and SR-003 were revised after that date, and the maintainer confirmed the revisions on 2026-12-24. No task after Phase 2 starts before T022 is recorded.
+**Approval gate**: T022 records the maintainer's decision on approval items A1, A2, D1–D7, S1 and ADR1 of plan.md. The maintainer approved all of them in the planning session on 2026-12-23. D2, D6, SR-002 and SR-003 were revised after that date, and the maintainer confirmed the revisions on 2026-12-24. D8 to D10 and the extended ADR1 come from the architecture review of 2026-12-24, and the maintainer confirmed them on the same day. No task after Phase 2 starts before T022 is recorded.
 
-**Future Work**: research R23 (a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host) is outside this feature. No issue is filed until the maintainer decides.
+**Future Work**: research R23 (a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host) is outside this feature, except that a `client_credentials` account never sends to such an endpoint (T079). No issue is filed until the maintainer decides.
 
 ---
 
@@ -43,7 +43,7 @@
 ## Phase 1: Setup
 
 - [ ] T006 Move `specs/20261223-194058-signed-assertions-client-credentials/adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md` to `adrs/`, and fix the links to it in `specs/20261223-194058-signed-assertions-client-credentials/plan.md` (FR-001; Principle II)
-- [ ] T007 Add the ADR's row to the ADR Decision Index in `AGENTS.md` and to the ADR table in `ARCHITECTURE.md`, and mark `20261218-132438-agent-subject-token-exchange` (decisions 7 and 9) and `20261125-154231-service-accounts-stored-jwt` (decisions 5 and 6) as partly superseded there (FR-001)
+- [ ] T007 Add the ADR's row to the ADR Decision Index in `AGENTS.md` and to the ADR table in `ARCHITECTURE.md`, and mark `20261218-132438-agent-subject-token-exchange` (decisions 5, 6, 7, 9 and 11) and `20261125-154231-service-accounts-stored-jwt` (decisions 5 and 6) as partly superseded there (FR-001)
 
 ---
 
@@ -90,12 +90,12 @@
 
 ### Approval gate
 
-- [ ] T022 Record the maintainer's approval of A1, A2, D1 to D7, S1 and ADR1 of plan.md § Approval Items (given on 2026-12-23) and the confirmation of the later revisions of D2, D6, SR-002 and SR-003 (given on 2026-12-24) in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently later (Principles IV, X)
+- [ ] T022 Record the maintainer's approval of A1, A2, D1 to D7, S1 and ADR1 of plan.md § Approval Items (given on 2026-12-23) and the confirmation of the later revisions of D2, D6, SR-002 and SR-003 (given on 2026-12-24) and of D8 to D10 and the extended ADR1 (given on 2026-12-24) in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently later (Principles IV, X)
 
 ### Phase 2g, continued
 
 - [ ] T023 [P] Amend `coding-standards/LOGGING.md` § 6.2 with the row of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D5; Principle XV)
-- [ ] T024 [P] Add to `docs/reference/token-exchange.md` the widened description of stage `refresh`, the operation value `service_account_token` and the agent-subject recovery target of contracts/observability.md § 4, and add the descriptions of the two new spans and the changed descriptions of `oauth2session.service_account_token` and `oauth2session.service_account_acquire` to `docs/reference/telemetry-descriptions.yaml` (FR-027, FR-032)
+- [ ] T024 [P] Add to `docs/reference/token-exchange.md` the widened description of stage `refresh`, the operation value `service_account_token` the agent-subject recovery target and the table of failure classes and exchange details of contracts/observability.md § 4, and add the descriptions of the two new spans and the changed descriptions of `oauth2session.service_account_token` and `oauth2session.service_account_acquire` to `docs/reference/telemetry-descriptions.yaml` (FR-027, FR-032)
 - [ ] T025 List in the PR description each credential-handling path (key and secret decryption, assertion signing, the token request, session encryption) and each record that needs a safety test, as contracts/observability.md § 7 requires (SR-002, SR-003)
 
 **Checkpoint**: Observability design checked against the standards
@@ -132,7 +132,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 - [ ] T040 [P] Add the repository to the PostgreSQL adapter in `internal/adapters/storage/postgres/service_account_token_status_repository.go` with methods that return an unimplemented `StorageError`, expose an accessor in `internal/adapters/storage/factory.go`, and add a fake to `tests/storagefake/storagefake.go` (Principle IX)
 - [ ] T041 [P] Define `ClientCredentialsSource` with its constructor and a `Token` method that returns a not-implemented error in `internal/domain/oauth2session/client_credentials_source.go`, add `OperationServiceAccountToken` to `internal/domain/oauth2session/errors.go`, and declare the token-request type in `internal/domain/oauth2session/token_request.go` and the signing function in `internal/domain/oauth2session/assertion.go` as stubs that return zero values, so that the tests of T047 and T049 compile and fail on their assertions (FR-016; R11, R15; Principle VIII)
 - [ ] T042 [P] Add the credential members of the four new formats to the request DTO and `last_token_request` to the status response in `internal/adapters/http/handlers/admin/service_accounts_handler.go`, passing them to the domain input without rules (contracts/admin-api.md §§ 2, 4)
-- [ ] T043 Wire in `internal/app/builder.go`: a client derived from the shared upstream client that does not follow redirects, both sources by kind, the status repository on `ServiceAccountSessionService`, and `security.skip_thirdparty_https_validation` on `ServiceAccountService` (Principle XII; R6, R9)
+- [ ] T043 Wire in `internal/app/builder.go`: a client derived from the shared upstream client that does not follow redirects, both sources by kind, the existing guarded discovery client on `ClientCredentialsSource`, the status repository on `ServiceAccountSessionService`, and `security.skip_thirdparty_https_validation` on `ServiceAccountService` and `ClientCredentialsSource`; admit the status port with its two methods in `internal/domain/oauth2session/service_account_session_dependencies_test.go` (Principle XII; R6, R9)
 - [ ] T044 Run `just build` and compile the E2E packages (`go vet ./tests/e2e/...`); commit the scaffold separately from business logic
 
 **Checkpoint**: Everything compiles; no rule is implemented
@@ -216,12 +216,12 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 ### Tests for User Story 1
 
 - [ ] T072 [P] [US1] Extend `internal/domain/oauth2session/jwt_bearer_source_test.go` with the Google request of contracts/token-request.md § 2: RS256, `kid` = `private_key_id`, `iss` = `client_email`, `aud` = `token_uri` as one string, `scope` claim, no `sub`, no `scope` parameter, request sent to `token_uri` (FR-018)
-- [ ] T073 [P] [US1] Write tests in `internal/domain/storage/user_session_test.go` and `internal/domain/oauth2session/service_account_session_test.go` for the reuse rule of data-model.md `Service Account Session`, Reuse rule: per narrowing, the 60 s margin, no stated expiry, concurrent requests sharing one token request, two agents on one account never sharing a session; over three simulated hours with one-hour tokens, no expired token and one token request per renewal (FR-024, FR-025; SR-006; SC-003, SC-004)
+- [ ] T073 [P] [US1] Write tests in `internal/domain/storage/user_session_test.go` and `internal/domain/oauth2session/service_account_session_test.go` for the reuse rule of data-model.md `Service Account Session`, Reuse rule: per narrowing, the 60 s margin, a token without a stated lifetime handed out and not stored with an existing row left as it is, concurrent requests sharing one token request, two agents on one account never sharing a session; over three simulated hours with one-hour tokens, no expired token and one token request per renewal (FR-024, FR-025; SR-006; SC-003, SC-004)
 
 ### Implementation for User Story 1
 
 - [ ] T074 [US1] Implement the Google path in `internal/domain/oauth2session/jwt_bearer_source.go`, parsing the stored JSON with `ParseGoogleServiceAccountKey` for each request (R5, R10)
-- [ ] T075 [US1] Select the reuse rule from the account's narrowing in both reuse checks of `internal/domain/oauth2session/service_account_session.go`, for data-model.md `Service Account Session.RequestedScopes` and `Service Account Session.AccessTokenExpiresAt` (R13; FR-025)
+- [ ] T075 [US1] Select the reuse rule from the account's narrowing, and hand out a token without a stated lifetime without storing a session, in `internal/domain/oauth2session/service_account_session.go`, for data-model.md `Service Account Session.RequestedScopes` and `Service Account Session.AccessTokenExpiresAt` (R13; FR-025)
 - [ ] T076 [US1] Run `just check`, `just test` and the specs of `tests/e2e/service_account_google_assertion_test.go`
 
 **Checkpoint**: Journey 1, steps 2 to 7, works
@@ -236,12 +236,12 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Tests for User Story 3
 
-- [ ] T077 [P] [US3] Write tests in `internal/domain/oauth2session/client_credentials_source_test.go`: the three requests of contracts/token-request.md § 2 (basic, post, `private_key_jwt` with a one-element `aud` array and no secret); a discovery-backed service uses the guarded client; a missing token endpoint is `configuration` and sends nothing; a failed service read is `repository_unavailable` (FR-019, FR-027)
+- [ ] T077 [P] [US3] Write tests in `internal/domain/oauth2session/client_credentials_source_test.go`: the three requests of contracts/token-request.md § 2 (basic, post, `private_key_jwt` with a one-element `aud` array and no secret); a discovery-backed service uses the guarded client; the service's authorization parameters are sent, without a reserved name, `client_assertion` or `client_assertion_type`; a discovery-backed service sends exactly one `resource`; a missing token endpoint, a non-loopback `http://` endpoint of a service of flavor `google`, and a missing or duplicated `resource` are `configuration` and send nothing; a failed service read is `repository_unavailable` (FR-019, FR-027)
 - [ ] T078 [P] [US3] Write tests in `internal/domain/model/service_account_test.go` and `internal/domain/consent/agent_grant_test.go`: `CeilingContains` compares literally for `client_credentials`; a linked `client_credentials` account passes the kind check at the grant write; an unknown kind stays refused in both. In `internal/domain/tokenexchange/agent_subject_grant_test.go`, change the case "kind without grammar" from `client_credentials` to a kind no release offers, add a case that a `client_credentials` account within its ceiling is permitted, and assert that the set of agent-subject denial codes is the one of Step 3 (FR-010, FR-028, FR-030)
 
 ### Implementation for User Story 3
 
-- [ ] T079 [US3] Implement `ClientCredentialsSource` in `internal/domain/oauth2session/client_credentials_source.go` with a one-method service reader, the form-encoded Basic credentials of RFC 6749 §2.3.1 and the client assertion of R10 (R11; FR-019)
+- [ ] T079 [US3] Implement `ClientCredentialsSource` in `internal/domain/oauth2session/client_credentials_source.go` with a one-method service reader, the form-encoded Basic credentials of RFC 6749 §2.3.1, the client assertion of R10, the URL rule of R6 before every request, and the service parameters of R11 (R6, R11; D8; FR-019, SR-003, SR-007)
 - [ ] T080 [US3] Apply the literal comparison to `client_credentials` in `ServiceAccount.CeilingContains` in `internal/domain/model/service_account.go`, for data-model.md `Service Account.Scopes` (R17; FR-030)
 - [ ] T081 [US3] Run `just check`, `just test` and the specs of `tests/e2e/service_account_client_credentials_test.go`
 
@@ -263,7 +263,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Implementation for User Story 5
 
-- [ ] T085 [US5] Record the token-request fact in `acquire` of `internal/domain/oauth2session/service_account_session.go`, after `obtain` returns and outside the session transaction, with the time taken when `obtain` returns, best effort with the `Warn` record (R16; D2)
+- [ ] T085 [US5] Record the token-request fact in `acquire` of `internal/domain/oauth2session/service_account_session.go`, after `obtain` returns and outside the session transaction, with the time taken when `obtain` returns, best effort with the `Warn` record; map the error to the class with one function that follows the table of contracts/observability.md § 4 (R16; D2)
 - [ ] T086 [US5] Carry `TokenStatus` through `ServiceAccountView` in `internal/domain/thirdparty/service_account_service.go` and render `last_token_request` in `internal/adapters/http/handlers/admin/service_accounts_handler.go` (API-005)
 - [ ] T087 [US5] Run `just check`, `just test` and the specs of `tests/e2e/service_account_token_request_failures_test.go`
 
@@ -273,7 +273,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ## Phase 8: Documentation
 
-- [ ] T088 [P] Describe in `docs/guides/manage-agents-and-services.md` the two kinds and five formats, what each summary shows, narrowing by requested scope and `excess_scopes`, renewal, the failure classes with what an administrator does for each, `last_token_request`, and that the broker signs assertions for the provider's token endpoint only (FR-033)
+- [ ] T088 [P] Describe in `docs/guides/manage-agents-and-services.md` the two kinds and five formats, what each summary shows, narrowing by requested scope and `excess_scopes`, renewal, the failure classes with what an administrator does for each with the matching exchange-record name, `last_token_request`, how to end the use of a cached token after a service's token endpoint changed, and that the broker signs assertions for the provider's token endpoint only (FR-033)
 - [ ] T089 [P] Write `docs/guides/google-docs-service-account.md` following Journey 1, with the provider facts of FR-034, and link it from the documentation navigation under `assets/docusaurus/` (FR-034; SC-008)
 - [ ] T090 [P] Update `docs/concepts/token-exchange.md` (what an MCP receives for an agent), `docs/concepts/glossary.md` and `docs/api/enduser-api.md` for a provider-issued token and the server error of a failed token request (FR-033)
 - [ ] T091 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (AGENTS.md, Development Workflow)

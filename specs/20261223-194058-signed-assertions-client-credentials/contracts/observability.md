@@ -48,7 +48,7 @@ Level: `Error`, as for every infrastructure failure of the exchange. A successfu
 
 | `event` | Change |
 |---|---|
-| `session.service_account.obtained` | Unchanged keys. `service_account_kind` can hold `client_credentials`. Written for every obtained token, also a renewal (`replaced: true`) |
+| `session.service_account.obtained` | Unchanged keys. `service_account_kind` can hold `client_credentials`. Written for every obtained token, also a renewal (`replaced: true`). `session_id` is absent when the token states no lifetime and is not stored |
 | `session.service_account.removed` | Unchanged |
 
 One new record:
@@ -67,6 +67,20 @@ The record has no `principal`, no agent ID and no cause text.
 | `token_exchange.session.operation` | Gains `service_account_token` |
 | Recovery target of `provider_client_rejected`, `provider_rejected` and `session_configuration` | `service_account`, with the action `fix_configuration`, for an agent subject; unchanged for a human subject |
 | Detail `refreshed_token_expired` | Description widened: also a service-account token that expired before release |
+
+**Failure classes and exchange details**: the status resource (`failure_class`) and the exchange record describe the same failure with these values. One function maps the error to the class.
+
+| `failure_class` | `token_exchange.failure_detail` | Dependency |
+|---|---|---|
+| `provider_unavailable` | `provider_unavailable` | `provider` |
+| `provider_client_rejected` | `provider_client_rejected` | `provider` |
+| `provider_rejected` | `provider_rejected` | `provider` |
+| `provider_response_invalid` | `provider_response_invalid` | `provider` |
+| `signing_failed` | `provider_unavailable` | `signing` |
+| `credential_unreadable` | `account_decryption_failed` | `encryption` |
+| `configuration` | `session_configuration` | `none` |
+
+The table is part of `docs/reference/token-exchange.md`.
 
 No new failure detail, stage, outcome or recovery action. The gateway's vocabulary does not change: it receives `server_error` as before.
 

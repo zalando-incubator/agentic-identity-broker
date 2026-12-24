@@ -14,7 +14,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - **Unchanged before the source**: every request-time check, the delegation check, the session lock and the re-check after the token (Step 3) stay as merged. The response shape does not change.
 - **Renewal**: on demand. A session of a narrowing account is reused only while its token has more than 60 seconds left.
 - **Status**: the status resource shows the time of the last successful token request and the time and class of a failed one, from three new columns (migration `066`).
-- **Contracts**: Admin API `4.5.0`, End-User API `3.3.2` (descriptions only), no configuration key, one new ADR that supersedes two sentences of ADR `20261218-132438-agent-subject-token-exchange` and decisions 5 and 6 of ADR `20261125-154231-service-accounts-stored-jwt` in part.
+- **Contracts**: Admin API `4.5.0`, End-User API `3.3.2` (descriptions only), no configuration key, one new ADR that supersedes parts of decisions 5, 6, 7, 9 and 11 of ADR `20261218-132438-agent-subject-token-exchange` and decisions 5 and 6 of ADR `20261125-154231-service-accounts-stored-jwt` in part.
 
 ## Technical Context
 
@@ -22,7 +22,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - **Primary Dependencies**: chi v5, sqlx and pgx v5, `golang.org/x/sync/singleflight`, `lestrrat-go/jwx/v4`, `golang.org/x/oauth2/google` (the existing spec 018 parser), Go `crypto/x509`, `crypto/rsa`, `crypto/ecdsa`, `log/slog`, OpenTelemetry. No new dependency.
 - **Storage**: PostgreSQL. Migration `066_service_account_token_status` adds three nullable columns and one check constraint to `service_accounts`. No new table. Kinds and formats need no migration.
 - **Testing**: Go `testing` with testify; `httptest` servers for the token request; repository and migration tests on embedded PostgreSQL (`tests/postgrestest`); the Ginkgo backend E2E suite (`tests/e2e/`) with a mock token endpoint.
-- **Target Platform**: Linux containers: broker and migration image. The standalone ExtProc binary does not change.
+- **Target Platform**: Linux containers: broker and migration image. The standalone ExtProc binary does not change; the ADR (decision 16) states what that means for tokens that differ per scope set.
 - **Project Type**: Go monorepo service. The React SPA is unchanged.
 - **Performance Goals**: At most one token request per agent, service, account version and scope set per renewal (SC-004). An exchange with a reusable session makes no outbound call. A human exchange gains no lookup.
 - **Constraints**: Fail closed at every step (SR-001). Secrets decrypted only inside an exchange that passed every check and never in any signal (SR-002, SR-003). No custom cryptography (SR-004). Never more than the effective scopes (SR-005). No redirect, bounded time and size (SR-007). The delegation check touches no credential (SR-009). Atomic migration, explicit SQL columns, constant validation messages.
@@ -64,7 +64,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 - [x] **Hexagonal Architecture**: Validation and summaries in `model`; the token request and the sources in `oauth2session`; the workflow in `thirdparty`; storage behind one new two-method port. Handlers parse input and render. Wiring is in `internal/app/builder.go`. The outbound HTTP call stays in `oauth2session`, beside the broker's existing token-endpoint calls (research R1).
 - [x] **Persistence Patterns**: `ServiceAccountTokenStatusRepository` in `internal/ports/storage.go`, PostgreSQL adapter with sqlx, `StorageError` wrapping, integration tests on embedded PostgreSQL.
 
-**Gate result**: The design passes. The maintainer approved every item of § Approval Items on 2026-12-23 (Principles IV and X). The maintainer confirmed the later revisions on 2026-12-24: D2 (order of recorded outcomes), D6 (recovery of `provider_rejected`, `refreshed_token_expired`), and the wording of SR-002 and SR-003.
+**Gate result**: The design passes. The maintainer approved every item of § Approval Items on 2026-12-23 (Principles IV and X). The maintainer confirmed the later revisions on 2026-12-24: D2 (order of recorded outcomes), D6 (recovery of `provider_rejected`, `refreshed_token_expired`), and the wording of SR-002 and SR-003. The architecture review of 2026-12-24 added D8 to D10 and extended ADR1; the maintainer confirmed these on the same day.
 
 ### Post-design re-check
 
@@ -88,12 +88,15 @@ An agent that reaches a service as itself can now receive a token the provider i
 | D5 | Standard | LOGGING.md § 6.2 permits a key fingerprint in `service.service_account.*` records. `subject` and `client_email` of a summary are logged through the principal policy | [contracts/observability.md](contracts/observability.md) § 1, § 6 |
 | D6 | Decision | Diagnostics reuse stage `refresh` and the existing details. New operation value `service_account_token`. For an agent subject the recovery target of `provider_client_rejected`, `provider_rejected` and `session_configuration` becomes `service_account`, with the action `fix_configuration`. A provider token that expires before release is `refreshed_token_expired`, not `account_not_ready` | [research.md](research.md) R15 |
 | D7 | Decision | A client-secret rotation is detected by decrypting the stored secret and comparing in constant time, so that a repeated write changes nothing. SR-002 names this as its one exception | [research.md](research.md) R8 |
+| D8 | Decision | A `client_credentials` request checks the service's token endpoint against the URL rule before sending, and carries the service's authorization parameters with exactly one `resource` for a discovery-backed service | [research.md](research.md) R6, R11 |
+| D9 | Decision | A token without a stated lifetime is handed out and not stored | [research.md](research.md) R13 |
+| D10 | Decision | Accepted limits: a token cached before a change of the service's endpoint is served until the renewal margin, and the gateway can claim a token of the previous Grant Revision within its cache bound | ADR decisions 16 and 17 |
 | S1 | Spec | Journey 4 of the spec showed `error_description: failed to obtain the service-account token`. The merged token endpoint answers every `server_error` with `internal server error during token exchange`. The spec example is corrected to the merged text | [research.md](research.md) R15 |
 | ADR1 | ADR | New ADR `20261223-223056-broker-signed-assertions-and-client-credentials` (Status: Accepted; merging the PR accepts it) | [adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md](adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) |
 
 The member names that the spec marks as proposals (API-002 to API-005, API-007, API-008) are covered by A1, A2 and D1.
 
-**Finding outside the feature** (research R23): a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host. This plan does not change it. The maintainer decides whether to file an issue.
+**Finding outside the feature** (research R23): the write of a service of flavor `google` accepts an `http://` `token_uri` on a non-loopback host. This plan does not change that write; D8 keeps a `client_credentials` account from sending anything to such an endpoint. The maintainer decides whether to file an issue.
 
 ## Project Structure
 
@@ -282,7 +285,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 - **`thirdparty.ServiceAccountService`**: create and rotate per format; format change within the kind; kind change refused; client-secret rotation detected, repeated write changes nothing; the insecure flag reaches the URL rule; audit key sets per format.
 - **`oauth2session` assertion**: each assertion verified with the public key; header and claims per format; `aud` as one string for the JWT-bearer formats and as a one-element array for the client assertion; lifetime of 300 seconds; distinct `jti` per call; no `scope` claim without scopes.
 - **`oauth2session` token request**: every row of [contracts/token-request.md](contracts/token-request.md) § 3 against `httptest`; no redirect followed; one attempt; refresh token dropped; allowlisted error code and `unknown`; no description or body in the error; scopes sorted and unique; no `scope` when empty.
-- **`oauth2session` sources**: `JWTBearerSource` dispatch, with the Step 3 `signed_jwt` tests unchanged; Google and generic requests; `ClientCredentialsSource` for basic, post and `private_key_jwt`; discovery-backed service uses the guarded client; missing token endpoint; undecodable document; wrong encryption context.
+- **`oauth2session` sources**: `JWTBearerSource` dispatch, with the Step 3 `signed_jwt` tests unchanged; Google and generic requests; `ClientCredentialsSource` for basic, post and `private_key_jwt`; discovery-backed service uses the guarded client; missing token endpoint and one that fails the URL rule; authorization parameters and `resource`; undecodable document; wrong encryption context.
 - **`oauth2session` session service**: reuse rule per narrowing, including no stated expiry and the 60 s margin; a failed source leaves the session; concurrent requests share one token request; success and failure recorded once per acquisition with the account version; a failed recording does not change the result; no recording for `signed_jwt`.
 - **`storage.UserSession`**: `Reusable` for both rules.
 - **`tokenexchange`**: the new operation maps to stage `refresh`; recovery target `service_account` for an agent subject and unchanged for a human; a provider token that expires before release is a server error, an expired stored JWT stays `account_not_ready`; the service-account ID on the failure's authorization reference.
