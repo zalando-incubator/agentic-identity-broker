@@ -35,7 +35,7 @@ unvalidated.
 
 **Purpose**: Record the confirmations that implementation depends on, then add the flag library.
 
-- [ ] T001 Record the maintainer's answer to each approval item (LIB, ADR, STORE, PARAM, A11Y, MOTION, HEADER, RED-US2.1) in the Status column of the Approval Items table of `specs/20261218-162810-activity-timeline-ui/plan.md`. Infer no approval. When an answer is not the recommended one, correct the affected design document and the affected tasks of this file before Phase 2 starts (FE-011, FR-034, plan.md Approval Items)
+- [x] T001 Record the maintainer's answer to each approval item (LIB, ADR, STORE, PARAM, A11Y, MOTION, HEADER, RED-US2.1) in the Status column of the Approval Items table of `specs/20261218-162810-activity-timeline-ui/plan.md`. Infer no approval. When an answer is not the recommended one, correct the affected design document and the affected tasks of this file before Phase 2 starts (FE-011, FR-034, plan.md Approval Items)
 - [ ] T002 Add the four OpenFeature packages with the version ranges of research R1 to `web/package.json`, and update `web/package-lock.json` with `npm install` in `web/`. Add no other dependency. Run `just web-test` and `just web-build`; both pass. Requires the answer to LIB in T001 (FE-011, SR-006, research R1)
 
 **Checkpoint**: Each approval item has an answer. No task of Phase 2 or later starts before T001.
