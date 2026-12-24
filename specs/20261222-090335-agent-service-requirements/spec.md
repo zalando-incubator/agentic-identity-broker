@@ -665,9 +665,12 @@ flowchart TD
     C --> D{"Allowed for current state?"}
     D -- "Add, already present" --> E["Conflict"]
     D -- "Remove, not present" --> N
-    D -- "Set, identical" --> F["Success, nothing stored"]
-    D -- Yes --> G{"Requirement valid and resulting set covered and grantable?"}
-    G -- No --> H["Rejected, agent unchanged"]
+    D -- "Remove, present" --> G
+    D -- "Add or set" --> V{"Written requirement valid?"}
+    V -- No --> H["Rejected, agent unchanged"]
+    V -- "Set, identical" --> F["Success, nothing stored"]
+    V -- Yes --> G{"Resulting set covered and grantable?"}
+    G -- No --> H
     G -- Yes --> I["Store the set and write one audit record"]
 ```
 
