@@ -201,10 +201,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 					seedGrant(principal)
 				}
 				for _, principal := range []string{first, second} {
-					session := fixtures.GitHubSessionForPrincipal(principal)
-					expiry := time.Now().Add(2 * time.Minute)
-					session.AccessTokenExpiresAt = &expiry
-					seedSession(session)
+					seedSession(fixtures.DueGitHubSessionForPrincipal(principal, time.Now().Add(2*time.Minute)))
 				}
 				seedSession(fixtures.GitHubSessionForPrincipal(healthy))
 				release = upstream.WithTokenResponseGate()
@@ -414,10 +411,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				expired = fixtures.AnotherPrincipal().String()
 				healthy = fixtures.AdminPrincipal().String()
 				timeless = "timeless-session@example.com"
-				soon := fixtures.GitHubSessionForPrincipal(due)
-				expiry := time.Now().Add(2 * time.Minute)
-				soon.AccessTokenExpiresAt = &expiry
-				seedSession(soon)
+				seedSession(fixtures.DueGitHubSessionForPrincipal(due, time.Now().Add(2*time.Minute)))
 				seedSession(fixtures.ExpiredGitHubSessionForPrincipal(expired))
 				seedSession(fixtures.GitHubSessionForPrincipal(healthy))
 				never := fixtures.GitHubSessionForPrincipal(timeless)
@@ -601,6 +595,87 @@ var _ = Describe("Proactive Token Refresh", func() {
 			})
 		})
 
+		Context("and a due session's access tokens live shorter than the lookahead", func() {
+			var shortLived, longLived string
+			BeforeEach(func() {
+				shortLived = fixtures.DefaultPrincipal().String()
+				longLived = fixtures.AnotherPrincipal().String()
+				now := time.Now()
+				// A 15-minute token stored 50 minutes ago: it lived shorter than PT2H and was refreshed within the keep-alive interval.
+				short := fixtures.GitHubSessionForPrincipal(shortLived)
+				shortExpiry := now.Add(-35 * time.Minute)
+				short.AccessTokenExpiresAt = &shortExpiry
+				short.UpdatedAt = now.Add(-50 * time.Minute)
+				seedSession(short)
+				// A 4-hour token stored 3 hours ago: due within PT2H and longer-lived than the lookahead.
+				long := fixtures.GitHubSessionForPrincipal(longLived)
+				longExpiry := now.Add(time.Hour)
+				long.AccessTokenExpiresAt = &longExpiry
+				long.UpdatedAt = now.Add(-3 * time.Hour)
+				seedSession(long)
+			})
+
+			// US3-S6 from specs/029-proactive-token-refresh/spec.md
+			It("should leave a recently refreshed short-lived session out of the sweep", func() {
+				before := storedSession(shortLived)
+				oldShort := bytes.Clone(before.EncryptedAccessToken)
+				oldLong := bytes.Clone(storedSession(longLived).EncryptedAccessToken)
+				preview := proactiveSweepBody(proactiveSweep(admin, `{"lookahead_duration":"PT2H","dry_run":true}`))
+				Expect(preview).To(Equal(proactiveSweepSummary{Refreshed: 1, TotalEvaluated: 1, DryRun: true}))
+				summary := proactiveSweepBody(proactiveSweep(admin, `{"lookahead_duration":"PT2H"}`))
+				Expect(summary).To(Equal(proactiveSweepSummary{Refreshed: 1, TotalEvaluated: 1}))
+				Expect(upstream.GetTokenRequests()).To(HaveLen(1))
+				after := storedSession(shortLived)
+				Expect(after.EncryptedAccessToken).To(Equal(oldShort))
+				Expect(after.UpdatedAt).To(Equal(before.UpdatedAt))
+				Expect(*after.AccessTokenExpiresAt).To(Equal(*before.AccessTokenExpiresAt))
+				Expect(storedSession(longLived).EncryptedAccessToken).NotTo(Equal(oldLong))
+				refreshes := proactiveEvents(logs, "session.oauth2.token_refreshed")
+				Expect(refreshes).To(HaveLen(1))
+				Expect(refreshes[0]).To(HaveKeyWithValue("principal", longLived))
+				Expect(proactiveEvents(logs, "session.oauth2.refresh_failed")).To(BeEmpty())
+			})
+		})
+
+		Context("and short-lived sessions were last refreshed hours apart", func() {
+			var halfInterval, fullInterval, overdue string
+			BeforeEach(func() {
+				halfInterval = fixtures.DefaultPrincipal().String()
+				fullInterval = fixtures.AnotherPrincipal().String()
+				overdue = fixtures.AdminPrincipal().String()
+				now := time.Now()
+				// Each session holds a 15-minute token. The last byte of the session ID spreads the
+				// 24-hour default keep-alive interval: 0xff gives about 12 hours and 0x00 the full 24.
+				seed := func(principal string, lastByte byte, refreshedAgo time.Duration) {
+					session := fixtures.GitHubSessionForPrincipal(principal)
+					session.ID[15] = lastByte
+					session.UpdatedAt = now.Add(-refreshedAgo)
+					expiry := session.UpdatedAt.Add(15 * time.Minute)
+					session.AccessTokenExpiresAt = &expiry
+					seedSession(session)
+				}
+				seed(halfInterval, 0xff, 18*time.Hour)
+				seed(fullInterval, 0x00, 18*time.Hour)
+				seed(overdue, 0x00, 25*time.Hour)
+			})
+
+			// US3-S7 from specs/029-proactive-token-refresh/spec.md
+			It("should refresh each short-lived session once its own keep-alive interval has passed", func() {
+				oldHalf := bytes.Clone(storedSession(halfInterval).EncryptedAccessToken)
+				oldFull := bytes.Clone(storedSession(fullInterval).EncryptedAccessToken)
+				oldOverdue := bytes.Clone(storedSession(overdue).EncryptedAccessToken)
+				summary := proactiveSweepBody(proactiveSweep(admin, `{"lookahead_duration":"PT2H"}`))
+				Expect(summary).To(Equal(proactiveSweepSummary{Refreshed: 2, TotalEvaluated: 2}))
+				Expect(upstream.GetTokenRequests()).To(HaveLen(2))
+				Expect(storedSession(halfInterval).EncryptedAccessToken).NotTo(Equal(oldHalf))
+				Expect(storedSession(overdue).EncryptedAccessToken).NotTo(Equal(oldOverdue))
+				Expect(storedSession(fullInterval).EncryptedAccessToken).To(Equal(oldFull))
+				second := proactiveSweepBody(proactiveSweep(admin, `{"lookahead_duration":"PT2H"}`))
+				Expect(second).To(Equal(proactiveSweepSummary{}))
+				Expect(upstream.GetTokenRequests()).To(HaveLen(2))
+			})
+		})
+
 		Context("and dry run previews due candidates", func() {
 			var first, second, healthy string
 			BeforeEach(func() {
@@ -608,10 +683,7 @@ var _ = Describe("Proactive Token Refresh", func() {
 				second = fixtures.AnotherPrincipal().String()
 				healthy = fixtures.AdminPrincipal().String()
 				for _, principal := range []string{first, second} {
-					session := fixtures.GitHubSessionForPrincipal(principal)
-					expiry := time.Now().Add(2 * time.Minute)
-					session.AccessTokenExpiresAt = &expiry
-					seedSession(session)
+					seedSession(fixtures.DueGitHubSessionForPrincipal(principal, time.Now().Add(2*time.Minute)))
 				}
 				seedSession(fixtures.GitHubSessionForPrincipal(healthy))
 			})

@@ -12,6 +12,7 @@ to `ports.Config`, after `Approvals`. The structs are in [data-model.md](../data
 | `token_refresh.lookahead_duration` | `LookaheadDuration` | Go duration string | `5m` | `IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION` | `--token_refresh.lookahead_duration` | `> 0` |
 | `token_refresh.background_workers` | `BackgroundWorkers` | int | `10` | `IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS` | `--token_refresh.background_workers` | `1 ≤ n ≤ 20` |
 | `token_refresh.sweep.default_page_size` | `Sweep.DefaultPageSize` | int | `100` | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE` | `--token_refresh.sweep.default_page_size` | `1 ≤ n ≤ 1000` |
+| `token_refresh.sweep.keep_alive_interval` | `Sweep.KeepAliveInterval` | Go duration string | `24h` | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL` | `--token_refresh.sweep.keep_alive_interval` | `> 0` |
 
 - Defaults: `l.v.SetDefault(...)` in `Loader.setDefaults` (`internal/config/loader.go:103-292`).
   Durations are given as strings (`"5m"`), as for `approvals.pending_ttl`.
@@ -55,6 +56,9 @@ token_refresh:
   sweep:
     # Sessions read per page by the admin sweep when the request omits page_size (1-1000).
     default_page_size: 100
+    # Keep-alive interval for sessions whose access token lived shorter than the sweep
+    # lookahead. Each such session comes due half to the full interval after its last refresh.
+    keep_alive_interval: 24h
 ```
 
 ## Documentation

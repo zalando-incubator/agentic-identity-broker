@@ -17,8 +17,34 @@ func validTokenRefreshConfig() ports.TokenRefreshConfig {
 	return ports.TokenRefreshConfig{
 		LookaheadDuration: 5 * time.Minute,
 		BackgroundWorkers: 10,
-		Sweep:             ports.TokenRefreshSweepConfig{DefaultPageSize: 100},
+		Sweep:             ports.TokenRefreshSweepConfig{DefaultPageSize: 100, KeepAliveInterval: 24 * time.Hour},
 		HealthMetrics:     ports.TokenRefreshHealthMetricsConfig{Enabled: true, QueryTimeout: 5 * time.Second},
+	}
+}
+
+func TestValidateTokenRefreshKeepAliveInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		keepAlive time.Duration
+		valid     bool
+	}{
+		{name: "default", keepAlive: 24 * time.Hour, valid: true},
+		{name: "minimum", keepAlive: time.Nanosecond, valid: true},
+		{name: "zero", keepAlive: 0},
+		{name: "negative", keepAlive: -time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validTestConfig()
+			cfg.TokenRefresh = validTokenRefreshConfig()
+			cfg.TokenRefresh.Sweep.KeepAliveInterval = tc.keepAlive
+			err := Validate(cfg)
+			if tc.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "token_refresh.sweep.keep_alive_interval")
+			assert.ErrorContains(t, err, "greater than 0")
+		})
 	}
 }
 
@@ -1098,7 +1124,7 @@ func TestValidateTokenRefreshConfig(t *testing.T) {
 			cfg.TokenRefresh = ports.TokenRefreshConfig{
 				LookaheadDuration: tt.lookahead,
 				BackgroundWorkers: tt.workers,
-				Sweep:             ports.TokenRefreshSweepConfig{DefaultPageSize: tt.pageSize},
+				Sweep:             ports.TokenRefreshSweepConfig{DefaultPageSize: tt.pageSize, KeepAliveInterval: validTokenRefreshConfig().Sweep.KeepAliveInterval},
 				HealthMetrics:     validTokenRefreshConfig().HealthMetrics,
 			}
 			err := Validate(cfg)

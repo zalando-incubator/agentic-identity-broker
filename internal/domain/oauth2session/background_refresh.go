@@ -189,7 +189,7 @@ func (d backgroundDue) by(current *storage.UserSession) time.Time {
 }
 
 func (p *backgroundRefresher) refreshGeneration(ctx context.Context, generation sessionGeneration, principal id.Principal, serviceID id.ServiceID, due backgroundDue) (refreshFlightResult, error) {
-	current, refreshed, provider, err := p.service.refreshDueSession(ctx, generation, principal, serviceID, due.by, RefreshTriggerBackground)
+	current, refreshed, provider, err := p.service.refreshDueSession(ctx, generation, principal, serviceID, dueBy(due.by), RefreshTriggerBackground)
 	return refreshFlightResult{initiator: generation, session: current, refreshed: refreshed, trigger: RefreshTriggerBackground, client: clientInfoFromProvider(provider)}, err
 }
 

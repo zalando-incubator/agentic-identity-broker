@@ -3587,7 +3587,11 @@ paths:
         candidates. Healthy sessions outside the window are not evaluated and do not appear in any
         count. Sessions that are client-ID invalidated, whether recorded or derived from a client-ID
         change of their service, are not candidates. They appear in no count, and the provider is
-        not contacted until the user reconnects.
+        not contacted until the user reconnects. A session whose access token lived shorter than
+        `lookahead_duration`, from when the session was last connected or refreshed to its expiry,
+        is a candidate only when that was at least its keep-alive interval ago: between half and the
+        full `token_refresh.sweep.keep_alive_interval` (default 24 hours), fixed by the session ID.
+        Such a session would otherwise be due again on every sweep.
 
         **Processing**: Candidates are read in pages of `page_size` and refreshed one at a time
         using each session's stored refresh token. Newly issued tokens are encrypted before they
@@ -6067,8 +6071,10 @@ components:
           format: duration
           description: |
             ISO 8601 duration. Sessions whose access token expires within this duration from the
-            start of the sweep are refreshed. Only day, hour, minute, and second components are
-            accepted (`P[nD][T[nH][nM][n[.f]S]]`); year, month, and week components are rejected.
+            start of the sweep are refreshed, except sessions whose access token lived shorter than
+            this duration and were connected or refreshed within their keep-alive interval. Only day,
+            hour, minute, and second components are accepted (`P[nD][T[nH][nM][n[.f]S]]`); year, month,
+            and week components are rejected.
             Must be greater than zero. Defaults to the server-configured
             `token_refresh.lookahead_duration` (default 5 minutes).
           pattern: '^P(?!$)(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$'
