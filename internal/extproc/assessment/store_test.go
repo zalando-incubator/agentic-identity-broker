@@ -41,13 +41,18 @@ func TestStore_ListingsReplaceAndMerge(t *testing.T) {
 
 func TestStore_APageRemovesTheDefinitionOfAToolItCannotUse(t *testing.T) {
 	for name, tools := range map[string][]string{
-		"two definitions":     {tool("a", "second"), tool("a", "third")},
-		"three definitions":   {tool("a", "second"), tool("a", "third"), tool("a", "fourth")},
-		"invalid description": {`{"name":"a","description":5}`},
-		"invalid schema":      {`{"name":"a","inputSchema":[]}`},
-		"invalid annotations": {`{"name":"a","annotations":"x"}`},
-		"valid then invalid":  {tool("a", "second"), `{"name":"a","inputSchema":[]}`},
-		"invalid then valid":  {`{"name":"a","inputSchema":[]}`, tool("a", "second")},
+		"two definitions":           {tool("a", "second"), tool("a", "third")},
+		"three definitions":         {tool("a", "second"), tool("a", "third"), tool("a", "fourth")},
+		"invalid description":       {`{"name":"a","description":5}`},
+		"invalid schema":            {`{"name":"a","inputSchema":[]}`},
+		"invalid annotations":       {`{"name":"a","annotations":"x"}`},
+		"two annotations":           {`{"name":"a","annotations":{"readOnlyHint":false,"readOnlyHint":true}}`},
+		"nested duplicate":          {`{"name":"a","inputSchema":{"properties":{"to":{"type":"string"},"to":{"type":"object"}}}}`},
+		"duplicate in a list":       {`{"name":"a","inputSchema":{"anyOf":[{"type":"string","type":"object"}]}}`},
+		"invalid UTF-8":             {"{\"name\":\"a\",\"description\":\"\xff\"}"},
+		"invalid UTF-8 in a schema": {"{\"name\":\"a\",\"inputSchema\":{\"title\":\"\xff\"}}"},
+		"valid then invalid":        {tool("a", "second"), `{"name":"a","inputSchema":[]}`},
+		"invalid then valid":        {`{"name":"a","inputSchema":[]}`, tool("a", "second")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, partition := NewStore(), testPartition("alice@example.com")

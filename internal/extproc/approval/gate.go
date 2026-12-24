@@ -151,7 +151,12 @@ func (g *Gate) PermanentDenial(ctx context.Context, invocation Invocation, budge
 	if err := g.refresh(ctx, invocation); err != nil {
 		return DenialUnknown
 	}
-	return g.cache.PermanentDenial(invocation.Identity, invocation.ToolName)
+	denial = g.cache.PermanentDenial(invocation.Identity, invocation.ToolName)
+	// A read can succeed after its deadline. A denial that it returned still applies.
+	if denial == DenialAbsent && ctx.Err() != nil {
+		return DenialUnknown
+	}
+	return denial
 }
 
 // find reports whether the state has a match for the call. It returns a failure if the state

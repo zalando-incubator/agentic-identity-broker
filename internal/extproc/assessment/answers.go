@@ -25,7 +25,7 @@ const (
 func parseAnswers(body []byte, questions []config.AssessmentQuestion) Assessment {
 	result := newAssessment(StatusIncomplete, questions)
 	response, err := decodeObject(body)
-	if err != nil {
+	if err != nil || !utf8.Valid(body) {
 		return result
 	}
 	model, modelValid := decodeString(response["model"])

@@ -100,7 +100,7 @@ SDK path:
 - The first call of the function halts the evaluation, and the caller finds the halt with `errors.As`.
 - In the evaluation with the assessment, three rules read it, and the function runs one time.
 - The policy engine without the declaration rejects the policy. With the declaration only, a test that replaces the rule `assessment` needs no implementation.
-- The cache for non-deterministic functions of a decision (`DecisionOptions.NDBCache`) gets the function result. OPA also reads a result from that cache, thus each decision must get its own cache.
+- The cache for non-deterministic functions of a decision (`DecisionOptions.NDBCache`) gets the function result. OPA also reads a result from that cache, and it writes the operands and the result of each other non-deterministic function into it. OPA writes a value of a different type to the decision log without a change and records nothing in it.
 - The example policy of `spec.md`, Journey 1, step 3, has one call of the function. A tool listing and a tool without a rule do not call it. A share stops at the function. With the assessments of journeys 1 to 3, the policy returns the results that the journeys show. With the statuses `not_required` and `disabled`, it returns `approval_required` with "Share a Drive file" and `medium`.
 
 The `opa` command of the same release gave the same results on that date: `opa check` rejects
@@ -157,7 +157,8 @@ ExtProc removes all stored definitions of a target server in the definition part
 listing if a listing response is not usable. A
 response is not usable with an error status, a content encoding, an oversized body, or a body
 that ExtProc cannot parse. A body must be a JSON-RPC 2.0 success response: `jsonrpc` is `"2.0"`, and
-the member `error` is absent. An object that ExtProc reads must not have two members with one name. Calls to the tools of that server then have the status
+the member `error` is absent. An object that ExtProc reads must not have two members with one name. In `inputSchema` and
+`annotations`, this rule applies at each depth, and a violation makes only that definition invalid. Calls to the tools of that server then have the status
 `definition_missing` until a valid listing arrives. Thus, a
 listing that ExtProc cannot read never keeps an old definition in use.
 A single definition larger than its limit replaces the stored entry with a marker. A call to that
@@ -297,6 +298,7 @@ An answer is invalid in these cases:
 
 - An unknown name or a duplicate name
 - Two members with one name in the answer or in a level entry. In the response object, they make the full response not valid.
+- An invalid Unicode escape in a text that ExtProc reads. Invalid UTF-8 at any position makes the full response not valid.
 - A wrong type
 - A probability that is absent, `null`, not a JSON number, or not between 0 and 1. An explicit `0` is valid.
 - A level `value` or a level `probability` that is absent, `null`, or not a JSON number
@@ -361,9 +363,13 @@ result without an assessment. The first design compared a commit count of the po
 between its two evaluations, because it used the first result as the reason for the second. This
 design has no such pair.
 
-ExtProc gives each decision of the SDK path its own cache for non-deterministic functions
-(`DecisionOptions.NDBCache`). The decision log of the policy engine then contains the function
-result in `nd_builtin_cache`, if the operator enables that log (D-18).
+In an enabled mode, ExtProc gives each decision of the SDK path its own map in
+`DecisionOptions.NDBCache`. The function writes its result into that map. The decision log of the
+policy engine then contains only this result in `nd_builtin_cache`, if the operator enables that log
+(D-18). ExtProc does not use the cache type of OPA, because that cache also gets the operands and the
+results of functions such as `http.send` and `rand.intn`. These can contain argument values that a
+mask of the input does not remove. In the `disabled` mode, ExtProc gives no value, as before this
+feature (FR-006).
 
 The product publishes the declaration of the function as a capabilities file for the OPA release
 of the repository. A test compares the file with the registered function. A policy author gives

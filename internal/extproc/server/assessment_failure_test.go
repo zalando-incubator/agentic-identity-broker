@@ -74,6 +74,9 @@ func TestAssessment_NoFailureLetsACallProceed(t *testing.T) {
 		{name: "wrong total", answer: answer(scoreOf(`{"value":0,"label":"None","probability":0.9},{"value":1,"label":"Lasting","probability":0.2}`)), status: "incomplete"},
 		{name: "unknown answer name", answer: answer(answersOf(validPredicateAnswer, validScoreAnswer, `{"type":"predicate","name":"other","probability":0.01}`)), status: "incomplete"},
 		{name: "duplicate answer name", answer: answer(answersOf(validPredicateAnswer, validPredicateAnswer, validScoreAnswer)), status: "incomplete"},
+		{name: "invalid UTF-8", answer: answer(strings.Replace(insideAnswers, "1.14.0", "1.14.\xff", 1)), status: "incomplete"},
+		{name: "invalid UTF-8 in an unknown member", answer: answer(strings.Replace(insideAnswers, `{"model"`, "{\"x\":\"\xff\",\"model\"", 1)), status: "incomplete"},
+		{name: "invalid Unicode escape", answer: answer(strings.Replace(insideAnswers, "1.14.0", `1.14.\ud800`, 1)), status: "incomplete"},
 		{name: "two probabilities", answer: answer(predicateOf(`,"probability":0.99,"probability":0.01`)), status: "incomplete"},
 		{name: "two level probabilities", answer: answer(scoreOf(`{"value":0,"label":"None","probability":0.1,"probability":0.9},{"value":1,"label":"Lasting","probability":0.1}`)), status: "incomplete"},
 		{name: "two answer lists", answer: answer(`{"model":"jev-1.14.0","answers":[],"answers":[` + validPredicateAnswer + `,` + validScoreAnswer + `]}`), status: "incomplete"},
@@ -210,6 +213,12 @@ func TestAssessment_AddedDelay(t *testing.T) {
 			}
 		}
 	}
+	lateRead := func(ctx context.Context, call int) error {
+		if call > 1 {
+			<-ctx.Done()
+		}
+		return nil
+	}
 	tests := []struct {
 		name    string
 		stale   bool
@@ -220,6 +229,7 @@ func TestAssessment_AddedDelay(t *testing.T) {
 		{"fresh state", false, nil, 1, true},
 		{"stale state and a fast read", true, aliceReads(0, nil), 2, true},
 		{"stale state and a slow read", true, aliceReads(10*time.Second, nil), 2, false},
+		{"stale state and a read that ends after its deadline", true, lateRead, 2, false},
 		{"stale state and a failed read", true, aliceReads(0, errors.New("down")), 2, false},
 	}
 	for _, tt := range tests {

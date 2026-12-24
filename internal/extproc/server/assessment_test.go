@@ -101,6 +101,7 @@ func TestAssessment_APageRemovesAnUnusableDefinition(t *testing.T) {
 	for name, tools := range map[string]string{
 		"two definitions": `{"name":"share","description":"First"},{"name":"share","description":"Second"}`,
 		"invalid schema":  `{"name":"share","inputSchema":[]}`,
+		"two hints":       `{"name":"share","annotations":{"readOnlyHint":false,"readOnlyHint":true}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newAssessmentHarness(t, modeAutoApprove, nil)

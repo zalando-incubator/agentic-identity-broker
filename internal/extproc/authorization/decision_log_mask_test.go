@@ -25,7 +25,18 @@ const maskedLogPolicy = `package aib.extproc.authz
 
 assessment := aib.assessment()
 
-result := {"action": "approval_required"} if assessment.status == "complete"
+# The operands and the result of this function are also in the cache for non-deterministic functions.
+bucket := rand.intn(input.mcp.arguments.file_id, 5)
+
+result := {"action": "approval_required"} if {
+	bucket >= 0
+	assessment.status == "complete"
+}
+
+result := {"action": "allow"} if {
+	bucket >= 0
+	assessment.status == "disabled"
+}
 `
 
 type decisionLogCapture struct {
@@ -69,7 +80,23 @@ func publishedMask(t *testing.T) string {
 	return "package system.log\n" + mask
 }
 
-func decisionLogEvents(t *testing.T, modules map[string]string) []map[string]any {
+type loggedEvaluation struct {
+	mode    config.AssessmentMode
+	state   func(*assessment.Assessor) *assessment.Evaluation
+	action  string
+	outcome EvaluationOutcome
+}
+
+var (
+	stoppedEvaluation  = loggedEvaluation{config.AssessmentModeGuidance, (*assessment.Assessor).NewRequestingEvaluation, ActionDeny, EvaluationAssessmentRequested}
+	assessedEvaluation = loggedEvaluation{config.AssessmentModeGuidance, func(a *assessment.Assessor) *assessment.Evaluation {
+		return a.NewEvaluation(assessment.Assessment{Status: assessment.StatusComplete})
+	}, ActionApprovalRequired, EvaluationResult}
+	shadowEvaluation   = loggedEvaluation{config.AssessmentModeShadow, (*assessment.Assessor).NewDisabledEvaluation, ActionAllow, EvaluationResult}
+	disabledEvaluation = loggedEvaluation{config.AssessmentModeDisabled, nil, ActionAllow, EvaluationResult}
+)
+
+func decisionLogEvents(t *testing.T, modules map[string]string, evaluations ...loggedEvaluation) []map[string]any {
 	t.Helper()
 	server := sdktest.MustNewServer(sdktest.MockBundle("/bundles/bundle.tar.gz", modules))
 	t.Cleanup(server.Stop)
@@ -98,20 +125,24 @@ func decisionLogEvents(t *testing.T, modules map[string]string) []map[string]any
 	input, err := builder.Build(body, parsed)
 	require.NoError(t, err)
 
-	assessor, err := assessment.NewAssessor(t.Context(), &config.Config{Authorization: config.AuthorizationConfig{
-		Assessment: config.AssessmentConfig{Mode: config.AssessmentModeGuidance, Questions: config.DefaultAssessmentQuestions(), RequestTimeout: time.Second},
-	}}, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	stopped, err := authorizer.Evaluate(assessment.WithEvaluation(t.Context(), assessor.NewRequestingEvaluation()), input)
-	require.NoError(t, err)
-	require.Equal(t, EvaluationAssessmentRequested, stopped.Outcome)
-	decided, err := authorizer.Evaluate(assessment.WithEvaluation(t.Context(), assessor.NewEvaluation(assessment.Assessment{Status: assessment.StatusComplete})), input)
-	require.NoError(t, err)
-	require.Equal(t, ActionApprovalRequired, decided.Action)
+	for _, evaluation := range evaluations {
+		evaluationCtx := t.Context()
+		if evaluation.state != nil {
+			assessor, err := assessment.NewAssessor(t.Context(), &config.Config{Authorization: config.AuthorizationConfig{
+				Assessment: config.AssessmentConfig{Mode: evaluation.mode, Questions: config.DefaultAssessmentQuestions(), RequestTimeout: time.Second},
+			}}, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			evaluationCtx = assessment.WithEvaluation(evaluationCtx, evaluation.state(assessor))
+		}
+		decision, err := authorizer.Evaluate(evaluationCtx, input)
+		require.NoError(t, err)
+		require.Equal(t, evaluation.outcome, decision.Outcome)
+		require.Equal(t, evaluation.action, decision.Action)
+	}
 
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
-	require.Len(t, capture.events, 2)
+	require.Len(t, capture.events, len(evaluations))
 	events := make([]map[string]any, 0, len(capture.events))
 	for _, event := range capture.events {
 		encoded, err := json.Marshal(event)
@@ -125,7 +156,8 @@ func decisionLogEvents(t *testing.T, modules map[string]string) []map[string]any
 }
 
 func TestDecisionLogMask_RemovesTheArgumentsFromEachEvaluation(t *testing.T) {
-	events := decisionLogEvents(t, map[string]string{"policy.rego": maskedLogPolicy, "mask.rego": publishedMask(t)})
+	events := decisionLogEvents(t, map[string]string{"policy.rego": maskedLogPolicy, "mask.rego": publishedMask(t)},
+		stoppedEvaluation, assessedEvaluation, shadowEvaluation, disabledEvaluation)
 
 	for _, event := range events {
 		assert.NotContains(t, event["encoded"], "argument-marker")
@@ -135,15 +167,17 @@ func TestDecisionLogMask_RemovesTheArgumentsFromEachEvaluation(t *testing.T) {
 	}
 	assert.NotContains(t, events[0], "result")
 	assert.Contains(t, events[0], "error")
-	cache, _ := events[1]["nd_builtin_cache"].(map[string]any)
-	require.Contains(t, cache, assessment.PolicyFunctionDeclaration().Name)
-	encoded, err := json.Marshal(cache)
-	require.NoError(t, err)
-	assert.Contains(t, string(encoded), `"status":"complete"`)
+	assert.Empty(t, events[0]["nd_builtin_cache"])
+	for index, status := range map[int]string{1: "complete", 2: "disabled"} {
+		assert.Equal(t, map[string]any{
+			"aib.assessment": map[string]any{"[]": map[string]any{"status": status, "answers": map[string]any{}}},
+		}, events[index]["nd_builtin_cache"])
+	}
+	assert.Nil(t, events[3]["nd_builtin_cache"])
 }
 
 func TestDecisionLog_HasTheArgumentsWithoutTheMask(t *testing.T) {
-	for _, event := range decisionLogEvents(t, map[string]string{"policy.rego": maskedLogPolicy}) {
+	for _, event := range decisionLogEvents(t, map[string]string{"policy.rego": maskedLogPolicy}, stoppedEvaluation, assessedEvaluation, shadowEvaluation, disabledEvaluation) {
 		assert.Equal(t, 3, strings.Count(event["encoded"].(string), "argument-marker"))
 	}
 }

@@ -179,7 +179,7 @@ func TestParseAnswers_ModelValue(t *testing.T) {
 
 func TestParseAnswers_MalformedBody(t *testing.T) {
 	for name, body := range map[string]string{
-		"empty": "", "text": "no", "list": "[]", "null": "null", "cut": `{"model":"m-1"`, "trailing data": response(validPredicate) + "{}",
+		"empty": "", "text": "no", "list": "[]", "null": "null", "cut": `{"model":"m-1"`, "invalid UTF-8": strings.Replace(response(validPredicate), "m-1", "m-\xff", 1), "trailing data": response(validPredicate) + "{}",
 		"two answer lists": `{"model":"m-1","answers":[` + validPredicate + `],"answers":[` + validPredicate + `]}`, "two models": `{"model":"m-1","model":"m-2","answers":[` + validPredicate + `]}`,
 		"answers is not a list": `{"model":"m-1","answers":{}}`, "no answers": `{"model":"m-1"}`,
 	} {

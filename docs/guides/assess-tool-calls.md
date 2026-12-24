@@ -389,8 +389,9 @@ OPA writes its own decision log only if you use an OPA configuration file
 this log does not exist.
 
 The OPA log contains the full policy input, which includes the call arguments, and the policy
-result. The entry of an evaluation that called the function has the assessment in
-`nd_builtin_cache`. You can use the log to compare answers with the decisions of your approvers
+result. In each mode apart from `disabled`, the entry of an evaluation that called the function has
+the assessment in `nd_builtin_cache`. ExtProc does not log the operands or the results of other
+non-deterministic functions, such as `http.send`. You can use the log to compare answers with the decisions of your approvers
 outside the product. Decide who can read it.
 
 The input has the arguments in three places. Add this policy to your bundle to remove all three:

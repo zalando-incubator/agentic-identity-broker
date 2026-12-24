@@ -15,7 +15,6 @@ import (
 	"github.com/open-policy-agent/opa/v1/plugins"
 	oparego "github.com/open-policy-agent/opa/v1/rego"
 	opasdk "github.com/open-policy-agent/opa/v1/sdk"
-	"github.com/open-policy-agent/opa/v1/topdown/builtins"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -218,13 +217,12 @@ func (a *OPAAuthorizer) evaluateSDK(ctx, evalCtx context.Context, input OPAInput
 	// e.g., "aib.extproc.authz" + "result" → "/aib/extproc/authz/result"
 	decisionPath := "/" + strings.ReplaceAll(a.cfg.Policy.Package, ".", "/") + "/" + a.cfg.Policy.Decision
 
-	dr, err := a.sdkOPA.Decision(evalCtx, opasdk.DecisionOptions{
-		Path:  decisionPath,
-		Input: parsed,
-		// OPA also reads function results from this cache. A shared cache would give a call the
-		// assessment of a different call.
-		NDBCache: builtins.NDBCache{},
-	})
+	options := opasdk.DecisionOptions{Path: decisionPath, Input: parsed}
+	if assessment.EvaluationFromContext(ctx) != nil {
+		// OPA writes a value that is not its own cache type to the decision log and records nothing in it.
+		evalCtx, options.NDBCache = assessment.WithResultLog(evalCtx)
+	}
+	dr, err := a.sdkOPA.Decision(evalCtx, options)
 	durationMS := time.Since(start).Milliseconds()
 
 	if assessment.Requested(err) {

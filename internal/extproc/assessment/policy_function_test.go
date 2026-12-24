@@ -16,7 +16,6 @@ import (
 	"github.com/open-policy-agent/opa/v1/rego"
 	opasdk "github.com/open-policy-agent/opa/v1/sdk"
 	sdktest "github.com/open-policy-agent/opa/v1/sdk/test"
-	"github.com/open-policy-agent/opa/v1/topdown/builtins"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -113,8 +112,9 @@ func sdkEvaluation(t *testing.T) (evaluate, *decisionLog) {
 	require.NoError(t, err)
 	t.Cleanup(func() { opa.Stop(context.Background()) })
 	return func(ctx context.Context, tool string) (map[string]any, error) {
+		ctx, results := WithResultLog(ctx)
 		decision, err := opa.Decision(ctx, opasdk.DecisionOptions{
-			Path: "/aib/extproc/authz/result", Input: map[string]any{"tool": tool}, NDBCache: builtins.NDBCache{},
+			Path: "/aib/extproc/authz/result", Input: map[string]any{"tool": tool}, NDBCache: results,
 		})
 		if err != nil {
 			return nil, err

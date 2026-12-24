@@ -273,3 +273,25 @@ func TestGatePermanentDenial(t *testing.T) {
 		})
 	}
 }
+
+func TestGatePermanentDenial_AReadThatEndsAfterItsDeadline(t *testing.T) {
+	invocation := testInvocation()
+	for name, tt := range map[string]struct {
+		read []Pair
+		want Denial
+	}{
+		"without a denial": {nil, DenialUnknown},
+		"with a denial":    {[]Pair{{Identity: invocation.Identity, Approvals: []Record{denialRecord(invocation.ToolName)}}}, DenialPresent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cache, clock := clockedCache(time.Hour)
+			cache.Replace(nil, `"v1"`)
+			clock.advance(testStaleness + time.Second)
+			broker := &brokerStub{pairs: tt.read, etag: `"v2"`, readAfterDeadline: true}
+			gate := NewGate(cache, broker, slog.New(slog.DiscardHandler))
+			assert.Equal(t, tt.want, gate.PermanentDenial(context.Background(), invocation, 10*time.Millisecond))
+			reads, _, _, _ := broker.calls()
+			assert.Len(t, reads, 1)
+		})
+	}
+}

@@ -17,7 +17,10 @@ const PolicyFunctionName = "aib.assessment"
 
 var errRequested = rego.NewHaltError(errors.New("assessment requested"))
 
-type evaluationKey struct{}
+type (
+	evaluationKey struct{}
+	resultLogKey  struct{}
+)
 
 // Evaluation is the state of one policy evaluation. The function reads it from the context.
 type Evaluation struct {
@@ -36,6 +39,14 @@ func WithEvaluation(ctx context.Context, evaluation *Evaluation) context.Context
 func EvaluationFromContext(ctx context.Context) *Evaluation {
 	evaluation, _ := ctx.Value(evaluationKey{}).(*Evaluation)
 	return evaluation
+}
+
+// WithResultLog returns a map that gets the result of the function in the form of the cache of the
+// policy engine for non-deterministic functions. That cache itself would also hold the operands and
+// the results of each other non-deterministic function, which can contain argument values.
+func WithResultLog(ctx context.Context) (context.Context, map[string]any) {
+	log := map[string]any{}
+	return context.WithValue(ctx, resultLogKey{}, log), log
 }
 
 // Called reports whether the evaluation called the function.
@@ -80,6 +91,9 @@ func init() {
 		value, err := ast.InterfaceToValue(result.Object())
 		if err != nil {
 			return nil, rego.NewHaltError(err)
+		}
+		if log, ok := bctx.Context.Value(resultLogKey{}).(map[string]any); ok {
+			log[declaration.Name] = map[string]any{"[]": result.Object()}
 		}
 		return ast.NewTerm(value), nil
 	})

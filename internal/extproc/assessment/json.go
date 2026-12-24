@@ -3,6 +3,7 @@ package assessment
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"math"
@@ -45,8 +46,9 @@ func present(raw json.RawMessage) bool {
 	return len(raw) > 0 && !bytes.Equal(raw, []byte("null"))
 }
 
+// decodeString rejects invalid UTF-8 and invalid Unicode escapes, which json.Unmarshal replaces.
 func decodeString(raw json.RawMessage) (string, bool) {
-	if len(raw) == 0 || raw[0] != '"' {
+	if len(raw) == 0 || raw[0] != '"' || !jsontext.Value(raw).IsValid() {
 		return "", false
 	}
 	var value string
@@ -82,14 +84,15 @@ func canonicalJSON(value any) ([]byte, error) {
 	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
 }
 
+// canonicalObject rejects two members with one name and invalid UTF-8 at each depth.
 func canonicalObject(raw json.RawMessage) (json.RawMessage, error) {
+	if !jsontext.Value(raw).IsValid() {
+		return nil, errInvalidJSON
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var value map[string]any
 	if err := decoder.Decode(&value); err != nil || value == nil {
-		return nil, errInvalidJSON
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return nil, errInvalidJSON
 	}
 	return canonicalJSON(value)
