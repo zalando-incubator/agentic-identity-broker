@@ -109,7 +109,7 @@ mock OAuth2 service whose `credential.client_id` is `weather-api-client`), then 
 | Step | Request | Expected |
 |---|---|---|
 | Read | `GET /api/services/{service}` | `200`, `ETag`, a `credential` block; no `client_secret`, no `REDACTED` |
-| Read-modify-write | `PUT /api/services/{service}` with the body of the read and a changed `icon_svg` (include `If-Match` with the read `ETag` when `protected_resources` is present; omit `endpoints` and `discovery.client_method` for a discovery-backed service) | `200`, new `ETag`, same `credential.changed_at` |
+| Read-modify-write | `PUT /api/services/{service}` with the body of the read and a changed `icon_svg` (include `If-Match` with the read `ETag` when `protected_resources` is present; omit `endpoints`, `discovery.client_method` and an unchanged `authorization_params` for a discovery-backed service) | `200`, new `ETag`, same `credential.changed_at` |
 | Old client | `PUT /api/services/{service}` with `"client_secret": "REDACTED"` | `400`, the message names `PUT /api/services/{service-id}/credential`; `ETag` unchanged |
 | No precondition | `PUT /api/services/{service-uuid}/credential` without `If-Match` | `428` |
 | Rotate | the same with `If-Match` and a new secret | `200`, new `ETag`, new `changed_at`, no secret in the body |

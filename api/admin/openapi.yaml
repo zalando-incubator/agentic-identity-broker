@@ -2321,6 +2321,7 @@ paths:
                 value:
                   credential_source: stored
                   oauth2_flavor: google
+                  issuer_uri: https://oauth2.googleapis.com
                   client_secret: '{"type":"service_account","client_id":"100000000000000000001","client_email":"broker@synthetic-project.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token","private_key":"synthetic"}'
               from_google:
                 summary: Convert a Google-flavor service to a standard confidential client
@@ -5088,12 +5089,56 @@ components:
             When the credential last changed. `null` for a credential that was set before Admin
             API 5.0.0. A configuration write of an operator-managed service never changes it.
 
+    ServiceCredentialModeMembers:
+      description: |
+        The members that need a value in each credential mode. In the other modes, a null or an
+        empty value has the meaning of an omitted member.
+      anyOf:
+        - title: Static confidential client, or a Google service-account key
+          required: [client_secret]
+          properties:
+            client_secret:
+              type: string
+              minLength: 1
+        - title: Static public client
+          required: [token_endpoint_auth_method, client_id]
+          properties:
+            token_endpoint_auth_method:
+              type: string
+              enum: [none]
+            client_id:
+              type: string
+              minLength: 1
+        - title: CIMD public client
+          required: [client_registration, token_endpoint_auth_method]
+          properties:
+            client_registration:
+              type: string
+              enum: [cimd]
+            token_endpoint_auth_method:
+              type: string
+              enum: [none]
+        - title: CIMD confidential client
+          required: [token_endpoint_auth_method]
+          properties:
+            token_endpoint_auth_method:
+              type: string
+              enum: [private_key_jwt]
+        - title: Filesystem client
+          required: [credential_source]
+          properties:
+            credential_source:
+              type: string
+              enum: [filesystem]
+
     ServiceCredentialCreateRequest:
       type: object
       description: |
         The first credential of a service. The defaults of create apply: an omitted
         `credential_source` selects `stored`, and an omitted `client_registration` resolves to
         `cimd` for `private_key_jwt` and to `static` otherwise.
+      allOf:
+        - $ref: '#/components/schemas/ServiceCredentialModeMembers'
       additionalProperties: false
       properties:
         credential_source:
@@ -5104,18 +5149,23 @@ components:
           $ref: '#/components/schemas/ClientRegistration'
         token_endpoint_auth_method:
           type: string
-          enum: [none, private_key_jwt]
+          nullable: true
+          enum: [none, private_key_jwt, null]
+          description: Omitted or `null` for a client that authenticates with a client secret.
         client_id:
           type: string
-          minLength: 1
-          description: Required for a static client with source `stored`, except Google flavor.
+          nullable: true
+          description: |
+            Required for a static client with source `stored`, except Google flavor. Omitted or
+            `null` for a CIMD client.
         client_secret:
           type: string
-          minLength: 1
+          nullable: true
           writeOnly: true
           description: |
             Required for a static confidential client with source `stored`. For Google flavor
-            it carries the service-account JSON key. The exact text `REDACTED` is refused.
+            it carries the service-account JSON key. A static public client and a CIMD client
+            accept it omitted, `null` or empty. The exact text `REDACTED` is refused.
 
     ServiceCredentialWriteRequest:
       type: object
@@ -5125,6 +5175,8 @@ components:
         destination, flavor and binding members exist only here. Create refuses them inside its
         `credential` member.
       required: [credential_source]
+      allOf:
+        - $ref: '#/components/schemas/ServiceCredentialModeMembers'
       additionalProperties: false
       properties:
         credential_source:
@@ -5144,7 +5196,9 @@ components:
           format: uri
           description: |
             A new issuer. Accepted with source `stored` and a non-empty `client_secret`, with
-            source `filesystem`, or with a change of `oauth2_flavor` away from `google`.
+            source `filesystem`, or with a change of `oauth2_flavor` away from `google`. A write
+            with a Google key keeps an omitted issuer, and the scheme and host of the issuer must
+            equal those of `token_uri` in the key.
         endpoints:
           allOf:
             - $ref: '#/components/schemas/OAuth2EndpointsRequest'
@@ -5517,6 +5571,7 @@ components:
         `changed_at`, `id`, `created_at` and `updated_at`.
 
         Discovery-backed writes must still omit read-only `endpoints` and `discovery.client_method`.
+        They should omit an unchanged `authorization_params`: a stated `resource` pins the audience.
         A protected-resource refresh uses fresh resource and issuer metadata. The broker keeps
         the exact client and token authentication methods.
         Omitted icon_svg preserves the current source. Explicit null clears it. A permitted string replaces it exactly.

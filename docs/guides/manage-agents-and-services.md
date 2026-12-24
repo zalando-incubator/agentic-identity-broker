@@ -180,7 +180,13 @@ The body can contain the `credential` object from the read, or you can remove it
 
 Omit `protected_resources` to keep the current set. If you include the field to replace the set, send the current `ETag` in `If-Match`. Omit `issuer_uri` or `oauth2_flavor` to keep the stored value.
 
-For a service that uses [protected-resource discovery](#discover-a-protected-resource-with-hosted-cimd-or-dcr), also remove `endpoints` and `discovery.client_method` before you send the body.
+For a service that uses [protected-resource discovery](#discover-a-protected-resource-with-hosted-cimd-or-dcr), remove three more members before you send the body:
+
+```bash
+jq '.display_name = "Files Production" | del(.endpoints, .discovery.client_method, .authorization_params)' service.json
+```
+
+The broker refuses `endpoints` and `discovery.client_method` in this request. If `authorization_params` is absent, the broker keeps the stored parameters. A read always shows `authorization_params.resource`, also when the broker derives it from `discovery.resource_url`. If you send that value back, you pin it, and it no longer follows a change of the resource URL.
 
 The broker refuses these requests and changes nothing:
 
@@ -256,7 +262,18 @@ If the service uses endpoint discovery, `endpoints` is used only when discovery 
 
 ### Convert a service to or from Google
 
-To convert to Google, send `"oauth2_flavor": "google"` and the service account JSON as `client_secret`. The broker takes the client ID and the token endpoint from the JSON.
+To convert to Google, send `"credential_source": "stored"`, `"oauth2_flavor": "google"`, and the service account JSON as `client_secret`. The broker takes the client ID and the token endpoint from the JSON.
+
+The broker keeps the current issuer if you do not send `issuer_uri`. The scheme and host of the issuer must equal those of `token_uri` in the JSON. If they differ, also send the new issuer:
+
+```json
+{
+  "credential_source": "stored",
+  "oauth2_flavor": "google",
+  "issuer_uri": "https://oauth2.googleapis.com",
+  "client_secret": "<service account JSON as a string>"
+}
+```
 
 To convert from Google, state the target `oauth2_flavor`, the complete target credential, `issuer_uri`, and `endpoints`.
 

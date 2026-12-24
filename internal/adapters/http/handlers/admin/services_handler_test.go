@@ -1891,6 +1891,48 @@ func TestServicesHandler_ResourceAudienceSourceSurvivesEqualValuePUTs(t *testing
 	repo.AssertExpectations(t)
 }
 
+// The guide tells operators to remove these members from the body of a read before they send it back.
+func TestServicesHandler_DocumentedReadModifyWriteKeepsTheAudienceStrategy(t *testing.T) {
+	const pinnedResource = "https://audience.example.test/pinned"
+	for strategy, resource := range map[string]string{"derived": adminTestResource, "pinned": pinnedResource} {
+		t.Run(strategy, func(t *testing.T) {
+			repo := new(MockProviderRepository)
+			handler := setupHandler(t, repo)
+			handler.providerService.WithOAuthDiscoveryClient(adminCIMDDiscoveryClient(t))
+			serviceID := id.NewServiceID()
+			stored := &model.ThirdpartyOAuth2ProviderEntity{
+				ID: serviceID, DisplayName: "MCP service", ClientID: id.ClientID("https://broker.example.com/.well-known/oauth-client/" + serviceID.String()),
+				Secret: model.NewAbsentSecret(), TokenEndpointAuthMethod: model.TokenEndpointAuthMethodPrivateKeyJWT, ClientRegistration: model.ClientRegistrationCIMD,
+				IssuerURI:           adminTestIssuer,
+				Discovery:           model.DiscoveryConfig{EnableDiscovery: true, ResourceURL: ptrAdminResourceURL(), ClientMethod: model.ClientBootstrapCIMD},
+				Endpoints:           model.OAuth2Endpoints{AuthorizeEndpoint: adminTestIssuer + "/authorize", TokenEndpoint: adminTestIssuer + "/token"},
+				AuthorizationParams: map[string]string{"resource": resource}, ResourceExplicit: strategy == "pinned", Version: 7,
+				CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+			}
+			repo.On("Get", mock.Anything, serviceID).Return(stored, nil)
+			repo.On("Update", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+			read := httptest.NewRecorder()
+			handler.GetService(read, adminDiscoveryRequest(t, http.MethodGet, serviceID.String(), nil))
+			require.Equal(t, http.StatusOK, read.Code, read.Body.String())
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(read.Body.Bytes(), &body))
+			body["display_name"] = "Renamed MCP service"
+			delete(body, "endpoints")
+			delete(body, "authorization_params")
+			delete(body["discovery"].(map[string]any), "client_method")
+
+			request := adminDiscoveryRequest(t, http.MethodPut, serviceID.String(), body)
+			request.Header.Set("If-Match", read.Header().Get("ETag"))
+			written := httptest.NewRecorder()
+			handler.UpdateService(written, request)
+			require.Equal(t, http.StatusOK, written.Code, written.Body.String())
+			assertAdminAudienceSource(t, written.Body.Bytes(), resource, strategy)
+			repo.AssertExpectations(t)
+		})
+	}
+}
+
 func TestServicesHandler_NonResourceDiscoveryAudienceSourceIsNull(t *testing.T) {
 	metadataURL := "https://auth.example.test/.well-known/oauth-authorization-server"
 	for _, tc := range []struct {
