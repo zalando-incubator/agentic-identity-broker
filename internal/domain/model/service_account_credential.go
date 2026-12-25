@@ -39,7 +39,7 @@ const (
 	// CredentialFormatClientSecret is an OAuth2 client with a secret.
 	CredentialFormatClientSecret CredentialFormat = "client_secret"
 	// CredentialFormatPrivateKeyJWT is an OAuth2 client that authenticates with a signed assertion.
-	CredentialFormatPrivateKeyJWT CredentialFormat = "private_key_jwt"
+	CredentialFormatPrivateKeyJWT CredentialFormat = "private_key_jwt" // #nosec G101 -- format name, not a credential.
 )
 
 // formatsByKind is the kind and format matrix.
@@ -92,23 +92,23 @@ const (
 	// CredentialRejectionUnsupportedAlgorithm means the algorithm is neither RS256 nor ES256.
 	CredentialRejectionUnsupportedAlgorithm CredentialRejectionReason = "unsupported_algorithm"
 	// CredentialRejectionAlgorithmMismatch means the algorithm does not fit the key.
-	CredentialRejectionAlgorithmMismatch CredentialRejectionReason = "algorithm_mismatch"
+	CredentialRejectionAlgorithmMismatch CredentialRejectionReason = "algorithm_mismatch" // #nosec G101 -- reason name, not a credential.
 	// CredentialRejectionInvalidTokenEndpoint means token_endpoint is not an acceptable URL.
 	CredentialRejectionInvalidTokenEndpoint CredentialRejectionReason = "invalid_token_endpoint"
 	// CredentialRejectionPrivateKeyTooLarge means the PEM is longer than ServiceAccountPrivateKeyMaxBytes.
 	CredentialRejectionPrivateKeyTooLarge CredentialRejectionReason = "private_key_too_large"
 	// CredentialRejectionPrivateKeyMalformed means the PEM is not one unencrypted private key.
-	CredentialRejectionPrivateKeyMalformed CredentialRejectionReason = "private_key_malformed"
+	CredentialRejectionPrivateKeyMalformed CredentialRejectionReason = "private_key_malformed" // #nosec G101 -- reason name, not a credential.
 	// CredentialRejectionPrivateKeyUnsupported means the key's type or size is not offered.
-	CredentialRejectionPrivateKeyUnsupported CredentialRejectionReason = "private_key_unsupported"
+	CredentialRejectionPrivateKeyUnsupported CredentialRejectionReason = "private_key_unsupported" // #nosec G101 -- reason name, not a credential.
 	// CredentialRejectionGoogleJSONTooLarge means the Google key file is longer than 32768 bytes.
-	CredentialRejectionGoogleJSONTooLarge CredentialRejectionReason = "google_json_too_large"
+	CredentialRejectionGoogleJSONTooLarge CredentialRejectionReason = "google_json_too_large" // #nosec G101 -- reason name, not a credential.
 	// CredentialRejectionGoogleJSONInvalid means the text is no complete Google key file.
 	CredentialRejectionGoogleJSONInvalid CredentialRejectionReason = "google_json_invalid"
 	// CredentialRejectionGoogleJSONMissingKeyID means the Google key file states no private_key_id.
 	CredentialRejectionGoogleJSONMissingKeyID CredentialRejectionReason = "google_json_missing_key_id"
 	// CredentialRejectionGoogleJSONKeyUnsupported means the Google key is no usable RSA key.
-	CredentialRejectionGoogleJSONKeyUnsupported CredentialRejectionReason = "google_json_key_unsupported"
+	CredentialRejectionGoogleJSONKeyUnsupported CredentialRejectionReason = "google_json_key_unsupported" // #nosec G101 -- reason name, not a credential.
 	// CredentialRejectionGoogleJSONInvalidTokenURI means token_uri is not an acceptable URL.
 	CredentialRejectionGoogleJSONInvalidTokenURI CredentialRejectionReason = "google_json_invalid_token_uri"
 	// CredentialRejectionUnsupportedAuthMethod means the token_endpoint_auth_method is not offered.

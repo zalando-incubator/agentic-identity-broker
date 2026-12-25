@@ -24,7 +24,7 @@ func NewServiceAccountLastTokenRequestRepository(adapter *Adapter) *ServiceAccou
 }
 
 // noLaterTokenRequest holds while no outcome at or after $4 is recorded. GREATEST ignores NULL.
-const noLaterTokenRequest = `COALESCE(GREATEST(last_token_success_at, last_token_failure_at) < $4, TRUE)`
+const noLaterTokenRequest = `COALESCE(GREATEST(last_token_success_at, last_token_failure_at) < $4, TRUE)` // #nosec G101 -- SQL condition, not a credential.
 
 // RecordTokenSuccess implements ports.ServiceAccountLastTokenRequestRepository.
 func (r *ServiceAccountLastTokenRequestRepository) RecordTokenSuccess(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time) error {

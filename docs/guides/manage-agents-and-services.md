@@ -834,8 +834,9 @@ handed out once and not kept.
 A changed credential takes effect on the next exchange that reaches the broker. A token that the
 provider issued earlier stays valid at the provider until it expires. When you change the token
 endpoint of a service, agents can receive a token from the earlier endpoint until it expires. To
-end that sooner, save the credential of each `client_credentials` account again with `PUT`, and
-revoke the earlier tokens at the provider.
+end that at once, replace the credential of each `client_credentials` account, or change the
+account's name, ceiling or metadata. Sending the same credential again changes nothing. Revoke the
+earlier tokens at the provider if they must stop working there too.
 
 ### Stored JWT (`signed_jwt`)
 
@@ -1018,8 +1019,8 @@ hands out an expired token in its place. The audit record of the exchange names 
 | `provider_client_rejected` | `provider_client_rejected` | The provider does not accept the client. Check the client ID, the secret or key, and the authentication method. Rotate the credential if the provider revoked it. |
 | `provider_rejected` | `provider_rejected` | The provider refused the request. Check that the account may use the scopes of its ceiling, that the provider knows the key, and that `issuer`, `subject` and `audience` are right. |
 | `provider_response_invalid` | `provider_response_invalid` | The answer is not a usable bearer token, or states fewer scopes than requested. Check the token endpoint and the scopes that the provider allows. |
-| `signing_failed` | `provider_unavailable` | The broker could not sign the assertion. Save the credential again. |
-| `credential_unreadable` | `account_decryption_failed` | The broker could not decrypt or read the stored credential. Check its encryption keys, then save the credential again. |
+| `signing_failed` | `provider_unavailable` | The broker could not sign the assertion. Replace the key with a new one. Sending the same key again changes nothing. |
+| `credential_unreadable` | `account_decryption_failed` | The broker could not decrypt or read the stored credential. Check the broker's encryption keys. If they are right, replace the credential with a new one. |
 | `configuration` | `session_configuration` | The service has no usable token endpoint or, for a discovered service, no usable resource. Correct the service. |
 
 The [token exchange reference](/docs/reference/token-exchange) lists the other fields of the

@@ -68,7 +68,7 @@ const (
 	// TokenRequestSigningFailed means the broker could not sign the assertion.
 	TokenRequestSigningFailed TokenRequestFailureClass = "signing_failed"
 	// TokenRequestCredentialUnreadable means the credential could not be decrypted or decoded.
-	TokenRequestCredentialUnreadable TokenRequestFailureClass = "credential_unreadable"
+	TokenRequestCredentialUnreadable TokenRequestFailureClass = "credential_unreadable" // #nosec G101 -- class name, not a credential.
 	// TokenRequestConfiguration means the service has no usable token endpoint or resource.
 	TokenRequestConfiguration TokenRequestFailureClass = "configuration"
 )
