@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	domainencryption "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/encryption"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -14,16 +16,18 @@ import (
 // under the owning service's context and obtains the token as the document's format states.
 type JWTBearerSource struct {
 	encryptor ports.EncryptionPort
+	client    *http.Client
+	now       func() time.Time
 }
 
 var _ TokenSource = (*JWTBearerSource)(nil)
 
-// NewJWTBearerSource creates the source of jwt_bearer accounts.
-func NewJWTBearerSource(encryptor ports.EncryptionPort) (*JWTBearerSource, error) {
-	if encryptor == nil {
-		return nil, errors.New("oauth2session.NewJWTBearerSource: encryptor must not be nil")
+// NewJWTBearerSource creates the source of jwt_bearer accounts. client must not follow redirects.
+func NewJWTBearerSource(encryptor ports.EncryptionPort, client *http.Client, now func() time.Time) (*JWTBearerSource, error) {
+	if encryptor == nil || client == nil || now == nil {
+		return nil, errors.New("oauth2session.NewJWTBearerSource: every dependency is required")
 	}
-	return &JWTBearerSource{encryptor: encryptor}, nil
+	return &JWTBearerSource{encryptor: encryptor, client: client, now: now}, nil
 }
 
 // Token obtains a token with the account's credential. Errors never quote the credential.

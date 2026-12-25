@@ -107,6 +107,9 @@ const (
 	// OperationCodeExchange means connecting the user to the service failed, while starting the authorization or
 	// while exchanging the authorization code on the callback. Token exchanges never report it.
 	OperationCodeExchange Operation = "code_exchange"
+	// OperationServiceAccountToken means the broker could not obtain a token from the provider for an agent's
+	// linked service account.
+	OperationServiceAccountToken Operation = "service_account_token"
 )
 
 type ErrorDetail string
@@ -238,7 +241,7 @@ type ErrorMetadata struct {
 
 func NewErrorMetadata(operation Operation, detail ErrorDetail) ErrorMetadata {
 	switch operation {
-	case OperationSessionLookup, OperationRefresh, OperationScopeValidation, OperationCodeExchange:
+	case OperationSessionLookup, OperationRefresh, OperationScopeValidation, OperationCodeExchange, OperationServiceAccountToken:
 	default:
 		operation = OperationUnknown
 	}

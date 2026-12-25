@@ -18,14 +18,15 @@ import (
 // approval or ledger port, fails this test until the principal-state inventory admits it.
 func TestServiceAccountSessionServiceDependencyAllowList(t *testing.T) {
 	allowed := map[reflect.Type]bool{
-		reflect.TypeFor[ports.ServiceAccountSessionRepository]():    true,
-		reflect.TypeFor[ServiceAccountReader]():                     true,
-		reflect.TypeFor[ports.AgentServiceAccountLinkLoader]():      true,
-		reflect.TypeFor[ports.EncryptionPort]():                     true,
-		reflect.TypeFor[map[model.ServiceAccountKind]TokenSource](): true,
-		reflect.TypeFor[func() time.Time]():                         true,
-		reflect.TypeFor[*slog.Logger]():                             true,
-		reflect.TypeFor[singleflight.Group]():                       true,
+		reflect.TypeFor[ports.ServiceAccountSessionRepository]():          true,
+		reflect.TypeFor[ServiceAccountReader]():                           true,
+		reflect.TypeFor[ports.AgentServiceAccountLinkLoader]():            true,
+		reflect.TypeFor[ports.EncryptionPort]():                           true,
+		reflect.TypeFor[map[model.ServiceAccountKind]TokenSource]():       true,
+		reflect.TypeFor[ports.ServiceAccountLastTokenRequestRepository](): true,
+		reflect.TypeFor[func() time.Time]():                               true,
+		reflect.TypeFor[*slog.Logger]():                                   true,
+		reflect.TypeFor[singleflight.Group]():                             true,
 	}
 	service := reflect.TypeFor[ServiceAccountSessionService]()
 	for i := range service.NumField() {
@@ -39,5 +40,9 @@ func TestServiceAccountSessionServiceDependencyAllowList(t *testing.T) {
 	sessions := reflect.TypeFor[ports.ServiceAccountSessionRepository]()
 	for i := range sessions.NumMethod() {
 		assert.Contains(t, []string{"FindByAgentAndService", "WithLockedServiceAccountSession"}, sessions.Method(i).Name)
+	}
+	outcomes := reflect.TypeFor[ports.ServiceAccountLastTokenRequestRepository]()
+	for i := range outcomes.NumMethod() {
+		assert.Contains(t, []string{"RecordTokenSuccess", "RecordTokenFailure"}, outcomes.Method(i).Name)
 	}
 }

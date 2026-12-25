@@ -24,8 +24,23 @@ const ServiceAccountJWTMaxBytes = 16384
 // CredentialFormat is the shape of a service account's secret within its kind.
 type CredentialFormat string
 
-// CredentialFormatSignedJWT is a JWT signed outside the broker, stored exactly as submitted.
-const CredentialFormatSignedJWT CredentialFormat = "signed_jwt"
+const (
+	// CredentialFormatSignedJWT is a JWT signed outside the broker, stored exactly as submitted.
+	CredentialFormatSignedJWT CredentialFormat = "signed_jwt"
+	// CredentialFormatPrivateKey is a private key with which the broker signs assertions.
+	CredentialFormatPrivateKey CredentialFormat = "private_key"
+	// CredentialFormatGoogleServiceAccountJSON is a Google service-account key file.
+	CredentialFormatGoogleServiceAccountJSON CredentialFormat = "google_service_account_json" // #nosec G101 -- format name, not a credential.
+	// CredentialFormatClientSecret is an OAuth2 client with a secret.
+	CredentialFormatClientSecret CredentialFormat = "client_secret"
+	// CredentialFormatPrivateKeyJWT is an OAuth2 client that authenticates with a signed assertion.
+	CredentialFormatPrivateKeyJWT CredentialFormat = "private_key_jwt"
+)
+
+// AcceptsFormat reports whether a credential of the format belongs to an account of the kind.
+func (k ServiceAccountKind) AcceptsFormat(_ CredentialFormat) bool {
+	return false
+}
 
 // CredentialUse states what a stored JWT is.
 type CredentialUse string
@@ -84,11 +99,23 @@ func rejectCredential(reason CredentialRejectionReason) (*ValidatedCredential, e
 }
 
 // ServiceAccountCredentialInput is a credential as submitted on a write. It holds a bearer
-// credential, so every rendering of it is redacted.
+// credential, so every rendering of it is redacted. A nil member was not submitted.
 type ServiceAccountCredentialInput struct {
 	Format CredentialFormat
 	Use    CredentialUse
 	JWT    Secret
+
+	Issuer                  *string
+	Subject                 *string
+	Audience                *string
+	TokenEndpoint           *string
+	Algorithm               *string
+	KeyID                   *string
+	ClientID                *string
+	TokenEndpointAuthMethod *string
+	PrivateKeyPEM           *Secret
+	ServiceAccountJSON      *Secret
+	ClientSecret            *Secret
 }
 
 const redactedCredential = "REDACTED"

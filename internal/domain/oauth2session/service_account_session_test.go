@@ -197,11 +197,41 @@ func (s *countingSource) Token(_ context.Context, account *model.ServiceAccount,
 	}, nil
 }
 
+// tokenOutcome is one recorded last-token-request outcome; class is empty for a success.
+type tokenOutcome struct {
+	accountID id.ServiceAccountID
+	version   int64
+	at        time.Time
+	class     model.TokenRequestFailureClass
+}
+
+type outcomeRecorderDouble struct {
+	mu       sync.Mutex
+	outcomes []tokenOutcome
+	err      error
+}
+
+func (d *outcomeRecorderDouble) record(outcome tokenOutcome) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.outcomes = append(d.outcomes, outcome)
+	return d.err
+}
+
+func (d *outcomeRecorderDouble) RecordTokenSuccess(_ context.Context, _ id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time) error {
+	return d.record(tokenOutcome{accountID: accountID, version: version, at: at})
+}
+
+func (d *outcomeRecorderDouble) RecordTokenFailure(_ context.Context, _ id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time, class model.TokenRequestFailureClass) error {
+	return d.record(tokenOutcome{accountID: accountID, version: version, at: at, class: class})
+}
+
 type serviceAccountSessionFixture struct {
 	sessions *serviceAccountSessionRepoDouble
 	accounts *accountReaderDouble
 	links    *linkLoaderDouble
 	source   *countingSource
+	outcomes *outcomeRecorderDouble
 	logs     *bytes.Buffer
 	now      time.Time
 	svc      *ServiceAccountSessionService
@@ -215,6 +245,7 @@ func newServiceAccountSessionFixture(t *testing.T) *serviceAccountSessionFixture
 	f := &serviceAccountSessionFixture{
 		sessions: newServiceAccountSessionRepoDouble(),
 		source:   &countingSource{},
+		outcomes: &outcomeRecorderDouble{},
 		logs:     &bytes.Buffer{},
 		now:      time.Date(2026, 12, 18, 10, 0, 5, 0, time.UTC),
 		agentID:  id.NewAgentID(),
@@ -227,7 +258,7 @@ func newServiceAccountSessionFixture(t *testing.T) *serviceAccountSessionFixture
 	f.links = &linkLoaderDouble{links: map[id.AgentID]map[id.ServiceID]id.ServiceAccountID{f.agentID: {f.account.ServiceID: f.account.ID}}}
 	logger := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	svc, err := NewServiceAccountSessionService(f.sessions, f.accounts, f.links, testutil.NewTestEncryptionAdapter(t),
-		map[model.ServiceAccountKind]TokenSource{model.ServiceAccountKindJWTBearer: f.source}, func() time.Time { return f.now }, logger)
+		map[model.ServiceAccountKind]TokenSource{model.ServiceAccountKindJWTBearer: f.source}, f.outcomes, func() time.Time { return f.now }, logger)
 	require.NoError(t, err)
 	f.svc = svc
 	f.request = ServiceAccountTokenRequest{AgentID: f.agentID, ServiceID: f.account.ServiceID, AccountID: f.account.ID, EffectiveScopes: []string{"read"}}

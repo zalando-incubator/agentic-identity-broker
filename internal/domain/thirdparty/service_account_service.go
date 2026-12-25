@@ -89,6 +89,15 @@ type ServiceAccountService struct {
 	links      ServiceAccountLinkChecker
 	now        func() time.Time
 	logger     *slog.Logger
+	// allowInsecureTokenEndpoints accepts an HTTP token endpoint stored with a credential.
+	allowInsecureTokenEndpoints bool
+}
+
+// WithInsecureTokenEndpoints sets whether a credential may state an HTTP token endpoint on a host
+// other than loopback, as security.skip_thirdparty_https_validation does for services.
+func (s *ServiceAccountService) WithInsecureTokenEndpoints(allow bool) *ServiceAccountService {
+	s.allowInsecureTokenEndpoints = allow
+	return s
 }
 
 // NewServiceAccountService creates the service-account workflow.
@@ -391,7 +400,7 @@ func (s *ServiceAccountService) auditArgs(event string, operator id.Principal, a
 }
 
 func (s *ServiceAccountService) validateCredential(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID *id.ServiceAccountID, operation string, kind model.ServiceAccountKind, input model.ServiceAccountCredentialInput, now time.Time) (*model.ValidatedCredential, error) {
-	validated, err := model.ValidateServiceAccountCredential(kind, input, model.CredentialValidationOptions{Now: now})
+	validated, err := model.ValidateServiceAccountCredential(kind, input, model.CredentialValidationOptions{Now: now, AllowInsecureTokenEndpoints: s.allowInsecureTokenEndpoints})
 	if err != nil {
 		var rejection *model.CredentialValidationError
 		if errors.As(err, &rejection) {

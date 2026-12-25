@@ -75,6 +75,7 @@ type ServiceAccountSessionService struct {
 	links     ports.AgentServiceAccountLinkLoader
 	encryptor ports.EncryptionPort
 	sources   map[model.ServiceAccountKind]TokenSource
+	outcomes  ports.ServiceAccountLastTokenRequestRepository
 	now       func() time.Time
 	logger    *slog.Logger
 	flights   singleflight.Group
@@ -87,6 +88,7 @@ func NewServiceAccountSessionService(
 	links ports.AgentServiceAccountLinkLoader,
 	encryptor ports.EncryptionPort,
 	sources map[model.ServiceAccountKind]TokenSource,
+	outcomes ports.ServiceAccountLastTokenRequestRepository,
 	now func() time.Time,
 	logger *slog.Logger,
 ) (*ServiceAccountSessionService, error) {
@@ -99,6 +101,8 @@ func NewServiceAccountSessionService(
 		return nil, errors.New("oauth2session.NewServiceAccountSessionService: links must not be nil")
 	case encryptor == nil:
 		return nil, errors.New("oauth2session.NewServiceAccountSessionService: encryptor must not be nil")
+	case outcomes == nil:
+		return nil, errors.New("oauth2session.NewServiceAccountSessionService: outcomes must not be nil")
 	case now == nil:
 		return nil, errors.New("oauth2session.NewServiceAccountSessionService: now must not be nil")
 	case logger == nil:
@@ -110,6 +114,7 @@ func NewServiceAccountSessionService(
 		links:     links,
 		encryptor: encryptor,
 		sources:   sources,
+		outcomes:  outcomes,
 		now:       now,
 		logger:    logger,
 	}, nil
