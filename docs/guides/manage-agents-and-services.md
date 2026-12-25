@@ -801,7 +801,8 @@ fixed after creation; you can replace the credential by one of another format of
 | `client_credentials` | `client_secret` | A client ID and its secret | A token from the service's token endpoint | `scope` |
 | `client_credentials` | `private_key_jwt` | A client ID and its private key | A token from the service's token endpoint | `scope` |
 
-Admin API **4.5.0** added every format except `signed_jwt`. For an example with Google, see
+Admin API **4.5.0** added every format except `signed_jwt`. Upgrade every broker instance before you
+store one of them. For an example with Google, see
 [Let agents work with Google Docs](/docs/guides/google-docs-service-account).
 
 The broker stores each credential encrypted and never shows it again. Every refused write names
@@ -815,7 +816,8 @@ receive different tokens when their grants differ. The broker compares scopes li
 every scope in the ceiling, also a narrower one that another scope includes at the provider.
 
 A provider can return more scopes than requested. The exchange then succeeds, and its audit
-record lists the additional scopes as `excess_scopes`. When a provider states fewer scopes than
+record lists the additional scopes as `excess_scopes`. Scopes that the ceiling does not list appear
+there only as `(outside ceiling)`. When a provider states fewer scopes than
 requested, the broker refuses the token.
 
 #### Assertions stay between the broker and the provider

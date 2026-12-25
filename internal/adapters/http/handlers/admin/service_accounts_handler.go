@@ -348,7 +348,7 @@ func (h *ServiceAccountsHandler) decode(w http.ResponseWriter, r *http.Request) 
 		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidServiceAccountBody)
 		return nil, request, nil, false
 	}
-	input := &model.ServiceAccountCredentialInput{}
+	input := &model.ServiceAccountCredentialInput{UsePresent: credential.Use != nil, JWTPresent: credential.JWT != nil}
 	var jwt string
 	if !h.assign(w, credential.Format, "credential.format", &input.Format) ||
 		!h.assign(w, credential.Use, "credential.use", &input.Use) ||

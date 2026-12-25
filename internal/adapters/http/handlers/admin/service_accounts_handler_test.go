@@ -607,6 +607,8 @@ func TestServiceAccountsHandler_NewCredentialFormats(t *testing.T) {
 		{"unknown member", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","scope":"x"}`, "invalid request body", invalidServiceAccountBody},
 		{"member of another type", "client_credentials", `{"format":"client_secret","client_id":7,"client_secret":"SENTINEL"}`, "invalid request body", invalidServiceAccountBody},
 		{"null secret", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":null}`, "validation failed", "credential.client_secret must not be null"},
+		{"empty foreign jwt", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","jwt":""}`, "validation failed", "credential.jwt is not allowed for format client_secret"},
+		{"empty foreign use", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","use":""}`, "validation failed", "credential.use is not allowed for format client_secret"},
 		{"null key ID", "client_credentials", `{"format":"private_key_jwt","client_id":"c","key_id":null}`, "validation failed", "credential.key_id must not be null"},
 		{"foreign member", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","issuer":""}`, "validation failed", "credential.issuer is not allowed for format client_secret"},
 		{"missing member", "client_credentials", `{"format":"client_secret","client_secret":"SENTINEL"}`, "validation failed", "credential.client_id is required"},

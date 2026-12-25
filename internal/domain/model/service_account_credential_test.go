@@ -226,6 +226,32 @@ const (
 	testClientSecret  = "SENTINEL-client-secret"               // #nosec G101 -- synthetic secret.
 )
 
+func TestValidateServiceAccountCredential_EmptyForeignMembers(t *testing.T) {
+	for member, input := range map[string]ServiceAccountCredentialInput{
+		"use": {Format: CredentialFormatClientSecret, UsePresent: true},
+		"jwt": {Format: CredentialFormatClientSecret, JWTPresent: true},
+	} {
+		input.ClientID, input.ClientSecret = new("c"), secretOf(testClientSecret)
+		_, err := ValidateServiceAccountCredential(ServiceAccountKindClientCredentials, input, CredentialValidationOptions{})
+		require.EqualError(t, err, "credential."+member+" is not allowed for format client_secret")
+	}
+}
+
+func TestCredentialSummary_LogValueDropsURLQueries(t *testing.T) {
+	const secret = "https://user:SENTINEL@idp.example.com/a?key=SENTINEL#SENTINEL"
+	summary := CredentialSummary{Format: CredentialFormatPrivateKey, Iss: new(secret), Issuer: secret, Audience: secret, ClientID: secret, TokenEndpoint: secret}
+	logged := map[string]string{}
+	for _, attr := range summary.LogValue().Group() {
+		logged[attr.Key] = attr.Value.String()
+	}
+	const clean = "https://idp.example.com/a"
+	assert.Equal(t, map[string]string{"format": "private_key", "iss": clean, "issuer": clean, "audience": clean, "client_id": clean, "token_endpoint": clean}, logged)
+
+	plain := CredentialSummary{Format: CredentialFormatPrivateKey, Issuer: "urn:a?b", ClientID: "https://%zz?SENTINEL"}
+	assert.Contains(t, plain.LogValue().String(), "urn:a?b", "an identifier that is no URL is unchanged")
+	assert.NotContains(t, plain.LogValue().String(), "SENTINEL")
+}
+
 func secretOf(value string) *Secret { return new(NewPlaintextSecret(value)) }
 
 func privateKeyInput(pemText, algorithm string) ServiceAccountCredentialInput {

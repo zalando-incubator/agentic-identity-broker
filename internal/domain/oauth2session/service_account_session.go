@@ -64,7 +64,9 @@ type ServiceAccountTokenResult struct {
 	AccountKind model.ServiceAccountKind
 	// Narrowing is the account's narrowing. It tells a token the provider issued from a stored JWT.
 	Narrowing model.Narrowing
-	// ExcessScopes are the scopes the token carries beyond the effective scopes, sorted.
+	// ExcessScopes are the scopes the token carries beyond the effective scopes, sorted. They are
+	// logged, so scopes outside the ceiling, which only the provider states, appear as one
+	// scopeOutsideCeiling.
 	ExcessScopes []string
 }
 
@@ -206,6 +208,9 @@ func (s *ServiceAccountSessionService) acquire(ctx context.Context, origin trace
 	return result, err
 }
 
+// recordOutcomeTimeout bounds the diagnostic write, because the obtained token waits for it.
+const recordOutcomeTimeout = time.Second
+
 // recordTokenRequest records the outcome of a token request for diagnosis. It never changes the
 // result of the acquisition. A reused session, a stored JWT and a broker storage failure are no
 // outcome of a token request.
@@ -214,6 +219,8 @@ func (s *ServiceAccountSessionService) recordTokenRequest(ctx context.Context, a
 		return
 	}
 	at := s.now().UTC()
+	ctx, cancel := context.WithTimeout(ctx, recordOutcomeTimeout)
+	defer cancel()
 	var err error
 	if class, failed := tokenRequestFailureClass(outcome); failed {
 		err = s.outcomes.RecordTokenFailure(ctx, account.ServiceID, account.ID, account.Version, at, class)
@@ -329,7 +336,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 		Token:        *obtained,
 		AccountKind:  account.Kind,
 		Narrowing:    account.Narrowing(),
-		ExcessScopes: excessScopes(obtained.Scopes, scopes),
+		ExcessScopes: excessScopes(obtained.Scopes, scopes, account.Scopes),
 	}
 	record := []slog.Attr{
 		slog.String("event", "session.service_account.obtained"),
@@ -482,7 +489,7 @@ func (s *ServiceAccountSessionService) fromSession(ctx context.Context, session 
 		SessionID:    session.ID,
 		AccountKind:  account.Kind,
 		Narrowing:    account.Narrowing(),
-		ExcessScopes: excessScopes(session.Scope, scopes),
+		ExcessScopes: excessScopes(session.Scope, scopes, account.Scopes),
 	}, nil
 }
 
@@ -535,13 +542,26 @@ func sortedUnique(scopes []string) []string {
 	return sorted
 }
 
-// excessScopes returns the scopes carried beyond the effective scopes, sorted.
-func excessScopes(carried, effective []string) []string {
+// scopeOutsideCeiling stands for every carried scope that the ceiling does not list. It holds
+// spaces, so it is never a scope value.
+const scopeOutsideCeiling = "(outside ceiling)"
+
+// excessScopes returns the scopes carried beyond the effective scopes, sorted. A value that the
+// ceiling does not list is untrusted text of the provider and is never repeated.
+func excessScopes(carried, effective, ceiling []string) []string {
 	var excess []string
+	outside := false
 	for _, scope := range sortedUnique(carried) {
 		if !slices.Contains(effective, scope) {
+			if !slices.Contains(ceiling, scope) {
+				outside = true
+				continue
+			}
 			excess = append(excess, scope)
 		}
+	}
+	if outside {
+		excess = append(excess, scopeOutsideCeiling)
 	}
 	return excess
 }

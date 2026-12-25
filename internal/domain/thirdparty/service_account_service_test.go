@@ -928,6 +928,24 @@ func TestServiceAccountService_Status(t *testing.T) {
 	assert.Empty(t, h.records(t), "reads log nothing")
 }
 
+func TestServiceAccountService_RotationClearsTheReturnedLastTokenRequest(t *testing.T) {
+	h := newSAHarness(t)
+	request := h.createRequest("a", "")
+	request.Credential = saPrivateKeyInput(saECPEM(t))
+	created, err := h.service.Create(context.Background(), saOperator, h.serviceID, request)
+	require.NoError(t, err)
+	last := model.ServiceAccountLastTokenRequest{SucceededAt: new(h.now)}
+	h.repo.accounts[created.Account.ID].LastTokenRequest = last
+
+	renamed, _, err := h.service.Update(context.Background(), saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}, CanonicalID: new("b")})
+	require.NoError(t, err)
+	assert.Equal(t, &last, renamed.LastTokenRequest)
+
+	rotated, _, err := h.service.Update(context.Background(), saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}, Credential: saPrivateKeyInput(saECPEM(t))})
+	require.NoError(t, err)
+	assert.Nil(t, rotated.LastTokenRequest)
+}
+
 func TestServiceAccountService_StatusCarriesTheLastTokenRequest(t *testing.T) {
 	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	succeeded := model.ServiceAccountLastTokenRequest{SucceededAt: &at}

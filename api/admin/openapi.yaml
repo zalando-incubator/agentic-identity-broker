@@ -6591,8 +6591,9 @@ components:
         and removed when the credential is replaced. For diagnosis only: it is recorded on a
         best-effort basis and never changes `status`, so an account whose last request failed stays
         `ready` and the next exchange tries again. A request that the provider answered with a
-        token which the broker could not store, or which expired before release, is not recorded,
-        so an earlier failure stays visible.
+        token which the broker could not store, or which had expired when the broker received it, is
+        not recorded, so an earlier failure stays visible. A success states that the broker
+        obtained a token, not that an exchange delivered it.
       properties:
         succeeded_at:
           type: string

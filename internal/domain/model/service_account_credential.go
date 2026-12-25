@@ -171,6 +171,9 @@ type ServiceAccountCredentialInput struct {
 	Format CredentialFormat
 	Use    CredentialUse
 	JWT    Secret
+	// UsePresent and JWTPresent state that the write carried the member, also with an empty value.
+	UsePresent bool
+	JWTPresent bool
 
 	Issuer                  *string
 	Subject                 *string
@@ -238,8 +241,8 @@ func (s CredentialSummary) Equal(other CredentialSummary) bool {
 const logClaimMaxBytes = 256
 
 // LogValue renders the summary for audit records. Strings are capped. sub, subject and
-// client_email are rendered as id.Principal so that they pass through the principal policy, and
-// token_endpoint without its query.
+// client_email are rendered as id.Principal so that they pass through the principal policy. A URL
+// is rendered without user information, query and fragment.
 func (s CredentialSummary) LogValue() slog.Value {
 	attrs := []slog.Attr{slog.String("format", string(s.Format))}
 	text := func(key, value string) {
@@ -249,7 +252,7 @@ func (s CredentialSummary) LogValue() slog.Value {
 	}
 	text("use", string(s.Use))
 	if s.Iss != nil {
-		attrs = append(attrs, slog.String("iss", capLogValue(*s.Iss)))
+		attrs = append(attrs, slog.String("iss", capLogValue(loggedIdentifier(*s.Iss))))
 	}
 	if s.Sub != nil {
 		attrs = append(attrs, slog.Any("sub", id.NewPrincipal(capLogValue(*s.Sub))))
@@ -260,15 +263,15 @@ func (s CredentialSummary) LogValue() slog.Value {
 	if s.Exp != nil {
 		attrs = append(attrs, slog.Int64("exp", *s.Exp))
 	}
-	text("issuer", s.Issuer)
+	text("issuer", loggedIdentifier(s.Issuer))
 	if s.Subject != "" {
 		attrs = append(attrs, slog.Any("subject", id.NewPrincipal(capLogValue(s.Subject))))
 	}
-	text("audience", s.Audience)
+	text("audience", loggedIdentifier(s.Audience))
 	if s.ClientEmail != "" {
 		attrs = append(attrs, slog.Any("client_email", id.NewPrincipal(capLogValue(s.ClientEmail))))
 	}
-	text("client_id", s.ClientID)
+	text("client_id", loggedIdentifier(s.ClientID))
 	text("token_endpoint", urlWithoutQuery(s.TokenEndpoint))
 	text("token_endpoint_auth_method", string(s.TokenEndpointAuthMethod))
 	text("algorithm", s.Algorithm)
@@ -277,13 +280,21 @@ func (s CredentialSummary) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
-// urlWithoutQuery returns scheme, host and path of a URL that passed the token endpoint rule.
+// urlWithoutQuery returns scheme, host and path of a URL, and nothing when it cannot be parsed.
 func urlWithoutQuery(value string) string {
 	parsed, err := url.Parse(value)
 	if err != nil {
 		return ""
 	}
 	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: parsed.Path}).String()
+}
+
+// loggedIdentifier returns an identifier that is no URL as it is, and a URL as urlWithoutQuery does.
+func loggedIdentifier(value string) string {
+	if !strings.Contains(value, "://") {
+		return value
+	}
+	return urlWithoutQuery(value)
 }
 
 func capLogValue(value string) string {
@@ -463,8 +474,8 @@ func (c ServiceAccountCredentialInput) foreignMember() string {
 		name      string
 		submitted bool
 	}{
-		{"use", c.Use != ""},
-		{"jwt", jwtErr == nil},
+		{"use", c.UsePresent || c.Use != ""},
+		{"jwt", c.JWTPresent || jwtErr == nil},
 		{"issuer", c.Issuer != nil},
 		{"subject", c.Subject != nil},
 		{"audience", c.Audience != nil},

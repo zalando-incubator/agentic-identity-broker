@@ -26,6 +26,8 @@ carries only the scopes of its own grant.
 
 - Permission to create a service account, a key and a Shared Drive in Google.
 - Access to the broker's Admin API, version 4.5.0 or later.
+- A broker that issues the agents' credentials itself, in `local` or `hybrid` mode, see
+  [Operate the OAuth2 server modes](/docs/guides/operate-oauth2-server-modes).
 - An MCP server for Google Docs behind a gateway that exchanges tokens at the broker, see
   [Token exchange at the gateway](/docs/guides/token-exchange-gateway). This guide uses
   `https://mcp.example.com/docs`.

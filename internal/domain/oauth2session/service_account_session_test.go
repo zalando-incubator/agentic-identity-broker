@@ -211,6 +211,8 @@ type outcomeRecorderDouble struct {
 	mu       sync.Mutex
 	outcomes []tokenOutcome
 	err      error
+	// blocked makes a write wait for the end of its context, like a locked row.
+	blocked bool
 }
 
 func (d *outcomeRecorderDouble) record(outcome tokenOutcome) error {
@@ -220,7 +222,11 @@ func (d *outcomeRecorderDouble) record(outcome tokenOutcome) error {
 	return d.err
 }
 
-func (d *outcomeRecorderDouble) RecordTokenSuccess(_ context.Context, _ id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time) error {
+func (d *outcomeRecorderDouble) RecordTokenSuccess(ctx context.Context, _ id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time) error {
+	if d.blocked {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return d.record(tokenOutcome{accountID: accountID, version: version, at: at})
 }
 
@@ -816,9 +822,12 @@ func TestServiceAccountSession_AgentsOnOneAccountNeverShareASession(t *testing.T
 func TestServiceAccountSession_ObtainedRecordKeySet(t *testing.T) {
 	f := newServiceAccountSessionFixture(t)
 	f.providerAccount(time.Hour)
-	f.source.scopes = []string{"extra", "read"}
+	f.source.scopes = []string{"SENTINEL-access-token", "SENTINEL-other", "read", "write"}
 	result, _ := f.token(t)
-	assert.Equal(t, []string{"extra"}, result.ExcessScopes, "scopes the provider stated beyond the requested ones")
+	assert.Equal(t, []string{"write", "(outside ceiling)"}, result.ExcessScopes, "text that only the provider states is never repeated")
+	reused, _ := f.token(t)
+	assert.Equal(t, result.ExcessScopes, reused.ExcessScopes)
+	assert.NotContains(t, f.logs.String(), "SENTINEL")
 	records := f.records(t)
 	require.Len(t, records, 1)
 	assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "subject_category", "agent_id", "service_id", "service_account_id",
@@ -906,6 +915,17 @@ type failingEncryptor struct{ ports.EncryptionPort }
 
 func (failingEncryptor) Encrypt(context.Context, []byte, map[string]string) ([]byte, error) {
 	return nil, errors.New("key service down")
+}
+
+func TestServiceAccountSession_BlockedRecordingIsBounded(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.providerAccount(time.Hour)
+	f.outcomes.blocked = true
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := f.svc.ServiceAccountToken(ctx, f.request)
+	require.NoError(t, err)
+	assert.False(t, result.SessionID.IsZero())
 }
 
 func TestServiceAccountSession_FailedRecordingDoesNotChangeTheResult(t *testing.T) {

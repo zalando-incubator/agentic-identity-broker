@@ -324,7 +324,7 @@ Content-Type: application/json
 
 ### Agent-subject token exchange
 
-API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged. For an account with a key or client credentials, `access_token` is the token that the provider issued for exactly the effective scopes:
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged. For an account with a key or client credentials, `access_token` is the token that the broker requested from the provider for exactly the effective scopes. A provider can add scopes; the broker then accepts the token and records the addition in its audit log:
 
 ```http
 HTTP/1.1 200 OK

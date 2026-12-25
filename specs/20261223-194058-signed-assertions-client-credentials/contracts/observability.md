@@ -14,8 +14,8 @@ No new event identifier. The existing records (`created`, `credential_rotated`, 
 |---|---|---|
 | `format` | plain | all |
 | `use`, `iss`, `kid`, `exp`, `sub` | unchanged | `signed_jwt` |
-| `algorithm`, `key_id`, `client_id`, `token_endpoint_auth_method` | plain, at most 256 bytes | as the summary carries them |
-| `issuer`, `audience` | plain, at most 256 bytes | `private_key` |
+| `algorithm`, `key_id`, `client_id`, `token_endpoint_auth_method` | plain, at most 256 bytes; a URL-shaped `client_id` as `issuer` | as the summary carries them |
+| `issuer`, `audience` | plain, at most 256 bytes; a URL without user information, query and fragment | `private_key` |
 | `token_endpoint` | scheme, host and path only | `private_key`, `google_service_account_json` |
 | `subject`, `client_email` | `id.Principal` through the principal policy | `private_key`; `google_service_account_json` |
 | `fingerprint` | plain | every format with a key or a stored JWT |
@@ -42,7 +42,7 @@ No new key. For a failed token request the existing keys carry:
 | `token_exchange.session.status_code` | the provider's HTTP status, when one was received |
 | `token_exchange.session.oauth_code` | the provider's error code from the allowlist, or `unknown` |
 
-Level: `Error`, as for every infrastructure failure of the exchange. A successful exchange keeps `excess_scopes` when the provider's `scope` holds more than was requested.
+Level: `Error`, as for every infrastructure failure of the exchange. A successful exchange keeps `excess_scopes` when the provider's `scope` holds more than was requested. LOGGING.md § 6.2 permits only scopes that configuration bounds, so every scope outside the ceiling appears as the one constant `(outside ceiling)`.
 
 ## 3. Service-account session records
 

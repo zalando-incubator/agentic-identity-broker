@@ -296,6 +296,7 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	var err error
 	if rotated {
 		candidate.Summary, candidate.CredentialExpiresAt = validated.Summary, validated.ExpiresAt
+		candidate.LastTokenRequest = model.ServiceAccountLastTokenRequest{}
 		if candidate.Credential, err = s.encrypt(ctx, operator, &candidate, operationUpdate, validated.Document); err != nil {
 			return nil, "", err
 		}
