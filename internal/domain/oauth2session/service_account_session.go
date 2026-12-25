@@ -202,7 +202,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 	if err != nil && !errors.Is(err, ports.ErrNotFound) {
 		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailRepositoryUnavailable), err)
 	}
-	if err == nil && current.Reusable(account.ID, account.Version, scopes, s.now()) {
+	if err == nil && current.Reusable(account.ID, account.Version, scopes, storedTokenReuse, s.now()) {
 		return s.fromSession(ctx, current, account, scopes)
 	}
 
@@ -210,7 +210,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 	replaced := false
 	stored, err := s.sessions.WithLockedServiceAccountSession(ctx, req.AgentID, req.ServiceID,
 		func(ctx context.Context, locked *storage.UserSession) (*storage.UserSession, error) {
-			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, s.now()) {
+			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, storedTokenReuse, s.now()) {
 				return nil, nil
 			}
 			if newerAccountVersion(locked, account) {
@@ -266,6 +266,10 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 		ExcessScopes: excessScopes(obtained.Scopes, scopes),
 	}, nil
 }
+
+// storedTokenReuse serves a stored JWT until its stated expiry, and without limit when it states
+// none.
+var storedTokenReuse = storage.SessionReuseRule{WithoutExpiry: true}
 
 // newerAccountVersion reports whether the cached session came from a later version of the same
 // account than the one this request read, so replacing it would cache a superseded credential.

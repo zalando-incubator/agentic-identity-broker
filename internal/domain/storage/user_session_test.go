@@ -186,7 +186,7 @@ func TestUserSession_Reusable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			session := serviceAccountSession()
 			tc.mutate(session)
-			assert.Equal(t, tc.want, session.Reusable(tc.account, tc.version, tc.scopes, now))
+			assert.Equal(t, tc.want, session.Reusable(tc.account, tc.version, tc.scopes, SessionReuseRule{WithoutExpiry: true}, now))
 		})
 	}
 }
