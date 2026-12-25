@@ -6,7 +6,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -359,9 +361,9 @@ func TestServiceAccountsHandler_RefusalsMapToValidationFailed(t *testing.T) {
 	expired := h.jwt(t, "k", time.Now().Add(-time.Hour))
 	credential := `{"format":"signed_jwt","jwt":"` + jwt + `"}`
 	cases := []struct{ name, body, message string }{
-		{"unknown kind", `{"canonical_id":"a","kind":"client_credentials","scopes":["read"],"credential":` + credential + `}`, "kind must be jwt_bearer"},
-		{"missing kind", `{"canonical_id":"a","scopes":["read"],"credential":` + credential + `}`, "kind must be jwt_bearer"},
-		{"unknown format", `{"canonical_id":"a","kind":"jwt_bearer","scopes":["read"],"credential":{"format":"private_key","jwt":"` + jwt + `"}}`, "credential.format must be signed_jwt"},
+		{"unknown kind", `{"canonical_id":"a","kind":"password","scopes":["read"],"credential":` + credential + `}`, "kind must be jwt_bearer or client_credentials"},
+		{"missing kind", `{"canonical_id":"a","scopes":["read"],"credential":` + credential + `}`, "kind must be jwt_bearer or client_credentials"},
+		{"unknown format", `{"canonical_id":"a","kind":"jwt_bearer","scopes":["read"],"credential":{"format":"opaque","jwt":"` + jwt + `"}}`, "credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer"},
 		{"use assertion", `{"canonical_id":"a","kind":"jwt_bearer","scopes":["read"],"credential":{"format":"signed_jwt","use":"assertion","jwt":"` + jwt + `"}}`, "credential.use must be access_token"},
 		{"empty scopes", `{"canonical_id":"a","kind":"jwt_bearer","scopes":[],"credential":` + credential + `}`, "scopes must be a non-empty list of unique, non-empty values"},
 		{"missing scopes", `{"canonical_id":"a","kind":"jwt_bearer","credential":` + credential + `}`, "scopes must be a non-empty list of unique, non-empty values"},
@@ -437,7 +439,7 @@ func TestServiceAccountsHandler_Update(t *testing.T) {
 		"null credential": {`{"scopes":["read"],"credential":null}`, "credential must not be null"},
 		"null canonical":  {`{"scopes":["read"],"canonical_id":null}`, "canonical_id must not be null"},
 		"null kind":       {`{"scopes":["read"],"kind":null}`, "kind must not be null"},
-		"kind changed":    {`{"scopes":["read"],"kind":"client_credentials"}`, "kind must be jwt_bearer"},
+		"kind changed":    {`{"scopes":["read"],"kind":"client_credentials"}`, "kind cannot be changed"},
 	} {
 		w := h.do(t, http.MethodPut, path, saTestOperator, nil, tc.body)
 		require.Equal(t, http.StatusBadRequest, w.Code, name)
@@ -529,5 +531,68 @@ func TestServiceAccountsHandler_ReadFailureIsLoggedOnceByKind(t *testing.T) {
 		assert.Equal(t, "ERROR", failures[0]["level"])
 		assert.Equal(t, string(storage.ErrorKindConnection), failures[0]["error_kind"])
 		assert.NotContains(t, h.logs.String(), "stored-value")
+	}
+}
+
+func TestServiceAccountsHandler_NewCredentialFormats(t *testing.T) {
+	h := newSAHandlerHarness(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	pemText := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	quoted, err := json.Marshal(pemText)
+	require.NoError(t, err)
+	secrets := append(strings.Split(strings.TrimSpace(pemText), "\n")[1:2], "SENTINEL")
+	body := func(name, kind, credential string) string {
+		return `{"canonical_id":"` + name + `","kind":"` + kind + `","scopes":["read"],"credential":` + credential + `}`
+	}
+	assertNoSecret := func(t *testing.T, w *httptest.ResponseRecorder) {
+		t.Helper()
+		for _, secret := range secrets {
+			assert.NotContains(t, w.Body.String(), secret)
+			assert.NotContains(t, h.logs.String(), secret)
+		}
+	}
+	for _, tc := range []struct{ name, kind, credential, summary string }{
+		{"private-key", "jwt_bearer", `{"format":"private_key","issuer":"i","subject":"s","audience":"a","token_endpoint":"https://idp.example.com/token","algorithm":"ES256","key_id":"k","private_key_pem":` + string(quoted) + `}`,
+			`{"format":"private_key","issuer":"i","subject":"s","audience":"a","token_endpoint":"https://idp.example.com/token","algorithm":"ES256","key_id":"k","fingerprint":"FP"}`},
+		{"client-secret", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","token_endpoint_auth_method":"client_secret_post"}`,
+			`{"format":"client_secret","client_id":"c","token_endpoint_auth_method":"client_secret_post"}`},
+		{"private-key-jwt", "client_credentials", `{"format":"private_key_jwt","client_id":"c","key_id":"k","private_key_pem":` + string(quoted) + `}`,
+			`{"format":"private_key_jwt","client_id":"c","key_id":"k","fingerprint":"FP"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := h.do(t, http.MethodPost, h.path("company-platform"), saTestOperator, nil, body(tc.name, tc.kind, tc.credential))
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+			created := decodeObject(t, w)
+			assert.Equal(t, tc.kind, created["kind"])
+			assert.Equal(t, "scope", created["narrowing"])
+			fingerprint, err := model.KeyFingerprint(key.Public())
+			require.NoError(t, err)
+			summary, err := json.Marshal(created["credential_summary"])
+			require.NoError(t, err)
+			assert.JSONEq(t, strings.ReplaceAll(tc.summary, "FP", fingerprint), string(summary))
+			assertNoSecret(t, w)
+			status := h.do(t, http.MethodGet, h.path("company-platform", "/", tc.name, "/status"), saTestOperator, nil, "")
+			assert.JSONEq(t, `{"status":"ready","failure_reason":null,"credential_expires_at":null}`, status.Body.String())
+		})
+	}
+	for _, tc := range []struct{ name, kind, credential, code, message string }{
+		{"unknown member", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","scope":"x"}`, "invalid request body", invalidServiceAccountBody},
+		{"member of another type", "client_credentials", `{"format":"client_secret","client_id":7,"client_secret":"SENTINEL"}`, "invalid request body", invalidServiceAccountBody},
+		{"null secret", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":null}`, "validation failed", "credential.client_secret must not be null"},
+		{"null key ID", "client_credentials", `{"format":"private_key_jwt","client_id":"c","key_id":null}`, "validation failed", "credential.key_id must not be null"},
+		{"foreign member", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","issuer":""}`, "validation failed", "credential.issuer is not allowed for format client_secret"},
+		{"missing member", "client_credentials", `{"format":"client_secret","client_secret":"SENTINEL"}`, "validation failed", "credential.client_id is required"},
+		{"unusable key", "client_credentials", `{"format":"private_key_jwt","client_id":"c","key_id":"k","private_key_pem":"SENTINEL"}`, "validation failed", "credential.private_key_pem must be one unencrypted PEM private key"},
+		{"unusable Google file", "jwt_bearer", `{"format":"google_service_account_json","service_account_json":"SENTINEL"}`, "validation failed",
+			"credential.service_account_json must be a Google service-account key with type service_account and non-empty client_email, private_key, token_uri and client_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := h.do(t, http.MethodPost, h.path("company-platform"), saTestOperator, nil, body("refused", tc.kind, tc.credential))
+			assertErrorBody(t, w, http.StatusBadRequest, tc.code, tc.message)
+			assertNoSecret(t, w)
+		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -177,6 +178,7 @@ type recordingEncryption struct {
 	contexts   []map[string]string
 	decrypts   int
 	err        error
+	decryptErr error
 }
 
 func (e *recordingEncryption) Encrypt(_ context.Context, plaintext []byte, encryptionContext map[string]string) ([]byte, error) {
@@ -188,9 +190,17 @@ func (e *recordingEncryption) Encrypt(_ context.Context, plaintext []byte, encry
 	return []byte("ciphertext-" + strconv.Itoa(len(e.plaintexts))), nil
 }
 
-func (e *recordingEncryption) Decrypt(context.Context, []byte, map[string]string) ([]byte, error) {
+func (e *recordingEncryption) Decrypt(_ context.Context, ciphertext []byte, encryptionContext map[string]string) ([]byte, error) {
 	e.decrypts++
-	return nil, errors.New("service accounts never decrypt in this feature")
+	if e.decryptErr != nil {
+		return nil, e.decryptErr
+	}
+	for i := range e.plaintexts {
+		if string(ciphertext) == "ciphertext-"+strconv.Itoa(i+1) && maps.Equal(encryptionContext, e.contexts[i]) {
+			return slices.Clone(e.plaintexts[i]), nil
+		}
+	}
+	return nil, errors.New("unknown ciphertext or wrong context")
 }
 
 type fakeServiceLookup map[id.ServiceID]bool
@@ -534,8 +544,8 @@ func TestServiceAccountService_CreateRefusals(t *testing.T) {
 		reason  string
 	}{
 		{"unknown kind", func(t *testing.T) ServiceAccountCreate {
-			return ServiceAccountCreate{CanonicalID: "a", Kind: "client_credentials", Scopes: []string{"read"}, Credential: credentialInput(valid(t))}
-		}, "kind must be jwt_bearer", ""},
+			return ServiceAccountCreate{CanonicalID: "a", Kind: "password", Scopes: []string{"read"}, Credential: credentialInput(valid(t))}
+		}, "kind must be jwt_bearer or client_credentials", ""},
 		{"invalid canonical_id", func(t *testing.T) ServiceAccountCreate {
 			return ServiceAccountCreate{CanonicalID: "a b", Kind: model.ServiceAccountKindJWTBearer, Scopes: []string{"read"}, Credential: credentialInput(valid(t))}
 		}, "canonical_id must be 1-128 characters using only letters, digits, '.', '_', or '-'", ""},
@@ -790,8 +800,10 @@ func TestServiceAccountService_UpdateRefusals(t *testing.T) {
 	t.Run("kind change is refused; unknown kind is refused first", func(t *testing.T) {
 		h := newSAHarness(t)
 		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
-		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Kind: new(model.ServiceAccountKind("client_credentials")), Scopes: []string{"read"}})
-		requireValidation(t, err, "kind must be jwt_bearer")
+		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Kind: new(model.ServiceAccountKind("password")), Scopes: []string{"read"}})
+		requireValidation(t, err, "kind must be jwt_bearer or client_credentials")
+		_, _, err = h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Kind: new(model.ServiceAccountKindClientCredentials), Scopes: []string{"read"}})
+		requireValidation(t, err, "kind cannot be changed")
 		assert.Equal(t, 1, h.repo.writes)
 	})
 

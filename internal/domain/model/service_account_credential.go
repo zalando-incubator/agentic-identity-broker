@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,9 +40,15 @@ const (
 	CredentialFormatPrivateKeyJWT CredentialFormat = "private_key_jwt"
 )
 
+// formatsByKind is the kind and format matrix.
+var formatsByKind = map[ServiceAccountKind][]CredentialFormat{
+	ServiceAccountKindJWTBearer:         {CredentialFormatSignedJWT, CredentialFormatPrivateKey, CredentialFormatGoogleServiceAccountJSON},
+	ServiceAccountKindClientCredentials: {CredentialFormatClientSecret, CredentialFormatPrivateKeyJWT},
+}
+
 // AcceptsFormat reports whether a credential of the format belongs to an account of the kind.
-func (k ServiceAccountKind) AcceptsFormat(_ CredentialFormat) bool {
-	return false
+func (k ServiceAccountKind) AcceptsFormat(format CredentialFormat) bool {
+	return slices.Contains(formatsByKind[k], format)
 }
 
 // CredentialUse states what a stored JWT is.
@@ -58,7 +67,7 @@ const (
 type CredentialRejectionReason string
 
 const (
-	// CredentialRejectionUnsupportedFormat means the format is not signed_jwt.
+	// CredentialRejectionUnsupportedFormat means the format does not belong to the account's kind.
 	CredentialRejectionUnsupportedFormat CredentialRejectionReason = "unsupported_format"
 	// CredentialRejectionUnsupportedUse means the use is neither absent nor access_token.
 	CredentialRejectionUnsupportedUse CredentialRejectionReason = "unsupported_use"
@@ -72,30 +81,86 @@ const (
 	CredentialRejectionUnsigned CredentialRejectionReason = "unsigned"
 	// CredentialRejectionExpired means the jwt states an exp at or before the request time.
 	CredentialRejectionExpired CredentialRejectionReason = "expired"
+	// CredentialRejectionForeignMember means the credential carries a member of another format.
+	CredentialRejectionForeignMember CredentialRejectionReason = "foreign_member"
+	// CredentialRejectionMissingMember means a required member is missing or empty.
+	CredentialRejectionMissingMember CredentialRejectionReason = "missing_member"
+	// CredentialRejectionInvalidMember means a member is too long or holds a control character.
+	CredentialRejectionInvalidMember CredentialRejectionReason = "invalid_member"
+	// CredentialRejectionUnsupportedAlgorithm means the algorithm is neither RS256 nor ES256.
+	CredentialRejectionUnsupportedAlgorithm CredentialRejectionReason = "unsupported_algorithm"
+	// CredentialRejectionAlgorithmMismatch means the algorithm does not fit the key.
+	CredentialRejectionAlgorithmMismatch CredentialRejectionReason = "algorithm_mismatch"
+	// CredentialRejectionInvalidTokenEndpoint means token_endpoint is not an acceptable URL.
+	CredentialRejectionInvalidTokenEndpoint CredentialRejectionReason = "invalid_token_endpoint"
+	// CredentialRejectionPrivateKeyTooLarge means the PEM is longer than ServiceAccountPrivateKeyMaxBytes.
+	CredentialRejectionPrivateKeyTooLarge CredentialRejectionReason = "private_key_too_large"
+	// CredentialRejectionPrivateKeyMalformed means the PEM is not one unencrypted private key.
+	CredentialRejectionPrivateKeyMalformed CredentialRejectionReason = "private_key_malformed"
+	// CredentialRejectionPrivateKeyUnsupported means the key's type or size is not offered.
+	CredentialRejectionPrivateKeyUnsupported CredentialRejectionReason = "private_key_unsupported"
+	// CredentialRejectionGoogleJSONTooLarge means the Google key file is longer than 32768 bytes.
+	CredentialRejectionGoogleJSONTooLarge CredentialRejectionReason = "google_json_too_large"
+	// CredentialRejectionGoogleJSONInvalid means the text is no complete Google key file.
+	CredentialRejectionGoogleJSONInvalid CredentialRejectionReason = "google_json_invalid"
+	// CredentialRejectionGoogleJSONMissingKeyID means the Google key file states no private_key_id.
+	CredentialRejectionGoogleJSONMissingKeyID CredentialRejectionReason = "google_json_missing_key_id"
+	// CredentialRejectionGoogleJSONKeyUnsupported means the Google key is no usable RSA key.
+	CredentialRejectionGoogleJSONKeyUnsupported CredentialRejectionReason = "google_json_key_unsupported"
+	// CredentialRejectionGoogleJSONInvalidTokenURI means token_uri is not an acceptable URL.
+	CredentialRejectionGoogleJSONInvalidTokenURI CredentialRejectionReason = "google_json_invalid_token_uri"
+	// CredentialRejectionUnsupportedAuthMethod means the token_endpoint_auth_method is not offered.
+	CredentialRejectionUnsupportedAuthMethod CredentialRejectionReason = "unsupported_token_endpoint_auth_method"
 )
 
-// CredentialValidationError reports the failed credential rule. Its message is constant per
-// reason and never contains the submitted value.
+// CredentialValidationError reports the failed credential rule. Its message is constant per rule
+// and never contains the submitted value.
 type CredentialValidationError struct {
 	Reason CredentialRejectionReason
+	// message is set for a rule whose text names the kind, the member or the format.
+	message string
 }
 
 var credentialRejectionMessages = map[CredentialRejectionReason]string{ // #nosec G101 -- validation error messages, not credentials.
-	CredentialRejectionUnsupportedFormat: "credential.format must be signed_jwt",
-	CredentialRejectionUnsupportedUse:    "credential.use must be access_token",
-	CredentialRejectionMissingJWT:        "credential.jwt is required",
-	CredentialRejectionTooLarge:          "credential.jwt must be at most 16384 bytes",
-	CredentialRejectionMalformed:         "credential.jwt must be a compact JWS with valid JWT claims",
-	CredentialRejectionUnsigned:          "credential.jwt must be a signed compact JWS",
-	CredentialRejectionExpired:           "credential.jwt is expired",
+	CredentialRejectionUnsupportedUse: "credential.use must be access_token",
+	CredentialRejectionMissingJWT:     "credential.jwt is required",
+	CredentialRejectionTooLarge:       "credential.jwt must be at most 16384 bytes",
+	CredentialRejectionMalformed:      "credential.jwt must be a compact JWS with valid JWT claims",
+	CredentialRejectionUnsigned:       "credential.jwt must be a signed compact JWS",
+	CredentialRejectionExpired:        "credential.jwt is expired",
+
+	CredentialRejectionUnsupportedAlgorithm:      "credential.algorithm must be RS256 or ES256",
+	CredentialRejectionAlgorithmMismatch:         "credential.algorithm must match the key: RS256 for an RSA key, ES256 for an EC P-256 key",
+	CredentialRejectionInvalidTokenEndpoint:      "credential.token_endpoint must be an HTTPS URL without user information or fragment",
+	CredentialRejectionPrivateKeyTooLarge:        "credential.private_key_pem must be at most 16384 bytes",
+	CredentialRejectionPrivateKeyMalformed:       "credential.private_key_pem must be one unencrypted PEM private key",
+	CredentialRejectionPrivateKeyUnsupported:     "credential.private_key_pem must be an RSA key of at least 2048 bits or an EC P-256 key",
+	CredentialRejectionGoogleJSONTooLarge:        "credential.service_account_json must be at most 32768 bytes",
+	CredentialRejectionGoogleJSONInvalid:         "credential.service_account_json must be a Google service-account key with type service_account and non-empty client_email, private_key, token_uri and client_id",
+	CredentialRejectionGoogleJSONMissingKeyID:    "credential.service_account_json must state a non-empty private_key_id",
+	CredentialRejectionGoogleJSONKeyUnsupported:  "credential.service_account_json private_key must be an RSA key of at least 2048 bits",
+	CredentialRejectionGoogleJSONInvalidTokenURI: "credential.service_account_json token_uri must be an HTTPS URL without user information or fragment",
+	CredentialRejectionUnsupportedAuthMethod:     "credential.token_endpoint_auth_method must be client_secret_basic or client_secret_post",
+}
+
+var unsupportedFormatMessages = map[ServiceAccountKind]string{ // #nosec G101 -- validation error messages, not credentials.
+	ServiceAccountKindJWTBearer:         "credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer",
+	ServiceAccountKindClientCredentials: "credential.format must be client_secret or private_key_jwt for kind client_credentials",
 }
 
 func (e *CredentialValidationError) Error() string {
+	if e.message != "" {
+		return e.message
+	}
 	return credentialRejectionMessages[e.Reason]
 }
 
 func rejectCredential(reason CredentialRejectionReason) (*ValidatedCredential, error) {
 	return nil, &CredentialValidationError{Reason: reason}
+}
+
+func rejectCredentialWith(reason CredentialRejectionReason, message string) (*ValidatedCredential, error) {
+	return nil, &CredentialValidationError{Reason: reason, message: message}
 }
 
 // ServiceAccountCredentialInput is a credential as submitted on a write. It holds a bearer
@@ -135,25 +200,52 @@ func (c ServiceAccountCredentialInput) GoString() string {
 	return redactedCredential
 }
 
-// CredentialSummary is the non-secret recognition data of a stored credential. Its claim values
-// are read from the token without verification; they are for display and status only.
+// CredentialSummary is the non-secret recognition data of a stored credential, for display and
+// status only. Format discriminates it, and each format fills its own members. The claim values of
+// a signed_jwt are read from the token without verification.
 type CredentialSummary struct {
-	Format      CredentialFormat `json:"format"`
-	Use         CredentialUse    `json:"use"`
-	Iss         *string          `json:"iss,omitempty"`
-	Sub         *string          `json:"sub,omitempty"`
-	Kid         *string          `json:"kid,omitempty"`
-	Exp         *int64           `json:"exp,omitempty"`
-	Fingerprint string           `json:"fingerprint"`
+	Format CredentialFormat `json:"format"`
+
+	Use CredentialUse `json:"use,omitempty"`
+	Iss *string       `json:"iss,omitempty"`
+	Sub *string       `json:"sub,omitempty"`
+	Kid *string       `json:"kid,omitempty"`
+	Exp *int64        `json:"exp,omitempty"`
+
+	Issuer                  string                  `json:"issuer,omitempty"`
+	Subject                 string                  `json:"subject,omitempty"`
+	Audience                string                  `json:"audience,omitempty"`
+	ClientEmail             string                  `json:"client_email,omitempty"`
+	ClientID                string                  `json:"client_id,omitempty"`
+	TokenEndpoint           string                  `json:"token_endpoint,omitempty"`
+	TokenEndpointAuthMethod TokenEndpointAuthMethod `json:"token_endpoint_auth_method,omitempty"`
+	Algorithm               string                  `json:"algorithm,omitempty"`
+	KeyID                   string                  `json:"key_id,omitempty"`
+
+	// Fingerprint is the digest of a stored JWT or of an account's public key. A client secret
+	// has none.
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// Equal reports whether both summaries describe the same credential as far as a summary can tell.
+func (s CredentialSummary) Equal(other CredentialSummary) bool {
+	return reflect.DeepEqual(s, other)
 }
 
 // logClaimMaxBytes caps each claim value in log output; the values are untrusted input.
 const logClaimMaxBytes = 256
 
-// LogValue renders the summary for audit records. Claim strings are capped, and sub is rendered
-// as an id.Principal so that it passes through the principal policy.
+// LogValue renders the summary for audit records. Strings are capped. sub, subject and
+// client_email are rendered as id.Principal so that they pass through the principal policy, and
+// token_endpoint without its query.
 func (s CredentialSummary) LogValue() slog.Value {
-	attrs := []slog.Attr{slog.String("format", string(s.Format)), slog.String("use", string(s.Use))}
+	attrs := []slog.Attr{slog.String("format", string(s.Format))}
+	text := func(key, value string) {
+		if value != "" {
+			attrs = append(attrs, slog.String(key, capLogValue(value)))
+		}
+	}
+	text("use", string(s.Use))
 	if s.Iss != nil {
 		attrs = append(attrs, slog.String("iss", capLogValue(*s.Iss)))
 	}
@@ -166,8 +258,30 @@ func (s CredentialSummary) LogValue() slog.Value {
 	if s.Exp != nil {
 		attrs = append(attrs, slog.Int64("exp", *s.Exp))
 	}
-	attrs = append(attrs, slog.String("fingerprint", s.Fingerprint))
+	text("issuer", s.Issuer)
+	if s.Subject != "" {
+		attrs = append(attrs, slog.Any("subject", id.NewPrincipal(capLogValue(s.Subject))))
+	}
+	text("audience", s.Audience)
+	if s.ClientEmail != "" {
+		attrs = append(attrs, slog.Any("client_email", id.NewPrincipal(capLogValue(s.ClientEmail))))
+	}
+	text("client_id", s.ClientID)
+	text("token_endpoint", urlWithoutQuery(s.TokenEndpoint))
+	text("token_endpoint_auth_method", string(s.TokenEndpointAuthMethod))
+	text("algorithm", s.Algorithm)
+	text("key_id", s.KeyID)
+	text("fingerprint", s.Fingerprint)
 	return slog.GroupValue(attrs...)
+}
+
+// urlWithoutQuery returns scheme, host and path of a URL that passed the token endpoint rule.
+func urlWithoutQuery(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return ""
+	}
+	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: parsed.Path}).String()
 }
 
 func capLogValue(value string) string {
@@ -197,13 +311,33 @@ type CredentialValidationOptions struct {
 	AllowInsecureTokenEndpoints bool
 }
 
-// ValidateServiceAccountCredential applies the credential rules of the account's kind in order.
-// The token is parsed with jwx without a key: no signature is verified and nothing is fetched.
-// Library errors are never returned, because they can quote the input.
+// ValidateServiceAccountCredential applies the credential rules of the account's kind in order and
+// builds the document and the summary. Library errors are never returned, because they can quote
+// the input.
 func ValidateServiceAccountCredential(kind ServiceAccountKind, input ServiceAccountCredentialInput, options CredentialValidationOptions) (*ValidatedCredential, error) {
-	if kind != ServiceAccountKindJWTBearer || input.Format != CredentialFormatSignedJWT {
-		return rejectCredential(CredentialRejectionUnsupportedFormat)
+	if !kind.AcceptsFormat(input.Format) {
+		return rejectCredentialWith(CredentialRejectionUnsupportedFormat, unsupportedFormatMessages[kind])
 	}
+	if member := input.foreignMember(); member != "" {
+		return rejectCredentialWith(CredentialRejectionForeignMember, "credential."+member+" is not allowed for format "+string(input.Format))
+	}
+	switch input.Format {
+	case CredentialFormatPrivateKey:
+		return validatePrivateKeyCredential(input, options)
+	case CredentialFormatGoogleServiceAccountJSON:
+		return validateGoogleCredential(input, options)
+	case CredentialFormatClientSecret:
+		return validateClientSecretCredential(input)
+	case CredentialFormatPrivateKeyJWT:
+		return validatePrivateKeyJWTCredential(input)
+	default:
+		return validateSignedJWTCredential(input, options)
+	}
+}
+
+// validateSignedJWTCredential parses the token with jwx without a key: no signature is verified
+// and nothing is fetched.
+func validateSignedJWTCredential(input ServiceAccountCredentialInput, options CredentialValidationOptions) (*ValidatedCredential, error) {
 	use := input.Use
 	if use == "" {
 		use = CredentialUseAccessToken
@@ -261,8 +395,8 @@ func ValidateServiceAccountCredential(kind ServiceAccountKind, input ServiceAcco
 	return &ValidatedCredential{Document: NewPlaintextSecret(string(document)), Summary: summary, ExpiresAt: expiresAt}, nil
 }
 
-// credentialDocument is the encrypted plaintext of a signed_jwt credential, discriminated by
-// format so that later formats share the stored column.
+// credentialDocument is the encrypted plaintext of a signed_jwt credential. All formats share the
+// stored column and are discriminated by format.
 type credentialDocument struct {
 	Format CredentialFormat `json:"format"`
 	Use    CredentialUse    `json:"use"`
@@ -275,7 +409,8 @@ type StoredSignedJWT struct {
 	JWT Secret
 }
 
-// ErrCredentialDocumentInvalid means a decrypted credential document is not a signed_jwt document.
+// ErrCredentialDocumentInvalid means a decrypted credential document is not a complete document of a
+// known format.
 var ErrCredentialDocumentInvalid = errors.New("stored credential document is invalid")
 
 // DecodeSignedJWTCredential decodes a decrypted credential document of format signed_jwt. Its
@@ -293,49 +428,6 @@ func DecodeSignedJWTCredential(document []byte) (*StoredSignedJWT, error) {
 		use = CredentialUseAccessToken
 	}
 	return &StoredSignedJWT{Use: use, JWT: NewPlaintextSecret(decoded.JWT)}, nil
-}
-
-// ServiceAccountCredentialDocument is a decrypted credential document. Exactly the member of its
-// format is set.
-type ServiceAccountCredentialDocument struct {
-	Format    CredentialFormat
-	SignedJWT *StoredSignedJWT
-}
-
-// LogValue implements slog.LogValuer with a redacted form.
-func (d ServiceAccountCredentialDocument) LogValue() slog.Value {
-	return slog.StringValue(redactedCredential)
-}
-
-// String implements fmt.Stringer with a redacted form.
-func (d ServiceAccountCredentialDocument) String() string {
-	return redactedCredential
-}
-
-// GoString implements fmt.GoStringer with a redacted form.
-func (d ServiceAccountCredentialDocument) GoString() string {
-	return redactedCredential
-}
-
-// DecodeServiceAccountCredential decodes a decrypted credential document of any format. Its errors
-// never quote the document.
-func DecodeServiceAccountCredential(document []byte) (*ServiceAccountCredentialDocument, error) {
-	var header struct {
-		Format CredentialFormat `json:"format"`
-	}
-	if err := json.Unmarshal(document, &header); err != nil {
-		return nil, ErrCredentialDocumentInvalid
-	}
-	switch header.Format {
-	case CredentialFormatSignedJWT:
-		signed, err := DecodeSignedJWTCredential(document)
-		if err != nil {
-			return nil, err
-		}
-		return &ServiceAccountCredentialDocument{Format: header.Format, SignedJWT: signed}, nil
-	default:
-		return nil, ErrCredentialDocumentInvalid
-	}
 }
 
 // CredentialFingerprint returns the fingerprint of a stored credential.

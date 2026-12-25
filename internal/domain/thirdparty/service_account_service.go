@@ -2,6 +2,7 @@ package thirdparty
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -272,8 +273,7 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	}
 
 	changes := []string{}
-	rotated := validated != nil && (validated.Summary.Fingerprint != stored.Summary.Fingerprint ||
-		validated.Summary.Format != stored.Summary.Format || validated.Summary.Use != stored.Summary.Use)
+	rotated := validated != nil && (!validated.Summary.Equal(stored.Summary) || s.clientSecretDiffers(ctx, stored, validated))
 	if rotated {
 		changes = append(changes, changeCredential)
 	}
@@ -379,6 +379,49 @@ func updateEvent(changes []string) string {
 	default:
 		return "service.service_account.metadata_changed"
 	}
+}
+
+// clientSecretDiffers compares the submitted client secret with the stored one in constant time. A
+// client secret has no fingerprint, so an equal summary cannot tell a rotation from a repeated
+// write. This is the only place where an administrative write decrypts a stored credential. A stored
+// credential that cannot be read counts as different.
+func (s *ServiceAccountService) clientSecretDiffers(ctx context.Context, stored *model.ServiceAccount, validated *model.ValidatedCredential) bool {
+	if validated.Summary.Format != model.CredentialFormatClientSecret {
+		return false
+	}
+	submittedDocument, err := validated.Document.GetPlaintext()
+	if err != nil {
+		return true
+	}
+	submitted, err := decodeClientSecret([]byte(submittedDocument))
+	if err != nil {
+		return true
+	}
+	ciphertext, err := stored.Credential.GetCiphertext()
+	if err != nil {
+		return true
+	}
+	storedDocument, err := s.encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(stored.ServiceID).EncryptionContext())
+	if err != nil {
+		return true
+	}
+	defer clear(storedDocument)
+	current, err := decodeClientSecret(storedDocument)
+	if err != nil {
+		return true
+	}
+	return subtle.ConstantTimeCompare([]byte(submitted), []byte(current)) != 1
+}
+
+func decodeClientSecret(document []byte) (string, error) {
+	decoded, err := model.DecodeServiceAccountCredential(document)
+	if err != nil {
+		return "", err
+	}
+	if decoded.ClientSecret == nil {
+		return "", model.ErrCredentialDocumentInvalid
+	}
+	return decoded.ClientSecret.ClientSecret.GetPlaintext()
 }
 
 func (s *ServiceAccountService) view(account *model.ServiceAccount, now time.Time) *ServiceAccountView {

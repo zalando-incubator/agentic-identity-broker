@@ -81,9 +81,9 @@ func TestValidateServiceAccountCredential_Rules(t *testing.T) {
 		reason  CredentialRejectionReason
 		message string
 	}{
-		{"unknown format", ServiceAccountCredentialInput{Format: "private_key", JWT: NewPlaintextSecret(valid)}, CredentialRejectionUnsupportedFormat, "credential.format must be signed_jwt"},
-		{"empty format", ServiceAccountCredentialInput{JWT: NewPlaintextSecret(valid)}, CredentialRejectionUnsupportedFormat, "credential.format must be signed_jwt"},
-		{"format checked before use", ServiceAccountCredentialInput{Format: "private_key", Use: CredentialUseAssertion}, CredentialRejectionUnsupportedFormat, "credential.format must be signed_jwt"},
+		{"unknown format", ServiceAccountCredentialInput{Format: "opaque", JWT: NewPlaintextSecret(valid)}, CredentialRejectionUnsupportedFormat, "credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer"},
+		{"empty format", ServiceAccountCredentialInput{JWT: NewPlaintextSecret(valid)}, CredentialRejectionUnsupportedFormat, "credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer"},
+		{"format checked before use", ServiceAccountCredentialInput{Format: "opaque", Use: CredentialUseAssertion}, CredentialRejectionUnsupportedFormat, "credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer"},
 		{"use assertion", ServiceAccountCredentialInput{Format: CredentialFormatSignedJWT, Use: CredentialUseAssertion, JWT: NewPlaintextSecret(valid)}, CredentialRejectionUnsupportedUse, "credential.use must be access_token"},
 		{"unknown use", ServiceAccountCredentialInput{Format: CredentialFormatSignedJWT, Use: "refresh_token", JWT: NewPlaintextSecret(valid)}, CredentialRejectionUnsupportedUse, "credential.use must be access_token"},
 		{"use checked before jwt", ServiceAccountCredentialInput{Format: CredentialFormatSignedJWT, Use: CredentialUseAssertion}, CredentialRejectionUnsupportedUse, "credential.use must be access_token"},

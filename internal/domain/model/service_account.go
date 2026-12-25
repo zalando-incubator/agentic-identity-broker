@@ -154,8 +154,8 @@ func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {
 
 // ValidateServiceAccountKind accepts the kinds this release offers.
 func ValidateServiceAccountKind(kind ServiceAccountKind) error {
-	if kind != ServiceAccountKindJWTBearer {
-		return &ServiceAccountValidationError{Message: "kind must be jwt_bearer"}
+	if kind != ServiceAccountKindJWTBearer && kind != ServiceAccountKindClientCredentials {
+		return &ServiceAccountValidationError{Message: "kind must be jwt_bearer or client_credentials"}
 	}
 	return nil
 }

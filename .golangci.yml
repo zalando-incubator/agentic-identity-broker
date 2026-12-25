@@ -324,6 +324,7 @@ linters:
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.Secret
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ServiceAccountCredentialInput
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ServiceAccountCredentialDocument
+            - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.storedCredentialDocument
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model.ContinuationParameter
           # LOGGING.md section 5.1, rule 5. TestReservedPrincipalKeysMatchLintSettings
           # (internal/adapters/telemetry) compares this list with the keys of the policy handler.

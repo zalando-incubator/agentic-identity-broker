@@ -79,10 +79,11 @@ func TestValidateServiceAccountCanonicalID(t *testing.T) {
 
 func TestValidateServiceAccountKind(t *testing.T) {
 	require.NoError(t, ValidateServiceAccountKind(ServiceAccountKindJWTBearer))
-	for _, kind := range []ServiceAccountKind{"", "client_credentials", "JWT_BEARER"} {
+	require.NoError(t, ValidateServiceAccountKind(ServiceAccountKindClientCredentials))
+	for _, kind := range []ServiceAccountKind{"", "password", "JWT_BEARER"} {
 		err := ValidateServiceAccountKind(kind)
 		require.Error(t, err)
-		assert.Equal(t, "kind must be jwt_bearer", err.Error())
+		assert.Equal(t, "kind must be jwt_bearer or client_credentials", err.Error())
 		var validation *ServiceAccountValidationError
 		assert.ErrorAs(t, err, &validation)
 	}
