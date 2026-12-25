@@ -120,7 +120,7 @@ func TestValidateServiceAccountCredential_Rules(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			validated, err := ValidateServiceAccountCredential(tc.input, credentialTestNow)
+			validated, err := ValidateServiceAccountCredential(ServiceAccountKindJWTBearer, tc.input, CredentialValidationOptions{Now: credentialTestNow})
 
 			require.Error(t, err)
 			assert.Nil(t, validated)
@@ -165,7 +165,7 @@ func TestValidateServiceAccountCredential_Accepts(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			validated, err := ValidateServiceAccountCredential(tc.input, credentialTestNow)
+			validated, err := ValidateServiceAccountCredential(ServiceAccountKindJWTBearer, tc.input, CredentialValidationOptions{Now: credentialTestNow})
 
 			require.NoError(t, err)
 			submitted, _ := tc.input.JWT.GetPlaintext()
@@ -190,7 +190,7 @@ func TestValidateServiceAccountCredential_Summary(t *testing.T) {
 	exp := credentialTestNow.Add(36 * 24 * time.Hour).Unix()
 	token := signTestJWT(t, "2026-11", t1Payload(exp))
 
-	validated, err := ValidateServiceAccountCredential(signedInput(token), credentialTestNow)
+	validated, err := ValidateServiceAccountCredential(ServiceAccountKindJWTBearer, signedInput(token), CredentialValidationOptions{Now: credentialTestNow})
 
 	require.NoError(t, err)
 	assert.Equal(t, CredentialSummary{
@@ -199,7 +199,7 @@ func TestValidateServiceAccountCredential_Summary(t *testing.T) {
 		Exp: &exp, Fingerprint: CredentialFingerprint(token),
 	}, validated.Summary)
 
-	bare, err := ValidateServiceAccountCredential(signedInput(signTestJWT(t, "", `{"aud":"x"}`)), credentialTestNow)
+	bare, err := ValidateServiceAccountCredential(ServiceAccountKindJWTBearer, signedInput(signTestJWT(t, "", `{"aud":"x"}`)), CredentialValidationOptions{Now: credentialTestNow})
 	require.NoError(t, err)
 	assert.Equal(t, CredentialSummary{Format: CredentialFormatSignedJWT, Use: CredentialUseAccessToken, Fingerprint: bare.Summary.Fingerprint}, bare.Summary)
 	encoded, err := json.Marshal(bare.Summary)

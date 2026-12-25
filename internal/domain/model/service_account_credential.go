@@ -162,11 +162,19 @@ type ValidatedCredential struct {
 	ExpiresAt *time.Time
 }
 
-// ValidateServiceAccountCredential applies the credential rules in order at the request time.
+// CredentialValidationOptions are the facts of a write that the credential rules depend on.
+type CredentialValidationOptions struct {
+	// Now is the request time.
+	Now time.Time
+	// AllowInsecureTokenEndpoints accepts an HTTP token endpoint on a host other than loopback.
+	AllowInsecureTokenEndpoints bool
+}
+
+// ValidateServiceAccountCredential applies the credential rules of the account's kind in order.
 // The token is parsed with jwx without a key: no signature is verified and nothing is fetched.
 // Library errors are never returned, because they can quote the input.
-func ValidateServiceAccountCredential(input ServiceAccountCredentialInput, now time.Time) (*ValidatedCredential, error) {
-	if input.Format != CredentialFormatSignedJWT {
+func ValidateServiceAccountCredential(kind ServiceAccountKind, input ServiceAccountCredentialInput, options CredentialValidationOptions) (*ValidatedCredential, error) {
+	if kind != ServiceAccountKindJWTBearer || input.Format != CredentialFormatSignedJWT {
 		return rejectCredential(CredentialRejectionUnsupportedFormat)
 	}
 	use := input.Use
@@ -203,7 +211,7 @@ func ValidateServiceAccountCredential(input ServiceAccountCredentialInput, now t
 	summary := CredentialSummary{Format: CredentialFormatSignedJWT, Use: use, Fingerprint: CredentialFingerprint(token)}
 	var expiresAt *time.Time
 	if expiration, ok := claims.Expiration(); ok {
-		if !now.Before(expiration) {
+		if !options.Now.Before(expiration) {
 			return rejectCredential(CredentialRejectionExpired)
 		}
 		utc := expiration.UTC()

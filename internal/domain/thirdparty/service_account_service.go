@@ -129,7 +129,7 @@ func (s *ServiceAccountService) Create(ctx context.Context, operator id.Principa
 		return nil, &model.ServiceAccountValidationError{Message: "credential is required"}
 	}
 	now := s.now().UTC()
-	validated, err := s.validateCredential(ctx, operator, serviceID, nil, operationCreate, *request.Credential, now)
+	validated, err := s.validateCredential(ctx, operator, serviceID, nil, operationCreate, request.Kind, *request.Credential, now)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (s *ServiceAccountService) Update(ctx context.Context, operator id.Principa
 	now := s.now().UTC()
 	var validated *model.ValidatedCredential
 	if request.Credential != nil {
-		if validated, err = s.validateCredential(ctx, operator, serviceID, &accountID, operationUpdate, *request.Credential, now); err != nil {
+		if validated, err = s.validateCredential(ctx, operator, serviceID, &accountID, operationUpdate, stored.Kind, *request.Credential, now); err != nil {
 			return nil, "", err
 		}
 	}
@@ -390,8 +390,8 @@ func (s *ServiceAccountService) auditArgs(event string, operator id.Principal, a
 	}
 }
 
-func (s *ServiceAccountService) validateCredential(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID *id.ServiceAccountID, operation string, input model.ServiceAccountCredentialInput, now time.Time) (*model.ValidatedCredential, error) {
-	validated, err := model.ValidateServiceAccountCredential(input, now)
+func (s *ServiceAccountService) validateCredential(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID *id.ServiceAccountID, operation string, kind model.ServiceAccountKind, input model.ServiceAccountCredentialInput, now time.Time) (*model.ValidatedCredential, error) {
+	validated, err := model.ValidateServiceAccountCredential(kind, input, model.CredentialValidationOptions{Now: now})
 	if err != nil {
 		var rejection *model.CredentialValidationError
 		if errors.As(err, &rejection) {
