@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agentic Identity Broker - Admin Server API
-  version: 4.4.0
+  version: 4.5.0
   description: |
     Administrative REST APIs for the Agentic Identity Broker running on Port 14000.
 
@@ -32,6 +32,14 @@ info:
     it returns `400` with `client_secret is required when client_id, issuer_uri, or token_endpoint changes`.
     Other requests keep their existing validation.
     `"REDACTED"` is a literal non-empty credential on POST and PUT. Remove `client_secret` from a GET-derived body to request retention.
+
+    ### Provider Tokens for Service Accounts (Admin API 4.5.0)
+
+    Service accounts gain the kind `client_credentials` and four credential formats with which
+    the broker requests a token from the provider for exactly the scopes of the request. Each
+    format has its own `credential_summary` shape, `narrowing` gains `scope`, and the status read
+    gains the optional `last_token_request`. The change is additive; the messages for an unknown
+    kind and format now name the accepted values. See Service Accounts below.
 
     ### Agent Icons (Admin API 4.4.0)
 
@@ -116,18 +124,26 @@ info:
     `DELETE /api/services/{service-id}` gains one more cause for its existing `409`.
 
     A service account is a machine credential that a third-party service issued to software,
-    attached to exactly one service and bounded by a scope ceiling. This version offers one
-    kind, `jwt_bearer`, with one credential format, `signed_jwt`: a JWT signed outside the
-    broker. The broker stores it encrypted, never verifies or rebuilds it, and never returns it.
-    Every representation carries a `credential_summary` instead.
+    attached to exactly one service and bounded by a scope ceiling. `kind` states how the account
+    obtains tokens and selects the accepted credential formats. The broker stores every credential
+    encrypted and never returns it. Every representation carries a `credential_summary` instead.
 
     | `kind` | `credential.format` | `narrowing` |
     |---|---|---|
     | `jwt_bearer` | `signed_jwt` | `none` |
+    | `jwt_bearer` | `private_key` | `scope` |
+    | `jwt_bearer` | `google_service_account_json` | `scope` |
+    | `client_credentials` | `client_secret` | `scope` |
+    | `client_credentials` | `private_key_jwt` | `scope` |
 
-    Values in `credential_summary` are read from the token without verification. They are for
-    display and status only. A service account has no effect on any user or agent request in
-    this version.
+    - A `signed_jwt` is a JWT signed outside the broker. The broker never verifies or rebuilds it
+      and hands it out unchanged. Its summary values are read from the token without verification.
+    - With every other format the broker requests a token from the provider for exactly the scopes
+      of the request, and the agent receives the provider's access token. The broker signs
+      assertions only for presentation at the provider's token endpoint.
+    - A `client_credentials` account uses the token endpoint of the service it belongs to.
+    - The ceiling is compared literally for both kinds.
+    - Summary values are for display and status only.
 
     ### External ID Contract (Admin API 3.0.0)
 
@@ -887,7 +903,8 @@ paths:
         - a linked account has a kind that this release does not support, whether or not
           the granted capabilities need its service (the message names the service);
         - for a linked service, the scopes the granted capabilities need there are not all in
-          the linked account's ceiling (literal comparison for `jwt_bearer`; all scopes needed by
+          the linked account's ceiling (literal comparison for `jwt_bearer` and
+          `client_credentials`; all scopes needed by
           the selected capabilities are checked, even if the agent's required scopes are narrower);
         - `valid_until` is not after the time of the request.
 
@@ -2461,7 +2478,8 @@ paths:
       description: |
         Stores the credential encrypted under the service and answers with the account's
         representation. The credential is validated on write; a refused request stores nothing
-        and its error message never contains the submitted JWT.
+        and its error message never contains the submitted credential. The rules of each format are
+        in its schema.
 
         `credential.jwt` must be at most 16384 bytes long and must parse, without verification,
         as a compact JWS whose payload is a JWT claims set. Its header must state an `alg` other
@@ -2487,6 +2505,50 @@ paths:
                     format: signed_jwt
                     use: access_token
                     jwt: eyJ...T1
+              google_service_account_json:
+                value:
+                  canonical_id: drive-reporting
+                  kind: jwt_bearer
+                  scopes:
+                    - https://www.googleapis.com/auth/documents
+                    - https://www.googleapis.com/auth/drive
+                    - https://www.googleapis.com/auth/drive.readonly
+                  credential:
+                    format: google_service_account_json
+                    service_account_json: '{ "type": "service_account", … }'
+              private_key:
+                value:
+                  canonical_id: idp-automation
+                  kind: jwt_bearer
+                  scopes: ['directory:read']
+                  credential:
+                    format: private_key
+                    issuer: svc-broker
+                    subject: svc-broker
+                    audience: https://idp.example.com/oauth2/token
+                    token_endpoint: https://idp.example.com/oauth2/token
+                    algorithm: ES256
+                    key_id: 2026-11
+                    private_key_pem: '-----BEGIN PRIVATE KEY-----…'
+              client_secret:
+                value:
+                  canonical_id: billing-m2m
+                  kind: client_credentials
+                  scopes: ['invoices:read', 'invoices:write']
+                  credential:
+                    format: client_secret
+                    client_id: broker-billing
+                    client_secret: '…'
+              private_key_jwt:
+                value:
+                  canonical_id: billing-m2m
+                  kind: client_credentials
+                  scopes: ['invoices:read']
+                  credential:
+                    format: private_key_jwt
+                    client_id: broker-billing
+                    key_id: 2026-11
+                    private_key_pem: '-----BEGIN PRIVATE KEY-----…'
               with_metadata:
                 value:
                   canonical_id: platform-triage-bot
@@ -2694,6 +2756,15 @@ paths:
                     status: ready
                     failure_reason: null
                     credential_expires_at: null
+                last_token_request_failed:
+                  value:
+                    status: ready
+                    failure_reason: null
+                    credential_expires_at: null
+                    last_token_request:
+                      succeeded_at: '2026-12-23T10:59:30Z'
+                      failed_at: '2026-12-23T12:05:00Z'
+                      failure_class: provider_rejected
         '401':
           $ref: '#/components/responses/OperatorRequired'
         '404':
@@ -6139,7 +6210,7 @@ components:
       description: |
         Shared shape of the create and update request. `kind` selects which credential formats
         are accepted (see the table in the API description). Members that a later kind adds
-        (#474-#477) extend this schema without changing the `jwt_bearer` shape.
+        (#474, #476, #477) extend this schema without changing the `jwt_bearer` shape.
       properties:
         canonical_id:
           type: string
@@ -6148,7 +6219,7 @@ components:
           example: platform-triage-bot
         kind:
           type: string
-          enum: [jwt_bearer]
+          enum: [jwt_bearer, client_credentials]
         scopes:
           type: array
           minItems: 1
@@ -6156,7 +6227,7 @@ components:
           items:
             type: string
             minLength: 1
-          description: The ceiling. Not compared with anything inside the stored JWT.
+          description: The ceiling. Not compared with anything inside the credential.
         credential:
           $ref: '#/components/schemas/ServiceAccountCredential'
         metadata:
@@ -6175,10 +6246,18 @@ components:
       writeOnly: true
       oneOf:
         - $ref: '#/components/schemas/SignedJwtCredential'
+        - $ref: '#/components/schemas/PrivateKeyCredential'
+        - $ref: '#/components/schemas/GoogleServiceAccountJsonCredential'
+        - $ref: '#/components/schemas/ClientSecretCredential'
+        - $ref: '#/components/schemas/PrivateKeyJwtCredential'
       discriminator:
         propertyName: format
         mapping:
           signed_jwt: '#/components/schemas/SignedJwtCredential'
+          private_key: '#/components/schemas/PrivateKeyCredential'
+          google_service_account_json: '#/components/schemas/GoogleServiceAccountJsonCredential'
+          client_secret: '#/components/schemas/ClientSecretCredential'
+          private_key_jwt: '#/components/schemas/PrivateKeyJwtCredential'
     SignedJwtCredential:
       type: object
       additionalProperties: false
@@ -6200,6 +6279,134 @@ components:
           writeOnly: true
           maxLength: 16384
           description: Compact JWS. Stored exactly as submitted; never returned.
+    PrivateKeyCredential:
+      type: object
+      additionalProperties: false
+      required: [format, issuer, subject, audience, token_endpoint, algorithm, key_id, private_key_pem]
+      description: |
+        A private key, for kind `jwt_bearer`. For each token request the broker signs a short-lived
+        assertion with this key and presents it at `token_endpoint` (RFC 7523 section 2.1).
+      properties:
+        format:
+          type: string
+          enum: [private_key]
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The `iss` claim of the assertion.
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The `sub` claim of the assertion.
+        audience:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The `aud` claim of the assertion.
+        token_endpoint:
+          type: string
+          format: uri
+          minLength: 1
+          maxLength: 2048
+          description: |
+            Where the broker presents the assertion. An HTTPS URL without user information or
+            fragment. HTTP is accepted for a loopback host, and for any other host only when the
+            broker runs with `security.skip_thirdparty_https_validation`.
+        algorithm:
+          type: string
+          enum: [RS256, ES256]
+          description: Must fit the key. `RS256` for an RSA key, `ES256` for an EC P-256 key.
+        key_id:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The `kid` header of the assertion.
+        private_key_pem:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 16384
+          description: |
+            One unencrypted PEM private key in PKCS#8, PKCS#1 or SEC1 form: an RSA key of at least
+            2048 bits (signs RS256) or an EC key on curve P-256 (signs ES256). Never returned.
+    GoogleServiceAccountJsonCredential:
+      type: object
+      additionalProperties: false
+      required: [format, service_account_json]
+      description: |
+        A Google service-account key file, for kind `jwt_bearer`. The broker signs an RS256
+        assertion for the service account itself, with the requested scopes as its `scope` claim,
+        and presents it at the file's `token_uri`. Acting as a user is not offered.
+      properties:
+        format:
+          type: string
+          enum: [google_service_account_json]
+        service_account_json:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 32768
+          description: |
+            The key file as text. `type` is `service_account`; `client_email`, `private_key`,
+            `private_key_id`, `token_uri` and `client_id` are non-empty; `private_key` is an RSA
+            key of at least 2048 bits; `token_uri` follows the rule of `token_endpoint`. Never
+            returned.
+    ClientSecretCredential:
+      type: object
+      additionalProperties: false
+      required: [format, client_id, client_secret]
+      description: |
+        A client with a secret, for kind `client_credentials`. The broker requests a token at the
+        token endpoint of the service the account belongs to (RFC 6749 section 4.4).
+      properties:
+        format:
+          type: string
+          enum: [client_secret]
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 512
+        client_secret:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 4096
+          description: Never returned. The summary shows no value derived from it.
+        token_endpoint_auth_method:
+          type: string
+          enum: [client_secret_basic, client_secret_post]
+          default: client_secret_basic
+    PrivateKeyJwtCredential:
+      type: object
+      additionalProperties: false
+      required: [format, client_id, key_id, private_key_pem]
+      description: |
+        A client that authenticates with a signed client assertion, for kind
+        `client_credentials`. The algorithm follows from the key.
+      properties:
+        format:
+          type: string
+          enum: [private_key_jwt]
+        client_id:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The `iss` and `sub` claims of the client assertion.
+        key_id:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The `kid` header of the client assertion.
+        private_key_pem:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 16384
+          description: |
+            One unencrypted PEM private key in PKCS#8, PKCS#1 or SEC1 form: an RSA key of at least
+            2048 bits (signs RS256) or an EC key on curve P-256 (signs ES256). Never returned.
     ServiceAccount:
       type: object
       required: [id, service_id, canonical_id, kind, scopes, narrowing, credential_summary, created_at, updated_at]
@@ -6215,7 +6422,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [jwt_bearer]
+          enum: [jwt_bearer, client_credentials]
         scopes:
           type: array
           minItems: 1
@@ -6224,9 +6431,12 @@ components:
           description: The ceiling, in ascending byte order.
         narrowing:
           type: string
-          enum: [none]
+          enum: [none, scope]
           readOnly: true
-          description: Derived from kind and format; not settable.
+          description: |
+            Derived from kind and format; not settable. `scope` means that the broker asks the
+            provider for exactly the scopes of the request. `none` means that it can only hand out
+            what the stored token grants.
         credential_summary:
           $ref: '#/components/schemas/CredentialSummary'
         created_at:
@@ -6241,10 +6451,18 @@ components:
       readOnly: true
       oneOf:
         - $ref: '#/components/schemas/SignedJwtCredentialSummary'
+        - $ref: '#/components/schemas/PrivateKeyCredentialSummary'
+        - $ref: '#/components/schemas/GoogleServiceAccountJsonCredentialSummary'
+        - $ref: '#/components/schemas/ClientSecretCredentialSummary'
+        - $ref: '#/components/schemas/PrivateKeyJwtCredentialSummary'
       discriminator:
         propertyName: format
         mapping:
           signed_jwt: '#/components/schemas/SignedJwtCredentialSummary'
+          private_key: '#/components/schemas/PrivateKeyCredentialSummary'
+          google_service_account_json: '#/components/schemas/GoogleServiceAccountJsonCredentialSummary'
+          client_secret: '#/components/schemas/ClientSecretCredentialSummary'
+          private_key_jwt: '#/components/schemas/PrivateKeyJwtCredentialSummary'
     SignedJwtCredentialSummary:
       type: object
       required: [format, use, fingerprint]
@@ -6274,6 +6492,78 @@ components:
           description: |
             `SHA256:` and the unpadded base64 SHA-256 digest of the exact stored JWT. Equal JWTs
             have equal fingerprints; the JWT cannot be recovered from it.
+    KeyFingerprint:
+      type: string
+      pattern: '^SHA256:[A-Za-z0-9+/]{43}$'
+      description: |
+        `SHA256:` and the unpadded base64 SHA-256 digest of the public key (DER
+        `SubjectPublicKeyInfo`). Equal keys have equal fingerprints, whatever PEM form was
+        submitted. It reveals nothing about the private key.
+    PrivateKeyCredentialSummary:
+      type: object
+      required: [format, issuer, subject, audience, token_endpoint, algorithm, key_id, fingerprint]
+      properties:
+        format:
+          type: string
+          enum: [private_key]
+        issuer:
+          type: string
+        subject:
+          type: string
+        audience:
+          type: string
+        token_endpoint:
+          type: string
+        algorithm:
+          type: string
+          enum: [RS256, ES256]
+        key_id:
+          type: string
+        fingerprint:
+          $ref: '#/components/schemas/KeyFingerprint'
+    GoogleServiceAccountJsonCredentialSummary:
+      type: object
+      required: [format, client_email, key_id, token_endpoint, fingerprint]
+      properties:
+        format:
+          type: string
+          enum: [google_service_account_json]
+        client_email:
+          type: string
+        key_id:
+          type: string
+          description: The file's `private_key_id`.
+        token_endpoint:
+          type: string
+          description: The file's `token_uri`.
+        fingerprint:
+          $ref: '#/components/schemas/KeyFingerprint'
+    ClientSecretCredentialSummary:
+      type: object
+      required: [format, client_id, token_endpoint_auth_method]
+      description: A client secret has no fingerprint; a rotation shows in `updated_at` and the ETag.
+      properties:
+        format:
+          type: string
+          enum: [client_secret]
+        client_id:
+          type: string
+        token_endpoint_auth_method:
+          type: string
+          enum: [client_secret_basic, client_secret_post]
+    PrivateKeyJwtCredentialSummary:
+      type: object
+      required: [format, client_id, key_id, fingerprint]
+      properties:
+        format:
+          type: string
+          enum: [private_key_jwt]
+        client_id:
+          type: string
+        key_id:
+          type: string
+        fingerprint:
+          $ref: '#/components/schemas/KeyFingerprint'
     ServiceAccountStatus:
       type: object
       required: [status, failure_reason, credential_expires_at]
@@ -6290,6 +6580,54 @@ components:
           format: date-time
           nullable: true
           description: The expiry the stored credential states; `null` when it states none.
+        last_token_request:
+          $ref: '#/components/schemas/ServiceAccountLastTokenRequest'
+    ServiceAccountLastTokenRequest:
+      type: object
+      required: [succeeded_at, failed_at, failure_class]
+      description: |
+        The last recorded outcome of a token request with the account's current credential. Present
+        once the broker has requested a token with it; always absent for a `signed_jwt` account,
+        and removed when the credential is replaced. For diagnosis only: it is recorded on a
+        best-effort basis and never changes `status`, so an account whose last request failed stays
+        `ready` and the next exchange tries again. A request that the provider answered with a
+        token which the broker could not store, or which expired before release, is not recorded,
+        so an earlier failure stays visible.
+      properties:
+        succeeded_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time of the last successful token request.
+        failed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time of the most recent token request when it failed; `null` after a success.
+        failure_class:
+          type: string
+          nullable: true
+          enum:
+            - provider_unavailable
+            - provider_client_rejected
+            - provider_rejected
+            - provider_response_invalid
+            - signing_failed
+            - credential_unreadable
+            - configuration
+            - null
+          description: |
+            Why that request failed; set together with `failed_at`.
+            - `provider_unavailable`: the token endpoint was unreachable, timed out or answered
+              `429` or `5xx`.
+            - `provider_client_rejected`: the provider rejected the client.
+            - `provider_rejected`: the provider rejected the request, for example because it no
+              longer knows the key or does not allow a scope.
+            - `provider_response_invalid`: the answer was no usable `Bearer` token for the
+              requested scopes.
+            - `signing_failed`: the broker could not sign the assertion.
+            - `credential_unreadable`: the broker could not decrypt or decode the credential.
+            - `configuration`: the service has no usable token endpoint or resource parameter.
     ErrorResponse:
       type: object
       required:
@@ -7005,11 +7343,75 @@ components:
             unknown_format:
               value:
                 error: validation failed
-                message: credential.format must be signed_jwt
+                message: credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer
             unknown_kind:
               value:
                 error: validation failed
-                message: kind must be jwt_bearer
+                message: kind must be jwt_bearer or client_credentials
+            client_credentials_unknown_format:
+              value:
+                error: validation failed
+                message: credential.format must be client_secret or private_key_jwt for kind client_credentials
+            foreign_member:
+              value:
+                error: validation failed
+                message: credential.client_secret is not allowed for format private_key_jwt
+            member_missing:
+              value:
+                error: validation failed
+                message: credential.key_id is required
+            member_too_long:
+              value:
+                error: validation failed
+                message: credential.issuer must be at most 1024 bytes without control characters
+            algorithm:
+              value:
+                error: validation failed
+                message: credential.algorithm must be RS256 or ES256
+            algorithm_mismatch:
+              value:
+                error: validation failed
+                message: 'credential.algorithm must match the key: RS256 for an RSA key, ES256 for an EC P-256 key'
+            token_endpoint:
+              value:
+                error: validation failed
+                message: credential.token_endpoint must be an HTTPS URL without user information or fragment
+            private_key_too_large:
+              value:
+                error: validation failed
+                message: credential.private_key_pem must be at most 16384 bytes
+            private_key_malformed:
+              value:
+                error: validation failed
+                message: credential.private_key_pem must be one unencrypted PEM private key
+            private_key_unsupported:
+              value:
+                error: validation failed
+                message: credential.private_key_pem must be an RSA key of at least 2048 bits or an EC P-256 key
+            google_json_too_large:
+              value:
+                error: validation failed
+                message: credential.service_account_json must be at most 32768 bytes
+            google_json_invalid:
+              value:
+                error: validation failed
+                message: credential.service_account_json must be a Google service-account key with type service_account and non-empty client_email, private_key, token_uri and client_id
+            google_json_without_key_id:
+              value:
+                error: validation failed
+                message: credential.service_account_json must state a non-empty private_key_id
+            google_json_key:
+              value:
+                error: validation failed
+                message: credential.service_account_json private_key must be an RSA key of at least 2048 bits
+            google_json_token_uri:
+              value:
+                error: validation failed
+                message: credential.service_account_json token_uri must be an HTTPS URL without user information or fragment
+            token_endpoint_auth_method:
+              value:
+                error: validation failed
+                message: credential.token_endpoint_auth_method must be client_secret_basic or client_secret_post
             kind_changed:
               value:
                 error: validation failed

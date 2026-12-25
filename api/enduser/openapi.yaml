@@ -167,7 +167,11 @@ info:
     both engines with type `cel+opa`: the CEL expression and then the OPA policy must allow. Each
     stage answers as its engine does when it is selected alone.
 
-  version: 3.3.1
+    End-User API 3.3.2 changes descriptions only. An agent-subject exchange can return an access
+    token that the provider issued for exactly the effective scopes of the request, and answers
+    `500 server_error` when the broker cannot obtain it.
+
+  version: 3.3.2
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -2289,9 +2293,17 @@ paths:
         and has not expired; a grant that still matches the agent's declaration (not stale);
         coverage of the requested service; an account link for that service; effective scopes
         within the linked account's ceiling; and a linked account whose status is `ready`. It
-        then returns the account's token, for a stored-JWT account the stored JWT unchanged,
-        with `subject_category: agent`, the agent UUID as `agent_id`, no `principal` and no
-        `scope`. Every refusal is `403 access_denied` with a constant description, no
+        then returns the account's token: for a stored-JWT account the stored JWT unchanged, for
+        every other credential the access token that the provider issued for exactly the effective
+        scopes of the request. The agent never receives an assertion, a key or a secret.
+        `expires_in` is the remaining lifetime of the token and is present when the provider or
+        the stored JWT states one. The broker obtains a new token from the provider when the
+        cached one has expired or expires within 60 seconds. The response has
+        `subject_category: agent`, the agent UUID as `agent_id`, no `principal` and no
+        `scope`. A request that passed every check still fails with `500 server_error` when the
+        broker cannot obtain the token from the provider. That answer carries no token, no
+        `error_uri` and no `subject_category`, and is never `access_denied`: a gateway treats it as
+        a failure of the exchange, not as a refusal of the agent. Every refusal is `403 access_denied` with a constant description, no
         `error_uri`, no `scope` and `subject_category: agent` on the error body. An evaluation
         error, timeout or dynamic non-boolean output returns `500 server_error` without consent
         recovery or human-state access, never false.
@@ -2436,6 +2448,21 @@ paths:
                       770e8400-e29b-41d4-a716-446655440001:
                         - 880e8400-e29b-41d4-a716-446655440010
                     agent_id: 550e8400-e29b-41d4-a716-446655440000
+                    subject_category: agent
+                agent-subject-exchange-provider-token:
+                  summary: Agent-subject exchange returns a token the provider issued for the linked account
+                  description: |
+                    The provider issued the token for exactly the effective scopes. `expires_in` is
+                    its remaining lifetime and is omitted when the provider states none.
+                  value:
+                    access_token: "ya29.…reader-1"
+                    token_type: "Bearer"
+                    issued_token_type: "urn:ietf:params:oauth:token-type:access_token"
+                    expires_in: 3599
+                    granted_permission_sets:
+                      770e8400-e29b-41d4-a716-446655440011:
+                        - 880e8400-e29b-41d4-a716-446655440040
+                    agent_id: 550e8400-e29b-41d4-a716-446655440010
                     subject_category: agent
                 impersonation_agent_subject_success:
                   summary: Agent-subject impersonation response
@@ -3615,7 +3642,9 @@ paths:
         token covers one protected resource. For an agent-subject token it evaluates the agent's
         own agent grant, account link and the linked account's ceiling (End-User API 3.1.0); it
         never reads the account's credential or status, so an account that the exchange refuses
-        as not ready can still be permitted here. The evaluation uses the same authoritative resolution
+        as not ready can still be permitted here. It also makes no call to a provider, so it
+        permits when the provider is unreachable or rejects the account's credential; only the
+        exchange fails. The evaluation uses the same authoritative resolution
         as RFC 8693 token exchange (subject and caller validation, selected token-exchange
         caller policy, resource normalization and grant authorization) but never reads or
         refreshes a provider session and never returns a credential. The CEL caller policy
