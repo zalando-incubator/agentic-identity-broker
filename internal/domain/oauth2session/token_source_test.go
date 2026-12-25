@@ -87,7 +87,7 @@ func googleMembers(t *testing.T, key testAssertionKey, endpoint string) map[stri
 
 func newTestJWTBearerSource(t *testing.T, encryptor ports.EncryptionPort) *JWTBearerSource {
 	t.Helper()
-	source, err := NewJWTBearerSource(encryptor, noRedirectClient(), func() time.Time { return tokenRequestNow })
+	source, err := NewJWTBearerSource(encryptor, noRedirectClient(), false, func() time.Time { return tokenRequestNow })
 	require.NoError(t, err)
 	return source
 }
@@ -149,6 +149,34 @@ func TestJWTBearerSource_Google(t *testing.T) {
 	require.NoError(t, err)
 	_, claims = key.verify(t, provider.requests[1].form.Get("assertion"))
 	assert.NotContains(t, claims, "scope", "no scope without effective scopes")
+}
+
+func TestJWTBearerSource_ChecksTheStoredEndpointBeforeEveryRequest(t *testing.T) {
+	encryptor := testutil.NewTestEncryptionAdapter(t)
+	key := newTestAssertionKey(t, model.AlgorithmRS256)
+	const insecure = "http://idp.example.com/token"
+	for name, account := range map[string]*model.ServiceAccount{
+		"private_key": sourceAccount(t, encryptor, model.ServiceAccountKindJWTBearer, model.CredentialFormatPrivateKey, privateKeyMembers(key, insecure)),
+		"google":      sourceAccount(t, encryptor, model.ServiceAccountKindJWTBearer, model.CredentialFormatGoogleServiceAccountJSON, googleMembers(t, key, insecure)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			transport := &recordingTransport{}
+			source := newTestJWTBearerSource(t, encryptor)
+			source.client = &http.Client{Transport: transport}
+
+			_, err := source.Token(context.Background(), account, []string{"read"})
+			var operationErr *OperationError
+			require.ErrorAs(t, err, &operationErr)
+			assert.Equal(t, OperationServiceAccountToken, operationErr.Metadata().Operation())
+			assert.Equal(t, DetailConfiguration, operationErr.Metadata().Detail())
+			assert.Empty(t, transport.requests, "no assertion leaves the broker over plain HTTP once the setting is off")
+
+			source.allowInsecure = true
+			_, err = source.Token(context.Background(), account, []string{"read"})
+			require.NoError(t, err)
+			assert.Len(t, transport.requests, 1)
+		})
+	}
 }
 
 func TestTokenSources_UnusableDocumentsSendNothing(t *testing.T) {

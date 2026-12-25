@@ -20,19 +20,23 @@ const jwtBearerGrantType = "urn:ietf:params:oauth:grant-type:jwt-bearer" // #nos
 // With a stored key the source signs one assertion per request and presents it at the token
 // endpoint of the credential (RFC 7523 section 2.1).
 type JWTBearerSource struct {
-	encryptor ports.EncryptionPort
-	client    *http.Client
-	now       func() time.Time
+	encryptor     ports.EncryptionPort
+	client        *http.Client
+	allowInsecure bool
+	now           func() time.Time
 }
 
 var _ TokenSource = (*JWTBearerSource)(nil)
 
+var errCredentialTokenEndpointUnusable = errors.New("credential has no usable token endpoint")
+
 // NewJWTBearerSource creates the source of jwt_bearer accounts. client must not follow redirects.
-func NewJWTBearerSource(encryptor ports.EncryptionPort, client *http.Client, now func() time.Time) (*JWTBearerSource, error) {
+// allowInsecureTokenEndpoints accepts an HTTP token endpoint on a host other than loopback.
+func NewJWTBearerSource(encryptor ports.EncryptionPort, client *http.Client, allowInsecureTokenEndpoints bool, now func() time.Time) (*JWTBearerSource, error) {
 	if encryptor == nil || client == nil || now == nil {
 		return nil, errors.New("oauth2session.NewJWTBearerSource: every dependency is required")
 	}
-	return &JWTBearerSource{encryptor: encryptor, client: client, now: now}, nil
+	return &JWTBearerSource{encryptor: encryptor, client: client, allowInsecure: allowInsecureTokenEndpoints, now: now}, nil
 }
 
 // Token obtains a token with the account's credential. Errors never quote the credential.
@@ -90,8 +94,12 @@ func (s *JWTBearerSource) googleToken(ctx context.Context, credential *model.Sto
 }
 
 // present sends the assertion that the function returns. The request does not depend on how the
-// assertion is produced.
+// assertion is produced. The endpoint passes the URL rule again before every request, because the
+// setting that admitted a plain HTTP endpoint on the write may be off now.
 func (s *JWTBearerSource) present(ctx context.Context, endpoint string, scopes []string, scopeParameter bool, assertion func() (string, error)) (*ServiceAccountToken, error) {
+	if !model.IsAcceptableTokenEndpoint(endpoint, s.allowInsecure) {
+		return nil, NewOperationError(NewErrorMetadata(OperationServiceAccountToken, DetailConfiguration), errCredentialTokenEndpointUnusable)
+	}
 	value, err := assertion()
 	if err != nil {
 		return nil, err

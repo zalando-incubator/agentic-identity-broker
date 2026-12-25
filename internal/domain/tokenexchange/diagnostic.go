@@ -240,7 +240,7 @@ const (
 	// rejection, to the session store.
 	DetailSessionPersistenceFailed FailureDetail = "session_persistence_failed"
 	// DetailSessionConfiguration means the service's OAuth2 registration is missing, invalid or incomplete for a
-	// refresh, or no key is configured to sign client assertions. For a service account it means that the service has
+	// refresh, or no key is configured to sign client assertions. For a service account it means that its credential or service has
 	// no usable token endpoint or `resource` parameter.
 	DetailSessionConfiguration FailureDetail = "session_configuration"
 	// DetailCredentialSourceUnavailable means no credential files are configured for the service, or the broker could

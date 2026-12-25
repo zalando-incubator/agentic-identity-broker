@@ -69,7 +69,7 @@ const (
 	TokenRequestSigningFailed TokenRequestFailureClass = "signing_failed"
 	// TokenRequestCredentialUnreadable means the credential could not be decrypted or decoded.
 	TokenRequestCredentialUnreadable TokenRequestFailureClass = "credential_unreadable" // #nosec G101 -- class name, not a credential.
-	// TokenRequestConfiguration means the service has no usable token endpoint or resource.
+	// TokenRequestConfiguration means the credential or its service has no usable token endpoint or resource.
 	TokenRequestConfiguration TokenRequestFailureClass = "configuration"
 )
 

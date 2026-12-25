@@ -1336,7 +1336,7 @@ Content-Type: application/json
   - provider response invalid: FR-021 or FR-022 is not met;
   - signing failed, with the dependency `signing`;
   - the credential cannot be decrypted or decoded, and the session cannot be encrypted or stored, as in step 3;
-  - configuration: the service of a `client_credentials` account has no usable token endpoint, or a discovery-backed service has no usable `resource` (FR-019);
+  - configuration: the credential of a `jwt_bearer` account or the service of a `client_credentials` account has no usable token endpoint when the request is made, or a discovery-backed service has no usable `resource` (FR-019);
   - token expired before release: a token the provider issued ran out before the broker handed it out. The existing detail `refreshed_token_expired` is used. `account_not_ready` stays for an expired stored JWT only.
 
   When the provider rejects the client or the request, or the configuration class applies, the diagnostic of an agent subject MUST name the service account as the recovery target.

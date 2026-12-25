@@ -1023,7 +1023,7 @@ hands out an expired token in its place. The audit record of the exchange names 
 | `provider_response_invalid` | `provider_response_invalid` | The answer is not a usable bearer token, or states fewer scopes than requested. Check the token endpoint and the scopes that the provider allows. |
 | `signing_failed` | `provider_unavailable` | The broker could not sign the assertion. Replace the key with a new one. Sending the same key again changes nothing. |
 | `credential_unreadable` | `account_decryption_failed` | The broker could not decrypt or read the stored credential. Check the broker's encryption keys. If they are right, replace the credential with a new one. |
-| `configuration` | `session_configuration` | The service has no usable token endpoint or, for a discovered service, no usable resource. Correct the service. |
+| `configuration` | `session_configuration` | The credential or the service has no usable token endpoint, for example one with plain HTTP, or a discovered service has no usable resource. Correct the service, or replace the credential. |
 
 The [token exchange reference](/docs/reference/token-exchange) lists the other fields of the
 record.

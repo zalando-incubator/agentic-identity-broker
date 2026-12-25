@@ -14,7 +14,7 @@ A token request is made only inside an agent-subject exchange that passed every 
 | Time bound | The broker's upstream timeout (`oauth2_authorization_server.proxy.upstream_timeout`; 30 s in local mode) |
 | Transport | The broker's existing outbound settings: environment proxy, system trust, certificate verification. A `client_credentials` account on a discovery-backed service uses the guarded discovery client, and its token endpoint must be a public HTTPS URL; otherwise nothing is sent (`configuration`) |
 | `scope` | The effective scopes of the request, sorted, unique, joined by one space. Absent when there are none. Never the ceiling |
-| Destination | Only the token endpoint stored with the credential, or the token endpoint of the account's service. The latter passes the URL rule of [admin-api.md](admin-api.md) § 2 before every request; otherwise nothing is sent (`configuration`) |
+| Destination | Only the token endpoint stored with the credential, or the token endpoint of the account's service. Either passes the URL rule of [admin-api.md](admin-api.md) § 2 before every request; otherwise nothing is sent (`configuration`) |
 | Service parameters | `client_credentials` only: the service's `authorization_params`, as the code exchange and the refresh send them, without the reserved names (such as `grant_type`, `scope` and `client_id`) and without `client_assertion` and `client_assertion_type`. A discovery-backed service sends exactly one effective `resource`; when it is missing or duplicated, nothing is sent (`configuration`) |
 
 ## 2. Requests per format

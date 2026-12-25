@@ -6628,7 +6628,8 @@ components:
               requested scopes.
             - `signing_failed`: the broker could not sign the assertion.
             - `credential_unreadable`: the broker could not decrypt or decode the credential.
-            - `configuration`: the service has no usable token endpoint or resource parameter.
+            - `configuration`: the credential or the service has no usable token endpoint, or the
+              service has no usable resource parameter.
     ErrorResponse:
       type: object
       required:

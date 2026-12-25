@@ -1591,7 +1591,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			Transport: upstreamClient.Transport, Timeout: upstreamClient.Timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
-		jwtBearerSource, err := oauth2session.NewJWTBearerSource(encryptor, tokenRequestClient, time.Now)
+		jwtBearerSource, err := oauth2session.NewJWTBearerSource(encryptor, tokenRequestClient, b.config.Security.SkipThirdpartyHTTPSValidation, time.Now)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create JWT-bearer source: %w", err)
 		}

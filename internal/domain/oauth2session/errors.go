@@ -176,7 +176,7 @@ const (
 	// session, so check the storage backend. The session sweep stops at this failure instead of counting it.
 	DetailPersistenceFailed ErrorDetail = "persistence_failed"
 	// DetailConfiguration means the service's OAuth2 registration is missing, invalid or incomplete, so fix the service
-	// configuration. For a service account it means that the service has no usable token endpoint or `resource`
+	// configuration. For a service account it means that its credential or service has no usable token endpoint or `resource`
 	// parameter.
 	DetailConfiguration ErrorDetail = "configuration"
 	// DetailCallerCanceled means the request was canceled, or its deadline passed, before the session operation

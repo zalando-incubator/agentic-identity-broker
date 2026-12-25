@@ -2983,7 +2983,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `access_token_expired` | The access token has expired and the session has no refresh token, so the user must reconnect to the service. |
 | `caller_canceled` | The request was canceled, or its deadline passed, before the session operation finished. A refresh that other requests share keeps running and reports its own result. |
 | `client_id_invalidated` | The service's client ID no longer matches the one that established the session, so the user must reconnect to the service. The session stays unusable even if the client ID changes back. |
-| `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. For a service account it means that the service has no usable token endpoint or `resource` parameter. |
+| `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. For a service account it means that its credential or service has no usable token endpoint or `resource` parameter. |
 | `credential_source_unavailable` | No credential files are configured for the service, the broker could not read them, or the recorded client ID is missing or differs from the configured one. A token exchange reports the client ID cases as `credential_identity_changed`. |
 | `decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `encryption_failed` | The broker could not encrypt new tokens from the provider before storing them, so check the encryption keys. Starting an authorization also logs it when the broker cannot encrypt the authorization state. |
@@ -3123,7 +3123,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `resource_unregistered` | No registered service lists the requested resource among its protected resources. |
 | `response_write_failed` | The broker could not encode or fully write its response to the client. |
 | `session_changed` | The user reconnected the service while the broker refreshed or checked the stored session, twice for a token release, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
-| `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. For a service account it means that the service has no usable token endpoint or `resource` parameter. |
+| `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. For a service account it means that its credential or service has no usable token endpoint or `resource` parameter. |
 | `session_decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `session_encryption_failed` | The broker could not encrypt the tokens from a refresh before storing them, so check the encryption keys. |
 | `session_missing` | The user has no stored session for the service, so the user must connect it through the `error_uri` of the `invalid_grant` response. |

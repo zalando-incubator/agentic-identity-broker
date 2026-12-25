@@ -141,7 +141,7 @@ The Technical Context of [plan.md](plan.md) has no open NEEDS CLARIFICATION. Eac
   | `3xx`; success that fails R9 or R14 | `provider_response_invalid` | `provider` |
   | Signing fails | `provider_unavailable` | `signing` |
   | Document cannot be decrypted or decoded | `ErrServiceAccountDecryption` (existing) | `encryption` |
-  | No usable token endpoint on the service | `configuration` | `none` |
+  | No usable token endpoint on the service or in the credential | `configuration` | `none` |
   | Service read fails | `repository_unavailable` | `provider_repository` |
 
 - **Rationale**: FR-027: "the classes MUST be the existing ones". `DetailProviderUnavailable` with dependency `signing` is what the code exchange and the refresh report for a failed client-assertion signature today.
