@@ -107,7 +107,7 @@ No field changes. For a token from a provider:
 | Field | Value |
 |---|---|
 | `RequestedScopes` | The effective scopes of the request, sorted and unique |
-| `Scope` | The scopes the response stated, or the requested scopes when it stated none |
+| `Scope` | The scopes the response stated, or the requested scopes when it stated none. All scopes outside the ceiling are stored as one `(outside ceiling)` |
 | `AccessTokenExpiresAt` | Request time plus `expires_in`. A token without a stated lifetime is not stored |
 | `TokenType` | `Bearer` |
 | `EncryptedRefreshToken` | Always empty; a refresh token in the response is dropped |

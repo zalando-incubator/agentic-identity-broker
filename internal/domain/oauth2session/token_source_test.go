@@ -171,6 +171,12 @@ func TestJWTBearerSource_ChecksTheStoredEndpointBeforeEveryRequest(t *testing.T)
 			assert.Equal(t, DetailConfiguration, operationErr.Metadata().Detail())
 			assert.Empty(t, transport.requests, "no assertion leaves the broker over plain HTTP once the setting is off")
 
+			_, err = source.present(context.Background(), insecure, nil, true, func() (string, error) {
+				t.Error("an assertion was signed for an endpoint that is refused")
+				return "", nil
+			})
+			require.Error(t, err)
+
 			source.allowInsecure = true
 			_, err = source.Token(context.Background(), account, []string{"read"})
 			require.NoError(t, err)

@@ -64,9 +64,7 @@ type ServiceAccountTokenResult struct {
 	AccountKind model.ServiceAccountKind
 	// Narrowing is the account's narrowing. It tells a token the provider issued from a stored JWT.
 	Narrowing model.Narrowing
-	// ExcessScopes are the scopes the token carries beyond the effective scopes, sorted. They are
-	// logged, so scopes outside the ceiling, which only the provider states, appear as one
-	// scopeOutsideCeiling.
+	// ExcessScopes are the scopes the token carries beyond the effective scopes, sorted.
 	ExcessScopes []string
 }
 
@@ -309,6 +307,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 			if s.expired(token.ExpiresAt) {
 				return nil, ExpiredServiceAccountToken(account.Narrowing())
 			}
+			token.Scopes = boundedScopes(token.Scopes, account.Scopes)
 			obtained = token
 			if token.ExpiresAt == nil && !reuse.WithoutExpiry {
 				return nil, nil
@@ -336,7 +335,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 		Token:        *obtained,
 		AccountKind:  account.Kind,
 		Narrowing:    account.Narrowing(),
-		ExcessScopes: excessScopes(obtained.Scopes, scopes, account.Scopes),
+		ExcessScopes: excessScopes(obtained.Scopes, scopes),
 	}
 	record := []slog.Attr{
 		slog.String("event", "session.service_account.obtained"),
@@ -489,7 +488,7 @@ func (s *ServiceAccountSessionService) fromSession(ctx context.Context, session 
 		SessionID:    session.ID,
 		AccountKind:  account.Kind,
 		Narrowing:    account.Narrowing(),
-		ExcessScopes: excessScopes(session.Scope, scopes, account.Scopes),
+		ExcessScopes: excessScopes(session.Scope, scopes),
 	}, nil
 }
 
@@ -546,22 +545,26 @@ func sortedUnique(scopes []string) []string {
 // spaces, so it is never a scope value.
 const scopeOutsideCeiling = "(outside ceiling)"
 
-// excessScopes returns the scopes carried beyond the effective scopes, sorted. A value that the
-// ceiling does not list is untrusted text of the provider and is never repeated.
-func excessScopes(carried, effective, ceiling []string) []string {
+// boundedScopes returns the carried scopes that the ceiling lists, and one scopeOutsideCeiling for
+// all others. Those are untrusted text of the provider, which is neither stored nor logged.
+func boundedScopes(carried, ceiling []string) []string {
+	bounded := make([]string, 0, len(carried))
+	for _, scope := range carried {
+		if !slices.Contains(ceiling, scope) {
+			scope = scopeOutsideCeiling
+		}
+		bounded = append(bounded, scope)
+	}
+	return sortedUnique(bounded)
+}
+
+// excessScopes returns the scopes carried beyond the effective scopes, sorted.
+func excessScopes(carried, effective []string) []string {
 	var excess []string
-	outside := false
 	for _, scope := range sortedUnique(carried) {
 		if !slices.Contains(effective, scope) {
-			if !slices.Contains(ceiling, scope) {
-				outside = true
-				continue
-			}
 			excess = append(excess, scope)
 		}
-	}
-	if outside {
-		excess = append(excess, scopeOutsideCeiling)
 	}
 	return excess
 }

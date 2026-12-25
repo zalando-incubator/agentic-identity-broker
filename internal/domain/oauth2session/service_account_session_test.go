@@ -824,7 +824,8 @@ func TestServiceAccountSession_ObtainedRecordKeySet(t *testing.T) {
 	f.providerAccount(time.Hour)
 	f.source.scopes = []string{"SENTINEL-access-token", "SENTINEL-other", "read", "write"}
 	result, _ := f.token(t)
-	assert.Equal(t, []string{"write", "(outside ceiling)"}, result.ExcessScopes, "text that only the provider states is never repeated")
+	assert.Equal(t, []string{"(outside ceiling)", "write"}, result.ExcessScopes, "text that only the provider states is never repeated")
+	assert.Equal(t, []string{"(outside ceiling)", "read", "write"}, f.stored(t).Scope, "nor stored, so no broker version can log it")
 	reused, _ := f.token(t)
 	assert.Equal(t, result.ExcessScopes, reused.ExcessScopes)
 	assert.NotContains(t, f.logs.String(), "SENTINEL")
