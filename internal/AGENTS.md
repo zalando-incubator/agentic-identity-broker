@@ -32,40 +32,24 @@ Use the root `AGENTS.md` for the constitution, ADR index, API contracts, and fea
 
 Domain services depend on ports. Adapters implement ports. The app layer supplies their dependencies.
 
-- **Domain** (`internal/domain/`) — Business logic without infrastructure imports, except the OpenTelemetry API packages (`coding-standards/OPENTELEMETRY.md` section 1). Do not import adapters or app.
+- **Domain** (`internal/domain/`) — Business logic without infrastructure imports, except the OpenTelemetry API packages (`coding-standards/OPENTELEMETRY.md` section 1).
 - **Ports** (`internal/ports/`) — Interfaces, minimal boundary data types, and configuration contracts.
-- **Driven adapters** (`internal/adapters/`) — Port implementations. Import ports and domain. Do not couple independent adapter subsystems.
+- **Driven adapters** (`internal/adapters/`) — Port implementations. Import ports and domain.
 - **HTTP routing** (`internal/adapters/http/routing/`) — Receives handlers from app.
-  It can use routing middleware and configuration. Do not create services or adapters there.
+  It can use routing middleware and configuration.
 
 Read `internal/adapters/AGENTS.md` for existing subsystem factories and shared helpers.
 
 Before you add a cross-layer dependency, read the port contracts and applicable ADR.
 
-Lint enforces these import boundaries. The `depguard` rules in `.golangci.yml` reject these imports:
+Lint enforces the import boundaries, the use of marked driven ports in HTTP adapters, construction in routing, and the agreement of routes with the OpenAPI documents.
+It does not decide these points. Check them yourself:
 
-- Domain code or a domain test imports `internal/adapters/`, `internal/app/`, or `internal/testutil/`, except as Testing Conventions permits.
-- `internal/ports/` imports `internal/adapters/` or `internal/app/`.
-- Production code in `cmd/` or `internal/` imports `internal/testutil/`.
-- Production code in one adapter subsystem (`internal/adapters/<name>/`) imports a different subsystem.
-- Production adapter code other than `internal/adapters/http/routing/` imports `internal/app/`.
-
-Each adapter subsystem has its own `adapters-<name>` rule. Add one when you add a subsystem.
-`tools/lintrules/testdata` holds a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
-`just lint` checks files included in the default Go build; files excluded by build tags are outside this lint pass.
-
-Lint also enforces these rules in production code with `repolint` analyzers:
-
-- `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
-- `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
-- `builderwiring` (`tools/repolint/builderwiring.go`) checks that local and hybrid mode share one wiring of the local OAuth2 server in `internal/app/builder.go`. The file calls each of `oauth2server.NewSigningKeyService`, `oauth2server.NewClientAuthService`, `admin.NewClientCredentialsHandler`, and `admin.NewSigningKeysHandler` one time, and does not use one of them as a function value. The function `buildLocalProvider` does not reference the two service constructors. The analyzer counts constructor calls. It does not check which instance a consumer receives. The diagnostic for an absent constructor or an absent `buildLocalProvider` is at the package clause of `builder.go`.
-- `handlercomment` (`tools/repolint/handlercomment.go`) rejects a comment of the form `handles <METHOD> <path>` that names a route that `internal/adapters/http/routing/` does not register. It reads the comments of routing and of the packages that routing imports. The diagnostic is at the first route setup function of routing and starts with the file and the line of the comment.
-
-`just lint` also runs `just openapi-routes` (`tools/repolint/cmd/openapiroutes`). It compares the method and the path of each route in `internal/adapters/http/routing/` with the operations of the OpenAPI document of that server, in both directions.
-It reads the routes from the source with the `routetable` analyzer (`tools/repolint/routetable.go`). It fails when a route setup function passes its router to a function outside routing, or uses `Handle`, `HandleFunc`, `Mount`, or a pattern that is not a constant, because it cannot read those routes.
-The exception list permits only the probe routes, which the server registers, and the SPA routes. Do not add an API operation to it.
-
-Domain logic in handlers and anemic domain services need judgment. Lint does not check them.
+- A handler has no domain logic, and a domain service does more than delegate to its ports.
+- A new driven port has the `//repolint:drivenport` mark. Read `internal/ports/AGENTS.md`.
+- A new adapter subsystem has its own `depguard` rule. Read `internal/adapters/AGENTS.md`.
+- Routing does not construct a service through a factory function whose name does not start with `New`.
+- The exception list in `tools/repolint/cmd/openapiroutes` holds only the probe and SPA routes. Do not add an API operation to it.
 
 ## Package Map
 
@@ -163,10 +147,9 @@ ptr/               Pointer helper
 
 **Rules**:
 
-- Give routing pre-wired handler structs. Do not create services in routing.
 - Add handlers to `internal/app/handlers.go`. Create them in `internal/app/builder.go`. Register their routes in `internal/adapters/http/routing/`.
-- Construct the local OAuth2 server services and their admin handlers one time for local and hybrid mode, outside `buildLocalProvider`. Pass the signing key service to `buildLocalProvider`. The `builderwiring` analyzer checks the constructor calls.
-- Make driven adapters depend on port interfaces, not concrete infrastructure. Give HTTP routing pre-wired handlers.
+- Give local and hybrid mode the same instances of the local OAuth2 server services. Pass the signing key service to `buildLocalProvider`. Lint counts the constructor calls, but it does not check which instance a consumer receives.
+- Make driven adapters depend on port interfaces, not concrete infrastructure.
 
 ### Handler Structs
 
@@ -183,18 +166,16 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig)
 func SetupEnduserRoutes(r chi.Router, h *app.EnduserHandlers, cfg EnduserRouteConfig)
 ```
 
-## Logging
+## Logging, Tracing, and Metrics
 
-Read `coding-standards/LOGGING.md` before you add or change a log call. Use a `*Context` method, log principals as `id.Principal`, and never log credentials.
-
-## Tracing and Metrics
-
-Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metric. Get tracers and meters from the OTel globals, set span kind and error status, set principals on spans only through `id.Principal.SpanAttribute`, and never put a principal in a metric attribute or a credential in any attribute.
+Read `coding-standards/LOGGING.md` before you add or change a log call.
+Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metric.
+The Lint Enforcement section of each standard lists what still needs review.
 
 ## Testing Conventions
 
 - Use the root TDD requirements. Keep domain tests independent of infrastructure adapters.
-  Use local port doubles. The tests of these domain packages have permitted exceptions, and lint rejects all others:
+  Use local port doubles. The tests of these domain packages have permitted exceptions:
 
   | Domain package | Tests may import |
   |---|---|
@@ -207,8 +188,6 @@ Read `coding-standards/OPENTELEMETRY.md` before you add or change a span or metr
   When you replace an exception with local port doubles, remove it from this table and from the `domain-tests-<package>` rule in `.golangci.yml`.
 - Put `_test.go` files beside the package. Use the existing package convention.
 - **Assertions**: Use `testify`. Use `require` for fatal preconditions. Use `assert` for soft checks.
-- **Failure path**: Each test needs a reachable failure call. Put a compile-time interface check in a package-level `var _ Interface = Type{}` declaration.
-  The `testcanfail` analyzer enforces this rule; `tests/AGENTS.md`, Every Test Can Fail, states it.
 - **Subtests**: Use `t.Run("description", ...)`. Use table-driven tests for validation and parameter sets.
 - For adapter mocks, use the existing `testify/mock` helpers and expectation checks.
 - For domain mocks, use the local port doubles. These use function fields or `testify/mock`, depending on the package.

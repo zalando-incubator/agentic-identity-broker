@@ -116,7 +116,8 @@ To add a plugin module, list it in `.custom-gcl.yml`, `.golangci.yml`, `.github/
 The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `exhaustive`, `forcetypeassert`,
 `nilerr`, and `spancheck` for production code, and `testifylint` and `ginkgolinter` for test code.
 `nolintlint` rejects a `//nolint` directive that does not name its linter or does not give its reason on the same line.
-`depguard` enforces the hexagonal import boundaries that `internal/AGENTS.md` lists.
+`depguard` enforces the hexagonal import boundaries with the rules in `.golangci.yml`.
+Files with the `integration` build tag are outside the default build. A second run checks them with `depguard` and `repolint` only.
 `tools/lintrules/testdata` has a deliberate violation of each rule, and `just lint` fails when the lint accepts one.
 `just lint` first runs `just openapi-validate`, which validates both OpenAPI 3.0.3 documents, including resolved references and examples.
 It then runs `just openapi-routes`, which fails when a route in `internal/adapters/http/routing/` is not an operation of the
