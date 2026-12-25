@@ -29,6 +29,14 @@ Read the source that governs the change. The summaries here do not replace the c
 `CONTRIBUTING.md` | Setup, contribution process, and verification requirements
 `docs/resources/assurance-case.md` | Threat model, trust boundaries, and security evidence
 
+### Engineering Lessons
+
+`engineering-lessons/` | Past failures, one per file: the mistaken assumption, the fix, and what later changes must preserve
+
+Before implementation and review, search `engineering-lessons/` by the affected component or behavior. Read only the lessons that match.
+When a fix reveals a reusable lesson, add it in the same PR as `YYYYMMDD-HHMMSS-<slug>.md` (UTC creation time).
+If a lesson already covers the same mistake, update that file and keep its timestamp.
+
 ### Coding Standards
 
 `coding-standards/LOGGING.md` | Structured logging: plumbing, record shape, levels, principals, permitted data. Read before you add or change a log call.
