@@ -185,7 +185,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 - [X] T064 [US4] Add the new secret-bearing types to `credential-types` in `.golangci.yml` (LOGGING.md § 6.4; R18)
 - [X] T065 [US4] Implement in `internal/domain/thirdparty/service_account_service.go`: the rotation rule of R8 with `crypto/subtle`, the new `credential_rejected` reasons, and `CredentialSummary.LogValue` in `internal/domain/model/service_account_credential.go` as contracts/observability.md § 1 states, for data-model.md `Service Account.Version` and `Service Account.Summary` (FR-009, FR-031; SR-002)
 - [X] T066 [US4] Complete input parsing and rendering in `internal/adapters/http/handlers/admin/service_accounts_handler.go` to match `api/admin/openapi.yaml` (API-002, API-003, API-006)
-- [ ] T067 [US4] Run `just check`, `just test` and the specs of Scenarios 4.1–4.5 in `tests/e2e/service_account_credential_validation_test.go`
+- [X] T067 [US4] Run `just check`, `just test` and the specs of Scenarios 4.1–4.5 in `tests/e2e/service_account_credential_validation_test.go`
 
 **Checkpoint**: Credentials of every format can be stored and are refused when invalid
 
@@ -199,12 +199,12 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Tests for User Story 2
 
-- [ ] T068 [P] [US2] Write tests in `internal/domain/oauth2session/jwt_bearer_source_test.go`: dispatch by format with the assertions of the Step 3 `signed_jwt` tests unchanged; an account without a summary format refused; the `private_key` request of contracts/token-request.md § 2 (grant type, assertion claims, `scope` as parameter, no `scope` claim); an undecodable document, a wrong encryption context, a document whose format differs from the summary's and one of the other kind as `ErrServiceAccountDecryption`, with nothing sent; document bytes cleared (FR-016, FR-018, FR-023)
-- [ ] T069 [P] [US2] Extend the dependency allow-list test of the service-account session types in `internal/domain/oauth2session/` to allow the two HTTP clients and the service reader and to keep refusing human dependencies (R11)
+- [X] T068 [P] [US2] Write tests in `internal/domain/oauth2session/jwt_bearer_source_test.go`: dispatch by format with the assertions of the Step 3 `signed_jwt` tests unchanged; an account without a summary format refused; the `private_key` request of contracts/token-request.md § 2 (grant type, assertion claims, `scope` as parameter, no `scope` claim); an undecodable document, a wrong encryption context, a document whose format differs from the summary's and one of the other kind as `ErrServiceAccountDecryption`, with nothing sent; document bytes cleared (FR-016, FR-018, FR-023)
+- [X] T069 [P] [US2] Extend the dependency allow-list test of the service-account session types in `internal/domain/oauth2session/` to allow the two HTTP clients and the service reader and to keep refusing human dependencies (R11)
 
 ### Implementation for User Story 2
 
-- [ ] T070 [US2] Implement the `private_key` path in `internal/domain/oauth2session/jwt_bearer_source.go`: the JWT-bearer request takes an assertion string from a function value, which today signs with the account's key; refuse a document whose format differs from the summary's or does not belong to the kind (R10, R11; FR-018, FR-023)
+- [X] T070 [US2] Implement the `private_key` path in `internal/domain/oauth2session/jwt_bearer_source.go`: the JWT-bearer request takes an assertion string from a function value, which today signs with the account's key; refuse a document whose format differs from the summary's or does not belong to the kind (R10, R11; FR-018, FR-023)
 - [ ] T071 [US2] Run `just check`, `just test` and the specs of Scenarios 2.1–2.3 and 4.6
 
 **Checkpoint**: The generic signing path works end to end
@@ -219,12 +219,12 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Tests for User Story 1
 
-- [ ] T072 [P] [US1] Extend `internal/domain/oauth2session/jwt_bearer_source_test.go` with the Google request of contracts/token-request.md § 2: RS256, `kid` = `private_key_id`, `iss` = `client_email`, `aud` = `token_uri` as one string, `scope` claim, no `sub`, no `scope` parameter, request sent to `token_uri` (FR-018)
+- [X] T072 [P] [US1] Extend `internal/domain/oauth2session/jwt_bearer_source_test.go` with the Google request of contracts/token-request.md § 2: RS256, `kid` = `private_key_id`, `iss` = `client_email`, `aud` = `token_uri` as one string, `scope` claim, no `sub`, no `scope` parameter, request sent to `token_uri` (FR-018)
 - [ ] T073 [P] [US1] Write tests in `internal/domain/storage/user_session_test.go` and `internal/domain/oauth2session/service_account_session_test.go` for the reuse rule of data-model.md `Service Account Session`, Reuse rule: per narrowing, the 60 s margin, a token without a stated lifetime handed out and not stored with an existing row left as it is, concurrent requests sharing one token request, two agents on one account never sharing a session; over three simulated hours with one-hour tokens, no expired token and one token request per renewal (FR-024, FR-025; SR-006; SC-003, SC-004)
 
 ### Implementation for User Story 1
 
-- [ ] T074 [US1] Implement the Google path in `internal/domain/oauth2session/jwt_bearer_source.go`, parsing the stored JSON with `ParseGoogleServiceAccountKey` for each request (R5, R10)
+- [X] T074 [US1] Implement the Google path in `internal/domain/oauth2session/jwt_bearer_source.go`, parsing the stored JSON with `ParseGoogleServiceAccountKey` for each request (R5, R10)
 - [ ] T075 [US1] Select the reuse rule from the account's narrowing, and hand out a token without a stated lifetime without storing a session, in `internal/domain/oauth2session/service_account_session.go`, for data-model.md `Service Account Session.RequestedScopes` and `Service Account Session.AccessTokenExpiresAt` (R13; FR-025)
 - [ ] T076 [US1] Run `just check`, `just test` and the specs of `tests/e2e/service_account_google_assertion_test.go`
 
@@ -240,13 +240,13 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Tests for User Story 3
 
-- [ ] T077 [P] [US3] Write tests in `internal/domain/oauth2session/client_credentials_source_test.go`: the three requests of contracts/token-request.md § 2 (basic, post, `private_key_jwt` with a one-element `aud` array and no secret); a discovery-backed service uses the guarded client; the service's authorization parameters are sent, without a reserved name, `client_assertion` or `client_assertion_type`; a discovery-backed service sends exactly one `resource`; a missing token endpoint, a non-loopback `http://` endpoint of a service of flavor `google`, and a missing or duplicated `resource` are `configuration` and send nothing; a document whose format differs from the summary's is `ErrServiceAccountDecryption` and sends nothing; a failed service read is `repository_unavailable` (FR-019, FR-027)
-- [ ] T078 [P] [US3] Write tests in `internal/domain/model/service_account_test.go` and `internal/domain/consent/agent_grant_test.go`: `CeilingContains` compares literally for `client_credentials`; a linked `client_credentials` account passes the kind check at the grant write; an unknown kind stays refused in both. In `internal/domain/tokenexchange/agent_subject_grant_test.go`, change the case "kind without grammar" from `client_credentials` to a kind no release offers, add a case that a `client_credentials` account within its ceiling is permitted, and assert that the set of agent-subject denial codes is the one of Step 3 (FR-010, FR-028, FR-030)
+- [X] T077 [P] [US3] Write tests in `internal/domain/oauth2session/client_credentials_source_test.go`: the three requests of contracts/token-request.md § 2 (basic, post, `private_key_jwt` with a one-element `aud` array and no secret); a discovery-backed service uses the guarded client; the service's authorization parameters are sent, without a reserved name, `client_assertion` or `client_assertion_type`; a discovery-backed service sends exactly one `resource`; a missing token endpoint, a non-loopback `http://` endpoint of a service of flavor `google`, and a missing or duplicated `resource` are `configuration` and send nothing; a document whose format differs from the summary's is `ErrServiceAccountDecryption` and sends nothing; a failed service read is `repository_unavailable` (FR-019, FR-027)
+- [X] T078 [P] [US3] Write tests in `internal/domain/model/service_account_test.go` and `internal/domain/consent/agent_grant_test.go`: `CeilingContains` compares literally for `client_credentials`; a linked `client_credentials` account passes the kind check at the grant write; an unknown kind stays refused in both. In `internal/domain/tokenexchange/agent_subject_grant_test.go`, change the case "kind without grammar" from `client_credentials` to a kind no release offers, add a case that a `client_credentials` account within its ceiling is permitted, and assert that the set of agent-subject denial codes is the one of Step 3 (FR-010, FR-028, FR-030)
 
 ### Implementation for User Story 3
 
-- [ ] T079 [US3] Implement `ClientCredentialsSource` in `internal/domain/oauth2session/client_credentials_source.go` with a one-method service reader, the form-encoded Basic credentials of RFC 6749 §2.3.1, the client assertion of R10, the URL rule of R6 before every request, the service parameters of R11, the client choice of T004b and the format check of R11 (R6, R11; D8; FR-019, SR-003, SR-007)
-- [ ] T080 [US3] Apply the literal comparison to `client_credentials` in `ServiceAccount.CeilingContains` in `internal/domain/model/service_account.go`, for data-model.md `Service Account.Scopes` (R17; FR-030)
+- [X] T079 [US3] Implement `ClientCredentialsSource` in `internal/domain/oauth2session/client_credentials_source.go` with a one-method service reader, the form-encoded Basic credentials of RFC 6749 §2.3.1, the client assertion of R10, the URL rule of R6 before every request, the service parameters of R11, the client choice of T004b and the format check of R11 (R6, R11; D8; FR-019, SR-003, SR-007)
+- [X] T080 [US3] Apply the literal comparison to `client_credentials` in `ServiceAccount.CeilingContains` in `internal/domain/model/service_account.go`, for data-model.md `Service Account.Scopes` (R17; FR-030)
 - [ ] T081 [US3] Run `just check`, `just test` and the specs of `tests/e2e/service_account_client_credentials_test.go`
 
 **Checkpoint**: Both kinds and all five formats work

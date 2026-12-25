@@ -2,6 +2,7 @@ package oauth2session
 
 import (
 	"log/slog"
+	"net/http"
 	"reflect"
 	"testing"
 	"time"
@@ -33,6 +34,21 @@ func TestServiceAccountSessionServiceDependencyAllowList(t *testing.T) {
 		field := service.Field(i)
 		assert.True(t, allowed[field.Type], "ServiceAccountSessionService.%s has a dependency outside the allow-list: %s", field.Name, field.Type)
 	}
+	allowedForSources := map[reflect.Type]bool{
+		reflect.TypeFor[ports.EncryptionPort](): true,
+		reflect.TypeFor[*http.Client]():         true,
+		reflect.TypeFor[ServiceReader]():        true,
+		reflect.TypeFor[func() time.Time]():     true,
+		reflect.TypeFor[bool]():                 true,
+	}
+	for _, source := range []reflect.Type{reflect.TypeFor[JWTBearerSource](), reflect.TypeFor[ClientCredentialsSource]()} {
+		for i := range source.NumField() {
+			field := source.Field(i)
+			assert.True(t, allowedForSources[field.Type], "%s.%s has a dependency outside the allow-list: %s", source.Name(), field.Name, field.Type)
+		}
+	}
+	services := reflect.TypeFor[ServiceReader]()
+	assert.Equal(t, 1, services.NumMethod(), "the service reader reads one service and writes nothing")
 	reader := reflect.TypeFor[ServiceAccountReader]()
 	assert.Equal(t, 1, reader.NumMethod(), "the account reader reads one account and writes nothing")
 	links := reflect.TypeFor[ports.AgentServiceAccountLinkLoader]()
