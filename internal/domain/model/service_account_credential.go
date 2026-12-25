@@ -268,6 +268,49 @@ func DecodeSignedJWTCredential(document []byte) (*StoredSignedJWT, error) {
 	return &StoredSignedJWT{Use: use, JWT: NewPlaintextSecret(decoded.JWT)}, nil
 }
 
+// ServiceAccountCredentialDocument is a decrypted credential document. Exactly the member of its
+// format is set.
+type ServiceAccountCredentialDocument struct {
+	Format    CredentialFormat
+	SignedJWT *StoredSignedJWT
+}
+
+// LogValue implements slog.LogValuer with a redacted form.
+func (d ServiceAccountCredentialDocument) LogValue() slog.Value {
+	return slog.StringValue(redactedCredential)
+}
+
+// String implements fmt.Stringer with a redacted form.
+func (d ServiceAccountCredentialDocument) String() string {
+	return redactedCredential
+}
+
+// GoString implements fmt.GoStringer with a redacted form.
+func (d ServiceAccountCredentialDocument) GoString() string {
+	return redactedCredential
+}
+
+// DecodeServiceAccountCredential decodes a decrypted credential document of any format. Its errors
+// never quote the document.
+func DecodeServiceAccountCredential(document []byte) (*ServiceAccountCredentialDocument, error) {
+	var header struct {
+		Format CredentialFormat `json:"format"`
+	}
+	if err := json.Unmarshal(document, &header); err != nil {
+		return nil, ErrCredentialDocumentInvalid
+	}
+	switch header.Format {
+	case CredentialFormatSignedJWT:
+		signed, err := DecodeSignedJWTCredential(document)
+		if err != nil {
+			return nil, err
+		}
+		return &ServiceAccountCredentialDocument{Format: header.Format, SignedJWT: signed}, nil
+	default:
+		return nil, ErrCredentialDocumentInvalid
+	}
+}
+
 // CredentialFingerprint returns the fingerprint of a stored credential.
 // It is "SHA256:" and the unpadded standard base64 SHA-256 digest of the exact credential.
 func CredentialFingerprint(credential string) string {

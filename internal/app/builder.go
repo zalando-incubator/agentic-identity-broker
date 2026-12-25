@@ -1584,16 +1584,16 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		tokenExchangeService.WithCapabilities(app.CapabilityService)
-		storedJWTSource, err := oauth2session.NewStoredJWTSource(encryptor)
+		jwtBearerSource, err := oauth2session.NewJWTBearerSource(encryptor)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create stored JWT source: %w", err)
+			return nil, fmt.Errorf("failed to create JWT-bearer source: %w", err)
 		}
 		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
 			b.storage.ServiceAccountSessions(),
 			b.storage.ServiceAccounts(),
 			b.storage.AgentServiceAccountLinks(),
 			encryptor,
-			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
+			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: jwtBearerSource},
 			time.Now,
 			b.logger,
 		)

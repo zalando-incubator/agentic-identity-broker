@@ -39,7 +39,7 @@ func signedJWTDocument(jwt string) string {
 
 func TestStoredJWTSource_ReturnsTheStoredJWTUnchanged(t *testing.T) {
 	encryptor := testutil.NewTestEncryptionAdapter(t)
-	source, err := NewStoredJWTSource(encryptor)
+	source, err := NewJWTBearerSource(encryptor)
 	require.NoError(t, err)
 	account := storedJWTAccount(t, encryptor, signedJWTDocument(storedJWTFixture), id.ServiceID{})
 
@@ -56,7 +56,7 @@ func TestStoredJWTSource_ReturnsTheStoredJWTUnchanged(t *testing.T) {
 
 func TestStoredJWTSource_StatesNoExpiryWhenTheJWTStatesNone(t *testing.T) {
 	encryptor := testutil.NewTestEncryptionAdapter(t)
-	source, err := NewStoredJWTSource(encryptor)
+	source, err := NewJWTBearerSource(encryptor)
 	require.NoError(t, err)
 	account := storedJWTAccount(t, encryptor, signedJWTDocument(storedJWTFixture), id.ServiceID{})
 	account.CredentialExpiresAt = nil
@@ -67,7 +67,7 @@ func TestStoredJWTSource_StatesNoExpiryWhenTheJWTStatesNone(t *testing.T) {
 
 func TestStoredJWTSource_FailsClosed(t *testing.T) {
 	encryptor := testutil.NewTestEncryptionAdapter(t)
-	source, err := NewStoredJWTSource(encryptor)
+	source, err := NewJWTBearerSource(encryptor)
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name    string
@@ -105,7 +105,7 @@ func TestStoredJWTSource_FailsClosed(t *testing.T) {
 
 func TestStoredJWTSource_RefusesAnotherKind(t *testing.T) {
 	encryptor := testutil.NewTestEncryptionAdapter(t)
-	source, err := NewStoredJWTSource(encryptor)
+	source, err := NewJWTBearerSource(encryptor)
 	require.NoError(t, err)
 	account := storedJWTAccount(t, encryptor, signedJWTDocument(storedJWTFixture), id.ServiceID{})
 	account.Kind = "client_credentials"
