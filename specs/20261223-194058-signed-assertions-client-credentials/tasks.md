@@ -277,10 +277,10 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ## Phase 8: Documentation
 
-- [ ] T088 [P] Describe in `docs/guides/manage-agents-and-services.md` the two kinds and five formats, what each summary shows, narrowing by requested scope and `excess_scopes`, renewal, the failure classes with what an administrator does for each with the matching exchange-record name, `last_token_request`, how to end the use of a cached token after a service's token endpoint changed, and that the broker signs assertions for the provider's token endpoint only (FR-033)
-- [ ] T089 [P] Write `docs/guides/google-docs-service-account.md` following Journey 1, with the provider facts of FR-034, and link it from the documentation navigation under `assets/docusaurus/` (FR-034; SC-008)
-- [ ] T090 [P] Update `docs/concepts/token-exchange.md` (what an MCP receives for an agent), `docs/concepts/glossary.md` and `docs/api/enduser-api.md` for a provider-issued token and the server error of a failed token request (FR-033)
-- [ ] T091 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (AGENTS.md, Development Workflow)
+- [X] T088 [P] Describe in `docs/guides/manage-agents-and-services.md` the two kinds and five formats, what each summary shows, narrowing by requested scope and `excess_scopes`, renewal, the failure classes with what an administrator does for each with the matching exchange-record name, `last_token_request`, how to end the use of a cached token after a service's token endpoint changed, and that the broker signs assertions for the provider's token endpoint only (FR-033)
+- [X] T089 [P] Write `docs/guides/google-docs-service-account.md` following Journey 1, with the provider facts of FR-034, and link it from the documentation navigation under `assets/docusaurus/` (FR-034; SC-008)
+- [X] T090 [P] Update `docs/concepts/token-exchange.md` (what an MCP receives for an agent), `docs/concepts/glossary.md` and `docs/api/enduser-api.md` for a provider-issued token and the server error of a failed token request (FR-033)
+- [X] T091 Run `just telemetry-doc` and commit `docs/reference/telemetry.md` (AGENTS.md, Development Workflow)
 
 ---
 

@@ -324,7 +324,7 @@ Content-Type: application/json
 
 ### Agent-subject token exchange
 
-API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged:
+API version 3.1.0 lets an agent exchange the issued token, or a `client_credentials` self token, for the token of the service account an administrator linked to it. Default detection recognizes the token, and the broker checks, in this order: the agent's own agent grant exists and has not expired; it still matches the agent's declaration; it covers the requested service; the agent links an account for that service; the effective scopes are within the account's ceiling; and the account is `ready`. It never reads a human grant, session or provider for the token. A stored-JWT account's token is returned unchanged. For an account with a key or client credentials, `access_token` is the token that the provider issued for exactly the effective scopes:
 
 ```http
 HTTP/1.1 200 OK
@@ -337,7 +337,7 @@ Cache-Control: no-store
  "agent_id":"550e8400-e29b-41d4-a716-446655440000","subject_category":"agent"}
 ```
 
-The response has no `principal` and no `scope`. `expires_in` is omitted when the stored JWT states no `exp`. A human exchange response gains `"subject_category":"human"` and is otherwise unchanged.
+The response has no `principal` and no `scope`. `expires_in` is omitted when the token states no lifetime. A human exchange response gains `"subject_category":"human"` and is otherwise unchanged.
 
 Every refusal is `403 access_denied` with a constant description, no `error_uri`, no `scope` and `subject_category: agent`:
 
@@ -349,6 +349,17 @@ Content-Type: application/json
 ```
 
 The descriptions are `the agent holds no grant for its own use`, `the agent's grant has expired`, `the agent's grant no longer matches the agent's declaration`, `the agent's grant does not cover the requested service`, `the agent links no service account for the requested service`, `the granted access exceeds the ceiling of the linked service account`, `the kind of the linked service account is not supported` and `the linked service account is not ready`. Human consent cannot recover these refusals; an administrator repairs them.
+
+A failed token request to the provider is not a refusal. It returns `500 server_error` without `error_uri`, `scope` and `subject_category`:
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+
+{"error":"server_error","error_description":"internal server error during token exchange"}
+```
+
+An administrator finds the cause on the status of the service account; see [Fix a failed token request](../guides/manage-agents-and-services.md#fix-a-failed-token-request).
 
 Default detection is the guarded equality of `sub` and `agent_id`; it applies regardless of issuer or issuance date. Runtime detection errors, timeouts and dynamic non-boolean output return `500 server_error`, without `error_uri` or human-state access. A configured detector fully replaces the default. Operators must retain broker agent-token matching; a non-matching override that references `sub` (a detector without `subject_token.sub`, such as `false`, fails startup) sends those tokens down the human path, which removes the agent-subject path and same-text human-credential isolation for them.
 
