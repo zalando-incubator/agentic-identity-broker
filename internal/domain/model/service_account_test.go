@@ -172,8 +172,18 @@ func TestServiceAccount_CeilingContainsUnsupportedKind(t *testing.T) {
 }
 
 func TestServiceAccount_Narrowing(t *testing.T) {
-	account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Summary: CredentialSummary{Format: CredentialFormatSignedJWT}}
-	assert.Equal(t, NarrowingNone, account.Narrowing())
+	for format, want := range map[CredentialFormat]Narrowing{
+		CredentialFormatSignedJWT:                NarrowingNone,
+		CredentialFormatPrivateKey:               NarrowingScope,
+		CredentialFormatGoogleServiceAccountJSON: NarrowingScope,
+		CredentialFormatClientSecret:             NarrowingScope,
+		CredentialFormatPrivateKeyJWT:            NarrowingScope,
+		"":                                       NarrowingScope,
+		"opaque":                                 NarrowingScope,
+	} {
+		account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Summary: CredentialSummary{Format: format}}
+		assert.Equal(t, want, account.Narrowing(), "format %q", format)
+	}
 }
 
 func TestCredentialSummary_LogValue(t *testing.T) {

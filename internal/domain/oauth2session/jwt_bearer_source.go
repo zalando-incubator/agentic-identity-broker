@@ -43,9 +43,12 @@ func (s *JWTBearerSource) Token(ctx context.Context, account *model.ServiceAccou
 	case model.CredentialFormatSignedJWT:
 		return storedJWTToken(account, document.SignedJWT)
 	default:
-		return nil, fmt.Errorf("%w: unsupported credential document", ErrServiceAccountDecryption)
+		return nil, errUndecodableCredential
 	}
 }
+
+// errUndecodableCredential refuses a decrypted document that is not a usable credential of its account.
+var errUndecodableCredential = fmt.Errorf("%w: unsupported credential document", ErrServiceAccountDecryption)
 
 // decryptServiceAccountCredential decrypts and decodes the account's credential document. The
 // decrypted bytes are cleared before it returns.
@@ -61,7 +64,7 @@ func decryptServiceAccountCredential(ctx context.Context, encryptor ports.Encryp
 	document, err := model.DecodeServiceAccountCredential(plaintext)
 	clear(plaintext)
 	if err != nil {
-		return nil, fmt.Errorf("%w: unsupported credential document", ErrServiceAccountDecryption)
+		return nil, errUndecodableCredential
 	}
 	return document, nil
 }

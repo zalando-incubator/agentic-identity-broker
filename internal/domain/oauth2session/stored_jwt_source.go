@@ -1,7 +1,6 @@
 package oauth2session
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
@@ -12,7 +11,7 @@ import (
 // nothing.
 func storedJWTToken(account *model.ServiceAccount, credential *model.StoredSignedJWT) (*ServiceAccountToken, error) {
 	if credential.Use != model.CredentialUseAccessToken {
-		return nil, fmt.Errorf("%w: unsupported credential document", ErrServiceAccountDecryption)
+		return nil, errUndecodableCredential
 	}
 	var expiresAt = account.CredentialExpiresAt
 	if expiresAt != nil {

@@ -550,7 +550,8 @@ func TestAgentSubjectExchange_RefusesATokenThatExpiredBeforeTheResponse(t *testi
 	resolved := agentResolvedGrant(f, t)
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	provider := &tokenProviderDouble{result: &oauth2session.ServiceAccountTokenResult{
-		Token: oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer", ExpiresAt: &now},
+		Token:     oauth2session.ServiceAccountToken{AccessToken: model.NewPlaintextSecret("eyJ.stored.jwt"), TokenType: "Bearer", ExpiresAt: &now},
+		Narrowing: model.NarrowingNone,
 	}}
 	svc := f.exchangeService(t, provider, f.grants, func() time.Time { return now })
 	response, err := svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
@@ -559,6 +560,14 @@ func TestAgentSubjectExchange_RefusesATokenThatExpiredBeforeTheResponse(t *testi
 	require.ErrorAs(t, err, &exchangeErr)
 	assert.Equal(t, "access_denied", exchangeErr.Code())
 	assert.Equal(t, DetailAccountNotReady, exchangeErr.Diagnostic().Detail())
+
+	provider.result.Narrowing = model.NarrowingScope
+	response, err = svc.exchangeAgentSubject(context.Background(), resolved, ServiceRef{ID: resolved.Service.ID}, AuthorizationRef{})
+	require.Nil(t, response)
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, "server_error", exchangeErr.Code(), "a token the provider issued ran out on the way")
+	assert.Equal(t, DetailRefreshedTokenExpired, exchangeErr.Diagnostic().Detail())
+	assert.Equal(t, StageRefresh, exchangeErr.Diagnostic().Stage())
 
 	live := now.Add(500 * time.Millisecond)
 	provider.result.Token.ExpiresAt = &live

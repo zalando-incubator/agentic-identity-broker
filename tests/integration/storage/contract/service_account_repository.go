@@ -248,6 +248,45 @@ func RunServiceAccountRepository(t *testing.T, newStorage NewStorage) {
 		require.NoError(t, repo.Create(ctx, contractAccount(account.ServiceID, "platform-triage-bot")), "a rename frees the old name")
 	})
 
+	t.Run("reads return the last token request, and only a changed credential clears it", func(t *testing.T) {
+		st := newStorage(t)
+		repo := st.ServiceAccounts()
+		account := contractAccount(contractService(t, st), "platform-triage-bot")
+		require.NoError(t, repo.Create(ctx, account))
+		succeededAt := time.Now().UTC().Truncate(time.Microsecond)
+		failedAt, class := succeededAt.Add(time.Second), model.TokenRequestProviderRejected
+		require.NoError(t, st.ServiceAccountLastTokenRequests().RecordTokenSuccess(ctx, account.ServiceID, account.ID, 1, succeededAt))
+		require.NoError(t, st.ServiceAccountLastTokenRequests().RecordTokenFailure(ctx, account.ServiceID, account.ID, 1, failedAt, class))
+		want := model.ServiceAccountLastTokenRequest{SucceededAt: &succeededAt, FailedAt: &failedAt, FailureClass: &class}
+		assertReads := func(want model.ServiceAccountLastTokenRequest) {
+			byID, err := repo.Get(ctx, account.ServiceID, account.ID)
+			require.NoError(t, err)
+			assert.Equal(t, want, byID.LastTokenRequest)
+			byName, err := repo.GetByCanonicalID(ctx, account.ServiceID, "platform-triage-bot")
+			require.NoError(t, err)
+			assert.Equal(t, want, byName.LastTokenRequest)
+			listed, err := repo.ListByService(ctx, account.ServiceID)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			assert.Equal(t, want, listed[0].LastTokenRequest)
+		}
+		assertReads(want)
+
+		// The entity was read before the outcomes were recorded, so the update must not restore its
+		// empty facts.
+		account.Scopes = []string{"read"}
+		require.NoError(t, repo.Update(ctx, account, nil))
+		assertReads(want)
+		ceilings, err := st.ServiceAccountCeilings().GetCeilings(ctx, map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID})
+		require.NoError(t, err)
+		require.Len(t, ceilings, 1)
+		assert.False(t, ceilings[0].LastTokenRequest.Recorded(), "the ceiling reader reads no outcome")
+
+		account.Credential = model.NewEncryptedSecret([]byte("rotated ciphertext"))
+		require.NoError(t, repo.Update(ctx, account, nil))
+		assertReads(model.ServiceAccountLastTokenRequest{})
+	})
+
 	t.Run("update to a taken name is a canonical-ID conflict and changes nothing", func(t *testing.T) {
 		st := newStorage(t)
 		repo := st.ServiceAccounts()

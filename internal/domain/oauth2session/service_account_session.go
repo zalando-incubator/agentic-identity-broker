@@ -61,6 +61,8 @@ type ServiceAccountTokenResult struct {
 	Token       ServiceAccountToken
 	SessionID   id.SessionID
 	AccountKind model.ServiceAccountKind
+	// Narrowing is the account's narrowing. It tells a token the provider issued from a stored JWT.
+	Narrowing model.Narrowing
 	// ExcessScopes are the scopes the token carries beyond the effective scopes, sorted.
 	ExcessScopes []string
 }
@@ -174,7 +176,7 @@ func (s *ServiceAccountSessionService) ServiceAccountToken(ctx context.Context, 
 		return nil, errors.New("service-account token flight returned no result")
 	}
 	if s.expired(shared.Token.ExpiresAt) {
-		return nil, ErrServiceAccountNotReady
+		return nil, ExpiredServiceAccountToken(shared.Narrowing)
 	}
 	result := *shared
 	result.Token.Scopes = slices.Clone(shared.Token.Scopes)
@@ -232,7 +234,7 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 				return nil, err
 			}
 			if s.expired(token.ExpiresAt) {
-				return nil, ErrServiceAccountNotReady
+				return nil, ExpiredServiceAccountToken(account.Narrowing())
 			}
 			obtained = token
 			session, err := s.newSession(ctx, req, account, scopes, token)
@@ -268,8 +270,19 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 		Token:        *obtained,
 		SessionID:    stored.ID,
 		AccountKind:  account.Kind,
+		Narrowing:    account.Narrowing(),
 		ExcessScopes: excessScopes(obtained.Scopes, scopes),
 	}, nil
+}
+
+// ExpiredServiceAccountToken returns the error for a token that expired before release. An expired
+// stored JWT makes its account not ready; a token that the provider issued only ran out on the way,
+// and a retry obtains a new one.
+func ExpiredServiceAccountToken(narrowing model.Narrowing) error {
+	if narrowing == model.NarrowingNone {
+		return ErrServiceAccountNotReady
+	}
+	return NewOperationError(NewErrorMetadata(OperationServiceAccountToken, DetailRefreshedTokenExpired), ErrRefreshedTokenExpired)
 }
 
 // storedTokenReuse serves a stored JWT until its stated expiry, and without limit when it states
@@ -384,6 +397,7 @@ func (s *ServiceAccountSessionService) fromSession(ctx context.Context, session 
 		},
 		SessionID:    session.ID,
 		AccountKind:  account.Kind,
+		Narrowing:    account.Narrowing(),
 		ExcessScopes: excessScopes(session.Scope, scopes),
 	}, nil
 }

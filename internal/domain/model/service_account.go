@@ -129,15 +129,14 @@ func (a *ServiceAccount) StatusAt(now time.Time) (ServiceAccountStatus, *Service
 }
 
 // Narrowing derives from the credential format whether the broker can ask for less than the
-// ceiling. A stored signed JWT is handed out as it is, so it cannot be narrowed.
+// ceiling. A stored signed JWT is handed out as it is, so it cannot be narrowed. Every other
+// format, also an unknown one, gets the stricter reuse rule of a provider token.
 func (a *ServiceAccount) Narrowing() Narrowing {
-	if narrowing, ok := narrowingByFormat[a.Summary.Format]; ok {
-		return narrowing
+	if a.Summary.Format == CredentialFormatSignedJWT {
+		return NarrowingNone
 	}
-	return NarrowingNone
+	return NarrowingScope
 }
-
-var narrowingByFormat = map[CredentialFormat]Narrowing{CredentialFormatSignedJWT: NarrowingNone}
 
 // CeilingContains reports required scopes absent from the account ceiling.
 func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {

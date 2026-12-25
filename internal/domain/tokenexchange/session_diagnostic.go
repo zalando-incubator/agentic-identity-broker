@@ -3,23 +3,28 @@ package tokenexchange
 import (
 	"errors"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 )
 
 func sessionDiagnostic(err error) Diagnostic {
+	return sessionDiagnosticFor(id.SubjectCategoryHuman, err)
+}
+
+func sessionDiagnosticFor(category id.SubjectCategory, err error) Diagnostic {
 	var operationErr *oauth2session.OperationError
 	if !errors.As(err, &operationErr) {
-		return NewDiagnostic(StageSessionLookup, DetailInternalUnclassified)
+		return NewDiagnosticFor(category, StageSessionLookup, DetailInternalUnclassified)
 	}
 	metadata := operationErr.Metadata()
 	stage := StageSessionLookup
 	switch metadata.Operation() {
-	case oauth2session.OperationRefresh:
+	case oauth2session.OperationRefresh, oauth2session.OperationServiceAccountToken:
 		stage = StageRefresh
 	case oauth2session.OperationScopeValidation:
 		stage = StageScopeValidation
-	case oauth2session.OperationUnknown, oauth2session.OperationSessionLookup, oauth2session.OperationCodeExchange, oauth2session.OperationServiceAccountToken:
+	case oauth2session.OperationUnknown, oauth2session.OperationSessionLookup, oauth2session.OperationCodeExchange:
 	}
 	var detail FailureDetail
 	switch metadata.Detail() {
@@ -66,5 +71,5 @@ func sessionDiagnostic(err error) Diagnostic {
 	default:
 		detail = DetailInternalUnclassified
 	}
-	return NewDiagnostic(stage, detail)
+	return NewDiagnosticFor(category, stage, detail)
 }

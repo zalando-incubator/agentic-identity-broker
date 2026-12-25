@@ -548,6 +548,17 @@ func TestServiceAccountSession_TokenThatExpiredDuringRetrievalIsRefused(t *testi
 	require.ErrorIs(t, err, ErrServiceAccountNotReady)
 	assert.Nil(t, result)
 
+	f.account.Summary.Format = model.CredentialFormatPrivateKey
+	result, err = f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrRefreshedTokenExpired, "a token the provider issued ran out on the way")
+	assert.Nil(t, result)
+	var operationErr *OperationError
+	require.ErrorAs(t, err, &operationErr)
+	assert.Equal(t, OperationServiceAccountToken, operationErr.Metadata().Operation())
+	assert.Equal(t, DetailRefreshedTokenExpired, operationErr.Metadata().Detail())
+	assert.Zero(t, f.sessions.writes, "nothing is cached")
+	f.account.Summary.Format = model.CredentialFormatSignedJWT
+
 	live := f.now.Add(500 * time.Millisecond)
 	f.source.expiry = &live
 	f.sessions = newServiceAccountSessionRepoDouble()

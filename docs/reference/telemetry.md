@@ -51,8 +51,9 @@ Error status: whether the span can end with status `Error`.
 | [`jwks.fetch`](#jwksfetch) | Internal | `jwks` | Yes | Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call. |
 | [`oauth2.token_proxy`](#oauth2token_proxy) | Internal | `upstream` | Yes | Forwards a token request to the upstream authorization server and returns its response. |
 | [`oauth2session.background_refresh`](#oauth2sessionbackground_refresh) | Internal | `oauth2session` | No | Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh. |
-| [`oauth2session.service_account_acquire`](#oauth2sessionservice_account_acquire) | Internal | `oauth2session` | Yes | Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting. |
-| [`oauth2session.service_account_token`](#oauth2sessionservice_account_token) | Internal | `oauth2session` | Yes | Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session. |
+| [`oauth2session.service_account_acquire`](#oauth2sessionservice_account_acquire) | Internal | `oauth2session` | Yes | Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. For every credential except a stored JWT it includes the token request to the provider. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting. |
+| [`oauth2session.service_account_token`](#oauth2sessionservice_account_token) | Internal | `oauth2session` | Yes | Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session. The token source returns the stored JWT or requests a token from the provider. |
+| [`oauth2session.service_account_token_request`](#oauth2sessionservice_account_token_request) | Internal | `oauth2session` | Yes | Requests a token for a service account at the provider's token endpoint, once and without following a redirect. `error.type` is the detail of a failure. |
 | [`storage.add_protected_resource.thirdparty_provider`](#storageadd_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`. |
 | [`storage.append.domain_event`](#storageappenddomain_event) | Client | `storage` | Yes | Inserts a ledger row through the connection pool, outside the state-change transaction. |
 | [`storage.approve.tool_approval`](#storageapprovetool_approval) | Client | `storage` | Yes | Transitions a pending tool approval to approved in PostgreSQL. |
@@ -181,6 +182,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.mark_used.authorization_code`](#storagemark_usedauthorization_code) | Client | `storage` | Yes | Marks an unused authorization code as used. |
 | [`storage.mark_used.refresh_token_session`](#storagemark_usedrefresh_token_session) | Client | `storage` | Yes | Marks an unused refresh token session as used. |
 | [`storage.record_discovery_failure.thirdparty_provider`](#storagerecord_discovery_failurethirdparty_provider) | Client | `storage` | Yes | Records a failed metadata discovery of a third-party service at an expected version. A stale attempt is a `conflict`. |
+| [`storage.record_last_token_request.service_account`](#storagerecord_last_token_requestservice_account) | Client | `storage` | Yes | Stores the outcome of a service account's last token request without changing the account's version, unless the account changed or a later outcome is recorded. |
 | [`storage.remove_protected_resource.thirdparty_provider`](#storageremove_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Removes a protected resource from a third-party service and increments the service version. |
 | [`storage.rename_protected_resource.thirdparty_provider`](#storagerename_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Renames a protected resource of a third-party service and increments the service version. |
 | [`storage.resolve_canonical_id.capability`](#storageresolve_canonical_idcapability) | Client | `storage` | Yes | Looks up the capability ID of a canonical ID. |
@@ -523,7 +525,7 @@ Started in `internal/domain/oauth2session/background_refresh.go`.
 
 ### oauth2session.service_account_acquire
 
-Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
+Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. For every credential except a stored JWT it includes the token request to the provider. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
 
 Started in `internal/domain/oauth2session/service_account_session.go`.
 
@@ -533,13 +535,23 @@ Started in `internal/domain/oauth2session/service_account_session.go`.
 
 ### oauth2session.service_account_token
 
-Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session.
+Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session. The token source returns the stored JWT or requests a token from the provider.
 
 Started in `internal/domain/oauth2session/service_account_session.go`.
 
 | Attribute | Values |
 |---|---|
 | `error.type` | any `string` |
+
+### oauth2session.service_account_token_request
+
+Requests a token for a service account at the provider's token endpoint, once and without following a redirect. `error.type` is the detail of a failure.
+
+Started in `internal/domain/oauth2session/token_request.go`.
+
+| Attribute | Values |
+|---|---|
+| `error.type` | [`internal/domain/oauth2session.ErrorDetail`](#internaldomainoauth2sessionerrordetail) |
 
 ### storage.add_protected_resource.thirdparty_provider
 
@@ -2205,6 +2217,19 @@ Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.record_last_token_request.service_account
+
+Stores the outcome of a service account's last token request without changing the account's version, unless the account changed or a later outcome is recorded.
+
+Started in `internal/adapters/storage/postgres/service_account_last_token_request_repository.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `RecordTokenFailure`, `RecordTokenSuccess` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.remove_protected_resource.thirdparty_provider
 
 Removes a protected resource from a third-party service and increments the service version.
@@ -2958,19 +2983,19 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `access_token_expired` | The access token has expired and the session has no refresh token, so the user must reconnect to the service. |
 | `caller_canceled` | The request was canceled, or its deadline passed, before the session operation finished. A refresh that other requests share keeps running and reports its own result. |
 | `client_id_invalidated` | The service's client ID no longer matches the one that established the session, so the user must reconnect to the service. The session stays unusable even if the client ID changes back. |
-| `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. |
+| `configuration` | The service's OAuth2 registration is missing, invalid or incomplete, so fix the service configuration. For a service account it means that the service has no usable token endpoint or `resource` parameter. |
 | `credential_source_unavailable` | No credential files are configured for the service, the broker could not read them, or the recorded client ID is missing or differs from the configured one. A token exchange reports the client ID cases as `credential_identity_changed`. |
 | `decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `encryption_failed` | The broker could not encrypt new tokens from the provider before storing them, so check the encryption keys. Starting an authorization also logs it when the broker cannot encrypt the authorization state. |
 | `internal_unclassified` | The broker could not classify the failure into any other detail. |
 | `persistence_failed` | The broker could not save new tokens, or a recorded refresh rejection, to the session, so check the storage backend. The session sweep stops at this failure instead of counting it. |
-| `provider_client_rejected` | The provider answered with a 4xx `invalid_client` or `unauthorized_client` error, so fix the client credentials or the client registration of the service. |
-| `provider_rejected` | The provider's token endpoint refused the request with a 4xx error that is neither a client rejection nor a refresh `invalid_grant`. At the callback, this includes an authorization code that the provider no longer accepts. |
-| `provider_response_invalid` | The provider answered a refresh with a success status but a malformed or oversized body, or one without an access token. |
-| `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx, or signing the client assertion failed. The dependency is `signing` for the signing case. |
+| `provider_client_rejected` | The provider answered with a 4xx `invalid_client` or `unauthorized_client` error, so fix the client credentials or the client registration of the service, or the credential of the service account. |
+| `provider_rejected` | The provider's token endpoint refused the request with a 4xx error that is neither a client rejection nor a refresh `invalid_grant`. At the callback, this includes an authorization code that the provider no longer accepts. For a service account it includes `invalid_grant`. |
+| `provider_response_invalid` | The provider answered a refresh with a success status but a malformed or oversized body, or one without an access token. For a service account it also means a redirect, a token type other than `Bearer`, a lifetime of zero or less, or a token that lacks a requested scope. |
+| `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx, or signing the client assertion or a service account's assertion failed. The dependency is `signing` for the signing case. |
 | `refresh_rejected` | The provider answered a refresh with a 4xx `invalid_grant` error, now or earlier, so the user must reconnect to the service. The broker records the rejection and stops refreshing the session until the user reconnects. |
 | `refresh_unavailable` | A refresh was due or requested but the session has no refresh token, so the user must reconnect to the service; if the access token has already expired when a refresh is due, the detail is `access_token_expired` instead. |
-| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker released no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. It also means that a token the provider issued for a service account expired before the broker released it. |
 | `repository_unavailable` | The broker could not read or lock the stored session, or read the service registration, so check the storage backend. The session sweep stops at this failure instead of counting it. |
 | `session_changed` | The user reconnected to the service while the broker refreshed or checked the session, twice for a token release, so the broker used neither the old nor the new session. A retry uses the new session. It is not a storage failure. |
 | `session_missing` | No session is stored for the user and the service, so the user must connect to the service. The background refresh and the session sweep skip such sessions instead of counting a failure. |
@@ -2993,6 +3018,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `code_exchange` | Connecting the user to the service failed, while starting the authorization or while exchanging the authorization code on the callback. Token exchanges never report it. |
 | `refresh` | The broker could not renew the access token with the stored refresh token, or could not save the renewed tokens. |
 | `scope_validation` | Reserved and currently unused; a token exchange reports missing session scopes as `session_scope_insufficient` in `token_exchange.failure_detail`. |
+| `service_account_token` | The broker could not obtain a token from the provider for an agent's linked service account. |
 | `session_lookup` | The broker failed to read or decrypt the stored session of the user for the service, or found none. |
 | `unknown` | The broker could not tell which session operation failed; it comes with the `internal_unclassified` detail. |
 
@@ -3083,13 +3109,13 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `none` | The exchange or access evaluation succeeded, and broker spans and logs then leave out the failure detail. |
 | `opa_decision_invalid` | An OPA decision was undefined for the request or was not exactly one allow or deny object during third-party caller authorization or impersonation. Give the policy a default decision. Impersonation does not try later rules. |
 | `opa_evaluation_failed` | An OPA policy failed, raised a built-in error, or timed out during third-party caller authorization or impersonation. The request fails closed; impersonation does not try later rules. |
-| `provider_client_rejected` | The provider answered the refresh with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the service. |
-| `provider_rejected` | The provider refused the refresh with a 4xx error that is neither a client rejection nor `invalid_grant`. |
-| `provider_response_invalid` | The provider answered the refresh with a success status but a malformed or oversized body, or one without an access token. |
-| `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx during refresh, or signing the client assertion failed. |
+| `provider_client_rejected` | The provider answered the refresh, or the token request for a service account, with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the service, or the credential of the service account. |
+| `provider_rejected` | The provider refused the refresh with a 4xx error that is neither a client rejection nor `invalid_grant`, or refused the token request for a service account with a 4xx error that is no client rejection, including `invalid_grant`. |
+| `provider_response_invalid` | The provider answered the refresh with a success status but a malformed or oversized body, or one without an access token. For a service account it also means a redirect, a token type other than `Bearer`, a lifetime of zero or less, or a token that lacks a requested scope. |
+| `provider_unavailable` | The provider's token endpoint was unreachable, timed out or answered 429 or 5xx during refresh or a token request for a service account, or signing the assertion failed. |
 | `refresh_rejected` | The provider rejected the session's refresh token with `invalid_grant`, now or on an earlier refresh, so the user must reconnect the service. |
 | `refresh_unavailable` | The broker had to renew the access token but found no usable refresh token, so the user must reconnect the service. |
-| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. |
+| `refreshed_token_expired` | The access token of the unchanged session expired before the broker released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or slow refreshes, not to a reconnect. A retry renews the token. It also means that a token the provider issued for a service account expired before the broker released it. |
 | `request_malformed` | A parameter or the request body was missing, repeated or invalid, repeated `resource` values differ, an impersonation asked for a scope that the target agent does not allow, or the `context.agent` of an access evaluation does not match the subject token. |
 | `resource_ambiguous` | More than one registered service claims the requested resource; storage keeps each resource unique to one service, so the broker does not currently set it. |
 | `resource_missing` | The third-party exchange request had no `resource` parameter. |
@@ -3097,7 +3123,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `resource_unregistered` | No registered service lists the requested resource among its protected resources. |
 | `response_write_failed` | The broker could not encode or fully write its response to the client. |
 | `session_changed` | The user reconnected the service while the broker refreshed or checked the stored session, twice for a token release, so the broker returned no token from either session. A retry uses the new session. It is not a storage failure. |
-| `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. |
+| `session_configuration` | The service's OAuth2 registration is missing, invalid or incomplete for a refresh, or no key is configured to sign client assertions. For a service account it means that the service has no usable token endpoint or `resource` parameter. |
 | `session_decryption_failed` | The broker could not decrypt the session's stored tokens or the service's client secret, so check the encryption keys. |
 | `session_encryption_failed` | The broker could not encrypt the tokens from a refresh before storing them, so check the encryption keys. |
 | `session_missing` | The user has no stored session for the service, so the user must connect it through the `error_uri` of the `invalid_grant` response. |
@@ -3119,7 +3145,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `grant_authorization` | The broker was checking that the user's grant for the agent exists, has not expired and covers the requested service. |
 | `identity_resolution` | The broker was deriving identities and the subject category from token claims with CEL, or looking up the agent. |
 | `none` | The exchange or access evaluation succeeded, and broker spans and logs then leave out the failure stage. |
-| `refresh` | The broker was renewing the session's access token with its refresh token, or found that it cannot. |
+| `refresh` | The broker was requesting a token from the provider, or found that it cannot: a refresh for a user session, or a token request for an agent's linked service account. |
 | `request_validation` | The broker was checking the request's parameters or body, such as the grant type, token types, resource or audience. |
 | `resource_resolution` | The broker was looking up the registered service whose protected resources include the requested resource. An access evaluation also uses it while loading canonical service IDs. |
 | `response_write` | The broker was encoding or writing its response to the client. |
