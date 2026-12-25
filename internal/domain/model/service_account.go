@@ -138,9 +138,10 @@ func (a *ServiceAccount) Narrowing() Narrowing {
 	return NarrowingScope
 }
 
-// CeilingContains reports required scopes absent from the account ceiling.
+// CeilingContains reports required scopes absent from the account ceiling, compared literally for
+// both kinds.
 func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {
-	if a.Kind != ServiceAccountKindJWTBearer {
+	if a.Kind != ServiceAccountKindJWTBearer && a.Kind != ServiceAccountKindClientCredentials {
 		return nil, fmt.Errorf("ceiling containment: %w", ErrServiceAccountKindUnsupported)
 	}
 	var missing []string

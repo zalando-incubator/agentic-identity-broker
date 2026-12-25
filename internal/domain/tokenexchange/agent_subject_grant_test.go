@@ -423,7 +423,7 @@ func TestAgentSubjectResolve_EachRuleDeniesWithoutConsentLink(t *testing.T) {
 			f.ceilings.accounts[0].Scopes = []string{"write:repo"}
 		}, DetailAccountCeilingExceeded, agentDenialCeilingExceeded, true, true},
 		{"kind without grammar", func(f *agentSubjectFixture) {
-			f.ceilings.accounts[0].Kind = "client_credentials"
+			f.ceilings.accounts[0].Kind = "undefined"
 		}, DetailAccountKindUnsupported, agentDenialKindUnsupported, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -446,6 +446,39 @@ func TestAgentSubjectResolve_EachRuleDeniesWithoutConsentLink(t *testing.T) {
 			assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "a denial is never retried as a human request")
 		})
 	}
+}
+
+func TestAgentSubjectResolve_ClientCredentialsAccountWithinItsCeilingIsPermitted(t *testing.T) {
+	f := newAgentSubjectFixture(t)
+	f.ceilings.accounts[0].Kind = model.ServiceAccountKindClientCredentials
+	resolved, _, err := f.resolve(t, f.selfToken(t, nil))
+	require.NoError(t, err)
+	assert.Equal(t, f.accountID, resolved.Account.ID)
+
+	f.ceilings.accounts[0].Scopes = []string{"unrelated"}
+	_, _, err = f.resolve(t, f.selfToken(t, nil))
+	var exchangeErr *TokenExchangeError
+	require.ErrorAs(t, err, &exchangeErr)
+	assert.Equal(t, DetailAccountCeilingExceeded, exchangeErr.Diagnostic().Detail())
+}
+
+func TestAgentSubjectDenialDetailsAreTheOnesOfTheAgentSubjectDecision(t *testing.T) {
+	var denials []FailureDetail
+	for _, err := range []error{oauth2session.ErrServiceAccountGone, oauth2session.ErrServiceAccountCeilingExceeded,
+		oauth2session.ErrServiceAccountKindUnsupported, oauth2session.ErrServiceAccountNotReady, oauth2session.ErrServiceAccountDecryption,
+		oauth2session.ErrServiceAccountUnavailable, oauth2session.ExpiredServiceAccountToken(model.NarrowingScope)} {
+		if mapped := serviceAccountTokenError(err); mapped.Code() == "access_denied" {
+			denials = append(denials, mapped.Diagnostic().Detail())
+		}
+	}
+	for _, detail := range []oauth2session.ErrorDetail{oauth2session.DetailProviderUnavailable, oauth2session.DetailProviderClientRejected,
+		oauth2session.DetailProviderRejected, oauth2session.DetailProviderResponseInvalid, oauth2session.DetailConfiguration} {
+		err := oauth2session.NewOperationError(oauth2session.NewErrorMetadata(oauth2session.OperationServiceAccountToken, detail), errors.New("cause"))
+		mapped := serviceAccountTokenError(err)
+		assert.Equal(t, "server_error", mapped.Code(), "a failed token request is never a denial: %s", detail)
+		assert.Empty(t, mapped.ErrorURI())
+	}
+	assert.Equal(t, []FailureDetail{DetailAccountLinkMissing, DetailAccountCeilingExceeded, DetailAccountKindUnsupported, DetailAccountNotReady}, denials)
 }
 
 func TestAgentSubjectResolve_ScopeLessServicePassesTheCeilingButNeedsALink(t *testing.T) {

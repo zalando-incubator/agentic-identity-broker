@@ -146,16 +146,18 @@ func TestServiceAccount_CeilingContains(t *testing.T) {
 		{"empty requirements", []string{"read"}, []string{}, nil},
 		{"empty ceiling", nil, []string{"read"}, []string{"read"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Scopes: tc.ceiling}
-			before := append([]string(nil), account.Scopes...)
-			requiredBefore := append([]string(nil), tc.required...)
-			missing, err := account.CeilingContains(tc.required)
-			require.NoError(t, err)
-			assert.ElementsMatch(t, tc.missing, missing)
-			assert.Equal(t, before, account.Scopes, "containment does not reorder or mutate the ceiling")
-			assert.Equal(t, requiredBefore, append([]string(nil), tc.required...), "requirements stay unchanged")
-		})
+		for _, kind := range []ServiceAccountKind{ServiceAccountKindJWTBearer, ServiceAccountKindClientCredentials} {
+			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
+				account := &ServiceAccount{Kind: kind, Scopes: tc.ceiling}
+				before := append([]string(nil), account.Scopes...)
+				requiredBefore := append([]string(nil), tc.required...)
+				missing, err := account.CeilingContains(tc.required)
+				require.NoError(t, err)
+				assert.ElementsMatch(t, tc.missing, missing)
+				assert.Equal(t, before, account.Scopes, "containment does not reorder or mutate the ceiling")
+				assert.Equal(t, requiredBefore, append([]string(nil), tc.required...), "requirements stay unchanged")
+			})
+		}
 	}
 }
 

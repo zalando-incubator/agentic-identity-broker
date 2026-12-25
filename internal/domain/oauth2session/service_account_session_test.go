@@ -501,7 +501,7 @@ func TestServiceAccountSession_ExchangeTimeRefusals(t *testing.T) {
 	}{
 		{"account gone", func(f *serviceAccountSessionFixture) { delete(f.accounts.accounts, f.account.ID) }, ErrServiceAccountGone},
 		{"ceiling lowered on the full account", func(f *serviceAccountSessionFixture) { f.account.Scopes = []string{"write"} }, ErrServiceAccountCeilingExceeded},
-		{"unknown kind", func(f *serviceAccountSessionFixture) { f.account.Kind = "client_credentials" }, ErrServiceAccountKindUnsupported},
+		{"unknown kind", func(f *serviceAccountSessionFixture) { f.account.Kind = "undefined" }, ErrServiceAccountKindUnsupported},
 		{"stored JWT expired", func(f *serviceAccountSessionFixture) {
 			expired := f.now
 			f.account.CredentialExpiresAt = &expired
