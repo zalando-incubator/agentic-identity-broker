@@ -205,7 +205,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 ### Implementation for User Story 2
 
 - [X] T070 [US2] Implement the `private_key` path in `internal/domain/oauth2session/jwt_bearer_source.go`: the JWT-bearer request takes an assertion string from a function value, which today signs with the account's key; refuse a document whose format differs from the summary's or does not belong to the kind (R10, R11; FR-018, FR-023)
-- [ ] T071 [US2] Run `just check`, `just test` and the specs of Scenarios 2.1–2.3 and 4.6
+- [X] T071 [US2] Run `just check`, `just test` and the specs of Scenarios 2.1–2.3 and 4.6
 
 **Checkpoint**: The generic signing path works end to end
 
@@ -220,13 +220,13 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 ### Tests for User Story 1
 
 - [X] T072 [P] [US1] Extend `internal/domain/oauth2session/jwt_bearer_source_test.go` with the Google request of contracts/token-request.md § 2: RS256, `kid` = `private_key_id`, `iss` = `client_email`, `aud` = `token_uri` as one string, `scope` claim, no `sub`, no `scope` parameter, request sent to `token_uri` (FR-018)
-- [ ] T073 [P] [US1] Write tests in `internal/domain/storage/user_session_test.go` and `internal/domain/oauth2session/service_account_session_test.go` for the reuse rule of data-model.md `Service Account Session`, Reuse rule: per narrowing, the 60 s margin, a token without a stated lifetime handed out and not stored with an existing row left as it is, concurrent requests sharing one token request, two agents on one account never sharing a session; over three simulated hours with one-hour tokens, no expired token and one token request per renewal (FR-024, FR-025; SR-006; SC-003, SC-004)
+- [X] T073 [P] [US1] Write tests in `internal/domain/storage/user_session_test.go` and `internal/domain/oauth2session/service_account_session_test.go` for the reuse rule of data-model.md `Service Account Session`, Reuse rule: per narrowing, the 60 s margin, a token without a stated lifetime handed out and not stored with an existing row left as it is, concurrent requests sharing one token request, two agents on one account never sharing a session; over three simulated hours with one-hour tokens, no expired token and one token request per renewal (FR-024, FR-025; SR-006; SC-003, SC-004)
 
 ### Implementation for User Story 1
 
 - [X] T074 [US1] Implement the Google path in `internal/domain/oauth2session/jwt_bearer_source.go`, parsing the stored JSON with `ParseGoogleServiceAccountKey` for each request (R5, R10)
-- [ ] T075 [US1] Select the reuse rule from the account's narrowing, and hand out a token without a stated lifetime without storing a session, in `internal/domain/oauth2session/service_account_session.go`, for data-model.md `Service Account Session.RequestedScopes` and `Service Account Session.AccessTokenExpiresAt` (R13; FR-025)
-- [ ] T076 [US1] Run `just check`, `just test` and the specs of `tests/e2e/service_account_google_assertion_test.go`
+- [X] T075 [US1] Select the reuse rule from the account's narrowing, and hand out a token without a stated lifetime without storing a session, in `internal/domain/oauth2session/service_account_session.go`, for data-model.md `Service Account Session.RequestedScopes` and `Service Account Session.AccessTokenExpiresAt` (R13; FR-025)
+- [X] T076 [US1] Run `just check`, `just test` and the specs of `tests/e2e/service_account_google_assertion_test.go`
 
 **Checkpoint**: Journey 1, steps 2 to 11, works
 
@@ -247,7 +247,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 - [X] T079 [US3] Implement `ClientCredentialsSource` in `internal/domain/oauth2session/client_credentials_source.go` with a one-method service reader, the form-encoded Basic credentials of RFC 6749 §2.3.1, the client assertion of R10, the URL rule of R6 before every request, the service parameters of R11, the client choice of T004b and the format check of R11 (R6, R11; D8; FR-019, SR-003, SR-007)
 - [X] T080 [US3] Apply the literal comparison to `client_credentials` in `ServiceAccount.CeilingContains` in `internal/domain/model/service_account.go`, for data-model.md `Service Account.Scopes` (R17; FR-030)
-- [ ] T081 [US3] Run `just check`, `just test` and the specs of `tests/e2e/service_account_client_credentials_test.go`
+- [X] T081 [US3] Run `just check`, `just test` and the specs of `tests/e2e/service_account_client_credentials_test.go`
 
 **Checkpoint**: Both kinds and all five formats work
 
@@ -261,15 +261,15 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Tests for User Story 5
 
-- [ ] T082 [P] [US5] Extend `internal/domain/oauth2session/service_account_session_test.go`: a failed source leaves the session and caches nothing; a success and a failure are each recorded once per acquisition with the account version and the class of R16; a failed recording writes the `Warn` record of contracts/observability.md § 3 and does not change the result; nothing is recorded for `signed_jwt`; excess scopes from a provider's `scope`; the exact key set of `session.service_account.obtained` for a stored token and, without `session_id`, for a token without a stated lifetime; nothing recorded for a token that could not be stored or expired before release; the source is not called when the ceiling, link or status check refuses or a reusable session exists (FR-015, FR-017, FR-022, FR-026, FR-032)
-- [ ] T083 [P] [US5] Write tests in `internal/adapters/http/enduser/oauth2_token_test.go` for each failure class: the exact key set of the exchange record of contracts/observability.md § 2, level `Error`, the constant error body, and the absence of the assertion, the client assertion and the provider's description and body; no failure class yields a denial code, an `error_uri` or a `subject_category` (FR-028, FR-029, FR-032; SR-008)
-- [ ] T084 [P] [US5] Write tests in `internal/domain/thirdparty/service_account_service_test.go` and `internal/adapters/http/handlers/admin/service_accounts_handler_test.go`: `last_token_request` rendered for each state of data-model.md `Last Token Request`, omitted without facts, and the derived status unchanged by a failure (FR-014, FR-015; API-005)
+- [X] T082 [P] [US5] Extend `internal/domain/oauth2session/service_account_session_test.go`: a failed source leaves the session and caches nothing; a success and a failure are each recorded once per acquisition with the account version and the class of R16; a failed recording writes the `Warn` record of contracts/observability.md § 3 and does not change the result; nothing is recorded for `signed_jwt`; excess scopes from a provider's `scope`; the exact key set of `session.service_account.obtained` for a stored token and, without `session_id`, for a token without a stated lifetime; nothing recorded for a token that could not be stored or expired before release; the source is not called when the ceiling, link or status check refuses or a reusable session exists (FR-015, FR-017, FR-022, FR-026, FR-032)
+- [X] T083 [P] [US5] Write tests in `internal/adapters/http/enduser/oauth2_token_test.go` for each failure class: the exact key set of the exchange record of contracts/observability.md § 2, level `Error`, the constant error body, and the absence of the assertion, the client assertion and the provider's description and body; no failure class yields a denial code, an `error_uri` or a `subject_category` (FR-028, FR-029, FR-032; SR-008)
+- [X] T084 [P] [US5] Write tests in `internal/domain/thirdparty/service_account_service_test.go` and `internal/adapters/http/handlers/admin/service_accounts_handler_test.go`: `last_token_request` rendered for each state of data-model.md `Last Token Request`, omitted without facts, and the derived status unchanged by a failure (FR-014, FR-015; API-005)
 
 ### Implementation for User Story 5
 
-- [ ] T085 [US5] Record the last-token-request fact in `acquire` of `internal/domain/oauth2session/service_account_session.go`, after `obtain` returns and outside the session transaction, with the time taken when `obtain` returns, best effort with the `Warn` record; map the error to the class with one function that follows the table of contracts/observability.md § 4 (R16; D2)
-- [ ] T086 [US5] Carry `LastTokenRequest` through `ServiceAccountView` in `internal/domain/thirdparty/service_account_service.go` and render `last_token_request` in `internal/adapters/http/handlers/admin/service_accounts_handler.go` (API-005)
-- [ ] T087 [US5] Run `just check`, `just test` and the specs of `tests/e2e/service_account_token_request_failures_test.go`
+- [X] T085 [US5] Record the last-token-request fact in `acquire` of `internal/domain/oauth2session/service_account_session.go`, after `obtain` returns and outside the session transaction, with the time taken when `obtain` returns, best effort with the `Warn` record; map the error to the class with one function that follows the table of contracts/observability.md § 4 (R16; D2)
+- [X] T086 [US5] Carry `LastTokenRequest` through `ServiceAccountView` in `internal/domain/thirdparty/service_account_service.go` and render `last_token_request` in `internal/adapters/http/handlers/admin/service_accounts_handler.go` (API-005)
+- [X] T087 [US5] Run `just check`, `just test` and the specs of `tests/e2e/service_account_token_request_failures_test.go`
 
 **Checkpoint**: All 27 scenarios pass
 

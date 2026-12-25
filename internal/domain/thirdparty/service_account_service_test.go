@@ -928,6 +928,40 @@ func TestServiceAccountService_Status(t *testing.T) {
 	assert.Empty(t, h.records(t), "reads log nothing")
 }
 
+func TestServiceAccountService_StatusCarriesTheLastTokenRequest(t *testing.T) {
+	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	succeeded := model.ServiceAccountLastTokenRequest{SucceededAt: &at}
+	failed := model.ServiceAccountLastTokenRequest{SucceededAt: &at, FailedAt: new(at.Add(time.Hour)), FailureClass: new(model.TokenRequestProviderRejected)}
+	key := saECPEM(t)
+	for _, tc := range []struct {
+		name   string
+		input  *model.ServiceAccountCredentialInput
+		stored model.ServiceAccountLastTokenRequest
+		want   *model.ServiceAccountLastTokenRequest
+	}{
+		{"no request yet", saPrivateKeyInput(key), model.ServiceAccountLastTokenRequest{}, nil},
+		{"last request succeeded", saPrivateKeyInput(key), succeeded, &succeeded},
+		{"last request failed", saPrivateKeyInput(key), failed, &failed},
+		{"stored JWT", credentialInput(saJWT(t, "k", map[string]any{"iss": "x"})), failed, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newSAHarness(t)
+			request := h.createRequest("a", "")
+			request.Credential = tc.input
+			created, err := h.service.Create(context.Background(), saOperator, h.serviceID, request)
+			require.NoError(t, err)
+			h.repo.accounts[created.Account.ID].LastTokenRequest = tc.stored
+
+			view, err := h.service.Status(context.Background(), h.serviceID, created.Account.ID)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, view.LastTokenRequest)
+			assert.Equal(t, model.ServiceAccountStatusReady, view.Status, "a failed token request does not change the derived status")
+			assert.Nil(t, view.FailureReason)
+		})
+	}
+}
+
 // ---- User Story 5: Delete ----
 
 func TestServiceAccountService_Delete(t *testing.T) {

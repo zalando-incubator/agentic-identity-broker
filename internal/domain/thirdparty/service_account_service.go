@@ -78,6 +78,9 @@ type ServiceAccountView struct {
 	Status        model.ServiceAccountStatus
 	FailureReason *model.ServiceAccountFailureReason
 	Narrowing     model.Narrowing
+	// LastTokenRequest is nil until a token request with the current credential has an outcome,
+	// and always for a stored JWT. It takes no part in Status.
+	LastTokenRequest *model.ServiceAccountLastTokenRequest
 }
 
 // ServiceAccountService manages service accounts of third-party services. It encrypts each
@@ -426,7 +429,11 @@ func decodeClientSecret(document []byte) (string, error) {
 
 func (s *ServiceAccountService) view(account *model.ServiceAccount, now time.Time) *ServiceAccountView {
 	status, reason := account.StatusAt(now)
-	return &ServiceAccountView{Account: account, Status: status, FailureReason: reason, Narrowing: account.Narrowing()}
+	view := &ServiceAccountView{Account: account, Status: status, FailureReason: reason, Narrowing: account.Narrowing()}
+	if view.Narrowing != model.NarrowingNone && account.LastTokenRequest.Recorded() {
+		view.LastTokenRequest = &account.LastTokenRequest
+	}
+	return view
 }
 
 func (s *ServiceAccountService) auditArgs(event string, operator id.Principal, account *model.ServiceAccount) []any {

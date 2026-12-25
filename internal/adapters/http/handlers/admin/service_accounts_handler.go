@@ -256,7 +256,20 @@ func (h *ServiceAccountsHandler) Status(w http.ResponseWriter, r *http.Request) 
 	if expiry := view.Account.CredentialExpiresAt; expiry != nil {
 		response.CredentialExpiresAt = new(expiry.UTC().Format(time.RFC3339))
 	}
+	if last := view.LastTokenRequest; last != nil {
+		response.LastTokenRequest = &serviceAccountLastTokenRequestResponse{SucceededAt: optionalTime(last.SucceededAt), FailedAt: optionalTime(last.FailedAt)}
+		if last.FailureClass != nil {
+			response.LastTokenRequest.FailureClass = new(string(*last.FailureClass))
+		}
+	}
 	h.writeJSON(w, http.StatusOK, response)
+}
+
+func optionalTime(at *time.Time) *string {
+	if at == nil {
+		return nil
+	}
+	return new(at.UTC().Format(time.RFC3339))
 }
 
 func (h *ServiceAccountsHandler) operator(w http.ResponseWriter, r *http.Request) (id.Principal, bool) {

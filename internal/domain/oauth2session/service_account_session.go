@@ -58,7 +58,8 @@ type ServiceAccountTokenRequest struct {
 
 // ServiceAccountTokenResult is the token handed out for an agent-subject exchange.
 type ServiceAccountTokenResult struct {
-	Token       ServiceAccountToken
+	Token ServiceAccountToken
+	// SessionID is zero for a token without a stated lifetime, which is not stored.
 	SessionID   id.SessionID
 	AccountKind model.ServiceAccountKind
 	// Narrowing is the account's narrowing. It tells a token the provider issued from a stored JWT.
@@ -200,24 +201,89 @@ func (s *ServiceAccountSessionService) acquire(ctx context.Context, origin trace
 		}
 		span.End()
 	}()
-	return s.obtain(ctx, req, account, source, scopes)
+	result, obtained, err := s.obtain(ctx, req, account, source, scopes)
+	s.recordTokenRequest(ctx, account, obtained, err)
+	return result, err
 }
 
+// recordTokenRequest records the outcome of a token request for diagnosis. It never changes the
+// result of the acquisition. A reused session, a stored JWT and a broker storage failure are no
+// outcome of a token request.
+func (s *ServiceAccountSessionService) recordTokenRequest(ctx context.Context, account *model.ServiceAccount, obtained bool, outcome error) {
+	if account.Narrowing() == model.NarrowingNone {
+		return
+	}
+	at := s.now().UTC()
+	var err error
+	if class, failed := tokenRequestFailureClass(outcome); failed {
+		err = s.outcomes.RecordTokenFailure(ctx, account.ServiceID, account.ID, account.Version, at, class)
+	} else if outcome == nil && obtained {
+		err = s.outcomes.RecordTokenSuccess(ctx, account.ServiceID, account.ID, account.Version, at)
+	}
+	if err == nil {
+		return
+	}
+	kind := storage.ErrorKindUnknown
+	var storageErr *storage.StorageError
+	if errors.As(err, &storageErr) {
+		kind = storageErr.Kind
+	}
+	s.logger.WarnContext(ctx, "service-account last token request not recorded",
+		slog.String("event", "session.service_account.last_token_request_not_recorded"),
+		slog.String("service_id", account.ServiceID.String()),
+		slog.String("service_account_id", account.ID.String()),
+		slog.String("error_kind", string(kind)),
+	)
+}
+
+// tokenRequestFailureClass maps the error of an acquisition to the class shown on the status
+// resource. It reports false when the error is not a failed token request.
+func tokenRequestFailureClass(err error) (model.TokenRequestFailureClass, bool) {
+	if errors.Is(err, ErrServiceAccountDecryption) {
+		return model.TokenRequestCredentialUnreadable, true
+	}
+	var operationErr *OperationError
+	if !errors.As(err, &operationErr) || operationErr.Metadata().Operation() != OperationServiceAccountToken {
+		return "", false
+	}
+	if operationErr.Metadata().Dependency() == DependencySigning {
+		return model.TokenRequestSigningFailed, true
+	}
+	switch operationErr.Metadata().Detail() {
+	case DetailProviderUnavailable:
+		return model.TokenRequestProviderUnavailable, true
+	case DetailProviderClientRejected:
+		return model.TokenRequestProviderClientRejected, true
+	case DetailProviderRejected:
+		return model.TokenRequestProviderRejected, true
+	case DetailProviderResponseInvalid:
+		return model.TokenRequestProviderResponseInvalid, true
+	case DetailConfiguration:
+		return model.TokenRequestConfiguration, true
+	default:
+		return "", false
+	}
+}
+
+// obtain reuses the session or obtains a token under the session lock. It reports whether the
+// source returned the token.
 func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAccountTokenRequest, account *model.ServiceAccount,
-	source TokenSource, scopes []string) (*ServiceAccountTokenResult, error) {
+	source TokenSource, scopes []string) (*ServiceAccountTokenResult, bool, error) {
+	reuse := sessionReuseRule(account.Narrowing())
 	current, err := s.sessions.FindByAgentAndService(ctx, req.AgentID, req.ServiceID)
 	if err != nil && !errors.Is(err, ports.ErrNotFound) {
-		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailRepositoryUnavailable), err)
+		return nil, false, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailRepositoryUnavailable), err)
 	}
-	if err == nil && current.Reusable(account.ID, account.Version, scopes, storedTokenReuse, s.now()) {
-		return s.fromSession(ctx, current, account, scopes)
+	if err == nil && current.Reusable(account.ID, account.Version, scopes, reuse, s.now()) {
+		result, err := s.fromSession(ctx, current, account, scopes)
+		return result, false, err
 	}
 
 	var obtained *ServiceAccountToken
-	replaced := false
+	cached, replaced := false, false
 	stored, err := s.sessions.WithLockedServiceAccountSession(ctx, req.AgentID, req.ServiceID,
 		func(ctx context.Context, locked *storage.UserSession) (*storage.UserSession, error) {
-			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, storedTokenReuse, s.now()) {
+			if locked != nil && locked.Reusable(account.ID, account.Version, scopes, reuse, s.now()) {
 				return nil, nil
 			}
 			if newerAccountVersion(locked, account) {
@@ -237,42 +303,50 @@ func (s *ServiceAccountSessionService) obtain(ctx context.Context, req ServiceAc
 				return nil, ExpiredServiceAccountToken(account.Narrowing())
 			}
 			obtained = token
+			if token.ExpiresAt == nil && !reuse.WithoutExpiry {
+				return nil, nil
+			}
 			session, err := s.newSession(ctx, req, account, scopes, token)
 			if err != nil {
 				return nil, err
 			}
-			replaced = locked != nil
+			cached, replaced = true, locked != nil
 			return session, nil
 		})
 	if err != nil {
 		var operationErr *OperationError
 		if errors.As(err, &operationErr) || isServiceAccountDenial(err) || errors.Is(err, ErrServiceAccountDecryption) ||
 			errors.Is(err, ErrServiceAccountUnavailable) {
-			return nil, err
+			return nil, false, err
 		}
-		return nil, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailPersistenceFailed), err)
+		return nil, false, NewOperationError(NewErrorMetadata(OperationSessionLookup, DetailPersistenceFailed), err)
 	}
 	if obtained == nil {
-		return s.fromSession(ctx, stored, account, scopes)
+		result, err := s.fromSession(ctx, stored, account, scopes)
+		return result, false, err
 	}
-	s.logger.InfoContext(ctx, "service-account session obtained",
+	result := &ServiceAccountTokenResult{
+		Token:        *obtained,
+		AccountKind:  account.Kind,
+		Narrowing:    account.Narrowing(),
+		ExcessScopes: excessScopes(obtained.Scopes, scopes),
+	}
+	record := []slog.Attr{
 		slog.String("event", "session.service_account.obtained"),
 		slog.String("subject_category", string(id.SubjectCategoryAgent)),
 		slog.String("agent_id", req.AgentID.String()),
 		slog.String("service_id", req.ServiceID.String()),
 		slog.String("service_account_id", account.ID.String()),
-		slog.String("session_id", stored.ID.String()),
 		slog.String("service_account_kind", string(account.Kind)),
 		slog.Bool("replaced", replaced),
 		slog.String("triggered_by", "on_demand"),
-	)
-	return &ServiceAccountTokenResult{
-		Token:        *obtained,
-		SessionID:    stored.ID,
-		AccountKind:  account.Kind,
-		Narrowing:    account.Narrowing(),
-		ExcessScopes: excessScopes(obtained.Scopes, scopes),
-	}, nil
+	}
+	if cached {
+		result.SessionID = stored.ID
+		record = append(record, slog.String("session_id", stored.ID.String()))
+	}
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "service-account session obtained", record...)
+	return result, true, nil
 }
 
 // ExpiredServiceAccountToken returns the error for a token that expired before release. An expired
@@ -285,9 +359,19 @@ func ExpiredServiceAccountToken(narrowing model.Narrowing) error {
 	return NewOperationError(NewErrorMetadata(OperationServiceAccountToken, DetailRefreshedTokenExpired), ErrRefreshedTokenExpired)
 }
 
-// storedTokenReuse serves a stored JWT until its stated expiry, and without limit when it states
-// none.
-var storedTokenReuse = storage.SessionReuseRule{WithoutExpiry: true}
+// providerTokenMargin is the remaining lifetime a cached provider token must exceed, so that a
+// token handed out stays valid long enough to be used.
+const providerTokenMargin = 60 * time.Second
+
+// sessionReuseRule serves a stored JWT until its stated expiry, and without limit when it states
+// none. A token that the provider issued is renewed before it expires, and one without a stated
+// lifetime is never reused.
+func sessionReuseRule(narrowing model.Narrowing) storage.SessionReuseRule {
+	if narrowing == model.NarrowingNone {
+		return storage.SessionReuseRule{WithoutExpiry: true}
+	}
+	return storage.SessionReuseRule{Margin: providerTokenMargin}
+}
 
 // newerAccountVersion reports whether the cached session came from a later version of the same
 // account than the one this request read, so replacing it would cache a superseded credential.

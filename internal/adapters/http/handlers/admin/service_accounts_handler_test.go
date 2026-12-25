@@ -578,6 +578,31 @@ func TestServiceAccountsHandler_NewCredentialFormats(t *testing.T) {
 			assert.JSONEq(t, `{"status":"ready","failure_reason":null,"credential_expires_at":null}`, status.Body.String())
 		})
 	}
+	t.Run("last token request", func(t *testing.T) {
+		accounts, ok := h.repo.ServiceAccountRepository.(*adminServiceAccountRepository)
+		require.True(t, ok)
+		at := time.Date(2026, 12, 23, 9, 0, 0, 5, time.FixedZone("CET", 3600))
+		for _, tc := range []struct {
+			name string
+			last model.ServiceAccountLastTokenRequest
+			want string
+		}{
+			{"succeeded", model.ServiceAccountLastTokenRequest{SucceededAt: &at}, `{"succeeded_at":"2026-12-23T08:00:00Z","failed_at":null,"failure_class":null}`},
+			{"failed after a success", model.ServiceAccountLastTokenRequest{SucceededAt: &at, FailedAt: new(at.Add(time.Hour)), FailureClass: new(model.TokenRequestProviderClientRejected)},
+				`{"succeeded_at":"2026-12-23T08:00:00Z","failed_at":"2026-12-23T09:00:00Z","failure_class":"provider_client_rejected"}`},
+			{"failed only", model.ServiceAccountLastTokenRequest{FailedAt: &at, FailureClass: new(model.TokenRequestSigningFailed)},
+				`{"succeeded_at":null,"failed_at":"2026-12-23T08:00:00Z","failure_class":"signing_failed"}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				for accountID, account := range accounts.accounts {
+					account.LastTokenRequest = tc.last
+					accounts.accounts[accountID] = account
+				}
+				status := h.do(t, http.MethodGet, h.path("company-platform", "/client-secret/status"), saTestOperator, nil, "")
+				assert.JSONEq(t, `{"status":"ready","failure_reason":null,"credential_expires_at":null,"last_token_request":`+tc.want+`}`, status.Body.String())
+			})
+		}
+	})
 	for _, tc := range []struct{ name, kind, credential, code, message string }{
 		{"unknown member", "client_credentials", `{"format":"client_secret","client_id":"c","client_secret":"SENTINEL","scope":"x"}`, "invalid request body", invalidServiceAccountBody},
 		{"member of another type", "client_credentials", `{"format":"client_secret","client_id":7,"client_secret":"SENTINEL"}`, "invalid request body", invalidServiceAccountBody},
