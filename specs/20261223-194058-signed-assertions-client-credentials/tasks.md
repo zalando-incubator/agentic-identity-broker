@@ -64,7 +64,7 @@
 
 ### Phase 2b: Configuration Design [MANDATORY]
 
-- [ ] T012 Confirm that no configuration key is added and record it in the PR description (CFG-001; R9)
+- [X] T012 Confirm that no configuration key is added and record it in the PR description (CFG-001; R9)
 - [X] T013 [P] State in `docs/configuration.md` and in the comments of the files under `examples/config/` that set them that `oauth2_authorization_server.proxy.upstream_timeout` also bounds service-account token requests and that `security.skip_thirdparty_https_validation` also applies to token endpoints stored with a service-account credential (CFG-001; FR-033; R6, R9)
 - [X] T014 Verify that `charts/agentic-identity-broker/` needs no change, because no parameter of a chart-managed workload changes (Principle VII)
 
@@ -92,13 +92,13 @@
 
 ### Approval gate
 
-- [ ] T022 Record the maintainer's approval of A1, A2, D1 to D7, S1 and ADR1 of plan.md § Approval Items (given on 2026-12-23) and the confirmation of the later revisions of D2, D6, SR-002 and SR-003 (given on 2026-12-24) and of D8 to D10 and the extended ADR1 (given on 2026-12-24) in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently later (Principles IV, X)
+- [X] T022 Record the maintainer's approval of A1, A2, D1 to D7, S1 and ADR1 of plan.md § Approval Items (given on 2026-12-23) and the confirmation of the later revisions of D2, D6, SR-002 and SR-003 (given on 2026-12-24) and of D8 to D10 and the extended ADR1 (given on 2026-12-24) in the PR description, and revise the affected contract, ADR and tasks if an item is decided differently later (Principles IV, X)
 
 ### Phase 2g, continued
 
 - [X] T023 [P] Amend `coding-standards/LOGGING.md` § 6.2 with the row of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D5; Principle XV)
 - [X] T024 [P] Add to `docs/reference/token-exchange.md` the widened description of stage `refresh`, the operation value `service_account_token`, the agent-subject recovery target and the table of failure classes and exchange details of contracts/observability.md § 4, and add the descriptions of the two new spans and the changed descriptions of `oauth2session.service_account_token` and `oauth2session.service_account_acquire` to `docs/reference/telemetry-descriptions.yaml` (FR-027, FR-032)
-- [ ] T025 List in the PR description each credential-handling path (key and secret decryption, assertion signing, the token request, session encryption) and each record that needs a safety test, as contracts/observability.md § 7 requires (SR-002, SR-003)
+- [X] T025 List in the PR description each credential-handling path (key and secret decryption, assertion signing, the token request, session encryption) and each record that needs a safety test, as contracts/observability.md § 7 requires (SR-002, SR-003)
 
 **Checkpoint**: Observability design checked against the standards
 
@@ -288,59 +288,59 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 ### Design Preconditions Verification [MANDATORY]
 
-- [ ] T092 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
-- [ ] T093 Verify that the glossaries of `ARCHITECTURE.md` and `AGENTS.md` hold the five new and ten revised terms (Principle V)
-- [ ] T094 Verify that no configuration key was added and that `examples/config/README.md` needs no new reference (Principle VII)
-- [ ] T095 Verify that both OpenAPI documents hold the design at `4.5.0` and `3.3.2` (Principles IV, X)
-- [ ] T096 Verify that the PR description references the maintainer's approval of the items of T022 (Principle X)
-- [ ] T097 Verify that migration `066` is the only schema change and is documented (Principle IX)
-- [ ] T098 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded assertions (Principle XIV)
-- [ ] T099 Verify that all 27 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
-- [ ] T100 Verify that every new log event and span is in contracts/observability.md and that no metric instrument was added (Principle XV)
+- [X] T092 Verify that every task traces to a requirement, a scenario or a binding constraint (Feature Scope & Deferred Findings)
+- [X] T093 Verify that the glossaries of `ARCHITECTURE.md` and `AGENTS.md` hold the five new and ten revised terms (Principle V)
+- [X] T094 Verify that no configuration key was added and that `examples/config/README.md` needs no new reference (Principle VII)
+- [X] T095 Verify that both OpenAPI documents hold the design at `4.5.0` and `3.3.2` (Principles IV, X)
+- [X] T096 Verify that the PR description references the maintainer's approval of the items of T022 (Principle X)
+- [X] T097 Verify that migration `066` is the only schema change and is documented (Principle IX)
+- [X] T098 Verify that spec.md's journeys link to their scenarios and agree with the OpenAPI documents, including decoded assertions (Principle XIV)
+- [X] T099 Verify that all 27 scenarios have an E2E spec with realistic expectations and no `XIt`, `PIt`, `Skip()` or red-phase comment (Principle XIII)
+- [X] T100 Verify that every new log event and span is in contracts/observability.md and that no metric instrument was added (Principle XV)
 
 ### Implementation Phase Verification [MANDATORY]
 
 **Feature Scope**:
-- [ ] T101 Verify that no unrelated remediation was added and that approved issue URLs appear only under Future Work (Feature Scope & Deferred Findings)
+- [X] T101 Verify that no unrelated remediation was added and that approved issue URLs appear only under Future Work (Feature Scope & Deferred Findings)
 
 **API & Documentation** (Principles IV, X):
-- [ ] T102 [P] Verify that the handlers match the OpenAPI documents exactly, including every validation message and example; run `just openapi-validate` and `just openapi-routes`
-- [ ] T103 [P] Verify that `docs/reference/api.md` and `docs/api/enduser-api.md` match the documents
+- [X] T102 [P] Verify that the handlers match the OpenAPI documents exactly, including every validation message and example; run `just openapi-validate` and `just openapi-routes`
+- [X] T103 [P] Verify that `docs/reference/api.md` and `docs/api/enduser-api.md` match the documents
 
 **Architecture & Documentation** (Principle II):
-- [ ] T104 Verify that `ARCHITECTURE.md` describes the token request, the kinds and formats, renewal and the storage change
-- [ ] T105 [P] Verify that the ADR in `adrs/` has status Accepted and agrees with the implementation; revise it in this PR where they differ
+- [X] T104 Verify that `ARCHITECTURE.md` describes the token request, the kinds and formats, renewal and the storage change
+- [X] T105 [P] Verify that the ADR in `adrs/` has status Accepted and agrees with the implementation; revise it in this PR where they differ
 
 **Configuration** (Principle VII):
-- [ ] T106 [P] Verify that the broker reads no new setting and that the Helm chart is unchanged and that this is correct
+- [X] T106 [P] Verify that the broker reads no new setting and that the Helm chart is unchanged and that this is correct
 
 **Database & Persistence** (Principle IX):
-- [ ] T107 [P] Verify the migration's number, naming, atomicity and explicit columns, and that apply, rollback and re-apply are tested on PostgreSQL
-- [ ] T108 [P] Verify that the new repository and the changed statements are tested on PostgreSQL with the production migrations and follow `docs/STORAGE_EXTENSION_GUIDE.md`
-- [ ] T109 Verify that domain services use the focused ports and that domain and HTTP unit tests use focused port doubles
+- [X] T107 [P] Verify the migration's number, naming, atomicity and explicit columns, and that apply, rollback and re-apply are tested on PostgreSQL
+- [X] T108 [P] Verify that the new repository and the changed statements are tested on PostgreSQL with the production migrations and follow `docs/STORAGE_EXTENSION_GUIDE.md`
+- [X] T109 Verify that domain services use the focused ports and that domain and HTTP unit tests use focused port doubles
 
 **Security** (Principles I, III):
-- [ ] T110 Verify that every step from decryption to session storage fails closed, with no fallback to another account, credential or earlier token, that this feature adds no setting that weakens a check, that the existing `security.skip_thirdparty_https_validation` stays off by default and permits only an HTTP token endpoint, and that certificate verification cannot be switched off for token requests (SR-001, SR-003)
-- [ ] T111 [P] Verify that parsing, signing and fingerprinting use only Go `crypto/*` and `lestrrat-go/jwx/v4`, and that only RS256 and ES256 are offered (SR-004)
-- [ ] T112 [P] Verify that the delegation check decrypts nothing, signs nothing and calls no provider (SR-009), and that the requested scopes are always exactly the effective scopes (SR-005)
-- [ ] T113 [P] Verify that token requests follow no redirect, are bounded in time and size, and go only to the stored endpoint (SR-007)
+- [X] T110 Verify that every step from decryption to session storage fails closed, with no fallback to another account, credential or earlier token, that this feature adds no setting that weakens a check, that the existing `security.skip_thirdparty_https_validation` stays off by default and permits only an HTTP token endpoint, and that certificate verification cannot be switched off for token requests (SR-001, SR-003)
+- [X] T111 [P] Verify that parsing, signing and fingerprinting use only Go `crypto/*` and `lestrrat-go/jwx/v4`, and that only RS256 and ES256 are offered (SR-004)
+- [X] T112 [P] Verify that the delegation check decrypts nothing, signs nothing and calls no provider (SR-009), and that the requested scopes are always exactly the effective scopes (SR-005)
+- [X] T113 [P] Verify that token requests follow no redirect, are bounded in time and size, and go only to the stored endpoint (SR-007)
 
 **Coding Standards** (Principle XV):
-- [ ] T114 Verify the new and changed log calls and spans against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`
-- [ ] T115 Verify that the required tests exist: keys, secrets, key files, assertions and provider tokens absent from logs and spans; exact key sets; the token-request span with no attribute other than `error.type`
-- [ ] T116 Verify that no lint or standard check was disabled and that the only deviation is covered by the LOGGING.md § 6.2 amendment
+- [X] T114 Verify the new and changed log calls and spans against the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`
+- [X] T115 Verify that the required tests exist: keys, secrets, key files, assertions and provider tokens absent from logs and spans; exact key sets; the token-request span with no attribute other than `error.type`
+- [X] T116 Verify that no lint or standard check was disabled and that the only deviation is covered by the LOGGING.md § 6.2 amendment
 
 **Architecture Patterns** (Principles VI, XII):
-- [ ] T117 Verify that handlers contain no decision logic, reach storage only through domain services, and that all wiring is in `internal/app/builder.go`
+- [X] T117 Verify that handlers contain no decision logic, reach storage only through domain services, and that all wiring is in `internal/app/builder.go`
 
 **Testing** (Principle VIII):
-- [ ] T118 Verify that tests were written before the code they drive and changed minimally afterwards, and that no Bash script validates code correctness
-- [ ] T119 Verify that unit and integration tests cover every validation rule, answer class, reuse condition and repository statement
+- [X] T118 Verify that tests were written before the code they drive and changed minimally afterwards, and that no Bash script validates code correctness
+- [X] T119 Verify that unit and integration tests cover every validation rule, answer class, reuse condition and repository statement
 
 **E2E Acceptance Testing** (Principle XIII):
-- [ ] T120 Verify that each `It` maps to exactly one scenario and names it in a comment, with the structure `Describe` → `Context` → `It`
-- [ ] T121 Verify that the E2E specs changed only in fixtures during implementation
-- [ ] T122 Run `just test-e2e-backend`; all specs pass
+- [X] T120 Verify that each `It` maps to exactly one scenario and names it in a comment, with the structure `Describe` → `Context` → `It`
+- [X] T121 Verify that the E2E specs changed only in fixtures during implementation
+- [X] T122 Run `just test-e2e-backend`; all specs pass
 - [ ] T123 Run `just verify` as the full gate of `CONTRIBUTING.md`
 
 ---
