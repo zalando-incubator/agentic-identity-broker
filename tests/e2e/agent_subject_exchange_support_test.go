@@ -17,7 +17,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
 	storageadapter "github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/app"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/agentic-identity-broker/agentic-identity-broker/tests/e2e/bootstrap"
@@ -55,6 +60,8 @@ type agentSubjectBroker struct {
 	Cast      *fixtures.AgentSubjectExchangeCast
 	Operator  string
 	Assertion string
+	// Telemetry records every signal of the broker when it was requested.
+	Telemetry helpers.TelemetryCapture
 }
 
 // agentSubjectConfig is the broker configuration of the shared setup: local mode, the default
@@ -84,9 +91,29 @@ func newAgentSubjectBroker(configure func(*ports.Config)) *agentSubjectBroker {
 	return newAgentSubjectBrokerOn(nil, configure)
 }
 
+// newRecordedAgentSubjectBroker boots the broker with an in-memory span recorder and a manual
+// metric reader.
+func newRecordedAgentSubjectBroker(configure func(*ports.Config)) *agentSubjectBroker {
+	tracerProvider, spans := bootstrap.NewInMemoryTracerProvider()
+	DeferCleanup(func() { Expect(tracerProvider.Shutdown(context.Background())).To(Succeed()) })
+	metrics := sdkmetric.NewManualReader()
+	meterProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(metrics))
+	DeferCleanup(func() { Expect(meterProvider.Shutdown(context.Background())).To(Succeed()) })
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(meterProvider)
+	DeferCleanup(func() { otel.SetMeterProvider(previous) })
+	b := startAgentSubjectBroker(nil, configure, tracerProvider)
+	b.Telemetry = helpers.TelemetryCapture{Logs: b.Logs, Spans: spans, Metrics: metrics}
+	return b
+}
+
 // newAgentSubjectBrokerOn boots the broker with its end-user server on listener, when given, and
 // that server's address as the public URL, so a gateway's PDP discovery matches it.
 func newAgentSubjectBrokerOn(listener net.Listener, configure func(*ports.Config)) *agentSubjectBroker {
+	return startAgentSubjectBroker(listener, configure, nil)
+}
+
+func startAgentSubjectBroker(listener net.Listener, configure func(*ports.Config), tracerProvider *sdktrace.TracerProvider) *agentSubjectBroker {
 	b := &agentSubjectBroker{Operator: fixtures.AdminPrincipal().String()}
 	logger, logs := bootstrap.NewBufferedJSONLogger(slog.LevelInfo)
 	b.Logs = logs
@@ -110,7 +137,13 @@ func newAgentSubjectBrokerOn(listener net.Listener, configure func(*ports.Config
 	if configure != nil {
 		configure(b.Config)
 	}
-	application, err := bootstrap.NewServerFactory(b.Config, logger).BuildApp(b.Store)
+	serverFactory := bootstrap.NewServerFactory(b.Config, logger)
+	var application *app.App
+	if tracerProvider != nil {
+		application, err = serverFactory.BuildAppWithTracerProvider(b.Store, tracerProvider)
+	} else {
+		application, err = serverFactory.BuildApp(b.Store)
+	}
 	Expect(err).NotTo(HaveOccurred())
 	b.Admin, err = bootstrap.NewAdminTestServer(application, logger)
 	Expect(err).NotTo(HaveOccurred())
@@ -374,6 +407,30 @@ func (b *agentSubjectBroker) ExpectNoCredentialInLogs(jwts ...string) {
 	for _, jwt := range jwts {
 		Expect(b.Logs.Raw()).NotTo(helpers.ContainJWTMaterial(jwt))
 	}
+}
+
+// ExpectNoSecretInTelemetry asserts that no captured log record, span or metric holds any part of
+// the given keys, secrets, key files, assertions and tokens (SC-007).
+func (b *agentSubjectBroker) ExpectNoSecretInTelemetry(secrets ...string) {
+	Expect(b.Telemetry.Spans).NotTo(BeNil(), "the broker must run with recorded telemetry")
+	Expect(b.Telemetry.SentinelLeaks(secretFragments(secrets))).To(BeEmpty())
+}
+
+// secretFragments splits secrets into the parts that a signal could hold on their own: PEM lines
+// and JWT segments. Short parts are kept only as part of the whole value.
+func secretFragments(secrets []string) []string {
+	var fragments []string
+	for _, secret := range secrets {
+		Expect(secret).NotTo(BeEmpty())
+		fragments = append(fragments, secret)
+		parts := strings.FieldsFunc(strings.ReplaceAll(secret, `\n`, "\n"), func(r rune) bool { return r == '\n' || r == '.' })
+		for _, part := range parts {
+			if len(part) >= 24 && !strings.HasPrefix(part, "-----") && !strings.Contains(part, "://") {
+				fragments = append(fragments, part)
+			}
+		}
+	}
+	return fragments
 }
 
 // agentSubjectSweep runs the operator's session sweep on the admin server.

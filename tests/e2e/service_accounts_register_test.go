@@ -258,8 +258,8 @@ var _ = Describe("Service accounts", func() {
 				}{
 					"use assertion":  {func(b map[string]any) { b["credential"].(map[string]any)["use"] = "assertion" }, "credential.use must be access_token"},
 					"unknown use":    {func(b map[string]any) { b["credential"].(map[string]any)["use"] = "refresh_token" }, "credential.use must be access_token"},
-					"unknown format": {func(b map[string]any) { b["credential"].(map[string]any)["format"] = "private_key" }, "credential.format must be signed_jwt"},
-					"unknown kind":   {func(b map[string]any) { b["kind"] = "client_credentials" }, "kind must be jwt_bearer"},
+					"unknown format": {func(b map[string]any) { b["credential"].(map[string]any)["format"] = "opaque" }, "credential.format must be signed_jwt, private_key or google_service_account_json for kind jwt_bearer"},
+					"unknown kind":   {func(b map[string]any) { b["kind"] = "password" }, "kind must be jwt_bearer or client_credentials"},
 				}
 				for variant, tc := range variants {
 					body := fixtures.ServiceAccountCreateBody("platform-planner-bot", []string{"read"}, token)
