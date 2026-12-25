@@ -13,6 +13,7 @@ oauth2_authorization_server:
     upstream_issuer_uri: "https://auth.example.com" # Upstream OAuth2 issuer URL
     upstream_authorize_endpoint: "https://auth.example.com/authorize" # Upstream authorization endpoint
     upstream_token_endpoint: "https://auth.example.com/token" # Upstream token endpoint
+    # Also bounds each token request for a service account.
     upstream_timeout: 30s # Timeout for upstream OAuth2 server requests (duration, e.g. 30s, 500ms)
     upstream_jwks_min_refresh: "15m" # Optional floor for upstream JWKS refresh attempts
     upstream_jwks_max_refresh: "1h" # Optional ceiling for upstream JWKS refresh attempts

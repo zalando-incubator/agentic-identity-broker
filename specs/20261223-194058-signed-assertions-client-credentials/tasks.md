@@ -30,13 +30,13 @@
 
 **Purpose**: Four signature changes and two extractions without behaviour change, each in its own commit ahead of the feature commits (plan.md, Design and Implementation Approach step 2). The existing tests stay unchanged except for the changed call signatures and the summary format that T003 adds to test accounts.
 
-- [ ] T001 Give `ValidateServiceAccountCredential` in `internal/domain/model/service_account_credential.go` the kind and an options value (request time, whether insecure token endpoints are allowed), and pass both from `internal/domain/thirdparty/service_account_service.go`; behaviour for `jwt_bearer` and `signed_jwt` stays as it is (R2, R6; FR-003)
-- [ ] T002 [P] Give `UserSession.Reusable` in `internal/domain/storage/user_session.go` a reuse rule value (margin, reusable without stated expiry) and pass today's rule (zero margin, reusable) from both reuse checks in `internal/domain/oauth2session/service_account_session.go` (R13; FR-025)
-- [ ] T003 [P] Make `ServiceAccount.Narrowing()` in `internal/domain/model/service_account.go` read `Summary.Format`, returning `none` for `signed_jwt` and, until T052b, for every other value; set `Summary.Format` to `signed_jwt` on the accounts of `internal/domain/oauth2session/service_account_session_test.go` and `internal/domain/oauth2session/stored_jwt_source_test.go`, as every stored account has it (R7; FR-013)
-- [ ] T004 Add `JWTBearerSource` in `internal/domain/oauth2session/jwt_bearer_source.go` that decrypts and decodes the credential document and dispatches on its format, with `signed_jwt` handled by the unchanged logic of `internal/domain/oauth2session/stored_jwt_source.go`; register it for `jwt_bearer` in `internal/app/builder.go` (R11; FR-016)
-- [ ] T004a Extract in `internal/domain/oauth2session/service.go` one function that maps an HTTP status and an OAuth error code to a detail, called by `safeTokenExchangeError` and `thirdpartyRefreshError`, and one that reads an error body within its bound, called by `thirdpartyRefreshError`; refresh keeps its `invalid_grant` rule (R9; FR-027)
-- [ ] T004b Extract from `tokenHTTPClient` in `internal/domain/oauth2session/service.go` one function that checks the `resource` and the public endpoint of a discovery-backed service and chooses the HTTP client, and call it there; the check of the service's own DCR client stays in `tokenHTTPClient` (R11; FR-019, SR-007)
-- [ ] T005 Run `just check` and `just test` and confirm that no existing test assertion changed and all pass; commit T001 to T004b as six separate commits (Constitution, Task List Requirements, Phase 0)
+- [X] T001 Give `ValidateServiceAccountCredential` in `internal/domain/model/service_account_credential.go` the kind and an options value (request time, whether insecure token endpoints are allowed), and pass both from `internal/domain/thirdparty/service_account_service.go`; behaviour for `jwt_bearer` and `signed_jwt` stays as it is (R2, R6; FR-003)
+- [X] T002 [P] Give `UserSession.Reusable` in `internal/domain/storage/user_session.go` a reuse rule value (margin, reusable without stated expiry) and pass today's rule (zero margin, reusable) from both reuse checks in `internal/domain/oauth2session/service_account_session.go` (R13; FR-025)
+- [X] T003 [P] Make `ServiceAccount.Narrowing()` in `internal/domain/model/service_account.go` read `Summary.Format`, returning `none` for `signed_jwt` and, until T052b, for every other value; set `Summary.Format` to `signed_jwt` on the accounts of `internal/domain/oauth2session/service_account_session_test.go` and `internal/domain/oauth2session/stored_jwt_source_test.go`, as every stored account has it (R7; FR-013)
+- [X] T004 Add `JWTBearerSource` in `internal/domain/oauth2session/jwt_bearer_source.go` that decrypts and decodes the credential document and dispatches on its format, with `signed_jwt` handled by the unchanged logic of `internal/domain/oauth2session/stored_jwt_source.go`; register it for `jwt_bearer` in `internal/app/builder.go` (R11; FR-016)
+- [X] T004a Extract in `internal/domain/oauth2session/service.go` one function that maps an HTTP status and an OAuth error code to a detail, called by `safeTokenExchangeError` and `thirdpartyRefreshError`, and one that reads an error body within its bound, called by `thirdpartyRefreshError`; refresh keeps its `invalid_grant` rule (R9; FR-027)
+- [X] T004b Extract from `tokenHTTPClient` in `internal/domain/oauth2session/service.go` one function that checks the `resource` and the public endpoint of a discovery-backed service and chooses the HTTP client, and call it there; the check of the service's own DCR client stays in `tokenHTTPClient` (R11; FR-019, SR-007)
+- [X] T005 Run `just check` and `just test` and confirm that no existing test assertion changed and all pass; commit T001 to T004b as six separate commits (Constitution, Task List Requirements, Phase 0)
 
 **Checkpoint**: Refactoring complete, all existing tests pass
 
@@ -44,8 +44,8 @@
 
 ## Phase 1: Setup
 
-- [ ] T006 Move `specs/20261223-194058-signed-assertions-client-credentials/adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md` to `adrs/`, and fix the links to it in `specs/20261223-194058-signed-assertions-client-credentials/plan.md` (FR-001; Principle II)
-- [ ] T007 Add the ADR's row to the ADR Decision Index in `AGENTS.md` and to the ADR table in `ARCHITECTURE.md`, and mark `20261218-132438-agent-subject-token-exchange` (decisions 5, 6, 7, 9 and 11) and `20261125-154231-service-accounts-stored-jwt` (decisions 5 and 6) as partly superseded there (FR-001)
+- [X] T006 Move `specs/20261223-194058-signed-assertions-client-credentials/adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md` to `adrs/`, and fix the links to it in `specs/20261223-194058-signed-assertions-client-credentials/plan.md` (FR-001; Principle II)
+- [X] T007 Add the ADR's row to the ADR Decision Index in `AGENTS.md` and to the ADR table in `ARCHITECTURE.md`, and mark `20261218-132438-agent-subject-token-exchange` (decisions 5, 6, 7, 9 and 11) and `20261125-154231-service-accounts-stored-jwt` (decisions 5 and 6) as partly superseded there (FR-001)
 
 ---
 
@@ -55,40 +55,40 @@
 
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
-- [ ] T008 Review data-model.md against the spec's Domain Model: the kind and format matrix, the credential documents and summaries, the last-token-request facts and the reuse rule (FR-002 to FR-015, FR-024, FR-025; Principle V)
-- [ ] T009 [P] Add Signed Assertion, Assertion Grant, Key Fingerprint, Token Request Failure Class and Last Token Request to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model; data-model.md, Glossary changes)
-- [ ] T010 Revise Kind, Credential Format, Narrowing, Credential Summary, Token Source, Excess Access, Service Account Session, Service Account, Client assertion and GoogleServiceAccountKey in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
-- [ ] T011 Document in `ARCHITECTURE.md` the token request in the agent-subject exchange flow, the invariants "the broker signs only for a provider's token endpoint" and "never more than the effective scopes", and renewal on demand (FR-001, SR-005; Principle II)
+- [X] T008 Review data-model.md against the spec's Domain Model: the kind and format matrix, the credential documents and summaries, the last-token-request facts and the reuse rule (FR-002 to FR-015, FR-024, FR-025; Principle V)
+- [X] T009 [P] Add Signed Assertion, Assertion Grant, Key Fingerprint, Token Request Failure Class and Last Token Request to the glossary in `ARCHITECTURE.md` and to the Domain Glossary in `AGENTS.md` (spec Domain Model; data-model.md, Glossary changes)
+- [X] T010 Revise Kind, Credential Format, Narrowing, Credential Summary, Token Source, Excess Access, Service Account Session, Service Account, Client assertion and GoogleServiceAccountKey in `ARCHITECTURE.md` and `AGENTS.md` as data-model.md, Glossary changes, lists (spec Domain Model)
+- [X] T011 Document in `ARCHITECTURE.md` the token request in the agent-subject exchange flow, the invariants "the broker signs only for a provider's token endpoint" and "never more than the effective scopes", and renewal on demand (FR-001, SR-005; Principle II)
 
 **Checkpoint**: Domain model and glossary documented
 
 ### Phase 2b: Configuration Design [MANDATORY]
 
 - [ ] T012 Confirm that no configuration key is added and record it in the PR description (CFG-001; R9)
-- [ ] T013 [P] State in `docs/configuration.md` and in the comments of the files under `examples/config/` that set them that `oauth2_authorization_server.proxy.upstream_timeout` also bounds service-account token requests and that `security.skip_thirdparty_https_validation` also applies to token endpoints stored with a service-account credential (CFG-001; FR-033; R6, R9)
-- [ ] T014 Verify that `charts/agentic-identity-broker/` needs no change, because no parameter of a chart-managed workload changes (Principle VII)
+- [X] T013 [P] State in `docs/configuration.md` and in the comments of the files under `examples/config/` that set them that `oauth2_authorization_server.proxy.upstream_timeout` also bounds service-account token requests and that `security.skip_thirdparty_https_validation` also applies to token endpoints stored with a service-account credential (CFG-001; FR-033; R6, R9)
+- [X] T014 Verify that `charts/agentic-identity-broker/` needs no change, because no parameter of a chart-managed workload changes (Principle VII)
 
 **Checkpoint**: Configuration descriptions updated; deployment contract verified unchanged
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [ ] T015 Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.5.0`: the kind enum, the four credential schemas and the discriminator mapping, the four summary schemas, `narrowing: scope`, `last_token_request` on `ServiceAccountStatus`, one validation example per rule of § 5, and the descriptions of § 6 (API-001 to API-009)
-- [ ] T016 [P] Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `3.3.2`: the three description changes, the delegation-check sentence and the example of Journey 1, step 8 (API-008)
-- [ ] T017 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
-- [ ] T018 [P] Update the API version statements in `ARCHITECTURE.md` and the service-account rows of `docs/reference/api.md` (API-009; Principle IV)
+- [X] T015 Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.5.0`: the kind enum, the four credential schemas and the discriminator mapping, the four summary schemas, `narrowing: scope`, `last_token_request` on `ServiceAccountStatus`, one validation example per rule of § 5, and the descriptions of § 6 (API-001 to API-009)
+- [X] T016 [P] Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `3.3.2`: the three description changes, the delegation-check sentence and the example of Journey 1, step 8 (API-008)
+- [X] T017 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
+- [X] T018 [P] Update the API version statements in `ARCHITECTURE.md` and the service-account rows of `docs/reference/api.md` (API-009; Principle IV)
 
 **Checkpoint**: Both OpenAPI documents hold the design
 
 ### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
-- [ ] T019 Write the migration tests of contracts/migration-066.md § Tests in `tests/integration/migrations/service_account_last_token_request_migration_test.go` (DB-004)
-- [ ] T020 Create `migrations/066_service_account_last_token_request.up.sql` and `migrations/066_service_account_last_token_request.down.sql` exactly as contracts/migration-066.md states, for the field data-model.md `Service Account.LastTokenRequest`, and document the `service_accounts` change in the storage section of `ARCHITECTURE.md` (DB-002; Principle IX)
+- [X] T019 Write the migration tests of contracts/migration-066.md § Tests in `tests/integration/migrations/service_account_last_token_request_migration_test.go` (DB-004)
+- [X] T020 Create `migrations/066_service_account_last_token_request.up.sql` and `migrations/066_service_account_last_token_request.down.sql` exactly as contracts/migration-066.md states, for the field data-model.md `Service Account.LastTokenRequest`, and document the `service_accounts` change in the storage section of `ARCHITECTURE.md` (DB-002; Principle IX)
 
 **Checkpoint**: Migration and its tests exist
 
 ### Phase 2g: Observability Design [MANDATORY IF TELEMETRY]
 
-- [ ] T021 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and check contracts/observability.md against them: the rendering of each summary member, the one new event, the two new spans, and the statement that no metric instrument is added (Principle XV; FR-031, FR-032)
+- [X] T021 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and check contracts/observability.md against them: the rendering of each summary member, the one new event, the two new spans, and the statement that no metric instrument is added (Principle XV; FR-031, FR-032)
 
 ### Approval gate
 
@@ -96,7 +96,7 @@
 
 ### Phase 2g, continued
 
-- [ ] T023 [P] Amend `coding-standards/LOGGING.md` § 6.2 with the row of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D5; Principle XV)
+- [X] T023 [P] Amend `coding-standards/LOGGING.md` § 6.2 with the row of contracts/observability.md § 6 and state the amendment and its rationale in the PR description (D5; Principle XV)
 - [ ] T024 [P] Add to `docs/reference/token-exchange.md` the widened description of stage `refresh`, the operation value `service_account_token`, the agent-subject recovery target and the table of failure classes and exchange details of contracts/observability.md § 4, and add the descriptions of the two new spans and the changed descriptions of `oauth2session.service_account_token` and `oauth2session.service_account_acquire` to `docs/reference/telemetry-descriptions.yaml` (FR-027, FR-032)
 - [ ] T025 List in the PR description each credential-handling path (key and secret decryption, assertion signing, the token request, session encryption) and each record that needs a safety test, as contracts/observability.md § 7 requires (SR-002, SR-003)
 

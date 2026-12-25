@@ -56,7 +56,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 
 - [x] **Security-First**: No new switch weakens a check. The existing development setting `security.skip_thirdparty_https_validation`, off by default, also permits an HTTP token endpoint stored with a credential (D4); certificate verification stays on. A weak or unusable key is refused on the write. Every token-request failure is a server error with no fallback. The delegation check stays credential-free. Signature verification rules are untouched (SR-010).
 - [x] **Architecture Docs**: `ARCHITECTURE.md` updates the service-account section, the Token Source and session description, the agent-subject exchange flow, the storage section for `service_accounts`, the ADR table, the glossary and both API versions.
-- [x] **ADRs**: New ADR `20261223-223056-broker-signed-assertions-and-client-credentials`, status Accepted, drafted in [adrs/](adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) of the feature directory and moved to the repository's `adrs/` by the Setup phase (FR-001). Needs approval item ADR1.
+- [x] **ADRs**: New ADR `20261223-223056-broker-signed-assertions-and-client-credentials`, status Accepted, in [`adrs/`](../../adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) (FR-001). Needs approval item ADR1.
 - [x] **Library-First Security**: Go `crypto/x509`, `crypto/rsa`, `crypto/ecdsa`, `crypto/sha256`, `crypto/subtle` and `lestrrat-go/jwx/v4`. No hand-written parser, signer or JOSE code (SR-004).
 - [x] **Zalando Guidelines**: snake_case members, additive changes, minor and patch version increments, existing error envelope.
 - [x] **End-User Docs**: `docs/guides/manage-agents-and-services.md`, a new `docs/guides/google-docs-service-account.md` (FR-034), `docs/concepts/token-exchange.md`, `docs/concepts/glossary.md`, `docs/reference/token-exchange.md`, `docs/reference/api.md`, `docs/api/enduser-api.md`, `docs/configuration.md` (FR-033). They describe use, not procedures or internals. The Admin API reference is rendered from the OpenAPI document.
@@ -92,7 +92,7 @@ An agent that reaches a service as itself can now receive a token the provider i
 | D9 | Decision | A token without a stated lifetime is handed out and not stored | [research.md](research.md) R13 |
 | D10 | Decision | Accepted limits: a token cached before a change of the service's endpoint is served until the renewal margin, and the gateway can claim a token of the previous Grant Revision within its cache bound | ADR decisions 16 and 17 |
 | S1 | Spec | Journey 4 of the spec showed `error_description: failed to obtain the service-account token`. The merged token endpoint answers every `server_error` with `internal server error during token exchange`. The spec example is corrected to the merged text | [research.md](research.md) R15 |
-| ADR1 | ADR | New ADR `20261223-223056-broker-signed-assertions-and-client-credentials` (Status: Accepted; merging the PR accepts it) | [adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md](adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) |
+| ADR1 | ADR | New ADR `20261223-223056-broker-signed-assertions-and-client-credentials` (Status: Accepted; merging the PR accepts it) | [adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md](../../adrs/20261223-223056-broker-signed-assertions-and-client-credentials.md) |
 
 The member names that the spec marks as proposals (API-002 to API-005, API-007, API-008) are covered by A1, A2 and D1.
 
@@ -115,7 +115,6 @@ specs/20261223-194058-signed-assertions-client-credentials/
 │   ├── token-request.md
 │   ├── migration-066.md
 │   └── observability.md
-├── adrs/                # ADR draft, moved to the repository's adrs/ in Setup
 ├── checklists/
 └── tasks.md             # created by /speckit-tasks
 ```

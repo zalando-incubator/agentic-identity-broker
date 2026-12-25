@@ -91,4 +91,5 @@ oauth2_authorization_server:
 
 # Relaxed HTTPS validation for local third-party OAuth2 services (e.g. mock servers).
 security:
+  # Also accepts an HTTP token endpoint stored with a service-account credential.
   skip_thirdparty_https_validation: true

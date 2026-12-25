@@ -95,7 +95,7 @@ No new failure detail, stage, outcome or recovery action. The gateway's vocabula
 
 The outbound HTTP span comes from the instrumented transport (`telemetryhttp.NewTransport`); no hand-written client span is added.
 
-- Apart from `error.type`, no span attribute is added, and no namespace is registered. The spans carry no client ID, e-mail address, issuer, audience, key ID, scope value or token endpoint beyond what the transport's HTTP span records for every outbound call.
+- The storage span carries `db.system` and `db.operation`, as every repository span does. Apart from these and `error.type`, no span attribute is added, and no namespace is registered. The spans carry no client ID, e-mail address, issuer, audience, key ID, scope value or token endpoint beyond what the transport's HTTP span records for every outbound call.
 - Each new span gets a description in `docs/reference/telemetry-descriptions.yaml`; `just telemetry-doc` regenerates `docs/reference/telemetry.md`. The descriptions of `oauth2session.service_account_token` and `oauth2session.service_account_acquire` are updated: a source may call a provider.
 
 **Metrics**: no new instrument and no new attribute on an existing one. No metric carries a principal, an agent ID, an account ID, a client ID or a scope.
@@ -114,5 +114,5 @@ Rationale: the new fingerprint identifies a public key and reveals nothing about
 - Tests inject a buffer logger through the production constructors and assert, for each new format: the exact key set of `created` and `credential_rotated`; the absence of the private key, the client secret, the Google JSON and any fragment of them; `subject` and `client_email` rendered by the principal policy.
 - A test asserts, for a refused write of each rule, that neither the response nor the `credential_rejected` record holds a submitted value or a library error.
 - Tests assert, for each failure class of a token request, the key set of the exchange record, the absence of the assertion, the client assertion, the provider's `error_description` and body, and that `oauth_code` holds only an allowlisted code or `unknown`.
-- Tests assert that each new span has its constant name and kind and no attribute other than `error.type`, and that no span attribute, event or status on the token-request path holds a key, a secret, an assertion or a provider token.
+- Tests assert that each new span has its constant name and kind and no attribute other than `error.type` (and, for the storage span, the attributes of every repository span), and that no span attribute, event or status on the token-request path holds a key, a secret, an assertion or a provider token.
 - The E2E suite scans every captured log record, span and metric attribute of the feature's specs for the test keys, secrets, assertions and provider tokens (SC-007).
