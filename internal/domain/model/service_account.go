@@ -17,15 +17,24 @@ var ErrServiceAccountKindUnsupported = errors.New("service account kind is unsup
 // creation.
 type ServiceAccountKind string
 
-// ServiceAccountKindJWTBearer obtains its token from a JWT credential.
-const ServiceAccountKindJWTBearer ServiceAccountKind = "jwt_bearer"
+const (
+	// ServiceAccountKindJWTBearer obtains its token from a JWT credential: a stored JWT, or an
+	// assertion the broker signs with a stored key.
+	ServiceAccountKindJWTBearer ServiceAccountKind = "jwt_bearer"
+	// ServiceAccountKindClientCredentials obtains its token as a client of the account's service.
+	ServiceAccountKindClientCredentials ServiceAccountKind = "client_credentials" // #nosec G101 -- OAuth2 grant name, not a credential.
+)
 
 // Narrowing states whether the broker can ask for less than the ceiling. It is derived from kind
 // and credential format.
 type Narrowing string
 
-// NarrowingNone means the broker can only hand out what the credential grants.
-const NarrowingNone Narrowing = "none"
+const (
+	// NarrowingNone means the broker can only hand out what the credential grants.
+	NarrowingNone Narrowing = "none"
+	// NarrowingScope means the broker asks the provider for exactly the scopes of a request.
+	NarrowingScope Narrowing = "scope"
+)
 
 // ServiceAccountStatus states whether a service account is usable.
 type ServiceAccountStatus string
@@ -42,6 +51,41 @@ type ServiceAccountFailureReason string
 
 // ServiceAccountFailureCredentialExpired means the stored credential's stated exp has passed.
 const ServiceAccountFailureCredentialExpired ServiceAccountFailureReason = "credential_expired" // #nosec G101 -- status reason code, not a credential.
+
+// TokenRequestFailureClass says why the last token request of a service account failed.
+type TokenRequestFailureClass string
+
+const (
+	// TokenRequestProviderUnavailable means the token endpoint was unreachable, timed out or
+	// answered 429 or 5xx.
+	TokenRequestProviderUnavailable TokenRequestFailureClass = "provider_unavailable"
+	// TokenRequestProviderClientRejected means the provider rejected the client.
+	TokenRequestProviderClientRejected TokenRequestFailureClass = "provider_client_rejected"
+	// TokenRequestProviderRejected means the provider rejected the request for another reason.
+	TokenRequestProviderRejected TokenRequestFailureClass = "provider_rejected"
+	// TokenRequestProviderResponseInvalid means the answer was no usable token for the scopes.
+	TokenRequestProviderResponseInvalid TokenRequestFailureClass = "provider_response_invalid"
+	// TokenRequestSigningFailed means the broker could not sign the assertion.
+	TokenRequestSigningFailed TokenRequestFailureClass = "signing_failed"
+	// TokenRequestCredentialUnreadable means the credential could not be decrypted or decoded.
+	TokenRequestCredentialUnreadable TokenRequestFailureClass = "credential_unreadable" // #nosec G101 -- class name, not a credential.
+	// TokenRequestConfiguration means the credential or its service has no usable token endpoint or resource.
+	TokenRequestConfiguration TokenRequestFailureClass = "configuration"
+)
+
+// ServiceAccountLastTokenRequest is the recorded outcome of the last token request with the
+// current credential. It is for diagnosis only and takes part in no decision. FailedAt and
+// FailureClass are set together and only when the most recent request failed.
+type ServiceAccountLastTokenRequest struct {
+	SucceededAt  *time.Time
+	FailedAt     *time.Time
+	FailureClass *TokenRequestFailureClass
+}
+
+// Recorded reports whether any outcome is recorded.
+func (r ServiceAccountLastTokenRequest) Recorded() bool {
+	return r.SucceededAt != nil || r.FailedAt != nil
+}
 
 // ServiceAccountValidationError reports a refused entity member with a constant message.
 type ServiceAccountValidationError struct {
@@ -65,10 +109,13 @@ type ServiceAccount struct {
 	Credential          Secret
 	Summary             CredentialSummary
 	CredentialExpiresAt *time.Time
-	ObjectMetadata      ObjectMetadata
-	Version             int64
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	// LastTokenRequest is read-only on the entity: the repository fills it on reads, and an
+	// account update never writes it.
+	LastTokenRequest ServiceAccountLastTokenRequest
+	ObjectMetadata   ObjectMetadata
+	Version          int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // StatusAt derives the account's status at the given instant.
@@ -81,15 +128,20 @@ func (a *ServiceAccount) StatusAt(now time.Time) (ServiceAccountStatus, *Service
 	return ServiceAccountStatusReady, nil
 }
 
-// Narrowing derives whether the broker can ask for less than the ceiling.
-// A stored signed JWT is handed out as it is, so it cannot be narrowed.
+// Narrowing derives from the credential format whether the broker can ask for less than the
+// ceiling. A stored signed JWT is handed out as it is, so it cannot be narrowed. Every other
+// format, also an unknown one, gets the stricter reuse rule of a provider token.
 func (a *ServiceAccount) Narrowing() Narrowing {
-	return NarrowingNone
+	if a.Summary.Format == CredentialFormatSignedJWT {
+		return NarrowingNone
+	}
+	return NarrowingScope
 }
 
-// CeilingContains reports required scopes absent from the account ceiling.
+// CeilingContains reports required scopes absent from the account ceiling, compared literally for
+// both kinds.
 func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {
-	if a.Kind != ServiceAccountKindJWTBearer {
+	if a.Kind != ServiceAccountKindJWTBearer && a.Kind != ServiceAccountKindClientCredentials {
 		return nil, fmt.Errorf("ceiling containment: %w", ErrServiceAccountKindUnsupported)
 	}
 	var missing []string
@@ -103,8 +155,8 @@ func (a *ServiceAccount) CeilingContains(required []string) ([]string, error) {
 
 // ValidateServiceAccountKind accepts the kinds this release offers.
 func ValidateServiceAccountKind(kind ServiceAccountKind) error {
-	if kind != ServiceAccountKindJWTBearer {
-		return &ServiceAccountValidationError{Message: "kind must be jwt_bearer"}
+	if kind != ServiceAccountKindJWTBearer && kind != ServiceAccountKindClientCredentials {
+		return &ServiceAccountValidationError{Message: "kind must be jwt_bearer or client_credentials"}
 	}
 	return nil
 }

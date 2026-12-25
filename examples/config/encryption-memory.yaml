@@ -51,6 +51,7 @@ server:
 
 security:
   # Allow HTTP OAuth2 services for development only.
+  # Also accepts an HTTP token endpoint stored with a service-account credential.
   skip_thirdparty_https_validation: true
 
 third_party_oauth2:

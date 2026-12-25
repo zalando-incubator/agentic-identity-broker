@@ -167,8 +167,14 @@ func (s *OAuth2SessionService) tokenHTTPClient(entity *model.ThirdpartyOAuth2Pro
 	if err := validateDCRTokenIdentity(entity); err != nil {
 		return nil, err
 	}
+	return selectTokenHTTPClient(entity, s.httpClient, s.discoveryTokenHTTPClient)
+}
+
+// selectTokenHTTPClient chooses the client for a service's token endpoint. A discovery-backed
+// service needs a usable resource and a public HTTPS endpoint, and uses only the guarded client.
+func selectTokenHTTPClient(entity *model.ThirdpartyOAuth2ProviderEntity, manual, discovery *http.Client) (*http.Client, error) {
 	if entity.Discovery.ResourceURL == nil {
-		return s.httpClient, nil
+		return manual, nil
 	}
 	if _, err := discoveryResource(entity); err != nil {
 		return nil, err
@@ -176,10 +182,10 @@ func (s *OAuth2SessionService) tokenHTTPClient(entity *model.ThirdpartyOAuth2Pro
 	if err := model.ValidatePublicHTTPSURL(entity.Endpoints.TokenEndpoint); err != nil {
 		return nil, errors.New("discovery-backed token endpoint is unsafe")
 	}
-	if s.discoveryTokenHTTPClient == nil {
+	if discovery == nil {
 		return nil, errors.New("discovery-backed token client is unavailable")
 	}
-	return s.discoveryTokenHTTPClient, nil
+	return discovery, nil
 }
 
 // OAuth2SessionService orchestrates OAuth2 authorization flows and session management.
@@ -558,6 +564,39 @@ func IsSafeOAuthErrorCode(code string) bool {
 	}
 }
 
+// tokenEndpointErrorDetail classifies a token-endpoint error answer by its HTTP status and OAuth
+// error code.
+func tokenEndpointErrorDetail(status int, oauthCode string) ErrorDetail {
+	switch {
+	case status == http.StatusTooManyRequests || status >= 500 && status <= 599:
+		return DetailProviderUnavailable
+	case status >= 400 && status <= 499 && (oauthCode == "invalid_client" || oauthCode == "unauthorized_client"):
+		return DetailProviderClientRejected
+	default:
+		return DetailProviderRejected
+	}
+}
+
+// readTokenErrorCode reads the OAuth error code of a token-endpoint error body within its bound.
+// The code is untrusted and empty when the body states none. complete is false when the body could
+// not be read or exceeds the bound.
+func readTokenErrorCode(body io.Reader) (code string, complete bool, err error) {
+	content, err := io.ReadAll(io.LimitReader(body, maxThirdpartyErrorBodyBytes+1))
+	if err != nil {
+		return "", false, err
+	}
+	if len(content) > maxThirdpartyErrorBodyBytes {
+		return "", false, nil
+	}
+	var payload struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(content, &payload) == nil {
+		code = payload.Error
+	}
+	return code, true, nil
+}
+
 func safeTokenExchangeError(err error) *OperationError {
 	metadata := NewErrorMetadata(OperationCodeExchange, DetailProviderUnavailable)
 	var retrieveErr *oauth2.RetrieveError
@@ -566,14 +605,7 @@ func safeTokenExchangeError(err error) *OperationError {
 		if retrieveErr.Response != nil {
 			status = retrieveErr.Response.StatusCode
 		}
-		detail := DetailProviderRejected
-		switch {
-		case status == http.StatusTooManyRequests || status >= 500 && status <= 599:
-			detail = DetailProviderUnavailable
-		case status >= 400 && status <= 499 && (retrieveErr.ErrorCode == "invalid_client" || retrieveErr.ErrorCode == "unauthorized_client"):
-			detail = DetailProviderClientRejected
-		}
-		metadata = NewErrorMetadata(OperationCodeExchange, detail).WithProviderResponse(status, retrieveErr.ErrorCode)
+		metadata = NewErrorMetadata(OperationCodeExchange, tokenEndpointErrorDetail(status, retrieveErr.ErrorCode)).WithProviderResponse(status, retrieveErr.ErrorCode)
 	}
 	return NewOperationError(metadata, errors.Join(ErrTokenExchange, err))
 }
@@ -1337,35 +1369,22 @@ func thirdpartyRefreshError(resp *http.Response, discovered bool) (error, bool) 
 			Status:     fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode)),
 		},
 	}
-	oauthCode := ""
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxThirdpartyErrorBodyBytes+1))
+	oauthCode, complete, err := readTokenErrorCode(resp.Body)
 	if discovered && err != nil {
 		err = safeDiscoveredRefreshError(err)
 	}
-	if err == nil && len(body) <= maxThirdpartyErrorBodyBytes {
-		var payload struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(body, &payload) == nil {
-			oauthCode = payload.Error
-			if IsSafeOAuthErrorCode(payload.Error) {
-				retrieveErr.ErrorCode = payload.Error
-			}
-		}
+	if IsSafeOAuthErrorCode(oauthCode) {
+		retrieveErr.ErrorCode = oauthCode
 	}
-	detail := DetailProviderRejected
+	detail := tokenEndpointErrorDetail(resp.StatusCode, oauthCode)
 	switch {
-	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 && resp.StatusCode <= 599:
-		detail = DetailProviderUnavailable
 	case err != nil:
 		detail = DetailProviderUnavailable
-	case resp.StatusCode >= 400 && resp.StatusCode <= 499 && retrieveErr.ErrorCode == "invalid_grant":
+	case detail == DetailProviderRejected && resp.StatusCode >= 400 && resp.StatusCode <= 499 && oauthCode == "invalid_grant":
 		detail = DetailRefreshRejected
-	case resp.StatusCode >= 400 && resp.StatusCode <= 499 && (retrieveErr.ErrorCode == "invalid_client" || retrieveErr.ErrorCode == "unauthorized_client"):
-		detail = DetailProviderClientRejected
 	}
 	metadata := NewErrorMetadata(OperationRefresh, detail).WithProviderResponse(resp.StatusCode, oauthCode)
-	return NewOperationError(metadata, errors.Join(&RefreshRejectedError{StatusCode: resp.StatusCode, OAuthError: retrieveErr.ErrorCode}, retrieveErr, err)), err == nil && len(body) <= maxThirdpartyErrorBodyBytes
+	return NewOperationError(metadata, errors.Join(&RefreshRejectedError{StatusCode: resp.StatusCode, OAuthError: retrieveErr.ErrorCode}, retrieveErr, err)), complete
 }
 
 func (s *OAuth2SessionService) setSessionTokens(ctx context.Context, session *storage.UserSession, newToken *oauth2.Token, flavor model.OAuth2Flavor) error {

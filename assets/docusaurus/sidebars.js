@@ -42,6 +42,7 @@ const sidebars = {
       label: 'Guides',
       items: [
         'guides/manage-agents-and-services',
+        'guides/google-docs-service-account',
         'guides/configure-authentication',
         'guides/operate-oauth2-server-modes',
         'guides/token-exchange-gateway',

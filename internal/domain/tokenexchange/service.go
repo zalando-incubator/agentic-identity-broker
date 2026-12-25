@@ -465,10 +465,10 @@ func (s *TokenExchangeService) exchangeAgentSubject(ctx context.Context, resolve
 	}
 	var expiresIn *int64
 	if result.Token.ExpiresAt != nil {
-		// A stored JWT that expired after the session service checked it is never handed out.
+		// A token that expired after the session service checked it is never handed out.
 		lifetime := result.Token.ExpiresAt.Sub(s.agentSubjectNow())
 		if lifetime <= 0 {
-			return nil, serviceAccountTokenError(oauth2session.ErrServiceAccountNotReady)
+			return nil, serviceAccountTokenError(oauth2session.ExpiredServiceAccountToken(result.Narrowing))
 		}
 		remaining := int64(lifetime.Seconds())
 		expiresIn = &remaining
@@ -511,6 +511,6 @@ func serviceAccountTokenError(err error) *TokenExchangeError {
 		return NewServerErrorWithCause("failed to read the linked service account", err).
 			WithDiagnostic(NewDiagnostic(StageSessionLookup, DetailAccountRepositoryUnavailable))
 	default:
-		return NewServerErrorWithCause("failed to obtain the service-account token", err).WithDiagnostic(sessionDiagnostic(err))
+		return NewServerErrorWithCause("failed to obtain the service-account token", err).WithDiagnostic(sessionDiagnosticFor(id.SubjectCategoryAgent, err))
 	}
 }

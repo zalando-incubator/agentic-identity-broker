@@ -552,6 +552,33 @@ func TestAgentGrantUnsupportedLinkedKinds(t *testing.T) {
 	}
 }
 
+func TestAgentGrantClientCredentialsAccountUsesTheLiteralCeiling(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		ceiling []string
+		reason  AgentGrantRejectionReason
+	}{
+		{"within the ceiling", []string{"read", "write"}, ""},
+		{"beyond the ceiling", []string{"read:all"}, AgentGrantCeilingExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgentGrantFixture(t)
+			a := id.NewServiceID()
+			f.capabilities.rows[0].ServiceScopes = []storage.CapabilityServiceScope{{ServiceID: a, Scopes: []string{"read"}}}
+			f.link(a, tc.ceiling...)
+			f.ceilings.rows[0].Kind = model.ServiceAccountKindClientCredentials
+			_, _, err := f.replace(nil, nil)
+			if tc.reason == "" {
+				require.NoError(t, err)
+				assert.Equal(t, 1, f.repo.saves)
+				return
+			}
+			assertAgentGrantValidation(t, err, tc.reason, a)
+			assert.Zero(t, f.repo.saves)
+		})
+	}
+}
+
 func TestAgentGrantLinkedKindValidationPrecedesExpiryAndSelection(t *testing.T) {
 	for _, fault := range []string{"expired", "undeclared selection"} {
 		t.Run(fault, func(t *testing.T) {

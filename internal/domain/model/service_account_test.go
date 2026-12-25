@@ -79,10 +79,11 @@ func TestValidateServiceAccountCanonicalID(t *testing.T) {
 
 func TestValidateServiceAccountKind(t *testing.T) {
 	require.NoError(t, ValidateServiceAccountKind(ServiceAccountKindJWTBearer))
-	for _, kind := range []ServiceAccountKind{"", "client_credentials", "JWT_BEARER"} {
+	require.NoError(t, ValidateServiceAccountKind(ServiceAccountKindClientCredentials))
+	for _, kind := range []ServiceAccountKind{"", "password", "JWT_BEARER"} {
 		err := ValidateServiceAccountKind(kind)
 		require.Error(t, err)
-		assert.Equal(t, "kind must be jwt_bearer", err.Error())
+		assert.Equal(t, "kind must be jwt_bearer or client_credentials", err.Error())
 		var validation *ServiceAccountValidationError
 		assert.ErrorAs(t, err, &validation)
 	}
@@ -145,16 +146,18 @@ func TestServiceAccount_CeilingContains(t *testing.T) {
 		{"empty requirements", []string{"read"}, []string{}, nil},
 		{"empty ceiling", nil, []string{"read"}, []string{"read"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Scopes: tc.ceiling}
-			before := append([]string(nil), account.Scopes...)
-			requiredBefore := append([]string(nil), tc.required...)
-			missing, err := account.CeilingContains(tc.required)
-			require.NoError(t, err)
-			assert.ElementsMatch(t, tc.missing, missing)
-			assert.Equal(t, before, account.Scopes, "containment does not reorder or mutate the ceiling")
-			assert.Equal(t, requiredBefore, append([]string(nil), tc.required...), "requirements stay unchanged")
-		})
+		for _, kind := range []ServiceAccountKind{ServiceAccountKindJWTBearer, ServiceAccountKindClientCredentials} {
+			t.Run(tc.name+"/"+string(kind), func(t *testing.T) {
+				account := &ServiceAccount{Kind: kind, Scopes: tc.ceiling}
+				before := append([]string(nil), account.Scopes...)
+				requiredBefore := append([]string(nil), tc.required...)
+				missing, err := account.CeilingContains(tc.required)
+				require.NoError(t, err)
+				assert.ElementsMatch(t, tc.missing, missing)
+				assert.Equal(t, before, account.Scopes, "containment does not reorder or mutate the ceiling")
+				assert.Equal(t, requiredBefore, append([]string(nil), tc.required...), "requirements stay unchanged")
+			})
+		}
 	}
 }
 
@@ -172,8 +175,18 @@ func TestServiceAccount_CeilingContainsUnsupportedKind(t *testing.T) {
 }
 
 func TestServiceAccount_Narrowing(t *testing.T) {
-	account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Summary: CredentialSummary{Format: CredentialFormatSignedJWT}}
-	assert.Equal(t, NarrowingNone, account.Narrowing())
+	for format, want := range map[CredentialFormat]Narrowing{
+		CredentialFormatSignedJWT:                NarrowingNone,
+		CredentialFormatPrivateKey:               NarrowingScope,
+		CredentialFormatGoogleServiceAccountJSON: NarrowingScope,
+		CredentialFormatClientSecret:             NarrowingScope,
+		CredentialFormatPrivateKeyJWT:            NarrowingScope,
+		"":                                       NarrowingScope,
+		"opaque":                                 NarrowingScope,
+	} {
+		account := &ServiceAccount{Kind: ServiceAccountKindJWTBearer, Summary: CredentialSummary{Format: format}}
+		assert.Equal(t, want, account.Narrowing(), "format %q", format)
+	}
 }
 
 func TestCredentialSummary_LogValue(t *testing.T) {

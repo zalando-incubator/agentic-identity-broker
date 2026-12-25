@@ -41,7 +41,7 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 | `internal/domain/model/` | Shared domain entities and value objects | `Secret`, `OAuthScope`, `ThirdpartyOAuth2ProviderEntity` |
 | `internal/domain/oauth2/` | OAuth2 authorization, CIMD, and JWKS publishing | `AuthorizationService` |
 | `internal/domain/oauth2server/` | Broker OAuth2 authorization-server logic | `Provider`, `SigningKeyService` |
-| `internal/domain/oauth2session/` | OAuth2 session lifecycle and token vault; agent-kind Service Account Sessions, their Token Sources and the session sweep | `OAuth2SessionService`, `ServiceAccountSessionService`, `StoredJWTSource`, `SessionSweepService` |
+| `internal/domain/oauth2session/` | OAuth2 session lifecycle and token vault; agent-kind Service Account Sessions, their Token Sources and the session sweep | `OAuth2SessionService`, `ServiceAccountSessionService`, `JWTBearerSource`, `SessionSweepService` |
 | `internal/domain/permissionset/` | Permission-set lifecycle and resolution | `Service` |
 | `internal/domain/principal/` | Authenticated identity context | `WithPrincipal()`, `FromContext()` |
 | `internal/domain/security/` | Request security context and identity normalization | `SecurityContext`, `CaptureHolder` |

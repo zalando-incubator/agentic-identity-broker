@@ -788,9 +788,62 @@ grant covers the request (see
 [Grant an agent capabilities for its own use](#grant-an-agent-capabilities-for-its-own-use)).
 A service account never affects user requests.
 
-The first kind is `jwt_bearer` with the credential format `signed_jwt`: a ready-signed JWT that
-the broker stores and later hands out unchanged as an access token. The broker stores the JWT
-encrypted and never shows it again. It does not verify the signature, the issuer or the
+### Choose a kind and a credential format
+
+The `kind` says how the account obtains tokens. The `format` says what you store. The kind is
+fixed after creation; you can replace the credential by one of another format of the same kind.
+
+| `kind` | `credential.format` | You store | What the agent receives | `narrowing` |
+|---|---|---|---|---|
+| `jwt_bearer` | `signed_jwt` | A JWT that your issuer signed | That JWT, unchanged | `none` |
+| `jwt_bearer` | `private_key` | A private key and the claims to sign with it | A token from the credential's `token_endpoint` | `scope` |
+| `jwt_bearer` | `google_service_account_json` | A Google service-account key file | A token from Google | `scope` |
+| `client_credentials` | `client_secret` | A client ID and its secret | A token from the service's token endpoint | `scope` |
+| `client_credentials` | `private_key_jwt` | A client ID and its private key | A token from the service's token endpoint | `scope` |
+
+Admin API **4.5.0** added every format except `signed_jwt`. Upgrade every broker instance before you
+store one of them. For an example with Google, see
+[Let agents work with Google Docs](/docs/guides/google-docs-service-account).
+
+The broker stores each credential encrypted and never shows it again. Every refused write names
+the failed rule and never repeats a value you sent.
+
+#### Tokens limited to the request
+
+With `narrowing: scope`, the broker asks the provider for exactly the scopes that the request
+needs under the agent's own grant, never for the whole ceiling. Two agents that share an account
+receive different tokens when their grants differ. The broker compares scopes literally. List
+every scope in the ceiling, also a narrower one that another scope includes at the provider.
+
+A provider can return more scopes than requested. The exchange then succeeds, and its audit
+record lists the additional scopes as `excess_scopes`. Scopes that the ceiling does not list appear
+there only as `(outside ceiling)`. When a provider states fewer scopes than
+requested, the broker refuses the token.
+
+#### Assertions stay between the broker and the provider
+
+For `private_key`, `google_service_account_json` and `private_key_jwt`, the broker signs a new
+short-lived assertion for each token request. It sends the assertion only to the token endpoint
+of the provider. Agents and MCP servers receive the provider's access token, never the assertion.
+
+#### Renewal
+
+The broker keeps a provider's token for one agent and reuses it for the same account, credential
+and scopes. An exchange that finds the token expired, or within 60 seconds of its expiry, obtains
+a new one. The broker does not renew in the background. A token without a stated lifetime is
+handed out once and not kept.
+
+A changed credential takes effect on the next exchange that reaches the broker. A token that the
+provider issued earlier stays valid at the provider until it expires. When you change the token
+endpoint of a service, agents can receive a token from the earlier endpoint until it expires. To
+end that at once, replace the credential of each `client_credentials` account, or change the
+account's name, ceiling or metadata. Sending the same credential again changes nothing. Revoke the
+earlier tokens at the provider if they must stop working there too.
+
+### Stored JWT (`signed_jwt`)
+
+The broker stores a ready-signed JWT and hands it out unchanged as an access token. It does not
+verify the signature, the issuer or the
 audience, and it does not contact the issuer. It checks only the form of the token:
 
 - The token is at most 16384 bytes (16 KiB).
@@ -802,8 +855,66 @@ audience, and it does not contact the issuer. It checks only the form of the tok
 
 Leading or trailing spaces are not trimmed, and a token with them, or with a line break
 anywhere, is refused. The broker verifies no signature, so a token whose signature was cut short
-can still be accepted; it then fails at the downstream service. Every refusal names
-the failed rule and never repeats the token.
+can still be accepted; it then fails at the downstream service.
+
+### Private key (`private_key`)
+
+The broker signs an assertion with your key and exchanges it at the token endpoint of the
+credential (RFC 7523). The requested scopes travel in the `scope` parameter of that request.
+
+```json
+{
+  "format": "private_key",
+  "issuer": "svc-broker",
+  "subject": "svc-broker",
+  "audience": "https://idp.example.com/oauth2/token",
+  "token_endpoint": "https://idp.example.com/oauth2/token",
+  "algorithm": "RS256",
+  "key_id": "2026-11",
+  "private_key_pem": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+}
+```
+
+- `issuer`, `subject` and `audience` are the `iss`, `sub` and `aud` claims of the assertion.
+- `algorithm` is `RS256` with an RSA key of at least 2048 bits, or `ES256` with a P-256 key.
+- `token_endpoint` must use HTTPS. HTTP is accepted only for a loopback address.
+- `private_key_pem` is one unencrypted PEM private key.
+
+### Google key file (`google_service_account_json`)
+
+Send the content of the key file as one JSON string in `service_account_json`. The key must be an
+RSA key of at least 2048 bits. The broker uses the `token_uri` of the file and never acts for a
+user of your domain.
+
+### Client credentials (`client_secret`, `private_key_jwt`)
+
+Use the kind `client_credentials` for a client that you registered at the provider. The token
+endpoint is the one of the service, together with the service's additional authorization
+parameters.
+
+```json
+{
+  "format": "client_secret",
+  "client_id": "broker-billing",
+  "client_secret": "...",
+  "token_endpoint_auth_method": "client_secret_basic"
+}
+```
+
+`token_endpoint_auth_method` is optional. `client_secret_basic` (the default) sends the secret in
+the `Authorization` header, `client_secret_post` in the request body. To authenticate with a key,
+use the other format:
+
+```json
+{
+  "format": "private_key_jwt",
+  "client_id": "broker-billing",
+  "key_id": "2026-11",
+  "private_key_pem": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+}
+```
+
+The key type selects the algorithm: RS256 for an RSA key, ES256 for a P-256 key.
 
 ### Register a service account
 
@@ -822,17 +933,25 @@ curl -X POST http://localhost:14000/api/services/company-platform/service-accoun
 - `canonical_id` is your name for the account. It is unique within the service and follows the
   rules of other canonical IDs: 1–128 letters, digits, `.`, `_` or `-`, and not UUID-shaped.
 - `scopes` is the ceiling: a non-empty list of unique scope values. The broker does not compare
-  it with the token's own claims.
-- `use` is optional and defaults to `access_token`, the only value offered.
+  it with the claims of a stored token.
+- `use` belongs to `signed_jwt`. It is optional and defaults to `access_token`, the only value
+  offered.
 
 The broker answers `201` with a `Location` header, a strong `ETag` (`"1"`) and the account. The
-response has no `credential` member. Instead, `credential_summary` lets you recognise the token:
-`format`, `use`, the `iss`, `sub`, `kid` and `exp` read from the token (each omitted when the
-token does not state it), and a `fingerprint` such as `SHA256:fhbwk8g0…`. The fingerprint changes
-whenever the stored token changes; equal tokens have equal fingerprints. These values are for
-display and status only.
+response has no `credential` member. Instead, `credential_summary` lets you recognise the
+credential. It always states the `format`, and in addition:
 
-`narrowing` is `none`: the broker can hand out only what the stored token grants.
+| `format` | Members of the summary |
+|---|---|
+| `signed_jwt` | `use`, and the `iss`, `sub`, `kid` and `exp` that the token states, `fingerprint` |
+| `private_key` | `issuer`, `subject`, `audience`, `token_endpoint`, `algorithm`, `key_id`, `fingerprint` |
+| `google_service_account_json` | `client_email`, `key_id`, `token_endpoint`, `fingerprint` |
+| `client_secret` | `client_id`, `token_endpoint_auth_method` |
+| `private_key_jwt` | `client_id`, `key_id`, `fingerprint` |
+
+A `fingerprint` looks like `SHA256:fhbwk8g0…`. For a stored JWT it identifies the token, for a key
+format the public key. Equal tokens or keys have equal fingerprints. A client secret has no
+fingerprint. The summary is for display only.
 
 ### List and read service accounts
 
@@ -865,16 +984,58 @@ include the status; read it here.
 
 From the instant the stored token's `exp` passes, every status read reports
 `"status": "failed"` with `"failure_reason": "credential_expired"`. The account stays failed until
-you replace the token. The broker does not renew tokens or send reminders, so whoever issues the
-token must replace it before it expires. An account whose token states no `exp` stays `ready`.
+you replace the token. The broker does not renew a stored JWT or send reminders, so whoever issues
+the token must replace it before it expires. An account whose token states no `exp` stays `ready`.
 
-### Rotate the token, change the ceiling or rename
+Keys and client secrets state no expiry, so their accounts are always `ready`, with
+`"credential_expires_at": null`. For them, the status read also shows the outcome of the last
+token request with the current credential:
+
+```json
+{
+  "status": "ready",
+  "failure_reason": null,
+  "credential_expires_at": null,
+  "last_token_request": {
+    "succeeded_at": "2026-12-23T10:00:00Z",
+    "failed_at": "2026-12-23T11:05:00Z",
+    "failure_class": "provider_client_rejected"
+  }
+}
+```
+
+`failed_at` and `failure_class` are `null` when the last request succeeded. `last_token_request`
+is absent before the first request, after you replace the credential, and for a stored JWT. The
+broker records it for diagnosis only: a failure does not change `status`, and the next exchange
+tries again.
+
+### Fix a failed token request
+
+When a token request fails, the agent's exchange fails with `500 server_error`. The broker never
+hands out an expired token in its place. The audit record of the exchange names the failure in
+`token_exchange.failure_detail`:
+
+| `failure_class` | `token_exchange.failure_detail` | What to do |
+|---|---|---|
+| `provider_unavailable` | `provider_unavailable` | The provider could not be reached, timed out, or answered `429` or `5xx`. Check its availability and the broker's network access. |
+| `provider_client_rejected` | `provider_client_rejected` | The provider does not accept the client. Check the client ID, the secret or key, and the authentication method. Rotate the credential if the provider revoked it. |
+| `provider_rejected` | `provider_rejected` | The provider refused the request. Check that the account may use the scopes of its ceiling, that the provider knows the key, and that `issuer`, `subject` and `audience` are right. |
+| `provider_response_invalid` | `provider_response_invalid` | The answer is not a usable bearer token, or states fewer scopes than requested. Check the token endpoint and the scopes that the provider allows. |
+| `signing_failed` | `provider_unavailable` | The broker could not sign the assertion. Replace the key with a new one. Sending the same key again changes nothing. |
+| `credential_unreadable` | `account_decryption_failed` | The broker could not decrypt or read the stored credential. Check the broker's encryption keys. If they are right, replace the credential with a new one. |
+| `configuration` | `session_configuration` | The credential or the service has no usable token endpoint, for example one with plain HTTP, or a discovered service has no usable resource. Correct the service, or replace the credential. |
+
+The [token exchange reference](/docs/reference/token-exchange) lists the other fields of the
+record.
+
+### Rotate the credential, change the ceiling or rename
 
 Use `PUT` on the account. `scopes` is required and replaces the ceiling. The other members are
 optional:
 
-- `credential` replaces the stored token in place. The account keeps its ID; the summary and
-  status are recomputed, and the previous token is no longer stored.
+- `credential` replaces the stored credential in place. The account keeps its ID; the summary and
+  status are recomputed, and the previous credential is no longer stored. Send the complete
+  credential. Its format can be another one of the same kind.
 - `canonical_id` renames the account. The old name stops working at once and becomes free.
 - `kind`, when sent, must be the account's kind. It cannot change.
 - `metadata` replaces the account's labels and annotations. When you omit it, they are kept. See
@@ -894,7 +1055,7 @@ curl -X PUT http://localhost:14000/api/services/company-platform/service-account
 
 `If-Match` is optional. With it, the broker answers `412` and changes nothing when the account
 changed since you read it. Without it, the last writer wins. A request that changes nothing
-answers `200` with the same `ETag`. A refused token leaves the account unchanged.
+answers `200` with the same `ETag`. A refused credential leaves the account unchanged.
 
 ### Remove a service account
 
@@ -903,14 +1064,14 @@ curl -X DELETE http://localhost:14000/api/services/company-platform/service-acco
   -H "X-Remote-User: admin@example.com"
 ```
 
-The broker answers `204` and erases the stored token. `If-Match` works as for `PUT`.
+The broker answers `204` and erases the stored credential. `If-Match` works as for `PUT`.
 Deletion returns `409` while any agent links the account, even without an active self-grant.
 Remove that link from every agent first; revoking a self-grant does not remove links.
 Renaming the account does not break UUID-based links.
 
 A service that still holds a service account cannot be deleted: `DELETE /api/services/{service-id}`
 answers `409` with `cannot delete service: N service account(s) are attached to it`. Remove the
-accounts first. The broker never erases a stored token as a side effect of deleting a service.
+accounts first. The broker never erases a stored credential as a side effect of deleting a service.
 
 ## Define capability groups
 
@@ -1265,7 +1426,7 @@ The fetched CIMD document must also list `github-app://oauth/callback`. Without 
 Admin API **4.2.0** adds one self-grant per agent on the admin server. An administrator
 selects capabilities and, separately, links service accounts on the agent definition.
 Since End-User API **3.1.0**, these choices decide an agent's own token exchange: when the
-agent calls with its own token, the broker hands out the linked account's stored JWT for the
+agent calls with its own token, the broker hands out a token of the linked account for the
 resources its grant covers. Agents never obtain human approval. This resource is not Self-Agent
 Issuance (local impersonation), which continues independently and consumes no grant. Human consent and the end-user API are unchanged, even for a human
 whose principal text equals the agent UUID.

@@ -1113,6 +1113,13 @@ Alert on `security.skip_cimd_ssrf_validation: true` outside local development or
 The `configuration_loaded` JSON audit event identifies the configuration source and key, but does not include the effective value.
 When the builder creates an insecure CIMD fetcher, it also emits a warning.
 
+### Third-party HTTPS validation
+
+Never enable `security.skip_thirdparty_https_validation` in production. The default is `false`.
+With it, the broker accepts plain HTTP endpoints for third-party services on hosts other than loopback.
+It also applies to the token endpoint that a service-account credential states (`token_endpoint`, or `token_uri` in a Google key file) and to the service token endpoint that a `client_credentials` account uses.
+The flag does not switch off certificate verification for HTTPS token requests.
+
 ### Sensitive Values
 
 Any configuration key starting with `IDENTITY_BROKER_` or containing these keywords is considered sensitive and will be redacted in logs:
@@ -1744,6 +1751,7 @@ See `examples/config/trust-anchor-local-jwks.yaml` for a complete configuration 
 | `oauth2_authorization_server.proxy.upstream_issuer_uri` | string | — | Valid HTTPS URI | Yes (if `proxy` or `hybrid`) | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_ISSUER_URI` | — | Upstream OAuth2 issuer URI. Used for proxy path routing. |
 | `oauth2_authorization_server.proxy.upstream_authorize_endpoint` | string | — | Valid HTTPS URI | Yes (if `proxy` or `hybrid`) | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_AUTHORIZE_ENDPOINT` | — | Upstream authorization endpoint. |
 | `oauth2_authorization_server.proxy.upstream_token_endpoint` | string | — | Valid HTTPS URI | Yes (if `proxy` or `hybrid`) | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_TOKEN_ENDPOINT` | — | Upstream token endpoint. |
+| `oauth2_authorization_server.proxy.upstream_timeout` | duration | `30s` | Go duration (e.g. `30s`, `500ms`) | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_TIMEOUT` | — | Timeout for requests to the upstream OAuth2 server and to third-party token endpoints. It also bounds each token request that the broker makes for a service account. In `local` mode the timeout is `30s`. |
 | `oauth2_authorization_server.proxy.upstream_jwks_min_refresh` | duration | `15m` | Go duration (e.g. `30s`, `5m`, `1h`) | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_JWKS_MIN_REFRESH` | — | Minimum interval between upstream JWKS refresh attempts. Applies a floor to the cache cadence derived from upstream cache headers. |
 | `oauth2_authorization_server.proxy.upstream_jwks_max_refresh` | duration | `1h` | Go duration (e.g. `5m`, `30m`, `2h`) | No | `IDENTITY_BROKER_OAUTH2_AUTH_SERVER_PROXY_UPSTREAM_JWKS_MAX_REFRESH` | — | Maximum interval between upstream JWKS refresh attempts. Caps how stale the broker will allow upstream JWKS cache entries to become. |
 | `oauth2_authorization_server.local.issuer_uri` | URL | `server.enduser.public_url` | HTTPS outside local development | No | — | — | Issuer for locally minted JWTs and the base URL for RFC 8414 OAuth2 endpoints. Consent links and AuthZEN metadata still use `server.enduser.public_url`. |

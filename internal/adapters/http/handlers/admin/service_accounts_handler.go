@@ -50,6 +50,18 @@ type serviceAccountCredentialRequest struct {
 	Format json.RawMessage `json:"format"`
 	Use    json.RawMessage `json:"use"`
 	JWT    json.RawMessage `json:"jwt"`
+
+	Issuer                  json.RawMessage `json:"issuer"`
+	Subject                 json.RawMessage `json:"subject"`
+	Audience                json.RawMessage `json:"audience"`
+	TokenEndpoint           json.RawMessage `json:"token_endpoint"`
+	Algorithm               json.RawMessage `json:"algorithm"`
+	KeyID                   json.RawMessage `json:"key_id"`
+	PrivateKeyPEM           json.RawMessage `json:"private_key_pem"`
+	ServiceAccountJSON      json.RawMessage `json:"service_account_json"`
+	ClientID                json.RawMessage `json:"client_id"`
+	ClientSecret            json.RawMessage `json:"client_secret"`
+	TokenEndpointAuthMethod json.RawMessage `json:"token_endpoint_auth_method"`
 }
 
 type serviceAccountResponse struct {
@@ -69,6 +81,14 @@ type serviceAccountStatusResponse struct {
 	Status              string  `json:"status"`
 	FailureReason       *string `json:"failure_reason"`
 	CredentialExpiresAt *string `json:"credential_expires_at"`
+
+	LastTokenRequest *serviceAccountLastTokenRequestResponse `json:"last_token_request,omitempty"`
+}
+
+type serviceAccountLastTokenRequestResponse struct {
+	SucceededAt  *string `json:"succeeded_at"`
+	FailedAt     *string `json:"failed_at"`
+	FailureClass *string `json:"failure_class"`
 }
 
 // errInvalidBody marks a body that is not a JSON object of the known members.
@@ -236,7 +256,20 @@ func (h *ServiceAccountsHandler) Status(w http.ResponseWriter, r *http.Request) 
 	if expiry := view.Account.CredentialExpiresAt; expiry != nil {
 		response.CredentialExpiresAt = new(expiry.UTC().Format(time.RFC3339))
 	}
+	if last := view.LastTokenRequest; last != nil {
+		response.LastTokenRequest = &serviceAccountLastTokenRequestResponse{SucceededAt: optionalTime(last.SucceededAt), FailedAt: optionalTime(last.FailedAt)}
+		if last.FailureClass != nil {
+			response.LastTokenRequest.FailureClass = new(string(*last.FailureClass))
+		}
+	}
 	h.writeJSON(w, http.StatusOK, response)
+}
+
+func optionalTime(at *time.Time) *string {
+	if at == nil {
+		return nil
+	}
+	return new(at.UTC().Format(time.RFC3339))
 }
 
 func (h *ServiceAccountsHandler) operator(w http.ResponseWriter, r *http.Request) (id.Principal, bool) {
@@ -315,7 +348,7 @@ func (h *ServiceAccountsHandler) decode(w http.ResponseWriter, r *http.Request) 
 		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidServiceAccountBody)
 		return nil, request, nil, false
 	}
-	input := &model.ServiceAccountCredentialInput{}
+	input := &model.ServiceAccountCredentialInput{UsePresent: credential.Use != nil, JWTPresent: credential.JWT != nil}
 	var jwt string
 	if !h.assign(w, credential.Format, "credential.format", &input.Format) ||
 		!h.assign(w, credential.Use, "credential.use", &input.Use) ||
@@ -323,7 +356,55 @@ func (h *ServiceAccountsHandler) decode(w http.ResponseWriter, r *http.Request) 
 		return nil, request, nil, false
 	}
 	input.JWT = model.NewPlaintextSecret(jwt)
+	for _, member := range []struct {
+		name   string
+		raw    json.RawMessage
+		target **string
+	}{
+		{"issuer", credential.Issuer, &input.Issuer},
+		{"subject", credential.Subject, &input.Subject},
+		{"audience", credential.Audience, &input.Audience},
+		{"token_endpoint", credential.TokenEndpoint, &input.TokenEndpoint},
+		{"algorithm", credential.Algorithm, &input.Algorithm},
+		{"key_id", credential.KeyID, &input.KeyID},
+		{"client_id", credential.ClientID, &input.ClientID},
+		{"token_endpoint_auth_method", credential.TokenEndpointAuthMethod, &input.TokenEndpointAuthMethod},
+	} {
+		if !h.assignOptional(w, member.raw, "credential."+member.name, member.target) {
+			return nil, request, nil, false
+		}
+	}
+	for _, member := range []struct {
+		name   string
+		raw    json.RawMessage
+		target **model.Secret
+	}{
+		{"private_key_pem", credential.PrivateKeyPEM, &input.PrivateKeyPEM},
+		{"service_account_json", credential.ServiceAccountJSON, &input.ServiceAccountJSON},
+		{"client_secret", credential.ClientSecret, &input.ClientSecret},
+	} {
+		var value *string
+		if !h.assignOptional(w, member.raw, "credential."+member.name, &value) {
+			return nil, request, nil, false
+		}
+		if value != nil {
+			*member.target = new(model.NewPlaintextSecret(*value))
+		}
+	}
 	return body, request, input, true
+}
+
+// assignOptional decodes one string member; an absent member leaves target nil.
+func (h *ServiceAccountsHandler) assignOptional(w http.ResponseWriter, raw json.RawMessage, member string, target **string) bool {
+	if raw == nil {
+		return true
+	}
+	var value string
+	if !h.assign(w, raw, member, &value) {
+		return false
+	}
+	*target = &value
+	return true
 }
 
 const invalidServiceAccountBody = "request body must be one JSON object of at most 512 KiB with known members"

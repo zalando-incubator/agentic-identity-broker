@@ -186,7 +186,23 @@ func TestUserSession_Reusable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			session := serviceAccountSession()
 			tc.mutate(session)
-			assert.Equal(t, tc.want, session.Reusable(tc.account, tc.version, tc.scopes, now))
+			assert.Equal(t, tc.want, session.Reusable(tc.account, tc.version, tc.scopes, SessionReuseRule{WithoutExpiry: true}, now))
+		})
+	}
+	margin := SessionReuseRule{Margin: time.Minute}
+	for _, tc := range []struct {
+		name      string
+		expiresAt *time.Time
+		want      bool
+	}{
+		{"later than the margin", new(now.Add(time.Minute + time.Nanosecond)), true},
+		{"exactly the margin", new(now.Add(time.Minute)), false},
+		{"no stated expiry", nil, false},
+	} {
+		t.Run("with a margin: "+tc.name, func(t *testing.T) {
+			session := serviceAccountSession()
+			session.AccessTokenExpiresAt = tc.expiresAt
+			assert.Equal(t, tc.want, session.Reusable(account, 3, []string{"read"}, margin, now))
 		})
 	}
 }

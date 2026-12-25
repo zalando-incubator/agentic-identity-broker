@@ -168,13 +168,29 @@ type ServiceAccountRepository interface {
 	// increments the version and sets it on the entity. A missing account is not_found; a taken
 	// canonical_id is conflict wrapping ErrServiceAccountCanonicalIDConflict; a set
 	// expectedVersion that differs from the stored version is conflict wrapping
-	// ErrServiceAccountVersionMismatch. Without expectedVersion the write is unconditional.
+	// ErrServiceAccountVersionMismatch. Without expectedVersion the write is unconditional. A
+	// changed credential clears the last-token-request facts; Update never writes them otherwise.
 	Update(ctx context.Context, account *model.ServiceAccount, expectedVersion *int64) error
 	// Delete erases the account and its credential. A missing account is not_found; the version
 	// rule is the one of Update.
 	Delete(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, expectedVersion *int64) error
 	// CountByService returns how many accounts the service holds.
 	CountByService(ctx context.Context, serviceID id.ServiceID) (int, error)
+}
+
+// ServiceAccountLastTokenRequestRepository records the outcome of a service account's last token
+// request. Each write applies only while the account has the given version and no outcome at or
+// after the given time is recorded, so an outcome determined earlier never replaces a later one and a
+// request with a replaced credential records nothing. A write that applies to no row is no error.
+// Neither method changes the account's version or updated_at.
+//
+//repolint:drivenport
+type ServiceAccountLastTokenRequestRepository interface {
+	// RecordTokenSuccess stores the time of a success and clears a recorded failure.
+	RecordTokenSuccess(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time) error
+	// RecordTokenFailure stores the time and class of a failure and keeps the time of the last
+	// success.
+	RecordTokenFailure(ctx context.Context, serviceID id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time, class model.TokenRequestFailureClass) error
 }
 
 // User represents a user entity in the storage layer.
