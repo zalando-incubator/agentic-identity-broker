@@ -175,26 +175,29 @@ Provider tokens live about an hour. The broker obtains a new one when the cached
 
 Wire member names in this section that step 1 to step 3 did not define are proposals for API approval at planning (Principles IV and X).
 
-### Shared cast and setup
+### Cast
 
-All times are 2026-12-23 UTC. Administrator Morgan uses the admin API. The gateway and the agents use the end-user API at `https://broker.example.com`.
+The cast names who acts and why. It creates nothing: every service, permission, account, agent and grant appears in the step where Morgan creates it, with the call that does so.
 
-| Object | UUID | Definition |
+| Persona | Who they are | What they want |
 | --- | --- | --- |
-| Service `google-workspace` | `880e8400-e29b-41d4-a716-446655440040` | Google Workspace; protected resource `https://mcp.example.com/docs` (a Docs MCP the company runs) |
-| Service `billing` | `880e8400-e29b-41d4-a716-446655440041` | Billing API; token endpoint `https://login.billing.example.com/oauth2/token`; protected resource `https://mcp.example.com/billing` |
-| Service `directory` | `880e8400-e29b-41d4-a716-446655440042` | Company directory; protected resource `https://mcp.example.com/directory` |
-| Agent `report-reader` | `550e8400-e29b-41d4-a716-446655440010` | Declares Drive reader as mandatory |
-| Agent `report-writer` | `550e8400-e29b-41d4-a716-446655440011` | Declares Drive reader as mandatory and Docs editor as optional |
-| Agent `invoice-bot` | `550e8400-e29b-41d4-a716-446655440012` | Declares Invoice reader as mandatory |
-| Permission set `drive-reader` | `770e8400-e29b-41d4-a716-446655440011` | Capability `drive-read`, scope `https://www.googleapis.com/auth/drive.readonly` |
-| Permission set `docs-editor` | `770e8400-e29b-41d4-a716-446655440012` | Capability `docs-edit`, scopes `https://www.googleapis.com/auth/drive` and `https://www.googleapis.com/auth/documents` |
-| Permission set `invoice-reader` | `770e8400-e29b-41d4-a716-446655440013` | Capability `invoice-read`, scope `invoices:read` |
-| Agent grant of `report-reader` | `aa0e8400-e29b-41d4-a716-446655440040`, version 1 | Drive reader |
-| Agent grant of `report-writer` | `aa0e8400-e29b-41d4-a716-446655440041`, version 1 | Drive reader and Docs editor |
-| Agent grant of `invoice-bot` | `aa0e8400-e29b-41d4-a716-446655440042`, version 1 | Invoice reader |
+| **Morgan** | Platform administrator. Runs the broker and works with its Admin API | Give each agent exactly the access it needs, and find and repair failures without asking a developer |
+| **Priya** | Google Workspace administrator. Never touches the broker | Share company documents with software under one identity that Priya controls |
+| **Jonas** | Identity engineer. Runs the company identity provider and the billing login server | Issue keys and machine clients without handing out reusable tokens |
+| **`report-reader`** | Agent that answers questions about reports | Read documents, never change them |
+| **`report-writer`** | Agent that writes reports | Read documents and create new ones |
+| **`onboarding-bot`** | Agent that welcomes new colleagues | Look people up in the company directory |
+| **`invoice-bot`** | Agent that answers questions about invoices | Read invoices, never create them |
 
-The Google service account is `reporting@acme-prod.iam.gserviceaccount.com`. Its key file (synthetic; the key is never a real one):
+The agents call tools on MCP servers through the company's **gateway**, which asks the broker for a token on each agent's behalf.
+
+**Conventions.** All times are 2026-12-23 UTC. All IDs, keys, secrets and tokens are synthetic. The admin proxy authenticates Morgan and sets `X-Remote-User`. `…` stands for members or values that do not matter for the step. Requests use canonical names where the Admin API accepts them; `service_account_links` accepts UUIDs only. This feature adds no configuration key. Token exchange is configured as in #473.
+
+### Journey 1 — Google Docs: one service account, a reader and a writer (User Story 1, Scenarios 1.1–1.4; User Story 5, Scenarios 5.1 and 5.2)
+
+This journey is also the worked example of the end-user documentation (FR-034).
+
+**Step 1 — 09:00: in Google, Priya prepares the service account.** Priya creates `reporting@acme-prod.iam.gserviceaccount.com`, downloads its key file, creates the Shared Drive "Reports", adds the service account to it as Content manager, and shares the existing document "Q4 plan" with the service account as Viewer. The service account sees nothing else: a document that is neither shared with it nor in a Shared Drive it belongs to does not exist for it. It has no Drive storage of its own, so everything an agent creates must be created in the Shared Drive. Priya hands Morgan the key file:
 
 ```json
 {
@@ -208,19 +211,133 @@ The Google service account is `reporting@acme-prod.iam.gserviceaccount.com`. Its
 }
 ```
 
-This feature adds no configuration key. Token exchange is configured as in step 3.
-
-### Journey 1 — Google Docs: one service account, a reader and a writer (User Story 1, Scenarios 1.1–1.4; User Story 5, Scenarios 5.1 and 5.2)
-
-This journey is also the worked example of the end-user documentation (FR-034).
-
-**Step 1 — 09:00: in Google, the Workspace administrator prepares the service account.** They create `reporting@acme-prod.iam.gserviceaccount.com`, download its key file, create the Shared Drive "Reports", add the service account to it as Content manager, and share the existing document "Q4 plan" with the service account as Viewer. The service account sees nothing else: a document that is neither shared with it nor in a Shared Drive it belongs to does not exist for it. It has no Drive storage of its own, so everything an agent creates must be created in the Shared Drive.
-
-**Step 2 — 09:10: Morgan registers the key file as a service account.**
+**Step 2 — 09:05: Morgan registers Google Workspace as a service.** `protected_resources` names the Docs MCP the company runs; the gateway later asks for a token by that address. `client_id` and the endpoints serve human users who connect their own accounts. The agents in this journey do not use them.
 
 ```http
-POST /api/services/880e8400-e29b-41d4-a716-446655440040/service-accounts HTTP/1.1
+POST /api/services HTTP/1.1
 Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "google-workspace",
+  "display_name": "Google Workspace",
+  "client_id": "broker-google-workspace-users",
+  "token_endpoint_auth_method": "none",
+  "issuer_uri": "https://accounts.google.com",
+  "discovery": { "enable_discovery": false },
+  "endpoints": {
+    "authorize_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_endpoint": "https://oauth2.googleapis.com/token"
+  },
+  "scopes": [
+    { "scope_value": "https://www.googleapis.com/auth/documents", "description": "Create and edit documents" },
+    { "scope_value": "https://www.googleapis.com/auth/drive", "description": "Read and change all files" },
+    { "scope_value": "https://www.googleapis.com/auth/drive.readonly", "description": "Read all files" }
+  ],
+  "protected_resources": ["https://mcp.example.com/docs"]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "880e8400-e29b-41d4-a716-446655440040", "canonical_id": "google-workspace", … }
+```
+
+**Step 3 — 09:07: Morgan describes what an agent may do there.** One capability reads, one edits. Each names the Google scopes it needs.
+
+```http
+POST /api/capability-groups HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "google-docs",
+  "name": "Google Docs",
+  "description": "Work with company documents",
+  "capabilities": [
+    {
+      "canonical_id": "drive-read",
+      "name": "Read documents",
+      "description": "Read files in Google Drive",
+      "read_only": true,
+      "service_scopes": [
+        { "service_id": "google-workspace", "scopes": ["https://www.googleapis.com/auth/drive.readonly"] }
+      ]
+    },
+    {
+      "canonical_id": "docs-edit",
+      "name": "Create and edit documents",
+      "description": "Create and change files and documents",
+      "read_only": false,
+      "service_scopes": [
+        { "service_id": "google-workspace", "scopes": ["https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/documents"] }
+      ]
+    }
+  ]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "id": "440e8400-e29b-41d4-a716-446655440001",
+  "canonical_id": "google-docs",
+  "capabilities": [
+    { "id": "660e8400-e29b-41d4-a716-446655440011", "canonical_id": "drive-read", … },
+    { "id": "660e8400-e29b-41d4-a716-446655440012", "canonical_id": "docs-edit", … }
+  ],
+  …
+}
+```
+
+Morgan bundles each capability into a permission set that agents can declare:
+
+```http
+POST /api/permission-sets HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "drive-reader",
+  "name": "Drive reader",
+  "description": "Read company documents",
+  "capabilities": [{ "capability_id": "drive-read", "requirement_type": "mandatory" }]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "770e8400-e29b-41d4-a716-446655440011", "canonical_id": "drive-reader", … }
+```
+
+```http
+POST /api/permission-sets HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "docs-editor",
+  "name": "Docs editor",
+  "description": "Create and edit company documents",
+  "capabilities": [{ "capability_id": "docs-edit", "requirement_type": "mandatory" }]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "770e8400-e29b-41d4-a716-446655440012", "canonical_id": "docs-editor", … }
+```
+
+**Step 4 — 09:10: Morgan registers Priya's key file as a service account.** `scopes` is the ceiling: the most that any agent can receive through this account.
+
+```http
+POST /api/services/google-workspace/service-accounts HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
 Content-Type: application/json
 
 {
@@ -266,9 +383,200 @@ ETag: "1"
 
 The ceiling lists `drive.readonly` beside `drive`: the broker compares scopes literally and does not know that Google's full Drive scope includes the read-only one. `narrowing: scope` and the summary members are *(new)*. The fingerprint identifies the public key; the response never contains the JSON or the private key.
 
-**Step 3 — 09:15: Morgan links both agents to the account and writes their grants.** Each agent's definition carries `"service_account_links": { "880e8400-e29b-41d4-a716-446655440040": "990e8400-e29b-41d4-a716-446655440050" }`. The grants are the ones in the cast. Both grant writes pass the ceiling check of step 2.
+**Step 5 — 09:15: Morgan creates the two agents.** Both link the same service account. They differ in the permission sets they declare. The broker also issues each agent the credentials it signs in with.
 
-**Step 4 — 10:00:05: `report-reader` calls `docs.get` on the Docs MCP through the gateway.** The delegation check permits with `resource.scopes: ["https://www.googleapis.com/auth/drive.readonly"]`, as in step 3 of #478's sequence; it reads no credential. The gateway then exchanges the self token:
+```http
+POST /api/agents HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "report-reader",
+  "display_name": "Report reader",
+  "description": "Answers questions about reports",
+  "permission_sets": [
+    { "permission_set_id": "drive-reader", "requirement_type": "mandatory" }
+  ],
+  "service_account_links": {
+    "880e8400-e29b-41d4-a716-446655440040": "990e8400-e29b-41d4-a716-446655440050"
+  }
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "550e8400-e29b-41d4-a716-446655440010", "canonical_id": "report-reader", … }
+```
+
+```http
+POST /api/agents/report-reader/client-credentials HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "client_id": "550e8400-e29b-41d4-a716-446655440010", "client_secret": "…synthetic…", … }
+```
+
+```http
+POST /api/agents HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "report-writer",
+  "display_name": "Report writer",
+  "description": "Writes reports",
+  "permission_sets": [
+    { "permission_set_id": "drive-reader", "requirement_type": "mandatory" },
+    { "permission_set_id": "docs-editor", "requirement_type": "optional" }
+  ],
+  "service_account_links": {
+    "880e8400-e29b-41d4-a716-446655440040": "990e8400-e29b-41d4-a716-446655440050"
+  }
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "550e8400-e29b-41d4-a716-446655440011", "canonical_id": "report-writer", … }
+```
+
+```http
+POST /api/agents/report-writer/client-credentials HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "client_id": "550e8400-e29b-41d4-a716-446655440011", "client_secret": "…synthetic…", … }
+```
+
+**Step 6 — 09:20: Morgan grants each agent its access.** A link alone gives nothing: without a grant, every exchange is denied. An empty body grants the mandatory permission sets, which is all that `report-reader` needs.
+
+```http
+PUT /api/agents/report-reader/self-grant HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+Location: /api/agents/550e8400-e29b-41d4-a716-446655440010/self-grant
+ETag: "aa0e8400-e29b-41d4-a716-446655440040:1"
+
+{
+  "granted_permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440011",
+      "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440011"]
+    }
+  ]
+}
+```
+
+`report-writer` also receives the optional Docs editor set. The broker adds the mandatory one itself:
+
+```http
+PUT /api/agents/report-writer/self-grant HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{ "granted_permission_sets": [{ "permission_set_id": "docs-editor" }] }
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+Location: /api/agents/550e8400-e29b-41d4-a716-446655440011/self-grant
+ETag: "aa0e8400-e29b-41d4-a716-446655440041:1"
+
+{
+  "granted_permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440011",
+      "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440011"]
+    },
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440012",
+      "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440012"]
+    }
+  ]
+}
+```
+
+Both writes pass the ceiling check of #472: every granted scope is in the account's `scopes`.
+
+**Step 7 — 10:00:00: `report-reader` signs in to the broker as itself.**
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials
+&client_id=550e8400-e29b-41d4-a716-446655440010
+&client_secret=…synthetic…
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+
+{ "access_token": "eyJ…self-reader", "expires_in": 3600, … }
+```
+
+The decoded self token says that the agent speaks for itself: `sub` equals `agent_id`.
+
+```json
+{
+  "iss": "https://broker.example.com",
+  "sub": "550e8400-e29b-41d4-a716-446655440010",
+  "agent_id": "550e8400-e29b-41d4-a716-446655440010",
+  "iat": 1798020000,
+  "exp": 1798023600
+}
+```
+
+**Step 8 — 10:00:05: `report-reader` calls `docs.get` on the Docs MCP through the gateway.** The gateway first asks the broker whether the agent may:
+
+```http
+POST /access/v1/evaluation HTTP/1.1
+Host: broker.example.com
+Authorization: Bearer eyJ…gateway-assertion
+Content-Type: application/json
+
+{
+  "subject": { "type": "urn:ietf:params:oauth:token-type:jwt", "id": "eyJ…self-reader" },
+  "action": { "name": "urn:ietf:params:oauth:grant-type:token-exchange" },
+  "resource": { "type": "protected_resource", "id": "https://mcp.example.com/docs" }
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: private, max-age=60
+
+{
+  "decision": true,
+  "context": {
+    "subject_category": "agent",
+    "agent": { "id": "550e8400-e29b-41d4-a716-446655440010", "canonical_id": "report-reader" },
+    "resource": {
+      "service_id": "880e8400-e29b-41d4-a716-446655440040",
+      "canonical_id": "google-workspace",
+      "resource_uri": "https://mcp.example.com/docs",
+      "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
+    },
+    …
+  }
+}
+```
+
+This check reads no credential and does not call Google. The gateway then exchanges the self token:
 
 ```http
 POST /oauth2/token HTTP/1.1
@@ -335,25 +643,114 @@ Cache-Control: no-store
 }
 ```
 
-The response shape is the one of step 3, unchanged. The MCP reads "Q4 plan" with this token. A call that tries to edit the document fails at Google: the token is read-only.
+The response shape is the one of #473, unchanged. The MCP reads "Q4 plan" with this token. A call that tries to edit the document fails at Google: the token is read-only.
 
-**Step 5 — 10:00:20: `report-writer` calls `docs.create` through the gateway.** The same exchange signs a second assertion whose `scope` is `https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.readonly` (the effective scopes of both granted sets) and returns `ya29.…writer-1`. The MCP creates the document inside the Shared Drive "Reports". Created outside a Shared Drive, the request would fail at Google with a storage-quota error, because the service account has no storage.
+**Step 9 — 10:00:20: `report-writer` calls `docs.create` through the gateway.** It signs in as in step 7 and the gateway makes the same two calls as in step 8, with this agent's own self token. The broker signs a second assertion whose `scope` is `https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.readonly` (the effective scopes of both granted sets) and returns `ya29.…writer-1`. The MCP creates the document inside the Shared Drive "Reports". Created outside a Shared Drive, the request would fail at Google with a storage-quota error, because the service account has no storage.
 
-**Step 6 — 10:20:00: `report-reader` calls again.** The cached token has 39 minutes left. The broker returns `ya29.…reader-1` with `expires_in: 2404` and sends nothing to Google.
+**Step 10 — 10:20:00: `report-reader` calls again.** The cached token has 39 minutes left. The broker returns `ya29.…reader-1` with `expires_in: 2404` and sends nothing to Google.
 
-**Step 7 — 10:59:30: `report-reader` calls again.** The cached token has 34 seconds left, less than the renewal margin of 60 seconds. The broker signs a new assertion, receives `ya29.…reader-2` and replaces the session.
+**Step 11 — 10:59:30: `report-reader` calls again.** The cached token has 34 seconds left, less than the renewal margin of 60 seconds. The broker signs a new assertion, receives `ya29.…reader-2` and replaces the session.
 
-**Step 8 — a provider that ignores narrowing.** Had the token endpoint in step 4 answered with `"scope": "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.readonly"`, the exchange would still succeed, and its audit record would carry `"excess_scopes": ["https://www.googleapis.com/auth/drive"]`.
+**Step 12 — a provider that ignores narrowing.** Had the token endpoint in step 8 answered with `"scope": "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.readonly"`, the exchange would still succeed, and its audit record would carry `"excess_scopes": ["https://www.googleapis.com/auth/drive"]`.
 
 **Observable result**: one key file serves two agents. Google issued a read-only token to `report-reader` and an editing token to `report-writer`; the broker's audit records name the agent, `subject_category: agent`, the service account `990e8400-e29b-41d4-a716-446655440050` and no credential. In Google's audit log both agents appear as `reporting@acme-prod.iam.gserviceaccount.com`; which agent it was is in the broker's records.
 
 ### Journey 2 — a signed assertion for the company identity provider (User Story 2, Scenario 2.1)
 
-**Step 1 — Morgan registers a private key the directory's identity provider trusts.**
+**Step 1 — 09:30: Jonas creates a key pair for the broker.** Jonas registers the public key at the identity provider under the client `svc-broker` with the key ID `2026-11`, allows it the scope `directory:read`, and hands Morgan the private key.
+
+**Step 2 — 09:35: Morgan registers the company directory and what an agent may do there.**
 
 ```http
-POST /api/services/880e8400-e29b-41d4-a716-446655440042/service-accounts HTTP/1.1
+POST /api/services HTTP/1.1
 Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "directory",
+  "display_name": "Company directory",
+  "client_id": "broker-directory-users",
+  "token_endpoint_auth_method": "none",
+  "issuer_uri": "https://idp.example.com",
+  "discovery": { "enable_discovery": false },
+  "endpoints": {
+    "authorize_endpoint": "https://idp.example.com/oauth2/authorize",
+    "token_endpoint": "https://idp.example.com/oauth2/token"
+  },
+  "scopes": [
+    { "scope_value": "directory:read", "description": "Look up colleagues" }
+  ],
+  "protected_resources": ["https://mcp.example.com/directory"]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "880e8400-e29b-41d4-a716-446655440042", "canonical_id": "directory", … }
+```
+
+```http
+POST /api/capability-groups HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "directory",
+  "name": "Company directory",
+  "description": "Look up colleagues",
+  "capabilities": [
+    {
+      "canonical_id": "directory-lookup",
+      "name": "Look up colleagues",
+      "description": "Read names, teams and offices",
+      "read_only": true,
+      "service_scopes": [
+        { "service_id": "directory", "scopes": ["directory:read"] }
+      ]
+    }
+  ]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "id": "440e8400-e29b-41d4-a716-446655440002",
+  "canonical_id": "directory",
+  "capabilities": [
+    { "id": "660e8400-e29b-41d4-a716-446655440014", "canonical_id": "directory-lookup", … }
+  ],
+  …
+}
+```
+
+```http
+POST /api/permission-sets HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "directory-reader",
+  "name": "Directory reader",
+  "description": "Look up colleagues",
+  "capabilities": [{ "capability_id": "directory-lookup", "requirement_type": "mandatory" }]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "770e8400-e29b-41d4-a716-446655440014", "canonical_id": "directory-reader", … }
+```
+
+**Step 3 — 09:40: Morgan stores Jonas's private key as a service account.** The response identifies the key by its fingerprint *(new)* and never returns it.
+
+```http
+POST /api/services/directory/service-accounts HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
 Content-Type: application/json
 
 {
@@ -371,24 +768,105 @@ Content-Type: application/json
     "private_key_pem": "-----BEGIN PRIVATE KEY-----…synthetic P-256…"
   }
 }
-```
 
-The `201` response carries `narrowing: scope` and this summary *(new)*:
+HTTP/1.1 201 Created
+Content-Type: application/json
+ETag: "1"
 
-```json
 {
-  "format": "private_key",
-  "issuer": "svc-broker",
-  "subject": "svc-broker",
-  "audience": "https://idp.example.com/oauth2/token",
-  "token_endpoint": "https://idp.example.com/oauth2/token",
-  "algorithm": "ES256",
-  "key_id": "2026-11",
-  "fingerprint": "SHA256:Qm8x…43 characters…"
+  "id": "990e8400-e29b-41d4-a716-446655440052",
+  "canonical_id": "idp-automation",
+  "narrowing": "scope",
+  "credential_summary": {
+    "format": "private_key",
+    "issuer": "svc-broker",
+    "subject": "svc-broker",
+    "audience": "https://idp.example.com/oauth2/token",
+    "token_endpoint": "https://idp.example.com/oauth2/token",
+    "algorithm": "ES256",
+    "key_id": "2026-11",
+    "fingerprint": "SHA256:Qm8x…43 characters…"
+  },
+  …
 }
 ```
 
-**Step 2 — a linked agent's self token is exchanged for `https://mcp.example.com/directory`.** The broker signs:
+**Step 4 — 09:45: Morgan creates `onboarding-bot`, links the account and grants the access.**
+
+```http
+POST /api/agents HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "onboarding-bot",
+  "display_name": "Onboarding bot",
+  "description": "Welcomes new colleagues",
+  "permission_sets": [
+    { "permission_set_id": "directory-reader", "requirement_type": "mandatory" }
+  ],
+  "service_account_links": {
+    "880e8400-e29b-41d4-a716-446655440042": "990e8400-e29b-41d4-a716-446655440052"
+  }
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "550e8400-e29b-41d4-a716-446655440013", "canonical_id": "onboarding-bot", … }
+```
+
+```http
+POST /api/agents/onboarding-bot/client-credentials HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "client_id": "550e8400-e29b-41d4-a716-446655440013", "client_secret": "…synthetic…", … }
+```
+
+```http
+PUT /api/agents/onboarding-bot/self-grant HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+Location: /api/agents/550e8400-e29b-41d4-a716-446655440013/self-grant
+ETag: "aa0e8400-e29b-41d4-a716-446655440043:1"
+
+{
+  "granted_permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440014",
+      "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440014"]
+    }
+  ]
+}
+```
+
+**Step 5 — 10:00:05: `onboarding-bot` looks up a new colleague through the gateway.** The agent has signed in as in Journey 1, step 7, and the gateway's check permits as in step 8. The gateway exchanges the self token:
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&subject_token=eyJ…self-onboarding
+&subject_token_type=urn:ietf:params:oauth:token-type:access_token
+&client_assertion=eyJ…gateway-assertion
+&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&resource=https://mcp.example.com/directory
+```
+
+The broker signs an assertion with Jonas's key:
 
 ```json
 {
@@ -421,15 +899,105 @@ Content-Type: application/json
 
 `scope` travels as the request parameter of RFC 7523 §2.1 and not as a claim.
 
-**Observable result**: the agent receives `eyJ…directory-1` with `expires_in: 3600`. The assertion never leaves the connection to the identity provider.
+**Observable result**: `onboarding-bot` receives `eyJ…directory-1` with `expires_in: 3600`. The assertion never leaves the connection to the identity provider.
 
 ### Journey 3 — client credentials for the billing API (User Story 3, Scenarios 3.1 and 3.4)
 
-**Step 1 — Morgan registers the machine client and links `invoice-bot`.**
+**Step 1 — 09:20: Jonas issues a machine client.** Jonas creates the client `broker-billing` at the billing login server, allows it `invoices:read` and `invoices:write`, and hands Morgan its secret.
+
+**Step 2 — 09:25: Morgan registers the billing API and what an agent may do there.** The broker requests tokens for a `client_credentials` account at this service's `token_endpoint`.
 
 ```http
-POST /api/services/880e8400-e29b-41d4-a716-446655440041/service-accounts HTTP/1.1
+POST /api/services HTTP/1.1
 Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "billing",
+  "display_name": "Billing",
+  "client_id": "broker-billing-users",
+  "token_endpoint_auth_method": "none",
+  "issuer_uri": "https://login.billing.example.com",
+  "discovery": { "enable_discovery": false },
+  "endpoints": {
+    "authorize_endpoint": "https://login.billing.example.com/oauth2/authorize",
+    "token_endpoint": "https://login.billing.example.com/oauth2/token"
+  },
+  "scopes": [
+    { "scope_value": "invoices:read", "description": "Read invoices" },
+    { "scope_value": "invoices:write", "description": "Create invoices" }
+  ],
+  "protected_resources": ["https://mcp.example.com/billing"]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "880e8400-e29b-41d4-a716-446655440041", "canonical_id": "billing", … }
+```
+
+```http
+POST /api/capability-groups HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "billing",
+  "name": "Billing",
+  "description": "Work with invoices",
+  "capabilities": [
+    {
+      "canonical_id": "invoice-read",
+      "name": "Read invoices",
+      "description": "Read invoices and their status",
+      "read_only": true,
+      "service_scopes": [
+        { "service_id": "billing", "scopes": ["invoices:read"] }
+      ]
+    }
+  ]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "id": "440e8400-e29b-41d4-a716-446655440003",
+  "canonical_id": "billing",
+  "capabilities": [
+    { "id": "660e8400-e29b-41d4-a716-446655440013", "canonical_id": "invoice-read", … }
+  ],
+  …
+}
+```
+
+```http
+POST /api/permission-sets HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "invoice-reader",
+  "name": "Invoice reader",
+  "description": "Read invoices",
+  "capabilities": [{ "capability_id": "invoice-read", "requirement_type": "mandatory" }]
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "770e8400-e29b-41d4-a716-446655440013", "canonical_id": "invoice-reader", … }
+```
+
+**Step 3 — 09:30: Morgan stores Jonas's machine client as a service account.**
+
+```http
+POST /api/services/billing/service-accounts HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
 Content-Type: application/json
 
 {
@@ -462,7 +1030,82 @@ ETag: "1"
 
 A client secret has no fingerprint: a digest of a secret that people choose could be guessed offline. A later rotation shows in `updated_at` and the ETag.
 
-**Step 2 — 10:05:00: `invoice-bot`'s self token is exchanged for `https://mcp.example.com/billing`.** The broker requests a token at the service's token endpoint:
+**Step 4 — 09:35: Morgan creates `invoice-bot`, links the account and grants the access.**
+
+```http
+POST /api/agents HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "invoice-bot",
+  "display_name": "Invoice bot",
+  "description": "Answers questions about invoices",
+  "permission_sets": [
+    { "permission_set_id": "invoice-reader", "requirement_type": "mandatory" }
+  ],
+  "service_account_links": {
+    "880e8400-e29b-41d4-a716-446655440041": "990e8400-e29b-41d4-a716-446655440051"
+  }
+}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "id": "550e8400-e29b-41d4-a716-446655440012", "canonical_id": "invoice-bot", … }
+```
+
+```http
+POST /api/agents/invoice-bot/client-credentials HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{ "client_id": "550e8400-e29b-41d4-a716-446655440012", "client_secret": "…synthetic…", … }
+```
+
+```http
+PUT /api/agents/invoice-bot/self-grant HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{}
+
+HTTP/1.1 201 Created
+Content-Type: application/json
+Location: /api/agents/550e8400-e29b-41d4-a716-446655440012/self-grant
+ETag: "aa0e8400-e29b-41d4-a716-446655440042:1"
+
+{
+  "granted_permission_sets": [
+    {
+      "permission_set_id": "770e8400-e29b-41d4-a716-446655440013",
+      "granted_capability_ids": ["660e8400-e29b-41d4-a716-446655440013"]
+    }
+  ]
+}
+```
+
+**Step 5 — 10:05:00: `invoice-bot` looks up an invoice through the gateway.** The agent has signed in as in Journey 1, step 7, and the gateway's check permits as in step 8. The gateway exchanges the self token:
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: broker.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&subject_token=eyJ…self-invoice
+&subject_token_type=urn:ietf:params:oauth:token-type:access_token
+&client_assertion=eyJ…gateway-assertion
+&client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+&resource=https://mcp.example.com/billing
+```
+
+The broker requests a token at the service's token endpoint:
 
 ```http
 POST /oauth2/token HTTP/1.1
@@ -484,9 +1127,11 @@ The account could obtain `invoices:write`; the broker asks for `invoices:read` o
 
 ### Journey 4 — a wrong key at the provider, seen and repaired (User Story 5, Scenarios 5.5, 5.8 and 5.9; User Story 4, Scenario 4.6)
 
-**Step 1 — 11:00: the Workspace administrator deletes key `4f2a9c1d7b3e` in Google.** Tokens Google issued earlier stay valid until they expire.
+This journey continues Journey 1 after its step 11: `report-reader` last received a token at 10:59:30.
 
-**Step 2 — 12:05:00: `report-reader`'s cached token, obtained at 10:59:30 for one hour, has expired; its self token is exchanged.** The delegation check still permits: it reads the grant, the link and the ceiling only. The exchange signs an assertion and Google answers:
+**Step 1 — 11:00: Priya deletes key `4f2a9c1d7b3e` in Google** and does not tell Morgan. Tokens Google issued earlier stay valid until they expire.
+
+**Step 2 — 12:05:00: `report-reader` signs in again and calls `docs.get`.** The Google token from 10:59:30 was valid for one hour and has expired. The gateway makes the same two calls as in Journey 1, step 8. The delegation check still permits: it reads the grant, the link and the ceiling only. For the exchange, the broker signs an assertion with the deleted key, and Google answers:
 
 ```http
 HTTP/1.1 400 Bad Request
@@ -510,8 +1155,9 @@ The broker's audit record of the exchange carries `subject_category: agent`, `ag
 **Step 3 — 12:06: Morgan reads the status.**
 
 ```http
-GET /api/services/880e8400-e29b-41d4-a716-446655440040/service-accounts/990e8400-e29b-41d4-a716-446655440050/status HTTP/1.1
+GET /api/services/google-workspace/service-accounts/drive-reporting/status HTTP/1.1
 Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
 
 HTTP/1.1 200 OK
 Content-Type: application/json
@@ -528,17 +1174,100 @@ Content-Type: application/json
 }
 ```
 
-**Step 4 — 12:15: Morgan replaces the credential with a new key file.** A `PUT` with the new `service_account_json` returns ETag `"2"` and a summary with `key_id: 9a7b5c3d1e0f` and a new fingerprint.
+**Step 4 — 12:15: Morgan gets a new key file from Priya and replaces the credential.** The account keeps its ID, links and ceiling.
 
-**Step 5 — 12:15:30: `report-reader`'s self token is exchanged.** The assertion carries `kid: 9a7b5c3d1e0f`; Google issues `ya29.…reader-3`. The status then shows `succeeded_at: 2026-12-23T12:15:30Z` and no failure.
+```http
+PUT /api/services/google-workspace/service-accounts/drive-reporting HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+If-Match: "1"
+Content-Type: application/json
 
-**Observable result**: the agent was never denied for its grant and never received a token from a failed request. The administrator saw which account failed and why, without reading logs, and repaired it with one write.
+{
+  "scopes": [
+    "https://www.googleapis.com/auth/documents",
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/drive.readonly"
+  ],
+  "credential": {
+    "format": "google_service_account_json",
+    "service_account_json": "{ \"type\": \"service_account\", \"private_key_id\": \"9a7b5c3d1e0f\", … }"
+  }
+}
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+ETag: "2"
+
+{
+  "id": "990e8400-e29b-41d4-a716-446655440050",
+  "canonical_id": "drive-reporting",
+  "narrowing": "scope",
+  "credential_summary": {
+    "format": "google_service_account_json",
+    "client_email": "reporting@acme-prod.iam.gserviceaccount.com",
+    "key_id": "9a7b5c3d1e0f",
+    "token_endpoint": "https://oauth2.googleapis.com/token",
+    "fingerprint": "SHA256:t7Wq…43 characters…"
+  },
+  …
+}
+```
+
+**Step 5 — 12:15:30: `report-reader` calls `docs.get` again.** The broker signs with the new key: the assertion carries `kid: 9a7b5c3d1e0f`. Google issues `ya29.…reader-3`, and the call succeeds.
+
+**Step 6 — 12:16: Morgan checks the status once more.** The failure is gone:
+
+```http
+GET /api/services/google-workspace/service-accounts/drive-reporting/status HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "status": "ready",
+  "failure_reason": null,
+  "credential_expires_at": null,
+  "last_token_request": {
+    "succeeded_at": "2026-12-23T12:15:30Z",
+    "failed_at": null,
+    "failure_class": null
+  }
+}
+```
+
+**Observable result**: the agent was never denied for its grant and never received a token from a failed request. Morgan saw which account failed and why, without reading logs, and repaired it with one write.
 
 ### Journey 5 — a weak key is refused on the write (User Story 4, Scenario 4.1)
 
-**Step 1 — Morgan submits a `private_key` credential with a 1024-bit RSA key.**
+This journey uses the service `directory` that Morgan registered in Journey 2, step 2.
+
+**Step 1 — Morgan submits an old 1024-bit RSA key.**
 
 ```http
+POST /api/services/directory/service-accounts HTTP/1.1
+Host: broker-admin.example.com
+X-Remote-User: morgan@example.com
+Content-Type: application/json
+
+{
+  "canonical_id": "legacy-automation",
+  "kind": "jwt_bearer",
+  "scopes": ["directory:read"],
+  "credential": {
+    "format": "private_key",
+    "issuer": "svc-legacy",
+    "subject": "svc-legacy",
+    "audience": "https://idp.example.com/oauth2/token",
+    "token_endpoint": "https://idp.example.com/oauth2/token",
+    "algorithm": "RS256",
+    "key_id": "2019-01",
+    "private_key_pem": "-----BEGIN RSA PRIVATE KEY-----…synthetic RSA 1024…"
+  }
+}
+
 HTTP/1.1 400 Bad Request
 Content-Type: application/json
 

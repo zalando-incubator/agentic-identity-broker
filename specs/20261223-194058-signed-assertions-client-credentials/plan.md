@@ -264,7 +264,7 @@ Order of delivery follows the dependencies: User Story 1 is the headline but bui
 
 **Test data**:
 
-- **New fixture** `tests/e2e/fixtures/service_account_token_request.go`: the spec's cast (three services, three agents, three permission sets with their capabilities, grants and links), seeded through the Admin API on top of the Step 3 fixture. It generates RSA 2048 and P-256 test keys per run and builds synthetic Google key files whose `token_uri` names the mock.
+- **New fixture** `tests/e2e/fixtures/service_account_token_request.go`: the objects that Morgan creates in the spec's Journeys 1 to 3 (three services, four agents, four permission sets with their capabilities, grants and links), seeded through the same Admin API calls on top of the Step 3 fixture. It generates RSA 2048 and P-256 test keys per run and builds synthetic Google key files whose `token_uri` names the mock.
 - **Invalid credentials (User Story 4)**: generated at run time (RSA 1024, P-384, an encrypted PEM, a certificate), never committed key material.
 - **Changed helper** `helpers/service_account.go`: the strictly decoded response types gain the new summary members and `last_token_request`. `fixtures/service_account.go` keeps its `signed_jwt` bodies.
 - **Renewal (5.1)**: the mock issues `expires_in: 30`, which is inside the margin. **Reuse (1.4)**: `expires_in: 3599`. No test clock enters production code.

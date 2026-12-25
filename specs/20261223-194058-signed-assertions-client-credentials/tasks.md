@@ -73,7 +73,7 @@
 ### Phase 2c: API Design [MANDATORY]
 
 - [ ] T015 Write contracts/admin-api.md into `api/admin/openapi.yaml` at version `4.5.0`: the kind enum, the four credential schemas and the discriminator mapping, the four summary schemas, `narrowing: scope`, `last_token_request` on `ServiceAccountStatus`, one validation example per rule of § 5, and the descriptions of § 6 (API-001 to API-009)
-- [ ] T016 [P] Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `3.3.2`: the three description changes, the delegation-check sentence and the example of Journey 1, step 4 (API-008)
+- [ ] T016 [P] Write contracts/enduser-api.md into `api/enduser/openapi.yaml` at version `3.3.2`: the three description changes, the delegation-check sentence and the example of Journey 1, step 8 (API-008)
 - [ ] T017 Run `just openapi-validate` and `just openapi-routes` and correct the documents until both pass (Principle IV)
 - [ ] T018 [P] Update the API version statements in `ARCHITECTURE.md` and the service-account rows of `docs/reference/api.md` (API-009; Principle IV)
 
@@ -110,7 +110,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 
 - [ ] T026 Create `tests/e2e/helpers/mock_token_endpoint.go`: a loopback `httptest` token endpoint that records each request (form and `Authorization` header), verifies an assertion or client assertion against registered public keys with jwx, and answers from a script: success with chosen `scope`, `expires_in` and `token_type`, an OAuth error with status and code, `429` and `5xx`, a malformed or oversized body, a redirect, and a closed and restarted listener (R22; contracts/token-request.md)
 - [ ] T027 [P] Add the new summary members and `last_token_request` to the strictly decoded response types, and request builders for the four new formats, in `tests/e2e/helpers/service_account.go` (contracts/admin-api.md §§ 2–4)
-- [ ] T028 Create the fixture `tests/e2e/fixtures/service_account_token_request.go` with the spec's shared cast (three services, three agents, three permission sets, grants and links), seeded through the Admin API on top of `tests/e2e/fixtures/agent_subject_exchange.go`; it generates RSA 2048 and P-256 keys per run and builds synthetic Google key files whose `token_uri` names the mock (plan.md, Test data)
+- [ ] T028 Create the fixture `tests/e2e/fixtures/service_account_token_request.go` with the objects that Morgan creates in the spec's Journeys 1 to 3 (three services, four agents, four permission sets, grants and links), seeded through the same Admin API calls on top of `tests/e2e/fixtures/agent_subject_exchange.go`; it generates RSA 2048 and P-256 keys per run and builds synthetic Google key files whose `token_uri` names the mock (plan.md, Test data)
 - [ ] T029 [P] Write the five `It` blocks for Scenarios 1.1–1.5 in `tests/e2e/service_account_google_assertion_test.go` with the descriptions of plan.md's mapping table and a `// Scenario X.Y from specs/20261223-194058-signed-assertions-client-credentials/spec.md` comment each (Principle XIII)
 - [ ] T030 [P] Write the three `It` blocks for Scenarios 2.1–2.3 in `tests/e2e/service_account_private_key_assertion_test.go` (Principle XIII)
 - [ ] T031 [P] Write the four `It` blocks for Scenarios 3.1–3.4 in `tests/e2e/service_account_client_credentials_test.go` (Principle XIII)
@@ -228,7 +228,7 @@ Not applicable: the feature changes no UI (spec, Assumptions: the admin UI is ou
 - [ ] T075 [US1] Select the reuse rule from the account's narrowing, and hand out a token without a stated lifetime without storing a session, in `internal/domain/oauth2session/service_account_session.go`, for data-model.md `Service Account Session.RequestedScopes` and `Service Account Session.AccessTokenExpiresAt` (R13; FR-025)
 - [ ] T076 [US1] Run `just check`, `just test` and the specs of `tests/e2e/service_account_google_assertion_test.go`
 
-**Checkpoint**: Journey 1, steps 2 to 7, works
+**Checkpoint**: Journey 1, steps 2 to 11, works
 
 ---
 

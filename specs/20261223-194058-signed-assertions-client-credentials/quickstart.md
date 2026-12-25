@@ -50,7 +50,7 @@ just test-e2e-backend
 
 To run only this feature's specs: `ginkgo -v --focus "Service-account token requests" ./tests/e2e/`.
 
-Expected, with the cast of the spec's "Shared cast and setup":
+Expected, with the objects that the journeys of the spec create:
 
 | Journey | Check |
 |---|---|
@@ -63,9 +63,9 @@ Expected, with the cast of the spec's "Shared cast and setup":
 ## 4. Journey 1 by hand
 
 1. Start a local broker in local OAuth2 mode and a token endpoint you control on loopback.
-2. Create a service and a `jwt_bearer` account with a synthetic Google key file whose `token_uri` names your endpoint (request of Journey 1, step 2).
-3. Create an agent, link the account and write its self-grant, with the admin calls of `specs/20261211-122920-agent-grants-account-links/quickstart.md`.
-4. Obtain a self token with `client_credentials` and send the exchange of Journey 1, step 4.
+2. Create a service and a `jwt_bearer` account with a synthetic Google key file whose `token_uri` names your endpoint (requests of Journey 1, steps 2 and 4).
+3. Create the capability group, the permission set, the agent with its link, its credentials and its self-grant (requests of Journey 1, steps 3, 5 and 6).
+4. Obtain a self token with `client_credentials` and send the exchange (requests of Journey 1, steps 7 and 8).
 5. Read `GET …/service-accounts/{id}/status`: `last_token_request.succeeded_at` is set.
 
 Do not use a real provider key for this.

@@ -10,7 +10,7 @@ The description of the agent-subject exchange changes in three places:
 - **`expires_in`**: the remaining lifetime of that token; present when the provider or the stored JWT states one. The broker obtains a new token when the cached one has expired or expires within 60 seconds.
 - **`server_error`**: a request that passed every check can fail with `500 server_error` when the broker cannot obtain the token from the provider. The answer carries no token, no `error_uri` and no `subject_category`. It is never an `access_denied`; a gateway treats it as a failure of the exchange, not as a refusal of the agent.
 
-One example is added: the success response of Journey 1, step 4 (`expires_in: 3599`).
+One example is added: the success response of Journey 1, step 8 (`expires_in: 3599`).
 
 ## 2. Delegation check
 
