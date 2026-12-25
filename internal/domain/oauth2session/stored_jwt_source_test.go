@@ -29,6 +29,7 @@ func storedJWTAccount(t *testing.T, encryptor ports.EncryptionPort, document str
 	return &model.ServiceAccount{
 		ID: id.NewServiceAccountID(), ServiceID: serviceID, Kind: model.ServiceAccountKindJWTBearer, Scopes: []string{"read", "write"},
 		Credential: model.NewEncryptedSecret(ciphertext), CredentialExpiresAt: &expiry, Version: 3,
+		Summary: model.CredentialSummary{Format: model.CredentialFormatSignedJWT},
 	}
 }
 

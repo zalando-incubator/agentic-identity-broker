@@ -221,7 +221,8 @@ func newServiceAccountSessionFixture(t *testing.T) *serviceAccountSessionFixture
 	}
 	expiry := f.now.Add(time.Hour)
 	f.account = &model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: id.NewServiceID(), Kind: model.ServiceAccountKindJWTBearer,
-		Scopes: []string{"read", "write"}, CredentialExpiresAt: &expiry, Version: 3}
+		Scopes: []string{"read", "write"}, CredentialExpiresAt: &expiry, Version: 3,
+		Summary: model.CredentialSummary{Format: model.CredentialFormatSignedJWT}}
 	f.accounts = &accountReaderDouble{accounts: map[id.ServiceAccountID]*model.ServiceAccount{f.account.ID: f.account}}
 	f.links = &linkLoaderDouble{links: map[id.AgentID]map[id.ServiceID]id.ServiceAccountID{f.agentID: {f.account.ServiceID: f.account.ID}}}
 	logger := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
