@@ -118,6 +118,7 @@ Its complete scope is in `adrs/031-unverified-subject-unsigned-jwt.md` and Const
 
 For storage changes, read `adrs/004-storage-layer-architecture.md`, `adrs/20261204-150000-postgres-only-storage.md`, and `internal/ports/storage.go`.
 Use `docs/STORAGE_EXTENSION_GUIDE.md` to find existing patterns.
+List the result columns in SQL that the code builds at run time. Lint finds a wildcard projection only in constant SQL.
 Additive schema changes must not break record scans.
 Put schema changes in `migrations/` with go-migrate names.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.

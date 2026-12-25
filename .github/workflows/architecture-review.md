@@ -884,8 +884,8 @@ section 11, `OPENTELEMETRY.md` section 9) map each review checklist item to its
 lint rule. Do not spend your budget on the "Lint" column. Check each construct
 against the "Still needs review" column, and check the full rule where lint does
 not apply: a line with a `//nolint` directive, a path that `.golangci.yml`
-excludes, and the principal rules in ExtProc. Give particular attention to the
-rules a diff read misses most easily:
+excludes, a file with the `integration` build tag, and the principal rules in
+ExtProc. Give particular attention to the rules a diff read misses most easily:
 
 - Permitted data (`LOGGING.md` section 6, `OPENTELEMETRY.md` section 6): no
   never-log class at any level, including `Debug`. Lint knows only the
@@ -906,11 +906,13 @@ rules a diff read misses most easily:
   5): audit, security, and lifecycle records carry `event`. Status
   descriptions are constant. Keys are canonical, and attribute namespaces are
   listed. Each package uses its own scope. Levels follow `LOGGING.md` section
-  3, and each failure is logged once. Instruments are created once. Metric
-  attribute sets follow `OPENTELEMETRY.md` section 5. A rename of an existing
-  `event`, span name, or metric name is a breaking change: flag it and check
-  the standard's compatibility rule, such as updating the dashboards and
-  alerts that use a renamed metric.
+  3, and each failure is logged once. Instruments are created once, with a UCUM
+  unit, and their constructor errors are handled. Lint checks only that a unit
+  is set and that the error is not assigned to `_`. Metric attribute sets
+  follow `OPENTELEMETRY.md` section 5. A rename of an existing `event`, span
+  name, or metric name is a breaking change: flag it and check the standard's
+  compatibility rule, such as updating the dashboards and alerts that use a
+  renamed metric.
 - Audit records (`LOGGING.md` section 8): each security-critical operation the
   pull request adds writes one record after the mutation commits, with
   `event`, the affected IDs, and `principal` or `operator_principal`.

@@ -63,6 +63,7 @@ Read `internal/domain/id/id_test.go` for parse, zero-value, and serialization te
 3. Keep UUID-backed `SigningKeyID` separate from string-backed `KeyID`, which identifies the JWT `kid`.
 4. Use `ServiceID.String()` for `service_id` encryption contexts. Use `KeyID` for `kid` contexts, including CIMD keys.
 5. Supply only one context subject. Read `internal/domain/encryption/subject.go` for the constructors.
+6. In `_test.go` files, use `MustParseXxxID` only for fixtures with constant valid UUIDs. Lint does not check this rule in these files.
 
 ## Adding a New Entity ID
 
