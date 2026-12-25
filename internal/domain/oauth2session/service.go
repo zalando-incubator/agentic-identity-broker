@@ -167,8 +167,14 @@ func (s *OAuth2SessionService) tokenHTTPClient(entity *model.ThirdpartyOAuth2Pro
 	if err := validateDCRTokenIdentity(entity); err != nil {
 		return nil, err
 	}
+	return selectTokenHTTPClient(entity, s.httpClient, s.discoveryTokenHTTPClient)
+}
+
+// selectTokenHTTPClient chooses the client for a service's token endpoint. A discovery-backed
+// service needs a usable resource and a public HTTPS endpoint, and uses only the guarded client.
+func selectTokenHTTPClient(entity *model.ThirdpartyOAuth2ProviderEntity, manual, discovery *http.Client) (*http.Client, error) {
 	if entity.Discovery.ResourceURL == nil {
-		return s.httpClient, nil
+		return manual, nil
 	}
 	if _, err := discoveryResource(entity); err != nil {
 		return nil, err
@@ -176,10 +182,10 @@ func (s *OAuth2SessionService) tokenHTTPClient(entity *model.ThirdpartyOAuth2Pro
 	if err := model.ValidatePublicHTTPSURL(entity.Endpoints.TokenEndpoint); err != nil {
 		return nil, errors.New("discovery-backed token endpoint is unsafe")
 	}
-	if s.discoveryTokenHTTPClient == nil {
+	if discovery == nil {
 		return nil, errors.New("discovery-backed token client is unavailable")
 	}
-	return s.discoveryTokenHTTPClient, nil
+	return discovery, nil
 }
 
 // OAuth2SessionService orchestrates OAuth2 authorization flows and session management.
