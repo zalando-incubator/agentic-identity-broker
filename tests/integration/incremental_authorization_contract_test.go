@@ -62,7 +62,7 @@ func incrementalAuthorizationSchema(t *testing.T, compiler *jsonschema.Compiler,
 
 func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
-	assert.Equal(t, "3.3.1", document["info"].(map[string]any)["version"])
+	assert.Equal(t, "3.4.0", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")
@@ -87,10 +87,20 @@ func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	assert.NoError(t, incrementalAuthorizationSchema(t, compiler, "ServiceSessionDetailResponse").Validate(body))
 }
 
+func TestReviewedArgumentNamesRevisionContract(t *testing.T) {
+	document, _ := incrementalAuthorizationContract(t)
+	assert.Contains(t, document["info"].(map[string]any)["description"], "Reviewed Argument Names in Approval Sync (End-User API 3.4.0)")
+	summary := document["components"].(map[string]any)["schemas"].(map[string]any)["ToolApprovalSummary"].(map[string]any)
+	assert.Contains(t, summary["required"], "reviewed_argument_names")
+	names := summary["properties"].(map[string]any)["reviewed_argument_names"].(map[string]any)
+	assert.Equal(t, "array", names["type"])
+	assert.Equal(t, map[string]any{"type": "string"}, names["items"])
+}
+
 func TestAgentIconsRevisionContract(t *testing.T) {
 	document, _ := incrementalAuthorizationContract(t)
 	info := document["info"].(map[string]any)
-	assert.Equal(t, "3.3.1", info["version"])
+	assert.Equal(t, "3.4.0", info["version"])
 	assert.Contains(t, info["description"], "Agent Icons (End-User API 3.2.0)")
 	assert.Contains(t, info["description"], "Granted Capabilities (End-User API 2.3.0)")
 	assert.Contains(t, info["description"], "context.granted_capabilities")
