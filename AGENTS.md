@@ -245,6 +245,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261217-082004 | `adrs/20261217-082004-cimd-document-client-name.md` | Hosted CIMD documents publish the deployment-wide `third_party_oauth2.client_name` as `client_name` when it is set; End-User API 2.5.0; partly supersedes `044-client-registration-independent-of-authentication` D-C |
 | 20261218-132438 | `adrs/20261218-132438-agent-subject-token-exchange.md` | Agent-subject branch in the shared grant resolution: agent grant, staleness, coverage, Account Link and ceiling checked on every request; denials without consent link; credential-free delegation check; Token Source and stored-JWT hand-out through an agent-kind Service Account Session (migration `064`); sweep pass; `subject_category`; gateway agent binding to the Grant Revision. End-User API 3.1.0, Admin API 4.3.0. Partly supersedes `045-agent-subject-impersonation` decision 6, `048-authzen-delegation-pip` §§ 1, 4–6 and `033-request-security-context-propagation` § 3 for agent subjects only. |
 | 20261223-081718 | `adrs/20261223-081718-cel-opa-policy-type.md` | Type `cel+opa` for the token-exchange caller policy and for impersonation rules: CEL first, then OPA, both must allow; each stage keeps its position and responses; CEL binding controls apply. For this type only, partly supersedes the one-engine rule of `20261121-061324-opa-impersonation-authorization` and `20261211-131810-opa-token-exchange-authorization`, `048-authzen-delegation-pip` §§ 1–2, and decision 10 of `20261218-132438-agent-subject-token-exchange`; each stage follows the text of its engine. |
+| 20261227-072128 | `adrs/20261227-072128-approval-covers-reviewed-arguments.md` | A stored approval covers only calls whose argument names the user reviewed; sync summary member `reviewed_argument_names`; End-User API 3.4.0; no migration. Extends `035-shared-tool-pattern-matching` and `036-extproc-approval-cache-and-gate`. |
 
 ## Domain Glossary
 
@@ -298,6 +299,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **ResourceURI** | Normalized protected-resource URI for RFC 8693 token exchange. |
 | **CEL Expression** | Policy for privileged-client authorization and JWT claim extraction. |
 | **ToolApproval** | Human-in-the-loop authorization for an agent tool call with pending, approved, or denied status. |
+| **Reviewed Argument Names** | Names of the arguments of the call that a person reviewed; a stored approval covers no call with another argument name. Not an input schema. |
 | **Key Set Source** | Origin of one trust anchor's public keys: `remote` (`jwks_uri`, discovery, or ADR 029 reuse), `inline` (`jwks`), or `file` (`jwks_file`). One per trust anchor. Not the JWKS publisher's `KeySource`. |
 | **Local Key Set** | Validated JWK Set from an inline or file Key Set Source: public asymmetric keys only, unique `kid`, at most 1 MiB. Never published. |
 | **Trust Directory** | Directory `security.trust_material_dir`, the only place the broker reads key-set files, opened through `os.Root`. |

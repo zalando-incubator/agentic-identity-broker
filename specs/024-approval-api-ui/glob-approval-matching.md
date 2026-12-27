@@ -80,13 +80,13 @@ Examples (normative, become test vectors in FR-B7):
 | `*` | any tool (still bounded by the OPA permission-set tier) |
 
 The broker MUST persist `tool_pattern` and a structured `params_pattern` (map of
-`param_name -> literal_or_glob`). Params absent from `params_pattern` are implicitly `*`.
+`param_name -> literal_or_glob`). A reviewed param absent from `params_pattern` is implicitly `*`. A param that the user did not review is never covered.
 
 ### FR-B2: Matching semantics & precedence
 
 A concrete invocation `(tool_name, arguments)` matches a stored approval when the tool name
 satisfies `tool_pattern` AND every constrained key in `params_pattern` glob-matches the
-corresponding argument value (unconstrained keys are `*`). When multiple approvals match, the
+corresponding argument value (unconstrained reviewed keys are `*`; a key that the user did not review is not covered). When multiple approvals match, the
 **most specific** wins, ranked by (in order): exact tool name > wildcard tool name; then greater
 number of constrained (non-`*`) params; then fewer glob metacharacters. Ties MUST be broken
 deterministically (e.g. most recently approved). This ranking MUST be identical in the broker and
@@ -100,7 +100,7 @@ reviewed tool name. A supplied `tool_pattern` MUST return `400 invalid_request` 
 `tool_pattern is not allowed`.
 
 - `persistence: "once"` requires `params_pattern` to be omitted and stores exact arguments.
-- For `session` or `permanent`, an explicit `{}` leaves all arguments unconstrained.
+- For `session` or `permanent`, an explicit `{}` permits any value of each reviewed argument.
 - For `session` or `permanent`, an explicit parameter map stores validated patterns from FR-B1.
 
 The broker MUST validate each requested parameter pattern. A malformed or non-covering parameter

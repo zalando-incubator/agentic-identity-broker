@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -359,9 +361,11 @@ func TestGateReliesOnBrokerDedupForStaleCacheMisses(t *testing.T) {
 func TestGateConsumesOnceApprovalBeforeProceedingAndReleasesOnFailure(t *testing.T) {
 	invocation := testInvocation()
 	cache := NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler))
+	once := approvedRecord("once", invocation.ToolName, map[string]string{}, "once", time.Now().UTC())
+	once.ReviewedArgumentNames = slices.Collect(maps.Keys(invocation.Arguments))
 	cache.Replace([]Pair{{
 		Identity:  invocation.Identity,
-		Approvals: []Record{approvedRecord("once", invocation.ToolName, map[string]string{}, "once", time.Now().UTC())},
+		Approvals: []Record{once},
 	}}, `"v1"`)
 	broker := &brokerStub{consumeErr: errors.New("broker unavailable")}
 	gate := NewGate(cache, broker, slog.New(slog.DiscardHandler))

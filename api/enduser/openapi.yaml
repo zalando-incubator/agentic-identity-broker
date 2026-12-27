@@ -167,7 +167,13 @@ info:
     both engines with type `cel+opa`: the CEL expression and then the OPA policy must allow. Each
     stage answers as its engine does when it is selected alone.
 
-  version: 3.3.1
+    ## Reviewed Argument Names in Approval Sync (End-User API 3.4.0)
+
+    Each summary of the approval sync gains `reviewed_argument_names`. An approval covers a call only
+    if the user saw each argument name of the call. Requests, statuses and other schemas are
+    unchanged (ADR `20261227-072128-approval-covers-reviewed-arguments`).
+
+  version: 3.4.0
   contact:
     name: Agentic Identity Broker Team
   license:
@@ -6324,7 +6330,9 @@ components:
             Constrained argument names mapped to globs. Omit the field to cover only the reviewed
             argument values. This field is permitted only for session or permanent persistence.
             With once persistence, every supplied value, including an empty object, returns
-            422 invalid_pattern. The resulting pattern must cover the reviewed arguments.
+            422 invalid_pattern. The resulting pattern must cover the reviewed arguments. A reviewed
+            argument that is absent from the object can have any value. The approval never covers a
+            call with an argument that the user did not review.
 
     ScopePreviewRequest:
       type: object
@@ -6479,6 +6487,7 @@ components:
         - consumed
         - tool_pattern
         - params_pattern
+        - reviewed_argument_names
       properties:
         id:
           type: string
@@ -6495,8 +6504,17 @@ components:
           additionalProperties:
             type: string
           description: >-
-            Constrained argument names mapped to globs. Argument names absent from this
-            object are unconstrained. An empty object matches any arguments.
+            Constrained argument names mapped to globs. An argument of `reviewed_argument_names`
+            that is absent from this object can have any value. The approval does not cover a call
+            with an argument that is in neither member.
+        reviewed_argument_names:
+          type: array
+          items:
+            type: string
+          description: >-
+            Names of all top-level arguments that the user reviewed, sorted. The array is empty if
+            the reviewed call had no arguments. It never contains argument values.
+          example: [repo, title]
         status:
           type: string
           enum: [pending, approved, denied]

@@ -19,7 +19,7 @@
 | `arguments` | `map[string]interface{}` | No | — | JSONB | Actual argument values passed to the tool call |
 | `arguments_hash` | `string` | No | — | VARCHAR(64) | SHA-256 hex of canonical JSON arguments |
 | `tool_pattern` | `string` | No | Exact escaped tool name | VARCHAR(255) | Server-derived exact matcher for the approval tool name |
-| `params_pattern` | `map[string]string` | No | `{}` | JSONB | Constrained argument names mapped to globs; absent names are unconstrained |
+| `params_pattern` | `map[string]string` | No | `{}` | JSONB | Constrained argument names mapped to globs; an absent reviewed name can have any value |
 | `description` | `string` | Yes | `""` | TEXT | Caller-provided human-readable action description (primary UI text) |
 | `risk_level` | `string` | Yes | `""` | VARCHAR(50) | Risk classification (low/medium/critical) |
 | `mcp_session_id` | `string` | Yes | `nil` | VARCHAR(255) | MCP session identifier (stored for observability; not used for session scoping) |
@@ -182,7 +182,7 @@ type ApprovalDecision struct {
 }
 ```
 
-The server derives the exact escaped tool pattern from the reviewed tool name. An omitted `params_pattern` stores exact coverage. A `null` `params_pattern` returns `422 invalid_pattern`. An explicit `{}` leaves all arguments unconstrained. A supplied `tool_pattern` returns `400 invalid_request` with `tool_pattern is not allowed`.
+The server derives the exact escaped tool pattern from the reviewed tool name. An omitted `params_pattern` stores exact coverage. A `null` `params_pattern` returns `422 invalid_pattern`. An explicit `{}` permits any value of each reviewed argument. A supplied `tool_pattern` returns `400 invalid_request` with `tool_pattern is not allowed`.
 
 | Request beyond `persistence` | Resolved `tool_pattern` | Resolved `params_pattern` |
 |---|---|---|

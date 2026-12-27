@@ -122,16 +122,17 @@ type ApprovalPair struct {
 
 // ApprovalSummary represents a trimmed approval in the sync response.
 type ApprovalSummary struct {
-	ID             string            `json:"id"`
-	ToolName       string            `json:"tool_name"`
-	ArgumentsHash  string            `json:"arguments_hash"`
-	ToolPattern    string            `json:"tool_pattern"`
-	ParamsPattern  map[string]string `json:"params_pattern"`
-	Status         string            `json:"status"`
-	Persistence    *string           `json:"persistence,omitempty"`
-	Consumed       bool              `json:"consumed"`
-	AgentSessionID *string           `json:"agent_session_id,omitempty"`
-	ApprovedAt     *time.Time        `json:"approved_at,omitempty"`
+	ID                    string            `json:"id"`
+	ToolName              string            `json:"tool_name"`
+	ArgumentsHash         string            `json:"arguments_hash"`
+	ToolPattern           string            `json:"tool_pattern"`
+	ParamsPattern         map[string]string `json:"params_pattern"`
+	ReviewedArgumentNames []string          `json:"reviewed_argument_names"`
+	Status                string            `json:"status"`
+	Persistence           *string           `json:"persistence,omitempty"`
+	Consumed              bool              `json:"consumed"`
+	AgentSessionID        *string           `json:"agent_session_id,omitempty"`
+	ApprovedAt            *time.Time        `json:"approved_at,omitempty"`
 }
 
 // ApprovalErrorResponse is the error response for approval endpoints.

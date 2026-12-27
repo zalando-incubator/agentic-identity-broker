@@ -890,6 +890,7 @@ var _ = Describe("Tool Approval API", func() {
 			Expect(found).NotTo(BeNil())
 			Expect(found.ToolPattern).To(Equal("create_pull_request"))
 			Expect(found.ParamsPattern).To(Equal(map[string]string{"repo": "acme/*"}))
+			Expect(found.ReviewedArgumentNames).To(Equal([]string{"repo", "title"}))
 		})
 
 		// US7-S1 from specs/024-approval-api-ui/spec.md

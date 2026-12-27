@@ -262,6 +262,7 @@ var _ = Describe("Tool approvals with a decision model", func() {
 			session := assessmentSession
 			pair.Approvals[0].ToolPattern, pair.Approvals[0].ToolName = "drive.transfer_file", "drive.transfer_file"
 			pair.Approvals[0].ParamsPattern, pair.Approvals[0].AgentSessionID = map[string]string{}, &session
+			pair.Approvals[0].ReviewedArgumentNames = []string{"file_id"}
 			pair.Approvals = append(pair.Approvals, bootstrap.ApprovalBrokerRecord{
 				ID: "denial-1", ToolName: "drive.share_file", ToolPattern: "drive.share_file", ParamsPattern: map[string]string{"file_id": "denied"},
 				Status: "denied", Persistence: timeStringPointer("permanent"),
@@ -273,6 +274,10 @@ var _ = Describe("Tool approvals with a decision model", func() {
 			Expect(e.call("drive.transfer_file", approved)).To(helpers.BeForwardedRequestBody())
 			Expect(e.endpoint.Requests()).To(HaveLen(1))
 			Expect(e.creates()).To(HaveLen(1))
+
+			By("sending an argument that the person did not review")
+			expectWaiting(e.call("drive.transfer_file", map[string]any{"file_id": "transferred", "new_owner": "mallory@example.net"}))
+			Expect(e.creates()).To(HaveLen(2))
 		})
 
 		// US3.3

@@ -14,7 +14,8 @@ without a person, waits for a person, or is denied.
 
 A call that waits for a person gets the description and the risk level that the policy derived
 from the answers. ExtProc sends the two values in the existing fields of the approval request.
-The broker, its API, its database, and the approval page do not change (D-16).
+The broker, its API, its database, and the approval page do not change for the assessment (D-16).
+FR-063 adds one response member to the approval sync and one condition to the approval match.
 
 ExtProc learns tool definitions from the `tools/list` responses that pass through it. The
 context has the tool definition as the server listed it and the call as the agent sent it. The
@@ -45,7 +46,7 @@ The contracts are in [contracts/](contracts/).
 
 **Constraints**: A context of a maximum of `max_context_bytes` (16 KiB by default, 256 KiB at most), and a tool definition of a maximum of 16 KiB. A listing of a maximum of 1 MiB. A maximum of 10,000 tool definitions for each instance. A maximum of 64 model requests in progress for each instance. No argument value in a log, span, or metric of the feature. Each failure keeps the call for a person or denies it.
 
-**Scale/Scope**: 20 acceptance scenarios in four user stories. One new ExtProc package. No subcommand, no migration, no API change, and no change to the web application. Hundreds of target servers without configuration for each server.
+**Scale/Scope**: 20 acceptance scenarios in four user stories. One new ExtProc package. No subcommand, no migration, one additive API response member (FR-063), and no change to the web application. Hundreds of target servers without configuration for each server.
 
 ## Constitution Check
 
@@ -56,8 +57,8 @@ change.
 |---|---|
 | I, III | The default mode is `disabled`, and automatic approval needs the mode `auto_approve` (D-19). Each failure keeps the call for a person or denies it (D-04). The system conditions of FR-041 are Go code that a policy cannot disable (D-05). The plan adds no cryptography. The assurance case gets the new trust boundary (SR-011). |
 | II, V | Write `adrs/20261124-212043-decision-model-assessment.md`. The ADR is short, about one page. It records only the four architectural decisions that the spec names: the assessment at ExtProc that the policy asks for with the function `aib.assessment()` (D-01, D-05), tool definitions from servers (D-02), the outbound decision request (D-03, D-14), and the extended policy contract (D-05). It refers to [research.md](research.md) for the alternatives, the other decisions, and the verification record, and does not copy them. It records that the leaf package `internal/domain/approval/toolpattern` of `adrs/035-shared-tool-pattern-matching.md` also owns the arguments hash. The import rule of that ADR stays. It supersedes in part two Accepted ADRs: the request flow and the policy contract of `adrs/028-opa-extproc-authorization.md`, and the gate of `adrs/036-extproc-approval-cache-and-gate.md`. The new ADR names each superseded decision. The two older ADR files do not change (Principle II). `028-opa-extproc-authorization` is already superseded in part by `adrs/048-authzen-delegation-pip.md` §§4–5, which is Accepted and merged. The new ADR follows `048-authzen-delegation-pip` and does not supersede it: with the grant context enabled, ExtProc checks the permit deadline immediately before the evaluation with the assessment and before an automatic forward, and returns HTTP 503 after the deadline (`048-authzen-delegation-pip` §3, FR-046). The rule "no approval records in the policy input" of `adrs/036-extproc-approval-cache-and-gate.md` stays. Add the terms of the spec to the glossary in `ARCHITECTURE.md`. Correct the stale `OPADecision` entry there, because this feature changes that type. |
-| IV, X | The feature changes no OpenAPI document (API-001). The stakeholder approved the three contracts of API-006 and re-confirmed the post-approval amendments on 2026-12-12 (T020). |
-| VI, XII | ExtProc has its own structure under `adrs/011-extproc-standalone-binary.md`: packages under `internal/extproc/` and wiring in `cmd/extproc-token-exchange/root.go`. The new package has no import from broker adapters. The broker gets no change and no new wiring. |
+| IV, X | The assessment changes no OpenAPI document (API-001). FR-063 adds one response member, which the stakeholder asked for on 2026-12-27. The stakeholder approved the three contracts of API-006 and re-confirmed the post-approval amendments on 2026-12-12 (T020). |
+| VI, XII | ExtProc has its own structure under `adrs/011-extproc-standalone-binary.md`: packages under `internal/extproc/` and wiring in `cmd/extproc-token-exchange/root.go`. The new package has no import from broker adapters. The broker gets no new wiring. Its only behavior change is the response member of FR-063. |
 | VII | New keys are in the ExtProc configuration schema with defaults and validation ([contracts/assessment-configuration.md](contracts/assessment-configuration.md)). They include the organization values and the questions with their default. Each key with a single value and the list `internal_domains` get a CLI flag and an environment variable, with the source order of the existing loader: CLI flags, environment variables, YAML file, defaults. The structured key `questions` is a YAML value only, as the existing structured keys of ExtProc are (`telemetry.exporter.headers`, `telemetry.resource_attributes`). The ADR and Complexity Tracking record this boundary, and the scoped Principle VII exception was explicitly approved on 2026-12-12 (T020). The plan adds no file format for these values. Update `docs/configuration.md`, the examples, `configs/config.extproc.docker.yaml`, and `internal/extproc/AGENTS.md`. The documentation states the minimum agentgateway release `v1.7.0` and the gateway requirements of [contracts/decision-request.md](contracts/decision-request.md). The Helm chart does not deploy ExtProc, thus it does not change. |
 | VIII, XIII | Write one Ginkgo case for each of the 20 scenarios before behavior, with realistic assertions and no pending or skipped case. Write unit tests first for the parser, the context builder, the validation, the automatic approval conditions, and the telemetry. |
 | IX | The feature adds no migration, no column, and no repository change (DB-001). |
@@ -125,10 +126,12 @@ docs/reference/telemetry-descriptions.yaml, docs/reference/telemetry.md   # span
 ARCHITECTURE.md, adrs/, coding-standards/OPENTELEMETRY.md, internal/extproc/AGENTS.md
 ```
 
-The plan changes no file under `internal/adapters/`, `migrations/`, `api/`, `docs/api/`, or
+Apart from FR-063, the plan changes no file under `internal/adapters/`, `migrations/`, `api/`, `docs/api/`, or
 `web/`. Under `internal/domain/storage/`, only `tool_approval.go` changes: `ComputeArgumentsHash`
 calls the function of the leaf package, and each hash value stays the same (D-07). The behavior
-of the broker does not change.
+of the broker does not change. FR-063 changes `api/enduser/openapi.yaml`,
+`docs/api/approval-endpoints.md`, and `sync_handler.go` in
+`internal/adapters/http/handlers/approval/`.
 
 **Structure Decision**: The feature uses the existing structure. ExtProc gets one new package,
 because the assessment is one cohesive subject with no existing owner. The package receives its
@@ -139,7 +142,7 @@ interface (`AssessmentGate`).
 Five seams need care:
 
 - **The approval branch** (`processRequestBody` in `internal/extproc/server/server.go`). The new sequence is in D-01. The branch already checks the permit deadline of `048-authzen-delegation-pip` via `grantContextExpired` before the policy evaluation and before the gate. The sequence keeps these checks and adds one before the evaluation with the assessment and one before an automatic forward (FR-046). The gate gets the description and the risk level of the evaluation with the assessment in the existing fields of `approval.Invocation`.
-- **The policy function** (`aib.assessment()`, D-01). `internal/extproc/assessment/` registers the function one time for the process, and only the ExtProc binary imports that package. The server gives each evaluation its state in the context of the evaluation. The authorizer reports the stop as the outcome "assessment requested" and gives each SDK decision its own cache for non-deterministic functions. The published capabilities file has the declaration.
+- **The policy function** (`aib.assessment()`, D-01). `internal/extproc/assessment/` registers the function one time for the process, and only the ExtProc binary imports that package. The server gives each evaluation its state in the context of the evaluation. The authorizer reports the stop as the outcome "assessment requested" and gives the decision log only the result of the function (D-05). The published capabilities file has the declaration.
 - **The response phase** (`Process` in `internal/extproc/server/server.go`). Today, the server discards the stream state after the request body. For a `tools/list` request, it keeps a small state and copies the response chunks (D-02). The verification showed that the request and the response of one exchange use one gRPC stream. The bytes that the client receives do not change.
 - **The pending lookup** (`Record.matchable` in `internal/extproc/approval/cache.go`). `Record.matchable` accepts only approved records. The lookup for a pending approval is a separate function, so that a pending record never lets a call proceed (D-07).
 - **The decision parser** (`ParseDecision` in `internal/extproc/authorization/decision.go`). The `allow` case discards all other fields today. It must read the `approval_context`. The audit switch in `finalizeDecision` must also change.

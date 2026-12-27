@@ -578,8 +578,8 @@ components:
           additionalProperties:
             type: string
           description: >-
-            Constrained argument names mapped to globs. Argument names absent from this
-            object are unconstrained. An empty object matches any arguments.
+            Constrained argument names mapped to globs. A reviewed argument that is absent from
+            this object can have any value. An argument that the user did not review is not covered.
         description:
           type: string
           description: |
@@ -767,6 +767,7 @@ components:
         - consumed
         - tool_pattern
         - params_pattern
+        - reviewed_argument_names
       properties:
         id:
           type: string
@@ -783,8 +784,13 @@ components:
           additionalProperties:
             type: string
           description: >-
-            Constrained argument names mapped to globs. Argument names absent from this
-            object are unconstrained. An empty object matches any arguments.
+            Constrained argument names mapped to globs. A reviewed argument that is absent from
+            this object can have any value. An argument that the user did not review is not covered.
+        reviewed_argument_names:
+          type: array
+          items:
+            type: string
+          description: Sorted names of all top-level arguments that the user reviewed; no values.
         status:
           type: string
           enum: [pending, approved, denied]

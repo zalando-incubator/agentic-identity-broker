@@ -362,6 +362,30 @@ var _ = Describe("ExtProc Approval Cache Sync", func() {
 		Expect(broker.TargetedReadCount()).To(Equal(0))
 	})
 
+	// US1-S7 from specs/026-extproc-approval-sync/spec.md.
+	It("asks again when a call has an argument that the user did not review", func() {
+		broker := bootstrap.NewMockApprovalBroker()
+		pair := approvalPair("permanent")
+		pair.Approvals[0].ParamsPattern = map[string]string{}
+		pair.Approvals[0].ReviewedArgumentNames = []string{"repo"}
+		broker.SetSnapshot(`"v2"`, pair)
+		env, _, stop := startApprovalEnvironment(broker, time.Minute)
+		defer stop()
+		waitForBootstrap(broker)
+
+		_, response := sendApprovalToolCall(env, "create_issue", "agent-session")
+		Expect(response).To(helpers.BeForwardedRequestBody())
+		Expect(broker.CreateCount()).To(Equal(0))
+
+		client, conn := env.NewExtProcClient()
+		defer conn.Close() //nolint:errcheck // test cleanup
+		headers := approvalRequest().WithHeader("Mcp-Session-Id", "agent-session").BuildWithMetadata()
+		_, response = helpers.SendHeadersAndBody(context.Background(), client, headers,
+			[]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_issue","arguments":{"repo":"acme/app","path":"/etc/passwd"}}}`))
+		Expect(elicitation(response)).NotTo(BeEmpty())
+		Expect(broker.CreateCount()).To(Equal(1))
+	})
+
 	// Edge case from specs/026-extproc-approval-sync/spec.md.
 	It("never fabricates an elicitation when approval creation fails", func() {
 		broker := bootstrap.NewMockApprovalBroker()

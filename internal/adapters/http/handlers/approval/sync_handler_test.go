@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -534,6 +535,26 @@ func TestToSummaryIncludesApprovalPatterns(t *testing.T) {
 	summary = toSummary(&storage.ToolApproval{ToolName: "create_pull_request", ToolPattern: "create_pull_request"})
 	if summary.ParamsPattern == nil || len(summary.ParamsPattern) != 0 {
 		t.Fatalf("nil pattern must serialize as empty object: %#v", summary.ParamsPattern)
+	}
+}
+
+func TestToSummaryIncludesReviewedArgumentNames(t *testing.T) {
+	for name, tc := range map[string]struct {
+		arguments map[string]any
+		want      string
+	}{
+		"sorted names without values": {map[string]any{"title": "Fix bug", "repo": "acme/app"}, `"reviewed_argument_names":["repo","title"]`},
+		"no arguments":                {nil, `"reviewed_argument_names":[]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			encoded, err := json.Marshal(toSummary(&storage.ToolApproval{ToolName: "create_pull_request", Arguments: tc.arguments}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(encoded), tc.want) || strings.Contains(string(encoded), "acme/app") {
+				t.Fatalf("summary = %s, want %s and no argument value", encoded, tc.want)
+			}
+		})
 	}
 }
 

@@ -418,7 +418,8 @@ hashes stay valid.
 
 The match does not use the target server, because the approval key of the broker has no target
 server. Two servers on different routes that list one tool name thus share pending approvals,
-as they share human decisions today. SR-010 names this limit.
+as they share human decisions today. SR-010 names this limit. A stored approval covers a call only if
+the person reviewed each argument name of the call (FR-063).
 
 ExtProc does not use the patterns of the pending record for this lookup. `toolpattern.Matches`
 checks only the keys of the pattern. A call with an added argument thus matches, but the broker

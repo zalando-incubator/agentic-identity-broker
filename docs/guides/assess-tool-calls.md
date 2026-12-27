@@ -423,6 +423,9 @@ it.
   `evaluation_timeout`. If ExtProc does not have the denial yet, the user can also get an approval
   request for a tool that they denied.
 - An approval identifies a tool by its name, without the MCP server. If two servers have a tool
-  with one name, a pending approval can apply to the call of the other server.
+  with one name, an approval can apply to the call of the other server.
+- A stored approval does not cover a call with an argument that the user did not review. If a
+  server changes the description or the effect of a tool and keeps the argument names, the
+  approval continues to apply.
 - The decision record shows the action of the policy, not the outcome of the call. See
   [Find the outcome of a call](#find-the-outcome-of-a-call).

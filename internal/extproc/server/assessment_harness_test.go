@@ -159,7 +159,7 @@ func (b *approvalBrokerDouble) setRecords(records ...approval.Record) {
 
 func assessedRecord(status, persistence string) approval.Record {
 	approvedAt := time.Now()
-	record := approval.Record{ID: "record-1", ToolName: "always", ToolPattern: "always", Status: status, Persistence: &persistence}
+	record := approval.Record{ID: "record-1", ToolName: "always", ToolPattern: "always", ReviewedArgumentNames: []string{"count"}, Status: status, Persistence: &persistence}
 	if status == "approved" {
 		record.ApprovedAt = &approvedAt
 	}

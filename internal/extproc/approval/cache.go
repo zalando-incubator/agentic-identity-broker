@@ -2,6 +2,7 @@ package approval
 
 import (
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,17 +22,19 @@ func (i Identity) Valid() bool {
 }
 
 type Record struct {
-	ID             string            `json:"id"`
-	ToolName       string            `json:"tool_name"`
-	ArgumentsHash  string            `json:"arguments_hash"`
-	ToolPattern    string            `json:"tool_pattern"`
-	ParamsPattern  map[string]string `json:"params_pattern"`
-	Status         string            `json:"status"`
-	Persistence    *string           `json:"persistence"`
-	Consumed       bool              `json:"consumed"`
-	AgentSessionID *string           `json:"agent_session_id"`
-	ApprovedAt     *time.Time        `json:"approved_at"`
-	reserved       bool
+	ID            string            `json:"id"`
+	ToolName      string            `json:"tool_name"`
+	ArgumentsHash string            `json:"arguments_hash"`
+	ToolPattern   string            `json:"tool_pattern"`
+	ParamsPattern map[string]string `json:"params_pattern"`
+	// ReviewedArgumentNames has the name of each argument that the person saw.
+	ReviewedArgumentNames []string   `json:"reviewed_argument_names"`
+	Status                string     `json:"status"`
+	Persistence           *string    `json:"persistence"`
+	Consumed              bool       `json:"consumed"`
+	AgentSessionID        *string    `json:"agent_session_id"`
+	ApprovedAt            *time.Time `json:"approved_at"`
+	reserved              bool
 }
 
 type pairKey struct {
@@ -273,6 +276,7 @@ func (c *Cache) snapshotRecords(records, previous []Record) []Record {
 func cloneRecord(record Record) Record {
 	clone := record
 	clone.ParamsPattern = cloneStringMap(record.ParamsPattern)
+	clone.ReviewedArgumentNames = slices.Clone(record.ReviewedArgumentNames)
 	if record.Persistence != nil {
 		persistence := *record.Persistence
 		clone.Persistence = &persistence
@@ -337,7 +341,7 @@ func (c *Cache) match(identity Identity, sessionID, tool string, arguments map[s
 	indices := make([]int, 0, len(entry.records))
 	for i := range entry.records {
 		record := &entry.records[i]
-		if !record.matchable(sessionID) {
+		if !record.matchable(sessionID) || !record.reviewed(arguments) {
 			continue
 		}
 		candidates = append(candidates, candidate{
@@ -427,6 +431,17 @@ func (c *Cache) HasPending(identity Identity, tool string, arguments map[string]
 		}
 	}
 	return false
+}
+
+// reviewed reports whether the person saw each argument name of the call. A server can add an
+// argument to a tool after the approval. A constrained argument is always one that the person saw.
+func (r Record) reviewed(arguments map[string]any) bool {
+	for name := range arguments {
+		if _, constrained := r.ParamsPattern[name]; !constrained && !slices.Contains(r.ReviewedArgumentNames, name) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r Record) matchable(sessionID string) bool {

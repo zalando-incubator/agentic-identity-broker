@@ -138,7 +138,9 @@ header contains the current version.
 ExtProc retains the highest snapshot version from global and principal-filtered reads. Older responses cannot replace decisions or refresh global cache freshness.
 Principal-filtered reads do not advance the global polling ETag. A global response at the retained version can update the full snapshot.
 
-Each approval summary includes server-derived `tool_pattern` and `params_pattern`. The exact tool pattern matches only the approval's tool name. The params pattern maps constrained argument names to globs. Missing argument names are unconstrained.
+Each approval summary includes server-derived `tool_pattern` and `params_pattern`. The exact tool pattern matches only the approval's tool name. The params pattern maps constrained argument names to globs. A reviewed argument that is absent from the pattern can have any value.
+
+`reviewed_argument_names` lists the names of all arguments that the user reviewed. An approval covers a call only if each argument of the call is in this list. Thus, if a server adds an argument to a tool after the approval, a call with that argument needs a new approval. This rule applies to `once`, `session`, and `permanent` approvals. A permanent denial applies to each call of the tool.
 
 Each approved summary includes `approved_at` as an RFC 3339 timestamp. Pending and denied summaries omit this field.
 
@@ -166,7 +168,7 @@ Changes a pending approval to approved. The request requires a `persistence` fie
 - `session`: Valid for the agent session duration.
 - `permanent`: Persists until a user revokes it. The consent interface manages it.
 
-The request accepts `params_pattern` only for `session` or `permanent`. Omit it for exact coverage. With those scopes, `{}` leaves all arguments unconstrained. For `once`, every supplied `params_pattern` returns `422 invalid_pattern`. A supplied `tool_pattern` returns `400 invalid_request` with `tool_pattern is not allowed`. Malformed or non-covering parameter patterns return `422 invalid_pattern`.
+The request accepts `params_pattern` only for `session` or `permanent`. Omit it for exact coverage. With those scopes, `{}` permits any value for each reviewed argument. For `once`, every supplied `params_pattern` returns `422 invalid_pattern`. A supplied `tool_pattern` returns `400 invalid_request` with `tool_pattern is not allowed`. Malformed or non-covering parameter patterns return `422 invalid_pattern`.
 
 ### Scope Preview
 
