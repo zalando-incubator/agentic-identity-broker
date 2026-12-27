@@ -1,10 +1,10 @@
 # OAuth2 User Impersonation with OPA Governance Policies (RFC 8693)
 #
-# Each impersonation rule selects exactly one authorization engine: a CEL predicate
-# (authorization.type: cel) or an Open Policy Agent decision (authorization.type: opa). Every OPA
-# rule shares one engine configured once under impersonation.opa. Selecting OPA never replaces
-# credential validation, subject-category eligibility, cross-agent rejection, user delegation,
-# scope checks, or local minting.
+# Each impersonation rule selects its authorization: a CEL predicate (authorization.type: cel), an
+# Open Policy Agent decision (authorization.type: opa), or both in this order (cel+opa; see
+# impersonation-cel-opa.yaml). Every rule with an OPA stage shares one engine configured once under
+# impersonation.opa. Selecting OPA never replaces credential validation, subject-category
+# eligibility, cross-agent rejection, user delegation, scope checks, or local minting.
 #
 # Managed mode (policy.config_file) pulls policy and governance data bundles through a restricted
 # OPA bootstrap file (opa/impersonation/bootstrap.yaml) and activates updates without a restart.

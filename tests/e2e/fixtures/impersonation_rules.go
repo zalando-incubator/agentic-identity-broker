@@ -71,6 +71,14 @@ func (s ImpersonationRuleSpec) OPA(pkg, decision string, timeout time.Duration) 
 	return rule
 }
 
+// CELOPA builds the rule with a CEL predicate followed by a decision in the shared OPA engine.
+func (s ImpersonationRuleSpec) CELOPA(expression, pkg, decision string, timeout time.Duration) ports.ImpersonationRuleConfig {
+	rule := s.OPA(pkg, decision, timeout)
+	rule.Authorization.Type = "cel+opa"
+	rule.Authorization.CEL = ports.CELAuthorizationConfig{Expression: expression, EvaluationTimeout: time.Second}
+	return rule
+}
+
 func (s ImpersonationRuleSpec) rule() ports.ImpersonationRuleConfig {
 	absent := map[string]bool{}
 	for _, role := range s.AbsentAudience {

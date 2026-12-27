@@ -701,3 +701,27 @@ func TestOAuth2AuthServerConfig_ClientSecretHashing(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthorizationTypeStages(t *testing.T) {
+	for _, tc := range []struct {
+		typ               string
+		cel, opa, ruleCEL bool
+	}{
+		{typ: "", cel: true},
+		{typ: "cel", cel: true, ruleCEL: true},
+		{typ: "opa", opa: true},
+		{typ: "cel+opa", cel: true, opa: true, ruleCEL: true},
+		{typ: "CEL"},
+		{typ: "cel + opa"},
+		{typ: "opa+cel"},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			tokenExchange := AuthorizationConfig{Type: tc.typ}
+			assert.Equal(t, tc.cel, tokenExchange.UsesCEL())
+			assert.Equal(t, tc.opa, tokenExchange.UsesOPA())
+			rule := ImpersonationAuthorizationConfig{Type: tc.typ}
+			assert.Equal(t, tc.ruleCEL, rule.UsesCEL())
+			assert.Equal(t, tc.opa, rule.UsesOPA())
+		})
+	}
+}

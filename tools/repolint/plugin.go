@@ -39,5 +39,5 @@ func (plugin) GetLoadMode() string {
 // Analyzers returns one analyzer for each rule family. RouteTable is not in the list: it reports
 // no diagnostics. HandlerComment requires it, and cmd/openapiroutes runs it.
 func Analyzers() []*analysis.Analyzer {
-	return []*analysis.Analyzer{ErrorText, HandlerComment, IDConversion, MustParseID, PortBypass, RoutingWiring, SQLProjection, TestCanFail}
+	return []*analysis.Analyzer{BuilderWiring, ErrorText, HandlerComment, IDConversion, MustParseID, PortBypass, RoutingWiring, SQLProjection, TestCanFail}
 }

@@ -92,7 +92,7 @@ func opaResolver(t *testing.T, f *evaluationFixture, rev *callerRevision) (*Gran
 	r.providerService = newTestProviderService(probe)
 	t.Cleanup(func() { assert.Zero(t, probe.credentialReads, "resolution must not read provider credentials") })
 	src := &callerSource{revision: rev}
-	r.WithCallerPolicy(&opaCallerPolicy{source: src}, f.canonical)
+	r.WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: src}), f.canonical)
 	r.serviceScope = func(*model.ThirdpartyOAuth2ProviderEntity) string {
 		return "https://broker.example.com/sessions/repo-api"
 	}
@@ -517,7 +517,7 @@ func TestOPAResolverAgentSubjectPolicyInput(t *testing.T) {
 	f := newAgentSubjectFixture(t)
 	f.celExpr = "false"
 	rev := &callerRevision{action: ports.PolicyAllow}
-	r := f.resolver(t).WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: rev}}, f.canonical)
+	r := f.resolver(t).WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: &callerSource{revision: rev}}), f.canonical)
 	resolved, err := r.Resolve(t.Context(), GrantResolutionRequest{
 		SubjectToken: f.selfToken(t, nil), ClientAssertion: f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
 		Resource: evaluationResource, GrantType: TokenExchangeGrantType, Operation: "exchange", RequireCallingPeer: true,
@@ -536,6 +536,194 @@ func TestOPAResolverAgentSubjectPolicyInput(t *testing.T) {
 	assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "an agent subject reads no human grant")
 }
 
+// policyStageOutcome is one outcome of a stage: as a CEL expression and as an OPA revision result.
+type policyStageOutcome struct {
+	name       string
+	expression string
+	action     ports.PolicyAction
+	err        error
+}
+
+var policyStageOutcomes = []policyStageOutcome{
+	{name: "allow", expression: "true", action: ports.PolicyAllow},
+	{name: "deny", expression: "false", action: ports.PolicyDeny},
+	{name: "fault", expression: "client_assertion.missing == 'value'", err: ports.ErrPolicyEvaluationFailed},
+}
+
+func (o policyStageOutcome) revision() *callerRevision {
+	return &callerRevision{label: "governance", admission: "revision-1", action: o.action, err: o.err}
+}
+
+// combinedPolicy is the caller policy of type "cel+opa" over the given evaluator and revision.
+func combinedPolicy(t *testing.T, evaluator *CELEvaluator, rev *callerRevision) (*CallerPolicy, *callerSource) {
+	t.Helper()
+	source := &callerSource{revision: rev}
+	policy, err := NewCallerPolicy(ports.AuthorizationConfig{Type: ports.AuthorizationTypeCELOPA},
+		NewCELCallerPolicy(evaluator), &opaCallerPolicy{source: source})
+	require.NoError(t, err)
+	return policy, source
+}
+
+func combinedResolver(t *testing.T, f *evaluationFixture, rev *callerRevision) (*GrantResolver, *callerSource, *callerResourceProbe) {
+	t.Helper()
+	r := f.newService(t).resolver
+	probe := &callerResourceProbe{ThirdpartyOAuth2ProviderRepository: f.serviceRepo}
+	r.providerService = newTestProviderService(probe)
+	t.Cleanup(func() { assert.Zero(t, probe.credentialReads, "resolution must not read provider credentials") })
+	policy, source := combinedPolicy(t, r.celEvaluator, rev)
+	r.WithCallerPolicy(policy, f.canonical)
+	return r, source, probe
+}
+
+func TestCombinedPolicyExchangeMatrix(t *testing.T) {
+	celRecord := PolicyDecisionRecord{Engine: "cel"}
+	opaRecord := PolicyDecisionRecord{Engine: "opa", PolicyLabel: "governance", PolicyAdmissionID: "revision-1"}
+	for _, held := range []bool{false, true} {
+		for _, cel := range policyStageOutcomes {
+			for _, opa := range policyStageOutcomes {
+				t.Run(map[bool]string{false: "resolved", true: "held failure"}[held]+"/cel "+cel.name+"/opa "+opa.name, func(t *testing.T) {
+					f := newEvaluationFixture(t)
+					f.celExpr = cel.expression
+					if held {
+						f.grantRepo.grant = nil
+					}
+					rev := opa.revision()
+					r, source, probe := combinedResolver(t, f, rev)
+
+					resolved, err := r.Resolve(t.Context(), resolverRequest(t, f))
+
+					celAllows := cel.name == "allow"
+					evaluations, record := 0, celRecord
+					if celAllows {
+						evaluations, record = 1, opaRecord
+						assert.Equal(t, []string{evaluationResource}, probe.lookups)
+					} else {
+						assert.Empty(t, probe.lookups, "a CEL rejection or fault precedes every lookup")
+						assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls)
+						assert.Zero(t, f.canonical.calls)
+					}
+					assert.Equal(t, evaluations, rev.calls)
+					assert.Equal(t, evaluations, source.currents)
+
+					if celAllows && opa.name == "allow" && !held {
+						require.NoError(t, err)
+						assert.Equal(t, record, resolved.PolicyDecision)
+						return
+					}
+					assert.Nil(t, resolved)
+					var got *TokenExchangeError
+					require.ErrorAs(t, err, &got)
+					assert.Equal(t, record, got.PolicyDecision())
+					code, detail := "server_error", DetailCELEvaluationFailed
+					switch {
+					case cel.name == "deny":
+						code, detail = "access_denied", DetailClientPolicyDenied
+					case cel.name == "fault":
+					case opa.name == "deny":
+						code, detail = "access_denied", DetailClientPolicyDenied
+					case opa.name == "fault":
+						detail = DetailOPAEvaluationFailed
+					default:
+						assert.Equal(t, DetailGrantMissing, got.Diagnostic().Detail())
+						assert.NotEmpty(t, got.ErrorURI(), "both stages allow, so the held failure keeps its recovery")
+						return
+					}
+					assert.Equal(t, code, got.Code())
+					assert.Equal(t, detail, got.Diagnostic().Detail())
+					assert.Equal(t, StageClientAuthorization, got.Diagnostic().Stage())
+					assert.Empty(t, got.ErrorURI())
+					assert.Empty(t, got.Scope())
+				})
+			}
+		}
+	}
+}
+
+func TestCombinedPolicyUnregisteredResourceRecordsCEL(t *testing.T) {
+	f := newEvaluationFixture(t)
+	f.serviceRepo.service = nil
+	f.serviceRepo.err = NewResourceUnregisteredError()
+	rev := &callerRevision{action: ports.PolicyDeny}
+	r, source, _ := combinedResolver(t, f, rev)
+	_, err := r.Resolve(t.Context(), resolverRequest(t, f))
+	var got *TokenExchangeError
+	require.ErrorAs(t, err, &got)
+	assert.Equal(t, InvalidTargetError, got.Code())
+	assert.Equal(t, DetailResourceUnregistered, got.Diagnostic().Detail())
+	assert.Equal(t, PolicyDecisionRecord{Engine: "cel"}, got.PolicyDecision())
+	assert.Zero(t, rev.calls)
+	assert.Zero(t, source.currents)
+}
+
+func TestCombinedPolicyMalformedQueryRecordsOPAWithoutRevision(t *testing.T) {
+	f := newEvaluationFixture(t)
+	rev := &callerRevision{action: ports.PolicyAllow, label: "governance", admission: "one"}
+	r, _, _ := combinedResolver(t, f, rev)
+	req := resolverRequest(t, f)
+	req.HTTP = policyenvelope.RequestAttributes{RawQuery: "%invalid"}
+	_, err := r.Resolve(t.Context(), req)
+	var got *TokenExchangeError
+	require.ErrorAs(t, err, &got)
+	assert.Equal(t, "invalid_request", got.Code())
+	assert.Equal(t, PolicyDecisionRecord{Engine: "opa"}, got.PolicyDecision())
+	assert.Zero(t, rev.calls)
+}
+
+func TestCombinedPolicyOPAInputMatchesTypeOPA(t *testing.T) {
+	f := newEvaluationFixture(t)
+	req := resolverRequest(t, f)
+	combined := &callerRevision{action: ports.PolicyAllow}
+	r, _, _ := combinedResolver(t, f, combined)
+	_, err := r.Resolve(t.Context(), req)
+	require.NoError(t, err)
+	opaOnly := &callerRevision{action: ports.PolicyAllow}
+	r, _, _ = opaResolver(t, f, opaOnly)
+	_, err = r.Resolve(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, combined.inputs, 1)
+	assert.Equal(t, opaOnly.inputs, combined.inputs, "the OPA stage receives no CEL result and no policy type")
+}
+
+func TestCombinedPolicyAgentSubjectDenials(t *testing.T) {
+	for _, tc := range []struct {
+		name, expression string
+		action           ports.PolicyAction
+		engine           string
+		calls            int
+	}{
+		{"both allow", "true", ports.PolicyAllow, "opa", 1},
+		{"CEL denies", "false", ports.PolicyAllow, "cel", 0},
+		{"OPA denies", "true", ports.PolicyDeny, "opa", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAgentSubjectFixture(t)
+			f.celExpr = tc.expression
+			rev := &callerRevision{action: tc.action}
+			r := f.resolver(t)
+			policy, _ := combinedPolicy(t, r.celEvaluator, rev)
+			resolved, err := r.WithCallerPolicy(policy, f.canonical).Resolve(t.Context(), GrantResolutionRequest{
+				SubjectToken: f.selfToken(t, nil), ClientAssertion: f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
+				Resource: evaluationResource, GrantType: TokenExchangeGrantType, Operation: "exchange", RequireCallingPeer: true,
+			})
+			assert.Equal(t, tc.calls, rev.calls)
+			assert.Zero(t, f.grantRepo.findByPrincipalAndAgentCalls, "an agent subject reads no human grant")
+			if tc.name == "both allow" {
+				require.NoError(t, err)
+				assert.Equal(t, id.SubjectCategoryAgent, resolved.SubjectCategory)
+				assert.Equal(t, "agent", rev.inputs[0]["context"].(map[string]any)["subject_category"])
+				return
+			}
+			var got *TokenExchangeError
+			require.ErrorAs(t, err, &got)
+			assert.Equal(t, "access_denied", got.Code())
+			assert.Equal(t, DetailClientPolicyDenied, got.Diagnostic().Detail())
+			assert.Equal(t, tc.engine, got.PolicyDecision().Engine)
+			assert.Equal(t, id.SubjectCategoryAgent, got.Authorization().SubjectCategory)
+			assert.Empty(t, got.ErrorURI())
+		})
+	}
+}
+
 func TestOPAResolverAgentSubjectHeldFailures(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -552,7 +740,7 @@ func TestOPAResolverAgentSubjectHeldFailures(t *testing.T) {
 				f.celExpr = "false"
 				tc.setup(f)
 				rev := &callerRevision{action: action}
-				r := f.resolver(t).WithCallerPolicy(&opaCallerPolicy{source: &callerSource{revision: rev}}, f.canonical)
+				r := f.resolver(t).WithCallerPolicy(opaOnlyPolicy(t, &opaCallerPolicy{source: &callerSource{revision: rev}}), f.canonical)
 				_, err := r.Resolve(t.Context(), GrantResolutionRequest{
 					SubjectToken: f.selfToken(t, nil), ClientAssertion: f.token(t, map[string]interface{}{"sub": "gateway-prod"}),
 					Resource: evaluationResource, GrantType: TokenExchangeGrantType, Operation: "exchange", RequireCallingPeer: true,

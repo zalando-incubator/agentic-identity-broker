@@ -257,6 +257,16 @@ func TestValidateImpersonationOPAEngine(t *testing.T) {
 		require.NoError(t, validateImpersonationConfig(cfg, servermode.Local, &ports.SecurityConfig{}))
 	})
 
+	combined := func(c *ports.ImpersonationConfig) *ports.ImpersonationAuthorizationConfig {
+		c.Rules[0].Authorization = ports.ImpersonationAuthorizationConfig{Type: "cel+opa", CEL: ports.CELAuthorizationConfig{Expression: "true"}}
+		return &c.Rules[0].Authorization
+	}
+	t.Run("a combined rule uses the shared engine", func(t *testing.T) {
+		cfg := opaImpersonationConfig()
+		combined(cfg).OPA.Package = "company.impersonation"
+		require.NoError(t, validateImpersonationConfig(cfg, servermode.Local, &ports.SecurityConfig{}))
+	})
+
 	const rule = "oauth2_authorization_server.impersonation.rules[0] (internal-gateway).authorization"
 	for name, tc := range map[string]struct {
 		mutate func(*ports.ImpersonationConfig)
@@ -268,7 +278,16 @@ func TestValidateImpersonationOPAEngine(t *testing.T) {
 		"OPA block on CEL": {func(c *ports.ImpersonationConfig) {
 			c.Rules[0].Authorization = ports.ImpersonationAuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: "true"}, OPA: ports.ImpersonationRuleOPADecision{Decision: "result"}}
 		}, rule + ".opa"},
-		"missing engine block": {func(c *ports.ImpersonationConfig) { c.OPA = ports.OPAEngineConfig{} }, "oauth2_authorization_server.impersonation.opa"},
+		"combined rule without the shared engine": {func(c *ports.ImpersonationConfig) {
+			combined(c)
+			c.OPA = ports.OPAEngineConfig{}
+		}, "oauth2_authorization_server.impersonation.opa"},
+		"combined rule without an expression":        {func(c *ports.ImpersonationConfig) { combined(c).CEL.Expression = "" }, rule + ".cel.expression"},
+		"combined rule with a whitespace expression": {func(c *ports.ImpersonationConfig) { combined(c).CEL.Expression = "\t " }, rule + ".cel.expression"},
+		"combined rule with an invalid CEL timeout":  {func(c *ports.ImpersonationConfig) { combined(c).CEL.EvaluationTimeout = time.Millisecond }, rule + ".cel.evaluation_timeout"},
+		"combined rule with an invalid decision":     {func(c *ports.ImpersonationConfig) { combined(c).OPA.Decision = "a.b" }, rule + ".opa.decision"},
+		"reversed combined type":                     {func(c *ports.ImpersonationConfig) { combined(c).Type = "opa+cel" }, rule + ".type"},
+		"missing engine block":                       {func(c *ports.ImpersonationConfig) { c.OPA = ports.OPAEngineConfig{} }, "oauth2_authorization_server.impersonation.opa"},
 		"only a startup timeout without an OPA rule": {func(c *ports.ImpersonationConfig) {
 			c.Rules[0].Authorization = ports.ImpersonationAuthorizationConfig{Type: "cel", CEL: ports.CELAuthorizationConfig{Expression: "true"}}
 			c.OPA = ports.OPAEngineConfig{StartupTimeout: time.Second}

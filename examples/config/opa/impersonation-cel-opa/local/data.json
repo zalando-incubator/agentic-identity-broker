@@ -1,0 +1,8 @@
+{
+  "governance": {
+    "agents": {
+      "inventory-agent": {"status": "approved", "application": "inventory-api"},
+      "reporting-agent": {"status": "unregistered", "application": "reporting"}
+    }
+  }
+}

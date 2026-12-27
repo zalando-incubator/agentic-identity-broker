@@ -92,8 +92,6 @@ func TestOPACallerPolicyFactoryAndLifecycle(t *testing.T) {
 	}, "https://broker.example.com")
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
-	assert.Equal(t, "opa", policy.Engine())
-	assert.True(t, policy.PostResolution())
 	assert.Equal(t, cfg.Policy, engine.Policy)
 	assert.Equal(t, 30*time.Second, engine.StartupTimeout)
 	assert.Equal(t, []ports.PolicyDecisionRef{{Name: "token_exchange", Package: "aib.broker.token_exchange", Decision: "result", EvaluationTimeout: 100 * time.Millisecond}}, refs)

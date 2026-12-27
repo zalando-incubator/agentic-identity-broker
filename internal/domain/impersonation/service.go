@@ -245,7 +245,7 @@ func (s *Service) Impersonate(ctx context.Context, req *Request, target *Target)
 		}
 	}
 
-	// Every OPA rule of this request decides on the same revision, read once before the first rule.
+	// Every OPA stage of this request decides on the same revision, read once before the first rule.
 	var revision ports.PolicyRevision
 	if s.opaRules {
 		revision = s.policies.Current()
@@ -300,11 +300,11 @@ type ruleResult struct {
 }
 
 // recordAuthorization records which engine, and for OPA which revision, decided this rule.
-func (r *ruleResult) recordAuthorization(authz authorization) {
-	r.engine = authz.engine()
-	if opa, ok := authz.(opaAuthorization); ok {
-		r.policyLabel = opa.revision.Label()
-		r.policyAdmissionID = opa.revision.AdmissionID()
+func (r *ruleResult) recordAuthorization(decision authorizationDecision) {
+	r.engine = decision.engine
+	if decision.revision != nil {
+		r.policyLabel = decision.revision.Label()
+		r.policyAdmissionID = decision.revision.AdmissionID()
 	}
 }
 
@@ -411,9 +411,9 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 	var email *string
 	if extractor := subjectRole.email; res.category == SubjectCategoryHuman && extractor != nil {
 		// FR-006a: a caller-controlled unverified-subject email is mintable only when the rule's
-		// authorization binds subject_token.email: a CEL predicate that references it, or any OPA
-		// decision, whose policy is then the only control. A signed-subject email (from a verified
-		// issuer) requires no such binding.
+		// authorization binds subject_token.email: a CEL predicate that references it, or the
+		// decision of an OPA-only rule, whose policy is then the only control. A signed-subject
+		// email (from a verified issuer) requires no such binding.
 		if !subjectUnverified || authz.bindsSubjectField("email") {
 			value, err := extractor.extract(ctx, subjectClaims)
 			if err != nil {
@@ -426,8 +426,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		}
 	}
 
-	res.recordAuthorization(authz)
-	authorized, err := authz.evaluate(ctx, policyInputs{
+	decision, err := authz.evaluate(ctx, policyInputs{
 		clientClaims:      clientClaims,
 		actorClaims:       actorClaims,
 		subjectClaims:     subjectClaims,
@@ -437,6 +436,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		http:              req.HTTP,
 		agent:             agent,
 	})
+	res.recordAuthorization(decision)
 	if errors.Is(err, policyenvelope.ErrMalformedQuery) {
 		res.abort = invalidRequest("malformed query string")
 		return res
@@ -445,7 +445,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule *compiledRule, authz au
 		res.abort = originError(ctx, serverError("authorization evaluation failed"), err, tokenexchange.StageClientAuthorization, authorizationFailureDetail(err))
 		return res
 	}
-	if !authorized {
+	if !decision.allowed {
 		res.failure = accessDenied("impersonation not authorized by policy")
 		return res
 	}

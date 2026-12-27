@@ -381,3 +381,63 @@ func TestTokenExchangeClaimExtractionTimeoutWithOPA(t *testing.T) {
 		})
 	}
 }
+
+const combinedAuthorizationDocument = "token_exchange:\n  authorization:\n    type: cel+opa\n    cel: {expression: client_assertion.sub == 'private-value', evaluation_timeout: 200ms}\n    opa:\n      policy: {path: /bundle}\n"
+
+func TestTokenExchangeCombinedTypeSources(t *testing.T) {
+	want := ports.AuthorizationConfig{
+		Type: "cel+opa",
+		CEL:  ports.CELAuthorizationConfig{Expression: "client_assertion.sub == 'private-value'", EvaluationTimeout: 200 * time.Millisecond},
+		OPA:  ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/bundle"}},
+	}
+	const prefix = "IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_"
+	for _, source := range []string{"file", "environment", "cli"} {
+		t.Run(source, func(t *testing.T) {
+			setMinimalConfigEnv(t)
+			document := combinedAuthorizationDocument
+			l := NewLoader()
+			switch source {
+			case "environment":
+				document = strings.Replace(document, "cel+opa", "opa", 1)
+				t.Setenv(prefix+"TYPE", "cel+opa")
+			case "cli":
+				document = strings.Replace(document, "cel+opa", "cel", 1)
+				t.Setenv(prefix+"TYPE", "opa")
+				cmd := &cobra.Command{}
+				cmd.Flags().String("token_exchange.authorization.type", "", "")
+				require.NoError(t, cmd.Flags().Set("token_exchange.authorization.type", "cel+opa"))
+				l.SetCommand(cmd)
+			}
+			setTokenExchangeOPAFile(t, document)
+			cfg, err := l.GetConfig(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, want, cfg.TokenExchange.Authorization)
+		})
+	}
+}
+
+func TestTokenExchangeCombinedTypeStartupErrors(t *testing.T) {
+	const expression = "expression: client_assertion.sub == 'private-value'"
+	for _, tc := range []struct{ name, old, replacement, key string }{
+		{"missing expression", expression + ", ", "", "cel.expression"},
+		{"empty expression", expression, `expression: ""`, "cel.expression"},
+		{"whitespace expression", expression, `expression: " \t "`, "cel.expression"},
+		{"no policy source", "{path: /bundle}", "{}", "opa.policy"},
+		{"two policy sources", "{path: /bundle}", "{path: /bundle, config_file: /bootstrap}", "opa.policy"},
+		{"CEL timeout too short", "200ms", "9ms", "cel.evaluation_timeout"},
+		{"CEL timeout too long", "200ms", "5001ms", "cel.evaluation_timeout"},
+		{"OPA timeout too long", "{path: /bundle}", "{path: /bundle}\n      evaluation_timeout: 5001ms", "opa.evaluation_timeout"},
+		{"legacy OPA key", "{path: /bundle}", "{path: /bundle}\n      policy_url: private-value", "opa.policy_url"},
+		{"reversed type", "type: cel+opa", "type: opa+cel", `type: must be "cel", "opa" or "cel+opa"`},
+		{"uppercase type", "type: cel+opa", "type: CEL+OPA", `type: must be "cel", "opa" or "cel+opa"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setMinimalConfigEnv(t)
+			require.Contains(t, combinedAuthorizationDocument, tc.old)
+			setTokenExchangeOPAFile(t, strings.Replace(combinedAuthorizationDocument, tc.old, tc.replacement, 1))
+			_, err := NewLoader().GetConfig(context.Background())
+			require.ErrorContains(t, err, "token_exchange.authorization."+tc.key)
+			assert.NotContains(t, err.Error(), "private-value")
+		})
+	}
+}

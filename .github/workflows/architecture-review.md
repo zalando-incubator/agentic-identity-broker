@@ -961,8 +961,8 @@ standard or a check that enforces one:
 - A change that disables, narrows, or suppresses an enforcing check without an
   amendment that documents it: the `forbidigo` and `sloglint` settings and
   exclusions in `.golangci.yml`, a `//nolint` directive on a logging or
-  telemetry line, `TestLoggedPrincipalsAreTyped` and its coverage in
-  `internal/adapters/telemetry/principal_logging_guard_test.go`, the
+  telemetry line, the `telemetrylint` rules in `tools/telemetrylint` and their
+  settings in `.golangci.yml`, the
   `*_safety_test.go` credential tests, and query exclusions in
   `.github/workflows/codeql.yml`.
 - A change to a central safety component that every record depends on: the

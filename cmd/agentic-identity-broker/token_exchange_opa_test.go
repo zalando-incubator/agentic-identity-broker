@@ -58,6 +58,24 @@ func TestTokenExchangeOPAFlags(t *testing.T) {
 	}
 }
 
+func TestTokenExchangeCombinedTypeFlag(t *testing.T) {
+	const name = "token_exchange.authorization.type"
+	flag := rootCmd.PersistentFlags().Lookup(name)
+	require.NotNil(t, flag)
+	previous, changed := flag.Value.String(), flag.Changed
+	t.Cleanup(func() { require.NoError(t, flag.Value.Set(previous)); flag.Changed = changed })
+	prepareTokenExchangeOPACommand(t, "token_exchange:\n  authorization:\n    type: opa\n    cel: {expression: \"false\"}\n    opa:\n      policy: {path: /file/bundle}\n")
+	require.NoError(t, rootCmd.ParseFlags([]string{"--" + name + "=cel+opa"}))
+	loader := config.NewLoader()
+	loader.SetCommand(rootCmd)
+	cfg, err := loader.GetConfig(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, ports.AuthorizationConfig{
+		Type: "cel+opa", CEL: ports.CELAuthorizationConfig{Expression: "false"},
+		OPA: ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: "/file/bundle"}},
+	}, cfg.TokenExchange.Authorization)
+}
+
 func TestTokenExchangeOPAFlagsZeroAndUnset(t *testing.T) {
 	for _, key := range []string{"startup_timeout", "evaluation_timeout"} {
 		t.Run(key, func(t *testing.T) {

@@ -53,23 +53,23 @@ func TestCompileAuthorization_EvaluatesAndEnumeratesReferences(t *testing.T) {
 	assert.True(t, prog.References(celSubjectToken))
 	assert.False(t, prog.References(celActorToken))
 
-	ok, err := prog.evaluate(context.Background(), policyInputs{
+	decision, err := prog.evaluate(context.Background(), policyInputs{
 		clientClaims:  map[string]interface{}{"sub": "gw"},
 		actorClaims:   map[string]interface{}{"sub": "actor"},
 		subjectClaims: map[string]interface{}{"sub": "user"},
 		request:       requestContext{GrantType: GrantType}.toMap(),
 	})
 	require.NoError(t, err)
-	assert.True(t, ok)
+	assert.True(t, decision.allowed)
 
-	ok, err = prog.evaluate(context.Background(), policyInputs{
+	decision, err = prog.evaluate(context.Background(), policyInputs{
 		clientClaims:  map[string]interface{}{"sub": "other"},
 		actorClaims:   map[string]interface{}{"sub": "actor"},
 		subjectClaims: map[string]interface{}{"sub": "user"},
 		request:       requestContext{}.toMap(),
 	})
 	require.NoError(t, err)
-	assert.False(t, ok)
+	assert.False(t, decision.allowed)
 }
 
 func TestCompileAuthorization_RejectsEmptyAndNonBool(t *testing.T) {

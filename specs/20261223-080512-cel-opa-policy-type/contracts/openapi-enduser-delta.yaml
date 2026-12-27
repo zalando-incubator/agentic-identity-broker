@@ -1,0 +1,29 @@
+# Description-only delta for api/enduser/openapi.yaml. No path, schema, status or example changes.
+info:
+  version: 3.3.1   # from 3.3.0
+rules:
+  - >-
+    Text that applies to `type: opa` and describes the OPA decision, its denial or its faults also
+    applies to the OPA stage of `cel+opa`.
+  - >-
+    Text that applies to `type: cel` and describes the caller-policy rejection also applies to the
+    CEL stage of `cel+opa`.
+descriptions:
+  - location: info.description (version note and approval authentication)
+    text: Token-exchange caller authorization can combine both engines with type cel+opa.
+  - location: paths./oauth2/token.post.description
+    text: >-
+      With type cel+opa, the CEL expression runs first, before the resource is resolved. If it
+      allows, the OPA policy runs after resolution as with type opa. Both must allow.
+  - location: paths./oauth2/token.post.description (impersonation)
+    text: >-
+      A rule is authorized by a CEL predicate, an OPA policy, or both in this order. In a cel+opa
+      rule, the CEL predicate must bind unsigned subject values as in a cel rule.
+  - location: approval create and approval sync operations
+    text: With type cel+opa, the CEL expression and then the OPA decision must allow.
+  - location: paths./access/v1/evaluation.post.description and responses 200, 403, 503
+    text: >-
+      403 is the CEL rejection of types cel and cel+opa. The policy denial decision and the 503
+      policy fault come from the OPA stage of types opa and cel+opa.
+  - location: components.schemas.AccessEvaluationPolicyDenial.description
+    text: Returned only when token_exchange.authorization.type is opa or cel+opa.

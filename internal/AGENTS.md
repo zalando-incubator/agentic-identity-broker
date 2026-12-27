@@ -58,6 +58,7 @@ Lint also enforces these rules in production code with `repolint` analyzers:
 
 - `portbypass` (`tools/repolint/portbypass.go`) rejects a use of a marked driven port method in `internal/adapters/http/`: a call, a method value, or a method expression. Mark driven ports with `//repolint:drivenport` (currently each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go`). Read `internal/ports/AGENTS.md`.
 - `routingwiring` (`tools/repolint/routingwiring.go`) rejects construction in `internal/adapters/http/routing/`: a call or value of a constructor (`New`, or `New` followed by an uppercase letter or digit), a struct literal, or `new` of a struct type from another package under `internal/`. Routing middleware and `internal/ports` configuration are permitted.
+- `builderwiring` (`tools/repolint/builderwiring.go`) checks that local and hybrid mode share one wiring of the local OAuth2 server in `internal/app/builder.go`. The file calls each of `oauth2server.NewSigningKeyService`, `oauth2server.NewClientAuthService`, `admin.NewClientCredentialsHandler`, and `admin.NewSigningKeysHandler` one time, and does not use one of them as a function value. The function `buildLocalProvider` does not reference the two service constructors. The analyzer counts constructor calls. It does not check which instance a consumer receives. The diagnostic for an absent constructor or an absent `buildLocalProvider` is at the package clause of `builder.go`.
 - `handlercomment` (`tools/repolint/handlercomment.go`) rejects a comment of the form `handles <METHOD> <path>` that names a route that `internal/adapters/http/routing/` does not register. It reads the comments of routing and of the packages that routing imports. The diagnostic is at the first route setup function of routing and starts with the file and the line of the comment.
 
 `just lint` also runs `just openapi-routes` (`tools/repolint/cmd/openapiroutes`). It compares the method and the path of each route in `internal/adapters/http/routing/` with the operations of the OpenAPI document of that server, in both directions.
@@ -164,6 +165,7 @@ ptr/               Pointer helper
 
 - Give routing pre-wired handler structs. Do not create services in routing.
 - Add handlers to `internal/app/handlers.go`. Create them in `internal/app/builder.go`. Register their routes in `internal/adapters/http/routing/`.
+- Construct the local OAuth2 server services and their admin handlers one time for local and hybrid mode, outside `buildLocalProvider`. Pass the signing key service to `buildLocalProvider`. The `builderwiring` analyzer checks the constructor calls.
 - Make driven adapters depend on port interfaces, not concrete infrastructure. Give HTTP routing pre-wired handlers.
 
 ### Handler Structs

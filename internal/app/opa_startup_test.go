@@ -135,3 +135,56 @@ func TestCELOnlyBuilderHasNoTokenExchangeOPAEngine(t *testing.T) {
 		})
 	}
 }
+
+func combinedTokenExchangeConfig(t *testing.T, policy string) *ports.Config {
+	t.Helper()
+	bundle := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bundle, "policy.rego"), []byte(policy), 0o600))
+	cfg := trustAnchorTestConfig(newTrustDir(t))
+	key := newTrustAnchorKey(t, "gateway")
+	cfg.TokenExchange = ports.TokenExchangeConfig{
+		ClientAssertion: ports.ClientAssertionTrustConfig{IssuerURI: "https://idp.example.com", JWKS: key.set},
+		ClaimExtraction: ports.ClaimExtractionConfig{PrincipalExpression: "subject_token.sub", AgentIDExpression: "subject_token.azp"},
+		Authorization: ports.AuthorizationConfig{
+			Type: ports.AuthorizationTypeCELOPA,
+			CEL:  ports.CELAuthorizationConfig{Expression: "client_assertion.sub == 'gateway'"},
+			OPA:  ports.TokenExchangeOPAConfig{Policy: ports.OPAPolicyLocation{Path: bundle}},
+		},
+	}
+	return cfg
+}
+
+func TestCombinedCallerPolicyOwnsOneOPAEngine(t *testing.T) {
+	const policy = "package aib.broker.token_exchange\nimport rego.v1\nresult := {\"action\": \"allow\"}\n"
+	app, logs, err := buildTrustAnchorApp(t, combinedTokenExchangeConfig(t, policy))
+	require.NoError(t, err)
+	require.Len(t, app.policyEngines, 1)
+	require.NoError(t, app.AwaitStartup(t.Context()))
+	assert.True(t, app.EnduserReady())
+	assert.Len(t, logs.records(t, "token exchange policy revision admitted"), 1)
+
+	app.policyEngines[0].ready = func() bool { return false }
+	assert.False(t, app.EnduserReady(), "the registered engine gates readiness")
+	require.NoError(t, app.Shutdown(context.Background()))
+	require.NoError(t, app.Shutdown(context.Background()), "the engine closure is idempotent")
+}
+
+func TestCombinedCallerPolicyStartupFailures(t *testing.T) {
+	const policy = "package aib.broker.token_exchange\nimport rego.v1\nresult := {\"action\": \"allow\"}\n"
+	for _, tc := range []struct {
+		name, policy, message string
+		change                func(*ports.AuthorizationConfig)
+	}{
+		{"decision rule missing", "package other\nimport rego.v1\nvalue := true\n", "token exchange", func(*ports.AuthorizationConfig) {}},
+		{"empty expression", policy, "token_exchange.authorization.cel.expression", func(c *ports.AuthorizationConfig) { c.CEL.Expression = " " }},
+		{"invalid expression", policy, "authorization", func(c *ports.AuthorizationConfig) { c.CEL.Expression = "client_assertion.sub ==" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := combinedTokenExchangeConfig(t, tc.policy)
+			tc.change(&cfg.TokenExchange.Authorization)
+			app, _, err := buildTrustAnchorApp(t, cfg)
+			require.ErrorContains(t, err, tc.message)
+			assert.Nil(t, app)
+		})
+	}
+}

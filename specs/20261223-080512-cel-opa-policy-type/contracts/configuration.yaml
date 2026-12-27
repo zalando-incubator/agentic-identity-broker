@@ -1,0 +1,72 @@
+# Configuration contract for authorization type "cel+opa".
+# No key is added. Names, defaults and ranges of all other keys are unchanged.
+
+token_exchange:
+  key: token_exchange.authorization.type
+  values: [cel, opa, cel+opa]        # exact, case-sensitive
+  default: cel                       # also for an empty value
+  sources:                           # existing bindings; flag > environment > file > default
+    flag: --token_exchange.authorization.type
+    environment: IDENTITY_BROKER_TOKEN_EXCHANGE_AUTHORIZATION_TYPE
+  valid_example:
+    token_exchange:
+      authorization:
+        type: cel+opa
+        cel:
+          expression: 'client_assertion.sub == "system:serviceaccount:gateway:agentgateway"'
+          evaluation_timeout: 100ms
+        opa:
+          policy: {config_file: /etc/aib/opa/token-exchange-bootstrap.yaml}
+          evaluation_timeout: 100ms
+
+impersonation_rule:
+  key: oauth2_authorization_server.impersonation.rules[].authorization.type
+  values: [cel, opa, cel+opa]
+  default: none                      # required
+  valid_example:
+    oauth2_authorization_server:
+      impersonation:
+        opa:
+          policy: {config_file: /etc/aib/opa/impersonation-bootstrap.yaml}
+        rules:
+          - name: governed-inventory # roles and trusted_issuers omitted
+            authorization:
+              type: cel+opa
+              cel: {expression: 'client_assertion.sub == "gateway-1"'}
+              opa: {package: company.impersonation, decision: result}
+
+# Startup fails and names the field. The message never contains the expression or policy content.
+startup_errors:
+  - when: cel+opa without cel.expression, or with an expression of only whitespace
+    field: <authorization>.cel.expression
+  - when: token exchange cel+opa without a policy source, or with both sources
+    field: token_exchange.authorization.opa.policy
+  - when: a cel+opa rule without the shared engine
+    field: oauth2_authorization_server.impersonation.opa
+  - when: any other type value, including opa+cel and CEL+OPA
+    field: <authorization>.type
+    message_lists: [cel, opa, cel+opa]
+  - when: a cel+opa rule with verification none whose CEL predicate does not reference subject_token
+    field: oauth2_authorization_server.impersonation.rules[i] (<name>)
+  - when: a cel+opa rule with audience_requirement absent whose CEL predicate does not reference that role's token
+    field: oauth2_authorization_server.impersonation.rules[i] (<name>)
+  - when: token exchange cel+opa with a nonzero cel.evaluation_timeout outside 10ms to 5s
+    field: token_exchange.authorization.cel.evaluation_timeout
+unchanged_startup_errors:
+  - cel with a nonempty opa block
+  - opa with a nonempty cel block
+  - unknown or legacy keys below opa
+  - OPA timeouts outside their ranges
+  - impersonation rule CEL timeouts outside 10ms to 5s
+
+helm:
+  token_exchange:
+    value: broker.tokenExchange.authorization.type
+    schema: cel+opa requires a nonempty cel.expression and exactly one opa.policy source
+    rendering: >-
+      cel+opa renders both blocks. The expression has no default. cel.evaluationTimeout keeps its
+      default 100ms. Unset OPA values stay absent.
+  impersonation:
+    value: broker.oauth2AuthorizationServer.impersonation.rules[].authorization
+    schema: third oneOf branch; type and cel are required, opa is optional
+    rendering: unchanged (toYaml)
