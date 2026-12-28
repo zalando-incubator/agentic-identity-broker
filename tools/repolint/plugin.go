@@ -1,6 +1,6 @@
 // Package repolint checks repository rules for architecture and code quality that need type
-// information: the rules of AGENTS.md, the child AGENTS.md files, and the constitution that are not
-// part of a coding standard. tools/telemetrylint checks the logging and OpenTelemetry standards.
+// information and are not part of a coding standard. AGENTS.md files do not repeat these rules, so each
+// analyzer documents its own. tools/telemetrylint checks the logging and OpenTelemetry standards.
 //
 // It is loaded into golangci-lint as a module plugin (.custom-gcl.yml) and enabled as repolint in
 // .golangci.yml. golangci-lint reports each issue under the plugin name and starts its message with

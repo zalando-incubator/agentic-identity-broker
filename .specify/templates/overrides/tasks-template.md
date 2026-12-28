@@ -449,14 +449,19 @@ yet — ready for incremental user story implementation
 
 **Coding Standards** (Principle XV):
 - [ ] TXXX Verify added or modified code follows each applicable standard in `coding-standards/`
-      and satisfies its review checklist
+      and satisfies its review checklist: run `just check` with golangci-lint installed, then review
+      each part of the checklist that lint does not check. The standard's Lint Enforcement section
+      names what lint checks. Review the full checklist for files with the `integration` build tag
 - [ ] TXXX Verify the tests, contracts, and registry entries the applicable standards require are
       present (for example, credentials absent from logs and spans, metric attribute sets asserted)
 - [ ] TXXX Verify no automated standard check is disabled or suppressed, and each deviation is
       covered by a scoped rule or exception in an amendment to the standard, with rationale
 
 **Architecture Patterns** (Principle VI):
-- [ ] TXXX Verify domain logic uses ports (interfaces) and adapters
+- [ ] TXXX Verify domain logic uses ports (interfaces) and adapters: `just check` rejects
+      imports of adapters and app packages in domain code. Review that domain code imports no database
+      client, HTTP framework, or AWS SDK, that handlers have no domain logic, and that domain services
+      enforce invariants
 
 **Testing** (Principle VIII - Unit & Integration Tests):
 - [ ] TXXX Verify tests drive design (implementation emerges from test requirements)
