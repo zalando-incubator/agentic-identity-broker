@@ -63,6 +63,14 @@ steps:
     uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
     with:
       tool: just
+  # `just lint` fails without golangci-lint; keep the version in step with `just install-tools`.
+  # The agent sandbox excludes ~/go, so the tool must live in ~/.local/bin to stay on its PATH.
+  - name: Install golangci-lint for just check
+    if: steps.prepare.outputs.eligible == 'true'
+    run: |
+      mkdir -p "$HOME/.local/bin"
+      echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      GOBIN="$HOME/.local/bin" GOTOOLCHAIN="$(go env GOVERSION)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
   - name: Install gh-aw for workflow conflicts
     if: steps.prepare.outputs.eligible == 'true'
     env:
