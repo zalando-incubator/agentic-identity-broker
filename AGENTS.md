@@ -34,7 +34,9 @@ Read the source that governs the change. The summaries here do not replace the c
 `engineering-lessons/` | Past failures, one per file: the mistaken assumption, the fix, and what later changes must preserve
 
 Before implementation and review, search `engineering-lessons/` by the affected component or behavior. Read only the lessons that match.
-When a fix reveals a reusable lesson, add it in the same PR as `YYYYMMDD-HHMMSS-<slug>.md` (UTC creation time).
+After you fix a mistake, search for the same mistake in other places: sibling handlers, parallel code paths, charts and tests. Correct it there, or report it.
+Add a lesson only when lint, a test, an ADR or a comment at the code cannot carry it alone. Prefer those when they can.
+Add the lesson in the same PR as the fix, as `YYYYMMDD-HHMMSS-<slug>.md` (UTC creation time).
 If a lesson already covers the same mistake, update that file and keep its timestamp.
 
 ### Coding Standards
