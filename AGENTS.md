@@ -363,7 +363,6 @@ Do not rely only on editor diagnostics. Before a pull request, run the full gate
 `AGENTS.md` files do not repeat these rules. They hold what lint cannot decide.
 
 - Lint checks the root Go module only. It does not check the nested Go modules or `.sql` files.
-- In files with the `integration` build tag, only `depguard` and `repolint` run.
 
 ## Code Style
 

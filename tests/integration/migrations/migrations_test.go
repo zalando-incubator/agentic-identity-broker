@@ -48,7 +48,7 @@ func TestMigrationLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	t.Logf("After Up: version=%d, dirty=%v", version, dirty)
 	assert.False(t, dirty, "Migration should not be dirty")
-	assert.Greater(t, version, uint(0), "Should have applied at least one migration")
+	assert.Positive(t, version, "Should have applied at least one migration")
 
 	// Step 2: Verify representative tables from across the migration history exist.
 	tables := []string{"agents", "thirdparty_oauth2_services", "service_protected_resources", "user_sessions", "authorization_codes"}
@@ -81,7 +81,7 @@ func TestMigrationLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	t.Logf("After Up again: version=%d, dirty=%v", version, dirty)
 	assert.False(t, dirty, "Migration should not be dirty")
-	assert.Greater(t, version, uint(0), "Should have applied migrations again")
+	assert.Positive(t, version, "Should have applied migrations again")
 
 	// Step 6: Reapply successful
 	t.Log("Step 6: Migrations successfully reapplied")
@@ -584,7 +584,7 @@ func TestMigration034KeyDomain(t *testing.T) {
 		VALUES
 			('32000000-0000-0000-0000-000000000004', 'unsupported-signing-key-domain', 'unsupported_domain', 'ES256', '\x04', false, NOW(), NOW());
 	`)
-	assert.Error(t, err, "migration 034 must reject unsupported signing-key domains")
+	require.Error(t, err, "migration 034 must reject unsupported signing-key domains")
 
 	// Step 4: Replaying the applied migration is a no-op.
 	require.NoError(t, f.Up(t, 34))
@@ -698,7 +698,7 @@ func TestMigration035PrivateKeyJWTAuthentication(t *testing.T) {
 			 'https://broker.example.com/.well-known/oauth-client/33000000-0000-0000-0000-000000000004',
 			 '\x04', 'private_key_jwt', 'https://oauth.example.com', false, '[]');
 	`)
-	assert.Error(t, err, "migration 035 must reject private_key_jwt services with shared-secret ciphertext")
+	require.Error(t, err, "migration 035 must reject private_key_jwt services with shared-secret ciphertext")
 
 	// Step 4: A CIMD service may use private_key_jwt only without a shared secret.
 	require.NoError(t, f.ExecuteSQL(t, `
@@ -753,7 +753,7 @@ func TestMigration035PrivateKeyJWTAuthentication(t *testing.T) {
 			 'https://broker.example.com/.well-known/oauth-client/33000000-0000-0000-0000-000000000005',
 			 NULL, 'private_key_jwt', 'https://oauth.example.com', false, '[]');
 	`)
-	assert.Error(t, err, "migration 035 rollback must reject private_key_jwt services")
+	require.Error(t, err, "migration 035 rollback must reject private_key_jwt services")
 
 	// Step 8: Reapplying migration 035 preserves the legacy authentication states.
 	require.NoError(t, f.Up(t, 35))
@@ -1273,7 +1273,8 @@ func TestMigration037InterruptedBuildRecovery(t *testing.T) {
 				_, _ = f.db.ExecContext(context.Background(), `SELECT pg_cancel_backend($1)`, buildPID)
 			}
 			select {
-			case <-result:
+			case err := <-result:
+				t.Logf("concurrent index build stopped during cleanup: %v", err)
 			case <-time.After(10 * time.Second):
 				t.Error("concurrent index build did not stop during cleanup")
 			}

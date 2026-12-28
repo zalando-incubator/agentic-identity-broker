@@ -101,7 +101,7 @@ func TestRefreshConsentEuropeBerlin(t *testing.T) {
 	require.NotEmpty(t, body["access_token"])
 	require.NotEmpty(t, body["refresh_token"])
 	rotated := body["refresh_token"].(string)
-	require.False(t, legacy == rotated, "refresh must rotate the token")
+	require.NotEqual(t, legacy, rotated, "refresh must rotate the token")
 	signature := (&oauth2server.RandomRefreshTokenStrategy{}).RefreshTokenSignature(ctx, rotated)
 	successor, err := store.RefreshTokenSessions().FindBySignature(ctx, signature)
 	require.NoError(t, err)

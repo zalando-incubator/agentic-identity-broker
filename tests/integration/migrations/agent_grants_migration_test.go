@@ -312,9 +312,9 @@ func TestPrincipalKindDownRefusesAgentRows(t *testing.T) {
 			err := principalKindGuardAttempt(context.Background(), conn, principalKindDownSQL(t, f))
 			require.ErrorContains(t, err, "migration 059 down aborted")
 			if table == "user_grants" {
-				assert.ErrorContains(t, err, "1 agent grant(s) and 0 agent session(s)")
+				require.ErrorContains(t, err, "1 agent grant(s) and 0 agent session(s)")
 			} else {
-				assert.ErrorContains(t, err, "0 agent grant(s) and 1 agent session(s)")
+				require.ErrorContains(t, err, "0 agent grant(s) and 1 agent session(s)")
 			}
 			assertGrantMigrationVersion(t, f, 59)
 			assert.Equal(t, newSchema, agentGrantsOwnershipSchema(t, f))

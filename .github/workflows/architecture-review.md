@@ -884,9 +884,9 @@ section 11, `OPENTELEMETRY.md` section 9) map each review checklist item to its
 lint rule. Do not spend your budget on the "Lint" column. Check each construct
 against the "Still needs review" column, and check the full rule where lint does
 not apply: a line with a `//nolint` directive, a path that `.golangci.yml`
-excludes, a file whose build constraint excludes it from the default Linux
-build, such as the `integration` tag or `!unix`, and the principal rules in
-ExtProc. Give particular attention to the rules a diff read misses most easily:
+excludes, a file whose build constraint excludes it from the Linux build, such
+as `!unix`, and the principal rules in ExtProc. Give particular attention to
+the rules a diff read misses most easily:
 
 - Permitted data (`LOGGING.md` section 6, `OPENTELEMETRY.md` section 6): no
   never-log class at any level, including `Debug`. Lint knows only the

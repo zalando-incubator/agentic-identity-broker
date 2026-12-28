@@ -25,14 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// initializeSchema creates the required database schema
-func initializeSchema(ctx context.Context, connStr string) error {
-	// Note: In a real application, this would use a migration tool
-	// For now, we skip schema setup as it's covered by integration tests
-	// The adapter will verify schema during Initialize()
-	return nil
-}
-
 func TestPostgresAdapter_Initialize_ConnectionFailed(t *testing.T) {
 	config := &ports.StorageConfig{
 		Backend: "postgres",
@@ -52,7 +44,7 @@ func TestPostgresAdapter_Initialize_ConnectionFailed(t *testing.T) {
 	defer cancel()
 
 	err = adapter.Initialize(ctx)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindConnection, storErr.Kind)
 	}
@@ -77,7 +69,7 @@ func TestPostgresAdapter_HealthCheck_NotInitialized(t *testing.T) {
 	defer cancel()
 
 	err = adapter.HealthCheck(ctx)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindConnection, storErr.Kind)
 	}
@@ -258,22 +250,22 @@ func TestPostgresAdapter_CRUD_Operations_Simulation(t *testing.T) {
 	// but verify the adapter handles them correctly
 
 	err = adapter.CreateUser(ctx, user)
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindConnection, storErr.Kind)
 	}
 
 	_, err = adapter.GetUser(ctx, id.MustParseUserID("12345678-1234-1234-1234-123456789012"))
-	assert.Error(t, err)
+	require.Error(t, err)
 	if storErr, ok := err.(*storage.StorageError); ok {
 		assert.Equal(t, storage.ErrorKindConnection, storErr.Kind)
 	}
 
 	err = adapter.UpdateUser(ctx, user)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	err = adapter.DeleteUser(ctx, id.MustParseUserID("12345678-1234-1234-1234-123456789012"))
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	_, err = adapter.ListUsers(ctx, nil)
 	assert.Error(t, err)
@@ -579,7 +571,7 @@ func TestPostgresAdapter_CIMDKeyDomainRollbackPreservesState(t *testing.T) {
 	defer func() { _, _ = migrationRunner.Close() }()
 	err := migrationRunner.Steps(-1)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "cannot revert CIMD key domain while CIMD client-authentication keys exist")
+	require.ErrorContains(t, err, "cannot revert CIMD key domain while CIMD client-authentication keys exist")
 
 	stored, err := store.SigningKeys().GetCurrentInDomain(ctx, storage.KeyDomainCIMDClientAuthentication)
 	require.NoError(t, err)

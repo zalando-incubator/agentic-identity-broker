@@ -451,7 +451,7 @@ yet — ready for incremental user story implementation
 - [ ] TXXX Verify added or modified code follows each applicable standard in `coding-standards/`
       and satisfies its review checklist: run `just check` with golangci-lint installed, then review
       each part of the checklist that lint does not check. The standard's Lint Enforcement section
-      names what lint checks. Review the full checklist for files with the `integration` build tag
+      names what lint checks
 - [ ] TXXX Verify the tests, contracts, and registry entries the applicable standards require are
       present (for example, credentials absent from logs and spans, metric attribute sets asserted)
 - [ ] TXXX Verify no automated standard check is disabled or suppressed, and each deviation is
