@@ -385,8 +385,8 @@ describe('AgentGrantDetailPage - Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(2));
 
-    await waitFor(() => expect(screen.queryByAltText('')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByText('R')).toBeVisible());
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
   });
 
