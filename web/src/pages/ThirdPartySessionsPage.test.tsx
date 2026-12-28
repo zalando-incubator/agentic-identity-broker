@@ -46,7 +46,7 @@ describe('ThirdPartySessionsPage current icon metadata', () => {
     vi.mocked(sessionsApi.listSessions).mockReturnValueOnce(pending.promise);
     fireEvent.click(refresh);
     await waitFor(() => expect(sessionsApi.listSessions).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Terminate' })).not.toBeInTheDocument();
     await act(async () => pending.resolve([{ ...session, service_icon_svg: replacement }]));
     const recovered = container.querySelector('img[src^="data:image/svg+xml"]')!;
@@ -71,7 +71,7 @@ describe('ThirdPartySessionsPage current icon metadata', () => {
     vi.mocked(sessionsApi.listSessions).mockReturnValueOnce(cleared.promise);
     fireEvent.click(refreshedButton);
     await waitFor(() => expect(sessionsApi.listSessions).toHaveBeenCalledTimes(3));
-    expect(recovered).not.toBeInTheDocument();
+    await waitFor(() => expect(recovered).not.toBeInTheDocument());
     await act(async () => cleared.resolve([session]));
     expect(container.querySelector('img[src^="data:image/svg+xml"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
@@ -92,7 +92,7 @@ describe('ThirdPartySessionsPage current icon metadata', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Terminate session with Atlas Files' }));
     await waitFor(() => expect(sessionsApi.listSessions).toHaveBeenCalledTimes(2));
     expect(sessionsApi.terminateSession).toHaveBeenCalledWith('atlas');
-    expect(screen.queryByRole('button', { name: 'Terminate' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Terminate' })).not.toBeInTheDocument());
     await act(async () => pending.resolve([peer]));
     expect(screen.queryByRole('heading', { name: 'Atlas Files' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Cobalt Notes' })).toBeVisible());
