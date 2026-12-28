@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"testing"
@@ -214,7 +215,7 @@ func TestEncryption_EdgeCases(t *testing.T) {
 		require.NoError(t, err)
 		decrypted, err := adapter.Decrypt(ctx, ct, encCtx)
 		require.NoError(t, err)
-		assert.Len(t, decrypted, len(large))
+		assert.True(t, bytes.Equal(large, decrypted), "decrypted token must equal the plaintext")
 	})
 
 	t.Run("empty plaintext rejected", func(t *testing.T) {
