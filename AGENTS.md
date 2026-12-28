@@ -362,7 +362,6 @@ Do not rely only on editor diagnostics. Before a pull request, run the full gate
 `just check` enforces the rules in `.golangci.yml`, `tools/telemetrylint/`, and `tools/repolint/`. Each finding gives the correction.
 `AGENTS.md` files do not repeat these rules. They hold what lint cannot decide.
 
-- Before you rely on the result, install `golangci-lint` with `just install-tools`. Without it, `just lint` runs `go vet` instead and passes.
 - Lint checks the root Go module only. It does not check the nested Go modules or `.sql` files.
 - In files with the `integration` build tag, only `depguard` and `repolint` run.
 
