@@ -138,7 +138,7 @@ func migrateOneProtectedResourcesStep(connStr string, steps int) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	_, err = db.Exec(string(statement))
 	return err

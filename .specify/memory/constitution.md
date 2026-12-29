@@ -531,8 +531,8 @@ within each standard's declared scope.
   standard, in the same PR or an earlier one, with a scoped rule or exception and its rationale.
 - Automated checks that enforce a standard MUST NOT be disabled, narrowed, or suppressed unless
   the standard is amended to document the change. Examples of such checks are the `forbidigo`
-  rule in `.golangci.yml` and `TestLoggedPrincipalsAreTyped`. LOGGING.md section 7 documents the
-  CodeQL `go/log-injection` exclusion this way.
+  rule in `.golangci.yml` and the `telemetrylint` `principal-log` rule. LOGGING.md section 7
+  documents the CodeQL `go/log-injection` exclusion this way.
 - A coding standard MAY be amended in place by a PR; it does not need a superseding document.
   The PR description MUST state each change to the standard and its rationale. Code changed in
   that PR MUST follow the amended standard.
@@ -845,4 +845,4 @@ Every feature's `tasks.md` file MUST include these mandatory sections from [task
 - Tasks MUST NOT include unrelated remediation or optional improvements; user-approved issue
   links MAY be recorded as future work, not as tasks for the current feature
 
-**Version**: 5.3.0 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-14
+**Version**: 5.3.1 | **Ratified**: 2025-12-14 | **Last Amended**: 2026-12-17

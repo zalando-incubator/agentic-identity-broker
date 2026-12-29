@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"testing"
@@ -129,7 +130,7 @@ func TestEncryption_TamperingAndIntegrity(t *testing.T) {
 
 	ciphertext, err := adapter.Encrypt(ctx, plaintext, encCtx)
 	require.NoError(t, err)
-	require.True(t, len(ciphertext) > 2, "ciphertext too short to tamper")
+	require.Greater(t, len(ciphertext), 2, "ciphertext too short to tamper")
 
 	cases := []struct {
 		name   string
@@ -187,10 +188,10 @@ func TestEncryption_MultiServiceIsolation(t *testing.T) {
 		for _, dst := range services {
 			_, err := adapter.Decrypt(ctx, ciphertexts[src], map[string]string{"service_id": dst})
 			if src == dst {
-				assert.NoError(t, err, "same-service decryption should succeed: %s", src)
+				require.NoError(t, err, "same-service decryption should succeed: %s", src)
 				successes++
 			} else {
-				assert.Error(t, err, "cross-service decryption should fail: %s→%s", src, dst)
+				require.Error(t, err, "cross-service decryption should fail: %s→%s", src, dst)
 				failures++
 			}
 		}
@@ -214,7 +215,7 @@ func TestEncryption_EdgeCases(t *testing.T) {
 		require.NoError(t, err)
 		decrypted, err := adapter.Decrypt(ctx, ct, encCtx)
 		require.NoError(t, err)
-		assert.Equal(t, len(large), len(decrypted))
+		assert.True(t, bytes.Equal(large, decrypted), "decrypted token must equal the plaintext")
 	})
 
 	t.Run("empty plaintext rejected", func(t *testing.T) {

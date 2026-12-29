@@ -5,7 +5,6 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -101,7 +100,7 @@ func TestClientCredentialRepo(t *testing.T) {
 		require.Error(t, err)
 
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindTimeout, se.Kind)
 	})
 
@@ -113,7 +112,7 @@ func TestClientCredentialRepo(t *testing.T) {
 		require.Error(t, err)
 
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindTimeout, se.Kind)
 	})
 
@@ -122,7 +121,7 @@ func TestClientCredentialRepo(t *testing.T) {
 		require.Error(t, err)
 
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindNotFound, se.Kind)
 	})
 
@@ -131,7 +130,7 @@ func TestClientCredentialRepo(t *testing.T) {
 		require.Error(t, err)
 
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindNotFound, se.Kind)
 	})
 
@@ -152,7 +151,7 @@ func TestClientCredentialRepo(t *testing.T) {
 		_, err = repo.GetByAgentID(ctx, agent.ID)
 		require.Error(t, err)
 		var se *storage.StorageError
-		require.True(t, errors.As(err, &se))
+		require.ErrorAs(t, err, &se)
 		assert.Equal(t, storage.ErrorKindNotFound, se.Kind)
 	})
 

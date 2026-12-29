@@ -33,7 +33,8 @@ func TestServiceAccountSessionSweepRepository_ListsInIDOrderWithoutTokens(t *tes
 	first, err := f.repo.ListServiceAccountSessions(ctx, id.SessionID{}, 2)
 	require.NoError(t, err)
 	require.Len(t, first, 2)
-	assert.Equal(t, stored[:2], []id.SessionID{first[0].ID, first[1].ID})
+	listed := []id.SessionID{first[0].ID, first[1].ID}
+	assert.Equal(t, stored[:2], listed)
 	second, err := f.repo.ListServiceAccountSessions(ctx, first[1].ID, 2)
 	require.NoError(t, err)
 	require.Len(t, second, 1, "human sessions are never listed")

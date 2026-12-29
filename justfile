@@ -218,12 +218,6 @@ lint: openapi-validate openapi-routes
     #!/usr/bin/env bash
     set -euo pipefail
     echo "Running linter..."
-    if ! command -v golangci-lint > /dev/null; then
-        echo "Warning: golangci-lint is not installed. Install it with: just install-tools"
-        echo "Running basic go vet instead..."
-        go vet ./...
-        exit 0
-    fi
     linter="$(bash scripts/golangci-lint-custom.sh)"
     "$linter" run ./...
     go run ./tools/lintrules -bin "$linter"
