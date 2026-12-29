@@ -512,7 +512,7 @@ so `docs/reference/telemetry.md` does not change.
 ## R17 — Findings outside the feature
 
 These findings are not tasks of this feature (Constitution, Feature Scope & Deferred Findings).
-The maintainer decides whether to file an issue for each. Findings 5 and 6 have an approved issue.
+The maintainer decides whether to file an issue for each. Findings 5, 6, and 7 have an approved issue.
 
 1. `web/src/components/layout/Header.tsx` is not used by the application. The navigation is the
    `Header` function in `AppLayout.tsx`. The unused file has an old list of links and its own test.
@@ -531,7 +531,9 @@ The maintainer decides whether to file an issue for each. Findings 5 and 6 have 
    absent status.
 7. After a change of the signed-in user, the other pages of the web UI can show data of the earlier
    user: `apiCache` keeps `/me` and the delegations for five minutes, and a restore from the
-   back/forward cache keeps the whole page. R18 corrects `/activity` only.
+   back/forward cache keeps the whole page
+   ([#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815)). R18 corrects
+   `/activity` only.
 
 ## R18 — One user for each visit
 
