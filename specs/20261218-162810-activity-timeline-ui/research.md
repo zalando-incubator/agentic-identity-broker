@@ -265,9 +265,11 @@ are those of the state diagram in the spec ([data-model.md](./data-model.md#time
 - **A cursor without entries**: the hook keeps the new cursor and the control (edge case of the
   spec).
 
-**React StrictMode**: In the development server, StrictMode mounts each component two times. The
-first activity request is then aborted and sent again. This is development behavior of React. The
-production build sends one request, and the request counts of US3.3 and US4.3 apply to it.
+**React StrictMode**: In the development server, StrictMode mounts, cleans up, and remounts each
+component synchronously. Because R18 awaits `GET /api/me` before the first activity request,
+StrictMode aborts and resends the initial `GET /api/me` read before `GET /api/me/activity` starts.
+This is development behavior of React. The production build sends each request once, and the
+request counts of US3.3 and US4.3 apply to it.
 
 **Alternatives considered**:
 

@@ -134,9 +134,10 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 | `200` of the first activity request, also without entries | after the response, before the page shows a result of it | Same `principal`: the response is shown. Another `principal`: the response and the user are discarded, and a new visit starts. `401`: "Activity could not be loaded.", and the user is removed. Another failure: "Activity could not be loaded." |
 | `200` for older activity | after the response, before the page adds an entry | Same `principal`: the entries are added. Another `principal`: the response, the entries, and the cursor are discarded, and a new visit starts. `401`: as a `401` of the activity request. Another failure: "Older activity could not be loaded.", and "Try again" sends the same cursor |
 
-- The order is fixed: read, activity request, read. If both reads give the same user, the response
-  belongs to that user. A read that runs at the same time as an activity request does not give this
-  guarantee.
+- The order is fixed: read, activity request, read. Equal reads before and after the activity
+  request detect an observed change of the signed-in user; they do not prove response ownership on
+  their own, because `GET /api/me/activity` returns no owner field. A read that runs at the same
+  time as an activity request does not bracket the request.
 - Limit: a change to another user and back between two reads is not found.
 - One user action starts at most one new visit because of a change of the user. If that visit finds
   another change, the page shows "Activity could not be loaded." without entries and without a user.
@@ -155,7 +156,7 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 | `200` with more new entries than the limit of 200 permits, with or without `next_cursor` | does not occur | entries added up to 200, the limit text |
 | `200` without entries, with `next_cursor` | "No activity yet" | nothing added, control stays |
 | `404` | "Activity is not available." | "Older activity could not be loaded." |
-| `401` | "Activity could not be loaded." | The entries and the cursor are removed: "Activity could not be loaded." |
+| `401` | The user is removed: "Activity could not be loaded." | The entries, the cursor, and the user are removed: "Activity could not be loaded." |
 | `400`, `5xx`, time-out, no connection | "Activity could not be loaded." | "Older activity could not be loaded." |
 | Arrives after the user left, after `pagehide`, or after the request was replaced | ignored | ignored |
 

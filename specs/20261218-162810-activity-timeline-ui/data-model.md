@@ -141,7 +141,7 @@ document (`pagehide`).
 | status | see below | The state of the page |
 | entries | list of Activity Entry, at most 200 | In response order, each `id` one time |
 | cursor | text or none | The `next_cursor` of the last successful response |
-| user | user of `GET /api/me`, or none | The user of the visit. All entries belong to this user, and the header shows this user (FR-035) |
+| user | user of `GET /api/me`, or none | The user of the visit. The visit reads entries under this user (subject to the FR-035 limit), and the header shows this user (FR-035) |
 | firstNewId | text or none | The `id` of the first entry that the last request for older activity added |
 | addedCount | number | The number of entries that the last request for older activity added |
 
@@ -182,8 +182,9 @@ stateDiagram-v2
 ```
 
 The transitions from `loadingOlder` to `failed` and to `loading` remove the entries, the cursor, and
-the user. The two transitions from `loading` after a change of the user discard the response and
-remove the user. A new visit then sets the user again.
+the user. From `loading`, a `401` (of the first activity request or of a user read) and the two
+transitions after a change of the user discard any response and remove the user. A new visit then
+sets the user again.
 
 One more transition starts from every status: `pagehide` gives `loading` without entries, without a
 cursor, without a user, and without a pending request. A `pageshow` with `persisted` then starts a

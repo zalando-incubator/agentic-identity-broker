@@ -304,8 +304,8 @@ the reduced-motion preference set.
   choice stays, and the web UI removes the parameter.
 - The first request or a request for older activity returns `401`: the page shows the first-request
   error state and no entry. After a `401` the page does not know who is signed in, so it removes the
-  entries that it shows. "Try again" starts a new visit. Sign-in handling is the same as on every
-  other page.
+  entries that it shows and the user in the header. "Try again" starts a new visit. Sign-in handling
+  is the same as on every other page.
 - A request for older activity returns `400` (for example, the broker no longer accepts the
   cursor) or `404` (the ledger was switched off in the meantime): the page handles it as any
   failed request for older activity. A reload of the page starts again from the newest entries.
@@ -356,10 +356,11 @@ proxy as `X-Remote-User`, each with their own browser. Agent *Data Analysis Assi
 (`880e8400-e29b-41d4-a716-446655440002`). All times are 2026-12-02 UTC. Both browsers use the
 time zone UTC and the locale `en-US`. All IDs and cursors are synthetic. A cursor is opaque.
 
-The exchanges with `GET /api/me/activity` follow the released contract (End-User API 2.4.0 or later). This
-feature does not change it. The journeys do not show the reads of the signed-in user from
-`GET /api/me` (FR-035). The flag causes no HTTP exchange: the web UI reads the parameter from
-the address and keeps the choice in the browser.
+The exchanges with `GET /api/me` and `GET /api/me/activity` follow the released contract (End-User
+API 2.4.0 or later). This feature does not change it. Each visit of `/activity` reads `GET /api/me`
+with `Cache-Control: no-cache` before its first activity request and after each `200` activity
+response (FR-035). The flag causes no HTTP exchange: the web UI reads the parameter from the
+address and keeps the choice in the browser.
 
 ### Journey 1 — Alice switches the page on and finds her revocation (US2.2, US1.1)
 
@@ -420,7 +421,19 @@ annotation "New link, shown only while the flag is on in this browser" target="n
 
 Action: Alice selects **Activity**.
 
-**Step 4 — 10:20:05: the page requests the newest activity**
+**Step 4 — 10:20:05: the page reads the signed-in user, requests the newest activity, and confirms the user**
+
+```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
 
 ```http
 GET /api/me/activity?limit=25 HTTP/1.1
@@ -453,6 +466,21 @@ Cache-Control: no-store
   ]
 }
 ```
+
+```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
+
+Both `GET /api/me` reads return `alice@example.com`, so the page shows the entry under Alice's name
+(FR-035).
 
 The generic entry uses `event`, `occurred_at`, and `references` only. It does not read
 `agent_id`, `grant_id`, or `granted_permission_sets` (FR-013).
@@ -582,7 +610,19 @@ opens the web UI with `feature.activity=on`.
 is the newest (10:00:00) and entry 30 is the oldest (09:31:00). The broker configuration is the
 same as in Journey 1, and Alice's browser has the flag on.
 
-**Step 1 — 10:20:05: Alice opens `/activity`; the page requests the newest 25 entries**
+**Step 1 — 10:20:05: Alice opens `/activity`; the page reads the signed-in user, requests the newest 25 entries, and confirms the user**
+
+```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
 
 ```http
 GET /api/me/activity?limit=25 HTTP/1.1
@@ -603,7 +643,20 @@ Cache-Control: no-store
 }
 ```
 
-The response holds entries 1 to 25. `next_cursor` is present, so the page offers the control.
+```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
+
+Both `GET /api/me` reads return `alice@example.com`, so the page shows entries 1 to 25.
+`next_cursor` is present, so the page offers the control.
 
 State A — 25 entries and the control:
 
@@ -661,7 +714,8 @@ Cache-Control: no-store
 ```
 
 While the request is pending, the control is disabled and shows "Loading older activity". A
-second activation sends no request (US3.2).
+second activation sends no request (US3.2). Because the response is not `200`, the page shows no
+new entry and sends no `GET /api/me` read after it.
 
 State B — the entries stay, with an error and a retry control below them:
 
@@ -703,7 +757,7 @@ annotation "Sends the same request again" target="retry" position=right
 
 Action: Alice activates **Try again**.
 
-**Step 3 — 10:20:30: the same request succeeds**
+**Step 3 — 10:20:30: the same request succeeds, and the page confirms the signed-in user**
 
 ```http
 GET /api/me/activity?limit=25&cursor=AQAGYaP8SMlAAaI2RK5IeyyNPk9aa3yNng HTTP/1.1
@@ -723,7 +777,20 @@ Cache-Control: no-store
 }
 ```
 
-The response holds entries 26 to 30 and no `next_cursor`.
+```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
+
+The `GET /api/me` read still returns `alice@example.com`, so the page adds entries 26 to 30 below
+entry 25. There is no `next_cursor`.
 
 State C — all 30 entries, end of the history:
 
@@ -807,6 +874,18 @@ The broker configuration is the same as in Journey 1, and Alice's browser has th
 **Step 1 — Alice has no activity and opens `/activity`**
 
 ```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
+
+```http
 GET /api/me/activity?limit=25 HTTP/1.1
 Host: broker.example.com
 X-Remote-User: alice@example.com
@@ -816,6 +895,18 @@ Content-Type: application/json
 Cache-Control: no-store
 
 {"data": []}
+```
+
+```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
 ```
 
 State A — the empty state:
@@ -848,6 +939,18 @@ window "Consent Management":
 **Step 2 — Another time, the first request fails**
 
 ```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
+
+```http
 GET /api/me/activity?limit=25 HTTP/1.1
 Host: broker.example.com
 X-Remote-User: alice@example.com
@@ -858,6 +961,8 @@ Cache-Control: no-store
 
 {"error": "internal server error", "message": "an unexpected error occurred"}
 ```
+
+Because the response is not `200`, the page sends no `GET /api/me` read after it.
 
 State B — the error state:
 
@@ -909,6 +1014,18 @@ on the flag alone. The web UI has sent no activity request yet.
 **Step 2 — Alice selects Activity**
 
 ```http
+GET /api/me HTTP/1.1
+Host: broker.example.com
+X-Remote-User: alice@example.com
+Cache-Control: no-cache
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"data": {"principal": "alice@example.com", "displayName": "Alice Smith"}}
+```
+
+```http
 GET /api/me/activity?limit=25 HTTP/1.1
 Host: broker.example.com
 X-Remote-User: alice@example.com
@@ -919,6 +1036,8 @@ Cache-Control: no-store
 
 {"error": "not found", "message": "activity is not available"}
 ```
+
+Because the response is not `200`, the page sends no `GET /api/me` read after it.
 
 State A — the not-available state:
 
@@ -1065,15 +1184,18 @@ activity to show. She does not see an error that asks her to try again.
 - **FR-031**: Each visit of `/activity` MUST start from the newest entries. The web UI MUST NOT
   keep activity entries or cursors after the user leaves the page. A return to the page with Back
   or Forward is a new visit, also when the browser restores the page from its back/forward cache.
-- **FR-035**: The page MUST show the entries of one user only, and the header of the page MUST name
-  that user. Each visit MUST read the signed-in user from the broker before its first activity
-  request. After each `200` of an activity request, the first one included, the page MUST read the
-  signed-in user again before it shows a result of that response. A cache of the web UI or of the
-  browser MUST NOT answer these reads. If the user is not the user of the visit, the page MUST NOT
-  show an entry of the response. It MUST remove the entries and the cursor that it holds and start a
-  new visit, within the bound of FR-027. If the page cannot read the user, it MUST NOT show an entry
-  of the response, and it handles the failure as a failure of the activity request. When the user
-  leaves the page (FR-031), the page MUST also remove the user from the header.
+- **FR-035**: The page MUST bind each visit to the signed-in user that it reads from the broker,
+  MUST name that user in the header of the page, and MUST NOT show or combine entries when an
+  observed read names a different user (a change to another user and back between two reads is
+  outside what separate reads can detect; see Assumptions). Each visit MUST read the signed-in user
+  from the broker before its first activity request. After each `200` of an activity request, the
+  first one included, the page MUST read the signed-in user again before it shows a result of that
+  response. A cache of the web UI or of the browser MUST NOT answer these reads. If the user is not
+  the user of the visit, the page MUST NOT show an entry of the response. It MUST remove the entries
+  and the cursor that it holds and start a new visit, within the bound of FR-027. If the page cannot
+  read the user, it MUST NOT show an entry of the response, and it handles the failure as a failure
+  of the activity request. When the user leaves the page (FR-031), the page MUST also remove the
+  user from the header.
 
 **Documentation and developer preview**
 
