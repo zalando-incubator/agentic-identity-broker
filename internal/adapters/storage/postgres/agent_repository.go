@@ -140,7 +140,11 @@ func (r *AgentRepository) GetWithServiceAccountLinks(ctx context.Context, agentI
 	if agentID.IsZero() {
 		return nil, storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "agent ID cannot be empty")
 	}
-	return r.readDefinition(ctx, r.adapter.db, operation, agentID)
+	agent, err := r.readDefinition(ctx, r.adapter.db, operation, agentID)
+	if err != nil {
+		return nil, err
+	}
+	return agent.Copy(), nil
 }
 
 type agentDefinitionQuerier interface {
@@ -148,7 +152,8 @@ type agentDefinitionQuerier interface {
 }
 
 // readDefinition runs the one-statement read of GetWithServiceAccountLinks on q, which can be the
-// pool or a transaction. The read timeout applies.
+// pool or a transaction. The read timeout applies. Empty and null scope lists are as stored; a
+// copy of the agent does not keep the difference.
 func (r *AgentRepository) readDefinition(ctx context.Context, q agentDefinitionQuerier, operation string, agentID id.AgentID) (*storage.Agent, error) {
 	queryCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Read)
 	defer cancel()
@@ -212,7 +217,7 @@ func (r *AgentRepository) readDefinition(ctx context.Context, q agentDefinitionQ
 		}
 		agent.ServiceAccountLinks[serviceID] = accountID
 	}
-	return agent.Copy(), nil
+	return agent, nil
 }
 
 // LoadServiceAccountLinks fills the account links of the given agents in one query. Agent reads do
@@ -486,7 +491,7 @@ func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *stora
 	}
 	agent.ClientURIs = uris
 
-	return agent.Copy(), nil
+	return agent, nil
 }
 
 // ListByPermissionSet returns the agents whose permission_sets declare permissionSetID.

@@ -119,6 +119,41 @@ func TestAgentServiceRequirements_WritesOnlyItsColumns(t *testing.T) {
 	assert.Equal(t, before, after)
 }
 
+// A stored empty scope list and a stored null mean the same, but a change must not turn the one of
+// another requirement into the other.
+func TestAgentServiceRequirements_KeepsOtherScopeListsAsStored(t *testing.T) {
+	f := newRequirementLockFixture(t)
+	_, err := f.first.db.ExecContext(context.Background(), `UPDATE agents SET service_requirements = jsonb_build_array(
+		jsonb_build_object('service_id', $2::text, 'requirement_type', 'optional', 'required_scopes', '[]'::jsonb),
+		jsonb_build_object('service_id', $3::text, 'requirement_type', 'optional', 'required_scopes', null)) WHERE id = $1`,
+		f.agent.ID, f.services[0], f.services[1])
+	require.NoError(t, err)
+
+	require.NoError(t, NewAgentRepository(f.first).WithLockedServiceRequirements(context.Background(), f.agent.ID,
+		func(_ context.Context, current *storage.Agent) (*storage.ServiceRequirementsWrite, error) {
+			return &storage.ServiceRequirementsWrite{
+				Requirements: append(current.ServiceRequirements, f.requirement(2)), Written: &f.services[2], UpdatedAt: time.Now().UTC(),
+			}, nil
+		}))
+
+	var scopes string
+	require.NoError(t, f.first.db.QueryRowContext(context.Background(), `SELECT jsonb_path_query_array(service_requirements, '$[*].required_scopes')
+		FROM agents WHERE id = $1`, f.agent.ID).Scan(&scopes))
+	assert.JSONEq(t, `[[], null, ["read"]]`, scopes)
+
+	repo := NewAgentRepository(f.first)
+	one, err := repo.Get(context.Background(), f.agent.ID)
+	require.NoError(t, err)
+	all, err := repo.List(context.Background())
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	for name, agent := range map[string]*storage.Agent{"Get": one, "List": all[0]} {
+		require.Len(t, agent.ServiceRequirements, 3, name)
+		assert.Equal(t, []string{}, agent.ServiceRequirements[0].RequiredScopes, name)
+		assert.Nil(t, agent.ServiceRequirements[1].RequiredScopes, name)
+	}
+}
+
 func TestAgentServiceRequirements_StoresEmptySetAsNull(t *testing.T) {
 	f := newRequirementLockFixture(t)
 	require.NoError(t, NewAgentRepository(f.first).WithLockedServiceRequirements(context.Background(), f.agent.ID,
