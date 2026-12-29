@@ -21,7 +21,7 @@ export const TimelineEntry = memo(function TimelineEntry({
       data-testid="activity-entry"
       className="min-w-0 break-words rounded-lg border border-border-primary bg-bg-elevated p-4 focus:outline-none focus:ring-2 focus:ring-trust focus:ring-offset-2"
     >
-      <p className="font-semibold text-trust-deep">{title}</p>
+      <div className="font-semibold text-trust-deep">{title}</div>
       <time dateTime={instant} className="block text-sm text-text-secondary">
         {time}
       </time>

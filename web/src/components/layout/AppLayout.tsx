@@ -39,7 +39,7 @@ function HeaderContent({ userInfo }: { userInfo: UserInfo | null }) {
   return (
     <div className="bg-white border-b border-neutral-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-20 gap-8">
+        <div className="flex items-center justify-between h-20 gap-4 md:gap-8">
           {/* Logo and branding */}
           <div className="flex items-center gap-3 flex-shrink-0">
             <div className="w-9 h-9 bg-gradient-to-br from-trust-hover to-trust rounded-lg flex items-center justify-center shadow-md">
@@ -58,7 +58,7 @@ function HeaderContent({ userInfo }: { userInfo: UserInfo | null }) {
               </svg>
             </div>
             <div>
-              <h1 className="text-base font-bold text-trust-deep leading-tight">
+              <h1 className="text-base max-xl:text-base! font-bold text-trust-deep leading-tight">
                 Consent Management
               </h1>
               <p className="text-xs text-slate-600 font-medium">
@@ -93,7 +93,7 @@ function HeaderContent({ userInfo }: { userInfo: UserInfo | null }) {
 
             {/* User info with avatar */}
             {userInfo && (
-              <div className="flex items-center gap-3 pl-6 border-l border-slate-200">
+              <div className="flex items-center gap-3 md:pl-6 md:border-l border-slate-200">
                 <Avatar
                   src={userInfo.pictureUrl}
                   alt={userInfo.displayName}
@@ -101,7 +101,7 @@ function HeaderContent({ userInfo }: { userInfo: UserInfo | null }) {
                   size="sm"
                   shape="circle"
                 />
-                <div className="flex flex-col min-w-0">
+                <div className="hidden md:flex flex-col min-w-0">
                   <p className="text-sm font-medium text-trust-deep truncate">
                     {userInfo.displayName}
                   </p>

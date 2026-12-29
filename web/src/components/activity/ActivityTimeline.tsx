@@ -63,6 +63,7 @@ function Placeholders() {
       data-testid="activity-placeholder"
       variant="rounded"
       height="96px"
+      className="motion-reduce:animate-none"
     />
   ));
 }
@@ -72,7 +73,7 @@ function TimelineButton(props: ComponentProps<typeof Button>) {
     <Button
       type="button"
       variant="outline"
-      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60 motion-reduce:transition-none"
       {...props}
     />
   );
