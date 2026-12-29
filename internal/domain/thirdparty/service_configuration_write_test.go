@@ -270,6 +270,26 @@ func TestConfigurationWriteRefusesWhatNeedsACredentialWrite(t *testing.T) {
 	}
 }
 
+func TestConfigurationWriteKeepsTheEndpointsOfAGoogleKey(t *testing.T) {
+	other := model.OAuth2Endpoints{AuthorizeEndpoint: "https://other.example/authorize", TokenEndpoint: "https://other.example/token"}
+	for _, discovery := range []bool{false, true} {
+		t.Run(fmt.Sprintf("discovery %t", discovery), func(t *testing.T) {
+			fixture := newCredentialSourceFixtureWith(t, true)
+			before := createInMode(t, fixture, "google")
+			update := configurationOf(before)
+			update.Endpoints = other
+			metadataURL := metadataServer(t, "/metadata", "https://discovered.example").URL + "/metadata"
+			update.Discovery = model.DiscoveryConfig{EnableDiscovery: discovery, MetadataURL: &metadataURL}
+
+			require.NoError(t, fixture.service.UpdateConfiguration(t.Context(), update, model.ServiceCredentialEcho{}, nil))
+
+			after := persistedCredentialSource(t, fixture, before.ID)
+			assert.Equal(t, before.Endpoints, after.Endpoints)
+			assertCredentialKept(t, before, after)
+		})
+	}
+}
+
 func TestConfigurationWriteAcceptsTheEchoOfARead(t *testing.T) {
 	for _, mode := range operatorModes {
 		t.Run(mode, func(t *testing.T) {

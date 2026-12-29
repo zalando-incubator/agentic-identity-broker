@@ -612,6 +612,7 @@ On failure, leave the old Deployment running and inspect migration logs and actu
 | 040 UP: contention or timeout | Intact 039 columns, constraints, and data | `migrate force 39`, then retry the upgrade separately |
 | 041 UP: contention or invalid legacy data | Intact 040 columns and all three CHECKs still `NOT VALID`; data unchanged | Resolve contention or repair invalid data explicitly, `migrate force 40`, then rerun validation |
 | 062 UP: contention or timeout | Intact 061 schema; no client-identity columns or change-history table | `migrate force 61`, then retry the upgrade outside a session sweep |
+| 066 UP: contention or timeout | Intact 065 schema; no `credential_changed_at` column on `thirdparty_oauth2_services` | `migrate force 65`, then retry the upgrade outside a session sweep |
 
 The migration Job defaults to `backoffLimit: 0`. A failed migration can leave dirty metadata, so automatic Job retries cannot recover it. If inspection finds a different schema, stop and reconcile it before forcing any version. Never force 41 after failed validation.
 
