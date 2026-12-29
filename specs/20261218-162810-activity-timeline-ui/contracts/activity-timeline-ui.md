@@ -64,7 +64,7 @@ the page has one status region. Its title stays an `h3`, as on the other pages. 
 | Loading older | the list | — | button "Loading older activity" with `aria-disabled="true"` |
 | Older request failed | the list and "Older activity could not be loaded." | alert | button "Try again" |
 | End of history | the list and "No older activity" | — | none |
-| Limit reached | the list and "Showing your 200 most recent events. Older activity is not shown." | — | none |
+| Limit reached (also when the last response has no cursor but lost entries to the limit) | the list and "Showing your 200 most recent events. Older activity is not shown." | — | none |
 
 - The states "No activity", "First request failed", and "Not available" show no list and no
   footer area.
@@ -76,7 +76,7 @@ the page has one status region. Its title stays an `h3`, as on the other pages. 
 
 | Event | Focus | Announcement |
 |---|---|---|
-| Page opened | not moved | status "Loading activity" while the first request is pending |
+| Page opened, or restored from the back/forward cache | not moved | status "Loading activity" while the first request is pending |
 | Older entries added | on the first new entry (`li`) | status "N older events loaded"; "1 older event loaded" for one |
 | Older request failed | on "Try again" in the footer area | the alert text |
 | First request failed | not moved | the alert text |
@@ -109,12 +109,16 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 
 | User action | Request |
 |---|---|
-| Opens `/activity`; "Try again" after a failed first request | `GET /api/me/activity?limit=25` |
+| Opens `/activity`; returns to it with Back or Forward; "Try again" after a failed first request | `GET /api/me/activity?limit=25` |
 | "Load older activity"; "Try again" after a failed request for older activity | `GET /api/me/activity?limit=25&cursor=<next_cursor of the last response>` |
 
 - One user action sends at most one request. At most one request is pending (FR-027).
 - The page sends no request without a user action: no polling, no refresh, and no request before
   the user opens `/activity`.
+- When the browser hides the document (`pagehide`), the page aborts the pending request and removes
+  the entries and the cursor before the event ends. When the browser restores the document from its
+  back/forward cache (`pageshow` with `persisted`), the page sends the first request again, without
+  a cursor. No earlier entry is visible (FR-031).
 - The cursor is sent as received. The page does not read it or change it.
 - The page sends no other query parameter and no value that selects a user (FR-012).
 - The page calls no other operation for the timeline. The header of the web UI still calls the
@@ -126,10 +130,11 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 |---|---|---|
 | `200` with entries | list | entries added below |
 | `200` without entries, no `next_cursor` | "No activity yet" | "No older activity" |
+| `200` with more new entries than the limit of 200 permits, with or without `next_cursor` | does not occur | entries added up to 200, the limit text |
 | `200` without entries, with `next_cursor` | "No activity yet" | nothing added, control stays |
 | `404` | "Activity is not available." | "Older activity could not be loaded." |
 | `400`, `401`, `5xx`, time-out, no connection | "Activity could not be loaded." | "Older activity could not be loaded." |
-| Arrives after the user left, or after the request was replaced | ignored | ignored |
+| Arrives after the user left, after `pagehide`, or after the request was replaced | ignored | ignored |
 
 Compatibility with later API versions (API-002): the page ignores members that it does not know,
 shows a generic entry for an unknown event identifier, and ignores a reference of an unknown type.

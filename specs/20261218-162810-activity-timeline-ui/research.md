@@ -19,7 +19,7 @@ Facts about the libraries come from the published npm packages, which were read 
 |---|---|---|---|
 | `@openfeature/core` | `^1.12.0` | Apache-2.0 | Shared types. Peer dependency of the Web SDK |
 | `@openfeature/web-sdk` | `^1.10.0` | Apache-2.0 | Flag evaluation API for the browser |
-| `@openfeature/react-sdk` | `^1.4.1` | Apache-2.0 | `OpenFeatureProvider` and the flag hooks |
+| `@openfeature/react-sdk` | `^1.4.1` | Apache-2.0 | `OpenFeatureProvider` and `useOpenFeatureClient` |
 | `@openfeature/localstorage-provider` | `^0.1.2` | Apache-2.0 | Provider that reads and writes `localStorage` |
 
 The provider declares `tslib` as a dependency. Its browser build does not import it.
@@ -120,25 +120,49 @@ it". A parameter that FR-006 ignores is not applied, so the web UI does not touc
 text of an ignored parameter is stored, shown, or run (SR-003). Approval item PARAM in
 [plan.md](./plan.md#approval-items).
 
+**Return address of the consent page** (SR-003): `AgentGrantDetailPage` stores its full address in
+`sessionStorage` before a service login (`handleServiceLogin` calls `saveConsentSelections`). An
+ignored parameter is still in that address, so its text would be stored. The page therefore removes
+every `feature.` parameter from the address that it stores, with a second pure function of the same
+module. The function has the same segment and decoding rules, so one module knows the prefix. It
+keeps the `session_token`, the other parameters, and the fragment. The other pages build their
+return address from the origin and a path only.
+
+**Limit of the network guarantee** (FR-008): the start function cannot recall requests that the
+browser already sent. The navigation request has the query, and `web/index.html` preloads three
+fonts before `main.tsx` runs, so their `Referer` header can have it also. The guarantee covers what
+the web UI controls: no additional request, and no flag in an API parameter, header, or body. The
+address can appear in server logs. The parameter holds no personal data and no secret.
+
 **Alternatives considered**:
 
-- Removing every `feature.*` parameter: changes addresses that the web UI did not act on, and it
-  removes parameters of a later web UI version that this version does not know.
+- Limiting SR-003 to the storage of the flag: leaves text from a link of another person in
+  `sessionStorage`, and the correction is one call.
+- Removing every `feature.*` parameter from the address at the page load: changes addresses that the
+  web UI did not act on, and it removes parameters of a later web UI version that this version does
+  not know.
 - A React Router navigation with `replace`: needs a rendered router, which is too late for FR-003.
 
 ## R5 — One evaluation for each page load
 
 **Decision**: A component `PreviewFlagsProvider` at the application root evaluates each registered
-Preview Flag one time with the hook `useBooleanFlagValue` of the React SDK. It gives the values to
-the components through a React context. Components read a flag only with `usePreviewFlag(name)`.
+Preview Flag one time, at its first render. It gets the client with `useOpenFeatureClient` of the
+React SDK, calls `getBooleanValue(name, false)` for each registered name in the initializer of one
+`useState`, and never sets that state again. It gives this immutable snapshot to the components
+through a React context. Components read a flag only with `usePreviewFlag(name)`.
 
 **Rationale**:
 
-- The React SDK hook evaluates when its component mounts and again on a provider event (read in
-  `@openfeature/react-sdk` 1.4.1). Each page renders its own `AppLayout`, so the header mounts
-  again on each navigation. A hook in the header would read the stored value again. A hook at the
-  router would keep its first value. After a switch in another tab, the header would show the
-  Activity link while the route still shows "Page Not Found".
+- `useBooleanFlagValue` of the React SDK returns a live value. It evaluates when its component
+  mounts, again when the ready handler fires directly after the mount, on provider events, and when
+  its component renders again. This was tested with the versions above, the
+  production build of React, and jsdom: after the stored entry was removed, a render of the same
+  provider tree changed the hook from `true` to `false`. A snapshot in the same tree stayed `true`.
+  A live value in the context can thus remove the route of an open tab.
+- Each page renders its own `AppLayout`, so the header mounts again on each navigation. A hook in
+  the header would read the stored value again. A hook at the router can keep an earlier value.
+  After a switch in another tab, the header can show the Activity link while the route still shows
+  "Page Not Found".
 - One evaluation at the root gives the link and the route the same value. It also gives the
   behavior of the spec for two tabs: a tab uses a new value after its next full page load.
 - FE-012 requires one way to ask for a flag. `usePreviewFlag` is that way. A later Preview Flag
@@ -147,6 +171,8 @@ the components through a React context. Components read a flag only with `usePre
 **Alternatives considered**:
 
 - `useBooleanFlagValue` in each component: the inconsistent state above.
+- `useBooleanFlagValue` at the root, with its live value in the context: the value can change without
+  a page load, as the test above shows.
 - A `storage` event listener that updates open tabs: the spec does not ask for it, and an open
   timeline would disappear while the user reads it.
 
@@ -209,10 +235,26 @@ are those of the state diagram in the spec ([data-model.md](./data-model.md#time
 - **Leaving the page** (FR-030): the hook aborts the pending request when the page unmounts. A
   response is applied only when its request is still the pending one. An aborted or replaced
   request changes no state and shows no message (US4.4).
+- **Back/forward cache** (FR-031): a navigation to another document does not unmount React. The
+  browser can keep the document and restore it with Back or Forward, with the old entries and the
+  old cursor, also when a different user is signed in. `Cache-Control: no-store` of the API applies
+  to the response, not to the document. The hook therefore listens to two events of `window`:
+  - On `pagehide`, it aborts the pending request, clears the pending ref, and sets the state to
+    `loading` without entries and without a cursor. It does this for each `pagehide`. When
+    the browser discards the document, the reset has no effect.
+  - On `pageshow` with `persisted` equal to `true`, it sends the first request, as a new visit does.
+    It ignores the `pageshow` of a normal load, because the mount already sent the request.
+
+  The state change on `pagehide` is inside `flushSync` of `react-dom`. A normal state update
+  renders later, and the browser can freeze the document first. The old entries are then visible for
+  a moment after the restore. A test with jsdom showed this: directly after the event, the old text
+  was still in the DOM without `flushSync`, and it was gone with `flushSync`.
 - **Limit** (FR-028): the hook keeps at most 200 entries. It drops the entries of a response that
   would exceed 200. The state is "limit reached" when the page has 200 entries and the last
-  response had a cursor or lost entries to the limit. With 25 entries for each request, 200
-  entries need 8 requests (US3.3).
+  response had a cursor or lost entries to the limit. This state has precedence over the end of the
+  history: 190 entries and a last response of 15 new entries without a cursor give "limit reached".
+  190 entries and a last response of 10 give the end of the history. With 25 entries for each
+  request, 200 entries need 8 requests (US3.3).
 - **Each entry one time**: the hook ignores an entry whose `id` is already on the page. The API
   does not repeat entries, and this check keeps the list keys unique in every case.
 - **Append only** (FR-029): the list uses the entry `id` as the React key and adds new entries at
@@ -411,6 +453,10 @@ the 22 acceptance scenarios. A page object `tests/e2e/pages/activity_page.go` ho
   1280 pixels. US5.1 sets 320 pixels, then 1024 pixels. US5.2 uses `EmulateMedia` with reduced motion and reads
   `document.getAnimations()` in each loading state and after each response.
 
+**Not in the browser tests**: a restore from the back/forward cache. The Chromium of Playwright
+does not restore a page from that cache: `pageshow` after Back has `persisted` equal to `false`. The
+hook tests send the two events, and the [quickstart](./quickstart.md) has a manual step.
+
 No scenario needs a new production API. The test plan with the mapping table is in
 [plan.md](./plan.md#testing-strategy).
 
@@ -425,9 +471,11 @@ The ADR records:
 1. A Preview Flag is a switch of the web UI for one browser, off by default, switched with
    `feature.<name>=on` or `feature.<name>=off`, and kept in `localStorage`.
 2. A Preview Flag is never an access control, and the broker does not know it. No requirement may
-   rely on a flag to keep data from a user.
+   rely on a flag to keep data from a user. The web UI adds no flag to an API request, but the
+   address with the parameter can appear in server logs (R4).
 3. The web UI evaluates flags through the OpenFeature Web SDK and React SDK with the `localStorage`
-   provider (R1), one time for each page load (R5), and components ask with `usePreviewFlag` only.
+   provider (R1). It evaluates each flag one time for each page load and keeps an immutable snapshot
+   (R5). Components ask with `usePreviewFlag` only.
 4. A flag is temporary. The feature that completes a preview removes the flag, its name in the
    registry, and its documentation. For the Activity Page Flag, that feature decides again how the
    web UI learns that a deployment offers activity (R7).

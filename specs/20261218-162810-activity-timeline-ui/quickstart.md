@@ -23,9 +23,10 @@ Expected: all tests pass. The run includes these groups:
 |---|---|
 | Parameter reader | Each row of the [parameter rules](./contracts/preview-flag.md#parameter-rules), and the address examples |
 | Start function | A blocked or full `localStorage` gives the flag off and no error |
+| Consent page | The stored return address has no `feature.` parameter |
 | Navigation and route | The Activity link and the route exist only with the flag on |
 | Presentation functions | Title rule, time format, reference groups |
-| `useActivityTimeline` | Each transition of the [timeline state](./data-model.md#timeline-state), one request for two activations, the limit of 200, a response after unmount |
+| `useActivityTimeline` | Each transition of the [timeline state](./data-model.md#timeline-state), one request for two activations, the limit of 200, a response after unmount, a restore from the back/forward cache |
 | `ActivityTimeline` | Each row of [states and texts](./contracts/activity-timeline-ui.md#states-and-texts), focus, and announcements |
 | Stories | Each story of the [story table](./contracts/activity-timeline-ui.md#stories) renders and has no accessibility violation |
 
@@ -69,8 +70,14 @@ just web-dev    # web UI on port 3000; the proxy signs you in as dev@example.com
 | 5 | Select **Activity** | One entry "Consent grant revoked" with the time and the names of the agent, the permission set, and the service |
 | 6 | Close the tab. Open `http://localhost:3000/` in a new tab | The Activity link is still there |
 | 7 | Open the developer tools, Application, Local Storage | One entry `feature.activity` with the value `true`, and no entry with activity data |
-| 8 | Open `http://localhost:3000/activity?feature.activity=off` | "Page Not Found", no Activity link, the address is `/activity` |
-| 9 | Stop the broker, set `domain_events.enabled: false`, start it, and repeat step 3. Select **Activity** | "Activity is not available." without a "Try again" control |
+| 8 | Select **Activity**. In the same tab, enter the address of another site, then select Back. Use a browser with the back/forward cache on, and look at the network panel | The page shows no earlier entry before the response arrives. The request is `GET /api/me/activity?limit=25`, without a cursor |
+| 9 | Open `http://localhost:3000/activity?feature.activity=off` | "Page Not Found", no Activity link, the address is `/activity` |
+| 10 | Stop the broker, set `domain_events.enabled: false`, start it, and repeat step 3. Select **Activity** | "Activity is not available." without a "Try again" control |
+
+For step 8, use the built web UI. The open connection of the development server can prevent the
+cache. In step 8, the browser decides whether it uses the cache. The Application panel of the Chromium
+developer tools has a test for it (**Back/forward cache**). If the browser did not restore the page
+from the cache, report step 8 as not run.
 
 **Times**: Use the built web UI without network throttling. In step 3, the Activity link is visible
 less than 5 seconds after you enter the address (SC-001). In step 5, the first entry is visible

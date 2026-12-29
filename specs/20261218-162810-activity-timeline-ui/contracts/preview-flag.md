@@ -77,15 +77,26 @@ The web UI writes this entry only for an applied parameter. It writes no other e
 | off | no Activity link | the existing "Page Not Found" page | none (FR-007) |
 | on | link "Activity" after "Third-Party Sessions" | the Activity page | only after the user opens `/activity` (FR-010) |
 
-The value of the flag is fixed for a page load. A switch in another tab takes effect in this tab
-at its next full page load.
+The value of the flag is fixed for the lifetime of the document. No render, no event of the flag
+library, and no change of the stored entry changes it. A switch in another tab takes effect in this
+tab at its next full page load. A restore from the back/forward cache is not a page load, so the
+value stays.
 
 ## Guarantees
 
-- The flag causes no HTTP request, and no request carries the flag (FR-008, SR-006).
+- The flag causes no additional HTTP request. The web UI adds the flag to no parameter, header, or
+  body of an API request (FR-008, SR-006).
+- The first guarantee does not cover the address that the user opens. The browser sends the query of
+  `/delegations?feature.activity=on` to the server of the web UI. It can also send it in the
+  `Referer` header of same-origin requests, for example for the fonts that `web/index.html` loads
+  before the address changes. An ignored parameter stays in the address, so later same-origin
+  requests of that page can carry it in `Referer` also. The parameter can appear in server logs.
 - The flag is not an access control. `GET /api/me/activity` answers the same with the flag on or
   off (SR-001).
-- The web UI never stores, shows, or runs the text of a `feature.` parameter (SR-003).
+- The web UI never stores, shows, or runs the text of a `feature.` parameter (SR-003). The consent
+  page stores its address in `sessionStorage` as the return address before a service login. It first
+  removes every `feature.` parameter from that address. The `session_token`, the other parameters,
+  and the fragment stay. After the login, the address has no `feature.` parameter.
 
 ## Module interface
 
@@ -104,13 +115,15 @@ export interface FeatureParameterResult {
   search: string;
 }
 export function readFeatureParameters(search: string): FeatureParameterResult;
+/** Removes each parameter with the prefix "feature.", known or not. The other segments stay byte for byte. */
+export function removeFeatureParameters(search: string): string;
 
 // web/src/services/flags/bootstrap.ts
 /** Applies the parameter, changes the address, and registers the provider. Never throws. */
 export function startPreviewFlags(): void;
 
 // web/src/components/flags/PreviewFlagsProvider.tsx
-/** Evaluates each registered flag one time and gives the values to its children. */
+/** Evaluates each registered flag at its first render and gives this fixed snapshot to its children. */
 export function PreviewFlagsProvider(props: { children: React.ReactNode }): React.ReactElement;
 
 // web/src/hooks/usePreviewFlag.ts
@@ -122,9 +135,12 @@ export function usePreviewFlag(name: PreviewFlagName): boolean;
 
 - `web/src/main.tsx` calls `startPreviewFlags()` one time, before it renders.
 - `web/src/App.tsx` renders `OpenFeatureProvider` and `PreviewFlagsProvider` above the router.
-- Only `PreviewFlagsProvider` uses a flag hook of `@openfeature/react-sdk`. `App.tsx` imports only
+- Only `PreviewFlagsProvider` evaluates a flag. It uses `useOpenFeatureClient` of
+  `@openfeature/react-sdk` and no hook that returns a live flag value. `App.tsx` imports only
   `OpenFeatureProvider` from it, and `bootstrap.ts` imports the Web SDK and the provider package. No
   other production module imports from `@openfeature/*`. No component reads `localStorage` or the
   query string for a flag.
+- `AgentGrantDetailPage` calls `removeFeatureParameters` before it stores its return address. It
+  does not read a flag from the query string.
 - A component test sets a flag with `OpenFeatureTestProvider` of the React SDK around
   `PreviewFlagsProvider`.

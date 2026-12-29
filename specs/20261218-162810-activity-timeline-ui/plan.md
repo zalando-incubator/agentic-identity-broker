@@ -115,7 +115,7 @@ tasks.
 **Result before Phase 0**: Pass. One recorded exception (US2.1 red phase).
 
 **Result after Phase 1 design**: Pass. The design added one rule that the spec does not state: the
-web UI evaluates a flag one time for each page load
+web UI evaluates a flag one time for each page load and keeps an immutable snapshot
 ([research R5](./research.md#r5--one-evaluation-for-each-page-load)). It keeps the link and the
 route consistent and matches the two-tab edge case of the spec.
 
@@ -166,6 +166,7 @@ web/src/components/activity/                            # new
 ├── ActivityTimeline.stories.test.tsx                   # stories as tests, accessibility
 └── *.test.ts, *.test.tsx
 web/src/pages/ActivityPage.tsx                          # new: lazy route component
+web/src/pages/AgentGrantDetailPage.tsx                  # stored return address without feature. parameters
 web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on; header fits 320 and 1024 pixels
 web/src/styles/index.css                                # reduced-motion rule for the entry animation
 tests/e2e/frontend/activity_timeline_test.go            # new: 22 scenarios
@@ -190,6 +191,10 @@ One branch, `jb/friendly-archimedes-q4f2ij`, and one pull request. Commit review
 tests and implementation in the dependency order below. Tests precede the behavior that they
 exercise.
 
+The pull request has one merge point, after Phase N. No earlier phase can merge: Phase 2 adds all 22
+browser scenarios, CI runs the full browser suite, and the scenarios of a story fail until its phase
+is complete. The flag does not change this, because the scenarios switch it on.
+
 ## Implementation Phase Overview
 
 *`tasks.md` (from `/speckit-tasks`) holds the task breakdown.*
@@ -209,7 +214,7 @@ exercise.
 | **Phase 8** | Story and documents | Customizable | Storybook story with its test (FR-032), end-user page (FR-033) |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** | Documents of research R16, `just check`, the full gate |
 
-- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link and the width classes of the header to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, and one CSS rule.
+- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link and the width classes of the header to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, one call to `AgentGrantDetailPage.tsx`, and one CSS rule.
 - [x] Phase 2.7 (entity boilerplate): skip. The feature adds no domain entity, no port, no repository, and no handler.
 
 ## Detailed Implementation Phases
@@ -247,10 +252,11 @@ behavior of the feature exists.
 Two independent groups. Each starts with a compiling scaffold whose functions return fixed empty
 values, so that the tests fail on an assertion.
 
-**a. Preview Flag modules**: the registry, `readFeatureParameters`, `startPreviewFlags`,
-`PreviewFlagsProvider`, and `usePreviewFlag`. Tests cover each row of the parameter rules and the
-address examples, the stored states, a `localStorage` that throws on read and on write, and that
-`usePreviewFlag` gives one value to all callers of a page load.
+**a. Preview Flag modules**: the registry, `readFeatureParameters`, `removeFeatureParameters`,
+`startPreviewFlags`, `PreviewFlagsProvider`, and `usePreviewFlag`. Tests cover each row of the
+parameter rules and the address examples, the stored states, a `localStorage` that throws on read and on write, and that
+`usePreviewFlag` gives one value to all callers of a page load, also when the root renders again
+after a change of the stored entry.
 
 **b. Activity contract**: `web/src/types/activity.ts` and `activityApi.list`. Tests cover the
 query (`limit=25`, the cursor as received, no other parameter), the abort signal, and that the
@@ -264,9 +270,12 @@ function yet.
 Call `startPreviewFlags()` in `main.tsx`. Render `OpenFeatureProvider` and `PreviewFlagsProvider`
 in `App.tsx`. Add the link to the header of `AppLayout.tsx` and the route `/activity` behind
 `usePreviewFlag('activity')`. The route renders a page scaffold with the heading "Activity".
+Remove every `feature.` parameter from the return address that `AgentGrantDetailPage.tsx` stores
+(SR-003).
 
 Tests: the header shows the link in the right position and marks it as the current page only with
-the flag on. With the flag off, `/activity` renders the existing `ErrorPage`.
+the flag on. With the flag off, `/activity` renders the existing `ErrorPage`. The stored return
+address of the consent page has no `feature.` parameter.
 
 **Exit**: US2.1, US2.4, US2.5, and US2.6 pass. US2.2 and US2.3 pass up to their timeline
 assertions, which Phase 4 completes.
@@ -283,7 +292,8 @@ attribute, each reference rule of [data-model.md](./data-model.md#generic-timeli
 with markup characters as text, no identifier in the output, and the reducer transitions of the
 first request.
 
-**Exit**: US1.1 to US1.6 and US2.1 to US2.6 pass.
+**Exit**: US1.1 to US1.6 and US2.1 to US2.6 pass. The ten scenarios of User Stories 3 to 5 can still
+fail. This is a validation checkpoint, not a merge point.
 
 ### Phase 5: User Story 3 — older activity
 
@@ -291,20 +301,23 @@ Add `loadOlder`, the pending-request guard, the limit of 200, the check for repe
 footer area with its texts, focus on the first new entry, and the status message.
 
 Tests: one request for two activations, the cursor of the last response in the next request, a
-response with a cursor and no entry, the limit with a cursor and with lost entries, the end of the
-history, unchanged DOM nodes of existing entries, focus, and the singular and plural status text.
+response with a cursor and no entry, the limit with a cursor and with lost entries, the exact fit of
+200 entries without a cursor, the end of the history, unchanged DOM nodes of existing entries,
+focus, and the singular and plural status text.
 
 **Exit**: US3.1 to US3.4 pass.
 
 ### Phase 6: User Story 4 — failures
 
 Add the states `failed`, `notAvailable`, and `olderFailed` with `retry`, the abort on unmount, and
-the rule that only the pending request of the mounted page changes the state.
+the rule that only the pending request of the mounted page changes the state. Clear the timeline on
+`pagehide`, and start a new visit on a persisted `pageshow` (FR-031).
 
 Tests: each row of the response table of
 [contracts/activity-timeline-ui.md](./contracts/activity-timeline-ui.md#requests), "Try again"
 sends the same request, focus on "Try again" after a failed request for older activity, no text of
-an error body in the output, and no state change after unmount.
+an error body in the output, no state change after unmount, and a restore from the back/forward cache
+with no earlier entry and a first request without a cursor.
 
 **Exit**: US4.1 to US4.4 pass.
 
@@ -430,8 +443,9 @@ number of requests.
 
 **Unit and component tests** (Vitest, in `just web-test`):
 
-- `web/src/services/flags/*.test.ts`: parameter rules, address change, stored states, storage that throws.
-- `web/src/hooks/usePreviewFlag.test.tsx`, `web/src/components/flags/PreviewFlagsProvider.test.tsx`: one value for each page load, default off.
+- `web/src/services/flags/*.test.ts`: parameter rules, removal of all `feature.` parameters, address change, stored states, storage that throws.
+- `web/src/hooks/usePreviewFlag.test.tsx`, `web/src/components/flags/PreviewFlagsProvider.test.tsx`: one value for each page load, default off, no change after a new render with the real provider.
+- `web/src/pages/AgentGrantDetailPage.test.tsx`: the stored return address has no `feature.` parameter.
 - `web/src/components/layout/AppLayout.test.tsx`: the link with the flag on and off, position, `aria-current`.
 - `web/src/App.test.tsx`: the route with the flag on and off.
 - `web/src/services/api/activity.test.ts`: query, abort signal, no cache.
@@ -450,6 +464,9 @@ number of requests.
 |---|---|
 | FR-004: other parameters and the fragment stay byte for byte | Parameter reader tests with encoded values and a fragment |
 | FR-009, SR-002: storage cannot be read or written | Start function tests with a `localStorage` that throws |
+| SR-003: the stored return address of the consent page has no `feature.` parameter | Consent page test with an ignored parameter, a `session_token`, another parameter, and a fragment |
+| FR-026, FR-028: a last response without a cursor that exceeds the limit, and one that fits exactly | Hook tests with 190 entries and 15 or 10 more |
+| FR-031: a restore from the back/forward cache is a new visit | Hook tests with `pagehide` and `pageshow` events; one manual step of the quickstart |
 | FR-012: no parameter that selects a user | API method test: the query has `limit` and `cursor` only |
 | FR-014: unknown event identifier | Presentation test and the story UnknownEvent |
 | FR-016: plural label, alphabetical names, unknown reference type | Presentation tests and the story SeveralReferencesOfOneType |
@@ -458,7 +475,7 @@ number of requests.
 | Edge: `400` or `404` for older activity, `401` for the first request | Hook tests for each status |
 | SR-005: no activity data in storage, cache, address, or console | Hook test with spies on `localStorage`, `sessionStorage`, `apiCache`, `history`, and `console` |
 | FR-032, SC-008: each story state passes the accessibility check | Story test; contrast in the Storybook panel in Phase N |
-| FE-012: one way to ask for a flag | Review check in Phase N: only `PreviewFlagsProvider` imports `@openfeature/react-sdk` hooks |
+| FE-012: one way to ask for a flag | Review check in Phase N: only `PreviewFlagsProvider` imports a hook of `@openfeature/react-sdk` |
 
 **Test Coverage Goals**:
 

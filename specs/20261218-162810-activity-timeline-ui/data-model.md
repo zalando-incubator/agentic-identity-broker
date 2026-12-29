@@ -35,8 +35,9 @@ the type of `usePreviewFlag` all use it. A name that is not in the list does not
 UI (FR-006).
 
 **Lifetime of a value**: The web UI evaluates each flag one time for each page load
-([research R5](./research.md#r5--one-evaluation-for-each-page-load)). The value does not change
-until the next full page load.
+([research R5](./research.md#r5--one-evaluation-for-each-page-load)) and keeps the result as an
+immutable snapshot. The value does not change until the next full page load, also when the root
+renders again after a change of the stored entry.
 
 ## Stored Choice
 
@@ -132,7 +133,8 @@ What the page shows for one Activity Entry. A pure function builds it from the e
 ## Timeline State
 
 The state of the mounted Activity page. It exists only in memory and ends when the user leaves
-`/activity` (FR-031).
+`/activity` (FR-031). The user leaves the page when the page unmounts or when the browser hides the
+document (`pagehide`).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -175,6 +177,9 @@ stateDiagram-v2
     olderFailed --> loadingOlder: Try again
 ```
 
+One more transition starts from every status: `pagehide` gives `loading` without entries, without a
+cursor, and without a pending request. A `pageshow` with `persisted` then sends the first request.
+
 **Rules**:
 
 - The page has at most one pending request. An action while a request is pending does nothing
@@ -183,6 +188,10 @@ stateDiagram-v2
   older activity with the cursor of the state (FR-021, FR-025).
 - A response is applied only when its request is the pending request of the mounted page. Every
   other response is ignored (FR-030).
+- An entry is lost to the limit when its `id` is not on the page and the page already has 200
+  entries. `limitReached` has precedence over `end`: a response without a cursor that lost an entry
+  gives `limitReached`. 190 entries and a last response of 10 new entries without a cursor give
+  `end` (FR-026, FR-028).
 - A response for older activity with a cursor and no entry keeps the status `ready` with the new
   cursor.
 - A first response with entries and a cursor that fills 200 entries does not occur: a request asks

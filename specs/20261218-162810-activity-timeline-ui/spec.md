@@ -321,10 +321,15 @@ the reduced-motion preference set.
 - The last request returns exactly the 25th entry of a history of 25: the response has no cursor,
   the control is not shown, and the page shows "No older activity".
 - A response would take the page past 200 entries: the page shows the newest 200 and drops the
-  rest of that response.
+  rest of that response. It shows the limit text, also when that response has no cursor.
+- The last response fills the page to exactly 200 entries, drops nothing, and has no cursor: the
+  page shows "No older activity".
 - A response for older activity has a cursor and no entries: the page adds nothing and keeps the
   control.
 - The user leaves `/activity` and returns: the page starts again from the newest entries.
+- The user opens another site from `/activity` and selects Back, and the browser restores the page
+  from its back/forward cache: the page shows no earlier entry. It shows the loading state and
+  sends the first request again, without a cursor. A different user can be signed in at that time.
 - The viewport is narrower than the width at which the existing navigation is shown: the Activity
   link is hidden with the other links, and `/activity` works by its address. Navigation at narrow
   widths is issue #131.
@@ -959,9 +964,11 @@ activity to show. She does not see an error that asks her to try again.
 - **FR-007**: While the flag is off, the web UI MUST show no Activity link, MUST show the
   existing "Page Not Found" page at `/activity`, and MUST NOT send a request to
   `GET /api/me/activity`.
-- **FR-008**: The flag MUST work without a request to the broker. The web UI MUST NOT add the
-  flag to a request, and the feature MUST NOT change the broker, its configuration, the Helm
-  chart, or an API.
+- **FR-008**: The flag MUST work without a request of its own to the broker. The web UI MUST NOT
+  add the flag to the parameters, the headers, or the body of an API request. The feature MUST NOT
+  change the broker, its configuration, the Helm chart, or an API. The address that the user opens
+  is outside this rule: the browser sends its query to the server of the web UI and can repeat it
+  in the `Referer` header of same-origin requests (see Assumptions).
 - **FR-009**: When the browser cannot keep or read the choice, the flag MUST be off, and the web
   UI MUST show no error.
 
@@ -1017,24 +1024,28 @@ activity to show. She does not see an error that asks her to try again.
 - **FR-025**: When a request for older activity fails, the entries MUST stay in place, and the
   page MUST show "Older activity could not be loaded." and the control "Try again" where the load
   control was. "Try again" MUST send the same request again.
-- **FR-026**: When the last response has no continuation cursor and the page shows at least one
-  entry, the page MUST show "No older activity" below the entries.
+- **FR-026**: When the last response has no continuation cursor, the page shows at least one
+  entry, and the limit of FR-028 dropped no entry of that response, the page MUST show "No older
+  activity" below the entries.
 
 **Bounds**
 
 - **FR-027**: Each request MUST ask for at most 25 entries. One user action (opening the page,
   "Load older activity", or "Try again") MUST send at most one request. The page MUST NOT send a
   request without a user action, and at most one activity request MUST be pending at a time.
-- **FR-028**: The page MUST keep at most 200 entries. When it reaches 200 and older entries
+- **FR-028**: The page MUST keep at most 200 entries. When it has 200 entries and older entries
   exist, it MUST show "Showing your 200 most recent events. Older activity is not shown." and
-  MUST NOT offer or send a further request.
+  MUST NOT offer or send a further request. Older entries exist when the last response has a
+  continuation cursor, or when the page dropped an entry of that response because of the limit. An
+  entry that is already on the page does not count as dropped.
 - **FR-029**: The page MUST add older entries below the existing ones without drawing the
   existing entries again: the existing entries keep their position, and the scroll position does
   not jump.
 - **FR-030**: The page MUST ignore a response that arrives after the user left `/activity` or
   after a newer request replaced it. Such a response MUST NOT add an entry or show a message.
 - **FR-031**: Each visit of `/activity` MUST start from the newest entries. The web UI MUST NOT
-  keep activity entries or cursors after the user leaves the page.
+  keep activity entries or cursors after the user leaves the page. A return to the page with Back
+  or Forward is a new visit, also when the browser restores the page from its back/forward cache.
 
 **Documentation and developer preview**
 
@@ -1071,8 +1082,8 @@ stateDiagram-v2
     LoadingOlder --> Entries: response adds entries
     LoadingOlder --> OlderFailed: request fails
     OlderFailed --> LoadingOlder: Try again
-    Entries --> EndOfHistory: no cursor
-    Entries --> LimitReached: 200 entries and a cursor
+    Entries --> EndOfHistory: no cursor and no dropped entry
+    Entries --> LimitReached: 200 entries, and a cursor or a dropped entry
 ```
 
 **Flag flow**:
@@ -1127,7 +1138,9 @@ sequenceDiagram
 - **SR-002**: The flag MUST fail closed: an absent, unreadable, or unknown stored value means off
   (FR-009).
 - **SR-003**: The web UI MUST accept only the names and values of FR-002 from the address. It
-  MUST NOT store, show, or run any other text from a `feature.` parameter.
+  MUST NOT store, show, or run any other text from a `feature.` parameter. This rule includes a
+  page address that the web UI stores for another purpose, for example the return address of the
+  consent page.
 - **SR-004**: The page MUST show operator-defined and stored text (display names, event
   identifiers) as plain text. It MUST NOT interpret such text as markup, a link, or a style.
 - **SR-005**: The web UI MUST NOT write activity entries, cursors, or display names to persistent
@@ -1215,7 +1228,8 @@ sequenceDiagram
 - **SC-004**: One user's choice changes the web UI of 0 other browsers, 0 responses of the
   broker, and 0 stored records.
 - **SC-005**: 100% of the entries that the activity API returns appear as a readable entry with a
-  title and a time. No entry is blank, and no entry shows only an identifier.
+  title and a time, except the entries that the limit of FR-028 drops. No entry is blank, and no
+  entry shows only an identifier.
 - **SC-006**: For a history of any length, the page shows at most 200 entries and sends at most
   one activity request for each user action.
 - **SC-007**: After a failed request for older activity, 100% of the entries already shown stay
@@ -1246,6 +1260,10 @@ sequenceDiagram
 - **Parameter handling**: The web UI removes the parameter from the address after it applied it,
   so that a reload or a copied address does not switch the flag again. Values are exactly `on`
   and `off`.
+- **Parameter in server logs**: The address with the parameter is a normal page address. The
+  browser sends it to the server of the web UI before any script runs, so it can appear in the
+  logs of the broker or of a proxy. This is accepted, because the parameter holds no personal data
+  and no secret.
 - **Page size and limit**: 25 entries per request and at most 200 entries on the page. With one
   recorded event type and 90 days of default retention, 200 entries cover the full history of
   nearly every user. A user with more cannot reach older entries on this page until filters
