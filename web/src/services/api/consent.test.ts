@@ -206,3 +206,47 @@ describe('ConsentApiService Agent icon mapping', () => {
     expect(apiCache.set).not.toHaveBeenCalled();
   });
 });
+
+describe('ConsentApiService.getUserInfo', () => {
+  const alice = { principal: 'alice@example.com', displayName: 'Alice Smith' };
+  const bob = { principal: 'bob@example.com', displayName: 'Bob Jones' };
+  let service: ConsentApiService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new ConsentApiService();
+    vi.mocked(apiCache.get).mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    vi.mocked(apiCache.get).mockReturnValue(null);
+  });
+
+  it('reads the user from the broker when "fresh" is set, also with a valid cache entry', async () => {
+    vi.mocked(apiCache.get).mockReturnValue(alice);
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { data: bob } });
+    const { signal } = new AbortController();
+
+    await expect(service.getUserInfo({ fresh: true, signal })).resolves.toEqual(bob);
+
+    expect(apiClient.get).toHaveBeenCalledExactlyOnceWith('/me', {
+      headers: { 'Cache-Control': 'no-cache' },
+      signal,
+    });
+    expect(apiCache.set).not.toHaveBeenCalled();
+    expect(apiCache.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cached read without options', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { data: alice } });
+
+    await expect(service.getUserInfo()).resolves.toEqual(alice);
+    const [, config] = vi.mocked(apiClient.get).mock.calls[0];
+    expect(config?.headers).toBeUndefined();
+    expect(apiCache.set).toHaveBeenCalledExactlyOnceWith('/me', alice, 5 * 60 * 1000);
+
+    vi.mocked(apiCache.get).mockReturnValue(alice);
+    await expect(service.getUserInfo()).resolves.toEqual(alice);
+    expect(apiClient.get).toHaveBeenCalledOnce();
+  });
+});
