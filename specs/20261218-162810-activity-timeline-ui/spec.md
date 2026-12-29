@@ -1148,9 +1148,11 @@ activity to show. She does not see an error that asks her to try again.
   error detail from the response.
 - **FR-022**: When the first request returns `404`, the page MUST show "Activity is not
   available." without a retry control. It MUST NOT show the "Page Not Found" page.
-- **FR-023**: When the last response has a continuation cursor and the page shows at least one
-  entry and fewer entries than the limit of FR-028, the page MUST show the control "Load older
-  activity" below the entries. Otherwise the page MUST NOT show it.
+- **FR-023**: When the last response has a continuation cursor, the page shows at least one entry
+  and fewer entries than the limit of FR-028, and no request for older activity is pending (FR-024)
+  or failed (FR-025), the page MUST show the control "Load older activity" below the entries.
+  Otherwise the page MUST NOT show it; FR-024 and FR-025 govern the footer control while a request
+  for older activity is pending or after it fails.
 - **FR-024**: While a request for older activity is pending, the entries MUST stay. The control
   MUST show "Loading older activity", MUST be exposed as disabled to assistive technology, MUST
   ignore activation, and MUST keep keyboard focus.

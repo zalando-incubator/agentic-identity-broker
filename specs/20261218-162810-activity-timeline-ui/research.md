@@ -417,10 +417,9 @@ same accessibility engine (axe) in the existing Vitest setup, without a new tool
 - jsdom has no layout, so axe cannot measure color contrast there. FE-009 is met by semantic
   tokens whose contrast the design system documents, and by one check of each story in the
   accessibility panel of Storybook in Phase N.
-- If the annotations of the addon do not fail a story outside the browser mode of Vitest, the test
-  runs `axe-core` on the rendered story with the rules of `web/.storybook/preview.ts` and expects
-  no violation. `axe-core` is in the lockfile through `@storybook/addon-a11y`; the test then needs
-  it as a direct development dependency.
+- T066 must prove the check can fail in jsdom by confirming that a deliberately violating story
+  fails the test. If the `@storybook/addon-a11y` annotations do not fail a story outside browser
+  mode, stop and ask the maintainer before adding a dependency or changing A11Y.
 
 Approval item A11Y in [plan.md](./plan.md#approval-items).
 
