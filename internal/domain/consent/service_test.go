@@ -898,6 +898,58 @@ func TestService_GetAgentConsentDetail(t *testing.T) {
 		assert.False(t, connected[googleID])
 	})
 
+	t.Run("client-ID invalidated sessions show IsConnected false", func(t *testing.T) {
+		t.Parallel()
+		future := time.Now().Add(time.Hour)
+		invalidatedAt := time.Now().Add(-time.Minute)
+		for _, tc := range []struct {
+			name   string
+			mutate func(*storage.UserSession)
+		}{
+			{name: "superseded session", mutate: func(s *storage.UserSession) { s.ClientIdentitySuperseded = true }},
+			{name: "persisted client-ID invalidation", mutate: func(s *storage.UserSession) { s.ClientIDInvalidatedAt = &invalidatedAt }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				grantStore := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}
+				activeSession := &storage.UserSession{
+					ID:                   id.NewSessionID(),
+					Principal:            principal,
+					ServiceID:            githubID,
+					AccessTokenExpiresAt: &future,
+				}
+				invalidatedSession := &storage.UserSession{
+					ID:                   id.NewSessionID(),
+					Principal:            principal,
+					ServiceID:            googleID,
+					AccessTokenExpiresAt: &future,
+				}
+				tc.mutate(invalidatedSession)
+				sessionStore := &mockUserSessionRepo{sessions: map[id.SessionID]*storage.UserSession{
+					activeSession.ID:      activeSession,
+					invalidatedSession.ID: invalidatedSession,
+				}}
+				svc := newTestService(
+					&mockAgentRepo{agents: map[id.AgentID]*storage.Agent{agentID: agent}},
+					newTestProviderService(&mockServiceRepo{services: map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity{githubID: github, googleID: google}}), grantStore, grantStore, sessionStore, sessionStore,
+					&mockConsentRefreshRepo{},
+					permissionSetService,
+					slog.Default(),
+				)
+				detail, err := svc.GetAgentConsentDetail(ctx, agentID, principal)
+				require.NoError(t, err)
+				require.Len(t, detail.ServiceRequirements, 2)
+				assert.Equal(t, []id.ServiceID{githubID}, detail.ActiveSessionServiceIDs)
+				connected := make(map[id.ServiceID]bool)
+				for _, requirement := range detail.ServiceRequirements {
+					connected[requirement.ServiceID] = requirement.IsConnected
+				}
+				assert.True(t, connected[githubID])
+				assert.False(t, connected[googleID])
+			})
+		}
+	})
+
 	t.Run("no session shows IsConnected false", func(t *testing.T) {
 		t.Parallel()
 		grantStore := &mockGrantRepo{grants: map[id.GrantID]*storage.UserGrant{}}

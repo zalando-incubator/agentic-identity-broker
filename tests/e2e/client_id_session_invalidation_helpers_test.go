@@ -13,6 +13,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -314,17 +315,29 @@ func (j *clientIDJourney) expectReauthenticationDiagnostic(serviceID id.ServiceI
 }
 
 // expectCredentialSourceEvent asserts a session.oauth2.credential_source_failed record of the service.
-func (j *clientIDJourney) expectCredentialSourceEvent(serviceID id.ServiceID, operation, reason string) {
+func (j *clientIDJourney) expectCredentialSourceEvent(serviceID id.ServiceID, operation, reason string, invalidated *storagedomain.UserSession) {
 	GinkgoHelper()
-	records, err := j.Logs.Records()
-	Expect(err).NotTo(HaveOccurred())
-	Expect(records).To(ContainElement(SatisfyAll(
+	level := "ERROR"
+	if reason == "identity_mismatch" || reason == "identity_missing" {
+		level = "WARN"
+	}
+	matchers := []gomegatypes.GomegaMatcher{
+		HaveKeyWithValue("level", level),
 		HaveKeyWithValue("event", "session.oauth2.credential_source_failed"),
 		HaveKeyWithValue("service_id", serviceID.String()),
 		HaveKeyWithValue("operation", operation),
 		HaveKeyWithValue("outcome", "failed"),
 		HaveKeyWithValue("reason", reason),
-	)))
+	}
+	if invalidated != nil {
+		matchers = append(matchers,
+			HaveKeyWithValue("session_id", invalidated.ID.String()),
+			HaveKeyWithValue("principal", invalidated.Principal.String()),
+		)
+	}
+	records, err := j.Logs.Records()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(records).To(ContainElement(SatisfyAll(matchers...)))
 }
 
 func (j *clientIDJourney) session(principal string, serviceID id.ServiceID) *storagedomain.UserSession {

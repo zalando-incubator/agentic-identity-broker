@@ -42,10 +42,15 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 				mark := j.spanMark()
 				tokenRequests := j.tokenRequestCount()
 
-				j.expectRecovery(j.Principal, serviceID, "acme-crm")
+				body := j.expectRecovery(j.Principal, serviceID, "acme-crm")
 				j.expectReauthenticationDiagnostic(serviceID)
 				Expect(j.tokenRequestCount()).To(Equal(tokenRequests), "an invalidated session must not reach the provider")
 
+				encoded, err := json.Marshal(body)
+				Expect(err).NotTo(HaveOccurred())
+				for _, sentinel := range append(credentialSentinels(), identitySentinels(fixtures.CredentialClientID, fixtures.AlternateCredentialClientID)...) {
+					Expect(string(encoded)).NotTo(ContainSubstring(sentinel))
+				}
 				for _, sentinel := range credentialSentinels() {
 					Expect(adminLogs).NotTo(ContainSubstring(sentinel))
 				}
@@ -266,7 +271,9 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 
 			body := j.expectRecovery(j.Principal, serviceID, "file-crm")
 			j.expectReauthenticationDiagnostic(serviceID)
-			j.expectCredentialSourceEvent(serviceID, "token_release", "identity_mismatch")
+			invalidated := j.session(j.Principal, serviceID)
+			Expect(invalidated).NotTo(BeNil(), "detection keeps the session for the session list and recovery")
+			j.expectCredentialSourceEvent(serviceID, "token_release", "identity_mismatch", invalidated)
 			Expect(j.tokenRequestCount()).To(Equal(tokenRequests))
 
 			fileSentinels := credentialSentinels(binding["client_id_file"], binding["client_secret_file"], j.Directory)
@@ -277,7 +284,6 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			}
 			Expect(j.signalLeaks(0, fileSentinels)).To(BeEmpty())
 			Expect(j.signalLeaks(mark, identitySentinels(fixtures.CredentialClientID, fixtures.AlternateCredentialClientID))).To(BeEmpty())
-			Expect(j.session(j.Principal, serviceID)).NotTo(BeNil(), "detection keeps the session for the session list and recovery")
 		})
 
 		// Scenario US2.2 from specs/20261202-140239-client-id-session-invalidation/spec.md
@@ -312,7 +318,7 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			Expect(body).NotTo(HaveKey("error_uri"))
 			Expect(body).NotTo(HaveKey("access_token"))
 			Expect(j.tokenRequestCount()).To(Equal(tokenRequests))
-			j.expectCredentialSourceEvent(serviceID, "token_release", "not_found")
+			j.expectCredentialSourceEvent(serviceID, "token_release", "not_found", nil)
 			records, err := j.Logs.Records()
 			Expect(err).NotTo(HaveOccurred())
 			Expect(records).To(ContainElement(SatisfyAll(
@@ -364,7 +370,9 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 
 			j.expectRecovery(j.Principal, serviceID, "file-crm")
 			j.expectReauthenticationDiagnostic(serviceID)
-			j.expectCredentialSourceEvent(serviceID, "token_release", "identity_missing")
+			invalidated := j.session(j.Principal, serviceID)
+			Expect(invalidated).NotTo(BeNil())
+			j.expectCredentialSourceEvent(serviceID, "token_release", "identity_missing", invalidated)
 			Expect(j.tokenRequestCount()).To(Equal(tokenRequests))
 			summary, _ := j.sessionSummary(j.Principal, serviceID)
 			Expect(summary).To(HaveKeyWithValue("requires_reauthentication", true))
@@ -414,8 +422,10 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 			clientID, _, err := helpers.CredentialTokenRequest(refreshes[0])
 			Expect(err).NotTo(HaveOccurred())
 			Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
-			Expect(j.session(j.Principal, fileService).ClientIDInvalidatedAt).NotTo(BeNil(), "a first file detection persists the invalidation")
-			j.expectCredentialSourceEvent(fileService, "refresh", "identity_mismatch")
+			invalidated := j.session(j.Principal, fileService)
+			Expect(invalidated).NotTo(BeNil())
+			Expect(invalidated.ClientIDInvalidatedAt).NotTo(BeNil(), "a first file detection persists the invalidation")
+			j.expectCredentialSourceEvent(fileService, "refresh", "identity_mismatch", invalidated)
 			Expect(j.session(j.Principal, storedService).ClientIDInvalidatedAt).To(BeNil(), "an Admin change is derived, not written")
 			Expect(j.session(j.Principal, storedService).AccessTokenExpiresAt).To(HaveValue(BeTemporally("~", due, time.Second)), "the Admin-invalidated session is not refreshed")
 
@@ -427,17 +437,29 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 	})
 
 	Context("when a user recovers from an invalidated session", Label("US3"), func() {
-		Context("with a session of a stored service", func() {
-			var serviceID id.ServiceID
+		Context("with sessions of stored and filesystem services", func() {
+			var (
+				storedService, fileService id.ServiceID
+				binding                    map[string]string
+			)
 
 			BeforeEach(func() {
-				serviceID = startStoredSession(j, "acme-crm")
+				var err error
+				binding, err = j.WritePair(fixtures.CredentialClientID, fixtures.CredentialClientSecret)
+				Expect(err).NotTo(HaveOccurred())
+				j.start(map[string]map[string]string{"file-crm": binding}, "")
+				storedService = j.register("acme-crm", "stored", nil)
+				fileService = j.register("file-crm", "filesystem", nil)
+				j.authorizeAgent([]string{j.Principal}, storedService, fileService)
+				Expect(j.connect(j.Principal, storedService)).To(Equal(fixtures.CredentialClientID))
+				Expect(j.connect(j.Principal, fileService)).To(Equal(fixtures.CredentialClientID))
 			})
 
 			// Scenario US3.1 from specs/20261202-140239-client-id-session-invalidation/spec.md
 			It("should replace an invalidated session through the recovery link with the new client ID", func() {
-				j.changeStoredClientID(serviceID, fixtures.AlternateCredentialClientID)
-				body := j.expectRecovery(j.Principal, serviceID, "acme-crm")
+				By("reconnecting an Admin-invalidated stored service session (Journey 1)")
+				j.changeStoredClientID(storedService, fixtures.AlternateCredentialClientID)
+				body := j.expectRecovery(j.Principal, storedService, "acme-crm")
 
 				recovery, err := url.Parse(body["error_uri"].(string))
 				Expect(err).NotTo(HaveOccurred())
@@ -450,9 +472,42 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 				Expect(err).NotTo(HaveOccurred())
 				Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
 
-				j.expectReleased(j.Principal, serviceID, clientIDRenewedAccessToken)
-				summary, _ := j.sessionSummary(j.Principal, serviceID)
+				j.expectReleased(j.Principal, storedService, clientIDRenewedAccessToken)
+				summary, _ := j.sessionSummary(j.Principal, storedService)
 				Expect(summary).To(HaveKeyWithValue("requires_reauthentication", false))
+
+				By("reconnecting a file-invalidated filesystem service session (Journey 2)")
+				j.expectReleased(j.Principal, fileService, clientIDAccessToken)
+				Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
+				fileBody := j.expectRecovery(j.Principal, fileService, "file-crm")
+				Expect(j.session(j.Principal, fileService).ClientIDInvalidatedAt).NotTo(BeNil())
+
+				fileRecovery, err := url.Parse(fileBody["error_uri"].(string))
+				Expect(err).NotTo(HaveOccurred())
+				j.Upstream.WithAccessToken(clientIDRenewedAccessToken)
+				fileInitiation, err := j.EndUser.AuthenticatedGET(fileRecovery.RequestURI(), j.Principal)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(j.completeAuthorization(j.Principal, fileInitiation)).To(Equal(fixtures.AlternateCredentialClientID))
+				codeExchange = j.Upstream.GetTokenRequestsForGrant("authorization_code")
+				clientID, secret, err := helpers.CredentialTokenRequest(codeExchange[len(codeExchange)-1])
+				Expect(err).NotTo(HaveOccurred())
+				Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
+				Expect(secret).To(Equal(fixtures.RotatedCredentialSecret))
+
+				reconnected := j.session(j.Principal, fileService)
+				Expect(reconnected.ClientIDInvalidatedAt).To(BeNil(), "a reconnect clears the invalidation")
+				Expect(reconnected.UpstreamClientID).To(HaveValue(Equal(id.ClientID(fixtures.AlternateCredentialClientID))))
+				j.expectReleased(j.Principal, fileService, clientIDRenewedAccessToken)
+				fileSummary, _ := j.sessionSummary(j.Principal, fileService)
+				Expect(fileSummary).To(HaveKeyWithValue("requires_reauthentication", false))
+			})
+		})
+
+		Context("with a session of a stored service", func() {
+			var serviceID id.ServiceID
+
+			BeforeEach(func() {
+				serviceID = startStoredSession(j, "acme-crm")
 			})
 
 			// Scenario US3.5 from specs/20261202-140239-client-id-session-invalidation/spec.md
@@ -469,46 +524,6 @@ var _ = Describe("Client-ID session invalidation", Label("client-id-session-inva
 				status, body := j.exchange(j.Principal, serviceID)
 				Expect(status).To(Equal(http.StatusBadRequest), "token exchange response: %v", body)
 				Expect(body).To(HaveKeyWithValue("error", "invalid_grant"))
-			})
-		})
-
-		Context("with a session of a filesystem service", func() {
-			var (
-				serviceID id.ServiceID
-				binding   map[string]string
-			)
-
-			BeforeEach(func() {
-				serviceID, binding = startFilesystemSession(j, "file-crm")
-			})
-
-			// Journey 2, reconnection after Step 3 (Journey 1 Steps 3–5), from
-			// specs/20261202-140239-client-id-session-invalidation/spec.md (User Story 3, Scenario US3.1
-			// for a filesystem service)
-			It("should replace a file-invalidated session through the recovery link with the file's new client ID", func() {
-				j.expectReleased(j.Principal, serviceID, clientIDAccessToken)
-				Expect(helpers.PublishCredentialPair(binding, fixtures.AlternateCredentialClientID, fixtures.RotatedCredentialSecret)).To(Succeed())
-				body := j.expectRecovery(j.Principal, serviceID, "file-crm")
-				Expect(j.session(j.Principal, serviceID).ClientIDInvalidatedAt).NotTo(BeNil())
-
-				recovery, err := url.Parse(body["error_uri"].(string))
-				Expect(err).NotTo(HaveOccurred())
-				j.Upstream.WithAccessToken(clientIDRenewedAccessToken)
-				initiation, err := j.EndUser.AuthenticatedGET(recovery.RequestURI(), j.Principal)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(j.completeAuthorization(j.Principal, initiation)).To(Equal(fixtures.AlternateCredentialClientID))
-				codeExchange := j.Upstream.GetTokenRequestsForGrant("authorization_code")
-				clientID, secret, err := helpers.CredentialTokenRequest(codeExchange[len(codeExchange)-1])
-				Expect(err).NotTo(HaveOccurred())
-				Expect(clientID).To(Equal(fixtures.AlternateCredentialClientID))
-				Expect(secret).To(Equal(fixtures.RotatedCredentialSecret))
-
-				reconnected := j.session(j.Principal, serviceID)
-				Expect(reconnected.ClientIDInvalidatedAt).To(BeNil(), "a reconnect clears the invalidation")
-				Expect(reconnected.UpstreamClientID).To(HaveValue(Equal(id.ClientID(fixtures.AlternateCredentialClientID))))
-				j.expectReleased(j.Principal, serviceID, clientIDRenewedAccessToken)
-				summary, _ := j.sessionSummary(j.Principal, serviceID)
-				Expect(summary).To(HaveKeyWithValue("requires_reauthentication", false))
 			})
 		})
 
