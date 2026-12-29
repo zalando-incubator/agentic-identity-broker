@@ -190,7 +190,7 @@ func TestServiceAccountRepository_DeleteLinkProtection(t *testing.T) {
 			for _, agent := range []*storage.Agent{first, second} {
 				recorder := recordStorageSpans(t)
 				err := accounts.Delete(ctx, account.ServiceID, account.ID, nil)
-				assert.ErrorIs(t, err, ports.ErrServiceAccountLinked)
+				require.ErrorIs(t, err, ports.ErrServiceAccountLinked)
 				var storageErr *storage.StorageError
 				require.ErrorAs(t, err, &storageErr)
 				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)

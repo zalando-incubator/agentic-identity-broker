@@ -53,7 +53,7 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 - **Interface scope**: Expose only operations that consumers need. Justify each new operation.
 - **Driven ports**: Mark each driven port interface, such as a repository or the transaction manager, with the line `//repolint:drivenport` at the end of its doc comment.
   Each interface in `internal/ports/storage.go` and `internal/ports/thirdparty_provider.go` has the mark. Service contracts, such as `SigningKeyManager` or `OAuth2Service`, do not.
-  The `portbypass` analyzer in `tools/repolint/portbypass.go` rejects a use of a marked interface's methods in `internal/adapters/http/`. It also rejects an unknown or misplaced `//repolint:` directive.
+  Lint rejects an HTTP handler that calls a marked port. It cannot see a driven port without the mark.
 - **Business logic**: Keep workflows in domain services. Read existing DTO helpers before adding boundary validation or constructors.
 - **New boundaries**: Record architectural decisions in an ADR, as required by Constitution Principle II.
 - **DTOs**: Reuse the owning domain type unless the boundary needs a separate representation.
@@ -61,12 +61,10 @@ For feature changes, read the relevant specification, plan, and tasks before cha
 - **Encryption context**: Supply exactly one subject key: `service_id` for services or `kid` for token-signing and CIMD keys.
 - **Context isolation**: Do not include secrets or both subject keys. Read `internal/domain/encryption/subject.go` for typed constructors.
 - **Error conventions**: Read each method contract for its errors and absence behavior. Do not replace documented nil results with errors.
-- **Error decisions**: Decide on an error with `errors.Is` or `errors.As` on a sentinel or a typed error. Never decide on the text of `Error()`.
-  When callers must tell failures apart, give the port or service a sentinel or a typed error that wraps the cause.
+- **Error decisions**: When callers must tell failures apart, give the port or service a sentinel or a typed error that wraps the cause.
   If only the message field of a dependency's typed error identifies a case, match the type with `errors.As` and the exact field value in one function.
   Test that function with the dependency itself, as `internal/adapters/encryption/aws/sdkerror.go` does.
   If a dependency has no typed error for a case, suppress the finding on that line with `//nolint:repolint // <reason>`.
-  `just check` enforces this rule with the `errortext` analyzer in `tools/repolint/errortext.go`.
 - **Not-found errors**: Use `IsNotFoundErr` for both `ports.ErrNotFound` and `storage.StorageError` with `ErrorKindNotFound`.
 - **Encryption errors**: Use `encryption.EncryptionError` without key material or plaintext tokens.
 - **Response ownership**: Close token-proxy response bodies through `TokenProxyResponse.CloseBody()` after use.

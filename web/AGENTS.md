@@ -237,6 +237,7 @@ just web-dev              # Start Vite on :3000
 just web-build            # Build the production frontend
 just web-test             # Run frontend tests
 just web-test-coverage    # Run frontend tests with coverage
+npm run lint --prefix web # Run ESLint; no just recipe or CI job runs it
 ```
 
 Vite defaults to port 3000. It proxies `/api`, `/access`, `/oauth2`, `/.well-known`, and `/health` to Go.
@@ -259,7 +260,7 @@ Storybook loads stories and MDX from `web/src/design-system/`. Keep application-
 - **File names**: `*.test.ts`, `*.test.tsx`, `*.interactive.test.tsx`, and `*.integration.test.tsx`.
 - **Testing approach**: Test user-visible behavior. Use role, text, or label queries. If no semantic query exists, use `getByTestId`.
 - **Mocking**: Mock API services at the module level. Do not mock React hooks. Mock their data sources.
-- **Accessibility**: The linter enforces `jsx-a11y`. Components must support keyboard use and correct ARIA attributes.
+- **Accessibility**: ESLint checks the `jsx-a11y` recommended rules. Components must support keyboard use and correct ARIA attributes.
 - **Browser acceptance tests**: For UI changes, add or amend Playwright tests in `tests/e2e/frontend/`.
 - **Screenshots**: Capture each meaningful UI state in `tests/e2e/screenshots/`, as required by Constitution XIII.
 - **Harness guidance**: Read `tests/e2e/AGENTS.md` and `tests/e2e/README.md` before browser test work.

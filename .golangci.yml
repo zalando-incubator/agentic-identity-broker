@@ -10,6 +10,11 @@ version: "2"
 # enforces the hexagonal import boundaries of internal/AGENTS.md with depguard (issue #654), and
 # checks repository rules with the repolint module plugin (tools/repolint, issue #652).
 
+# Files with the integration build tag have the same rules as the default build (issue #784).
+run:
+  build-tags:
+    - integration
+
 linters:
   enable:
     - bodyclose

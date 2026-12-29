@@ -130,7 +130,7 @@ func TestRefreshTokenSessionRepo(t *testing.T) {
 		assert.Equal(t, 1, deleted)
 
 		_, err = repo.FindBySignature(ctx, "sig-expired")
-		assert.Error(t, err)
+		require.Error(t, err)
 		_, err = repo.FindBySignature(ctx, "sig-active")
 		require.NoError(t, err)
 	})

@@ -3,7 +3,7 @@ package quality
 import "github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 
 func DefaultAgent() id.AgentID {
-	return id.MustParseAgentID("f47ac10b-58cc-4372-a567-0e02b2c3d479") // want repolint `^mustparseid: production code uses MustParseAgentID, which panics on invalid input; use ParseAgentID and handle the error \(internal/domain/id/AGENTS\.md rules 1 and 2, tools/repolint/typedid\.go\)$`
+	return id.MustParseAgentID("f47ac10b-58cc-4372-a567-0e02b2c3d479") // want repolint `^mustparseid: production code uses MustParseAgentID, which panics on invalid input; use ParseAgentID and handle the error \(ADR 013-strongly-typed-entity-ids, tools/repolint/typedid\.go\)$`
 }
 
 func AgentForService(serviceID id.ServiceID) id.AgentID {
