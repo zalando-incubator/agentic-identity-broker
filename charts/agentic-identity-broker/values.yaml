@@ -44,6 +44,12 @@ serviceAccount:
 # -- Pod annotations
 podAnnotations: {}
 
+# -- Seconds a stopping pod keeps serving before SIGTERM, so proxies stop routing to it first. Needs Kubernetes 1.30+; 0 disables it.
+preStopSleepSeconds: 20
+
+# -- Seconds before a stopping pod is killed. Must cover preStopSleepSeconds plus broker.server.shutdown.timeout.
+terminationGracePeriodSeconds: 50
+
 # -- Common labels applied to all resources
 commonLabels: {}
 
@@ -396,7 +402,7 @@ broker:
 
     # Graceful shutdown
     shutdown:
-      # -- Graceful shutdown timeout
+      # -- Graceful shutdown timeout. Raise terminationGracePeriodSeconds with it.
       timeout: 30s
 
   # Request security context configuration

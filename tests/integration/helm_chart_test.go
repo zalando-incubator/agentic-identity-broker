@@ -1072,3 +1072,45 @@ func TestHelmMigrationJobPodLabels(t *testing.T) {
 		require.Equal(t, "identity", labels["team"], "commonLabels still reach the job pod")
 	})
 }
+
+func TestHelmGracefulTermination(t *testing.T) {
+	type podSpec struct {
+		TerminationGracePeriodSeconds int `yaml:"terminationGracePeriodSeconds"`
+		Containers                    []struct {
+			Lifecycle *struct {
+				PreStop struct {
+					Sleep struct {
+						Seconds int `yaml:"seconds"`
+					} `yaml:"sleep"`
+				} `yaml:"preStop"`
+			} `yaml:"lifecycle"`
+		} `yaml:"containers"`
+	}
+	render := func(t *testing.T, args ...string) podSpec {
+		t.Helper()
+		output := renderHelmTemplate(t, append([]string{"--show-only", "templates/deployment.yaml"}, args...)...)
+		var deployment struct {
+			Spec struct {
+				Template struct {
+					Spec podSpec `yaml:"spec"`
+				} `yaml:"template"`
+			} `yaml:"spec"`
+		}
+		require.NoError(t, yaml.Unmarshal([]byte(output), &deployment))
+		require.Len(t, deployment.Spec.Template.Spec.Containers, 1)
+		return deployment.Spec.Template.Spec
+	}
+
+	t.Run("default grace period covers the preStop sleep and the shutdown timeout", func(t *testing.T) {
+		pod := render(t)
+		require.NotNil(t, pod.Containers[0].Lifecycle)
+		require.Equal(t, 20, pod.Containers[0].Lifecycle.PreStop.Sleep.Seconds)
+		require.Equal(t, 50, pod.TerminationGracePeriodSeconds, "20s sleep plus the default 30s server.shutdown.timeout")
+	})
+
+	t.Run("zero sleep omits the hook", func(t *testing.T) {
+		pod := render(t, "--set", "preStopSleepSeconds=0", "--set", "terminationGracePeriodSeconds=30")
+		require.Nil(t, pod.Containers[0].Lifecycle)
+		require.Equal(t, 30, pod.TerminationGracePeriodSeconds)
+	})
+}

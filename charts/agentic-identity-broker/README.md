@@ -15,7 +15,7 @@ Official Helm chart for deploying the Agentic Identity Broker on Kubernetes.
 
 ## Prerequisites
 
-- Kubernetes 1.25+
+- Kubernetes 1.30+, or 1.25+ with `preStopSleepSeconds: 0`
 - Helm 3.x
 - (Optional) Zalando PostgreSQL Operator for managed database provisioning
 
@@ -323,6 +323,8 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `broker.server.admin.authentication.jwt` | Admin JWT pre-auth configuration, independent of end-user | unset |
 | `resources.requests.cpu` | CPU request | `100m` |
 | `resources.requests.memory` | Memory request | `128Mi` |
+| `preStopSleepSeconds` | Seconds a stopping pod keeps serving before `SIGTERM`, so proxies stop routing to it first. `0` disables it. | `20` |
+| `terminationGracePeriodSeconds` | Seconds before a stopping pod is killed. Must cover `preStopSleepSeconds` plus `broker.server.shutdown.timeout`. | `50` |
 | `commonLabels` | Labels applied to all chart resources | `{}` |
 | `namespace.create` | Create Namespace resource | `false` |
 | `namespace.name` | Namespace name override (applied to all resources) | `""` |
