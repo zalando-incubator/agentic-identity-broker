@@ -290,7 +290,7 @@ internal/adapters/storage/postgres/
   - Canonical OpenAPI documentation for all administrative APIs
   - Admin API 5.0.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service credential (GET/PUT), service-account CRUD/status/credential, and operator-triggered session sweep
   - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT); admin access controlled upstream
-  - Security emphasis: Client secrets always redacted in responses (SR-003); service-account credentials never returned, only a credential summary
+  - Security emphasis: Service responses omit client secrets and return non-secret credential metadata only; service-account credentials are never returned, only a credential summary
   - Referential integrity: 409 Conflict responses when deleting services with active grants or with service accounts
   - OAuth2 support: Service metadata for OIDC discovery
 

@@ -150,7 +150,7 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | GET | `/api/services` | List services (bare array; no secrets). |
 | POST | `/api/services` | Register a third-party OAuth2 service. |
 | GET | `/api/services/{service-id}` | Get a service (no secret; `credential` describes the credential). |
-| PUT | `/api/services/{service-id}` | Update the configuration of a service. The credential stays unchanged. |
+| PUT | `/api/services/{service-id}` | Update the configuration of a service. Operator credentials stay unchanged (a discovery-backed issuer change may re-register a broker-issued DCR client). |
 | GET | `/api/services/{service-id}/credential` | Read the credential metadata of a service (no secret). |
 | PUT | `/api/services/{service-id}/credential` | Replace the credential of a service (UUID only, `If-Match` required). |
 | DELETE | `/api/services/{service-id}` | Delete a service (`409 conflict` if grants reference it or it holds a service account). |

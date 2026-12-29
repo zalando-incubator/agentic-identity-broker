@@ -233,6 +233,11 @@ curl --fail-with-body -i -H 'X-Remote-User: admin@example.com' \
 State the complete credential, not only the member that changes. The broker keeps nothing that you omit, and `credential_source` is required. Use the service UUID in the path. A canonical ID returns `400`.
 
 ```bash
+curl --fail-with-body -sS -D headers.txt -o /dev/null \
+  -H 'X-Remote-User: admin@example.com' \
+  "http://localhost:14000/api/services/${SERVICE_ID}/credential"
+ETAG=$(sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' headers.txt | tr -d '\r')
+
 jq -n '{credential_source: "stored", client_id: env.PROVIDER_CLIENT_ID, client_secret: env.PROVIDER_CLIENT_SECRET}' |
   curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/credential" \
     -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
@@ -337,6 +342,11 @@ curl --fail-with-body -H 'X-Remote-User: admin@example.com' \
 A [configuration write](#change-the-configuration) keeps the source. To switch from stored to filesystem, send a credential write. The broker removes the stored client ID and secret in the same step.
 
 ```bash
+curl --fail-with-body -sS -D headers.txt -o /dev/null \
+  -H 'X-Remote-User: admin@example.com' \
+  "http://localhost:14000/api/services/${SERVICE_ID}/credential"
+ETAG=$(sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' headers.txt | tr -d '\r')
+
 curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/credential" \
   -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
   -H "If-Match: ${ETAG}" \
@@ -491,6 +501,11 @@ On a CIMD-to-static switch, supply an operator `client_id`. Static confidential 
 For example, switch the ServiceNow-style service to CIMD confidential:
 
 ```bash
+curl --fail-with-body -sS -D headers.txt -o /dev/null \
+  -H 'X-Remote-User: admin@example.com' \
+  "http://localhost:14000/api/services/${SERVICE_ID}/credential"
+ETAG=$(sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' headers.txt | tr -d '\r')
+
 curl --fail-with-body -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/credential" \
   -H 'X-Remote-User: admin@example.com' -H 'Content-Type: application/json' \
   -H "If-Match: ${ETAG}" \
@@ -1011,7 +1026,7 @@ curl -X PUT "http://localhost:14000/api/services/${SERVICE_ID}/service-accounts/
 
 The response is the new `credential_summary` and a new `ETag`. The account keeps its ID, its name, and its ceiling. The previous token is no longer stored. A `GET` on the same path returns the current summary.
 
-If you send the stored token again, the broker answers `200` with the same `ETag`. A request without `If-Match` returns `428`. A request with an old `ETag` returns `412`. A refused token leaves the account unchanged.
+If you send the stored token again while it is still valid, the broker answers `200` with the same `ETag`. Sending an expired stored token fails expiry validation and returns `400`. A request without `If-Match` returns `428`. A request with an old `ETag` returns `412`. A refused token leaves the account unchanged.
 
 ### Change the ceiling or rename
 
