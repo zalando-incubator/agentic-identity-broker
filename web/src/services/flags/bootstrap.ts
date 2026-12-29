@@ -46,7 +46,7 @@ function failClosedFor(
  */
 export function startPreviewFlags(): void {
   const provider = new LocalStorageProvider({ prefix: STORED_KEY_PREFIX });
-  const { pathname, search, href } = window.location;
+  const { origin, pathname, search, href } = window.location;
   const parameters = readFeatureParameters(search);
   const failedFlags = new Set<string>();
 
@@ -61,10 +61,11 @@ export function startPreviewFlags(): void {
   }
 
   if (parameters.search !== search) {
+    // Without the origin, a path that starts with "//" names another host.
     window.history.replaceState(
       window.history.state,
       '',
-      pathname + parameters.search + fragmentOf(href),
+      origin + pathname + parameters.search + fragmentOf(href),
     );
   }
 

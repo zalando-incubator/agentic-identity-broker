@@ -86,10 +86,23 @@ describe('startPreviewFlags', () => {
     startPreviewFlags();
 
     expect(replaceState.mock.calls).toEqual([
-      [state, '', '/agents/42?session_token=a%2Bb#grants'],
+      [state, '', `${window.location.origin}/agents/42?session_token=a%2Bb#grants`],
     ]);
     expect(pushState).not.toHaveBeenCalled();
     expect(address()).toBe('/agents/42?session_token=a%2Bb#grants');
+  });
+
+  it('keeps the origin when the path starts with two slashes', () => {
+    const { origin } = window.location;
+    window.history.replaceState(
+      null,
+      '',
+      `${origin}//other.example/activity?feature.activity=on`,
+    );
+
+    startPreviewFlags();
+
+    expect(window.location.href).toBe(`${origin}//other.example/activity`);
   });
 
   it('keeps an empty fragment when it removes the parameter', () => {
@@ -103,7 +116,7 @@ describe('startPreviewFlags', () => {
     startPreviewFlags();
 
     expect(replaceState.mock.calls).toEqual([
-      [null, '', '/delegations?ref=mail#'],
+      [null, '', `${window.location.origin}/delegations?ref=mail#`],
     ]);
     expect(window.location.href).toMatch(/\/delegations\?ref=mail#$/);
   });
