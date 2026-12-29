@@ -451,7 +451,7 @@ number of requests.
 
 - `web/src/services/flags/*.test.ts`: parameter rules, removal of all `feature.` parameters, address change, stored states, storage that throws.
 - `web/src/hooks/usePreviewFlag.test.tsx`, `web/src/components/flags/PreviewFlagsProvider.test.tsx`: one value for each page load, default off, no change after a new render with the real provider.
-- `web/src/pages/AgentGrantDetailPage.test.tsx`: the stored return address has no `feature.` parameter.
+- `web/src/pages/AgentGrantDetailPage.returnAddress.test.tsx`: the stored return address has no `feature.` parameter.
 - `web/src/components/layout/AppLayout.test.tsx`: the link with the flag on and off, position, `aria-current`.
 - `web/src/App.test.tsx`: the route with the flag on and off.
 - `web/src/services/api/activity.test.ts`: query, abort signal, no cache.
