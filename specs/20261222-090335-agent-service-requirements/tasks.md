@@ -155,12 +155,12 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T036 [P] [US2] Extend `internal/domain/agents/service_requirements_test.go` for `SetServiceRequirement`: the "Set" columns of the state table in `data-model.md`, position kept, complete replacement, nil and empty scope lists equal, changed scope order stored, and an outdated identical requirement rejected (FR-003, FR-006, FR-007)
-- [ ] T037 [P] [US2] Extend `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `PUT`: `201` and `200`, absent, `null`, matching, and different `service_id` as UUID and canonical ID, and a body copied from a `GET` response, also with `null` scopes (FR-003, FR-007, FR-010)
+- [X] T036 [P] [US2] Extend `internal/domain/agents/service_requirements_test.go` for `SetServiceRequirement`: the "Set" columns of the state table in `data-model.md`, position kept, complete replacement, nil and empty scope lists equal, changed scope order stored, and an outdated identical requirement rejected (FR-003, FR-006, FR-007)
+- [X] T037 [P] [US2] Extend `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `PUT`: `201` and `200`, absent, `null`, matching, and different `service_id` as UUID and canonical ID, and a body copied from a `GET` response, also with `null` scopes (FR-003, FR-007, FR-010)
 
 ### Implementation for User Story 2
 
-- [ ] T038 [US2] Implement `SetServiceRequirement` in `internal/domain/agents/service_requirements.go` and `PUT` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`, register the route in `internal/adapters/http/routing/admin.go`, and run scenarios 2.1–2.4 until they pass (FR-003, FR-007, FR-010)
+- [X] T038 [US2] Implement `SetServiceRequirement` in `internal/domain/agents/service_requirements.go` and `PUT` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`, register the route in `internal/adapters/http/routing/admin.go`, and run scenarios 2.1–2.4 until they pass (FR-003, FR-007, FR-010)
 
 **Checkpoint**: Automation can declare a requirement repeatedly without extra writes or audit records.
 

@@ -159,6 +159,7 @@ func (f *requirementFixture) requirement(serviceID id.ServiceID, scopes ...strin
 // store replaces the stored requirements without a check.
 func (f *requirementFixture) store(requirements ...storage.ServiceRequirement) {
 	f.agent.ServiceRequirements = requirements
+	f.agent = f.agent.Copy()
 	f.repo.agents[f.agent.ID] = f.agent.Copy()
 }
 
@@ -361,3 +362,92 @@ func TestChangeServiceRequirement_WriteLockFailure(t *testing.T) {
 type failingWriteLock struct{ err error }
 
 func (l failingWriteLock) WithLock(context.Context, func(context.Context) error) error { return l.err }
+
+func TestSetServiceRequirement(t *testing.T) {
+	outdated := func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.jira, "removed-scope") }
+	tests := []struct {
+		name        string
+		requirement func(*requirementFixture) storage.ServiceRequirement
+		want        func(*requirementFixture) []storage.ServiceRequirement
+		wantOutcome ServiceRequirementOutcome
+	}{
+		{
+			name: "absent", wantOutcome: ServiceRequirementAdded,
+			requirement: func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.slack, "chat") },
+			want: func(f *requirementFixture) []storage.ServiceRequirement {
+				return []storage.ServiceRequirement{f.requirement(f.github, "repo", "user"), outdated(f), f.requirement(f.slack, "chat")}
+			},
+		},
+		{
+			name: "different, replaced completely in its position", wantOutcome: ServiceRequirementReplaced,
+			requirement: func(f *requirementFixture) storage.ServiceRequirement {
+				return storage.ServiceRequirement{ServiceID: f.github, RequirementType: storage.RequirementTypeMandatory}
+			},
+			want: func(f *requirementFixture) []storage.ServiceRequirement {
+				return []storage.ServiceRequirement{
+					{ServiceID: f.github, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{}}, outdated(f),
+				}
+			},
+		},
+		{
+			name: "changed scope order", wantOutcome: ServiceRequirementReplaced,
+			requirement: func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.github, "user", "repo") },
+			want: func(f *requirementFixture) []storage.ServiceRequirement {
+				return []storage.ServiceRequirement{f.requirement(f.github, "user", "repo"), outdated(f)}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRequirementFixture(t)
+			f.store(f.requirement(f.github, "repo", "user"), outdated(f))
+
+			change, err := f.svc.SetServiceRequirement(context.Background(), f.agent.ID, tt.requirement(f))
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantOutcome, change.Outcome)
+			assert.Equal(t, tt.want(f), change.Requirements)
+			assert.True(t, tt.requirement(f).Equal(change.Requirement))
+			assert.Equal(t, tt.want(f), f.repo.agents[f.agent.ID].ServiceRequirements)
+			assert.True(t, f.repo.agents[f.agent.ID].UpdatedAt.After(f.agent.UpdatedAt))
+			assert.Equal(t, auditedSteps, f.steps)
+		})
+	}
+}
+
+func TestSetServiceRequirement_EqualStoresNothing(t *testing.T) {
+	for name, scopes := range map[string][2][]string{
+		"same scopes":          {{"repo"}, {"repo"}},
+		"stored nil, sent nil": {nil, nil}, "stored nil, sent empty": {nil, {}}, "stored empty, sent nil": {{}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRequirementFixture(t)
+			stored, sent := f.requirement(f.github), f.requirement(f.github)
+			stored.RequiredScopes, sent.RequiredScopes = scopes[0], scopes[1]
+			f.store(stored)
+			stored = f.agent.ServiceRequirements[0]
+
+			change, err := f.svc.SetServiceRequirement(context.Background(), f.agent.ID, sent)
+
+			require.NoError(t, err)
+			assert.Equal(t, &ServiceRequirementChange{Requirement: stored, Requirements: []storage.ServiceRequirement{stored}, Outcome: ServiceRequirementUnchanged}, change)
+			f.assertUntouched(t)
+		})
+	}
+}
+
+func TestSetServiceRequirement_Rejections(t *testing.T) {
+	f := newRequirementFixture(t)
+	outdated := f.requirement(f.github, "removed-scope")
+	f.store(outdated)
+
+	_, err := f.svc.SetServiceRequirement(context.Background(), f.agent.ID, outdated)
+	requireValidationError(t, err, "scope removed-scope not found in service GitHub")
+	_, err = f.svc.SetServiceRequirement(context.Background(), f.agent.ID, f.requirement(f.uncovered, "any"))
+	requireValidationError(t, err, "not covered by any permission set")
+	_, err = f.svc.SetServiceRequirement(context.Background(), f.agent.ID, f.requirement(id.NewServiceID()))
+	require.ErrorIs(t, err, ports.ErrRequiredServiceNotFound)
+	_, err = f.svc.SetServiceRequirement(context.Background(), id.NewAgentID(), f.requirement(f.github))
+	require.ErrorIs(t, err, ports.ErrNotFound)
+	f.assertUntouched(t)
+}

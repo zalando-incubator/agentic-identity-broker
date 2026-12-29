@@ -31,6 +31,7 @@ type AdminRouteConfig struct {
 //	GET    /api/agents/{agent-id}/service-requirements              - List service requirements
 //	POST   /api/agents/{agent-id}/service-requirements              - Add service requirement
 //	GET    /api/agents/{agent-id}/service-requirements/{service-id} - Get service requirement
+//	PUT    /api/agents/{agent-id}/service-requirements/{service-id} - Set service requirement
 //
 //	POST   /api/services               - Create service
 //	GET    /api/services               - List services
@@ -69,6 +70,7 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 				r.Get("/", h.AgentServiceRequirements.List)
 				r.Post("/", h.AgentServiceRequirements.Add)
 				r.Get("/{service-id}", h.AgentServiceRequirements.Get)
+				r.Put("/{service-id}", h.AgentServiceRequirements.Set)
 			})
 		})
 

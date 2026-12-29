@@ -77,8 +77,12 @@ func (s *Service) AddServiceRequirement(ctx context.Context, agentID id.AgentID,
 	})
 }
 
+// SetServiceRequirement adds the requirement, or replaces the complete requirement for the same
+// service in its position. An equal requirement stores nothing.
 func (s *Service) SetServiceRequirement(ctx context.Context, agentID id.AgentID, requirement storage.ServiceRequirement) (*ServiceRequirementChange, error) {
-	return nil, errors.New("not implemented")
+	return s.changeServiceRequirements(ctx, agentID, func(ctx context.Context, current []storage.ServiceRequirement) (*ServiceRequirementChange, error) {
+		return s.writeServiceRequirement(ctx, "SetServiceRequirement", current, requirement)
+	})
 }
 
 func (s *Service) RemoveServiceRequirement(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID) (*ServiceRequirementChange, error) {
@@ -137,11 +141,20 @@ func (s *Service) writeServiceRequirement(ctx context.Context, operation string,
 	}
 	requirement.RequiredScopes = append([]string{}, requirement.RequiredScopes...)
 
-	return &ServiceRequirementChange{
-		Requirement:  requirement,
-		Requirements: slices.Concat(current, []storage.ServiceRequirement{requirement}),
-		Outcome:      ServiceRequirementAdded,
-	}, nil
+	index := requirementIndex(current, requirement.ServiceID)
+	if index < 0 {
+		return &ServiceRequirementChange{
+			Requirement:  requirement,
+			Requirements: slices.Concat(current, []storage.ServiceRequirement{requirement}),
+			Outcome:      ServiceRequirementAdded,
+		}, nil
+	}
+	if current[index].Equal(requirement) {
+		return &ServiceRequirementChange{Requirement: current[index], Requirements: current, Outcome: ServiceRequirementUnchanged}, nil
+	}
+	requirements := slices.Clone(current)
+	requirements[index] = requirement
+	return &ServiceRequirementChange{Requirement: requirement, Requirements: requirements, Outcome: ServiceRequirementReplaced}, nil
 }
 
 func requirementIndex(requirements []storage.ServiceRequirement, serviceID id.ServiceID) int {

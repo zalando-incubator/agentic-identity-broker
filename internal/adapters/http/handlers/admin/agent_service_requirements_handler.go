@@ -54,6 +54,7 @@ const (
 	listRequirements = "list"
 	getRequirement   = "get"
 	addRequirement   = "add"
+	setRequirement   = "set"
 )
 
 type requirementRejection string
@@ -62,6 +63,7 @@ const (
 	requirementInvalidBody     requirementRejection = "invalid_body"
 	requirementAgentNotFound   requirementRejection = "agent_not_found"
 	requirementServiceNotFound requirementRejection = "service_not_found"
+	requirementServiceMismatch requirementRejection = "service_mismatch"
 	requirementExists          requirementRejection = "requirement_exists"
 	requirementNotFound        requirementRejection = "requirement_not_found"
 	requirementRuleViolation   requirementRejection = "rule_violation"
@@ -83,6 +85,8 @@ var (
 	errPathService      = &requirementRequestError{http.StatusNotFound, requirementServiceNotFound, "service not found", "service not found"}
 	errRequirementBody  = &requirementRequestError{http.StatusBadRequest, requirementInvalidBody, "invalid request body",
 		"request body must be one JSON object of at most 64 KiB with valid member types"}
+	errPathServiceMismatch = &requirementRequestError{http.StatusBadRequest, requirementServiceMismatch, "validation failed",
+		"service_id must name the service in the path"}
 	errBodyServiceRequired = &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "validation failed", "service_id is required"}
 )
 
@@ -185,8 +189,24 @@ func (h *AgentServiceRequirementsHandler) Add(w http.ResponseWriter, r *http.Req
 	h.changed(w, r, addRequirement, agentID, change, err)
 }
 
-func (h *AgentServiceRequirementsHandler) Set(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
+// Set handles PUT /api/agents/{agent-id}/service-requirements/{service-id}.
+func (h *AgentServiceRequirementsHandler) Set(w http.ResponseWriter, r *http.Request) {
+	body, err := decodeServiceRequirement(w, r)
+	if err != nil {
+		h.fail(w, r, setRequirement, id.AgentID{}, err)
+		return
+	}
+	agentID, serviceID, err := h.target(r)
+	if err == nil && body.ServiceID != nil {
+		err = h.matchesPath(r.Context(), *body.ServiceID, serviceID)
+	}
+	if err != nil {
+		h.fail(w, r, setRequirement, agentID, err)
+		return
+	}
+	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
+	change, err := h.agents.SetServiceRequirement(r.Context(), agentID, body.requirement(serviceID))
+	h.changed(w, r, setRequirement, agentID, change, err)
 }
 
 func (h *AgentServiceRequirementsHandler) Remove(w http.ResponseWriter, _ *http.Request) {
@@ -268,6 +288,17 @@ func (h *AgentServiceRequirementsHandler) service(ctx context.Context, reference
 		return id.ServiceID{}, notFound
 	}
 	return serviceID, err
+}
+
+func (h *AgentServiceRequirementsHandler) matchesPath(ctx context.Context, reference string, serviceID id.ServiceID) error {
+	if reference == "" {
+		return errPathServiceMismatch
+	}
+	named, err := h.services.ResolveID(ctx, reference)
+	if ports.IsNotFoundErr(err) || err == nil && named != serviceID {
+		return errPathServiceMismatch
+	}
+	return err
 }
 
 // present converts requirements in order, with canonical references when the request prefers them.
