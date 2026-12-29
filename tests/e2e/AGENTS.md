@@ -55,6 +55,7 @@ tests/e2e/
   matchers/                       Custom Gomega matchers for OAuth2, telemetry, and claims
   pages/                          Page objects for frontend E2E tests
     page.go                        Base navigation and screenshot methods
+    activity_page.go               Activity Timeline interactions and control of its requests
     approval_page.go               Tool-approval review interactions
     consent_page.go                Consent interactions
     sessions_page.go               Third-party session interactions

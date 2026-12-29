@@ -322,6 +322,9 @@ character as one space.
   focus to its `li`, which has `tabIndex={-1}` (FE-005). After a failed request for older
   activity that keeps the entries, focus moves to "Try again". After a `401` or a change of the user,
   the footer area is gone, and focus moves to the timeline region.
+- The explicit `role="list"` keeps the list semantics in Safari, which drops them for a list without
+  markers. The lint rule `jsx-a11y/no-redundant-roles` reports it, so the element has one inline
+  exception with this reason.
 - One `role="status"` region, which stays in the page, announces "Loading activity" and
   "N older events loaded" ("1 older event loaded" for one). Failures are `role="alert"` (FE-006).
 - The control for older activity is a design-system `Button`. While the request is pending it has
@@ -429,10 +432,15 @@ timeline. Rejected: the user sees the timeline move, and FE-008 allows no animat
   stories set `parameters.a11y.test` to `'error'`.
 - `web/.storybook/main.ts` gets one more story pattern,
   `../src/components/activity/**/*.stories.@(ts|tsx)` (FE-001). The story imports only through
-  aliases that Storybook already has.
+  aliases that Storybook already has. `ActivityTimeline` reads the entry limit from the module of the
+  hook, and that module imports `@services`, so `main.ts` also gets this alias of the application.
 - A Vitest test, `ActivityTimeline.stories.test.tsx`, composes the stories with `composeStories`
   of Storybook and the project annotations, including those of `@storybook/addon-a11y`. It runs
   each story and fails on an accessibility violation. The test runs in `just web-test` and in CI.
+  Outside the Vitest mode of Storybook, the addon does not throw. It adds a report to the story, and
+  the test checks this report. One story with a violation shows that the test can fail. The option
+  `resultTypes: ['violations']` of axe runs every rule and does not describe the passing elements,
+  which takes most of the time for 200 entries in jsdom.
 - Phase N runs `npm run build-storybook` one time to show that Storybook finds and builds the
   story.
 

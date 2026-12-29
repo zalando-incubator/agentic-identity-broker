@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { activityApi } from '../services/api/activity';
-import { consentApi } from '../services/api/consent';
+import { activityApi } from '@services/api/activity';
+import { consentApi } from '@services/api/consent';
 import type { ActivityEntry, ActivityPage } from '../types/activity';
 import type { ApiError, UserInfo } from '../types/consent';
 

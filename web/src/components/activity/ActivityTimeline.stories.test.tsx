@@ -3,13 +3,13 @@ import { composeStories, setProjectAnnotations } from '@storybook/react';
 import { screen } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import preview from '../../../.storybook/preview';
-import { activityApi } from '../../services/api/activity';
-import { consentApi } from '../../services/api/consent';
+import { activityApi } from '@services/api/activity';
+import { consentApi } from '@services/api/consent';
 import * as timelineStories from './ActivityTimeline.stories';
 
-vi.mock('../../styles/index.css', () => ({}));
-vi.mock('../../services/api/activity', () => ({ activityApi: { list: vi.fn() } }));
-vi.mock('../../services/api/consent', () => ({ consentApi: { getUserInfo: vi.fn() } }));
+vi.mock('@styles/index.css', () => ({}));
+vi.mock('@services/api/activity', () => ({ activityApi: { list: vi.fn() } }));
+vi.mock('@services/api/consent', () => ({ consentApi: { getUserInfo: vi.fn() } }));
 
 interface ComposedStory {
   run(): Promise<void>;
