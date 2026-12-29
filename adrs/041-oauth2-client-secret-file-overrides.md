@@ -8,7 +8,7 @@
 
 **Superseded in part**: [20261212-221836-client-id-session-invalidation](20261212-221836-client-id-session-invalidation.md) records and compares the client ID that established a session for every service kind, checks it before token release, and makes a changed client-ID file block token release as well as refresh. The legacy rule for sessions without a recorded client ID stays in force.
 
-**Superseded in part**: [20261223-153900-separate-credential-writes](20261223-153900-separate-credential-writes.md) moves source transitions and changes of a filesystem service's canonical ID from the full-replacement `PUT` to the credential write, and supersedes the secret retention named above. The credential sources, binding rules and transition evidence stay in force.
+**Superseded in part**: [20261223-153900-separate-credential-writes](20261223-153900-separate-credential-writes.md) moves source transitions and changes of a filesystem service's canonical ID from the full-replacement `PUT` to the credential write, allows a `filesystem`-to-`stored` credential write to target any valid `stored` mode directly by stating that mode's complete members without importing files (requiring inline `client_id` and `client_secret` for static confidential), and supersedes the secret retention named above. The credential sources, binding rules and transition evidence stay in force.
 
 ## Context
 
