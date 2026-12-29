@@ -78,7 +78,7 @@ the page has one status region. Its title stays an `h3`, as on the other pages. 
 |---|---|---|
 | Page opened, or restored from the back/forward cache | not moved, or on the timeline region when the focused control was removed | status "Loading activity" while the first request is pending |
 | Older entries added | on the first new entry (`li`) | status "N older events loaded"; "1 older event loaded" for one |
-| Older request failed | on "Try again" in the footer area | the alert text |
+| Older request failed, the entries stay (`olderFailed`) | on "Try again" in the footer area | the alert text |
 | First request failed | not moved | the alert text |
 | A response adds no entry, control stays | stays on the control | none |
 | A response adds no entry, control is removed | on the text that replaces it (`tabindex="-1"`) | none |
@@ -128,16 +128,23 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 
 **Signed-in user** (FR-035):
 
-| Moment | Read of `GET /api/me`, without the cache of the web UI | Result |
+| Moment | Read of `GET /api/me`, not from a cache | Result |
 |---|---|---|
 | Start of each visit: page opened, restored, or "Try again" from "First request failed" | before the first activity request | The user of the visit. The header shows this user. If the read fails, the page sends no activity request and shows "Activity could not be loaded." |
+| `200` of the first activity request, also without entries | after the response, before the page shows a result of it | Same `principal`: the response is shown. Another `principal`: the response and the user are discarded, and a new visit starts. `401`: "Activity could not be loaded.", and the user is removed. Another failure: "Activity could not be loaded." |
 | `200` for older activity | after the response, before the page adds an entry | Same `principal`: the entries are added. Another `principal`: the response, the entries, and the cursor are discarded, and a new visit starts. `401`: as a `401` of the activity request. Another failure: "Older activity could not be loaded.", and "Try again" sends the same cursor |
 
-- The order is fixed. If the user of the visit is still signed in after a response arrived, the
-  response belongs to that user. A read that runs at the same time as the first request does not
-  give this guarantee.
+- The order is fixed: read, activity request, read. If both reads give the same user, the response
+  belongs to that user. A read that runs at the same time as an activity request does not give this
+  guarantee.
+- Limit: a change to another user and back between two reads is not found.
+- One user action starts at most one new visit because of a change of the user. If that visit finds
+  another change, the page shows "Activity could not be loaded." without entries and without a user.
+  "Try again" starts a new visit (FR-027).
+- Each read sends the request header `Cache-Control: no-cache`, so the HTTP cache of the browser does
+  not answer it without the broker.
 - The header shows no user while the page does not know the user.
-- Another response than `200` for older activity adds no entry and needs no read.
+- Another response than `200` shows no entry and needs no read after it.
 
 **Response handling**:
 
@@ -193,7 +200,8 @@ export function useActivityTimeline(): TimelineState & {
 };
 
 // web/src/services/api/consent.ts
-// getUserInfo gets options. "fresh" neither reads nor writes the response cache.
+// getUserInfo gets options. "fresh" neither reads nor writes the response cache, and sends
+// "Cache-Control: no-cache".
 getUserInfo(options?: { fresh?: boolean; signal?: AbortSignal }): Promise<UserInfo>;
 
 // web/src/components/layout/AppLayout.tsx

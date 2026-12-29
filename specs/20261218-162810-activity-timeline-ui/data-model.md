@@ -149,9 +149,9 @@ document (`pagehide`).
 
 | Status | Condition | What the page shows |
 |---|---|---|
-| `loading` | The first request is pending | Placeholders and the status "Loading activity" |
+| `loading` | The first request, or a read of the user before or after it, is pending | Placeholders and the status "Loading activity" |
 | `empty` | The first response has no entry | "No activity yet" with one sentence |
-| `failed` | The first request or the read of the user before it failed with a status other than a `404` of the activity request, or without a response; or a request for older activity returned `401` | "Activity could not be loaded." and "Try again" |
+| `failed` | The first request, or a read of the user before or after it, failed with a status other than a `404` of the activity request, or without a response; or a request for older activity or the read after it returned `401`; or a new visit after a change of the user found another change | "Activity could not be loaded." and "Try again" |
 | `notAvailable` | The first request returned `404` | "Activity is not available." without a control |
 | `ready` | Entries, a cursor, and fewer than 200 entries | The entries and "Load older activity" |
 | `loadingOlder` | A request for older activity is pending | The entries and the disabled control "Loading older activity" |
@@ -167,7 +167,8 @@ stateDiagram-v2
     loading --> empty: 200, no entry
     loading --> ready: 200, entries and cursor
     loading --> end: 200, entries, no cursor
-    loading --> failed: failure other than 404
+    loading --> failed: failure other than 404, or the user changed again
+    loading --> loading: another user is signed in
     loading --> notAvailable: 404
     failed --> loading: Try again
     ready --> loadingOlder: Load older activity
@@ -181,7 +182,8 @@ stateDiagram-v2
 ```
 
 The transitions from `loadingOlder` to `failed` and to `loading` remove the entries, the cursor, and
-the user. A new visit then sets the user again.
+the user. The two transitions from `loading` after a change of the user discard the response and
+remove the user. A new visit then sets the user again.
 
 One more transition starts from every status: `pagehide` gives `loading` without entries, without a
 cursor, without a user, and without a pending request. A `pageshow` with `persisted` then starts a
@@ -191,8 +193,12 @@ new visit, which reads the user and sends the first request.
 
 - The page has at most one pending request. An action while a request is pending does nothing
   (FR-027).
-- `loading` includes the read of the user before the first request. `loadingOlder` includes the read
-  of the user after the response. A new action has no effect during these reads.
+- `loading` includes the reads of the user before the first request and after its `200`.
+  `loadingOlder` includes the read of the user after the response. A new action has no effect during
+  these reads.
+- One user action (opening or restoring the page, "Load older activity", or "Try again") starts at
+  most one new visit because of a change of the user. If that visit finds another change, the status
+  is `failed` without entries, a cursor, or a user (FR-027, FR-035).
 - "Try again" sends the same request again: the first request without a cursor, or the request for
   older activity with the cursor of the state (FR-021, FR-025).
 - A response is applied only when its request is the pending request of the mounted page. Every

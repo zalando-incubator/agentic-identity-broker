@@ -338,6 +338,10 @@ the reduced-motion preference set.
   then gets a response for older activity: the API accepts Alice's cursor and returns entries of
   the new user. The page adds none of them. It removes Alice's entries and starts a new visit for
   the new user (FR-035). Until an action on the page, Alice's entries and her name stay.
+- Another user signs in through a different tab after the page read Alice as the user, and before the
+  first activity request: the response has the entries of the new user. The page shows none of them
+  under Alice's name, also when the response is the only page. It starts one new visit for the new
+  user (FR-035).
 - The viewport is narrower than the width at which the existing navigation is shown: the Activity
   link is hidden with the other links, and `/activity` works by its address. Navigation at narrow
   widths is issue #131.
@@ -1045,7 +1049,9 @@ activity to show. She does not see an error that asks her to try again.
   "Load older activity", or "Try again") MUST send at most one activity request. The page MUST NOT
   send a request without a user action, and at most one activity request MUST be pending at a time.
   The new visit of FR-035 after a change of the user is the one exception: it sends one more
-  activity request for the same action.
+  activity request for the same action. One user action MUST start at most one such visit. If that
+  visit finds a change again, the page MUST show the state of FR-021 without entries and without a
+  user.
 - **FR-028**: The page MUST keep at most 200 entries. When it has 200 entries and older entries
   exist, it MUST show "Showing your 200 most recent events. Older activity is not shown." and
   MUST NOT offer or send a further request. Older entries exist when the last response has a
@@ -1060,12 +1066,14 @@ activity to show. She does not see an error that asks her to try again.
   keep activity entries or cursors after the user leaves the page. A return to the page with Back
   or Forward is a new visit, also when the browser restores the page from its back/forward cache.
 - **FR-035**: The page MUST show the entries of one user only, and the header of the page MUST name
-  that user. Each visit MUST read the signed-in user from the broker, not from a cache of the web
-  UI, before its first activity request. Before the page adds older entries, it MUST read the
-  signed-in user again. If the user is not the user of the visit, the page MUST NOT add the entries.
-  It MUST remove the entries and the cursor that it holds and start a new visit. If the page cannot
-  read the user, it MUST NOT add the entries, and it handles the failure as a failure of the activity
-  request. When the user leaves the page (FR-031), the page MUST also remove the user from the header.
+  that user. Each visit MUST read the signed-in user from the broker before its first activity
+  request. After each `200` of an activity request, the first one included, the page MUST read the
+  signed-in user again before it shows a result of that response. A cache of the web UI or of the
+  browser MUST NOT answer these reads. If the user is not the user of the visit, the page MUST NOT
+  show an entry of the response. It MUST remove the entries and the cursor that it holds and start a
+  new visit, within the bound of FR-027. If the page cannot read the user, it MUST NOT show an entry
+  of the response, and it handles the failure as a failure of the activity request. When the user
+  leaves the page (FR-031), the page MUST also remove the user from the header.
 
 **Documentation and developer preview**
 
@@ -1095,7 +1103,8 @@ stateDiagram-v2
     Hidden --> [*]
     Loading --> Empty: first response has no entry
     Loading --> Entries: first response has entries
-    Loading --> Failed: first request fails
+    Loading --> Failed: first request fails, or the user changed again
+    Loading --> Loading: the signed-in user changed
     Loading --> NotAvailable: first response is 404
     Failed --> Loading: Try again
     LoadingOlder --> Failed: 401
@@ -1125,6 +1134,8 @@ sequenceDiagram
     Broker-->>WebUI: 200 with the signed-in user
     WebUI->>Broker: GET /api/me/activity?limit=25
     Broker-->>WebUI: 200 with entries and an optional next_cursor
+    WebUI->>Broker: GET /api/me
+    Broker-->>WebUI: 200 with the same user
     WebUI-->>Alice: timeline
     Alice->>WebUI: later visit without the parameter
     WebUI->>Store: reads the choice
@@ -1210,7 +1221,9 @@ sequenceDiagram
   assistive technology can reach from the list.
 - **FE-004**: All controls MUST work with the keyboard and MUST have a visible focus indicator.
 - **FE-005**: After older entries are added, keyboard focus MUST be on the first newly added
-  entry. After a failed request for older activity, focus MUST be on "Try again".
+  entry. When a request for older activity fails and the entries stay, focus MUST be on "Try again"
+  below the entries. When such a request removes the entries, because of a `401` or a change of the
+  signed-in user (FR-025, FR-035), focus MUST move to the timeline region.
   When a response adds no entry, focus MUST stay on the control, or move to the text that replaces
   it. After "Try again" for the first request, focus MUST move to the timeline region. Focus MUST
   never move to the start of the page because of a load.
@@ -1258,8 +1271,8 @@ sequenceDiagram
   title and a time, except the entries that the limit of FR-028 drops. No entry is blank, and no
   entry shows only an identifier.
 - **SC-006**: For a history of any length, the page shows at most 200 entries and sends at most
-  one activity request for each user action. A change of the signed-in user (FR-035) adds one
-  request to the action that finds it.
+  one activity request for each user action. A change of the signed-in user (FR-035) adds at most
+  one activity request to the action that finds it.
 - **SC-007**: After a failed request for older activity, 100% of the entries already shown stay
   on the page, and one action continues from the same position. A `401` is the exception (FR-025).
 - **SC-008**: A user can do every task of the page with the keyboard only, and at a viewport
@@ -1269,10 +1282,11 @@ sequenceDiagram
 ## Assumptions
 
 - **Change of the signed-in user**: The activity API does not name the user of a response, and this
-  feature does not change the API. The page thus reads `GET /api/me` separately. A change between
-  that read and the first activity request, which follows at once, can show the new user's entries
-  under the earlier name. The next request for older activity or the next visit corrects it. Entries
-  of two users are never in one list, unless the user changes and changes back between two requests.
+  feature does not change the API. The page thus reads `GET /api/me` separately, before the first
+  activity request and after each `200`. If the user changes one time between two of these reads,
+  the page finds it before it shows the response. A change to another user and back between two of
+  these reads is not found: the response of the other user can then be on the page under the first
+  name. This is accepted.
 - **Per browser, not per account**: "Per user" means the user's browser. The choice does not
   follow the account to another browser or device, and several people who share one browser
   profile share the choice. A flag that follows the account needs storage in the broker and is

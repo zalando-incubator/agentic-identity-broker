@@ -107,10 +107,11 @@ Go file under `internal/` or `cmd/`, so `docs/reference/telemetry.md` does not c
 the feature are in [research R17](./research.md#r17--findings-outside-the-feature). They are not
 tasks.
 
-**Future Work**: The maintainer approved an issue for two of these findings:
+**Future Work**: The maintainer approved an issue for three of these findings:
 
 - [#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781): the header is too wide at viewport widths from 768 to about 990 pixels. With this feature, the range is 768 to about 854 pixels.
 - [#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782): the API client drops the status of `400`, `422`, and `429` responses.
+- [#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815): the other pages can show cached data of the earlier user after a change of the signed-in user. This feature corrects `/activity` only.
 
 **Result before Phase 0**: Pass. One recorded exception (US2.1 red phase).
 
@@ -261,8 +262,8 @@ after a change of the stored entry.
 
 **b. Activity contract**: `web/src/types/activity.ts`, `activityApi.list`, and the option `fresh` of
 `consentApi.getUserInfo`. Tests cover the query (`limit=25`, the cursor as received, no other
-parameter), the abort signal, and that `activityApi.list` and a fresh read of the user use no
-response cache.
+parameter), the abort signal, that `activityApi.list` and a fresh read of the user use no response
+cache, and that a fresh read sends `Cache-Control: no-cache`.
 
 **Exit**: The unit tests of both groups pass. No visible behavior changes: nothing calls the start
 function yet.
@@ -284,15 +285,15 @@ assertions, which Phase 4 completes.
 
 ### Phase 4: User Story 1 — the timeline shows the entries
 
-Implement the presentation functions, `TimelineEntry`, the first request of
-`useActivityTimeline`, and the states `loading`, `empty`, `end`, and `ready` of
-`ActivityTimeline` without the control for older activity. The hook reads the user before the first
-request. `ActivityPage` joins the hook and the component and gives the user to the header (FR-035).
+Implement the presentation functions, `TimelineEntry`, the first request of `useActivityTimeline`,
+and the states `loading`, `empty`, `end`, and `ready` of `ActivityTimeline` without the control for
+older activity. The hook reads the user before the first request and again before it shows the
+response. `ActivityPage` joins the hook and the component and gives the user to the header (FR-035).
 
 Tests: the title rule for known and unknown identifiers, the time format with the `datetime`
 attribute, each reference rule of [data-model.md](./data-model.md#generic-timeline-entry-view-model), a name
 with markup characters as text, no identifier in the output, and the reducer transitions of the
-first request.
+first request, and a changed user between the first read and the first response.
 
 **Exit**: US1.1 to US1.6 and US2.1 to US2.6 pass. The ten scenarios of User Stories 3 to 5 can still
 fail. This is a validation checkpoint, not a merge point.
@@ -317,7 +318,8 @@ the rule that only the pending request of the mounted page changes the state. Cl
 
 Tests: each row of the response table of
 [contracts/activity-timeline-ui.md](./contracts/activity-timeline-ui.md#requests), "Try again"
-sends the same request, focus on "Try again" after a failed request for older activity, no text of
+sends the same request, focus on "Try again" in `olderFailed` and on the timeline region after a
+`401` or a changed user, at most one automatic new visit for each action, no text of
 an error body in the output, no state change after unmount, and a restore from the back/forward cache
 with no earlier entry and a first request without a cursor. The page test renders the whole page with
 the header and a changed user.
@@ -456,7 +458,7 @@ number of requests.
 - `web/src/components/activity/presentation.test.ts`: title, time, reference groups.
 - `web/src/components/activity/TimelineEntry.test.tsx`: entry structure, names as text, no identifier, no control.
 - `web/src/hooks/useActivityTimeline.test.ts`: every transition and request rule.
-- `web/src/services/api/consent.test.ts`: a fresh read of the user without the cache.
+- `web/src/services/api/consent.test.ts`: a fresh read of the user without the response cache and with `Cache-Control: no-cache`.
 - `web/src/pages/ActivityPage.test.tsx`: the whole page with the header after a change of the user.
 - `web/src/components/activity/ActivityTimeline.test.tsx`: states, texts, roles, focus, announcements.
 - `web/src/components/activity/ActivityTimeline.stories.test.tsx`: each story renders without an accessibility violation.
@@ -473,7 +475,7 @@ number of requests.
 | SR-003: the stored return address of the consent page has no `feature.` parameter | Consent page test with an ignored parameter, a `session_token`, another parameter, and a fragment |
 | FR-026, FR-028: a last response without a cursor that exceeds the limit, and one that fits exactly | Hook tests with 190 entries and 15 or 10 more |
 | FR-031: a restore from the back/forward cache is a new visit | Hook tests with `pagehide` and `pageshow` events; one manual step of the quickstart |
-| FR-035: the entries and the header show one user | Hook tests and page tests with a changed principal, for older activity, "Try again", and a restore |
+| FR-035: the entries and the header show one user | Hook tests and page tests with a changed principal, for the first page (also a single page without a cursor), older activity, "Try again", and a restore |
 | FR-025: a `401` for older activity removes the entries | Hook test |
 | FR-012: no parameter that selects a user | API method test: the query has `limit` and `cursor` only |
 | FR-014: unknown event identifier | Presentation test and the story UnknownEvent |

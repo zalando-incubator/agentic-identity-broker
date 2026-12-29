@@ -318,7 +318,8 @@ character as one space.
   description.
 - After older entries are added, the hook result names the first new entry. The timeline moves
   focus to its `li`, which has `tabIndex={-1}` (FE-005). After a failed request for older
-  activity, focus moves to "Try again".
+  activity that keeps the entries, focus moves to "Try again". After a `401` or a change of the user,
+  the footer area is gone, and focus moves to the timeline region.
 - One `role="status"` region, which stays in the page, announces "Loading activity" and
   "N older events loaded" ("1 older event loaded" for one). Failures are `role="alert"` (FE-006).
 - The control for older activity is a design-system `Button`. While the request is pending it has
@@ -512,7 +513,8 @@ so `docs/reference/telemetry.md` does not change.
 ## R17 — Findings outside the feature
 
 These findings are not tasks of this feature (Constitution, Feature Scope & Deferred Findings).
-The maintainer decides whether to file an issue for each. Findings 5, 6, and 7 have an approved issue.
+The maintainer decides whether to file an issue for each. Findings 5, 6, and 7 have an approved
+issue.
 
 1. `web/src/components/layout/Header.tsx` is not used by the application. The navigation is the
    `Header` function in `AppLayout.tsx`. The unused file has an old list of links and its own test.
@@ -540,13 +542,18 @@ The maintainer decides whether to file an issue for each. Findings 5, 6, and 7 h
 **Decision** (FR-035): `useActivityTimeline` holds the user of the visit.
 
 1. A visit first reads `GET /api/me` with `consentApi.getUserInfo({ fresh: true })`, which neither
-   reads nor writes `apiCache`. It then sends the first activity request.
-2. After each `200` for older activity, and before it changes the state, the hook reads the user
-   again. If the `principal` is the same, it adds the entries. If not, it discards the response, the
-   entries, and the cursor and starts a new visit.
-3. A `401` of the activity request or of a read gives `failed` without entries and without a user.
-   Another failure of the read after a response gives `olderFailed`, and the response is discarded.
-4. The hook returns the user. `ActivityPage` gives it to `AppLayout` with the new optional property
+   reads nor writes `apiCache` and sends the request header `Cache-Control: no-cache`. It then sends
+   the first activity request.
+2. After each `200` of an activity request, the first one included, and before it changes the state,
+   the hook reads the user again in the same way. If the `principal` is the same, it applies the
+   response. If not, it discards the response, the entries, the cursor, and the user and starts a new
+   visit.
+3. One user action starts at most one such new visit. If that visit also finds another `principal`,
+   the hook gives `failed` without entries and without a user (FR-027).
+4. A `401` of the activity request or of a read gives `failed` without entries and without a user.
+   Another failure of the read after a response discards the response. It gives `failed` for the
+   first response and `olderFailed` for a response for older activity.
+5. The hook returns the user. `ActivityPage` gives it to `AppLayout` with the new optional property
    `userInfo`. When the property is set, the header shows this user and does not call `useConsent`.
    The other pages do not set it and do not change.
 
@@ -558,24 +565,28 @@ The maintainer decides whether to file an issue for each. Findings 5, 6, and 7 h
   of two people.
 - No response of the activity API names its user, and API-001 excludes an API change. `GET /api/me`
   is the only source.
-- The read comes before the first request and after each later response. If the user of the visit is
-  still signed in after a response, then no change occurred between the two reads, and every entry
-  belongs to that user. A read at the same time as the first request can be later than a change,
-  and the check then passes for a mixed list. A read before a later request does not see a change
-  during the request.
+- Each activity request is between two reads. If both reads give the same user, and the user did not
+  change and change back between them, the response belongs to that user. The read before the first
+  request alone is not sufficient: the user can change before the broker answers. If the new user
+  has only one page, no later action then finds the wrong name. The read after the first response
+  alone is also not sufficient: the user can change between the response and the read.
+- `apiCache` is not the only cache. The `/me` handler of the broker sets no `Cache-Control`, and a
+  proxy can add one, for example `private, max-age=300`. A test with Chromium and Axios 1.20.0
+  showed the result: after a change of the user, a plain request returned the earlier user from the
+  HTTP cache and sent nothing to the server. With the request header `Cache-Control: no-cache`, the
+  request went to the server and returned the new user. The activity API already sends `no-store`.
 - The header and the entries must name the same person. `useConsent` reads only on mount, and
   `getUserInfo` keeps `/me` for five minutes. The header can thus show the earlier user after a
   restore and also after a normal navigation to `/activity`. One source for both removes the
   difference.
 - After a `401` the page does not know who is at the browser. Without entries it fails closed.
 
-**Cost**: one small request before the first entries, and one for each load of older activity. The
+**Cost**: two small requests for the first entries, and one for each load of older activity. The
 header no longer requests the delegations on this page.
 
-**Limits**: A change in the short time between the read and the first activity request shows the new
-user's entries under the earlier name, until the next check. A change to another user and back between
-two checks is not found. An open page without an action keeps its entries, because the page does not
-refresh by itself.
+**Limits**: A change to another user and back between two reads is not found. The response of the
+other user can then be on the page under the name of the first user. An open page without an action
+keeps its entries, because the page does not refresh by itself.
 
 **Tests**: hook tests with a principal that changes between the requests, and
 `web/src/pages/ActivityPage.test.tsx`, which renders the whole page with the real header.
@@ -584,6 +595,11 @@ refresh by itself.
 
 - Clearing `/me` in `apiCache` and a refetch in `useConsent`: the header and the timeline then have
   two reads that can give two users.
+- `Cache-Control: no-store` on the `/me` response of the broker: also correct, but a broker change,
+  which this feature excludes. The request header needs no broker change and does not depend on a
+  proxy.
+- An unlimited number of new visits until two reads agree: rejected. One action could then send any
+  number of requests, against FR-027.
 - A user member in the activity response, or a cursor that is bound to a user: the better solution
   for every client, but an API change (API-001).
 - Initials instead of the profile picture on `/activity`, so that the page loads nothing from another
