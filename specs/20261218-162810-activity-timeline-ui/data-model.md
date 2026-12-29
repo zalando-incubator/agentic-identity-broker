@@ -141,6 +141,7 @@ document (`pagehide`).
 | status | see below | The state of the page |
 | entries | list of Activity Entry, at most 200 | In response order, each `id` one time |
 | cursor | text or none | The `next_cursor` of the last successful response |
+| user | user of `GET /api/me`, or none | The user of the visit. All entries belong to this user, and the header shows this user (FR-035) |
 | firstNewId | text or none | The `id` of the first entry that the last request for older activity added |
 | addedCount | number | The number of entries that the last request for older activity added |
 
@@ -150,11 +151,11 @@ document (`pagehide`).
 |---|---|---|
 | `loading` | The first request is pending | Placeholders and the status "Loading activity" |
 | `empty` | The first response has no entry | "No activity yet" with one sentence |
-| `failed` | The first request failed with a status other than `404`, or without a response | "Activity could not be loaded." and "Try again" |
+| `failed` | The first request or the read of the user before it failed with a status other than a `404` of the activity request, or without a response; or a request for older activity returned `401` | "Activity could not be loaded." and "Try again" |
 | `notAvailable` | The first request returned `404` | "Activity is not available." without a control |
 | `ready` | Entries, a cursor, and fewer than 200 entries | The entries and "Load older activity" |
 | `loadingOlder` | A request for older activity is pending | The entries and the disabled control "Loading older activity" |
-| `olderFailed` | A request for older activity failed, with any status | The entries, "Older activity could not be loaded.", and "Try again" |
+| `olderFailed` | A request for older activity, or the read of the user after it, failed with a status other than `401`, or without a response | The entries, "Older activity could not be loaded.", and "Try again" |
 | `end` | Entries, no cursor, and no entry lost to the limit | The entries and "No older activity" |
 | `limitReached` | 200 entries, and the last response had a cursor or lost entries to the limit | The entries and the limit text |
 
@@ -173,17 +174,25 @@ stateDiagram-v2
     loadingOlder --> ready: 200, cursor, fewer than 200 entries
     loadingOlder --> end: 200, no cursor, nothing lost
     loadingOlder --> limitReached: 200 entries, cursor or lost entries
-    loadingOlder --> olderFailed: any failure
+    loadingOlder --> olderFailed: any failure other than 401
+    loadingOlder --> failed: 401
+    loadingOlder --> loading: another user is signed in
     olderFailed --> loadingOlder: Try again
 ```
 
+The transitions from `loadingOlder` to `failed` and to `loading` remove the entries, the cursor, and
+the user. A new visit then sets the user again.
+
 One more transition starts from every status: `pagehide` gives `loading` without entries, without a
-cursor, and without a pending request. A `pageshow` with `persisted` then sends the first request.
+cursor, without a user, and without a pending request. A `pageshow` with `persisted` then starts a
+new visit, which reads the user and sends the first request.
 
 **Rules**:
 
 - The page has at most one pending request. An action while a request is pending does nothing
   (FR-027).
+- `loading` includes the read of the user before the first request. `loadingOlder` includes the read
+  of the user after the response. A new action has no effect during these reads.
 - "Try again" sends the same request again: the first request without a cursor, or the request for
   older activity with the cursor of the state (FR-021, FR-025).
 - A response is applied only when its request is the pending request of the mounted page. Every
@@ -209,6 +218,14 @@ cursor, and without a pending request. A `pageshow` with `persisted` then sends 
 
 ## Volume
 
-The page holds at most 200 entries. An entry has at most a few references with names of at most
-255 bytes each, so the state stays below a few hundred kilobytes. The Stored Choice is one short
-entry.
+The page holds at most 200 entries.
+
+| Case | References for each entry | Size of the display names |
+|---|---|---|
+| Typical history | About 3 (one agent, one permission set, one service) with short names | Less than 100 kB for 200 entries |
+| Largest page that the API permits | 64 (`maxItems` of `references`), each name 255 bytes | 200 × 64 × 255 = 3,264,000 bytes, about 3.3 MB |
+
+The IDs, the other attributes, and the overhead of the JavaScript objects come on top of the names.
+The number of DOM nodes does not increase with the references: an entry has at most three groups, and
+the names of a group are one text. The story ManyReferences shows the largest page, so that its
+rendering is checked and not only calculated. The Stored Choice is one short entry.

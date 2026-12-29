@@ -302,8 +302,10 @@ the reduced-motion preference set.
   reads it. Only pages of the web UI apply the parameter.
 - The parameter has the value of the current choice (for example `on` while the flag is on): the
   choice stays, and the web UI removes the parameter.
-- The activity request returns `401`: the page shows the first-request error state and no entry.
-  Sign-in handling is the same as on every other page.
+- The first request or a request for older activity returns `401`: the page shows the first-request
+  error state and no entry. After a `401` the page does not know who is signed in, so it removes the
+  entries that it shows. "Try again" starts a new visit. Sign-in handling is the same as on every
+  other page.
 - A request for older activity returns `400` (for example, the broker no longer accepts the
   cursor) or `404` (the ledger was switched off in the meantime): the page handles it as any
   failed request for older activity. A reload of the page starts again from the newest entries.
@@ -330,6 +332,12 @@ the reduced-motion preference set.
 - The user opens another site from `/activity` and selects Back, and the browser restores the page
   from its back/forward cache: the page shows no earlier entry. It shows the loading state and
   sends the first request again, without a cursor. A different user can be signed in at that time.
+  The header shows no user until the page knows the current user. It then shows the user whose
+  entries the page requests (FR-035).
+- Another user signs in through a different tab while the page shows Alice's entries, and the page
+  then gets a response for older activity: the API accepts Alice's cursor and returns entries of
+  the new user. The page adds none of them. It removes Alice's entries and starts a new visit for
+  the new user (FR-035). Until an action on the page, Alice's entries and her name stay.
 - The viewport is narrower than the width at which the existing navigation is shown: the Activity
   link is hidden with the other links, and `/activity` works by its address. Navigation at narrow
   widths is issue #131.
@@ -345,7 +353,8 @@ proxy as `X-Remote-User`, each with their own browser. Agent *Data Analysis Assi
 time zone UTC and the locale `en-US`. All IDs and cursors are synthetic. A cursor is opaque.
 
 The exchanges with `GET /api/me/activity` follow the released contract (End-User API 2.4.0 or later). This
-feature does not change it. The flag causes no HTTP exchange: the web UI reads the parameter from
+feature does not change it. The journeys do not show the reads of the signed-in user from
+`GET /api/me` (FR-035). The flag causes no HTTP exchange: the web UI reads the parameter from
 the address and keeps the choice in the browser.
 
 ### Journey 1 — Alice switches the page on and finds her revocation (US2.2, US1.1)
@@ -980,8 +989,9 @@ activity to show. She does not see an error that asks her to try again.
   send an activity request to decide whether it shows the link.
 - **FR-011**: While the flag is on, the page at `/activity` MUST work when the user enters its
   address directly or reloads it.
-- **FR-012**: The page MUST read activity only from `GET /api/me/activity`. It MUST NOT call
-  another operation to complete an entry, and it MUST NOT send a parameter that selects a user.
+- **FR-012**: The page MUST read activity only from `GET /api/me/activity`. It reads the signed-in
+  user from `GET /api/me` for FR-035 and for the header only. It MUST NOT call another operation to
+  complete an entry, and it MUST NOT send a parameter that selects a user.
 
 **Generic timeline entry**
 
@@ -1023,7 +1033,8 @@ activity to show. She does not see an error that asks her to try again.
   ignore activation, and MUST keep keyboard focus.
 - **FR-025**: When a request for older activity fails, the entries MUST stay in place, and the
   page MUST show "Older activity could not be loaded." and the control "Try again" where the load
-  control was. "Try again" MUST send the same request again.
+  control was. "Try again" MUST send the same request again. A `401` is the exception: the page MUST
+  remove the entries and show the state of FR-021.
 - **FR-026**: When the last response has no continuation cursor, the page shows at least one
   entry, and the limit of FR-028 dropped no entry of that response, the page MUST show "No older
   activity" below the entries.
@@ -1031,8 +1042,10 @@ activity to show. She does not see an error that asks her to try again.
 **Bounds**
 
 - **FR-027**: Each request MUST ask for at most 25 entries. One user action (opening the page,
-  "Load older activity", or "Try again") MUST send at most one request. The page MUST NOT send a
-  request without a user action, and at most one activity request MUST be pending at a time.
+  "Load older activity", or "Try again") MUST send at most one activity request. The page MUST NOT
+  send a request without a user action, and at most one activity request MUST be pending at a time.
+  The new visit of FR-035 after a change of the user is the one exception: it sends one more
+  activity request for the same action.
 - **FR-028**: The page MUST keep at most 200 entries. When it has 200 entries and older entries
   exist, it MUST show "Showing your 200 most recent events. Older activity is not shown." and
   MUST NOT offer or send a further request. Older entries exist when the last response has a
@@ -1046,6 +1059,13 @@ activity to show. She does not see an error that asks her to try again.
 - **FR-031**: Each visit of `/activity` MUST start from the newest entries. The web UI MUST NOT
   keep activity entries or cursors after the user leaves the page. A return to the page with Back
   or Forward is a new visit, also when the browser restores the page from its back/forward cache.
+- **FR-035**: The page MUST show the entries of one user only, and the header of the page MUST name
+  that user. Each visit MUST read the signed-in user from the broker, not from a cache of the web
+  UI, before its first activity request. Before the page adds older entries, it MUST read the
+  signed-in user again. If the user is not the user of the visit, the page MUST NOT add the entries.
+  It MUST remove the entries and the cursor that it holds and start a new visit. If the page cannot
+  read the user, it MUST NOT add the entries, and it handles the failure as a failure of the activity
+  request. When the user leaves the page (FR-031), the page MUST also remove the user from the header.
 
 **Documentation and developer preview**
 
@@ -1078,6 +1098,8 @@ stateDiagram-v2
     Loading --> Failed: first request fails
     Loading --> NotAvailable: first response is 404
     Failed --> Loading: Try again
+    LoadingOlder --> Failed: 401
+    LoadingOlder --> Loading: the signed-in user changed
     Entries --> LoadingOlder: Load older activity
     LoadingOlder --> Entries: response adds entries
     LoadingOlder --> OlderFailed: request fails
@@ -1099,6 +1121,8 @@ sequenceDiagram
     WebUI->>Store: keeps "activity is on"
     WebUI-->>Alice: address /delegations and navigation with the Activity link
     Alice->>WebUI: selects Activity
+    WebUI->>Broker: GET /api/me
+    Broker-->>WebUI: 200 with the signed-in user
     WebUI->>Broker: GET /api/me/activity?limit=25
     Broker-->>WebUI: 200 with entries and an optional next_cursor
     WebUI-->>Alice: timeline
@@ -1146,8 +1170,11 @@ sequenceDiagram
 - **SR-005**: The web UI MUST NOT write activity entries, cursors, or display names to persistent
   browser storage, to its response cache, to the address of the page, or to the browser console.
   The stored choice of the flag MUST hold no identity of a user.
-- **SR-006**: The page MUST NOT send activity data or the flag to another origin and MUST NOT
-  load a resource from another origin. The flag MUST need no external flag service.
+- **SR-006**: The timeline and the flag code MUST NOT send activity data or the flag to another
+  origin and MUST NOT load a resource from another origin. The flag MUST need no external flag
+  service. The shared header is outside this rule: on every page of the web UI it shows the
+  profile picture of the user, whose address (`pictureUrl` of `GET /api/me`) can have another
+  origin. This feature does not change that.
 - **SR-007**: The page MUST show a generic message for a failed request. It MUST NOT show the
   body of an error response.
 
@@ -1231,15 +1258,21 @@ sequenceDiagram
   title and a time, except the entries that the limit of FR-028 drops. No entry is blank, and no
   entry shows only an identifier.
 - **SC-006**: For a history of any length, the page shows at most 200 entries and sends at most
-  one activity request for each user action.
+  one activity request for each user action. A change of the signed-in user (FR-035) adds one
+  request to the action that finds it.
 - **SC-007**: After a failed request for older activity, 100% of the entries already shown stay
-  on the page, and one action continues from the same position.
+  on the page, and one action continues from the same position. A `401` is the exception (FR-025).
 - **SC-008**: A user can do every task of the page with the keyboard only, and at a viewport
   width of 320 CSS pixels without horizontal scrolling. The automated accessibility check reports
   0 violations for every state of the story.
 
 ## Assumptions
 
+- **Change of the signed-in user**: The activity API does not name the user of a response, and this
+  feature does not change the API. The page thus reads `GET /api/me` separately. A change between
+  that read and the first activity request, which follows at once, can show the new user's entries
+  under the earlier name. The next request for older activity or the next visit corrects it. Entries
+  of two users are never in one list, unless the user changes and changes back between two requests.
 - **Per browser, not per account**: "Per user" means the user's browser. The choice does not
   follow the account to another browser or device, and several people who share one browser
   profile share the choice. A flag that follows the account needs storage in the broker and is

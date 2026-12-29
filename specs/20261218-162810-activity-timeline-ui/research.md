@@ -240,7 +240,7 @@ are those of the state diagram in the spec ([data-model.md](./data-model.md#time
   old cursor, also when a different user is signed in. `Cache-Control: no-store` of the API applies
   to the response, not to the document. The hook therefore listens to two events of `window`:
   - On `pagehide`, it aborts the pending request, clears the pending ref, and sets the state to
-    `loading` without entries and without a cursor. It does this for each `pagehide`. When
+    `loading` without entries, without a cursor, and without a user (R18). It does this for each `pagehide`. When
     the browser discards the document, the reset has no effect.
   - On `pageshow` with `persisted` equal to `true`, it sends the first request, as a new visit does.
     It ignores the `pageshow` of a normal load, because the mount already sent the request.
@@ -433,6 +433,10 @@ Approval item A11Y in [plan.md](./plan.md#approval-items).
 **Decision**: One file, `tests/e2e/frontend/activity_timeline_test.go`, has one `It` for each of
 the 22 acceptance scenarios. A page object `tests/e2e/pages/activity_page.go` holds the selectors.
 
+- **Mode**: the outer `Describe` has `Label("built-frontend")`, as `agent_icons_test.go` has. The
+  scenarios open the address of their own broker, so they do not go through the Vite proxy, which
+  adds `X-Remote-User` in the dev mode. The suite sets that header only in the built mode, and the
+  dev mode (`just test-e2e-frontend-dev`) excludes only the specs with this label.
 - **Broker**: each scenario builds its broker with `bootstrap.NewTestServerBuilder` on
   `GetTestStorage()`, as `incremental_authorization_test.go` does. A small fixture function sets
   the ledger settings on a configuration; `fixtures.DomainEventConfig` uses the same function.
@@ -525,3 +529,61 @@ The maintainer decides whether to file an issue for each. Findings 5 and 6 have 
 6. The API client drops the status of `400`, `422`, and `429` responses
    ([#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782)). R8 handles an
    absent status.
+7. After a change of the signed-in user, the other pages of the web UI can show data of the earlier
+   user: `apiCache` keeps `/me` and the delegations for five minutes, and a restore from the
+   back/forward cache keeps the whole page. R18 corrects `/activity` only.
+
+## R18 — One user for each visit
+
+**Decision** (FR-035): `useActivityTimeline` holds the user of the visit.
+
+1. A visit first reads `GET /api/me` with `consentApi.getUserInfo({ fresh: true })`, which neither
+   reads nor writes `apiCache`. It then sends the first activity request.
+2. After each `200` for older activity, and before it changes the state, the hook reads the user
+   again. If the `principal` is the same, it adds the entries. If not, it discards the response, the
+   entries, and the cursor and starts a new visit.
+3. A `401` of the activity request or of a read gives `failed` without entries and without a user.
+   Another failure of the read after a response gives `olderFailed`, and the response is discarded.
+4. The hook returns the user. `ActivityPage` gives it to `AppLayout` with the new optional property
+   `userInfo`. When the property is set, the header shows this user and does not call `useConsent`.
+   The other pages do not set it and do not change.
+
+**Rationale**:
+
+- A cursor is not bound to a user. The example `cursorOfAnotherUser` of `api/enduser/openapi.yaml`
+  shows a `200` with the entries of the reader for the cursor of another user. The session can change
+  in another tab, and the open document gets no event. Without a check, one list can hold the entries
+  of two people.
+- No response of the activity API names its user, and API-001 excludes an API change. `GET /api/me`
+  is the only source.
+- The read comes before the first request and after each later response. If the user of the visit is
+  still signed in after a response, then no change occurred between the two reads, and every entry
+  belongs to that user. A read at the same time as the first request can be later than a change,
+  and the check then passes for a mixed list. A read before a later request does not see a change
+  during the request.
+- The header and the entries must name the same person. `useConsent` reads only on mount, and
+  `getUserInfo` keeps `/me` for five minutes. The header can thus show the earlier user after a
+  restore and also after a normal navigation to `/activity`. One source for both removes the
+  difference.
+- After a `401` the page does not know who is at the browser. Without entries it fails closed.
+
+**Cost**: one small request before the first entries, and one for each load of older activity. The
+header no longer requests the delegations on this page.
+
+**Limits**: A change in the short time between the read and the first activity request shows the new
+user's entries under the earlier name, until the next check. A change to another user and back between
+two checks is not found. An open page without an action keeps its entries, because the page does not
+refresh by itself.
+
+**Tests**: hook tests with a principal that changes between the requests, and
+`web/src/pages/ActivityPage.test.tsx`, which renders the whole page with the real header.
+
+**Alternatives considered**:
+
+- Clearing `/me` in `apiCache` and a refetch in `useConsent`: the header and the timeline then have
+  two reads that can give two users.
+- A user member in the activity response, or a cursor that is bound to a user: the better solution
+  for every client, but an API change (API-001).
+- Initials instead of the profile picture on `/activity`, so that the page loads nothing from another
+  origin: rejected. The same header loads the same picture on every other page, so the user gains no
+  privacy, and the header changes between pages. SR-006 covers the timeline and the flag code.

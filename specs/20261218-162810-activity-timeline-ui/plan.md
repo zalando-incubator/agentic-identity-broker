@@ -21,7 +21,7 @@ The feature changes the web UI, its browser tests, and documents. It changes no 
 broker, no API, no configuration, no Helm file, and no migration. It adds four npm dependencies
 and one ADR for the Preview Flag mechanism
 ([research R15](./research.md#r15--one-adr-for-the-preview-flag-mechanism)).
-[research.md](./research.md) holds the design decisions (R1 to R17).
+[research.md](./research.md) holds the design decisions (R1 to R18).
 
 ## Technical Context
 
@@ -83,7 +83,7 @@ confirmed non-applicable requirement.
 
 **Implementation Considerations**:
 
-- [x] **Security-First**: The flag fails closed: an absent, unreadable, or unknown stored value means off (SR-002). The flag is not a security control, and no requirement relies on it (SR-001). Access to activity stays with the authentication and ownership rules of `GET /api/me/activity`, which the feature does not change. The page shows every name and identifier as text (SR-004), keeps no activity data (SR-005), and loads nothing from another origin (SR-006).
+- [x] **Security-First**: The flag fails closed: an absent, unreadable, or unknown stored value means off (SR-002). The flag is not a security control, and no requirement relies on it (SR-001). Access to activity stays with the authentication and ownership rules of `GET /api/me/activity`, which the feature does not change. The page shows every name and identifier as text (SR-004), keeps no activity data (SR-005), and its timeline and flag code load nothing from another origin (SR-006). The page shows the entries of one user only: it checks the signed-in user before it adds older entries (FR-035).
 - [x] **Architecture Docs**: `ARCHITECTURE.md` section 3.1.2 gets the route and the Preview Flag mechanism, section 10 gets the ADR, and section 12 gets the four terms ([research R16](./research.md#r16--documents-that-change)).
 - [x] **ADRs**: One new ADR, slug `web-ui-preview-flags`, with the status "Accepted". It extends `006-frontend-stack` and supersedes nothing. The feature follows `035-root-mounted-spa` (the SPA serves `/activity`), `006-frontend-stack` (React hooks, no state library), and `20261216-071624-activity-owner-matching-and-pagination` (cursor paging as a client).
 - [x] **Library-First Security**: No cryptography. The flag uses an established library, not a mechanism of its own (FE-011).
@@ -103,7 +103,7 @@ story is next to the timeline component, and Storybook gets one more story patte
 Go file under `internal/` or `cmd/`, so `docs/reference/telemetry.md` does not change and no
 `contracts/observability.md` is necessary. The new Go test code follows `tests/AGENTS.md`.
 
-**Feature scope**: Each planned change traces to a requirement of the spec. Six findings outside
+**Feature scope**: Each planned change traces to a requirement of the spec. Seven findings outside
 the feature are in [research R17](./research.md#r17--findings-outside-the-feature). They are not
 tasks.
 
@@ -158,6 +158,7 @@ web/src/hooks/index.ts, web/src/types/index.ts          # barrel exports
 web/src/types/activity.ts                               # new: types of the activity contract
 web/src/services/api/activity.ts                        # new: activityApi.list
 web/src/services/api/index.ts                           # barrel export
+web/src/services/api/consent.ts                         # getUserInfo with the option "fresh"
 web/src/components/activity/                            # new
 ├── ActivityTimeline.tsx                                # list, states, footer, focus, status region
 ├── TimelineEntry.tsx                                   # generic entry
@@ -167,7 +168,7 @@ web/src/components/activity/                            # new
 └── *.test.ts, *.test.tsx
 web/src/pages/ActivityPage.tsx                          # new: lazy route component
 web/src/pages/AgentGrantDetailPage.tsx                  # stored return address without feature. parameters
-web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on; header fits 320 and 1024 pixels
+web/src/components/layout/AppLayout.tsx                 # Activity link while the flag is on; user from a property; header fits 320 and 1024 pixels
 web/src/styles/index.css                                # reduced-motion rule for the entry animation
 tests/e2e/frontend/activity_timeline_test.go            # new: 22 scenarios
 tests/e2e/pages/activity_page.go                        # new: page object
@@ -214,7 +215,7 @@ is complete. The flag does not change this, because the scenarios switch it on.
 | **Phase 8** | Story and documents | Customizable | Storybook story with its test (FR-032), end-user page (FR-033) |
 | **Phase N** | Constitution Compliance verification | **MANDATORY** | Documents of research R16, `just check`, the full gate |
 
-- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link and the width classes of the header to `AppLayout.tsx`, one route and two providers to `App.tsx`, one call to `main.tsx`, one call to `AgentGrantDetailPage.tsx`, and one CSS rule.
+- [x] Phase 0 (refactoring): skip. The feature adds modules. In existing code it adds one link, one optional property, and the width classes of the header to `AppLayout.tsx`, one option to `getUserInfo`, one route and two providers to `App.tsx`, one call to `main.tsx`, one call to `AgentGrantDetailPage.tsx`, and one CSS rule.
 - [x] Phase 2.7 (entity boilerplate): skip. The feature adds no domain entity, no port, no repository, and no handler.
 
 ## Detailed Implementation Phases
@@ -258,9 +259,10 @@ parameter rules and the address examples, the stored states, a `localStorage` th
 `usePreviewFlag` gives one value to all callers of a page load, also when the root renders again
 after a change of the stored entry.
 
-**b. Activity contract**: `web/src/types/activity.ts` and `activityApi.list`. Tests cover the
-query (`limit=25`, the cursor as received, no other parameter), the abort signal, and that the
-method uses no response cache.
+**b. Activity contract**: `web/src/types/activity.ts`, `activityApi.list`, and the option `fresh` of
+`consentApi.getUserInfo`. Tests cover the query (`limit=25`, the cursor as received, no other
+parameter), the abort signal, and that `activityApi.list` and a fresh read of the user use no
+response cache.
 
 **Exit**: The unit tests of both groups pass. No visible behavior changes: nothing calls the start
 function yet.
@@ -284,8 +286,8 @@ assertions, which Phase 4 completes.
 
 Implement the presentation functions, `TimelineEntry`, the first request of
 `useActivityTimeline`, and the states `loading`, `empty`, `end`, and `ready` of
-`ActivityTimeline` without the control for older activity. `ActivityPage` joins the hook and the
-component.
+`ActivityTimeline` without the control for older activity. The hook reads the user before the first
+request. `ActivityPage` joins the hook and the component and gives the user to the header (FR-035).
 
 Tests: the title rule for known and unknown identifiers, the time format with the `datetime`
 attribute, each reference rule of [data-model.md](./data-model.md#generic-timeline-entry-view-model), a name
@@ -297,10 +299,10 @@ fail. This is a validation checkpoint, not a merge point.
 
 ### Phase 5: User Story 3 — older activity
 
-Add `loadOlder`, the pending-request guard, the limit of 200, the check for repeated entries, the
+Add `loadOlder`, the check of the user before entries are added, the pending-request guard, the limit of 200, the check for repeated entries, the
 footer area with its texts, focus on the first new entry, and the status message.
 
-Tests: one request for two activations, the cursor of the last response in the next request, a
+Tests: a changed user between two requests, one request for two activations, the cursor of the last response in the next request, a
 response with a cursor and no entry, the limit with a cursor and with lost entries, the exact fit of
 200 entries without a cursor, the end of the history, unchanged DOM nodes of existing entries,
 focus, and the singular and plural status text.
@@ -317,7 +319,8 @@ Tests: each row of the response table of
 [contracts/activity-timeline-ui.md](./contracts/activity-timeline-ui.md#requests), "Try again"
 sends the same request, focus on "Try again" after a failed request for older activity, no text of
 an error body in the output, no state change after unmount, and a restore from the back/forward cache
-with no earlier entry and a first request without a cursor.
+with no earlier entry and a first request without a cursor. The page test renders the whole page with
+the header and a changed user.
 
 **Exit**: US4.1 to US4.4 pass.
 
@@ -374,7 +377,8 @@ already covers the operation that the page reads.
 object `tests/e2e/pages/activity_page.go`
 
 **Test Organization**: `Describe("Activity timeline")` → one `Context` for each user story and
-precondition (ledger on, ledger off) → one `It` for each scenario. Each `It` has the comment
+precondition (ledger on, ledger off) → one `It` for each scenario. The `Describe` has
+`Label("built-frontend")`, so the dev mode excludes the scenarios. Each `It` has the comment
 `// Scenario USx.y from specs/20261218-162810-activity-timeline-ui/spec.md (User Story x)`.
 
 **Scenario Mapping** (Phase 2 adds the line of each `It`):
@@ -452,6 +456,8 @@ number of requests.
 - `web/src/components/activity/presentation.test.ts`: title, time, reference groups.
 - `web/src/components/activity/TimelineEntry.test.tsx`: entry structure, names as text, no identifier, no control.
 - `web/src/hooks/useActivityTimeline.test.ts`: every transition and request rule.
+- `web/src/services/api/consent.test.ts`: a fresh read of the user without the cache.
+- `web/src/pages/ActivityPage.test.tsx`: the whole page with the header after a change of the user.
 - `web/src/components/activity/ActivityTimeline.test.tsx`: states, texts, roles, focus, announcements.
 - `web/src/components/activity/ActivityTimeline.stories.test.tsx`: each story renders without an accessibility violation.
 - Strategy: TDD. Write each test first and see it fail.
@@ -467,6 +473,8 @@ number of requests.
 | SR-003: the stored return address of the consent page has no `feature.` parameter | Consent page test with an ignored parameter, a `session_token`, another parameter, and a fragment |
 | FR-026, FR-028: a last response without a cursor that exceeds the limit, and one that fits exactly | Hook tests with 190 entries and 15 or 10 more |
 | FR-031: a restore from the back/forward cache is a new visit | Hook tests with `pagehide` and `pageshow` events; one manual step of the quickstart |
+| FR-035: the entries and the header show one user | Hook tests and page tests with a changed principal, for older activity, "Try again", and a restore |
+| FR-025: a `401` for older activity removes the entries | Hook test |
 | FR-012: no parameter that selects a user | API method test: the query has `limit` and `cursor` only |
 | FR-014: unknown event identifier | Presentation test and the story UnknownEvent |
 | FR-016: plural label, alphabetical names, unknown reference type | Presentation tests and the story SeveralReferencesOfOneType |

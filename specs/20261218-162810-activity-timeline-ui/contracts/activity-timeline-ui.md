@@ -76,13 +76,14 @@ the page has one status region. Its title stays an `h3`, as on the other pages. 
 
 | Event | Focus | Announcement |
 |---|---|---|
-| Page opened, or restored from the back/forward cache | not moved | status "Loading activity" while the first request is pending |
+| Page opened, or restored from the back/forward cache | not moved, or on the timeline region when the focused control was removed | status "Loading activity" while the first request is pending |
 | Older entries added | on the first new entry (`li`) | status "N older events loaded"; "1 older event loaded" for one |
 | Older request failed | on "Try again" in the footer area | the alert text |
 | First request failed | not moved | the alert text |
 | A response adds no entry, control stays | stays on the control | none |
 | A response adds no entry, control is removed | on the text that replaces it (`tabindex="-1"`) | none |
 | "Try again" after a failed first request | on the timeline region (`tabindex="-1"`) | status "Loading activity" |
+| A request for older activity finds another user, or returns `401` | on the timeline region | status "Loading activity", or the alert text |
 
 The states `ready`, `loadingOlder`, and `olderFailed` use the same button element with a different
 label, so focus survives the change. The button never has the native `disabled` attribute. The
@@ -112,17 +113,31 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 | Opens `/activity`; returns to it with Back or Forward; "Try again" after a failed first request | `GET /api/me/activity?limit=25` |
 | "Load older activity"; "Try again" after a failed request for older activity | `GET /api/me/activity?limit=25&cursor=<next_cursor of the last response>` |
 
-- One user action sends at most one request. At most one request is pending (FR-027).
+- One user action sends at most one activity request, except after a change of the user (see
+  "Signed-in user"). At most one activity request is pending (FR-027).
 - The page sends no request without a user action: no polling, no refresh, and no request before
   the user opens `/activity`.
 - When the browser hides the document (`pagehide`), the page aborts the pending request and removes
-  the entries and the cursor before the event ends. When the browser restores the document from its
-  back/forward cache (`pageshow` with `persisted`), the page sends the first request again, without
+  the entries, the cursor, and the user in the header before the event ends. When the browser
+  restores the document from its back/forward cache (`pageshow` with `persisted`), the page sends the first request again, without
   a cursor. No earlier entry is visible (FR-031).
 - The cursor is sent as received. The page does not read it or change it.
 - The page sends no other query parameter and no value that selects a user (FR-012).
-- The page calls no other operation for the timeline. The header of the web UI still calls the
-  operations that it calls on every page.
+- The page calls no other operation for the timeline, except `GET /api/me` for the signed-in user.
+  The header gets its user from the page and sends no request of its own on `/activity`.
+
+**Signed-in user** (FR-035):
+
+| Moment | Read of `GET /api/me`, without the cache of the web UI | Result |
+|---|---|---|
+| Start of each visit: page opened, restored, or "Try again" from "First request failed" | before the first activity request | The user of the visit. The header shows this user. If the read fails, the page sends no activity request and shows "Activity could not be loaded." |
+| `200` for older activity | after the response, before the page adds an entry | Same `principal`: the entries are added. Another `principal`: the response, the entries, and the cursor are discarded, and a new visit starts. `401`: as a `401` of the activity request. Another failure: "Older activity could not be loaded.", and "Try again" sends the same cursor |
+
+- The order is fixed. If the user of the visit is still signed in after a response arrived, the
+  response belongs to that user. A read that runs at the same time as the first request does not
+  give this guarantee.
+- The header shows no user while the page does not know the user.
+- Another response than `200` for older activity adds no entry and needs no read.
 
 **Response handling**:
 
@@ -133,7 +148,8 @@ The page uses one operation, `GET /api/me/activity`, as `api/enduser/openapi.yam
 | `200` with more new entries than the limit of 200 permits, with or without `next_cursor` | does not occur | entries added up to 200, the limit text |
 | `200` without entries, with `next_cursor` | "No activity yet" | nothing added, control stays |
 | `404` | "Activity is not available." | "Older activity could not be loaded." |
-| `400`, `401`, `5xx`, time-out, no connection | "Activity could not be loaded." | "Older activity could not be loaded." |
+| `401` | "Activity could not be loaded." | The entries and the cursor are removed: "Activity could not be loaded." |
+| `400`, `5xx`, time-out, no connection | "Activity could not be loaded." | "Older activity could not be loaded." |
 | Arrives after the user left, after `pagehide`, or after the request was replaced | ignored | ignored |
 
 Compatibility with later API versions (API-002): the page ignores members that it does not know,
@@ -169,7 +185,24 @@ export interface TimelineState {
   firstNewId?: string;
   addedCount: number;
 }
-export function useActivityTimeline(): TimelineState & { loadOlder(): void; retry(): void };
+export function useActivityTimeline(): TimelineState & {
+  /** The user of the visit; null while the user is not known. */
+  user: UserInfo | null;
+  loadOlder(): void;
+  retry(): void;
+};
+
+// web/src/services/api/consent.ts
+// getUserInfo gets options. "fresh" neither reads nor writes the response cache.
+getUserInfo(options?: { fresh?: boolean; signal?: AbortSignal }): Promise<UserInfo>;
+
+// web/src/components/layout/AppLayout.tsx
+interface AppLayoutProps {
+  children: ReactNode;
+  header?: React.ComponentType<Record<string, never>> | null;
+  /** When set, also to null, the header shows this user and sends no request. */
+  userInfo?: UserInfo | null;
+}
 
 // web/src/components/activity/ActivityTimeline.tsx
 export function ActivityTimeline(props: {
@@ -180,7 +213,7 @@ export function ActivityTimeline(props: {
 ```
 
 `ActivityTimeline` makes no request and reads no flag. `web/src/pages/ActivityPage.tsx` joins it
-with `useActivityTimeline` inside `AppLayout`.
+with `useActivityTimeline` inside `AppLayout` and gives the `user` of the hook to `AppLayout`.
 
 ## Stories
 
@@ -203,5 +236,8 @@ Each story renders without a network request and passes the accessibility check.
 | EndOfHistory | `end`, 30 entries |
 | NotAvailable | `notAvailable` |
 
-One further story, LongName, shows a name of 255 characters without a space at a width of 320
+Two further stories cover extreme content. ManyReferences shows `limitReached` with 200 entries of 64
+references each, every name 255 characters long (the largest page that the API permits, see
+[data-model.md](../data-model.md#volume)). LongName shows a name of 255 characters without a space at
+a width of 320
 pixels.

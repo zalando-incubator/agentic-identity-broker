@@ -27,6 +27,7 @@ Expected: all tests pass. The run includes these groups:
 | Navigation and route | The Activity link and the route exist only with the flag on |
 | Presentation functions | Title rule, time format, reference groups |
 | `useActivityTimeline` | Each transition of the [timeline state](./data-model.md#timeline-state), one request for two activations, the limit of 200, a response after unmount, a restore from the back/forward cache |
+| Activity page with the header | After a change of the user, the header and the entries show the new user only |
 | `ActivityTimeline` | Each row of [states and texts](./contracts/activity-timeline-ui.md#states-and-texts), focus, and announcements |
 | Stories | Each story of the [story table](./contracts/activity-timeline-ui.md#stories) renders and has no accessibility violation |
 
@@ -98,6 +99,9 @@ Expected: the build succeeds and lists the stories of `ActivityTimeline`. In the
 Storybook, the accessibility panel of each story of the
 [story table](./contracts/activity-timeline-ui.md#stories) shows no violation, including color
 contrast.
+
+Open the story ManyReferences, which has the largest page that the API permits (about 3.3 MB of
+names). The list is visible within 2 seconds, and you can scroll to its end. Report the time.
 
 ## 5. Checks that nothing else changed
 
