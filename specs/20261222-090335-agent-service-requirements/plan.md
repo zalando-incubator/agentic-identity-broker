@@ -59,7 +59,7 @@ There is no open clarification. [research.md](research.md) records the design ch
 - [x] **Zalando Guidelines**: Kebab-case paths, snake_case members, idempotent `PUT`, and `Location` on `201`. The existing error envelope stays.
 - [x] **End-User Docs**: The end-user API does not change. The administrator guide gets one section (API-005).
 - [x] **Migration Testing**: Not applicable.
-- [x] **Hexagonal Architecture**: The rules are in `agents.Service`. The adapter locks, reads, and writes. The handler decodes, resolves references, and maps errors.
+- [x] **Hexagonal Architecture**: Target reference resolution, existence checks, and rules are in `agents.Service`. The adapter locks, reads, and writes. The handler decodes, formats responses, and maps errors.
 - [x] **Persistence Patterns**: One focused port, `StorageError` wrapping, explicit columns, and tests on production migrations.
 
 **Gate result**: The design passes. Nothing blocks implementation.

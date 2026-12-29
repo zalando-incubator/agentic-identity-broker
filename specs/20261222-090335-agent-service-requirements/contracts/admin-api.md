@@ -16,7 +16,7 @@
 | `PUT /api/agents/{agent-id}/service-requirements/{service-id}` | `setAgentServiceRequirement` | `201` with `Location` when added, otherwise `200`; `ServiceRequirementMutationResult` |
 | `DELETE /api/agents/{agent-id}/service-requirements/{service-id}` | `removeAgentServiceRequirement` | `200` with `ServiceRequirementMutationResult`; the requirement is the removed one |
 
-The paths use the existing `/api` middleware: administrator authentication, Host check, cross-origin protection, and the `application/json` requirement for `POST` and `PUT`.
+The paths use the existing administrator boundary, matching the existing `/api/agents` operations: the trusted admin reverse proxy enforces administrator authentication, the server's `OptionalPrincipalMiddleware` extracts the operator principal when present, and the `/api` middleware enforces the Host check, cross-origin protection, and the `application/json` requirement for `POST` and `PUT`.
 
 ## Requests
 
@@ -37,7 +37,7 @@ The paths use the existing `/api` middleware: administrator authentication, Host
 
 ## Errors
 
-Checks run in this order. The first failure decides the response. A failure changes nothing. Check 2 also applies to a well-formed UUID: if both the agent and the service are unknown, the response is `agent not found`.
+Checks run in this order. The first failure decides the response. A failed check changes nothing. Check 2 also applies to a well-formed UUID: if both the agent and the service are unknown, the response is `agent not found`.
 
 | # | Check | Applies to | Status | `error` | `message` |
 |---|---|---|---|---|---|
@@ -56,7 +56,7 @@ Checks run in this order. The first failure decides the response. A failure chan
 - A `PUT` that equals the stored requirement stops after check 9 with `200`.
 - An agent or service that is deleted during the request gives the same response as in checks 2 to 4.
 - Storage timeouts return `504 operation timed out`. Other server failures return `500 internal server error` without details.
-- If the lookup of service names fails after a committed change, the response is also `500` or `504`. After such a response, a client must read the current requirement and compare it with its intent before it repeats the request. If no other client wrote in the meantime, a repeated `PUT` stores nothing, a repeated `POST` returns `409`, and a repeated `DELETE` returns `404`. If another client did, a repeated `PUT` overwrites its change, a repeated `DELETE` removes a requirement that it added again, and a `409` does not show who added the requirement. There is no `If-Match` to prevent this.
+- A storage timeout before `COMMIT` stores nothing. A timeout during `COMMIT` can still commit in PostgreSQL without writing the audit record, and a failure of the service-name lookup after a committed change also returns `500` or `504`. After any `500` or `504` on `POST`, `PUT`, or `DELETE`, a client cannot assume nothing was stored and must read the current requirement and compare it with its intent before it repeats the request. If no other client wrote in the meantime, a repeated `PUT` stores nothing, a repeated `POST` returns `409`, and a repeated `DELETE` returns `404`. If another client did, a repeated `PUT` overwrites its change, a repeated `DELETE` removes a requirement that it added again, and a `409` does not show who added the requirement. There is no `If-Match` to prevent this.
 
 ## Version entry for `info.description`
 

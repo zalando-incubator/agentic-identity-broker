@@ -43,3 +43,14 @@ Then run:
 npm run build
 npm run deploy
 ```
+
+## Dependency Overrides
+
+`package.json` forces `domutils` to 4.1.0, the first release that fixes its six published advisories. Do not go back to 3.x.
+
+Known risk: `cheerio`, `cheerio-select`, `css-select` and `htmlparser2` in this tree declare older `domutils` versions. No release of `cheerio`, `cheerio-select` or `renderkid` accepts version 4 yet. Version 4 no longer exports `isTag`, so CSS selector calls in these packages throw `adapter.isTag is not a function`:
+
+- **Blog feeds** (`@docusaurus/plugin-content-blog`, through `cheerio`): feed generation fails. The site sets `blog: false`, so the build does not use this code. Do not enable the blog plugin while this override is in place.
+- **HTML template errors** (`html-webpack-plugin`, through `pretty-error` and `renderkid`): the formatter fails and the plugin shows the original error without formatting.
+
+Remove the override when these packages accept `domutils` 4.
