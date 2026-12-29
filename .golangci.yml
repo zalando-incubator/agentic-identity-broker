@@ -128,7 +128,7 @@ linters:
           deny: *domain-test-exception-deny
 
         # Domain code and domain tests have no infrastructure client. Add a new database client or
-        # HTTP framework here when go.mod gets one. An allow entry with $ matches that package only.
+        # HTTP framework here when go.mod gets one, also as an indirect requirement. An allow entry with $ matches that package only.
         domain-infrastructure:
           list-mode: lax
           files:
@@ -139,6 +139,8 @@ linters:
           deny:
             - pkg: database/sql
               desc: &domain-database-desc Domain code must not import a database client. Depend on a repository port (internal/domain/AGENTS.md, Infrastructure Boundaries).
+            - pkg: github.com/gobuffalo/pop
+              desc: *domain-database-desc
             - pkg: github.com/golang-migrate/migrate
               desc: *domain-database-desc
             - pkg: github.com/jackc/
@@ -154,13 +156,14 @@ linters:
             - pkg: github.com/aws/
               desc: Domain code must not import an AWS SDK. Depend on a port (internal/domain/AGENTS.md, Infrastructure Boundaries).
         # Three domain packages call upstream servers, read metadata, or classify protocol errors.
+        # The exception is for these packages only, not for a package below them.
         domain-net-http:
           files:
             - "**/internal/domain/**"
             - "!$test"
-            - "!**/internal/domain/oauth2server/**"
-            - "!**/internal/domain/oauth2session/**"
-            - "!**/internal/domain/storage/**"
+            - "!**/internal/domain/oauth2server/*.go"
+            - "!**/internal/domain/oauth2session/*.go"
+            - "!**/internal/domain/storage/*.go"
           deny:
             - pkg: net/http
               desc: Only the domain packages oauth2server, oauth2session and storage import net/http. Depend on a port (internal/domain/AGENTS.md, Infrastructure Boundaries).
@@ -168,7 +171,7 @@ linters:
         fosite-containment:
           files:
             - $all
-            - "!**/internal/domain/oauth2server/**"
+            - "!**/internal/domain/oauth2server/*.go"
           deny:
             - pkg: github.com/ory/fosite
               desc: Only internal/domain/oauth2server imports fosite. Use its interfaces or a port (adrs/014-oauth2-server-mode.md, Type Containment Rules).

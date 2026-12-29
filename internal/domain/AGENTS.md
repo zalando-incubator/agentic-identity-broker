@@ -60,7 +60,7 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 
 Use port interfaces for infrastructure dependencies.
 Lint knows only the database clients and HTTP frameworks that `go.mod` had when its rule was written.
-When you add one to `go.mod`, add it to the `domain-infrastructure` rule in `.golangci.yml`.
+When `go.mod` gets a new one, direct or indirect, add it to the `domain-infrastructure` rule in `.golangci.yml`.
 `internal/AGENTS.md` (Testing Conventions) lists the adapters that domain tests may import.
 Read the `net/http` call sites in `oauth2session/`, `storage/`, and `oauth2server/` before changes. They include upstream calls, metadata discovery, and protocol error classification.
 Use declared domain libraries such as `jwx`, `oauth2`, `cel-go`, and `golang.org/x/net` (`idna`, `publicsuffix`).
