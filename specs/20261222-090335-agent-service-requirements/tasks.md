@@ -22,12 +22,12 @@
 
 **Purpose**: Make existing code callable from the second write path, without a behavior change. Commit this phase separately, before the feature commits. Existing tests stay unchanged.
 
-- [ ] T001 Add `ServiceRequirement.Equal` to `internal/domain/storage/service_requirement.go`, with table tests in `internal/domain/storage/service_requirement_test.go`, and use it in `sameDefinition` in `internal/domain/agents/reconcile.go` (FR-007; data-model.md § ServiceRequirement)
-- [ ] T002 Extract the `agents.agent.updated` audit call from `persistUpdate` into one function in `internal/domain/agents/service.go`; keep the event, message, level, and exact key set (FR-019; research.md R9)
-- [ ] T003 [P] Extract the pure check that finds the first scope a service does not define from `ValidateServiceRequirements` in `internal/domain/thirdparty/service.go`; keep the existing messages and log record (FR-012; research.md R5)
-- [ ] T004 [P] Extract the mapping from `storage.ServiceRequirement` to `ServiceRequirementResponse` from `toResponseWithServiceMap` in `internal/adapters/http/handlers/admin/agents_handler.go` into a function that a second handler can call (FR-009; research.md R7)
-- [ ] T005 [P] Make the snapshot query of `GetWithServiceAccountLinks` in `internal/adapters/storage/postgres/agent_repository.go` run on a given executor, so that it can also run in a transaction (DB-002; research.md R1)
-- [ ] T006 Run `just check`, `just test`, and `just test-integration-postgres`; confirm that no existing test changed, and commit Phase 0 (SC-007)
+- [X] T001 Add `ServiceRequirement.Equal` to `internal/domain/storage/service_requirement.go`, with table tests in `internal/domain/storage/service_requirement_test.go`, and use it in `sameDefinition` in `internal/domain/agents/reconcile.go` (FR-007; data-model.md § ServiceRequirement)
+- [X] T002 Extract the `agents.agent.updated` audit call from `persistUpdate` into one function in `internal/domain/agents/service.go`; keep the event, message, level, and exact key set (FR-019; research.md R9)
+- [X] T003 [P] Extract the pure check that finds the first scope a service does not define from `ValidateServiceRequirements` in `internal/domain/thirdparty/service.go`; keep the existing messages and log record (FR-012; research.md R5)
+- [X] T004 [P] Extract the mapping from `storage.ServiceRequirement` to `ServiceRequirementResponse` from `toResponseWithServiceMap` in `internal/adapters/http/handlers/admin/agents_handler.go` into a function that a second handler can call (FR-009; research.md R7)
+- [X] T005 [P] Make the snapshot query of `GetWithServiceAccountLinks` in `internal/adapters/storage/postgres/agent_repository.go` run on a given executor, so that it can also run in a transaction (DB-002; research.md R1)
+- [X] T006 Run `just check`, `just test`, and `just test-integration-postgres`; confirm that no existing test changed, and commit Phase 0 (SC-007)
 
 **Checkpoint**: All existing tests pass unchanged, and behavior is the same.
 
@@ -45,23 +45,23 @@ No setup is necessary. The feature adds no dependency, tool, or configuration.
 
 ### Phase 2a: Domain Model & Glossary [MANDATORY]
 
-- [ ] T007 Create `adrs/<UTC creation time>-agent-service-requirement-subresource.md` with status Accepted and the four decisions of `research.md` R11, and add it to the ADR indexes in `AGENTS.md` and `ARCHITECTURE.md` (Principle II; plan ADR1)
-- [ ] T008 Extend the ServiceRequirement glossary entry in `ARCHITECTURE.md` with the targeted operations and their check order, as in `data-model.md` § Operations; no new term is needed (Principle V)
+- [X] T007 Create `adrs/<UTC creation time>-agent-service-requirement-subresource.md` with status Accepted and the four decisions of `research.md` R11, and add it to the ADR indexes in `AGENTS.md` and `ARCHITECTURE.md` (Principle II; plan ADR1)
+- [X] T008 Extend the ServiceRequirement glossary entry in `ARCHITECTURE.md` with the targeted operations and their check order, as in `data-model.md` § Operations; no new term is needed (Principle V)
 
 ### Phase 2b: Configuration Design [MANDATORY]
 
-- [ ] T009 Confirm that no parameter is added to `internal/ports/config.go`; `examples/config/`, `docs/configuration.md`, and `charts/agentic-identity-broker/` stay unchanged (Principle VII)
+- [X] T009 Confirm that no parameter is added to `internal/ports/config.go`; `examples/config/`, `docs/configuration.md`, and `charts/agentic-identity-broker/` stay unchanged (Principle VII)
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [ ] T010 Add `contracts/openapi-fragment.yaml` and the version entry of `contracts/admin-api.md` to `api/admin/openapi.yaml` without a change to an existing schema, set version `4.5.0` or the next free minor version, and run `just openapi-validate` (API-001 to API-005)
-- [ ] T011 Add the Admin API version entry and the five endpoints to `ARCHITECTURE.md` (Principles II, IV)
+- [X] T010 Add `contracts/openapi-fragment.yaml` and the version entry of `contracts/admin-api.md` to `api/admin/openapi.yaml` without a change to an existing schema, set version `4.5.0` or the next free minor version, and run `just openapi-validate` (API-001 to API-005)
+- [X] T011 Add the Admin API version entry and the five endpoints to `ARCHITECTURE.md` (Principles II, IV)
 
 `just openapi-routes`, and therefore `just check`, reports operations without a route until T041 is complete. Do not add an exception for them.
 
 ### Phase 2d: PostgreSQL Schema Design [MANDATORY]
 
-- [ ] T012 Confirm that `migrations/` needs no change: the column and the GIN index of migration `005` are sufficient, and an empty set is stored as SQL `NULL` (DB-001; research.md R3)
+- [X] T012 Confirm that `migrations/` needs no change: the column and the GIN index of migration `005` are sufficient, and an empty set is stored as SQL `NULL` (DB-001; research.md R3)
 
 ### Phase 2e: Frontend/Design System Review
 
@@ -71,17 +71,17 @@ Not applicable. There is no UI change.
 
 Each `It()` maps to one scenario, uses the text of plan.md § Testing Strategy, and has a comment with the spec path, user story, and scenario number. Use `Describe` → `Context` → `It`, a new database for each test, and only HTTP requests for the behavior under test.
 
-- [ ] T013 Create the shared fixture and request helpers in `tests/e2e/agent_service_requirements_support_test.go`: the shared cast of the spec, created through the Admin API, requests for the five operations, and a comparison of all other agent fields (SC-003)
-- [ ] T014 [P] Write scenarios 1.1–1.5, 2.1–2.4, and 3.1–3.3 in `tests/e2e/agent_service_requirements_test.go`; 1.1 checks one agent with `client_id` and one with `client_uris`, each with every other optional field set, 1.5 includes requests with an unknown agent UUID and an unknown service, 2.3 repeats the request 10 times and sends back a `GET` response with `null` scopes that a full replacement stored, and 3.3 checks the consent view of a user (SC-001, SC-003, SC-005)
-- [ ] T015 [P] Write scenarios 4.1–4.3 in `tests/e2e/agent_service_requirements_concurrency_test.go`; 4.1 sends 50 parallel changes for 50 services (SC-002)
-- [ ] T016 [P] Write scenarios 5.1–5.6 in `tests/e2e/agent_service_requirements_rules_test.go`; after each rejection, compare the stored agent with its earlier state (SC-004)
-- [ ] T017 [P] Write scenarios 6.1–6.3 in `tests/e2e/agent_service_requirements_audit_test.go` with the log capture of `tests/e2e/grant_diagnostics_test.go`; assert `actor`, the exact key set, that no record contains a rejected value from a request body, and that the rejection record contains no value from the request (FR-020, SC-006)
-- [ ] T018 Run the four new `tests/e2e/agent_service_requirements*_test.go` files with the backend E2E suite: 23 scenarios fail because the operations do not exist, and 6.3 passes because it protects existing behavior (Principle XIII)
-- [ ] T019 Compare the four journeys in `spec.md` with `contracts/admin-api.md` and the scenarios; correct any difference before implementation (Principle XIV)
+- [X] T013 Create the shared fixture and request helpers in `tests/e2e/agent_service_requirements_support_test.go`: the shared cast of the spec, created through the Admin API, requests for the five operations, and a comparison of all other agent fields (SC-003)
+- [X] T014 [P] Write scenarios 1.1–1.5, 2.1–2.4, and 3.1–3.3 in `tests/e2e/agent_service_requirements_test.go`; 1.1 checks one agent with `client_id` and one with `client_uris`, each with every other optional field set, 1.5 includes requests with an unknown agent UUID and an unknown service, 2.3 repeats the request 10 times and sends back a `GET` response with `null` scopes that a full replacement stored, and 3.3 checks the consent view of a user (SC-001, SC-003, SC-005)
+- [X] T015 [P] Write scenarios 4.1–4.3 in `tests/e2e/agent_service_requirements_concurrency_test.go`; 4.1 sends 50 parallel changes for 50 services (SC-002)
+- [X] T016 [P] Write scenarios 5.1–5.6 in `tests/e2e/agent_service_requirements_rules_test.go`; after each rejection, compare the stored agent with its earlier state (SC-004)
+- [X] T017 [P] Write scenarios 6.1–6.3 in `tests/e2e/agent_service_requirements_audit_test.go` with the log capture of `tests/e2e/grant_diagnostics_test.go`; assert `actor`, the exact key set, that no record contains a rejected value from a request body, and that the rejection record contains no value from the request (FR-020, SC-006)
+- [X] T018 Run the four new `tests/e2e/agent_service_requirements*_test.go` files with the backend E2E suite: 23 scenarios fail because the operations do not exist, and 6.3 passes because it protects existing behavior (Principle XIII)
+- [X] T019 Compare the four journeys in `spec.md` with `contracts/admin-api.md` and the scenarios; correct any difference before implementation (Principle XIV)
 
 ### Phase 2g: Observability Design [MANDATORY]
 
-- [ ] T020 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and confirm `contracts/observability.md`: one reused audit event, one rejection record, one failure record, two spans, no metric, and no new attribute key. Add the exception of its section 1 to `coding-standards/LOGGING.md` section 8, in the same pull request as T002, and state it in the pull request description (Principle XV)
+- [X] T020 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and confirm `contracts/observability.md`: one reused audit event, one rejection record, one failure record, two spans, no metric, and no new attribute key. Add the exception of its section 1 to `coding-standards/LOGGING.md` section 8, in the same pull request as T002, and state it in the pull request description (Principle XV)
 
 **Checkpoint**: The contract, the ADR, and all acceptance tests exist.
 
