@@ -575,6 +575,7 @@ var _ = Describe("Activity timeline", Label("built-frontend"), func() {
 			Eventually(entryInstants, activityWait, activityPolling).Should(Equal(instants))
 			Expect(activity.HorizontalOverflow(ctx)).To(BeEmpty())
 			Expect(activity.CutOffTexts(ctx)).To(BeEmpty())
+			screenshot("activity_narrow_viewport_loaded")
 
 			Expect(activity.SetViewport(ctx, 1024, 720)).To(Succeed())
 			Eventually(func() (bool, error) { return activity.IsNavigationLinkVisible(ctx, activityLink) }, activityWait, activityPolling).Should(BeTrue())
