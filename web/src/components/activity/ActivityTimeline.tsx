@@ -159,6 +159,14 @@ export function ActivityTimeline({
     if (status === previousStatus) return;
 
     if (previousStatus === 'loadingOlder') {
+      // Without a focused element, for example after its removal, the body is active.
+      const active = document.activeElement;
+      const userLeft =
+        active !== null &&
+        active !== document.body &&
+        !regionRef.current?.contains(active);
+      if (userLeft) return;
+
       if (firstNewRef.current) firstNewRef.current.focus({ preventScroll: true });
       else if (status === 'olderFailed') controlRef.current?.focus();
       else if (finalTextRef.current) finalTextRef.current.focus();

@@ -321,7 +321,8 @@ character as one space.
 - After older entries are added, the hook result names the first new entry. The timeline moves
   focus to its `li`, which has `tabIndex={-1}` (FE-005). After a failed request for older
   activity that keeps the entries, focus moves to "Try again". After a `401` or a change of the user,
-  the footer area is gone, and focus moves to the timeline region.
+  the footer area is gone, and focus moves to the timeline region. If the user moved focus out of
+  the timeline while the request was pending, focus does not move.
 - The explicit `role="list"` keeps the list semantics in Safari, which drops them for a list without
   markers. The lint rule `jsx-a11y/no-redundant-roles` reports it, so the element has one inline
   exception with this reason.

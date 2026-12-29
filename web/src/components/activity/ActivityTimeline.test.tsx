@@ -198,6 +198,35 @@ describe('ActivityTimeline', () => {
       expect(statusRegion()).toHaveTextContent(/^$/);
     });
 
+    it.each<[string, TimelineState]>([
+      [
+        'entries were added',
+        stateOf('end', { entries: entries(26), firstNewId: 'entry-25', addedCount: 1 }),
+      ],
+      ['the request failed', stateOf('olderFailed', { entries: entries(25) })],
+      ['nothing was added', stateOf('end', { entries: entries(25) })],
+      ['the entries were removed', stateOf('failed')],
+    ])('keeps the focus of a user who left the timeline when %s', (_name, next) => {
+      const page = (state: TimelineState) => (
+        <>
+          <a href="/sessions">Third-Party Sessions</a>
+          {timeline(state)}
+        </>
+      );
+      const { rerender } = render(page(ready));
+      button('Load older activity').focus();
+      rerender(page(loadingOlder));
+      const link = screen.getByRole('link', { name: 'Third-Party Sessions' });
+      link.focus();
+
+      rerender(page(next));
+
+      expect(link).toHaveFocus();
+      expect(statusRegion().textContent).toBe(
+        next.addedCount ? '1 older event loaded' : '',
+      );
+    });
+
     it.each<[TimelineStatus, string]>([
       ['end', 'No older activity'],
       ['limitReached', 'Showing your 200 most recent events. Older activity is not shown.'],
