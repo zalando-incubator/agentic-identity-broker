@@ -477,4 +477,106 @@ describe('AgentGrantDetailPage - Integration', () => {
       assertIdentity();
     }
   });
+
+  it('navigates to / when Go back is clicked on an expired session with no browser history', async () => {
+    const lengthSpy = vi.spyOn(window.history, 'length', 'get').mockReturnValue(1);
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    vi.mocked(consentApi.getAgentDetail).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    try {
+      render(
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/agents/test-agent?session_token=expired']}>
+            <Routes>
+              <Route path="/" element={<div>Delegations Home</div>} />
+              <Route path="/agents/:agentId" element={<AgentGrantDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>,
+      );
+
+      const goBackButton = await screen.findByRole('button', { name: 'Go back' });
+      fireEvent.click(goBackButton);
+
+      expect(await screen.findByText('Delegations Home')).toBeInTheDocument();
+      expect(backSpy).not.toHaveBeenCalled();
+    } finally {
+      lengthSpy.mockRestore();
+      backSpy.mockRestore();
+    }
+  });
+
+  it('navigates to / when Go back is clicked in a fresh tab whose only prior entry is about:blank', async () => {
+    const lengthSpy = vi.spyOn(window.history, 'length', 'get').mockReturnValue(2);
+    const stateSpy = vi.spyOn(window.history, 'state', 'get').mockReturnValue({ idx: 0 });
+    const referrerSpy = vi.spyOn(document, 'referrer', 'get').mockReturnValue('');
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    vi.mocked(consentApi.getAgentDetail).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    try {
+      render(
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/agents/test-agent?session_token=expired']}>
+            <Routes>
+              <Route path="/" element={<div>Delegations Home</div>} />
+              <Route path="/agents/:agentId" element={<AgentGrantDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>,
+      );
+
+      const goBackButton = await screen.findByRole('button', { name: 'Go back' });
+      fireEvent.click(goBackButton);
+
+      expect(await screen.findByText('Delegations Home')).toBeInTheDocument();
+      expect(backSpy).not.toHaveBeenCalled();
+    } finally {
+      lengthSpy.mockRestore();
+      stateSpy.mockRestore();
+      referrerSpy.mockRestore();
+      backSpy.mockRestore();
+    }
+  });
+
+  it('calls window.history.back when Go back is clicked on an expired session with prior SPA history', async () => {
+    const lengthSpy = vi.spyOn(window.history, 'length', 'get').mockReturnValue(2);
+    const stateSpy = vi.spyOn(window.history, 'state', 'get').mockReturnValue({ idx: 1 });
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    vi.mocked(consentApi.getAgentDetail).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    try {
+      render(
+        <ToastProvider>
+          <MemoryRouter initialEntries={['/agents/test-agent?session_token=expired']}>
+            <Routes>
+              <Route path="/" element={<div>Delegations Home</div>} />
+              <Route path="/agents/:agentId" element={<AgentGrantDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>,
+      );
+
+      const goBackButton = await screen.findByRole('button', { name: 'Go back' });
+      fireEvent.click(goBackButton);
+
+      expect(backSpy).toHaveBeenCalledOnce();
+      expect(screen.queryByText('Delegations Home')).not.toBeInTheDocument();
+    } finally {
+      lengthSpy.mockRestore();
+      stateSpy.mockRestore();
+      backSpy.mockRestore();
+    }
+  });
 });

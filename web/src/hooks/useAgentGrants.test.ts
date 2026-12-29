@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, describe, expect, it } from 'vitest';
-import { apiClient } from '../services/api/client';
+import { apiClient } from '@services/api/client';
 import { useAgentGrants } from './useAgentGrants';
 
 const originalAdapter = apiClient.defaults.adapter;

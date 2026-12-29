@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { SessionSummary } from '../services/api/sessions';
 import { sessionsApi } from '../services/api/sessions';
-import { isApiError } from '../services/api/client';
+import { isApiError } from '@services/api/client';
 import { extractApiError } from '../utils/api';
 
 interface UseSessionsState {

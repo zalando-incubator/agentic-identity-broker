@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it } from 'vitest';
-import { apiClient } from '../services/api/client';
+import { apiClient } from '@services/api/client';
 import { useApproval } from './useApproval';
 
 const originalAdapter = apiClient.defaults.adapter;

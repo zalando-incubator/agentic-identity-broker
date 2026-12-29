@@ -14,7 +14,7 @@ import type {
   GrantResult,
 } from '../types/consent';
 import { consentApi } from '../services/api/consent';
-import { isApiError } from '../services/api/client';
+import { isApiError } from '@services/api/client';
 import { extractApiError } from '../utils/api';
 
 interface UseToggleGrantState {

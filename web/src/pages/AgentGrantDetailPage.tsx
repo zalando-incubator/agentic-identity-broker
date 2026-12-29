@@ -606,7 +606,21 @@ export function AgentGrantDetailPage() {
           />
           <InlineError
             error="Your authorization session has expired. Please go back and restart the authorization flow."
-            onRetry={() => window.history.back()}
+            onRetry={() => {
+              const state: unknown = window.history.state;
+              const historyIdx =
+                typeof state === 'object' &&
+                state !== null &&
+                'idx' in state &&
+                typeof (state as { idx: unknown }).idx === 'number'
+                  ? (state as { idx: number }).idx
+                  : 0;
+              if (window.history.length > 1 && (historyIdx > 0 || document.referrer !== '')) {
+                window.history.back();
+              } else {
+                navigate('/');
+              }
+            }}
             retryLabel="Go back"
           />
         </div>
