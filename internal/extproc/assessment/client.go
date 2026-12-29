@@ -49,6 +49,8 @@ type decisionLevel struct {
 	Description string `json:"description"`
 }
 
+var errCredentialNotReadable = errors.New("credential of the decision endpoint is not readable")
+
 type modelClient struct {
 	http       *http.Client
 	settings   config.AssessmentConfig
@@ -111,7 +113,11 @@ func (c *modelClient) ask(ctx context.Context, document []byte) modelResult {
 func (c *modelClient) exchange(ctx context.Context, document []byte) modelResult {
 	request, err := c.newRequest(ctx, document)
 	if err != nil {
-		return c.failed(StatusUnavailable, ReasonEndpoint, false)
+		reason := ReasonEndpoint
+		if errors.Is(err, errCredentialNotReadable) {
+			reason = ReasonCredential
+		}
+		return c.failed(StatusUnavailable, reason, false)
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
@@ -152,7 +158,7 @@ func (c *modelClient) newRequest(ctx context.Context, document []byte) (*http.Re
 	if c.settings.CredentialFile != "" {
 		credential, err := config.ReadAssessmentCredential(c.settings.CredentialFile)
 		if err != nil {
-			return nil, err
+			return nil, errCredentialNotReadable
 		}
 		request.Header.Set("Authorization", "Bearer "+credential)
 	}
@@ -162,6 +168,9 @@ func (c *modelClient) newRequest(ctx context.Context, document []byte) (*http.Re
 func (c *modelClient) exchangeFailed(err error) modelResult {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return c.failed(StatusTimeout, "", true)
+	}
+	if errors.Is(err, context.Canceled) {
+		return c.failed(StatusUnavailable, ReasonCanceled, true)
 	}
 	return c.failed(StatusUnavailable, ReasonEndpoint, true)
 }

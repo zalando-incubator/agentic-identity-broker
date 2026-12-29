@@ -19,6 +19,7 @@ type Assessor struct {
 	store       *Store
 	client      *modelClient
 	instruments instruments
+	logger      *slog.Logger
 }
 
 // NewAssessor builds the assessor for the authorization configuration of cfg. In the mode
@@ -35,7 +36,7 @@ func NewAssessor(ctx context.Context, cfg *config.Config, logger *slog.Logger) (
 		"event", "assessment.question_set.loaded",
 		"question_count", len(settings.Questions),
 		"mode", string(settings.Mode))
-	assessor := &Assessor{settings: settings, evaluation: cfg.Authorization.EvaluationTimeout}
+	assessor := &Assessor{settings: settings, evaluation: cfg.Authorization.EvaluationTimeout, logger: logger}
 	if !settings.Enabled() {
 		return assessor, nil
 	}
@@ -135,7 +136,21 @@ func (a *Assessor) Assess(ctx context.Context, call Call) *Attempt {
 	if result.sent {
 		a.instruments.recordModelRequest(ctx, result.assessment.Status, time.Since(attempt.started))
 	}
+	a.logFailure(ctx, result)
 	return attempt
+}
+
+// logFailure records that the policy gets no answers because the model request failed. The record
+// has no cause, because an error text can contain the URL of the endpoint.
+func (a *Assessor) logFailure(ctx context.Context, result modelResult) {
+	kind := string(result.reason)
+	if result.assessment.Status == StatusTimeout {
+		kind = string(StatusTimeout)
+	}
+	if kind == "" || result.reason == ReasonCanceled {
+		return
+	}
+	a.logger.WarnContext(ctx, "assessment model request failed", "event", "assessment.model_request.failed", "error_kind", kind)
 }
 
 // Context returns the context for the work that belongs to the attempt.

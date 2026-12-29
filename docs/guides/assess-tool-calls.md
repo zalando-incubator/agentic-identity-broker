@@ -88,8 +88,14 @@ person. A policy cannot disable one.
 - The policy asked for the assessment and returned `allow`.
 - The status of the assessment is `complete`.
 - No permanent denial of the user applies to the tool.
+- The user did not deny the identical call before. A call is identical if it has the same tool and
+  the same arguments.
 
 If a condition is false, the call waits for a person or is denied.
+
+ExtProc does not assess a call in a JSON-RPC batch. In the `guidance` and `auto_approve` modes, it
+denies a batch if your policy asked for the assessment of a call in it and returned `allow`. The
+agent must send the call as a standalone request.
 
 ## Describe your organization
 
@@ -270,9 +276,9 @@ default state(_) := "unclear"
 | `complete` | Each question has a valid answer. |
 | `incomplete` | The response is not valid, or an answer is refused, missing, or not valid. |
 | `timeout` | The model did not answer in `request_timeout`. |
-| `unavailable` | The endpoint gave an error, or this instance has 64 model requests in progress. |
+| `unavailable` | The endpoint gave an error, ExtProc could not read `credential_file`, this instance has 64 model requests in progress, or the agent canceled the call. |
 | `context_too_large` | The definition or the full data is larger than its limit. |
-| `definition_missing` | The agent did not list the tool through this ExtProc instance, or ExtProc could not read the last listing of the server or the definition of the tool in it. |
+| `definition_missing` | The agent did not list the tool through this ExtProc instance with its current access (see [Find the outcome of a call](#find-the-outcome-of-a-call)), or ExtProc could not read the last listing of the server or the definition of the tool in it. |
 | `not_required` | A person decided before, or a pending approval of the same call exists. Return `approval_required`, so that this decision applies. |
 | `not_applicable` | The mode is `guidance` or `auto_approve`, and the request is not a standalone MCP tool call. |
 | `disabled` | The mode is `disabled`, or this is the evaluation that applies in the `shadow` mode. |
@@ -362,15 +368,18 @@ evaluation with an assessment, the record also has `assessment_mode`, `assessmen
 | `guidance` or `auto_approve` | `ok` | Each action apart from `allow` and `approval_required` | Each value | Denied |
 | `guidance` or `auto_approve` | `ok` | `approval_required` | `not_required` | The earlier decision of a person applies, or the call waits for the pending approval |
 | `guidance` or `auto_approve` | `ok` | `approval_required` | Each other value | Waits for a person |
-| `guidance` | `ok` | `allow` | Each value | Waits for a person |
-| `auto_approve` | `ok` | `allow` | Not `complete` | Waits for a person |
+| `guidance` or `auto_approve` | `ok` | `allow` | `not_required` | The earlier decision of a person applies, or the call waits for the pending approval |
+| `guidance` or `auto_approve` | `ok` | `allow` | `not_applicable` | Denied for a tool call in a batch. The result applies for each other request. |
+| `guidance` | `ok` | `allow` | Each other value | Waits for a person |
+| `auto_approve` | `ok` | `allow` | Each other value apart from `complete` | Waits for a person |
 | `auto_approve` | `ok` | `allow` | `complete` | Proceeds without a person |
 
 A call that waits for a person is denied if ExtProc cannot create the pending approval.
 
-In three cases, the record looks like the last row, but the call did not proceed without a person:
+In four cases, the record looks like the last row, but the call did not proceed without a person:
 
 - A permanent denial of the user applied. ExtProc denied the call.
+- The user denied the identical call before. The call waits for a person.
 - The approval state was stale, and ExtProc could not read it from the broker before the forward.
   The call went to the approval path.
 - The delegation permit expired before the forward. The call got HTTP 503.
@@ -379,8 +388,22 @@ To find these cases, use `assessment.outcome` of the span `extproc.assessment` o
 `extproc.assessment.requests`. It has the path that ExtProc selected: `automatic_approval`,
 `human_review`, `denied`, or `allowed`.
 
+If ExtProc gets no answers, or cannot read the approval state, it writes a warning with the cause
+in `error_kind`:
+
+| `event` | `error_kind` |
+|---|---|
+| `assessment.model_request.failed` | `timeout`, `endpoint`, `credential`, or `concurrency_limited` |
+| `extproc.approval.read_failed` | `rate_limited`, `timeout`, `outdated_state`, or `unavailable` |
+
 If many assessments have the status `definition_missing`, make sure that your agents list the
-tools through the same ExtProc instance after a restart.
+tools again through the same ExtProc instance. ExtProc keeps definitions in memory only. An agent
+must list the tools again in these cases:
+
+- ExtProc restarted.
+- The user changed the grant of the agent, if `grant_context` is enabled.
+- ExtProc exchanged the token again, if `grant_context` is disabled. This occurs at the latest
+  after `cache.max_ttl`.
 
 ## Mask the OPA decision log
 
@@ -422,6 +445,9 @@ it.
   assesses at that time can still proceed without a person, for up to `request_timeout` plus
   `evaluation_timeout`. If ExtProc does not have the denial yet, the user can also get an approval
   request for a tool that they denied.
+- A denial of one call applies only to the same arguments. ExtProc can approve a call of the same
+  tool with other arguments, also after the user revoked a permanent approval. Only a permanent
+  denial stops each call of the tool.
 - An approval identifies a tool by its name, without the MCP server. If two servers have a tool
   with one name, an approval can apply to the call of the other server.
 - A stored approval does not cover a call with an argument that the user did not review. If a

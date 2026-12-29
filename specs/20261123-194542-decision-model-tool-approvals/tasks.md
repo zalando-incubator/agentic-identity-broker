@@ -259,7 +259,7 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 - [X] T102 Make sure that each task and each change refers to a requirement of `spec.md`. Make sure that no change is unrelated to the feature (Feature Scope).
 - [X] T103 Make sure that `ARCHITECTURE.md` has the glossary terms and the trust boundary. Make sure that the ADR of T014 is Accepted, names the decisions that it supersedes, and agrees with the code. Make sure that `examples/config/README.md` refers to each new example. Make sure that the PR description records the stakeholder re-confirmation of the amended contracts and explicit maintainer approval of the scoped Principle VII exception for YAML-only `authorization.assessment.questions` (T020, T132). Make sure that the Helm chart has no key of the feature, because it does not deploy ExtProc (`adrs/011-extproc-standalone-binary.md`, Principles II, V, VII).
 - [X] T104 Make sure that the feature diff has no change under `api/`, `docs/api/`, `migrations/`, `internal/adapters/`, `internal/domain/storage/` apart from T002a, and `web/` (API-001, API-005, DB-001, FR-038, D-16). The files of T137 are the only exception. Make sure that the approvals of T020 and T132 are in the pull request (Principles IV, IX, X).
-- [X] T105 Make sure that `tests/e2e/extproc/tool_assessment_test.go` contains exactly 20 cases, one for each scenario. Each case has its scenario identifier, and no case is pending or skipped. The case of T056b is in its own file and is not a scenario case (Principle XIII).
+- [X] T105 Make sure that `tests/e2e/extproc/tool_assessment_test.go` contains exactly 22 cases, one for each scenario. Each case has its scenario identifier, and no case is pending or skipped. The case of T056b is in its own file and is not a scenario case (Principle XIII).
 - [X] T105a Make sure that each journey of `spec.md` refers to its scenarios. Make sure that the configuration, the HTTP exchanges, and the default question set agree with the requirements, the contracts, and the code (Principle XIV).
 
 ### Stored approvals and reviewed arguments (added 2026-12-27)
@@ -272,6 +272,12 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 - [X] T139 Write failing tests, then deny a `tools/call` request with arguments that are not an object, and a tool name or arguments with invalid UTF-8 or an unpaired surrogate, in each mode and before the policy evaluation (FR-016). Update `docs/guides/token-exchange-gateway.md`.
 - [X] T140 Write failing tests, then give the status `timeout` to answers whose validation ends after the deadline (D-04).
 - [X] T141 Write failing tests, then ignore an unfinished event and a server request with the same identifier in a `tools/list` response (FR-013).
+- [X] T142 Write failing tests, then deny a batch if the policy asked for the assessment of a tool call in it and returned `allow` (FR-065, US4.5).
+- [X] T143 Write failing tests, then send the identical call to a person after a denial that is not permanent (FR-064, US4.4).
+- [X] T144 Write failing tests, then read the broker before the gate creates a pending approval if the gate has no confirmed miss (FR-042, D-15).
+- [X] T145 Write failing tests, then record failed model requests and failed approval reads, and record a canceled call and an unreadable credential file with their own reasons (`contracts/observability.md`).
+- [X] T146 Correct the text of `params_pattern` in `api/enduser/openapi.yaml`, the contracts, the ADRs, the guide, the assurance case, `ARCHITECTURE.md`, and `internal/extproc/AGENTS.md` (FR-041 to FR-044, FR-063).
+- [X] T147 Add the journey of FR-063 with the real broker to `tests/e2e/extproc_approval_journey_test.go`. Run US3.3 in the `auto_approve` mode with the call of US3.1.
 
 ### Implementation phase verification
 

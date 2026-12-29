@@ -339,7 +339,7 @@ func (g listingGate) Apply(ctx context.Context, invocation approval.Invocation, 
 	return g.Evaluate(ctx, invocation)
 }
 
-func (listingGate) PermanentDenial(context.Context, approval.Invocation, time.Duration) approval.Denial {
+func (listingGate) Denial(context.Context, approval.Invocation, time.Duration) approval.Denial {
 	return approval.DenialUnknown
 }
 

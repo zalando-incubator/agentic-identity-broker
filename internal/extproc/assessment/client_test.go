@@ -227,7 +227,9 @@ func TestClient_Deadline(t *testing.T) {
 		double := newDecisionDouble(t, beforeHeaders)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		assert.Equal(t, StatusUnavailable, newTestClient(t, double.URL, nil).ask(ctx, []byte("{}")).assessment.Status)
+		result := newTestClient(t, double.URL, nil).ask(ctx, []byte("{}"))
+		assert.Equal(t, StatusUnavailable, result.assessment.Status)
+		assert.Equal(t, ReasonCanceled, result.reason)
 	})
 }
 
@@ -260,7 +262,7 @@ func TestClient_ReadsTheCredentialForEachRequest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			result := request()
 			assert.Equal(t, StatusUnavailable, result.assessment.Status)
-			assert.Equal(t, ReasonEndpoint, result.reason)
+			assert.Equal(t, ReasonCredential, result.reason)
 			assert.False(t, result.sent)
 			assert.Len(t, double.recorded(), sent)
 		})

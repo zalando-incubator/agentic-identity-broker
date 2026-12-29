@@ -14,15 +14,18 @@ import (
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 )
 
+const reasonAssessmentNeedsStandaloneCall = "assessed tool calls must be re-issued as standalone requests"
+
 // AssessmentGate gives an assessed call its approval steps one by one.
 type AssessmentGate interface {
 	// Find reads the approval state of a call before its assessment.
 	Find(context.Context, approval.Invocation) approval.Finding
-	// Apply decides a call that goes to a person. It uses only the held approval state.
+	// Apply decides a call that goes to a person. It uses the held approval state, and reads the
+	// broker before a pending approval only if Find did not.
 	Apply(context.Context, approval.Invocation, approval.Finding) approval.Outcome
-	// PermanentDenial looks for a permanent denial before an automatic approval. It reads stale
-	// state again only inside the budget.
-	PermanentDenial(ctx context.Context, invocation approval.Invocation, budget time.Duration) approval.Denial
+	// Denial looks for a denial that applies to the call before an automatic approval. It reads
+	// stale state again only inside the budget.
+	Denial(ctx context.Context, invocation approval.Invocation, budget time.Duration) approval.Denial
 }
 
 // WithAssessment gives policies the answers of assessor. It requires an authorizer and a gate. An
@@ -50,6 +53,17 @@ func (s *Server) notAssessed(ctx context.Context) context.Context {
 		evaluation = s.assessor.NewDisabledEvaluation()
 	}
 	return assessment.WithEvaluation(ctx, evaluation)
+}
+
+// skipsAssessment reports whether decision lets a tool call of a batch proceed although the policy
+// asked for its assessment. A batch gets none, and a policy cannot disable the conditions for an
+// automatic approval, so the call must not proceed. ctx is the context of the evaluation.
+func (s *Server) skipsAssessment(ctx context.Context, input authorization.OPAInput, decision *authorization.OPADecision) bool {
+	if !s.assessmentEnabled() || s.assessor.Mode() == extprocconfig.AssessmentModeShadow {
+		return false
+	}
+	mcp, _ := input["mcp"].(map[string]any)
+	return mcp["method"] == "tools/call" && decision.Action == authorization.ActionAllow && assessment.EvaluationFromContext(ctx).Called()
 }
 
 // toolCall is a standalone MCP tool call that the policy can have assessed.
@@ -141,14 +155,16 @@ func (s *Server) processAssessedCall(ctx context.Context, logger *slog.Logger, s
 			}
 			return policyResult(decision, evaluation)
 		},
-		PermanentDenial: func(ctx context.Context) assessment.DenialState {
+		Denial: func(ctx context.Context) assessment.DenialState {
 			var budget time.Duration
 			if attempt != nil {
 				budget = attempt.ReadBudget(s.cfg.ToolApprovals.RequestTimeout)
 			}
-			switch s.assessmentGate.PermanentDenial(ctx, call.invocation, budget) {
-			case approval.DenialPresent:
-				return assessment.DenialPresent
+			switch s.assessmentGate.Denial(ctx, call.invocation, budget) {
+			case approval.DenialPermanent:
+				return assessment.DenialPermanent
+			case approval.DenialOfCall:
+				return assessment.DenialOfCall
 			case approval.DenialAbsent:
 				return assessment.DenialAbsent
 			case approval.DenialUnknown:

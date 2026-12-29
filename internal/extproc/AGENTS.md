@@ -136,6 +136,7 @@ Some agentgateway scenarios use Docker and `Ordered` to share the expensive cont
 | `Exchanger` interface | Port: `Exchange(ctx, subjectToken, resourceURI string) (ExchangeResult, error)`, `ExchangeBound(ctx, subjectToken, resourceURI, observed *ExchangeResult, ExchangeResultBinding)` + `Shutdown()` |
 | `ExchangeResultBinding` | Human permit: principal, agent UUID, sorted, de-duplicated resource scopes and parsed grant-update instant. Agent permit: subject category, agent UUID, scopes and Grant Revision `(GrantID, Version)`, no principal. Exchange identities must match; an absent category from an older broker compares as `human` |
 | `ApprovalGate` interface | Port: `Evaluate(context.Context, approval.Invocation) approval.Outcome` |
+| `AssessmentGate` interface | Port for assessed calls: `Find` (before the model request), `Denial` (before an automatic forward), `Apply` (approval path). `approval.Gate` implements it and `ApprovalGate` |
 | `PermitResolver` interface | Port: `Resolve(ctx, subjectToken, resourceURI) (grantcontext.Result, hit bool, error)` + `Shutdown()` (ADR 048) |
 | `Server` struct | Implements `ExternalProcessorServer`. Fields: `cfg`, `exchanger`, `authorizer`, `approvalGate`, optional `grantContextResolver`, `logger` |
 | `NewServer(cfg, exchanger, logger)` | Constructor with OPA and approval handling disabled |
@@ -293,7 +294,10 @@ Read `adrs/036-extproc-approval-cache-and-gate.md` and the Feature 026 contracts
 - Replace full snapshots on `200`. Refresh confirmation time on `304`.
 - Keep one long-poll loop per instance, with active session IDs.
 - Enforce `tool_approvals.max_staleness` and reject older targeted ETags.
-- Require a successful authoritative read before approval creation after a cache miss.
+- Require a successful authoritative read before approval creation after a cache miss. A held match that no longer applies is not a confirmed miss, thus `Gate.Apply` reads again.
+- Let a stored approval cover only calls whose argument names the user reviewed (`adrs/20261227-072128-approval-covers-reviewed-arguments.md`).
+- Before an automatic forward, `Gate.Denial` finds a permanent denial of the tool and a denial of the identical call. Stale state is unknown, never the absence of a denial (`adrs/20261124-212043-decision-model-assessment.md`).
+- Deny a batch if the policy asked for the assessment of a tool call in it and returned `allow`, apart from the modes `disabled` and `shadow`.
 - Deny failed or malformed reads. Do not treat them as confirmed misses.
 - Reserve `once` approvals locally. Forward only after the consume endpoint returns `200`.
 - Release reservations on consume failure.

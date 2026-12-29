@@ -36,15 +36,15 @@ func TestRule(t *testing.T) {
 			Ruling{Outcome: OutcomeHumanReview, Description: "Share outside", RiskLevel: "critical"}, []string{"permit", "evaluate", "permit"}},
 		"allow with each condition": {auto, allow, nil, DenialAbsent, never,
 			Ruling{Outcome: OutcomeAutomaticApproval, Description: "Share inside", RiskLevel: "low"}, []string{"permit", "evaluate", "denial", "permit"}},
-		"allow with a permanent denial": {auto, allow, nil, DenialPresent, never,
+		"allow with a permanent denial": {auto, allow, nil, DenialPermanent, never,
 			Ruling{Outcome: OutcomeDenied, Reasons: []string{"tool permanently denied"}, Description: "Share inside", RiskLevel: "low"}, []string{"permit", "evaluate", "denial"}},
 		"allow with a false condition": {guidance, allow, nil, DenialAbsent, never,
 			Ruling{Outcome: OutcomeHumanReview, Description: "Share inside", RiskLevel: "low"}, []string{"permit", "evaluate", "permit"}},
 		"allow with a false condition and no approval context": {guidance, PolicyResult{Action: ActionAllow, Called: true}, nil, DenialAbsent, never,
 			Ruling{Outcome: OutcomeHumanReview}, []string{"permit", "evaluate", "permit"}},
-		"allow without the function in guidance": {guidance, plainAllow, nil, DenialPresent, never,
+		"allow without the function in guidance": {guidance, plainAllow, nil, DenialPermanent, never,
 			Ruling{Outcome: OutcomeAllowed}, []string{"permit", "evaluate", "permit"}},
-		"allow without the function in auto approve": {auto, plainAllow, nil, DenialPresent, never,
+		"allow without the function in auto approve": {auto, plainAllow, nil, DenialPermanent, never,
 			Ruling{Outcome: OutcomeAllowed}, []string{"permit", "evaluate", "permit"}},
 		"unknown action": {auto, PolicyResult{Action: "ciba_required", Called: true}, nil, DenialAbsent, never,
 			Ruling{Outcome: OutcomeDenied}, []string{"permit", "evaluate"}},
@@ -58,7 +58,7 @@ func TestRule(t *testing.T) {
 			Ruling{Outcome: OutcomeDenied, PermitExpired: true}, []string{"permit", "evaluate", "permit"}},
 		"shadow applies the used approval result": {shadow, allow, &review, DenialAbsent, never,
 			Ruling{Outcome: OutcomeHumanReview, Description: "Share outside", RiskLevel: "critical"}, []string{"permit", "evaluate", "permit"}},
-		"shadow applies the used allow result": {shadow, deny, &allow, DenialPresent, never,
+		"shadow applies the used allow result": {shadow, deny, &allow, DenialPermanent, never,
 			Ruling{Outcome: OutcomeAllowed, Description: "Share inside", RiskLevel: "low"}, []string{"permit", "evaluate", "permit"}},
 		"shadow applies the used denial": {shadow, allow, &deny, DenialAbsent, never,
 			Ruling{Outcome: OutcomeDenied, Reasons: []string{"not permitted"}}, []string{"permit", "evaluate"}},
@@ -83,7 +83,7 @@ func TestRule(t *testing.T) {
 					steps = append(steps, "evaluate")
 					return tt.result
 				},
-				PermanentDenial: func(context.Context) DenialState {
+				Denial: func(context.Context) DenialState {
 					steps = append(steps, "denial")
 					return tt.denial
 				},

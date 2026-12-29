@@ -691,7 +691,7 @@ tool_name    := identifier | identifier ".*"   # wildcard suffix
 | `issues.*` | `issues.create`, `issues.update`, `issues.close`, etc. | Broad permanent approval |
 | `*` | Any tool | "Trust this agent fully" (within permission set boundary) |
 
-**Matching in ExtProc**: When a tool call arrives, ExtProc checks existing approvals by matching the concrete tool invocation `(tool_name, params)` against stored patterns. The most specific match wins. A permanent approval for `create_pull_request(repo=acme/*)` matches `create_pull_request(repo=acme/app, title="Fix bug")` because unspecified parameters are unconstrained.
+**Matching in ExtProc**: When a tool call arrives, ExtProc checks existing approvals by matching the concrete tool invocation `(tool_name, params)` against stored patterns. The most specific match wins. A permanent approval for `create_pull_request(repo=acme/*)` matches `create_pull_request(repo=acme/app, title="Fix bug")` if the user reviewed a call with `title`, because a reviewed parameter that the pattern does not constrain can have any value. The approval does not cover a call with a parameter that the user did not review.
 
 **Browser-owned scope**: The broker derives `tool_pattern` as an exact escaped matcher for the reviewed tool name. Browser users cannot edit it. Users can edit only `params_pattern` for session and permanent approvals.
 

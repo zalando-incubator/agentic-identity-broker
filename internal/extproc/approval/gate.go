@@ -45,6 +45,7 @@ type Gate struct {
 	cache           *Cache
 	broker          Broker
 	decisionCounter metric.Int64Counter
+	logger          *slog.Logger
 }
 
 func NewGate(cache *Cache, broker Broker, logger *slog.Logger) *Gate {
@@ -57,7 +58,7 @@ func NewGate(cache *Cache, broker Broker, logger *slog.Logger) *Gate {
 	if err != nil {
 		logger.Warn("failed to create approval gate decision counter instrument", "error", err)
 	}
-	return &Gate{cache: cache, broker: broker, decisionCounter: decisionCounter}
+	return &Gate{cache: cache, broker: broker, decisionCounter: decisionCounter, logger: logger}
 }
 
 func (g *Gate) Evaluate(ctx context.Context, invocation Invocation) Outcome {
@@ -67,7 +68,7 @@ func (g *Gate) Evaluate(ctx context.Context, invocation Invocation) Outcome {
 			held, found = g.applyHeld(ctx, invocation)
 			return found
 		}
-		found, failure := g.find(ctx, invocation, applyHeld, applyHeld)
+		found, _, failure := g.find(ctx, invocation, applyHeld, applyHeld)
 		switch {
 		case failure != nil:
 			return *failure
@@ -102,7 +103,9 @@ func (g *Gate) observe(ctx context.Context, decide func(context.Context) Outcome
 // Finding is what the approval state shows about a call before its assessment.
 type Finding struct {
 	// Exists reports a decision that applies to the call, or a pending approval of the same call.
-	Exists  bool
+	Exists bool
+	// read reports that a broker read confirmed the finding. A match in the held state needs none.
+	read    bool
 	failure *Outcome
 }
 
@@ -115,34 +118,43 @@ func (g *Gate) Find(ctx context.Context, invocation Invocation) Finding {
 		_, matched := g.cache.Peek(invocation.Identity, invocation.AgentSessionID, invocation.ToolName, invocation.Arguments)
 		return matched
 	}
-	exists, failure := g.find(ctx, invocation, decided, func() bool {
+	exists, read, failure := g.find(ctx, invocation, decided, func() bool {
 		return decided() || g.cache.HasPending(invocation.Identity, invocation.ToolName, invocation.Arguments)
 	})
-	return Finding{Exists: exists, failure: failure}
+	return Finding{Exists: exists, read: read, failure: failure}
 }
 
-// Apply decides a call that Find examined. It does not read the broker again: it matches the call
-// against the held state, and creates a pending approval only if nothing applies.
+// Apply decides a call that Find examined. It matches the call against the held state, and creates
+// a pending approval only if nothing applies. It reads the broker only if Find did not: a match that
+// no longer applies is not a confirmed miss.
 func (g *Gate) Apply(ctx context.Context, invocation Invocation, finding Finding) Outcome {
 	return g.observe(ctx, func(ctx context.Context) Outcome {
 		if finding.failure != nil {
 			return *finding.failure
 		}
 		// Match ignores stale state, but a permanent denial applies in each state.
-		if g.cache.PermanentDenial(invocation.Identity, invocation.ToolName) == DenialPresent {
+		if g.cache.Denial(invocation.Identity, invocation.ToolName, invocation.Arguments) == DenialPermanent {
 			return Outcome{Reason: reasonPermanentlyDenied}
 		}
 		if held, found := g.applyHeld(ctx, invocation); found {
 			return held
 		}
+		if !finding.read {
+			if err := g.refresh(ctx, invocation); err != nil {
+				return refreshFailed(err)
+			}
+			if held, found := g.applyHeld(ctx, invocation); found {
+				return held
+			}
+		}
 		return g.createPending(ctx, invocation)
 	})
 }
 
-// PermanentDenial looks for a permanent denial of the tool. For stale state, it reads the broker
-// one time, and only inside budget.
-func (g *Gate) PermanentDenial(ctx context.Context, invocation Invocation, budget time.Duration) Denial {
-	denial := g.cache.PermanentDenial(invocation.Identity, invocation.ToolName)
+// Denial looks for a denial that applies to the call. For stale state, it reads the broker one time,
+// and only inside budget.
+func (g *Gate) Denial(ctx context.Context, invocation Invocation, budget time.Duration) Denial {
+	denial := g.cache.Denial(invocation.Identity, invocation.ToolName, invocation.Arguments)
 	if denial != DenialUnknown || budget <= 0 {
 		return denial
 	}
@@ -151,7 +163,7 @@ func (g *Gate) PermanentDenial(ctx context.Context, invocation Invocation, budge
 	if err := g.refresh(ctx, invocation); err != nil {
 		return DenialUnknown
 	}
-	denial = g.cache.PermanentDenial(invocation.Identity, invocation.ToolName)
+	denial = g.cache.Denial(invocation.Identity, invocation.ToolName, invocation.Arguments)
 	// A read can succeed after its deadline. A denial that it returned still applies.
 	if denial == DenialAbsent && ctx.Err() != nil {
 		return DenialUnknown
@@ -159,43 +171,65 @@ func (g *Gate) PermanentDenial(ctx context.Context, invocation Invocation, budge
 	return denial
 }
 
-// find reports whether the state has a match for the call. It returns a failure if the state
-// cannot settle that question. held examines the cache, and current examines it after a broker read.
-func (g *Gate) find(ctx context.Context, invocation Invocation, held, current func() bool) (found bool, failure *Outcome) {
+// find reports whether the state has a match for the call, and whether it read the broker for that.
+// It returns a failure if the state cannot settle that question. held examines the cache, and
+// current examines it after a broker read.
+func (g *Gate) find(ctx context.Context, invocation Invocation, held, current func() bool) (found, read bool, failure *Outcome) {
 	if g == nil || g.cache == nil || g.broker == nil {
-		return false, &Outcome{Reason: "approval gate unavailable"}
+		return false, false, &Outcome{Reason: "approval gate unavailable"}
 	}
 	if !invocation.Identity.Valid() {
-		return false, &Outcome{Reason: "approval identity unavailable"}
+		return false, false, &Outcome{Reason: "approval identity unavailable"}
 	}
 	if strings.TrimSpace(invocation.SubjectToken) == "" {
-		return false, &Outcome{Reason: "approval subject token unavailable"}
+		return false, false, &Outcome{Reason: "approval subject token unavailable"}
 	}
 
 	g.cache.RecordSession(invocation.AgentSessionID)
 	if held() {
-		return true, nil
+		return true, false, nil
 	}
 	if err := g.refresh(ctx, invocation); err != nil {
-		if isRateLimited(err) {
-			return false, &Outcome{Reason: "approval state could not be refreshed — broker rate limit; retry shortly"}
-		}
-		return false, &Outcome{Reason: "approval state could not be refreshed"}
+		outcome := refreshFailed(err)
+		return false, false, &outcome
 	}
-	return current(), nil
+	return current(), true, nil
+}
+
+func refreshFailed(err error) Outcome {
+	if isRateLimited(err) {
+		return Outcome{Reason: "approval state could not be refreshed — broker rate limit; retry shortly"}
+	}
+	return Outcome{Reason: "approval state could not be refreshed"}
 }
 
 var errOutdatedState = errors.New("broker returned approval state older than the held state")
 
+// refresh reads the approval state of the principal. It records each failure here, because a call
+// can continue without the state and its caller then gets no reason.
 func (g *Gate) refresh(ctx context.Context, invocation Invocation) error {
 	pairs, etag, err := g.broker.Read(ctx, invocation.Identity.Principal, g.cache.ActiveSessions())
-	if err != nil {
-		return err
+	if err == nil && !g.cache.ReplaceForPrincipal(invocation.Identity.Principal, pairs, etag) {
+		err = errOutdatedState
 	}
-	if !g.cache.ReplaceForPrincipal(invocation.Identity.Principal, pairs, etag) {
-		return errOutdatedState
+	if err != nil && !errors.Is(err, context.Canceled) {
+		g.logger.WarnContext(ctx, "approval state could not be read", "event", "extproc.approval.read_failed", "error_kind", readErrorKind(err))
 	}
-	return nil
+	return err
+}
+
+// readErrorKind classifies a failed read. The cause can contain the principal in the request URL.
+func readErrorKind(err error) string {
+	switch {
+	case isRateLimited(err):
+		return "rate_limited"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, errOutdatedState):
+		return "outdated_state"
+	default:
+		return "unavailable"
+	}
 }
 
 func (g *Gate) applyHeld(ctx context.Context, invocation Invocation) (Outcome, bool) {

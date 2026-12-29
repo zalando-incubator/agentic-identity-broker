@@ -843,7 +843,8 @@ func (s *Server) processRequestBodyBatch(ctx context.Context, state *requestStat
 				return response
 			}
 		}
-		decision, evalErr := s.authorizer.Evaluate(s.notAssessed(ctx), opaInput)
+		evaluationCtx := s.notAssessed(ctx)
+		decision, evalErr := s.authorizer.Evaluate(evaluationCtx, opaInput)
 		if evalErr != nil {
 			logDiagnostic(ctx, logger.With("index", i), slog.LevelError, "opa evaluation error for batch element — denying", NewDiagnostic(StageClientAuthorization, DetailPolicyEvaluationFailed))
 			denied = true
@@ -861,6 +862,9 @@ func (s *Server) processRequestBodyBatch(ctx context.Context, state *requestStat
 			} else {
 				denyReasons = append(denyReasons, "access denied")
 			}
+		} else if s.skipsAssessment(evaluationCtx, opaInput, decision) {
+			denied = true
+			denyReasons = append(denyReasons, reasonAssessmentNeedsStandaloneCall)
 		}
 	}
 

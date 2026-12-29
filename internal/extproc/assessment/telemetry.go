@@ -24,8 +24,12 @@ const (
 type UnavailableReason string
 
 const (
-	// ReasonEndpoint means that the credential was not readable, that the exchange with the decision endpoint failed, or that the response was not usable.
+	// ReasonEndpoint means that the exchange with the decision endpoint failed, or that the response was not usable.
 	ReasonEndpoint UnavailableReason = "endpoint"
+	// ReasonCredential means that the credential file was not readable, so ExtProc sent no request.
+	ReasonCredential UnavailableReason = "credential"
+	// ReasonCanceled means that the caller canceled the tool call during the model request. It is not a failure of the decision endpoint.
+	ReasonCanceled UnavailableReason = "canceled"
 	// ReasonConcurrencyLimited means that the largest number of model requests was in progress, so ExtProc sent no request.
 	ReasonConcurrencyLimited UnavailableReason = "concurrency_limited"
 )
@@ -129,7 +133,11 @@ func recordFailure(span trace.Span, status Status, reason UnavailableReason) {
 		span.SetAttributes(attributeErrorType.String(string(StatusTimeout)))
 		span.SetStatus(codes.Error, "decision endpoint timed out")
 	case StatusUnavailable:
-		span.SetAttributes(attributeUnavailableReason.String(string(reason)), attributeErrorType.String(string(reason)))
+		span.SetAttributes(attributeUnavailableReason.String(string(reason)))
+		if reason == ReasonCanceled {
+			return
+		}
+		span.SetAttributes(attributeErrorType.String(string(reason)))
 		span.SetStatus(codes.Error, "assessment is unavailable")
 	}
 }

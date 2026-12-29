@@ -132,6 +132,7 @@ func TestAttempt_Telemetry(t *testing.T) {
 				a.client.inProgress <- struct{}{}
 			}
 		}, answerJourney, time.Second, "unavailable", "concurrency_limited", "concurrency_limited", false},
+		"credential":         {func(a *Assessor) { _ = os.Remove(a.settings.CredentialFile) }, answerJourney, time.Second, "unavailable", "credential", "credential", false},
 		"definition missing": {func(a *Assessor) { a.store.remove(testPartition("sentinel-principal"), testServer) }, answerJourney, time.Second, "definition_missing", "", "", false},
 		"context too large":  {func(a *Assessor) { a.settings.MaxContextBytes = 1 }, answerJourney, time.Second, "context_too_large", "", "", false},
 	}
@@ -148,6 +149,8 @@ func TestAttempt_Telemetry(t *testing.T) {
 			})
 			partition := testPartition("sentinel-principal")
 			assessor.store.apply(partition, testServer, parseTools(t, tool("sentinel_name", "sentinel-definition")))
+			var logs bytes.Buffer
+			assessor.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 			if tt.prepare != nil {
 				tt.prepare(assessor)
 			}
@@ -195,6 +198,16 @@ func TestAttempt_Telemetry(t *testing.T) {
 			assert.Equal(t, want, got)
 			assert.Equal(t, tt.failure != "", span.Status().Code == codes.Error)
 
+			if tt.failure == "" {
+				assert.Empty(t, logs.String())
+			} else {
+				var record map[string]any
+				require.NoError(t, json.Unmarshal(logs.Bytes(), &record), "one record")
+				delete(record, "time")
+				assert.Equal(t, map[string]any{"level": "WARN", "msg": "assessment model request failed",
+					"event": "assessment.model_request.failed", "error_kind": tt.failure}, record)
+			}
+
 			points := collect(t, reader)
 			assert.Equal(t, []point{{1, counted}}, points["extproc.assessment.requests"])
 			if tt.sent {
@@ -210,6 +223,37 @@ func TestAttempt_Telemetry(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAttempt_ACanceledCallIsNoFailure(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	useTelemetry(t, sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	reader := useMeter(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	double := newDecisionDouble(t, func(_ http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	})
+	assessor := newAssessorFor(t, double.URL, nil)
+	var logs bytes.Buffer
+	assessor.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	assessor.store.apply(testPartition("alice"), testServer, parseTools(t, tool("share", "Shares")))
+	assessor.Assess(ctx, Call{testPartition("alice"), testServer, "share", nil}).Finish(OutcomeDenied)
+
+	assert.Empty(t, logs.String())
+	want := map[string]string{"assessment.status": "unavailable", "assessment.outcome": "denied", "assessment.unavailable_reason": "canceled"}
+	ended := recorder.Ended()
+	require.Len(t, ended, 2)
+	span := ended[1]
+	require.Equal(t, "extproc.assessment", span.Name())
+	got := map[string]string{}
+	for _, item := range span.Attributes() {
+		got[string(item.Key)] = item.Value.AsString()
+	}
+	assert.Equal(t, want, got)
+	assert.Equal(t, codes.Unset, span.Status().Code)
+	assert.Equal(t, []point{{1, want}}, collect(t, reader)["extproc.assessment.requests"])
 }
 
 func TestListingTelemetry(t *testing.T) {

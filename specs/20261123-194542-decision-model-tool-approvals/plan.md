@@ -208,14 +208,16 @@ model request (Principle XIII).
 | US2.8 | A control call causes one model request. The existing permanent denial then denies its call, and the existing session approval lets its call proceed. The double still has one request. |
 | US3.1 | Timeout in the `auto_approve` mode: the double received one request, and the decision record of the evaluation with the assessment has `assessment_status: timeout`. The create request has the description and the risk level of the policy for the status `timeout`. |
 | US3.2 | A refusal, a missing answer, and an invalid probability each give `assessment_status: incomplete` in the decision record of the evaluation with the assessment, and a create request. |
-| US3.3 | Endpoint not available: the decision record of the evaluation with the assessment has `assessment_status: unavailable`. The create request arrives at the broker double as today. |
+| US3.3 | Endpoint not available in the `auto_approve` mode: the decision record of the evaluation with the assessment has `assessment_status: unavailable`. The create request has the description and the risk level of the policy for that status. |
 | US3.4 | Two identical calls cause exactly one model request, and the second create request at the broker double carries the first-evaluation description and the same arguments (`tests/e2e/approval_api_test.go` proves broker idempotency and URL reuse). |
 | US3.5 | With `incomplete`, the decision record of the evaluation with the assessment has the action `allow`. The call ends as a pending approval. |
 | US4.1 | The call gets to the tool double, the broker double gets no create request, and the decision record of the evaluation with the assessment has the action `allow`, the answers, and no argument value. |
 | US4.2 | The external editor share waits for a person. The create request has `risk_level: critical`, as in US1.1. |
 | US4.3 | The `guidance` mode with an `allow` result of the evaluation with the assessment: the decision record of the evaluation with the assessment has `assessment_mode: guidance` and the action `allow`. The call waits. |
+| US4.4 | The broker double holds a denial of the identical call. The call waits for a person with the description of the assessment. The same share for another file gets to the tool. |
+| US4.5 | A batch with one call whose policy ignores the status: HTTP 403, no model request, and no create request. |
 
-The cases are in `tests/e2e/extproc/tool_assessment_test.go`. This file contains only the 20
+The cases are in `tests/e2e/extproc/tool_assessment_test.go`. This file contains only the 22
 scenario cases.
 
 Journey 1 also has a full-stack case in the backend suite, `tests/e2e/tool_assessment_journey_test.go`
@@ -278,7 +280,7 @@ Unit tests come first for each of these subjects:
 - The store: the latest definition applies, the limit, full replacement of a server's stored definitions on a valid complete listing (no request cursor and no `nextCursor`) versus page merge on a paginated listing, the removal of all definitions of a server after a listing that ExtProc cannot read, and the marker for an oversized definition.
 - The context builder: the tool definition and the arguments without a selection or a change, an argument that the input schema does not list, sorted map keys, a context at the size limit and one byte more, and a constant byte sequence for equal input. A call without arguments.
 - The answer validation: each status of D-04, the tolerance of 0.01, level entries in a different sequence, a missing or duplicate level `value`, a wrong level `label`, and each invalid `model` value.
-- The model client: request shape, per-request `credential_file` read with ASCII whitespace trimming and runtime failure handling (`unavailable`/`endpoint`), `traceparent`-only trace header injection with empty `tracestate` (no `tracestate`, `baggage`, or other propagation headers, and no trace header when telemetry is disabled), deadline, single attempt, 256 KiB limit, and the 64-request concurrency limit (`assessment.unavailable_reason=concurrency_limited`).
+- The model client: request shape, per-request `credential_file` read with ASCII whitespace trimming and runtime failure handling (`unavailable`/`credential`), `traceparent`-only trace header injection with empty `tracestate` (no `tracestate`, `baggage`, or other propagation headers, and no trace header when telemetry is disabled), deadline, single attempt, 256 KiB limit, and the 64-request concurrency limit (`assessment.unavailable_reason=concurrency_limited`).
 - The decision parser and the system rules of [contracts/policy-assessment.md](contracts/policy-assessment.md): the `approval_context` of an `allow` result after a downgrade, a denial after an error, a timeout, or an undefined result of each evaluation, an `allow` result of an evaluation that did not call the function, and HTTP 503 without the evaluation with the assessment after the permit deadline of `048-authzen-delegation-pip`, with the grant context enabled (FR-046).
 - The gate: the pending lookup by principal, agent, tool name, and `arguments_hash` (a call with an added argument does not match), the read-only lookup for a permanent denial, and the create request of the reuse path with the policy result for the status `not_required`.
 - The arguments hash in `internal/domain/approval/toolpattern`: `1`, `1.0`, `1e0`, and numbers in nested values give one hash through the decoder of ExtProc and through the decoder of the broker. The hash of each existing broker value does not change.

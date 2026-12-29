@@ -232,6 +232,111 @@ func TestAssessment_OnlyStandaloneToolCallsAreAssessed(t *testing.T) {
 	assert.Len(t, statuses, 1, "the policy does not get a call with invalid arguments")
 }
 
+// A batch gets no assessment, so it must not let a call proceed whose policy asked for one.
+func TestAssessment_ABatchCannotSkipTheConditions(t *testing.T) {
+	const always = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"always","arguments":{}}}`
+	const plain = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plain","arguments":{}}}`
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	requests := map[string]struct {
+		body     string
+		assessed bool
+	}{
+		"batch of one call":                {"[" + always + "]", true},
+		"batch with a call and a listing":  {"[" + list + "," + always + "]", true},
+		"batch without the function":       {"[" + list + "," + plain + "]", false},
+		"single call without the function": {plain, false},
+	}
+	for _, mode := range []extprocconfig.AssessmentMode{modeDisabled, modeShadow, modeGuidance, modeAutoApprove} {
+		for name, tt := range requests {
+			t.Run(string(mode)+"/"+name, func(t *testing.T) {
+				h := newAssessmentHarness(t, mode, nil)
+				h.list("drive", toolsListing("Listed"))
+				got := h.send(tt.body)
+				if tt.assessed && (mode == modeGuidance || mode == modeAutoApprove) {
+					assert.False(t, got.forwarded)
+					assert.Equal(t, http.StatusForbidden, got.status)
+					assert.Contains(t, got.body, "must be re-issued as standalone requests")
+				} else {
+					assert.True(t, got.forwarded)
+				}
+				assert.Empty(t, h.modelRequests())
+				_, creates, _ := h.broker.counts()
+				assert.Zero(t, creates)
+			})
+		}
+	}
+}
+
+// deniedCall is the record of one denied call, or of a revoked permanent decision about it.
+func deniedCall(tool string, arguments map[string]any) approval.Record {
+	return approval.Record{ID: "denied-1", ToolName: tool, ToolPattern: tool, Status: "denied", ArgumentsHash: toolpattern.ArgumentsHash(arguments)}
+}
+
+func TestAssessment_ADeniedCallNeedsAPersonAgain(t *testing.T) {
+	inside := map[string]any{"to": "a"}
+	tests := map[string]struct {
+		mode      extprocconfig.AssessmentMode
+		record    approval.Record
+		duringAsk bool
+		forward   bool
+	}{
+		"identical call":                 {modeAutoApprove, deniedCall("share", inside), false, false},
+		"denial during the assessment":   {modeAutoApprove, deniedCall("share", inside), true, false},
+		"other arguments were denied":    {modeAutoApprove, deniedCall("share", map[string]any{"to": "b"}), false, true},
+		"other tool was denied":          {modeAutoApprove, deniedCall("always", inside), false, true},
+		"identical call in guidance":     {modeGuidance, deniedCall("share", inside), false, false},
+		"shadow keeps its human process": {modeShadow, deniedCall("share", inside), false, false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			h := newAssessmentHarness(t, tt.mode, nil)
+			h.list("drive", toolsListing("Listed"))
+			if tt.duringAsk {
+				h.setAnswer(func(w http.ResponseWriter, r *http.Request) {
+					h.cache.Replace([]approval.Pair{{Identity: approval.Identity{Principal: "alice@example.com", AgentID: "agent-1"}, Approvals: []approval.Record{tt.record}}}, "")
+					writeAnswers(insideAnswers)(w, r)
+				})
+			} else {
+				h.broker.setRecords(tt.record)
+			}
+			got := h.call("share", `{"to":"a"}`)
+			assert.Equal(t, tt.forward, got.forwarded)
+			assert.Equal(t, !tt.forward, got.waits())
+			assert.Len(t, h.modelRequests(), 1, "the approver still gets the description of the assessment")
+			_, creates, _ := h.broker.counts()
+			if tt.forward {
+				assert.Zero(t, creates)
+			} else {
+				assert.Equal(t, 1, creates)
+			}
+		})
+	}
+}
+
+func TestAssessment_LogsAFailureThatDoesNotStopTheCall(t *testing.T) {
+	t.Run("approval state in the mode shadow", func(t *testing.T) {
+		h := newAssessmentHarness(t, modeShadow, nil)
+		h.list("drive", toolsListing("Listed"))
+		h.broker.read = func(context.Context, int) error { return errors.New("sentinel-cause") }
+		assert.True(t, h.call("always", `{}`).forwarded)
+		records := h.logs.records(t, "event", "extproc.approval.read_failed")
+		require.Len(t, records, 1)
+		assert.Equal(t, "WARN", records[0]["level"])
+		assert.Equal(t, "unavailable", records[0]["error_kind"])
+		assert.NotContains(t, h.logs.output.String(), "sentinel-cause")
+	})
+	t.Run("model request", func(t *testing.T) {
+		h := newAssessmentHarness(t, modeGuidance, nil)
+		h.list("drive", toolsListing("Listed"))
+		h.setAnswer(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+		assert.True(t, h.call("always", `{}`).waits())
+		records := h.logs.records(t, "event", "assessment.model_request.failed")
+		require.Len(t, records, 1)
+		assert.Equal(t, "WARN", records[0]["level"])
+		assert.Equal(t, "endpoint", records[0]["error_kind"])
+	})
+}
+
 // In the mode shadow, a request that is never assessed also gets the result of the mode disabled.
 func TestAssessment_ShadowKeepsTheResultOfDisabled(t *testing.T) {
 	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`

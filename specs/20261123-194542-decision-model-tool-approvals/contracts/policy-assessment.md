@@ -7,6 +7,8 @@ re-confirmation of post-approval amendments (optional finite `score` and `confid
 `confidence` in 0 to 1) on 2026-12-12 (T020). On 2026-12-22, the stakeholder asked for the
 amendment that replaces the input key `assessment` with the policy function `aib.assessment()`,
 after a review of the pull request (D-01), and re-confirmed this text on 2026-12-23 (T132).
+On 2026-12-29, the stakeholder asked for the corrections of the architecture review: the rules for
+batches and for a denial that is not permanent, and the correct cause of `unavailable` (T142 to T146).
 
 This contract extends `specs/020-extproc-opa-authorization/contracts/opa-input-schema.md` and
 `specs/026-extproc-approval-sync/contracts/opa-input-approval.md`. All existing input keys and
@@ -88,7 +90,9 @@ Keys for each status (FR-031, FR-033):
 | `not_applicable` | The request is not a standalone MCP tool call. | No | absent | empty |
 | `not_required` | An approval, a permanent denial, or a pending approval of the same call applies (FR-002, FR-008). | No | absent | each entry `missing` |
 | `definition_missing`, `context_too_large` | The system knows no definition of the tool, or the definition or the context is larger than its limit. | No | absent | each entry `missing` |
-| `timeout`, `unavailable` | The model request got no response. | Yes | absent | each entry `missing` |
+| `timeout` | The model request got no usable response before its deadline. | Yes | absent | each entry `missing` |
+| `unavailable` | The exchange with the endpoint failed, or the agent canceled the call. | Yes | absent | each entry `missing` |
+| `unavailable` | The credential file is not readable, or the instance has 64 model requests in progress. | No | absent | each entry `missing` |
 | `incomplete` | The response is not valid, or an answer is refused, missing, or invalid. | Yes | present if the response has a valid `model` value | the validated state of each entry |
 | `complete` | Each question has a valid answer. | Yes | present | each entry `answered` |
 
@@ -136,8 +140,9 @@ result of the evaluation with the status `disabled` for each call (FR-009).
 | `approval_required` | The system creates a pending approval with the description and the risk level of this result, or it applies the existing decision of a person (status `not_required`). |
 | `allow`, and all conditions of FR-041 are true | The call proceeds. |
 | `allow`, and a permanent denial in the local cache applies to the call (FR-042) | The system denies the call (D-15). |
-| `allow`, and one condition of FR-041 is false | The system uses `approval_required`. The description and the risk level come from the `approval_context` of the `allow` result. Without an `approval_context`, the pending approval gets the existing fallback description of the approval gate. |
+| `allow`, and one other condition of FR-041 is false, for example because a person denied the identical call one time (FR-064) | The system uses `approval_required`. The description and the risk level come from the `approval_context` of the `allow` result. Without an `approval_context`, the pending approval gets the existing fallback description of the approval gate. |
 | A result of an evaluation that did not call the function | The result applies as before this feature. An `allow` result lets the call proceed, and the conditions of FR-041 do not apply. |
+| `allow` for a tool call in a JSON-RPC batch, and the evaluation called the function | The system denies the batch. The reason tells the agent to send the call as a standalone request (FR-065). |
 | `ciba_required` or an unknown action | The system denies the call, as before this feature. |
 | An evaluation error, an evaluation timeout, or an undefined result | The system denies the call, as before this feature (D-05). |
 | The grant context of `adrs/048-authzen-delegation-pip.md` is enabled, and the permit deadline passed before the evaluation with the assessment | The system returns HTTP 503 and does not make that evaluation. It creates no pending approval (`048-authzen-delegation-pip` §3, FR-046). |
@@ -155,7 +160,9 @@ The permanent-denial lookup before a forward applies only to a result that lets 
 Each call that goes to the approval path after an assessment is matched again against the
 approval state that ExtProc holds, after the permit check of FR-046: a held permanent denial
 denies the call, also in stale state; a matching approval applies only in fresh state; and only
-a miss, or stale state without a held permanent denial, creates a pending approval (FR-042).
+a miss, or stale state without a held permanent denial, creates a pending approval (FR-042). If
+the gate found a decision in the held state before and did not read the broker, it reads the
+broker one time before it creates the pending approval, and a failed read denies the call.
 
 The system sends the description and the risk level to the broker in the existing fields of the
 create request, with the existing rules. It adds no other value of the assessment to that request

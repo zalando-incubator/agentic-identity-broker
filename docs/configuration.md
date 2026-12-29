@@ -2367,7 +2367,7 @@ These metrics cover the assessment:
 | `extproc.assessment.tool_definitions` | Tool definitions that this instance holds |
 | `extproc.assessment.listings` | Observed `tools/list` responses, by `assessment.listing_result` |
 
-For `unavailable`, `assessment.unavailable_reason` is `endpoint` or `concurrency_limited`. Each instance has a limit of 64 model requests in progress.
+For `unavailable`, `assessment.unavailable_reason` is `endpoint`, `credential` (ExtProc cannot read `credential_file`), `concurrency_limited`, or `canceled` (the agent canceled the call, which is not an error). Each instance has a limit of 64 model requests in progress.
 
 `encryption.*` spans have span kind `Client`. A failed operation sets the error status and `error.type`, with the encryption error kind, such as `kek_unavailable` or `context_mismatch`. If the caller cancels the operation, the status stays unset and `encryption.outcome` is `canceled`.
 

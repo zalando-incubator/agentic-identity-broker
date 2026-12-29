@@ -375,20 +375,23 @@ func (e *pairEntry) permanentDenial(tool string) *Record {
 	return nil
 }
 
-// Denial is the result of a lookup of a permanent denial.
+// Denial is the result of a lookup of a denial that applies to a call.
 type Denial int
 
 const (
 	// DenialUnknown means that the state is stale and holds no permanent denial.
 	DenialUnknown Denial = iota
-	// DenialAbsent means that fresh state holds no permanent denial.
+	// DenialAbsent means that fresh state holds no denial for the call.
 	DenialAbsent
-	// DenialPresent means that the state holds a permanent denial. It applies also in stale state.
-	DenialPresent
+	// DenialOfCall means that fresh state holds a denial of the identical call that is not
+	// permanent. The broker keeps a revoked permanent decision in the same form.
+	DenialOfCall
+	// DenialPermanent means that the state holds a permanent denial. It applies also in stale state.
+	DenialPermanent
 )
 
-// PermanentDenial looks for a permanent denial of tool and changes nothing.
-func (c *Cache) PermanentDenial(identity Identity, tool string) Denial {
+// Denial looks for a denial that applies to the call and changes nothing.
+func (c *Cache) Denial(identity Identity, tool string, arguments map[string]any) Denial {
 	key := pairKey{principal: identity.Principal, agentID: identity.AgentID}
 	now := c.now()
 	c.mu.RLock()
@@ -402,35 +405,37 @@ func (c *Cache) PermanentDenial(identity Identity, tool string) Denial {
 		entry = &pairEntry{syncedAt: c.principalReads[identity.Principal]}
 	}
 	if entry.permanentDenial(tool) != nil {
-		return DenialPresent
+		return DenialPermanent
 	}
 	if !c.freshLocked(entry, now) {
 		return DenialUnknown
 	}
+	if entry.holdsCall("denied", tool, arguments) {
+		return DenialOfCall
+	}
 	return DenialAbsent
+}
+
+// holdsCall reports whether a record with the status belongs to the identical call.
+func (e *pairEntry) holdsCall(status, tool string, arguments map[string]any) bool {
+	if arguments == nil {
+		arguments = map[string]any{}
+	}
+	hash := toolpattern.ArgumentsHash(arguments)
+	return slices.ContainsFunc(e.records, func(record Record) bool {
+		return record.Status == status && record.ToolName == tool && record.ArgumentsHash == hash
+	})
 }
 
 // HasPending reports whether fresh state holds a pending approval of the same call. A pending
 // approval never lets a call proceed.
 func (c *Cache) HasPending(identity Identity, tool string, arguments map[string]any) bool {
-	if arguments == nil {
-		arguments = map[string]any{}
-	}
-	hash := toolpattern.ArgumentsHash(arguments)
 	now := c.now()
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	entry := c.pairs[pairKey{principal: identity.Principal, agentID: identity.AgentID}]
-	if entry == nil || !c.freshLocked(entry, now) {
-		return false
-	}
-	for _, record := range entry.records {
-		if record.Status == "pending" && record.ToolName == tool && record.ArgumentsHash == hash {
-			return true
-		}
-	}
-	return false
+	return entry != nil && c.freshLocked(entry, now) && entry.holdsCall("pending", tool, arguments)
 }
 
 // reviewed reports whether the person saw each argument name of the call. A server can add an

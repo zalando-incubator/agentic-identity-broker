@@ -530,7 +530,8 @@ reads the broker once (FR-042). The assessment budget is `authorization.assessme
 plus one `authorization.evaluation_timeout`, counted from the start of the model request. The read
 gets the rest of that budget as its deadline, and at most `tool_approvals.request_timeout`. If no
 budget remains, ExtProc sends no read. A read that fails, times out, or cannot start makes the
-condition false, and the call goes to the approval path. That path makes no further broker read.
+condition false, and the call goes to the approval path. That path makes no further broker read,
+because a miss is confirmed.
 The authoritative read of `036-extproc-approval-cache-and-gate` is the read of the gate before the
 assessment (D-01 step 2, D-07): the gate reads the broker for each call that its cache does not
 match, and it denies the call if that read fails or is malformed. An assessment starts only after
@@ -553,13 +554,15 @@ at different times and with different knowledge, thus each has its own rule:
 |---|---|---|---|---|
 | Gate read (`036-extproc-approval-cache-and-gate`) | Before the assessment, for each call that the cache does not match | Broker, `tool_approvals.request_timeout` | Authoritative after the read | Deny the call: no assessment and no approval, because no miss is confirmed |
 | Read for stale state | Before an automatic forward, only if the state of the pair is older than `tool_approvals.max_staleness` | Broker, the rest of the assessment budget and at most `tool_approvals.request_timeout` | Fresh after the read | No automatic forward: the call goes to the approval path, because the gate read already confirmed a miss |
-| Match before creation | On the approval path after an assessment, after the permit check | Held cache, no broker read | A held permanent denial applies in each state; an approval only in fresh state | None: the match does no I/O. A `once` approval is consumed as in `036-extproc-approval-cache-and-gate` |
+| Match before creation | On the approval path after an assessment, after the permit check | Held cache. The broker, with `tool_approvals.request_timeout`, only if the gate found a held decision before without a read and that decision no longer applies | A held permanent denial applies in each state; an approval only in fresh state | Deny the call if the read fails, because no miss is confirmed. A `once` approval is consumed as in `036-extproc-approval-cache-and-gate` |
 
 The gate read cannot replace the read for stale state: its result is older than the model
 request, and its timeout would exceed the assessment budget of SC-005. A failure of the read for
 stale state does not deny, because a denial would turn a missing confirmation of "no denial"
-into a denial that no person decided. The match before creation does no I/O, thus the latency
-bound holds, and the gate read stays the only authority for creation. To prevent drift, the three
+into a denial that no person decided. After an assessment, a miss is confirmed, and the match before
+creation does no I/O. Thus the latency bound holds. The match reads the broker only if the gate
+found a held decision, thus sent no model request, and that decision was revoked, reserved, or
+became stale before the match. A pending approval is thus never created without a confirmed miss. To prevent drift, the three
 reads use one matching rule: the precedence of a permanent denial in `Cache` (T098) and the find
 step of `Gate` (T001). T129 composes these functions and adds no matching rule of its own. Thus, the assessment adds a maximum of the
 model deadline and one evaluation deadline to the path of today, also with a stale cache. The
@@ -567,6 +570,14 @@ bound holds for a call that proceeds and for a call that goes to the approval pa
 stale state gets only the rest of the budget, and the approval path adds no broker read. The
 create request of the gate and the consume request of a `once` approval are on the path of today.
 SC-005 of the spec states this sum.
+
+**Denials that are not permanent (2026-12-29)**: The lookup before an automatic forward also finds
+a denial of the identical call (FR-064). Without this rule, a person denied a call one time, the
+agent sent it again, and the system approved it. The lookup compares the arguments hash, as the
+pending match of D-07. A denial of the whole tool from one denied call would be a permanent denial
+that no person selected. The system still assesses the call, because the approver needs the
+description. The broker keeps a revoked permanent approval as a denied record without a
+persistence, thus the lookup cannot tell the two apart, and both send the call to a person.
 
 **Evidence**: agentgateway has no message timeout for ExtProc. The ExtProc policy of `v1.5.0` and
 `v1.7.0` has no timeout field (`crates/agentgateway/src/http/ext_proc.rs`, struct `ExtProc`). In

@@ -19,10 +19,11 @@ func TestAutomaticApproval(t *testing.T) {
 		lookups int
 	}{
 		"each condition is true":            {auto, StatusComplete, DenialAbsent, OutcomeAutomaticApproval, 1},
-		"permanent denial":                  {auto, StatusComplete, DenialPresent, OutcomeDenied, 1},
+		"permanent denial":                  {auto, StatusComplete, DenialPermanent, OutcomeDenied, 1},
+		"denial of the identical call":      {auto, StatusComplete, DenialOfCall, OutcomeHumanReview, 1},
 		"unknown approval state":            {auto, StatusComplete, DenialUnknown, OutcomeHumanReview, 1},
 		"guidance":                          {config.AssessmentModeGuidance, StatusComplete, DenialAbsent, OutcomeHumanReview, 0},
-		"guidance with a denial":            {config.AssessmentModeGuidance, StatusComplete, DenialPresent, OutcomeHumanReview, 0},
+		"guidance with a denial":            {config.AssessmentModeGuidance, StatusComplete, DenialPermanent, OutcomeHumanReview, 0},
 		"incomplete":                        {auto, StatusIncomplete, DenialAbsent, OutcomeHumanReview, 0},
 		"timeout":                           {auto, StatusTimeout, DenialAbsent, OutcomeHumanReview, 0},
 		"unavailable":                       {auto, StatusUnavailable, DenialAbsent, OutcomeHumanReview, 0},

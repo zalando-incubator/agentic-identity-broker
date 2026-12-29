@@ -89,8 +89,12 @@ func (e *assessmentEnvironment) list() {
 	}
 }
 
+func toolCallMessage(tool string, arguments map[string]any) map[string]any {
+	return map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": arguments}}
+}
+
 func (e *assessmentEnvironment) callWith(request *helpers.ProcessingRequestBuilder, tool string, arguments map[string]any) *extprocv3.ProcessingResponse {
-	encoded, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": arguments}})
+	encoded, err := json.Marshal(toolCallMessage(tool, arguments))
 	Expect(err).NotTo(HaveOccurred())
 	_, response := helpers.SendHeadersAndBody(context.Background(), e.client, request.BuildWithMetadata(), encoded)
 	return response
@@ -280,15 +284,6 @@ var _ = Describe("Tool approvals with a decision model", func() {
 			Expect(e.creates()).To(HaveLen(2))
 		})
 
-		// US3.3
-		It("lets a person decide if the endpoint is not available", func() {
-			e.endpoint.CloseConnections()
-			expectWaiting(e.call("drive.share_file", external))
-			Expect(e.endpoint.Requests()).To(HaveLen(1))
-			Expect(e.lastDecision()).To(HaveKeyWithValue("assessment_status", "unavailable"))
-			Expect(e.creates()).To(Equal([]string{shareRequestWithoutAssessment}))
-		})
-
 		// US3.4
 		It("sends one request for two identical calls", func() {
 			expectWaiting(e.call("drive.share_file", external))
@@ -351,6 +346,16 @@ var _ = Describe("Tool approvals with a decision model", func() {
 			}
 		})
 
+		// US3.3
+		It("lets a person decide if the endpoint is not available", func() {
+			e.endpoint.CloseConnections()
+			expectWaiting(e.call("drive.share_file", internal))
+			Expect(e.endpoint.Requests()).To(HaveLen(1))
+			Expect(e.lastDecision()).To(HaveKeyWithValue("assessment_status", "unavailable"))
+			Expect(e.creates()).To(HaveLen(1))
+			expectCreate(e.creates()[0], "drive.share_file", constantDescription, "medium", internal)
+		})
+
 		// US3.5
 		It("does not let a policy proceed that ignores an incomplete assessment", func() {
 			e.answer(fixtures.InternalShareAnswers()[1:])
@@ -382,6 +387,37 @@ var _ = Describe("Tool approvals with a decision model", func() {
 			for _, value := range []string{"1Zx9QpL0aB3", "example.com", "reader"} {
 				Expect(string(encoded)).NotTo(ContainSubstring(value))
 			}
+		})
+
+		// US4.4
+		It("lets a person decide again about a call that a person denied one time", func() {
+			e.answer(fixtures.InternalShareAnswers())
+			pair := approvalPair("once")
+			pair.Approvals = []bootstrap.ApprovalBrokerRecord{{
+				ID: "denial-1", ToolName: "drive.share_file", ToolPattern: "drive.share_file", Status: "denied",
+				ArgumentsHash: toolpattern.ArgumentsHash(internal),
+			}}
+			e.broker.SetSnapshot(`"v2"`, pair)
+			expectWaiting(e.call("drive.share_file", internal))
+			Expect(e.creates()).To(HaveLen(1))
+			expectCreate(e.creates()[0], "drive.share_file", insideDescription, "low", internal)
+
+			By("sending the same share for another file")
+			other := maps.Clone(internal)
+			other["file_id"] = "2"
+			Expect(e.call("drive.share_file", other)).To(helpers.BeForwardedRequestBody())
+			Expect(e.creates()).To(HaveLen(1))
+		})
+
+		// US4.5
+		It("does not let a batch skip the conditions for an automatic approval", func() {
+			body, err := json.Marshal([]any{toolCallMessage("drive.touch_file", map[string]any{"file_id": "1"})})
+			Expect(err).NotTo(HaveOccurred())
+			_, response := helpers.SendHeadersAndBody(context.Background(), e.client, e.request().BuildWithMetadata(), body)
+			Expect(helpers.ExtractImmediateResponseStatus(response)).To(Equal(uint32(http.StatusForbidden)))
+			Expect(helpers.ExtractImmediateResponseBody(response)).To(ContainSubstring("must be re-issued as standalone requests"))
+			Expect(e.endpoint.Requests()).To(BeEmpty())
+			Expect(e.creates()).To(BeEmpty())
 		})
 
 		// US4.2

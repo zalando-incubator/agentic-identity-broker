@@ -16,7 +16,7 @@ An MCP server can change a tool after the approval. If the server adds an argume
 
 1. An approval covers a call only if each top-level argument name of the call is a reviewed argument name. The rule applies to `once`, `session`, and `permanent` approvals. An absent reviewed argument does not prevent a match if `params_pattern` does not constrain it.
 2. The broker sends `reviewed_argument_names` in each approval sync summary. It derives the names from the stored arguments of the approval, thus the rule applies to existing approvals and needs no migration. The member contains no values. The End-User API moves to 3.4.0.
-3. ExtProc compares the names. The pattern grammar of 035-shared-tool-pattern-matching does not change. If the member is absent, ExtProc uses only the names in `params_pattern`.
+3. ExtProc compares the names. The rule is in the approval cache of ExtProc and not in the package `toolpattern` of 035-shared-tool-pattern-matching. That package owns the grammar that the broker and ExtProc share, and the broker never matches a call with a stored approval. The pattern grammar does not change. If the member is absent, ExtProc uses only the names in `params_pattern`.
 4. A call that no approval covers goes through the usual path: the policy, the assessment if it is enabled, and a pending approval.
 5. A permanent denial continues to apply to each call of the tool.
 

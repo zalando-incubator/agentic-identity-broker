@@ -6,16 +6,18 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 )
 
-// DenialState is what the approval state shows about a permanent denial of the tool.
+// DenialState is what the approval state shows about a denial that applies to the call.
 type DenialState int
 
 const (
 	// DenialUnknown means that the approval state is stale and could not be read again.
 	DenialUnknown DenialState = iota
-	// DenialAbsent means that fresh approval state has no permanent denial.
+	// DenialAbsent means that fresh approval state has no denial for the call.
 	DenialAbsent
-	// DenialPresent means that a person permanently denied the tool.
-	DenialPresent
+	// DenialOfCall means that a person denied the identical call before, but not permanently.
+	DenialOfCall
+	// DenialPermanent means that a person permanently denied the tool.
+	DenialPermanent
 )
 
 // automaticApproval applies the conditions for a call without a person to an allow result of an
@@ -28,9 +30,9 @@ func automaticApproval(ctx context.Context, mode config.AssessmentMode, status S
 	switch denial(ctx) {
 	case DenialAbsent:
 		return OutcomeAutomaticApproval
-	case DenialPresent:
+	case DenialPermanent:
 		return OutcomeDenied
-	default:
-		return OutcomeHumanReview
+	case DenialUnknown, DenialOfCall:
 	}
+	return OutcomeHumanReview
 }

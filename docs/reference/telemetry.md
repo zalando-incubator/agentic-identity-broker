@@ -3253,8 +3253,10 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 
 | Value | Meaning |
 |---|---|
+| `canceled` | That the caller canceled the tool call during the model request. It is not a failure of the decision endpoint. |
 | `concurrency_limited` | That the largest number of model requests was in progress, so ExtProc sent no request. |
-| `endpoint` | That the credential was not readable, that the exchange with the decision endpoint failed, or that the response was not usable. |
+| `credential` | That the credential file was not readable, so ExtProc sent no request. |
+| `endpoint` | That the exchange with the decision endpoint failed, or that the response was not usable. |
 
 ### internal/extproc/server.Dependency
 

@@ -42,8 +42,8 @@ type Steps struct {
 	PermitExpired func() bool
 	// Evaluate evaluates the policy with the assessment. A failed evaluation denies.
 	Evaluate func(context.Context) PolicyResult
-	// PermanentDenial looks for a permanent denial of the tool before an automatic approval.
-	PermanentDenial func(context.Context) DenialState
+	// Denial looks for a denial that applies to the call before an automatic approval.
+	Denial func(context.Context) DenialState
 }
 
 // Rule selects the outcome of a call after its assessment. used is the result of the evaluation
@@ -67,7 +67,7 @@ func Rule(ctx context.Context, mode config.AssessmentMode, status Status, used *
 	case ActionAllow:
 		ruling.Outcome = OutcomeAllowed
 		if !shadow && result.Called {
-			ruling.Outcome = automaticApproval(ctx, mode, status, steps.PermanentDenial)
+			ruling.Outcome = automaticApproval(ctx, mode, status, steps.Denial)
 			if ruling.Outcome == OutcomeDenied {
 				ruling.Reasons = []string{"tool permanently denied"}
 			}

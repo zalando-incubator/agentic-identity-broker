@@ -53,8 +53,10 @@ outcome from the record with the assessment attributes (FR-060).
 | `guidance` or `auto_approve` | `ok` | each action apart from `allow` and `approval_required` | each value | Denied |
 | `guidance` or `auto_approve` | `ok` | `approval_required` | `not_required` | The existing decision of a person applies, or the call waits for the existing pending approval |
 | `guidance` or `auto_approve` | `ok` | `approval_required` | each other value | Waits for a person |
-| `guidance` | `ok` | `allow` | each value | Waits for a person |
-| `auto_approve` | `ok` | `allow` | not `complete` | Waits for a person |
+| `guidance` or `auto_approve` | `ok` | `allow` | `not_applicable` | Denied for a tool call in a batch (FR-065). The result applies for each other request. |
+| `guidance` or `auto_approve` | `ok` | `allow` | `not_required` | As for `approval_required` with this status: an approval lets the call proceed, a permanent denial denies it, and a pending approval keeps it waiting |
+| `guidance` | `ok` | `allow` | each other value | Waits for a person |
+| `auto_approve` | `ok` | `allow` | each other value apart from `complete` | Waits for a person |
 | `auto_approve` | `ok` | `allow` | `complete` | Proceeds without a person |
 
 A call that waits for a person is denied if the broker cannot create the pending approval, as
@@ -64,14 +66,15 @@ If the permit deadline of `adrs/048-authzen-delegation-pip.md` passes before the
 with the assessment, no record with the assessment attributes exists, and the call gets HTTP 503 (FR-046). The `assessment.outcome`
 of the span and the counter is then `denied`, because the call does not proceed.
 
-Three cases have no row. In each of them, the record of the last row keeps the action `allow` and
+Four cases have no row. In each of them, the record of the last row keeps the action `allow` and
 the status `complete`, because the authorizer writes the record before the gate. Use
 `assessment.outcome` of the span `extproc.assessment` or of the counter for the path that the
 system selected. In the last row, if a permanent denial applied at that time, the system
 denied the call, and the record does not show this. Also in the last row, if the approval state
 was stale and the broker read before the forward failed, timed out, or had no budget left
-(FR-042), the call went to the approval path, and `assessment.outcome` is `human_review`. That
-path made no further broker read. In each `human_review` case, the permit was valid at the check before the gate
+(FR-042), or if the state held a denial of the identical call (FR-064), the call went to the
+approval path, and `assessment.outcome` is `human_review`. That path made no further broker read,
+because the gate read before the assessment confirmed a miss. In each `human_review` case, the permit was valid at the check before the gate
 match (FR-046), and the gate matched the call again against the cache it held before it created a
 pending approval: a held permanent denial denied the call, also in stale state, and a matching
 approval in fresh state let it proceed as in `036-extproc-approval-cache-and-gate`. The existing
@@ -133,14 +136,18 @@ attribute (D-12).
 | `event` | Level | Written by | Attributes |
 |---|---|---|---|
 | `assessment.question_set.loaded` | INFO | ExtProc at startup, in each mode | `question_count`, `mode` (one of the four modes, including `disabled`) |
+| `assessment.model_request.failed` | WARN | ExtProc, one time for each assessed call with the status `timeout` or `unavailable`, apart from a call that the agent canceled | `error_kind`: `timeout`, `endpoint`, `credential`, or `concurrency_limited` |
+| `extproc.approval.read_failed` | WARN | ExtProc, one time for each failed read of the approval state for a tool call, in each mode, apart from a call that the agent canceled | `error_kind`: `rate_limited`, `timeout`, `outdated_state`, or `unavailable` |
 
-The feature writes no separate record for one call.
+A call can continue after these failures, thus the caller gets no error, and the record is the only
+log signal. The two failure records contain no error text, because the text can contain the URL of
+the endpoint or the principal. The feature writes no other separate record for one call.
 
 ## Spans
 
 | Span name | Kind | Parent | Attributes |
 |---|---|---|---|
-| `extproc.assessment` | Internal | The span of the request | `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason` (only when `assessment.status` is `unavailable`), `error.type` (only when `assessment.status` is `timeout` or `unavailable`) |
+| `extproc.assessment` | Internal | The span of the request | `assessment.status`, `assessment.outcome`, `assessment.unavailable_reason` (only when `assessment.status` is `unavailable`), `error.type` (only when `assessment.status` is `timeout` or `unavailable`, apart from `canceled`) |
 
 The span `extproc.assessment` starts when ExtProc begins an assessment attempt (after a policy
 evaluation called the function and the gate finds no existing human decision or matching
@@ -155,9 +162,10 @@ a transport error and for an HTTP error status.
 
 The span `extproc.assessment` sets `codes.Error` and `error.type` only for `timeout` and
 `unavailable` (`coding-standards/OPENTELEMETRY.md`, section 3.4). `error.type` is `timeout` when
-`assessment.status` is `timeout`, and equals `assessment.unavailable_reason` (`endpoint` or
-`concurrency_limited`) when `assessment.status` is `unavailable`. The other statuses do not set
-`codes.Error` or `error.type`.
+`assessment.status` is `timeout`, and equals `assessment.unavailable_reason` (`endpoint`,
+`credential`, or `concurrency_limited`) when `assessment.status` is `unavailable`. The reason
+`canceled` is not a failure, thus it does not set `codes.Error` or `error.type`. The same applies
+to the other statuses.
 
 ## Metrics
 
@@ -177,15 +185,15 @@ Attribute values:
 |---|---|
 | `assessment.status` | The six statuses of an assessment attempt (D-04): `complete`, `incomplete`, `timeout`, `unavailable`, `context_too_large`, `definition_missing`. The statuses `not_required`, `not_applicable`, and `disabled` are not attempts and have no span and no count. |
 | `assessment.outcome` | `automatic_approval`, `human_review`, `denied`, `allowed` |
-| `assessment.unavailable_reason` | `endpoint`, `concurrency_limited` (present only when `assessment.status` is `unavailable`) |
+| `assessment.unavailable_reason` | `endpoint`, `credential`, `canceled`, `concurrency_limited` (present only when `assessment.status` is `unavailable`) |
 | `assessment.listing_result` | `stored`, `too_large`, `not_parsed`, `ignored` |
 
 `assessment.outcome` records the outcome that the system rules select, after the permit deadline
 check that comes before the gate match or the upstream forward (FR-046), and before the gate or
 the forward runs:
 
-- `automatic_approval`: all conditions of FR-041 hold, no permanent denial applies in fresh approval state or in the broker read for stale state, and (when grant context is enabled) the permit deadline has not passed before the forward.
-- `human_review`: the permit is valid at the check before the gate match, and the call goes to the approval path, where the gate matches it again against its cache and calls `Gate.CreatePending` only for a miss (FR-042). This includes every `shadow`-mode call whose used result is `approval_required` and whose permit has not expired, every `guidance`-mode call with an `approval_required` result or with an `allow` result of an evaluation that called the function, and every downgraded `allow` result. It includes an `allow` with the status `complete` whose stale approval state could not be read from the broker before the forward (FR-042). If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
+- `automatic_approval`: all conditions of FR-041 hold, no permanent denial and no denial of the identical call applies in fresh approval state or in the broker read for stale state, and (when grant context is enabled) the permit deadline has not passed before the forward.
+- `human_review`: the permit is valid at the check before the gate match, and the call goes to the approval path, where the gate matches it again against its cache and calls `Gate.CreatePending` only for a miss (FR-042). This includes every `shadow`-mode call whose used result is `approval_required` and whose permit has not expired, every `guidance`-mode call with an `approval_required` result or with an `allow` result of an evaluation that called the function, and every downgraded `allow` result. It includes an `allow` with the status `complete` whose stale approval state could not be read from the broker before the forward (FR-042), or whose identical call a person denied one time (FR-064). If `Gate.CreatePending` then fails because the broker is unavailable, the broker-gate span records that failure and ExtProc denies the call; `extproc.assessment` keeps `human_review`.
 - `denied`: outside `shadow` mode, the evaluation with the assessment returns `deny`, an undefined result, an error, a timeout, or an unsupported action; or, in `shadow` mode, the used result denies the call; or a local permanent denial blocks an automatic approval (FR-042); or an expired permit returns HTTP 503 before the evaluation with the assessment, before the gate match on the approval path, or before the forward (FR-046). The permit rows apply in each enabled mode, the `shadow` mode included. For the cause, use the log event `extproc.grant_context.permit_expired`.
 - `allowed`: the call proceeds by an `allow` result that is not an automatic approval. In `shadow` mode, the used result is `allow`. In the other modes, the evaluation with the assessment did not call the function and returned `allow` ([policy-assessment.md](policy-assessment.md), section 4).
 
@@ -214,6 +222,7 @@ The namespace `assessment` in section 4.1 of that standard refers to this contra
 Useful signals for an operator:
 
 - A high share of `timeout` or `unavailable` with `assessment.unavailable_reason=endpoint` shows a problem with the decision endpoint.
+- The status `unavailable` with `assessment.unavailable_reason=credential` shows that ExtProc cannot read `credential_file`. It sends no request.
 - A high share of `unavailable` with `assessment.unavailable_reason=concurrency_limited` shows saturation of the local limit of 64 parallel model requests.
 - A high share of `definition_missing` after a start shows that agents do not list tools through this instance.
 
@@ -228,6 +237,7 @@ These signals need a safety test (section 9 of `coding-standards/LOGGING.md` and
 | No tool name, no principal, no argument, no definition text, no question text, and no response body is in a signal of the feature | The span `extproc.assessment`, the span of the model request, and each instrument | `TestAttempt_Telemetry` and `tests/e2e/extproc/assessment_signals_test.go` |
 | Each instrument has only the attributes of this contract | `extproc.assessment.requests`, `extproc.assessment.model_request_duration`, `extproc.assessment.listings`, `extproc.assessment.tool_definitions` | `TestAttempt_Telemetry` and `TestListingTelemetry` |
 | The decision record has only the answers and the names of this contract | `opa authorization decision` | `TestAssessment_LogValue` and `tests/e2e/extproc/assessment_signals_test.go` |
+| The failure records contain no error text | `assessment.model_request.failed` and `extproc.approval.read_failed` | `TestAttempt_Telemetry` and `TestAssessment_LogsAFailureThatDoesNotStopTheCall` in `internal/extproc/server/` |
 | The mask removes the arguments from each decision log entry of the policy engine | The decision log of the policy engine | `TestDecisionLogMask_RemovesTheArgumentsFromEachEvaluation` in `internal/extproc/authorization/` |
 
 ## Broker

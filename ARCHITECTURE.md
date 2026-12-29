@@ -1293,7 +1293,7 @@ See [ADR 036](adrs/036-extproc-metadata-token-exchange-input.md) for the metadat
 - **AssessmentConfig** (`authorization.assessment`): `mode`, `endpoint`, `model`, `credential_file`, `request_timeout`, `max_context_bytes`, `max_listing_bytes`, `organization`, and `questions`. `questions` is a YAML value only.
 - **SessionsConfig**: `extraction.http_header` sets the agent-session header.
 
-**Validation Rules**: `Validate()` has 19 numbered base and telemetry rules. It has nine authorization rules when authorization is enabled. It has eight tool-approval rules when `tool_approvals.enabled` is true. It validates the assessment keys when `authorization.assessment.mode` is not `disabled`. The session-header rule always applies. `Validate()` collects all errors and fails early.
+**Validation Rules**: `Validate()` has 19 numbered base and telemetry rules. It has nine authorization rules when authorization is enabled. It has eight tool-approval rules when `tool_approvals.enabled` is true. It validates the assessment keys when `authorization.assessment.mode` is not `disabled`. It validates a configured `questions` list in each mode. The session-header rule always applies. `Validate()` collects all errors and fails early.
 
 1. grpc.port must be 1–65535
 2. grpc.bind must not be empty
@@ -2323,7 +2323,7 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 
 **Assessment Function**: The policy function `aib.assessment()`. A policy calls it to ask for the Assessment of the call. It has no argument and always returns an Assessment with a status. ExtProc assesses a call only if the policy evaluation of that call calls the function.
 
-**Automatic Approval**: The outcome in which an assessed call proceeds without a person. Invariant: an `allow` result of an evaluation that called the Assessment Function lets a call proceed without a person only if the mode is `auto_approve`, the status of the Assessment is `complete`, and no permanent denial applies in approval state that is fresh or that ExtProc read again before the forward. A policy cannot disable a condition. The outcome creates no approval record and changes none.
+**Automatic Approval**: The outcome in which an assessed call proceeds without a person. Invariant for the modes `guidance` and `auto_approve`: an `allow` result of an evaluation that called the Assessment Function lets a call proceed without a person only if the mode is `auto_approve`, the call is a standalone request, the status of the Assessment is `complete`, and no permanent denial of the tool and no denial of the identical call applies in approval state that is fresh or that ExtProc read again before the forward. In the modes `disabled` and `shadow`, the result applies without an Assessment. A policy cannot disable a condition. The outcome creates no approval record and changes none.
 
 ### OAuth2 Server Mode
 
