@@ -1696,6 +1696,18 @@ func (cp *ConsentPage) ClickSave(_ context.Context) error {
 	return cp.getConsentActionButton("Save").Click()
 }
 
+// ClickGoBack clicks the "Go back" button inside the error alert.
+func (cp *ConsentPage) ClickGoBack(_ context.Context) error {
+	btn := cp.page().GetByRole("alert").GetByRole("button", playwright.LocatorGetByRoleOptions{
+		Name:  "Go back",
+		Exact: playwright.Bool(true),
+	})
+	if err := btn.Click(); err != nil {
+		return fmt.Errorf("failed to click Go back button: %w", err)
+	}
+	return nil
+}
+
 // TakeRequestedServiceScreenshot captures the consent page in a requested-service state.
 func (cp *ConsentPage) TakeRequestedServiceScreenshot(ctx context.Context, name string) error {
 	return cp.TakeScreenshot(ctx, name)

@@ -138,7 +138,7 @@ var _ = Describe("CIMD Consent UI", func() {
 		})
 	})
 
-	// Scenario 5.5 from specs/028-cimd-support/spec.md
+	// Edge Case from specs/028-cimd-support/spec.md (expired session_token)
 	It("should ask the user to restart the flow when the authorization session has expired", func() {
 		past := time.Now().Add(-time.Hour)
 		expiredToken, err := GetTestServer().App().SessionTokenService.Create(&sessiontoken.AuthorizationSessionClaims{
@@ -166,6 +166,9 @@ var _ = Describe("CIMD Consent UI", func() {
 		))
 
 		Expect(consentPage.TakeScreenshot(ctx, "cimd_authorization_session_expired")).To(Succeed())
+
+		Expect(consentPage.ClickGoBack(ctx)).To(Succeed())
+		Expect(consentPage.WaitForURL(ctx, "/delegations$")).To(Succeed())
 	})
 
 	// CS-004: CIMDAdvancedDetails component — expandable details panel
