@@ -29,14 +29,17 @@ New file `internal/domain/agents/service_requirements.go`:
 
 | Method of `agents.Service` | Result | Errors, in addition to storage failures |
 |---|---|---|
-| `ListServiceRequirements(ctx, agentID)` | The stored set in order | Agent not found |
-| `GetServiceRequirement(ctx, agentID, serviceID)` | One requirement | Agent not found, `ErrServiceRequirementNotFound` |
-| `AddServiceRequirement(ctx, agentID, requirement)` | Change | Agent not found, `ErrServiceRequirementExists`, `ports.ErrRequiredServiceNotFound`, validation |
-| `SetServiceRequirement(ctx, agentID, requirement)` | Change | Agent not found, `ports.ErrRequiredServiceNotFound`, validation |
-| `RemoveServiceRequirement(ctx, agentID, serviceID)` | Change | Agent not found, `ErrServiceRequirementNotFound`, validation |
+| `ListServiceRequirements(ctx, agentRef)` | The stored set in order | Agent not found |
+| `GetServiceRequirement(ctx, agentRef, serviceRef)` | One requirement | Agent not found, `ports.ErrRequiredServiceNotFound`, `ErrServiceRequirementNotFound` |
+| `AddServiceRequirement(ctx, agentRef, serviceRef, requirement)` | Change | Agent not found, `ErrServiceRequirementExists`, `ports.ErrRequiredServiceNotFound`, validation |
+| `SetServiceRequirement(ctx, agentRef, serviceRef, bodyServiceRef, requirement)` | Change | Agent not found, `ports.ErrRequiredServiceNotFound`, `ErrServiceReferenceMismatch`, validation |
+| `RemoveServiceRequirement(ctx, agentRef, serviceRef)` | Change | Agent not found, `ports.ErrRequiredServiceNotFound`, `ErrServiceRequirementNotFound`, validation |
+
+`agents.Service` owns target reference resolution and error precedence (FR-011): each method resolves `agentRef` and verifies the agent exists before resolving any service reference, for UUIDs and canonical IDs alike. Writes re-check the agent under the row lock. On `SetServiceRequirement`, `ports.ErrRequiredServiceNotFound` applies only to the path `serviceRef` (or a service deleted before the lock); an unknown or non-matching `bodyServiceRef` returns `ErrServiceReferenceMismatch` (storage failures still propagate). After the agent is resolved, write rejections are wrapped in `ServiceRequirementError` carrying `AgentID` (matching `consent.AgentGrantWriteError`), so the handler includes `agent_id` in rejection logs without probing target existence itself.
 
 `ServiceRequirementChange` holds:
 
+- `AgentID`: the resolved UUID of the agent (used for `201 Location`).
 - `Requirement`: the requirement as stored, or the removed one.
 - `Requirements`: the complete resulting set, never nil.
 - `Outcome`: `ServiceRequirementAdded`, `ServiceRequirementReplaced`, `ServiceRequirementUnchanged`, or `ServiceRequirementRemoved`.
@@ -75,8 +78,8 @@ type AgentServiceRequirementRepository interface {
 | Item | Change |
 |---|---|
 | `ports.ErrRequiredServiceNotFound` | New sentinel |
-| `agents.ServiceRequirementValidator` | Gains `ValidateServiceRequirement(ctx, requirement) error` |
-| `thirdparty.ThirdpartyOAuth2ProviderService` | Gains `ValidateServiceRequirement` and `GetByIDsWithoutSecrets` |
+| `agents.ServiceRequirementValidator` | Gains `ValidateServiceRequirement(ctx, requirement) error` and `ResolveExistingServiceID(ctx, reference) (id.ServiceID, error)` |
+| `thirdparty.ThirdpartyOAuth2ProviderService` | Gains `ValidateServiceRequirement`, `ResolveExistingServiceID`, and `GetByIDsWithoutSecrets` |
 | `agents.Service` | Gains `WithServiceRequirements(repository)`; wired in `internal/app/builder.go` |
 
 ## Transaction of one change
@@ -92,7 +95,7 @@ type AgentServiceRequirementRepository interface {
 7. When something was stored, write the audit record.
 8. Release the write lock.
 
-The configured storage timeouts limit each step. The write timeout applies to the wait for a connection and the row lock (step 2), and to steps 5 and 6. The read timeout applies to step 3. The callback in step 4 uses the caller's context, and its reads have their own timeouts. A timeout is a `StorageError` of kind `timeout` and stores nothing.
+The configured storage timeouts limit each step. The write timeout applies to the wait for a connection and the row lock (step 2), and to steps 5 and 6. The read timeout applies to step 3. The callback in step 4 uses the caller's context, and its reads have their own timeouts. Any timeout returns a `StorageError` of kind `timeout`. A timeout before `COMMIT` (steps 2 to 5) stores nothing. A timeout during `COMMIT` (step 6) leaves the outcome unknown: PostgreSQL can still commit the transaction, while step 7 does not run, so both the stored state and the audit record are unknown.
 
 ## Interaction with other writers
 

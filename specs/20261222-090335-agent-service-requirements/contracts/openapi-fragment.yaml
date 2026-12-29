@@ -78,7 +78,8 @@ paths:
         `PUT /api/agents/{agent-id}`.
 
         A change can make the agent's self-grant stale. The broker then refuses to use the
-        self-grant until an administrator saves it again.
+        self-grant until an administrator saves an updated self-grant or restores a compatible
+        agent definition.
       operationId: addAgentServiceRequirement
       tags: [Agents]
       requestBody:
@@ -224,7 +225,8 @@ paths:
         every capability of the agent's permission sets.
 
         A change can make the agent's self-grant stale. The broker then refuses to use the
-        self-grant until an administrator saves it again.
+        self-grant until an administrator saves an updated self-grant or restores a compatible
+        agent definition.
       operationId: removeAgentServiceRequirement
       tags: [Agents]
       responses:

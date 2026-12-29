@@ -133,7 +133,7 @@ An auditor can see who changed a requirement and what it was before. Clients tha
 - **Scope order**: The order of a scope list is stored as sent. A request that changes only the order is a change, as it is for External ID reconciliation.
 - **Agent deleted during a change**: The change reports "not found" and does not recreate the agent.
 - **Existing grants**: A requirement change does not modify stored grants or account links. The new requirements apply to later authorization decisions exactly as they do after a full agent replacement, and a user may need to consent again.
-- **An agent's own grant**: A requirement change can alter which capabilities an agent's self-grant must or may contain. The self-grant can then stop matching the agent's definition, and the broker refuses its use until an administrator writes it again (`adrs/20261218-132438-agent-subject-token-exchange.md` on `main`). A full agent replacement has the same effect. The targeted change is still accepted, and the administrator guide must mention this effect.
+- **An agent's own grant**: A requirement change can alter which capabilities an agent's self-grant must or may contain. The self-grant can then stop matching the agent's definition, and the broker refuses its use until an administrator writes an updated self-grant or restores a compatible agent definition (`adrs/20261218-132438-agent-subject-token-exchange.md` on `main`). A full agent replacement has the same effect. The targeted change is still accepted, and the administrator guide must mention this effect.
 - **Full replacement during a targeted change**: The two are applied one after the other. A full replacement still overwrites the whole set, so a client that sends an old copy of the agent can still undo a targeted change.
 
 ## Concrete Example Journeys *(mandatory)*
@@ -663,15 +663,20 @@ erDiagram
 
 ```mermaid
 flowchart TD
-    A["Targeted change for one service"] --> B{"Agent and service found?"}
+    A["Targeted change for one service"] --> B{"Agent found?"}
     B -- No --> N["Not found"]
-    B -- Yes --> C["Take the agent's current set, one change at a time"]
+    B -- "Yes, set or remove" --> P{"Service in path found?"}
+    P -- No --> N
+    P -- Yes --> C["Take the agent's current set, one change at a time"]
+    B -- "Yes, add" --> S{"Service in body found?"}
+    S -- No --> H["Rejected, agent unchanged"]
+    S -- Yes --> C
     C --> D{"Allowed for current state?"}
     D -- "Add, already present" --> E["Conflict"]
     D -- "Remove, not present" --> N
     D -- "Remove, present" --> G
     D -- "Add or set" --> V{"Written requirement valid?"}
-    V -- No --> H["Rejected, agent unchanged"]
+    V -- No --> H
     V -- "Set, identical" --> F["Success, nothing stored"]
     V -- Yes --> G{"Resulting set covered and grantable?"}
     G -- No --> H
