@@ -109,12 +109,12 @@ mock OAuth2 service whose `credential.client_id` is `weather-api-client`), then 
 | Step | Request | Expected |
 |---|---|---|
 | Read | `GET /api/services/{service}` | `200`, `ETag`, a `credential` block; no `client_secret`, no `REDACTED` |
-| Read-modify-write | `PUT /api/services/{service}` with the body of the read, a changed `icon_svg` and `"canonical_id": "weather-api"` (the seeded Weather API service has no `canonical_id`, and the `Canonical path` step below needs one; include `If-Match` with the read `ETag` when `protected_resources` is present; omit `endpoints`, `discovery.client_method` and an unchanged `authorization_params` for a discovery-backed service) | `200`, new `ETag`, same `credential.changed_at` |
+| Read-modify-write | `PUT /api/services/{service}` with the body of the read, a changed `icon_svg` and a free `canonical_id` such as `"weather-api"` for the seeded Weather API service (the seeded services have no `canonical_id`, and the `Canonical path` step below needs one; include `If-Match` with the read `ETag` when `protected_resources` is present; omit `endpoints`, `discovery.client_method` and an unchanged `authorization_params` for a discovery-backed service) | `200`, new `ETag`, same `credential.changed_at` |
 | Old client | `PUT /api/services/{service}` with `"client_secret": "REDACTED"` | `400`, the message names `PUT /api/services/{service-id}/credential`; `ETag` unchanged |
 | No precondition | `PUT /api/services/{service-uuid}/credential` without `If-Match` | `428` |
 | Rotate | the same with `If-Match` and a new secret | `200`, new `ETag`, new `changed_at`, no secret in the body |
 | Stale rotation | the same request again with the old `If-Match` | `412` |
-| Canonical path | the rotation sent to `PUT /api/services/weather-api/credential` (the `canonical_id` set above) with the current `If-Match` | `400`, `a credential write addresses the service by its UUID`; `ETag` unchanged |
+| Canonical path | the rotation sent to `PUT /api/services/{canonical-id}/credential` using the `canonical_id` set above (for example `weather-api`) with the current `If-Match` | `400`, `a credential write addresses the service by its UUID`; `ETag` unchanged |
 | Move the token endpoint | `PUT /api/services/{service}` with a new `token_endpoint` | `409`, `issuer_uri or token_endpoint change requires a credential write` |
 | Supply the secret again | `PUT /api/services/{service-uuid}/credential` with `issuer_uri`, `endpoints` and the secret | `200`; the service read shows the new endpoint |
 
