@@ -141,20 +141,20 @@ var _ = Describe("Agent service requirements", func() {
 				return []capabilityResponse{env.read(agent, service), env.set(agent, service, valid), env.remove(agent, service)}
 			}
 
-			for _, agent := range []string{unknownAgent, "unknown-agent"} {
+			for _, agent := range []string{unknownAgent, (id.AgentID{}).String(), "unknown-agent"} {
 				responses := []capabilityResponse{
 					env.send(http.MethodGet, requirementsPath(agent), nil),
 					env.add(agent, requirementFor(env.jira, "optional")),
 					env.add(agent, requirementFor(unknownService, "optional")),
 				}
-				for _, service := range []string{env.jira, unknownService, "unknown-service"} {
+				for _, service := range []string{env.jira, unknownService, (id.ServiceID{}).String(), "unknown-service"} {
 					responses = append(responses, item(agent, service)...)
 				}
 				for _, resp := range responses {
 					expectRequirementError(resp, http.StatusNotFound, "agent not found", "agent not found")
 				}
 			}
-			for _, service := range []string{unknownService, "unknown-service"} {
+			for _, service := range []string{unknownService, (id.ServiceID{}).String(), "unknown-service"} {
 				for _, resp := range item(env.triageBot, service) {
 					expectRequirementError(resp, http.StatusNotFound, "service not found", "service not found")
 				}
@@ -169,6 +169,7 @@ var _ = Describe("Agent service requirements", func() {
 	Context("when automation sets a requirement to a desired state", func() {
 		// Scenario 2.1 from specs/20261222-090335-agent-service-requirements/spec.md (User Story 2)
 		It("should report an addition when the requirement is absent", func() {
+			before := env.otherFields(env.triageBot)
 			resp := env.set(env.triageBot, "pagerduty-prod", map[string]any{
 				"requirement_type": "optional", "required_scopes": []string{"incidents.read"},
 			})
@@ -178,12 +179,14 @@ var _ = Describe("Agent service requirements", func() {
 			added := shownRequirement(env.pagerduty, "PagerDuty", "optional", "incidents.read")
 			Expect(change.Requirement).To(Equal(added))
 			Expect(env.list(env.triageBot)).To(Equal([]map[string]any{shownRequirement(env.github, "GitHub", "mandatory", "repo"), added}))
+			Expect(env.otherFields(env.triageBot)).To(Equal(before))
 		})
 
 		// Scenario 2.2 from specs/20261222-090335-agent-service-requirements/spec.md (User Story 2)
 		It("should replace the complete requirement in its position", func() {
 			expectChange(env.add(env.triageBot, requirementFor(env.jira, "optional", "read:jira-work")), http.StatusCreated)
 			expectChange(env.add(env.triageBot, requirementFor(env.pagerduty, "optional", "incidents.read")), http.StatusCreated)
+			before := env.otherFields(env.triageBot)
 
 			resp := env.set(env.triageBot, env.jira, map[string]any{
 				"requirement_type": "mandatory", "required_scopes": []string{"write:jira-work", "read:jira-work"},
@@ -197,11 +200,13 @@ var _ = Describe("Agent service requirements", func() {
 				shownRequirement(env.github, "GitHub", "mandatory", "repo"), replaced,
 				shownRequirement(env.pagerduty, "PagerDuty", "optional", "incidents.read"),
 			}))
+			Expect(env.otherFields(env.triageBot)).To(Equal(before))
 
 			By("dropping the scope list that the next request omits")
 			change = expectChange(env.set(env.triageBot, env.jira, map[string]any{"requirement_type": "mandatory", "require_all_scopes": true}), http.StatusOK)
-			Expect(change.Requirement).To(HaveKeyWithValue("required_scopes", BeEmpty()))
+			Expect(change.Requirement).To(HaveKeyWithValue("required_scopes", BeNil()))
 			Expect(change.Requirement).To(HaveKeyWithValue("require_all_scopes", true))
+			Expect(env.otherFields(env.triageBot)).To(Equal(before))
 		})
 
 		// Scenario 2.3 from specs/20261222-090335-agent-service-requirements/spec.md (User Story 2)
@@ -233,7 +238,7 @@ var _ = Describe("Agent service requirements", func() {
 
 		// Scenario 2.4 from specs/20261222-090335-agent-service-requirements/spec.md (User Story 2)
 		It("should reject a body that names another service", func() {
-			for _, other := range []string{env.github, "github-prod", "unknown-service", id.NewServiceID().String()} {
+			for _, other := range []string{env.github, "github-prod", "unknown-service", id.NewServiceID().String(), (id.ServiceID{}).String()} {
 				env.expectUnchanged(env.triageBot, func() {
 					expectRequirementError(env.set(env.triageBot, env.jira, requirementFor(other, "optional", "read:jira-work")),
 						http.StatusBadRequest, "validation failed", "service_id must name the service in the path")
@@ -249,12 +254,14 @@ var _ = Describe("Agent service requirements", func() {
 		// Scenario 3.1 from specs/20261222-090335-agent-service-requirements/spec.md (User Story 3)
 		It("should return the removed requirement and the remaining set", func() {
 			expectChange(env.add(env.triageBot, requirementFor(env.jira, "optional", "read:jira-work")), http.StatusCreated)
+			before := env.otherFields(env.triageBot)
 
 			change := expectChange(env.remove(env.triageBot, env.jira), http.StatusOK)
 
 			Expect(change.Requirement).To(Equal(shownRequirement(env.jira, "Jira", "optional", "read:jira-work")))
 			Expect(change.Requirements).To(Equal([]map[string]any{shownRequirement(env.github, "GitHub", "mandatory", "repo")}))
 			Expect(env.list(env.triageBot)).To(Equal(change.Requirements))
+			Expect(env.otherFields(env.triageBot)).To(Equal(before))
 			expectRequirementError(env.read(env.triageBot, env.jira), http.StatusNotFound,
 				"service requirement not found", "the agent has no requirement for this service")
 		})
@@ -281,11 +288,14 @@ var _ = Describe("Agent service requirements", func() {
 			}))
 			Expect(env.consentServices(env.triageBot)).To(Equal(map[string][]string{env.codeTriage: {env.github}}))
 
+			before := env.otherFields(env.triageBot)
+
 			change := expectChange(env.remove(env.triageBot, env.github), http.StatusOK)
 
 			Expect(change.Requirement).To(HaveKeyWithValue("service_id", env.github))
 			Expect(change.Requirements).To(And(Not(BeNil()), BeEmpty()))
 			Expect(env.list(env.triageBot)).To(BeEmpty())
+			Expect(env.otherFields(env.triageBot)).To(Equal(before))
 			Expect(env.consentServices(env.triageBot)).To(Equal(neverRestricted))
 		})
 	})

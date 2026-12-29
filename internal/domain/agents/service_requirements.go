@@ -140,6 +140,9 @@ func (s *Service) resolveExistingID(ctx context.Context, reference string) (id.A
 	if err != nil {
 		return s.ResolveID(ctx, reference)
 	}
+	if agentID.IsZero() {
+		return id.AgentID{}, storage.NewStorageError("ResolveExistingID", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
+	}
 	if _, err := s.repo.Get(ctx, agentID); err != nil {
 		return id.AgentID{}, err
 	}

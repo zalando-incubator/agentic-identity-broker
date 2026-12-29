@@ -296,14 +296,9 @@ func (s *Service) Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, 
 	return s.repo.Get(ctx, agentID)
 }
 
-// GetWithServiceAccountLinks retrieves an agent by ID with its account links. Its requirements are
-// those that the operations on single requirements return.
+// GetWithServiceAccountLinks retrieves an agent by ID with its account links.
 func (s *Service) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
-	get := s.repo.Get
-	if s.serviceRequirements != nil {
-		get = s.serviceRequirements.GetWithStoredRequirements
-	}
-	agent, err := get(ctx, agentID)
+	agent, err := s.repo.Get(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}

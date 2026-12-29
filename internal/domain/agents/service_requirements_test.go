@@ -32,6 +32,9 @@ type requirementServices struct {
 
 func (r *requirementServices) Get(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
 	r.lookups++
+	if serviceID.IsZero() {
+		return nil, storage.NewStorageError("Get", storage.ErrorKindValidation, nil, "provider ID cannot be empty")
+	}
 	if entity, ok := r.entities[serviceID]; ok {
 		return entity, nil
 	}
@@ -243,7 +246,6 @@ func TestReadServiceRequirements(t *testing.T) {
 	assert.Empty(t, f.steps, "reads take no lock")
 }
 
-// The full representation of an agent and the single requirements have the same content.
 func TestReadServiceRequirements_KeepsStoredScopeLists(t *testing.T) {
 	f, ctx := newRequirementFixture(t), context.Background()
 	empty := f.requirement(f.github)
@@ -256,9 +258,13 @@ func TestReadServiceRequirements_KeepsStoredScopeLists(t *testing.T) {
 	requirement, err := f.svc.GetServiceRequirement(ctx, f.agent.ID.String(), f.github.String())
 	require.NoError(t, err)
 	assert.Equal(t, empty, *requirement)
+
+	// GetWithServiceAccountLinks keeps the existing Agent.Copy behavior on GET /api/agents/{agent-id}.
 	agent, err := f.svc.GetWithServiceAccountLinks(ctx, f.agent.ID)
 	require.NoError(t, err)
-	assert.Equal(t, requirements, agent.ServiceRequirements)
+	require.Len(t, agent.ServiceRequirements, 2)
+	assert.Nil(t, agent.ServiceRequirements[0].RequiredScopes)
+	assert.Nil(t, agent.ServiceRequirements[1].RequiredScopes)
 }
 
 func requireErrorKind(t *testing.T, err error, kind storage.ErrorKind) {
@@ -305,7 +311,16 @@ func TestServiceRequirementReferences(t *testing.T) {
 			}
 
 			f := newRequirementFixture(t)
-			for _, agent := range []string{id.NewAgentID().String(), "nobody", ""} {
+			f.repo.getFn = func(_ context.Context, agentID id.AgentID) (*storage.Agent, error) {
+				if agentID.IsZero() {
+					return nil, storage.NewStorageError("Get", storage.ErrorKindValidation, nil, "agent ID cannot be empty")
+				}
+				if a, ok := f.repo.agents[agentID]; ok {
+					return a.Copy(), nil
+				}
+				return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
+			}
+			for _, agent := range []string{id.NewAgentID().String(), (id.AgentID{}).String(), "nobody", ""} {
 				_, err := run(f, agent, "nowhere")
 				require.ErrorIs(t, err, ports.ErrNotFound)
 				require.NotErrorIs(t, err, ports.ErrRequiredServiceNotFound)
@@ -314,7 +329,7 @@ func TestServiceRequirementReferences(t *testing.T) {
 			}
 			assert.Zero(t, f.services.lookups, "the agent is resolved before a service lookup")
 
-			for _, service := range []string{id.NewServiceID().String(), "nowhere", ""} {
+			for _, service := range []string{id.NewServiceID().String(), (id.ServiceID{}).String(), "nowhere", ""} {
 				_, err := run(f, "release-bot", service)
 				require.ErrorIs(t, err, ports.ErrRequiredServiceNotFound)
 				requireResolvedAgent(t, f, name, err)
@@ -331,7 +346,7 @@ func TestServiceRequirementReferences(t *testing.T) {
 	requirements, err := f.svc.ListServiceRequirements(ctx, "release-bot")
 	require.NoError(t, err)
 	assert.Equal(t, f.agent.ServiceRequirements, requirements)
-	for _, agent := range []string{id.NewAgentID().String(), "nobody"} {
+	for _, agent := range []string{id.NewAgentID().String(), (id.AgentID{}).String(), "nobody"} {
 		_, err := f.svc.ListServiceRequirements(ctx, agent)
 		require.ErrorIs(t, err, ports.ErrNotFound)
 	}
@@ -363,7 +378,7 @@ func TestSetServiceRequirement_BodyReference(t *testing.T) {
 	}
 	f.steps = nil
 
-	for _, body := range []string{f.slack.String(), id.NewServiceID().String(), "nowhere", ""} {
+	for _, body := range []string{f.slack.String(), id.NewServiceID().String(), (id.ServiceID{}).String(), "nowhere", ""} {
 		_, err := f.svc.SetServiceRequirement(ctx, "release-bot", "github", &body, requirement)
 		require.ErrorIs(t, err, ErrServiceReferenceMismatch, body)
 		require.NotErrorIs(t, err, ports.ErrRequiredServiceNotFound)

@@ -1,9 +1,9 @@
 package admin
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
@@ -97,19 +97,21 @@ func bodyServiceNotFound(reference string) *requirementRequestError {
 	return &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "validation failed", message}
 }
 
-// serviceRequirementBody accepts null for every member. A null service_id on PUT and a null scope
-// list are equal to omitted ones.
+// serviceRequirementBody holds the JSON members of POST and PUT requests. A null service_id on PUT
+// and a null scope list are equal to omitted ones; require_all_scopes is a non-nullable boolean.
 type serviceRequirementBody struct {
-	ServiceID        *string  `json:"service_id"`
-	RequirementType  string   `json:"requirement_type"`
-	RequiredScopes   []string `json:"required_scopes"`
-	RequireAllScopes bool     `json:"require_all_scopes"`
+	ServiceID        *string        `json:"service_id"`
+	RequirementType  string         `json:"requirement_type"`
+	RequiredScopes   []string       `json:"required_scopes"`
+	RequireAllScopes jsontext.Value `json:"require_all_scopes"`
 }
 
 // requirement has no service ID. The domain resolves the reference.
 func (b *serviceRequirementBody) requirement() storage.ServiceRequirement {
 	return storage.ServiceRequirement{
-		RequirementType: storage.RequirementType(b.RequirementType), RequiredScopes: b.RequiredScopes, RequireAllScopes: b.RequireAllScopes,
+		RequirementType:  storage.RequirementType(b.RequirementType),
+		RequiredScopes:   b.RequiredScopes,
+		RequireAllScopes: b.RequireAllScopes.Kind() == 't',
 	}
 }
 
@@ -248,12 +250,14 @@ func references(r *http.Request) (agentRef, serviceRef string, err error) {
 
 func decodeServiceRequirement(w http.ResponseWriter, r *http.Request) (*serviceRequirementBody, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxServiceRequirementBody))
-	raw = bytes.TrimSpace(raw)
-	if err != nil || len(raw) == 0 || raw[0] != '{' {
+	if err != nil || jsontext.Value(raw).Kind() != '{' {
 		return nil, errRequirementBody
 	}
 	var body serviceRequirementBody
 	if err := jsonv2.Unmarshal(raw, &body); err != nil {
+		return nil, errRequirementBody
+	}
+	if len(body.RequireAllScopes) > 0 && body.RequireAllScopes.Kind() != 't' && body.RequireAllScopes.Kind() != 'f' {
 		return nil, errRequirementBody
 	}
 	return &body, nil
@@ -277,6 +281,11 @@ func (h *AgentServiceRequirementsHandler) present(r *http.Request, requirements 
 		services[entity.ID] = entity
 	}
 	responses := serviceRequirementResponses(requirements, services)
+	for i := range responses {
+		if len(responses[i].RequiredScopes) == 0 {
+			responses[i].RequiredScopes = nil
+		}
+	}
 	if requestsCanonicalReferences(r.Header.Get("Prefer")) {
 		for i, requirement := range requirements {
 			if service := services[requirement.ServiceID]; service != nil && service.CanonicalID != nil {

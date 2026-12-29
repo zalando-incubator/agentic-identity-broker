@@ -4103,7 +4103,7 @@ func TestThirdpartyOAuth2ProviderService_ResolveExistingServiceID(t *testing.T) 
 		require.NoError(t, err)
 		assert.Equal(t, service.ID, got)
 	}
-	for _, reference := range []string{missing.String(), "nowhere", ""} {
+	for _, reference := range []string{missing.String(), (id.ServiceID{}).String(), "nowhere", ""} {
 		_, err := svc.ResolveExistingServiceID(ctx, reference)
 		require.ErrorIs(t, err, ports.ErrRequiredServiceNotFound, reference)
 		var storageErr *storage.StorageError

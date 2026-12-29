@@ -1284,6 +1284,9 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirement(ctx context
 func (s *ThirdpartyOAuth2ProviderService) ResolveExistingServiceID(ctx context.Context, reference string) (id.ServiceID, error) {
 	serviceID, err := id.ParseServiceID(reference)
 	if err == nil {
+		if serviceID.IsZero() {
+			return id.ServiceID{}, requiredServiceNotFound("ResolveExistingServiceID")
+		}
 		_, err = s.repo.Get(ctx, serviceID)
 	} else {
 		serviceID, err = s.ResolveID(ctx, reference)

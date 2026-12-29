@@ -148,7 +148,7 @@ func (f *requirementHTTPFixture) githubJSON(reference string) string {
 }
 
 func (f *requirementHTTPFixture) slackJSON() string {
-	return `{"service_id":"` + f.slack.String() + `","service_name":"Slack","requirement_type":"optional","required_scopes":[],"require_all_scopes":true}`
+	return `{"service_id":"` + f.slack.String() + `","service_name":"Slack","requirement_type":"optional","required_scopes":null,"require_all_scopes":true}`
 }
 
 // send requests path below the service requirements of the agent.
@@ -243,6 +243,10 @@ func TestAddServiceRequirementRequest(t *testing.T) {
 			name: "null scopes", reference: "github", body: `{"service_id":"github","requirement_type":"mandatory","required_scopes":null}`,
 			want: storage.ServiceRequirement{RequirementType: storage.RequirementTypeMandatory},
 		},
+		{
+			name: "RFC 8259 whitespace", reference: "github", body: " \t\r\n{\"service_id\":\"github\",\"requirement_type\":\"mandatory\",\"require_all_scopes\":false}\r\n ",
+			want: storage.ServiceRequirement{RequirementType: storage.RequirementTypeMandatory},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := f.send(http.MethodPost, "release-bot", "", tt.body, "reference-id=canonical")
@@ -263,8 +267,14 @@ func TestAddServiceRequirementRequest(t *testing.T) {
 func TestAddServiceRequirementBodyLimits(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty": "", "not JSON": "{", "null": "null", "array": "[]", "string": `"x"`, "two values": "{}{}",
-		"wrong member type": `{"service_id":"github","required_scopes":"repo"}`,
-		"too large":         `{"service_id":"` + strings.Repeat("x", 64<<10) + `"}`,
+		"wrong member type":         `{"service_id":"github","required_scopes":"repo"}`,
+		"null require_all_scopes":   `{"service_id":"github","requirement_type":"mandatory","require_all_scopes":null}`,
+		"string require_all_scopes": `{"service_id":"github","requirement_type":"mandatory","require_all_scopes":"true"}`,
+		"leading vertical tab":      "\v{\"service_id\":\"github\",\"requirement_type\":\"mandatory\"}",
+		"trailing form feed":        "{\"service_id\":\"github\",\"requirement_type\":\"mandatory\"}\f",
+		"leading nbsp":              "\u00a0{\"service_id\":\"github\",\"requirement_type\":\"mandatory\"}",
+		"trailing nbsp":             "{\"service_id\":\"github\",\"requirement_type\":\"mandatory\"}\u00a0",
+		"too large":                 `{"service_id":"` + strings.Repeat("x", 64<<10) + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRequirementHTTPFixture()
@@ -444,9 +454,15 @@ func TestSetServiceRequirementRequest(t *testing.T) {
 	}
 	assert.Empty(t, f.logs.String())
 
-	f = newRequirementHTTPFixture()
-	requireRequirementError(t, f.send(http.MethodPut, "unknown", "/nowhere", "[]"), http.StatusBadRequest, "invalid request body", requirementBodyMessage)
-	assert.Zero(t, f.agents.calls)
+	for _, bad := range []string{
+		"[]",
+		`{"requirement_type":"mandatory","require_all_scopes":null}`,
+		"\v{\"requirement_type\":\"mandatory\"}",
+	} {
+		f = newRequirementHTTPFixture()
+		requireRequirementError(t, f.send(http.MethodPut, "unknown", "/nowhere", bad), http.StatusBadRequest, "invalid request body", requirementBodyMessage)
+		assert.Zero(t, f.agents.calls)
+	}
 }
 
 func TestRemoveServiceRequirementRequest(t *testing.T) {
