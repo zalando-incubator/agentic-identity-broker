@@ -42,7 +42,7 @@ There is no open clarification. [research.md](research.md) records the design ch
 - [x] **Helm Deployment Contract**: No chart change.
 - [x] **API Design First**: The contract and an OpenAPI fragment exist. They go into `api/admin/openapi.yaml` before any handler.
 - [x] **API Documentation**: `api/admin/openapi.yaml` only.
-- [x] **API Changes**: A1 was approved on 2026-12-24 (API-006).
+- [x] **API Changes**: A1 was approved on 2026-12-24 (API-006). The revision of 2026-12-29 needs the maintainer's confirmation before implementation.
 - [x] **Database Design**: No schema change.
 - [x] **E2E Acceptance Tests**: All 24 scenarios are written before implementation.
 - [x] **E2E Test Mapping**: The table below maps each scenario to one `It()`.
@@ -68,12 +68,12 @@ There is no open clarification. [research.md](research.md) records the design ch
 
 - [x] Phase 1 added no configuration, migration, UI, end-user API, metric, or attribute key.
 - [x] No accepted ADR is superseded. Decision 3 of `20261127-190555-capability-model` permits writes on their own transactions under the write lock and requires reads from storage; this design does both.
-- [x] The logging and telemetry standards are met without an exception ([contracts/observability.md](contracts/observability.md)).
+- [x] The logging and telemetry standards are met. `coding-standards/LOGGING.md` gets one scoped exception for the existing key set of `agents.agent.updated` ([contracts/observability.md](contracts/observability.md) § 1).
 - [x] The spec flowchart had the wrong order for an identical but outdated requirement. It now agrees with scenario 5.6.
 
 ## Approval Items
 
-The user approved A1 and D1 in the planning session on 2026-12-24. A change to the contract needs a new approval.
+The user approved A1 and D1 in the planning session on 2026-12-24. A1 was revised on 2026-12-29 for the review of [zalando-incubator/agentic-identity-broker#787](https://github.com/zalando-incubator/agentic-identity-broker/pull/787), and the maintainer confirms the revision there. Another change to the contract needs a new approval.
 
 | ID | Type | Proposal | Details |
 |---|---|---|---|
@@ -188,10 +188,11 @@ ARCHITECTURE.md, AGENTS.md                                  endpoints, version, 
 
 **Specific points**:
 
-- 1.1 uses an agent with every optional field set, including `icon_svg`, metadata, links, and client URIs. It compares the complete `GET` response before and after, without `updated_at` and `service_requirements` (SC-003).
+- 1.1 runs its check for two agents in the same `It()`, one with `client_id` and one with `client_uris`, because an agent cannot have both. All other optional fields are set, including `icon_svg`, metadata, and links. It compares the complete `GET` response before and after, without `updated_at` and `service_requirements` (SC-003).
 - 3.3 checks access through the consent view of a user, not only through the stored list.
 - 4.1 sends 50 parallel changes for 50 services (SC-002).
-- 2.3 repeats the request 10 times (SC-005).
+- 2.3 repeats the request 10 times (SC-005). It also sends back the `GET` response of a requirement whose scope list a full replacement stored as `null`.
+- 1.5 includes requests in which both the agent UUID and the service are unknown. The response is `agent not found`.
 - 6.3 covers replacement by ID and by External ID.
 
 **Red phase**: The tests compile against the existing helpers and use only HTTP. Before implementation, they fail because the routes return `404` without the contract body. Scenario 6.3 describes existing behavior, so it passes from the start; it protects FR-021 and is not a new behavior.

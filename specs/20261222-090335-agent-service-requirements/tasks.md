@@ -54,7 +54,7 @@ No setup is necessary. The feature adds no dependency, tool, or configuration.
 
 ### Phase 2c: API Design [MANDATORY]
 
-- [ ] T010 Add `contracts/openapi-fragment.yaml` and the version entry of `contracts/admin-api.md` to `api/admin/openapi.yaml`, set version `4.5.0` or the next free minor version, and run `just openapi-validate` (API-001 to API-005)
+- [ ] T010 Add `contracts/openapi-fragment.yaml` and the version entry of `contracts/admin-api.md` to `api/admin/openapi.yaml` without a change to an existing schema, set version `4.5.0` or the next free minor version, and run `just openapi-validate` (API-001 to API-005)
 - [ ] T011 Add the Admin API version entry and the five endpoints to `ARCHITECTURE.md` (Principles II, IV)
 
 `just openapi-routes`, and therefore `just check`, reports operations without a route until T041 is complete. Do not add an exception for them.
@@ -72,7 +72,7 @@ Not applicable. There is no UI change.
 Each `It()` maps to one scenario, uses the text of plan.md § Testing Strategy, and has a comment with the spec path, user story, and scenario number. Use `Describe` → `Context` → `It`, a new database for each test, and only HTTP requests for the behavior under test.
 
 - [ ] T013 Create the shared fixture and request helpers in `tests/e2e/agent_service_requirements_support_test.go`: the shared cast of the spec, created through the Admin API, requests for the five operations, and a comparison of all other agent fields (SC-003)
-- [ ] T014 [P] Write scenarios 1.1–1.5, 2.1–2.4, and 3.1–3.3 in `tests/e2e/agent_service_requirements_test.go`; 1.1 uses an agent with every optional field set, 2.3 repeats the request 10 times, and 3.3 checks the consent view of a user (SC-001, SC-003, SC-005)
+- [ ] T014 [P] Write scenarios 1.1–1.5, 2.1–2.4, and 3.1–3.3 in `tests/e2e/agent_service_requirements_test.go`; 1.1 checks one agent with `client_id` and one with `client_uris`, each with every other optional field set, 1.5 includes requests with an unknown agent UUID and an unknown service, 2.3 repeats the request 10 times and sends back a `GET` response with `null` scopes that a full replacement stored, and 3.3 checks the consent view of a user (SC-001, SC-003, SC-005)
 - [ ] T015 [P] Write scenarios 4.1–4.3 in `tests/e2e/agent_service_requirements_concurrency_test.go`; 4.1 sends 50 parallel changes for 50 services (SC-002)
 - [ ] T016 [P] Write scenarios 5.1–5.6 in `tests/e2e/agent_service_requirements_rules_test.go`; after each rejection, compare the stored agent with its earlier state (SC-004)
 - [ ] T017 [P] Write scenarios 6.1–6.3 in `tests/e2e/agent_service_requirements_audit_test.go` with the log capture of `tests/e2e/grant_diagnostics_test.go`; assert `actor`, the exact key set, that no record contains a rejected value from a request body, and that the rejection record contains no value from the request (FR-020, SC-006)
@@ -81,7 +81,7 @@ Each `It()` maps to one scenario, uses the text of plan.md § Testing Strategy, 
 
 ### Phase 2g: Observability Design [MANDATORY]
 
-- [ ] T020 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and confirm `contracts/observability.md`: one reused audit event, one rejection record, one failure record, two spans, no metric, and no new attribute key (Principle XV)
+- [ ] T020 Read `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md` and confirm `contracts/observability.md`: one reused audit event, one rejection record, one failure record, two spans, no metric, and no new attribute key. Add the exception of its section 1 to `coding-standards/LOGGING.md` section 8, in the same pull request as T002, and state it in the pull request description (Principle XV)
 
 **Checkpoint**: The contract, the ADR, and all acceptance tests exist.
 
@@ -129,17 +129,17 @@ Skipped. There is no new entity.
 
 **Goal**: List requirements, read one, and add one, with all locks, rules, and audit in place from the start.
 
-**Independent Test**: Add a requirement to an agent with every optional field set. Read the agent before and after: only the requirement and the update time differ.
+**Independent Test**: Add a requirement to an agent with `client_id` and to one with `client_uris`, each with every other optional field set. Read each agent before and after: only the requirement and the update time differ.
 
 ### Tests for User Story 1 ⚠️
 
 - [ ] T030 [P] [US1] Write domain tests in `internal/domain/agents/service_requirements_test.go` for `ListServiceRequirements`, `GetServiceRequirement`, and `AddServiceRequirement`: last position, conflict, invalid requirement, unknown service, uncovered and ungrantable resulting sets, a failed permission-set or capability lookup, unchanged other requirements, and one audit record after the commit (FR-001, FR-002, FR-005, FR-006, FR-012 to FR-014, FR-019, SR-002; research.md R4)
-- [ ] T031 [P] [US1] Write handler tests in `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `GET` and `POST`: the applicable rows and the order of the error table, the 64 KiB limit, unknown members, `Location`, `Prefer`, `Vary`, an empty list as `[]`, and `500` and `504` without details (FR-008, FR-009, FR-011, API-002, API-003; contracts/admin-api.md)
+- [ ] T031 [P] [US1] Write handler tests in `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `GET` and `POST`: the applicable rows and the order of the error table, the 64 KiB limit, unknown members, `Location`, `Prefer`, `Vary`, an empty list as `[]`, a `null` scope list in the request and in a stored requirement, `agent not found` when the agent UUID and the service are both unknown, response bodies that match `AgentServiceRequirement` with UUIDs, canonical IDs, and the UUID fallback, and `500` and `504` without details (FR-008, FR-009, FR-011, API-002, API-003; contracts/admin-api.md)
 
 ### Implementation for User Story 1
 
 - [ ] T032 [US1] Implement both reads and `AddServiceRequirement` in `internal/domain/agents/service_requirements.go`. One private function runs every change: write lock, row lock, and check order of `research.md` R4, with the audit function of T002. Apply the rules of `ServiceRequirement.ServiceID`, `ServiceRequirement.RequirementType`, `ServiceRequirement.RequiredScopes`, and `ServiceRequirement.RequireAllScopes`, each defined in `data-model.md` § ServiceRequirement, and store an absent scope list as an empty array. Fill `ServiceRequirementChange.Requirements` and `ServiceRequirementChange.Outcome` as defined in `data-model.md` § Operations (FR-001, FR-002, FR-005, FR-006, FR-012 to FR-019)
-- [ ] T033 [US1] Implement list, read, and add of `AgentServiceRequirementsHandler` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`: references, body decoding, `FinalizeRequestSecurityContext` before the write, the response mapping of T004, names through `GetByIDsWithoutSecrets`, the error table, and the rejection and failure records (FR-008, FR-009, FR-011, FR-016, FR-020, SR-003, SR-004; research.md R7, R8; contracts/observability.md § 2)
+- [ ] T033 [US1] Implement list, read, and add of `AgentServiceRequirementsHandler` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`: references, with a read of the agent before any service lookup, body decoding, `FinalizeRequestSecurityContext` before the write, the response mapping of T004, names through `GetByIDsWithoutSecrets`, the error table, and the rejection and failure records (FR-008, FR-009, FR-011, FR-016, FR-020, SR-003, SR-004; research.md R7, R8; contracts/observability.md § 2)
 - [ ] T034 [US1] Wire the repository and the handler in `internal/app/builder.go` and `internal/app/handlers.go`, and register the two `GET` routes and `POST` next to the self-grant routes in `internal/adapters/http/routing/admin.go`; extend `internal/adapters/http/routing/admin_test.go` (API-001, SR-001, Principle XII)
 - [ ] T035 [US1] Run scenarios 1.1–1.5 in `tests/e2e/agent_service_requirements_test.go` until they pass
 
@@ -156,7 +156,7 @@ Skipped. There is no new entity.
 ### Tests for User Story 2 ⚠️
 
 - [ ] T036 [P] [US2] Extend `internal/domain/agents/service_requirements_test.go` for `SetServiceRequirement`: the "Set" columns of the state table in `data-model.md`, position kept, complete replacement, nil and empty scope lists equal, changed scope order stored, and an outdated identical requirement rejected (FR-003, FR-006, FR-007)
-- [ ] T037 [P] [US2] Extend `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `PUT`: `201` and `200`, absent, `null`, matching, and different `service_id` as UUID and canonical ID, and a body copied from a `GET` response (FR-003, FR-010)
+- [ ] T037 [P] [US2] Extend `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `PUT`: `201` and `200`, absent, `null`, matching, and different `service_id` as UUID and canonical ID, and a body copied from a `GET` response, also with `null` scopes (FR-003, FR-007, FR-010)
 
 ### Implementation for User Story 2
 
@@ -229,7 +229,7 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T046 [P] [US6] Add audit tests to `internal/domain/agents/service_requirements_test.go`: exact key set, sets before and after a sequence of add, set, and remove, and no record for reads, rejections, unchanged requests, and failed commits (FR-019, FR-020)
+- [ ] T046 [P] [US6] Add audit tests to `internal/domain/agents/service_requirements_test.go`: exact key set without `operator_principal`, sets before and after a sequence of add, set, and remove, and no record for reads, rejections, unchanged requests, and failed commits (FR-019, FR-020)
 - [ ] T047 [P] [US6] Add log tests to `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go`: each `reason` value, `agent_id` only after the agent is resolved, and no request value, body, or client secret in any record (FR-020, SR-003; contracts/observability.md §§ 2 and 4)
 
 ### Implementation for User Story 6
@@ -244,7 +244,7 @@ Skipped. There is no new entity.
 
 ### Documentation
 
-- [ ] T049 [P] Add one section to `docs/guides/manage-agents-and-services.md`: the five operations with one example, the effect of the first and the last requirement, the full replacement for requirements that depend on each other, and a self-grant that becomes stale; keep it end-user documentation (API-005)
+- [ ] T049 [P] Add one section to `docs/guides/manage-agents-and-services.md`: the five operations with one example, the effect of the first and the last requirement, the full replacement for requirements that depend on each other, a self-grant that becomes stale, and reading the current state before a request is repeated after `500` or `504`; keep it end-user documentation (API-005)
 - [ ] T050 [P] Compare `ARCHITECTURE.md`, `internal/ports/AGENTS.md`, and the new ADR with the final code and correct differences (Principle II)
 
 ### Design Phase Verification [MANDATORY]
@@ -257,7 +257,7 @@ Skipped. There is no new entity.
 - [ ] T053 Verify that the responses match `api/admin/openapi.yaml` for all five operations, including headers, and that `docs/api/` needs no change because it covers only the End-User API (Principles IV, X)
 - [ ] T054 Verify in `internal/domain/agents/`, `internal/adapters/`, and `internal/app/` that the rules are in the domain, the handler calls no driven port, wiring is only in the builder, and unit tests use focused port fakes (Principles VI, IX, XII)
 - [ ] T055 Verify in `internal/adapters/http/routing/admin.go` that the new routes use the administrator boundary, and in the new code that no secret is decrypted, no failed check is ignored, and no cryptography is added (Principles I, III; SR-001 to SR-003)
-- [ ] T056 Apply the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; verify that no lint check is suppressed and that `docs/reference/telemetry.md` is current (Principle XV)
+- [ ] T056 Apply the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; verify that the exception of T020 is the only amendment, that no lint check is suppressed, and that `docs/reference/telemetry.md` is current (Principle XV)
 - [ ] T057 Verify that the 24 `It()` blocks in `tests/e2e/agent_service_requirements*_test.go` each map to one scenario with a comment, without skips or pending markers, and changed only in fixtures during implementation (Principles VIII, XIII)
 - [ ] T058 Follow `specs/20261222-090335-agent-service-requirements/quickstart.md`, including the manual check, and correct the guide where it differs from the result
 - [ ] T059 Run `just verify` from the root `justfile` and report every failure or skipped step (CONTRIBUTING.md)

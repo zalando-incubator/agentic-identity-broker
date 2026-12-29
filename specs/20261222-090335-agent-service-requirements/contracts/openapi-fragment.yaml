@@ -1,5 +1,5 @@
 # Proposed additions to api/admin/openapi.yaml, Admin API 4.4.0 -> 4.5.0.
-# Existing components are referenced, not repeated.
+# Existing components are referenced, not repeated, and do not change.
 paths:
   /api/agents/{agent-id}/service-requirements:
     parameters:
@@ -25,6 +25,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceRequirementSet'
+              examples:
+                uuid:
+                  summary: Default references. The stored scope list of the second requirement is null.
+                  value:
+                    service_requirements:
+                      - service_id: 880e8400-e29b-41d4-a716-446655440010
+                        service_name: GitHub
+                        requirement_type: mandatory
+                        required_scopes: [repo]
+                      - service_id: 880e8400-e29b-41d4-a716-446655440014
+                        service_name: Status page
+                        requirement_type: optional
+                        required_scopes: null
+                canonical:
+                  summary: 'Prefer: reference-id=canonical. The second service has no canonical ID.'
+                  value:
+                    service_requirements:
+                      - service_id: github-prod
+                        service_name: GitHub
+                        requirement_type: mandatory
+                        required_scopes: [repo]
+                      - service_id: 880e8400-e29b-41d4-a716-446655440014
+                        service_name: Status page
+                        requirement_type: optional
+                        required_scopes: null
         '400':
           $ref: '#/components/responses/BadRequestError'
         '404':
@@ -62,7 +87,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ServiceRequirementRequest'
+              $ref: '#/components/schemas/ServiceRequirementAddRequest'
             example:
               service_id: jira-prod
               requirement_type: optional
@@ -119,7 +144,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ServiceRequirement'
+                $ref: '#/components/schemas/AgentServiceRequirement'
         '400':
           $ref: '#/components/responses/BadRequestError'
         '404':
@@ -231,6 +256,82 @@ components:
         type: string
       example: /api/agents/550e8400-e29b-41d4-a716-446655440000/service-requirements/880e8400-e29b-41d4-a716-446655440011
   schemas:
+    AgentServiceRequirement:
+      type: object
+      description: |
+        A service requirement with the same members and values as in the full agent representation.
+      required:
+        - service_id
+        - requirement_type
+        - required_scopes
+      properties:
+        service_id:
+          type: string
+          description: |
+            UUID of the service. With `Prefer: reference-id=canonical`, the canonical identifier,
+            or the UUID if the service has none.
+          example: 880e8400-e29b-41d4-a716-446655440010
+        service_name:
+          type: string
+          description: Display name of the service.
+          example: GitHub
+          readOnly: true
+        requirement_type:
+          type: string
+          enum: [mandatory, optional]
+          description: |
+            - **mandatory**: Authorization fails if user lacks active session with required scopes
+            - **optional**: Displayed in consent UI but never blocks authorization
+          example: mandatory
+        required_scopes:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: |
+            OAuth2 scopes the agent requires from this service, in their stored order. `null` and an
+            empty list have the same meaning. `null` occurs if a full agent write omitted the list.
+          example: [repo]
+        require_all_scopes:
+          type: boolean
+          default: false
+          description: |
+            When true, the agent receives the full scope union its granted permission sets
+            provide for this service. Omitted when false.
+    ServiceRequirementAddRequest:
+      type: object
+      description: Like `ServiceRequirementRequest`, but `required_scopes` can be `null`.
+      required:
+        - service_id
+        - requirement_type
+      properties:
+        service_id:
+          type: string
+          description: UUID or canonical identifier of the service.
+          example: jira-prod
+        requirement_type:
+          type: string
+          enum: [mandatory, optional]
+          description: |
+            - **mandatory**: Authorization fails if user lacks active session with required scopes
+            - **optional**: Displayed in consent UI but never blocks authorization
+          example: optional
+        required_scopes:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: |
+            OAuth2 scopes the agent requires from this service. Omitted and `null` mean an empty
+            list. Must be empty when `require_all_scopes` is true. Each scope must be defined by the
+            service.
+          example: ['read:jira-work']
+        require_all_scopes:
+          type: boolean
+          default: false
+          description: |
+            When true, the agent receives the full scope union its granted permission sets
+            provide for this service; required_scopes must be empty.
     ServiceRequirementSetRequest:
       type: object
       required:
@@ -251,11 +352,13 @@ components:
           example: mandatory
         required_scopes:
           type: array
+          nullable: true
           items:
             type: string
           description: |
-            OAuth2 scopes the agent requires from this service. Must be empty when
-            `require_all_scopes` is true. Each scope must be defined by the service.
+            OAuth2 scopes the agent requires from this service. Omitted and `null` mean an empty
+            list. Must be empty when `require_all_scopes` is true. Each scope must be defined by the
+            service.
           example: ['read:jira-work']
         require_all_scopes:
           type: boolean
@@ -272,7 +375,7 @@ components:
           type: array
           description: The agent's service requirements in their stored order. Empty if there are none.
           items:
-            $ref: '#/components/schemas/ServiceRequirement'
+            $ref: '#/components/schemas/AgentServiceRequirement'
     ServiceRequirementMutationResult:
       type: object
       required:
@@ -280,12 +383,12 @@ components:
         - service_requirements
       properties:
         service_requirement:
-          $ref: '#/components/schemas/ServiceRequirement'
+          $ref: '#/components/schemas/AgentServiceRequirement'
         service_requirements:
           type: array
           description: The agent's complete resulting set in its stored order.
           items:
-            $ref: '#/components/schemas/ServiceRequirement'
+            $ref: '#/components/schemas/AgentServiceRequirement'
   responses:
     ServiceRequirementRejected:
       description: The request or the resulting set of requirements is not valid. The agent is unchanged.
@@ -344,7 +447,10 @@ components:
                 error: service requirement not found
                 message: the agent has no requirement for this service
     ServiceRequirementTimeout:
-      description: The storage operation did not finish in time. Read the requirement before repeating a POST or DELETE.
+      description: |
+        The storage operation did not finish in time. A change can be stored nevertheless. Read the
+        current requirement and compare it with the intended state before you repeat a POST, PUT, or
+        DELETE, because another client can have changed it in the meantime.
       content:
         application/json:
           schema:

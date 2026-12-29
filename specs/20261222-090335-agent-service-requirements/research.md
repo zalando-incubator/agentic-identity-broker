@@ -48,7 +48,7 @@ The lock and the read are two statements. Under `READ COMMITTED`, the second sta
 
 **Decision**: Keep `agents.service_requirements`. The write is `UPDATE agents SET service_requirements = $2, updated_at = $3 WHERE id = $1`. An empty resulting set is stored as SQL `NULL`, which is what a full replacement without the field stores. There is no migration.
 
-A written requirement always stores `required_scopes` as an array, never as JSON `null`. A requirement that an older write stored with `null` stays as it is until it is written again.
+A written requirement always stores `required_scopes` as an array, never as JSON `null`. A full agent write without a scope list stores `null`, today and after this feature (FR-021). Such a requirement stays as it is until a targeted request changes it, and responses show it as `null`, as the full agent representation does. `null` equals an empty list (FR-007), so a client that sends the object back changes nothing.
 
 **Rationale**: The set is small, it is always read with the agent, and service deletion already protects it through the GIN index. `030-normalize-protected-resources` normalized a child because it needed uniqueness across all services. A service requirement needs uniqueness only inside one agent, and the aggregate enforces that.
 
@@ -89,11 +89,13 @@ An agent from before the capability model can already hold two uncovered require
 
 **Decision**: A new `admin.AgentServiceRequirementsHandler`, built in `internal/app/builder.go` and mounted next to `/{agent-id}/self-grant`. It depends on small interfaces that `agents.Service`, `thirdparty.ThirdpartyOAuth2ProviderService`, and test doubles satisfy.
 
-- **References**: Agent first, then service. A canonical ID resolves through the existing `ResolveID`. For a service in the address, the handler also reads the service, because `ResolveID` accepts any well-formed UUID. This is how scenario 1.5 can say which of the three objects is missing.
+- **References**: Agent first, then service. A canonical ID resolves through the existing `ResolveID`. That method accepts any well-formed UUID without a lookup, for agents and for services. The handler therefore reads the agent with `agents.Service.Get` before it resolves or reads a service, so that a missing agent is reported first for UUIDs and canonical IDs alike. For a service in the address, it then also reads the service. The read under the row lock checks the agent again, because it can be deleted in between. This is how scenario 1.5 can say which of the three objects is missing.
 - **Bodies**: At most 64 KiB, like the self-grant body. Unknown members are ignored, as in the full replacement, so a client can send back an object that it read, including `service_name`.
 - **Body `service_id` on `PUT`**: Absent and `null` are equal. Any other value must resolve to the service in the address.
 - **Audit context**: The handler calls `FinalizeRequestSecurityContext` before the domain call, as `UpdateAgent` does, so the audit record carries `actor`.
 - **Response**: `AgentsHandler` and the new handler share one mapping function from domain to response, so the two representations cannot drift (FR-009).
+
+- **Schemas**: The responses use the new schema `AgentServiceRequirement`, and the add request uses `ServiceRequirementAddRequest`. The existing `ServiceRequirement` declares `service_id` as a UUID, so a canonical ID fails validation, and neither existing schema permits a `null` scope list. The existing schemas do not change, because the full agent operations use them.
 
 **Alternatives considered**: Methods on `AgentsHandler` were rejected. That file already has more than 1,000 lines, and the self-grant sub-resource set the precedent of a separate handler. Rejecting unknown members was rejected, because the full replacement accepts them and reading then writing would fail on `service_name`.
 
@@ -101,7 +103,7 @@ An agent from before the capability model can already hold two uncovered require
 
 **Decision**: `ThirdpartyOAuth2ProviderService` gains `GetByIDsWithoutSecrets`. One query returns the display names and canonical IDs for a complete set. The new handler never calls a method that decrypts a client secret. The repository still loads the ciphertext column with the entity, as every existing read of a service does. SR-003 permits this: the secret is never decrypted, returned, or logged. The handler uses only the name and the canonical ID.
 
-If this lookup fails, the request fails with `500` or `504`, also after a committed change. Repeating a `PUT` is then safe. A repeated `POST` returns `409`, and a repeated `DELETE` returns `404`, which both show that the change was stored.
+If this lookup fails, the request fails with `500` or `504`, also after a committed change. The client cannot see whether the change was stored, and without `If-Match` it cannot exclude another writer. It must read the current requirement and compare it with its intent before it repeats the request. Only without a write in between does a repeated `PUT` store nothing, and do `409` for a repeated `POST` and `404` for a repeated `DELETE` show that the first request was stored.
 
 **Rationale**: The full agent representation decrypts each service's secret only to read its name. The new operations must not copy that. The existing agent operations are not changed here.
 
@@ -117,9 +119,11 @@ Rejections write one `Warn` record without request values. Details are in [contr
 
 **Alternatives considered**: New event names, such as `agents.service_requirement.added`, were rejected in the issue. Consumers would have to combine two event families to follow one agent.
 
+The record has no `operator_principal` key, although `coding-standards/LOGGING.md` section 8 requires one. The key set stays, and the standard gets a scoped exception ([contracts/observability.md](contracts/observability.md) § 1).
+
 ## R10. API version and documentation (API-004, API-005)
 
-**Decision**: Admin API `4.4.0` becomes `4.5.0`. The operations and two schemas are additive. `docs/guides/manage-agents-and-services.md` gets one section, and `ARCHITECTURE.md` gets the endpoint list, the version entry, and one sentence in the ServiceRequirement glossary entry. If another change takes `4.5.0` first, use the next minor version.
+**Decision**: Admin API `4.4.0` becomes `4.5.0`. The operations and their schemas are additive. `docs/guides/manage-agents-and-services.md` gets one section, and `ARCHITECTURE.md` gets the endpoint list, the version entry, and one sentence in the ServiceRequirement glossary entry. If another change takes `4.5.0` first, use the next minor version.
 
 `docs/api/` holds only end-user API documentation, so it does not change.
 

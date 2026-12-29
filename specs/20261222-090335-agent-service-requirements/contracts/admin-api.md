@@ -2,7 +2,7 @@
 
 **Version**: Admin API `4.4.0` → `4.5.0`, additive. The End-User API does not change.
 
-**Status**: Approved on 2026-12-24 (spec API-006, Constitution Principle X; approval item A1 in [plan.md](../plan.md)). A change needs a new approval.
+**Status**: Approved on 2026-12-24 (spec API-006, Constitution Principle X; approval item A1 in [plan.md](../plan.md)). Revised on 2026-12-29, as the maintainer requested in the review of [zalando-incubator/agentic-identity-broker#787](https://github.com/zalando-incubator/agentic-identity-broker/pull/787): response and add-request schemas, `null` scope lists, and retry guidance. The maintainer confirms the revision in that review before implementation begins. Another change needs a new approval.
 
 [openapi-fragment.yaml](openapi-fragment.yaml) holds the exact paths, schemas, headers, and responses that go into `api/admin/openapi.yaml`. This page holds the behavior that a schema cannot express. The journeys in [spec.md](../spec.md) show complete exchanges.
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | `GET /api/agents/{agent-id}/service-requirements` | `listAgentServiceRequirements` | `200` with `ServiceRequirementSet` |
 | `POST /api/agents/{agent-id}/service-requirements` | `addAgentServiceRequirement` | `201` with `ServiceRequirementMutationResult` and `Location` |
-| `GET /api/agents/{agent-id}/service-requirements/{service-id}` | `getAgentServiceRequirement` | `200` with `ServiceRequirement` |
+| `GET /api/agents/{agent-id}/service-requirements/{service-id}` | `getAgentServiceRequirement` | `200` with `AgentServiceRequirement` |
 | `PUT /api/agents/{agent-id}/service-requirements/{service-id}` | `setAgentServiceRequirement` | `201` with `Location` when added, otherwise `200`; `ServiceRequirementMutationResult` |
 | `DELETE /api/agents/{agent-id}/service-requirements/{service-id}` | `removeAgentServiceRequirement` | `200` with `ServiceRequirementMutationResult`; the requirement is the removed one |
 
@@ -29,14 +29,15 @@ The paths use the existing `/api` middleware: administrator authentication, Host
 ## Responses
 
 - `service_requirements` is always an array, in stored order.
-- A requirement has the same members and values as in the full agent representation.
+- A requirement has the same members and values as in the full agent representation. This includes `required_scopes: null`, which a full agent write without a scope list stores. A client can send such an object back.
+- The responses use the new schema `AgentServiceRequirement`. The existing `ServiceRequirement` schema permits only UUIDs and no `null` scope list, and it does not change.
 - With `Prefer: reference-id=canonical`, each `service_id` is the canonical ID, or the UUID if the service has none. The response then has `Preference-Applied: reference-id=canonical`. Successful responses always have `Vary: Prefer`.
 - `Location` always uses UUIDs.
 - There is no `ETag` and no `If-Match` support.
 
 ## Errors
 
-Checks run in this order. The first failure decides the response. A failure changes nothing.
+Checks run in this order. The first failure decides the response. A failure changes nothing. Check 2 also applies to a well-formed UUID: if both the agent and the service are unknown, the response is `agent not found`.
 
 | # | Check | Applies to | Status | `error` | `message` |
 |---|---|---|---|---|---|
@@ -55,7 +56,7 @@ Checks run in this order. The first failure decides the response. A failure chan
 - A `PUT` that equals the stored requirement stops after check 9 with `200`.
 - An agent or service that is deleted during the request gives the same response as in checks 2 to 4.
 - Storage timeouts return `504 operation timed out`. Other server failures return `500 internal server error` without details.
-- If the lookup of service names fails after a committed change, the response is also `500` or `504`. A repeated `PUT` is then safe. A repeated `POST` returns `409`, and a repeated `DELETE` returns `404`.
+- If the lookup of service names fails after a committed change, the response is also `500` or `504`. After such a response, a client must read the current requirement and compare it with its intent before it repeats the request. If no other client wrote in the meantime, a repeated `PUT` stores nothing, a repeated `POST` returns `409`, and a repeated `DELETE` returns `404`. If another client did, a repeated `PUT` overwrites its change, a repeated `DELETE` removes a requirement that it added again, and a `409` does not show who added the requirement. There is no `If-Match` to prevent this.
 
 ## Version entry for `info.description`
 

@@ -27,11 +27,11 @@ An administrator adds a service to an agent by naming only that service and how 
 
 **Why this priority**: This is the most frequent change and the one that most often damages unrelated fields today.
 
-**Independent Test**: Take an agent that has every optional field set. Add one requirement, read it back, and compare the rest of the agent with its earlier state.
+**Independent Test**: Take one agent with `client_id` and one with `client_uris`, each with every other optional field set. Add one requirement to each, read it back, and compare the rest of each agent with its earlier state.
 
 **Acceptance Scenarios**:
 
-1. **Given** an agent with one service requirement and every other optional field set, **When** an administrator adds a valid requirement for a second service, **Then** the response confirms the addition and shows both requirements, with the new one last, and no other agent field changes except the update time.
+1. **Given** an agent with one service requirement and every other optional field set that its client mode permits (`client_id` or `client_uris`, not both), **When** an administrator adds a valid requirement for a second service, **Then** the response confirms the addition and shows both requirements, with the new one last, and no other agent field changes except the update time.
 2. **Given** an agent with two service requirements, **When** an administrator lists them and reads each one, **Then** each requirement has the same content as in the full agent representation. An agent without requirements returns an empty list.
 3. **Given** an agent that already has a requirement for a service, **When** an administrator adds a requirement for that service again, **Then** the request fails with a conflict and the stored requirement does not change, even if the content is identical.
 4. **Given** an agent and a service that both have canonical IDs, **When** an administrator uses UUIDs, canonical IDs, or a mix of both to address them, **Then** every operation acts on the same requirement. Service references in responses are UUIDs by default and canonical IDs when the administrator requests canonical references.
@@ -621,7 +621,7 @@ Vary: Prefer
 - **FR-008**: Every operation MUST accept a UUID or a canonical ID for the agent and for the service.
 - **FR-009**: Every successful response MUST honor the existing canonical-reference preference and use UUIDs without it. The content of a requirement MUST match its content in the full agent representation.
 - **FR-010**: When a set request also names a service in its body, that service MUST be the one in the address. Otherwise the request MUST be rejected.
-- **FR-011**: An unknown agent or an unknown service in the address MUST be reported as "not found". An unknown service in the body of an add request MUST be reported as a validation failure.
+- **FR-011**: An unknown agent or an unknown service in the address MUST be reported as "not found". An unknown agent is reported first, even if the service is also unknown. An unknown service in the body of an add request MUST be reported as a validation failure.
 
 **Rules**
 
@@ -697,7 +697,7 @@ flowchart TD
   | `DELETE /api/agents/{agent-id}/service-requirements/{service-id}` | Remove one | `200`, `400`, `404` |
 
 - **API-002**: The operations MUST use the existing Admin API error envelope, authentication, and server-error and timeout responses.
-- **API-003**: The list response MUST carry `service_requirements`. Responses to `POST`, `PUT`, and `DELETE` MUST carry `service_requirement` and `service_requirements`. A `201` response MUST carry a `Location` with UUIDs. The add request MUST use the existing `ServiceRequirementRequest` schema.
+- **API-003**: The list response MUST carry `service_requirements`. Responses to `POST`, `PUT`, and `DELETE` MUST carry `service_requirement` and `service_requirements`. A `201` response MUST carry a `Location` with UUIDs. The add request MUST have the members of the existing `ServiceRequirementRequest` schema. Requests MUST accept `null` as an empty scope list, and the schemas of the new operations MUST permit every value that the operations accept or return, including canonical IDs. Existing schemas do not change.
 - **API-004**: The change MUST be additive and ship in a minor version of the Admin API. No operation for renaming is offered, because another service is another requirement.
 - **API-005**: The API description and the administrator guide MUST explain the effect of the first requirement and of removing the last one, and that the full agent replacement is the way to make changes that cannot be done one service at a time.
 - **API-006**: The maintainer MUST approve the contract before implementation begins (Constitution Principle X).

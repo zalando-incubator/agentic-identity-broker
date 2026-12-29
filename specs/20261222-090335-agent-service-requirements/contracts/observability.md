@@ -2,7 +2,7 @@
 
 **Scope**: The five Admin API operations of [admin-api.md](admin-api.md). There is no ExtProc signal.
 
-**Binding sources**: `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md`, Constitution Principles I and XV, spec FR-019, FR-020, SR-003, SR-004. No amendment to a coding standard is needed.
+**Binding sources**: `coding-standards/LOGGING.md`, `coding-standards/OPENTELEMETRY.md`, Constitution Principles I and XV, spec FR-019, FR-020, SR-003, SR-004. One scoped amendment to `coding-standards/LOGGING.md` is needed (section 1).
 
 ## 1. Audit record
 
@@ -18,6 +18,14 @@ Each accepted change that stores something writes exactly one existing record af
 - `previous_observed_*` values come from the read under the row lock. `service_requirements` is the stored set.
 - `permission_sets` and `service_account_links` are equal to their `previous_observed_` values, because a targeted change does not touch them.
 - Reads, rejections, and unchanged `PUT` requests do not write the record.
+
+### Amendment to `coding-standards/LOGGING.md` section 8
+
+Section 8 requires `principal` or `operator_principal` in each audit record. The existing `agents.agent.updated` record has neither, and its consumers and the allowlist in `tests/e2e/grant_diagnostics_test.go` depend on the exact key set (FR-019, FR-021). This feature changes the code that writes the record and adds a caller, so Principle XV applies. The implementation adds this exception after the rule:
+
+> - Exception: `agents.agent.updated` has no `principal` or `operator_principal` key. Its key set predates this rule, and consumers depend on it. The `actor` that the context supplies identifies the administrator. Each caller must finalize the request security context before the write and log with that context. Do not use this exception for another event.
+
+The pull request description of the implementation states the amendment and its rationale. The alternative, a new `operator_principal` key, was rejected: it would repeat the value of `actor`, change the record of the full replacement, and change an existing acceptance test (SC-007).
 
 ## 2. Rejection record
 
@@ -54,7 +62,7 @@ Run `just telemetry-doc` and commit `docs/reference/telemetry.md`.
 
 ## 4. Tests
 
-- The audit record has exactly the key set above. The before and after sets match each change in a sequence of add, set, and remove (scenario 6.1).
+- The audit record has exactly the key set above, and `actor` is the administrator of the request. The before and after sets match each change in a sequence of add, set, and remove (scenario 6.1).
 - Rejected, unchanged, and read requests write no `agents.agent.updated` record (scenario 6.2).
 - For rejected requests with a unique scope name and a unique requirement type, no log record and no span attribute contains these values (scenario 6.2).
 - The service's client secret appears in no response, log record, or span attribute.
