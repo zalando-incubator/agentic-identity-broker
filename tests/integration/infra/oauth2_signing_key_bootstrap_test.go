@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -41,7 +40,7 @@ func TestConcurrentLocalModeBootstrapUsesSingleSigningKeyAcrossReplicas(t *testi
 	connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
 	defer cleanupDatabase()
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	storage1, cleanupStorage1 := newPostgresStorageAdapter(t, connStr)
 	defer cleanupStorage1()
 	storage2, cleanupStorage2 := newPostgresStorageAdapter(t, connStr)
@@ -125,7 +124,7 @@ func TestLocalModeBootstrapIsolatedToTokenSigningDomain(t *testing.T) {
 	connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
 	defer cleanupDatabase()
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	store, cleanupStorage := newPostgresStorageAdapter(t, connStr)
 	defer cleanupStorage()
 
@@ -151,7 +150,7 @@ func TestLocalModeBootstrapIsolatedToTokenSigningDomain(t *testing.T) {
 }
 
 func TestPostgresCIMDBootstrapRequiresPersistedCIMDService(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	t.Run("does not provision a CIMD key for an existing static service", func(t *testing.T) {
 		connStr, cleanupDatabase := setupMigratedPostgresDatabase(t)
@@ -394,7 +393,7 @@ func createClientCredentials(t *testing.T, adminServer *e2ebootstrap.TestServer,
 		nil,
 	)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 
 	var body map[string]any
@@ -419,7 +418,7 @@ func issueClientCredentialsToken(t *testing.T, server *e2ebootstrap.TestServer, 
 		strings.NewReader(form.Encode()),
 	)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	var body map[string]any
@@ -447,7 +446,7 @@ func fetchJWKS(t *testing.T, server *e2ebootstrap.TestServer) jwk.Set {
 
 	resp, err := http.Get(server.BaseURL() + "/oauth2/jwks.json")
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	set, err := jwk.ParseReader(resp.Body)

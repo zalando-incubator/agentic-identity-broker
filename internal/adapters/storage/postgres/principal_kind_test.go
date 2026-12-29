@@ -463,9 +463,10 @@ func TestSessionPrincipalKindAllKindReferences(t *testing.T) {
 		count, err := counter.CountByService(ctx, f.human.ServiceID)
 		require.NoError(t, err)
 		assert.Equal(t, want, count)
-		if want == 2 {
+		switch want {
+		case 2:
 			f.removeHuman(t)
-		} else if want == 1 {
+		case 1:
 			providers := NewPostgresThirdpartyOAuth2ProviderRepository(f.adapter)
 			provider, err := providers.Get(ctx, f.human.ServiceID)
 			require.NoError(t, err)
@@ -678,9 +679,10 @@ func TestGrantPrincipalKindAllKindReferences(t *testing.T) {
 		count, err = capabilities.CountActiveGrantsReferencingCapability(ctx, entry.GrantedCapabilityIDs[0])
 		require.NoError(t, err)
 		assert.Equal(t, want, count)
-		if want == 2 {
+		switch want {
+		case 2:
 			f.removeHuman(t)
-		} else if want == 1 {
+		case 1:
 			future := time.Now().Add(time.Hour)
 			for _, expiry := range []*time.Time{nil, &future} {
 				_, err := f.adapter.db.ExecContext(ctx, `UPDATE user_grants SET valid_until = $1 WHERE id = $2`, expiry, f.agent.ID)

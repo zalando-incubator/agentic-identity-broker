@@ -26,6 +26,9 @@ instruction file.
 - Read related project guides, configurations, runbooks, tests, and source code when they support a local instruction.
 - Keep detailed procedures in their canonical documents. Link to them instead.
 - Keep each relevant canonical source reachable from the nearest useful `AGENTS.md`.
+- Do not write a rule that lint fully enforces, and do not describe how an analyzer works. The lint finding tells the agent what to do.
+- If lint enforces a part of a rule, write only the part that lint cannot decide.
+- If lint can enforce a new rule, add a lint rule instead of an instruction.
 - Do not repeat a parent rule unless the child changes its scope.
 - Preserve a useful route, rule, command, table, glossary entry, ADR index entry, or code block unless evidence shows it is obsolete.
 - Remove instructions that no longer describe the repository.
@@ -44,6 +47,7 @@ instruction file.
    - API behavior: the relevant OpenAPI contract.
    - Feature behavior: the current `spec.md`, `plan.md`, and `tasks.md`.
    - Local behavior: source code, configuration, tests, maintained guides, and runbooks.
+   - Lint coverage: `.golangci.yml`, `tools/repolint/`, `tools/telemetrylint/`, and the Lint Enforcement section of each coding standard.
    - Adjacent documents that the instruction file already routes to.
 
    Do not read unrelated documents only because they exist. Read enough evidence to prove each retained, changed, or removed instruction.
@@ -67,6 +71,7 @@ instruction file.
    - Its source routes cover the relevant architecture, principles, ADRs, contracts, specifications, and local guides.
    - It adds local guidance instead of copying parent guidance.
    - It links to detail instead of duplicating it.
+   - It does not repeat a rule that lint enforces. Before you delete such a rule, prove that a lint fixture covers it, and correct each diagnostic that cites the deleted text.
    - It preserves required rules, indexes, glossary entries, tables, commands, and code blocks unless they are obsolete.
    - It does not describe generated or dependency files.
 

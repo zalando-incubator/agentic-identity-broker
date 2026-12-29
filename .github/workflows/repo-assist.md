@@ -326,7 +326,7 @@ steps:
   - name: Prefetch embedded PostgreSQL
     continue-on-error: true
     run: just postgres-prefetch
-  # `just lint` silently falls back to `go vet` without golangci-lint; keep the version in step with `just install-tools`.
+  # `just lint` fails without golangci-lint; keep the version in step with `just install-tools`.
   - name: Install golangci-lint for just check
     run: GOTOOLCHAIN="$(go env GOVERSION)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 

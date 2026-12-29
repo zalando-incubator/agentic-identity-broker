@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	mustParseIDSource   = "internal/domain/id/AGENTS.md rules 1 and 2, tools/repolint/typedid.go"
+	mustParseIDSource   = "ADR 013-strongly-typed-entity-ids, tools/repolint/typedid.go"
 	idConversionSource  = "ADR 013-strongly-typed-entity-ids, tools/repolint/typedid.go"
 	typedIDPackageInner = "domain/id"
 )
@@ -32,7 +32,7 @@ function value, in a file that is not a test file:
 The function is resolved through the type checker, so an aliased or dot import is checked, and a
 function of another package with the same name is not. MustParseXxxID panics on invalid input.
 Production code parses with ParseXxxID and handles the error. A test fixture may use
-MustParseXxxID with a constant valid UUID (internal/domain/id/AGENTS.md, rules 1 and 2). In a
+MustParseXxxID with a constant valid UUID (ADR 013-strongly-typed-entity-ids). In a
 fixture that receives the UUID, take the typed ID as the parameter or return the parse error.
 Test files are not checked.`,
 	Run: runMustParseID,

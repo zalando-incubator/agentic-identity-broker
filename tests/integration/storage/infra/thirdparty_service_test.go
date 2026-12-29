@@ -33,7 +33,7 @@ const testKEKForIntegration = "ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA="
 
 const (
 	cimdPrivateKeyJWTAuthMethod model.TokenEndpointAuthMethod = "private_key_jwt"
-	cimdClientIDPrefix                                        = "https://broker.example.test/.well-known/oauth-client/"
+	cimdClientIDPrefix          string                        = "https://broker.example.test/.well-known/oauth-client/"
 )
 
 func cimdClientIDForService(serviceID id.ServiceID) id.ClientID {
@@ -567,11 +567,11 @@ func TestFindByProtectedResource_MixedScenarios(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			found, err := repo.FindByProtectedResource(ctx, tc.resource)
 			if tc.shouldSucceed {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.NotNil(t, found)
 				assert.Equal(t, tc.expectedID, found.ID)
 			} else {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, found)
 			}
 		})

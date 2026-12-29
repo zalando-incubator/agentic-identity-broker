@@ -10,7 +10,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-const sqlProjectionSource = "AGENTS.md Code Style, tools/repolint/sqlprojection.go"
+const sqlProjectionSource = "tools/repolint/sqlprojection.go"
 
 // sqlStatementKeywords hold the first keywords of the SQL statements that sqlprojection checks.
 var sqlStatementKeywords = map[string]bool{
