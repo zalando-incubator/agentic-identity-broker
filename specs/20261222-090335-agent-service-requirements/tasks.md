@@ -211,11 +211,11 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T044 [US5] Add a table test to `internal/domain/agents/service_requirements_test.go` that sends the same resulting set through the targeted operations and through `UpdateAgent`, and expects the same decision for each rule; include shared coverage by one capability and an outdated scope in another requirement as the one permitted difference (FR-012 to FR-016, SC-004)
+- [X] T044 [US5] Add a table test to `internal/domain/agents/service_requirements_test.go` that sends the same resulting set through the targeted operations and through `UpdateAgent`, and expects the same decision for each rule; include shared coverage by one capability and an outdated scope in another requirement as the one permitted difference (FR-012 to FR-016, SC-004)
 
 ### Implementation for User Story 5
 
-- [ ] T045 [US5] Run T044 and scenarios 5.1–5.6 until they pass; correct rule order or messages only in `internal/domain/agents/service_requirements.go`, `internal/domain/thirdparty/service.go`, and the error mapping of `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go` (FR-012 to FR-016)
+- [X] T045 [US5] Run T044 and scenarios 5.1–5.6 until they pass; correct rule order or messages only in `internal/domain/agents/service_requirements.go`, `internal/domain/thirdparty/service.go`, and the error mapping of `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go` (FR-012 to FR-016)
 
 **Checkpoint**: Both write paths reach the same decisions, except for the approved difference.
 
@@ -229,12 +229,12 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T046 [P] [US6] Add audit tests to `internal/domain/agents/service_requirements_test.go`: exact key set without `operator_principal`, sets before and after a sequence of add, set, and remove, and no record for reads, rejections, unchanged requests, and failed commits (FR-019, FR-020)
-- [ ] T047 [P] [US6] Add log tests to `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go`: each `reason` value, `agent_id` only after the agent is resolved, and no request value, body, or client secret in any record (FR-020, SR-003; contracts/observability.md §§ 2 and 4)
+- [X] T046 [P] [US6] Add audit tests to `internal/domain/agents/service_requirements_test.go`: exact key set without `operator_principal`, sets before and after a sequence of add, set, and remove, and no record for reads, rejections, unchanged requests, and failed commits (FR-019, FR-020)
+- [X] T047 [P] [US6] Add log tests to `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go`: each `reason` value, `agent_id` only after the agent is resolved, and no request value, body, or client secret in any record (FR-020, SR-003; contracts/observability.md §§ 2 and 4)
 
 ### Implementation for User Story 6
 
-- [ ] T048 [US6] Run T046, T047, scenarios 6.1–6.3, and the existing agent E2E tests until they pass without a change to an existing test; correct records only in `internal/domain/agents/service_requirements.go` and `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go` (FR-019 to FR-021, SC-006, SC-007)
+- [X] T048 [US6] Run T046, T047, scenarios 6.1–6.3, and the existing agent E2E tests until they pass without a change to an existing test; correct records only in `internal/domain/agents/service_requirements.go` and `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go` (FR-019 to FR-021, SC-006, SC-007)
 
 **Checkpoint**: All 24 scenarios pass.
 

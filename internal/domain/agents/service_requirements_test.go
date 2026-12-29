@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/capability"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
@@ -103,6 +105,8 @@ func (f *requirementFixture) WithLockedServiceRequirements(ctx context.Context, 
 	if err != nil {
 		return err
 	}
+	// Storage keeps the difference between an empty and an absent scope list, a copy does not.
+	current.ServiceRequirements = slices.Clone(f.repo.agents[agentID].ServiceRequirements)
 	write, err := change(ctx, current)
 	if err != nil || write == nil {
 		return err
@@ -498,4 +502,216 @@ func TestRemoveServiceRequirement_Rejections(t *testing.T) {
 	_, err = f.svc.RemoveServiceRequirement(context.Background(), id.NewAgentID(), f.github)
 	require.ErrorIs(t, err, ports.ErrNotFound)
 	f.assertUntouched(t)
+}
+
+// Both write paths must reach the same decision for one resulting set. The approved difference is
+// an outdated scope in a requirement that the targeted change does not write
+// (adrs/20261229-094902-agent-service-requirement-subresource.md).
+func TestTargetedChangesDecideAsFullReplacement(t *testing.T) {
+	type operation = func(*requirementFixture) error
+	add := func(requirement func(*requirementFixture) storage.ServiceRequirement) operation {
+		return func(f *requirementFixture) error {
+			_, err := f.svc.AddServiceRequirement(context.Background(), f.agent.ID, requirement(f))
+			return err
+		}
+	}
+	set := func(requirement func(*requirementFixture) storage.ServiceRequirement) operation {
+		return func(f *requirementFixture) error {
+			_, err := f.svc.SetServiceRequirement(context.Background(), f.agent.ID, requirement(f))
+			return err
+		}
+	}
+	remove := func(service func(*requirementFixture) id.ServiceID) operation {
+		return func(f *requirementFixture) error {
+			_, err := f.svc.RemoveServiceRequirement(context.Background(), f.agent.ID, service(f))
+			return err
+		}
+	}
+	github := func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.github, "repo") }
+	slack := func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.slack, "chat") }
+	// declare gives the agent one more mandatory set with a capability for each list of services.
+	declare := func(f *requirementFixture, capabilities ...[]id.ServiceID) {
+		set := &storage.PermissionSet{ID: id.NewPermissionSetID(), Name: "Mandatory", Description: "Mandatory"}
+		definitions := mapValues(f.catalog.Definitions())
+		for _, services := range capabilities {
+			definition := storage.Capability{ID: id.NewCapabilityID(), CanonicalID: id.NewCapabilityID().String(), Name: "Shared", Description: "Shared"}
+			for _, serviceID := range services {
+				definition.ServiceScopes = append(definition.ServiceScopes, storage.CapabilityServiceScope{ServiceID: serviceID})
+			}
+			definitions = append(definitions, definition)
+			set.Capabilities = append(set.Capabilities, storage.CapabilityEntry{CapabilityID: definition.ID, RequirementType: storage.RequirementTypeOptional})
+		}
+		f.sets.capabilitySets[set.ID] = set
+		f.svc.WithCapabilities(definitionsResolver(capability.NewDefinitions(definitions)))
+		f.agent.PermissionSets = append(f.agent.PermissionSets, storage.AgentPermissionSetEntry{PermissionSetID: set.ID, RequirementType: storage.RequirementTypeMandatory})
+	}
+
+	tests := []struct {
+		name     string
+		prepare  func(*requirementFixture)
+		stored   []func(*requirementFixture) storage.ServiceRequirement
+		targeted operation
+		result   []func(*requirementFixture) storage.ServiceRequirement
+		// wantMessage is part of both errors. Empty means that both accept the set.
+		wantMessage string
+	}{
+		{name: "valid addition", stored: []func(*requirementFixture) storage.ServiceRequirement{github}, targeted: add(slack),
+			result: []func(*requirementFixture) storage.ServiceRequirement{github, slack}},
+		{name: "valid removal of the last requirement", stored: []func(*requirementFixture) storage.ServiceRequirement{github},
+			targeted: remove(func(f *requirementFixture) id.ServiceID { return f.github })},
+		{
+			name: "invalid type", targeted: add(func(f *requirementFixture) storage.ServiceRequirement {
+				return storage.ServiceRequirement{ServiceID: f.slack, RequirementType: "sometimes"}
+			}),
+			result: []func(*requirementFixture) storage.ServiceRequirement{func(f *requirementFixture) storage.ServiceRequirement {
+				return storage.ServiceRequirement{ServiceID: f.slack, RequirementType: "sometimes"}
+			}},
+			wantMessage: "requirement_type",
+		},
+		{
+			name: "empty scope name", targeted: set(func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.slack, "") }),
+			result: []func(*requirementFixture) storage.ServiceRequirement{func(f *requirementFixture) storage.ServiceRequirement {
+				return f.requirement(f.slack, "")
+			}},
+			wantMessage: "required_scopes",
+		},
+		{
+			name: "undefined scope", targeted: set(func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.slack, "admin") }),
+			result: []func(*requirementFixture) storage.ServiceRequirement{func(f *requirementFixture) storage.ServiceRequirement {
+				return f.requirement(f.slack, "admin")
+			}},
+			wantMessage: "scope admin not found in service Slack",
+		},
+		{
+			name: "uncovered service", targeted: add(func(f *requirementFixture) storage.ServiceRequirement { return f.requirement(f.uncovered, "any") }),
+			result: []func(*requirementFixture) storage.ServiceRequirement{func(f *requirementFixture) storage.ServiceRequirement {
+				return f.requirement(f.uncovered, "any")
+			}},
+			wantMessage: "service_requirements reference services not covered by any permission set",
+		},
+		{
+			name:    "removal that a mandatory set depends on",
+			prepare: func(f *requirementFixture) { declare(f, []id.ServiceID{f.slack}) },
+			stored:  []func(*requirementFixture) storage.ServiceRequirement{github, slack}, targeted: remove(func(f *requirementFixture) id.ServiceID { return f.slack }),
+			result:      []func(*requirementFixture) storage.ServiceRequirement{github},
+			wantMessage: "permission_sets[1]: mandatory permission set",
+		},
+		{
+			name:     "one capability shared by two services, second service missing",
+			prepare:  func(f *requirementFixture) { declare(f, []id.ServiceID{f.github, f.slack}) },
+			targeted: add(github), result: []func(*requirementFixture) storage.ServiceRequirement{github},
+			wantMessage: "permission_sets[1]: mandatory permission set",
+		},
+		{
+			name:    "one capability shared by two services, both present",
+			prepare: func(f *requirementFixture) { declare(f, []id.ServiceID{f.github, f.slack}) },
+			stored:  []func(*requirementFixture) storage.ServiceRequirement{github}, targeted: add(slack),
+			result: []func(*requirementFixture) storage.ServiceRequirement{github, slack},
+		},
+	}
+	build := func(f *requirementFixture, requirements []func(*requirementFixture) storage.ServiceRequirement) []storage.ServiceRequirement {
+		var built []storage.ServiceRequirement
+		for _, requirement := range requirements {
+			built = append(built, requirement(f))
+		}
+		return built
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRequirementFixture(t)
+			f.agent.ServiceAccountLinks = nil
+			if tt.prepare != nil {
+				tt.prepare(f)
+			}
+			f.store(build(f, tt.stored)...)
+			targetedErr := tt.targeted(f)
+			targetedSet := f.repo.agents[f.agent.ID].ServiceRequirements
+
+			f.store(build(f, tt.stored)...)
+			desired := f.agent.Copy()
+			desired.ServiceRequirements = build(f, tt.result)
+			replacementErr := f.svc.Update(context.Background(), f.agent.ID, desired, UpdateInput{})
+
+			if tt.wantMessage == "" {
+				require.NoError(t, targetedErr)
+				require.NoError(t, replacementErr)
+				assert.True(t, slices.EqualFunc(targetedSet, f.repo.agents[f.agent.ID].ServiceRequirements, storage.ServiceRequirement.Equal))
+				return
+			}
+			requireValidationError(t, targetedErr, tt.wantMessage)
+			requireValidationError(t, replacementErr, tt.wantMessage)
+			assert.True(t, slices.EqualFunc(build(f, tt.stored), targetedSet, storage.ServiceRequirement.Equal))
+		})
+	}
+
+	t.Run("unknown service", func(t *testing.T) {
+		f := newRequirementFixture(t)
+		f.agent.ServiceAccountLinks = nil
+		f.store()
+		unknown := f.requirement(id.NewServiceID())
+		_, err := f.svc.AddServiceRequirement(context.Background(), f.agent.ID, unknown)
+		require.ErrorIs(t, err, ports.ErrRequiredServiceNotFound)
+		desired := f.agent.Copy()
+		desired.ServiceRequirements = []storage.ServiceRequirement{unknown}
+		require.Error(t, f.svc.Update(context.Background(), f.agent.ID, desired, UpdateInput{}))
+	})
+
+	t.Run("approved difference: an outdated scope of another requirement", func(t *testing.T) {
+		f := newRequirementFixture(t)
+		f.agent.ServiceAccountLinks = nil
+		outdated := f.requirement(f.github, "removed-scope")
+		f.store(outdated)
+		desired := f.agent.Copy()
+		desired.ServiceRequirements = []storage.ServiceRequirement{outdated, slack(f)}
+		requireValidationError(t, f.svc.Update(context.Background(), f.agent.ID, desired, UpdateInput{}), "scope removed-scope not found in service GitHub")
+		require.NoError(t, add(slack)(f))
+	})
+}
+
+func TestServiceRequirementChangeAudit(t *testing.T) {
+	f, ctx := newRequirementFixture(t), context.WithValue(context.Background(), agentAuditContextKey{}, "request")
+	all := storage.ServiceRequirement{ServiceID: f.slack, RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{}, RequireAllScopes: true}
+	github, slack := f.requirement(f.github, "repo"), f.requirement(f.slack, "chat")
+	previous := []storage.ServiceRequirement{github}
+	for i, step := range []struct {
+		change func() (*ServiceRequirementChange, error)
+		after  []storage.ServiceRequirement
+	}{
+		{func() (*ServiceRequirementChange, error) { return f.svc.AddServiceRequirement(ctx, f.agent.ID, slack) }, []storage.ServiceRequirement{github, slack}},
+		{func() (*ServiceRequirementChange, error) { return f.svc.SetServiceRequirement(ctx, f.agent.ID, all) }, []storage.ServiceRequirement{github, all}},
+		{func() (*ServiceRequirementChange, error) {
+			return f.svc.RemoveServiceRequirement(ctx, f.agent.ID, f.github)
+		}, []storage.ServiceRequirement{all}},
+	} {
+		previousUpdatedAt := f.repo.agents[f.agent.ID].UpdatedAt
+		_, err := step.change()
+		require.NoError(t, err)
+
+		require.Len(t, f.audit.records, i+1)
+		record := f.audit.records[i]
+		assert.Equal(t, "agent updated", record.Message)
+		assert.Equal(t, slog.LevelInfo, record.Level)
+		assert.Equal(t, "request", f.audit.contexts[i].Value(agentAuditContextKey{}))
+		assert.Equal(t, map[string]any{
+			"event": "agents.agent.updated", "agent_id": f.agent.ID,
+			"permission_sets": f.agent.PermissionSets, "previous_observed_permission_sets": f.agent.PermissionSets,
+			"service_account_links": f.agent.ServiceAccountLinks, "previous_observed_service_account_links": f.agent.ServiceAccountLinks,
+			"service_requirements": step.after, "previous_observed_service_requirements": previous,
+			"previous_observed_updated_at": previousUpdatedAt.UTC().Format(time.RFC3339Nano),
+		}, agentAuditFields(t, record))
+		previous = step.after
+	}
+
+	_, err := f.svc.SetServiceRequirement(ctx, f.agent.ID, all)
+	require.NoError(t, err)
+	_, err = f.svc.AddServiceRequirement(ctx, f.agent.ID, all)
+	require.ErrorIs(t, err, ErrServiceRequirementExists)
+	_, err = f.svc.ListServiceRequirements(ctx, f.agent.ID)
+	require.NoError(t, err)
+	_, err = f.svc.GetServiceRequirement(ctx, f.agent.ID, f.slack)
+	require.NoError(t, err)
+	f.commitErr = storage.NewStorageError("Commit", storage.ErrorKindConnection, nil, "commit failed")
+	_, err = f.svc.RemoveServiceRequirement(ctx, f.agent.ID, f.slack)
+	require.ErrorIs(t, err, f.commitErr)
+	assert.Len(t, f.audit.records, 3, "unchanged, rejected, read and uncommitted requests write no record")
 }
