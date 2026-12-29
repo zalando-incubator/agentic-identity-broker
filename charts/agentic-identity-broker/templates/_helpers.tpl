@@ -320,3 +320,17 @@ esac
 printf 'session sweep failed: HTTP %s\n' "$status" >&2
 exit 1
 {{- end }}
+
+{{/*
+Reject a grace period shorter than the preStop sleep plus the shutdown timeout.
+Helm has no duration parser, so mustDateModify adds the timeout to the Unix epoch.
+*/}}
+{{- define "agentic-identity-broker.gracefulTermination.validate" -}}
+{{- with .Values.broker.server.shutdown.timeout }}
+{{- $timeoutSeconds := toDate "2006-01-02 MST" "1970-01-01 UTC" | mustDateModify . | unixEpoch }}
+{{- $minimum := add $.Values.preStopSleepSeconds $timeoutSeconds }}
+{{- if lt (int64 $.Values.terminationGracePeriodSeconds) $minimum }}
+{{- fail (printf "terminationGracePeriodSeconds (%d) must be at least %d: preStopSleepSeconds (%d) plus broker.server.shutdown.timeout (%s)." (int $.Values.terminationGracePeriodSeconds) $minimum (int $.Values.preStopSleepSeconds) .) }}
+{{- end }}
+{{- end }}
+{{- end }}

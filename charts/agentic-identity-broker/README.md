@@ -324,7 +324,7 @@ The bootstrap's `plugins.aib_bearer_token_file.path` then names `/var/run/secret
 | `resources.requests.cpu` | CPU request | `100m` |
 | `resources.requests.memory` | Memory request | `128Mi` |
 | `preStopSleepSeconds` | Whole seconds a stopping pod keeps serving before `SIGTERM`, so proxies stop routing to it first. `0` disables it. | `20` |
-| `terminationGracePeriodSeconds` | Whole seconds before a stopping pod is killed. Must cover `preStopSleepSeconds` plus `broker.server.shutdown.timeout`; cleanup gets the time that is left. | `50` |
+| `terminationGracePeriodSeconds` | Whole seconds before a stopping pod is killed. Must cover `preStopSleepSeconds` plus `broker.server.shutdown.timeout`, or the chart does not render; cleanup gets the time that is left. | `50` |
 | `commonLabels` | Labels applied to all chart resources | `{}` |
 | `namespace.create` | Create Namespace resource | `false` |
 | `namespace.name` | Namespace name override (applied to all resources) | `""` |

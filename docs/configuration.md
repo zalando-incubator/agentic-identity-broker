@@ -550,8 +550,9 @@ The broker completes active requests during graceful shutdown:
 
 A proxy in front of the broker must stop routing to it before the signal arrives, or requests fail.
 On Kubernetes, the Helm chart delays the signal with `preStopSleepSeconds`. If you raise
-`server.shutdown.timeout`, also raise the chart's `terminationGracePeriodSeconds`. It must cover
-both. Cleanup gets only the time that is left, so add more if requests often use the full timeout.
+`server.shutdown.timeout`, also raise the chart's `terminationGracePeriodSeconds`. The chart rejects
+a value that does not cover both. Cleanup gets only the time that is left, so add more if requests
+often use the full timeout.
 
 **Example:**
 

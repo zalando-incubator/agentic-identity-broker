@@ -1113,4 +1113,13 @@ func TestHelmGracefulTermination(t *testing.T) {
 		require.Nil(t, pod.Containers[0].Lifecycle)
 		require.Equal(t, 30, pod.TerminationGracePeriodSeconds)
 	})
+
+	t.Run("rejects a grace period shorter than the sleep plus the shutdown timeout", func(t *testing.T) {
+		args := []string{"--set", "broker.server.shutdown.timeout=1m30s", "--set"}
+		output, err := runHelmTemplate(t, append(args, "terminationGracePeriodSeconds=109")...)
+		require.Error(t, err, output)
+		require.Contains(t, output, "terminationGracePeriodSeconds (109) must be at least 110")
+
+		require.Equal(t, 110, render(t, append(args, "terminationGracePeriodSeconds=110")...).TerminationGracePeriodSeconds)
+	})
 }
