@@ -159,13 +159,10 @@ export function ActivityTimeline({
     if (status === previousStatus) return;
 
     if (previousStatus === 'loadingOlder') {
-      // Without a focused element, for example after its removal, the body is active.
-      const active = document.activeElement;
-      const userLeft =
-        active !== null &&
-        active !== document.body &&
-        !regionRef.current?.contains(active);
-      if (userLeft) return;
+      // The body is active when the focused element was removed. Safari does not focus a button on a
+      // click, but the region around it.
+      const waiting = [null, document.body, regionRef.current, controlRef.current];
+      if (!waiting.some((element) => element === document.activeElement)) return;
 
       if (firstNewRef.current) firstNewRef.current.focus({ preventScroll: true });
       else if (status === 'olderFailed') controlRef.current?.focus();

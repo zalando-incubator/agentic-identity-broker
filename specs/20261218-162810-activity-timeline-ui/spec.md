@@ -1352,8 +1352,8 @@ sequenceDiagram
   signed-in user (FR-025, FR-035), focus MUST move to the timeline region.
   When a response adds no entry, focus MUST stay on the control, or move to the text that replaces
   it. After "Try again" for the first request, focus MUST move to the timeline region. Focus MUST
-  never move to the start of the page because of a load. If the user moved focus out of the timeline
-  while a request for older activity was pending, focus MUST stay where the user put it.
+  never move to the start of the page because of a load. If the user moved focus to another
+  element while a request for older activity was pending, focus MUST stay where the user put it.
 - **FE-006**: The page MUST announce results and failures to assistive technology without moving
   focus for the announcement: "N older events loaded" as a status message, and failures as an
   alert.

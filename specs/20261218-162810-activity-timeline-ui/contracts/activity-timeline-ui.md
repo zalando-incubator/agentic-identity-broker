@@ -85,7 +85,7 @@ visually hidden, so it moves no entry (FR-029). The title of `EmptyState` stays 
 | A response adds no entry, control is removed | on the text that replaces it (`tabindex="-1"`) | none |
 | "Try again" after a failed first request | on the timeline region (`tabindex="-1"`) | status "Loading activity" |
 | A request for older activity finds another user, or returns `401` | on the timeline region | status "Loading activity", or the alert text |
-| A request for older activity ends after the user moved focus out of the timeline | not moved | as in the row of the result |
+| A request for older activity ends after the user moved focus to another element, for example a header link or an entry | not moved | as in the row of the result |
 
 The states `ready`, `loadingOlder`, and `olderFailed` use the same button element with a different
 label, so focus survives the change. The button never has the native `disabled` attribute. The

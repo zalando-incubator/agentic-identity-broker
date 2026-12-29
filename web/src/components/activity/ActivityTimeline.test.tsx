@@ -227,6 +227,35 @@ describe('ActivityTimeline', () => {
       );
     });
 
+    it('keeps the focus of a user who selected an entry while it loads', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(timeline(ready));
+      button('Load older activity').focus();
+      rerender(timeline(loadingOlder));
+      const entry = screen.getAllByTestId('activity-entry')[3];
+      await user.click(entry);
+      expect(entry).toHaveFocus();
+
+      rerender(
+        timeline(
+          stateOf('end', { entries: entries(26), firstNewId: 'entry-25', addedCount: 1 }),
+        ),
+      );
+
+      expect(entry).toHaveFocus();
+    });
+
+    it('moves focus when a click on the control focused the timeline', () => {
+      const { rerender } = render(timeline(loadingOlder));
+      region()?.focus();
+      rerender(
+        timeline(
+          stateOf('end', { entries: entries(26), firstNewId: 'entry-25', addedCount: 1 }),
+        ),
+      );
+      expect(screen.getAllByTestId('activity-entry')[25]).toHaveFocus();
+    });
+
     it.each<[TimelineStatus, string]>([
       ['end', 'No older activity'],
       ['limitReached', 'Showing your 200 most recent events. Older activity is not shown.'],
