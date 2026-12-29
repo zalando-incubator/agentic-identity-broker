@@ -159,3 +159,28 @@ func TestServiceRequirement_IsOptional(t *testing.T) {
 	assert.False(t, mandatory.IsOptional())
 	assert.True(t, optional.IsOptional())
 }
+
+func TestServiceRequirement_Equal(t *testing.T) {
+	serviceID := id.MustParseServiceID("550e8400-e29b-41d4-a716-446655440000")
+	base := ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeMandatory, RequiredScopes: []string{"repo", "read:org"}}
+	tests := []struct {
+		name  string
+		left  ServiceRequirement
+		right ServiceRequirement
+		want  bool
+	}{
+		{name: "same content", left: base, right: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeMandatory, RequiredScopes: []string{"repo", "read:org"}}, want: true},
+		{name: "nil and empty scope lists", left: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeOptional}, right: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeOptional, RequiredScopes: []string{}}, want: true},
+		{name: "other scope order", left: base, right: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeMandatory, RequiredScopes: []string{"read:org", "repo"}}},
+		{name: "other scopes", left: base, right: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeMandatory, RequiredScopes: []string{"repo"}}},
+		{name: "other type", left: base, right: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeOptional, RequiredScopes: []string{"repo", "read:org"}}},
+		{name: "other service", left: base, right: ServiceRequirement{ServiceID: id.NewServiceID(), RequirementType: RequirementTypeMandatory, RequiredScopes: []string{"repo", "read:org"}}},
+		{name: "all scopes required", left: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeMandatory}, right: ServiceRequirement{ServiceID: serviceID, RequirementType: RequirementTypeMandatory, RequireAllScopes: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.left.Equal(tt.right))
+			assert.Equal(t, tt.want, tt.right.Equal(tt.left))
+		})
+	}
+}

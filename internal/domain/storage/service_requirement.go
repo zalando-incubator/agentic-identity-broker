@@ -2,6 +2,7 @@ package storage
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
@@ -52,6 +53,13 @@ func (sr *ServiceRequirement) Validate() error {
 	}
 
 	return nil
+}
+
+// Equal reports whether both requirements have the same service, type, "require all scopes" value
+// and ordered scope list. A nil scope list equals an empty one.
+func (sr ServiceRequirement) Equal(other ServiceRequirement) bool {
+	return sr.ServiceID == other.ServiceID && sr.RequirementType == other.RequirementType &&
+		sr.RequireAllScopes == other.RequireAllScopes && slices.Equal(sr.RequiredScopes, other.RequiredScopes)
 }
 
 // HasScope returns true if the service requirement includes the specified scope.

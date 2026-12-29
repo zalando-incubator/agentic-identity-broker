@@ -750,19 +750,7 @@ func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMa
 	}
 
 	if len(agent.ServiceRequirements) > 0 {
-		resp.ServiceRequirements = make([]ServiceRequirementResponse, len(agent.ServiceRequirements))
-		for i, sr := range agent.ServiceRequirements {
-			respSR := ServiceRequirementResponse{
-				ServiceID:        sr.ServiceID.String(),
-				RequirementType:  sr.RequirementType.String(),
-				RequiredScopes:   sr.RequiredScopes,
-				RequireAllScopes: sr.RequireAllScopes,
-			}
-			if service, ok := serviceMap[sr.ServiceID]; ok {
-				respSR.ServiceName = service.DisplayName
-			}
-			resp.ServiceRequirements[i] = respSR
-		}
+		resp.ServiceRequirements = serviceRequirementResponses(agent.ServiceRequirements, serviceMap)
 	}
 
 	// Convert permission sets
@@ -786,6 +774,24 @@ func (h *AgentsHandler) toResponseWithServiceMap(agent *storage.Agent, serviceMa
 	}
 
 	return resp, nil
+}
+
+// serviceRequirementResponses converts requirements in order. A service that is not in services
+// has no name in the response.
+func serviceRequirementResponses(requirements []storage.ServiceRequirement, services map[id.ServiceID]*model.ThirdpartyOAuth2ProviderEntity) []ServiceRequirementResponse {
+	responses := make([]ServiceRequirementResponse, len(requirements))
+	for i, requirement := range requirements {
+		responses[i] = ServiceRequirementResponse{
+			ServiceID:        requirement.ServiceID.String(),
+			RequirementType:  requirement.RequirementType.String(),
+			RequiredScopes:   requirement.RequiredScopes,
+			RequireAllScopes: requirement.RequireAllScopes,
+		}
+		if service, ok := services[requirement.ServiceID]; ok {
+			responses[i].ServiceName = service.DisplayName
+		}
+	}
+	return responses
 }
 
 func (h *AgentsHandler) applyCanonicalReferences(ctx context.Context, agents []*storage.Agent, responses []*AgentResponse) error {

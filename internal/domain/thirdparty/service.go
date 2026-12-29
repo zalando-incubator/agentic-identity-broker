@@ -1237,29 +1237,36 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirements(
 			return err
 		}
 
-		serviceScopes := make(map[string]bool)
-		for _, scope := range entity.Scopes {
-			serviceScopes[scope.ScopeValue] = true
-		}
-
-		for _, requiredScope := range sr.RequiredScopes {
-			if !serviceScopes[requiredScope] {
-				s.logger.WarnContext(ctx, "invalid scope for service",
-					"service_id", sr.ServiceID,
-					"service_name", entity.DisplayName,
-					"scope", requiredScope,
-					"index", i)
-				return storage.NewStorageError(
-					"ValidateServiceRequirements",
-					storage.ErrorKindValidation,
-					nil,
-					"scope "+requiredScope+" not found in service "+entity.DisplayName+" (index "+strconv.Itoa(i)+")",
-				)
-			}
+		if requiredScope, undefined := firstUndefinedScope(entity, sr.RequiredScopes); undefined {
+			s.logger.WarnContext(ctx, "invalid scope for service",
+				"service_id", sr.ServiceID,
+				"service_name", entity.DisplayName,
+				"scope", requiredScope,
+				"index", i)
+			return storage.NewStorageError(
+				"ValidateServiceRequirements",
+				storage.ErrorKindValidation,
+				nil,
+				"scope "+requiredScope+" not found in service "+entity.DisplayName+" (index "+strconv.Itoa(i)+")",
+			)
 		}
 	}
 
 	return nil
+}
+
+// firstUndefinedScope returns the first required scope that the service does not define.
+func firstUndefinedScope(entity *model.ThirdpartyOAuth2ProviderEntity, required []string) (string, bool) {
+	defined := make(map[string]bool, len(entity.Scopes))
+	for _, scope := range entity.Scopes {
+		defined[scope.ScopeValue] = true
+	}
+	for _, scope := range required {
+		if !defined[scope] {
+			return scope, true
+		}
+	}
+	return "", false
 }
 
 // decryptSecret decrypts the entity's Secret field and returns a copy with the

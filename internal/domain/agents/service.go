@@ -244,6 +244,13 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 		return err
 	}
 
+	s.auditUpdate(ctx, previous, agent)
+	return nil
+}
+
+// auditUpdate records one committed agent update. previous is the definition that the write
+// replaced. Every write path uses it, so all updates have the same keys.
+func (s *Service) auditUpdate(ctx context.Context, previous, agent *storage.Agent) {
 	definition := (&storage.Agent{
 		PermissionSets: agent.PermissionSets, ServiceRequirements: agent.ServiceRequirements,
 		ServiceAccountLinks: agent.ServiceAccountLinks,
@@ -258,7 +265,6 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 		"previous_observed_permission_sets", previous.PermissionSets,
 		"previous_observed_service_requirements", previous.ServiceRequirements,
 		"previous_observed_updated_at", previous.UpdatedAt.UTC().Format(time.RFC3339Nano))
-	return nil
 }
 
 // ResolveUniqueByClientID looks up an agent by client_id and verifies that the resolution
