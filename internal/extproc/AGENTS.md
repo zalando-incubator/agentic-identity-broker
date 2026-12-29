@@ -242,7 +242,8 @@ The stop of an evaluation at `aib.assessment()` is not an error, and this rule d
 `specs/20261123-194542-decision-model-tool-approvals/contracts/` before a change.
 
 ```text
-tools/list     → OPA allow → forward → observe the response headers, body, and trailers → store definitions
+tools/list     → OPA allow → forward → observe response headers, body, and trailers
+               → store definitions (when the SSE response event ends, or at stream end for JSON)
 tools/call     → OPA, and the policy calls aib.assessment() → stop, no decision
                → approval gate finds an existing decision? use it, and evaluate with not_required
                → one model request → permit deadline → OPA with the assessment

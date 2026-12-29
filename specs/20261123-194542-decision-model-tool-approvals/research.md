@@ -115,8 +115,10 @@ the authoring rules tell the policy author to read the function through one rule
 **Decision**: ExtProc reads the response body of each `tools/list` request that has a resolved
 `target_server_name`. It keeps the stream state of these requests from the request phase to the
 response phase. It copies each response chunk into a bounded buffer and returns the chunk to the
-gateway without a change. At the end of the stream, it parses the result and stores each tool
-definition in memory. The key is the definition partition of the listing, the target server name,
+gateway without a change. For an event stream, ExtProc parses the result and stores each tool
+definition in memory as soon as the matching response event ends (a blank line closes the event).
+For a JSON body, it parses and stores the result at the end of the stream. The key is the
+definition partition of the listing, the target server name,
 and the tool name as the client sees it.
 
 The definition partition is a canonical local key of the authorization that produced the listing.
