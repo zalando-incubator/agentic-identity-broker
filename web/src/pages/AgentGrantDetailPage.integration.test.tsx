@@ -14,11 +14,7 @@ import type {
   UserGrant,
 } from '../types/consent';
 
-// Keep grant visibility checks independent of the page's entrance animation.
-vi.mock('@components/ui/PageTransition', () => ({
-  PageTransition: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
-
+// Mock the API
 vi.mock('@services/api/consent', () => ({
   consentApi: {
     getUserInfo: vi.fn(),
