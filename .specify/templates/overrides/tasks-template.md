@@ -459,8 +459,8 @@ yet — ready for incremental user story implementation
 
 **Architecture Patterns** (Principle VI):
 - [ ] TXXX Verify domain logic uses ports (interfaces) and adapters: `just check` rejects
-      imports of adapters and app packages in domain code. Review that domain code imports no database
-      client, HTTP framework, or AWS SDK, that handlers have no domain logic, and that domain services
+      imports of adapters, app packages, database clients, HTTP client libraries, HTTP frameworks, and
+      AWS SDKs in domain code. Review that handlers have no domain logic, and that domain services
       enforce invariants
 
 **Testing** (Principle VIII - Unit & Integration Tests):

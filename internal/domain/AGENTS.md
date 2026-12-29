@@ -58,14 +58,12 @@ For other feature changes, read the relevant specification, plan, and tasks befo
 
 ### Infrastructure Boundaries
 
-Do not import database clients, HTTP frameworks, or AWS SDKs into domain implementations. Lint does not reject these imports.
 Use port interfaces for infrastructure dependencies.
+Lint knows only the database clients, HTTP client libraries, and HTTP frameworks that `go.mod` had when its rule was written.
+When `go.mod` gets a new one, direct or indirect, add it to the `domain-infrastructure` rule in `.golangci.yml`.
 `internal/AGENTS.md` (Testing Conventions) lists the adapters that domain tests may import.
-Existing `net/http` use is limited to `internal/domain/oauth2session/`, `internal/domain/storage/`, and `internal/domain/oauth2server/`.
-Read those call sites before changes. They include upstream calls, metadata discovery, and protocol error classification.
-SQL serialization uses `database/sql/driver` in domain values. This does not permit database access.
+Read the `net/http` call sites in `oauth2session/`, `storage/`, and `oauth2server/` before changes. They include upstream calls, metadata discovery, and protocol error classification.
 Use declared domain libraries such as `jwx`, `oauth2`, `cel-go`, and `golang.org/x/net` (`idna`, `publicsuffix`).
-Keep fosite types inside `internal/domain/oauth2server/`, as required by ADR 014.
 
 ### Domain Services Pattern
 
