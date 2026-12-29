@@ -19,6 +19,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -1340,4 +1341,171 @@ func TestBackgroundRefresh_ClassifiesProviderAndEncryptionErrorsWithFixedCardina
 			assert.Equal(t, map[string]int64{session.ServiceID.String() + "/" + string(tc.detail): 1}, backgroundFailures(t, reader))
 		})
 	}
+}
+
+type backgroundCredentialFileReader struct {
+	readClientID func(string) (string, error)
+	readPair     func(string, string) (string, string, error)
+}
+
+func (r backgroundCredentialFileReader) ReadClientID(path string) (string, error) {
+	return r.readClientID(path)
+}
+
+func (r backgroundCredentialFileReader) ReadPair(idPath, secretPath string) (string, string, error) {
+	if r.readPair != nil {
+		return r.readPair(idPath, secretPath)
+	}
+	return "", "", errors.New("unexpected credential pair read")
+}
+
+func TestBackgroundRefresh_SkipsAlreadyInvalidatedSessionWithoutProviderCallOrFailureLog(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		configure func(*storage.UserSession)
+	}{
+		{"derived superseded", func(session *storage.UserSession) {
+			session.ClientIdentitySuperseded = true
+		}},
+		{"persisted invalidation", func(session *storage.UserSession) {
+			invalidatedAt := time.Now().Add(-time.Minute)
+			session.ClientIDInvalidatedAt = &invalidatedAt
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := backgroundMetrics(t)
+			session := backgroundSession(id.NewServiceID(), "invalidated-bg-user")
+			tc.configure(session)
+			service, store, logs := newBackgroundFixture(t, session)
+			var requests atomic.Int32
+			service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+				requests.Add(1)
+				return operationTokenResponse(http.StatusOK, `{"access_token":"unexpected","expires_in":3600}`), nil
+			})
+			recorder := tracetest.NewSpanRecorder()
+			tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			t.Cleanup(func() { require.NoError(t, tracerProvider.Shutdown(context.Background())) })
+			pool := newBackgroundRefresher(service, 1)
+			pool.tracer = tracerProvider.Tracer("oauth2session")
+
+			submitBackground(t, pool, context.Background(), session)
+			require.NoError(t, pool.Close(context.Background()))
+
+			assert.Zero(t, requests.Load(), "already invalidated sessions must never call the provider")
+			assert.Empty(t, logs.events(t, "session.oauth2.refresh_failed"))
+			assert.Empty(t, logs.events(t, "session.oauth2.credential_source_failed"))
+			assertBackgroundMetrics(t, reader, map[string]int64{
+				"oauth2session.proactive_refresh.triggered": 1,
+				"oauth2session.proactive_refresh.dropped":   0,
+				"oauth2session.proactive_refresh.failed":    0,
+			})
+			var outcome string
+			for _, span := range recorder.Ended() {
+				if span.Name() == "oauth2session.background_refresh" {
+					for _, attr := range span.Attributes() {
+						if attr.Key == "oauth2.refresh.outcome" {
+							outcome = attr.Value.AsString()
+						}
+					}
+				}
+			}
+			assert.Equal(t, "not_due", outcome)
+			stored, err := store.find(context.Background(), session.Principal, session.ServiceID)
+			require.NoError(t, err)
+			assert.Equal(t, session.EncryptedAccessToken, stored.EncryptedAccessToken)
+		})
+	}
+}
+
+func TestBackgroundRefresh_FirstFileDetectedInvalidationLogsCredentialSourceOnlyAndCountsFailure(t *testing.T) {
+	reader := backgroundMetrics(t)
+	serviceID := id.NewServiceID()
+	canonicalID := "crm"
+	established := id.ClientID("file-client-A")
+	session := backgroundSession(serviceID, "file-bg-user")
+	session.UpstreamClientID = &established
+	session.LockedService = &storage.LockedServiceState{
+		Version:          3,
+		CredentialSource: model.CredentialSourceFilesystem,
+		CanonicalID:      &canonicalID,
+	}
+	service, store, logs := newBackgroundFixture(t, session)
+	provider := &model.ThirdpartyOAuth2ProviderEntity{
+		ID:               serviceID,
+		Version:          3,
+		CanonicalID:      &canonicalID,
+		CredentialSource: model.CredentialSourceFilesystem,
+		Secret:           model.NewAbsentSecret(),
+		Endpoints:        model.OAuth2Endpoints{TokenEndpoint: "https://provider.example/token"},
+	}
+	service.providerService = thirdparty.NewThirdpartyOAuth2ProviderService(
+		canonicalProviderRepository{
+			operationProviderRepository: operationProviderRepository{get: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
+				return provider, nil
+			}},
+			canonicalIDs: map[id.ServiceID]string{serviceID: canonicalID},
+		},
+		operationEncryption{},
+		operationBranchKeyManager{},
+		nil,
+		false,
+		service.logger,
+	)
+	service.config.CredentialFiles = map[string]ports.CredentialFileBinding{
+		canonicalID: {ClientIDFile: "/var/run/secrets/crm/client_id", ClientSecretFile: "/var/run/secrets/crm/client_secret"},
+	}
+	service.WithCredentialFileReader(backgroundCredentialFileReader{
+		readClientID: func(string) (string, error) { return "file-client-B", nil },
+	})
+	var requests atomic.Int32
+	service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return operationTokenResponse(http.StatusOK, `{"access_token":"unexpected","expires_in":3600}`), nil
+	})
+	recorder := tracetest.NewSpanRecorder()
+	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, tracerProvider.Shutdown(context.Background())) })
+	pool := newBackgroundRefresher(service, 1)
+	pool.tracer = tracerProvider.Tracer("oauth2session")
+
+	submitBackground(t, pool, context.Background(), session)
+	require.NoError(t, pool.Close(context.Background()))
+
+	assert.Zero(t, requests.Load(), "file-detected invalidation must not call the provider")
+	persisted, err := store.find(context.Background(), session.Principal, session.ServiceID)
+	require.NoError(t, err)
+	require.NotNil(t, persisted.ClientIDInvalidatedAt, "first detection must persist client_id_invalidated_at")
+	assert.Equal(t, session.EncryptedAccessToken, persisted.EncryptedAccessToken)
+
+	assert.Empty(t, logs.events(t, "session.oauth2.refresh_failed"),
+		"first file-detected invalidation must not emit a duplicate refresh_failed log")
+	sourceEvents := logs.events(t, "session.oauth2.credential_source_failed")
+	require.Len(t, sourceEvents, 1)
+	assert.Equal(t, "WARN", sourceEvents[0]["level"])
+	assert.Equal(t, credentialOperationRefresh, sourceEvents[0]["operation"])
+	assert.Equal(t, string(model.CredentialSourceReasonIdentityMismatch), sourceEvents[0]["reason"])
+	assert.Equal(t, session.ID.String(), sourceEvents[0]["session_id"])
+	assert.Equal(t, session.Principal.String(), sourceEvents[0]["principal"])
+	assert.Equal(t, serviceID.String(), sourceEvents[0]["service_id"])
+	assert.NotContains(t, logs.text(), "file-client-A")
+	assert.NotContains(t, logs.text(), "file-client-B")
+	assert.NotContains(t, logs.text(), "/var/run/secrets/crm/client_id")
+
+	var outcome string
+	for _, span := range recorder.Ended() {
+		if span.Name() == "oauth2session.background_refresh" {
+			for _, attr := range span.Attributes() {
+				if attr.Key == "oauth2.refresh.outcome" {
+					outcome = attr.Value.AsString()
+				}
+			}
+		}
+	}
+	assert.Equal(t, "failed", outcome)
+	assertBackgroundMetrics(t, reader, map[string]int64{
+		"oauth2session.proactive_refresh.triggered": 1,
+		"oauth2session.proactive_refresh.dropped":   0,
+		"oauth2session.proactive_refresh.failed":    1,
+	})
+	assert.Equal(t, map[string]int64{canonicalID + "/" + string(DetailClientIDInvalidated): 1}, backgroundFailures(t, reader))
 }

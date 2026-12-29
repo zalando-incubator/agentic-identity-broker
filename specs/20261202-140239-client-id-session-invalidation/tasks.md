@@ -434,3 +434,12 @@ change path.
 - Commit after each task or logical group. Keep Phase 0 in its own commit.
 - `just telemetry-doc` runs after the Go changes (T087).
 - Do not change `web/`, ExtProc, configuration, or Helm values/templates (`charts/agentic-identity-broker/README.md` gets only the rolling-upgrade rollout note in T086a).
+
+---
+
+## Phase 6: Convergence
+
+- [X] T114 CRITICAL: Suppress the duplicate `session.oauth2.refresh_failed` log in `backgroundRefresher.refresh` (`internal/domain/oauth2session/background_refresh.go`) when `errors.Is(err, errClientIDInvalidationAudited)` (while still recording `oauth2.refresh.outcome="failed"` and incrementing `oauth2session.proactive_refresh.failed` with `failure_detail="client_id_invalidated"`), and add unit tests in `internal/domain/oauth2session/background_refresh_test.go` covering background skip on already-invalidated sessions and single-log (`session.oauth2.credential_source_failed` only) plus `failure_detail="client_id_invalidated"` metric counting on first file-detected invalidation per Constitution XV (`contracts/observability.md` §2, `coding-standards/LOGGING.md` §3, FR-015, T071) (contradicts)
+- [X] T115 CRITICAL: Update the stale migration `062` recovery command in `adrs/20261212-221836-client-id-session-invalidation.md` (`force 58` → `force 61`, matching `migrations/061_agent_service_account_links`, `data-model.md` §5, and `charts/agentic-identity-broker/README.md`; revise in place if the ADR has not merged to `main`, or record a superseding ADR if already merged) per Constitution II (`data-model.md` §5, T005, T099) (contradicts)
+- [X] T116 Add unit test cases in `internal/domain/oauth2session/client_identity_callback_test.go` verifying state-token identity sealing (`upstream_client_id` for `filesystem` shared-secret; SHA-256 `upstream_client_id_hash` with nil `upstream_client_id` for CIMD public, CIMD confidential, and Google-flavor services) and callback digest verification per FR-001 (`US1/AC3`, T055, T068) (partial)
+- [X] T117 Add service-level `ThirdpartyOAuth2ProviderService.Update` unit tests in `internal/domain/thirdparty/client_identity_update_test.go` covering `static` ↔ `cimd` client-registration switches (recording a change only when the derived client ID differs) and a discovered update using `persistedDiscovery` as the version and client-ID basis per FR-003 (`contracts/ports.md` §3, T051) (partial)
