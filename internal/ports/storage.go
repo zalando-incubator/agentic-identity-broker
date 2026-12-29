@@ -315,11 +315,14 @@ type AgentGrantAgentReader interface {
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
 }
 
-// AgentServiceRequirementRepository changes the service requirements of one Agent. It writes no
+// AgentServiceRequirementRepository reads and changes the service requirements of one Agent. It writes no
 // other Agent column except updated_at.
 //
 //repolint:drivenport
 type AgentServiceRequirementRepository interface {
+	// GetWithStoredRequirements is Get of the Agent repository, except that it keeps the difference
+	// between an empty and a null scope list. A missing Agent is a not_found StorageError.
+	GetWithStoredRequirements(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
 	// WithLockedServiceRequirements locks the Agent row against other writers, reads the committed
 	// definition with its account links and without client URIs, and runs change with the caller's
 	// context. A nil write stores nothing. An error from change is returned and stores nothing.

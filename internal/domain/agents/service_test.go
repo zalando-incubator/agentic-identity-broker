@@ -302,6 +302,10 @@ func (m *mockServiceReqValidator) ValidateServiceRequirement(context.Context, st
 	return m.err
 }
 
+func (m *mockServiceReqValidator) ResolveExistingServiceID(context.Context, string) (id.ServiceID, error) {
+	return id.ServiceID{}, errors.New("not used")
+}
+
 func newTestService(repo ports.AgentRepository, multiAgent bool) *Service {
 	return NewService(repo, &mockServiceReqValidator{}, slog.Default(), multiAgent, nil)
 }

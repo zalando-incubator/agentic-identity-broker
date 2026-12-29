@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -23,6 +24,10 @@ func (n *noopServiceReqValidator) ValidateServiceRequirements(_ context.Context,
 
 func (n *noopServiceReqValidator) ValidateServiceRequirement(context.Context, storage.ServiceRequirement) error {
 	return nil
+}
+
+func (n *noopServiceReqValidator) ResolveExistingServiceID(context.Context, string) (id.ServiceID, error) {
+	return id.ServiceID{}, errors.New("not used")
 }
 
 // TestResolveAgentIDByClientID_AmbiguousClientID verifies that the single-agent

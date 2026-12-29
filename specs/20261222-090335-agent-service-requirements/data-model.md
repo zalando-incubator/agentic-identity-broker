@@ -60,9 +60,12 @@ A transition that stores something first passes the checks of [research.md](rese
 In `internal/ports/storage.go`, marked `//repolint:drivenport`:
 
 ```go
-// AgentServiceRequirementRepository changes the service requirements of one Agent. It writes no
-// other Agent column except updated_at.
+// AgentServiceRequirementRepository reads and changes the service requirements of one Agent. It
+// writes no other Agent column except updated_at.
 type AgentServiceRequirementRepository interface {
+	// GetWithStoredRequirements is Get of the Agent repository, except that it keeps the difference
+	// between an empty and a null scope list. A missing Agent is a not_found StorageError.
+	GetWithStoredRequirements(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
 	// WithLockedServiceRequirements locks the Agent row against other writers, reads the committed
 	// definition with its account links and without client URIs, and runs change with the caller's
 	// context. A nil write stores nothing. An error from change is returned and stores nothing.
@@ -72,6 +75,8 @@ type AgentServiceRequirementRepository interface {
 		change func(ctx context.Context, current *storage.Agent) (*storage.ServiceRequirementsWrite, error)) error
 }
 ```
+
+`GetWithStoredRequirements` exists because `Agent.Copy` turns an empty scope list into `null`. A full replacement and `AgentRepository.Get` copy the agent, and FR-021 keeps both unchanged. The reads of the sub-resource and `GET /api/agents/{agent-id}` use the stored values. A read after a change then shows the same requirement as the response of the change, and as the full agent representation (FR-009). For `GET /api/agents/{agent-id}` this is a small visible change: a stored empty list was shown as `null` and is now `[]`, as `GET /api/agents` already shows it.
 
 `storage.ServiceRequirementsWrite` holds `Requirements` (the complete new set), `Written` (the ID of the added or replaced service, nil for a removal), and `UpdatedAt`.
 

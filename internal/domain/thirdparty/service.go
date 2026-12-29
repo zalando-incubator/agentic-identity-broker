@@ -1268,8 +1268,7 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirement(ctx context
 	const operation = "ValidateServiceRequirement"
 	entity, err := s.repo.Get(ctx, requirement.ServiceID)
 	if ports.IsNotFoundErr(err) {
-		return storage.NewStorageError(operation, storage.ErrorKindNotFound,
-			fmt.Errorf("service %s: %w", requirement.ServiceID, ports.ErrRequiredServiceNotFound), "service not found")
+		return requiredServiceNotFound(operation)
 	}
 	if err != nil {
 		return err
@@ -1278,6 +1277,28 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirement(ctx context
 		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "scope "+scope+" not found in service "+entity.DisplayName)
 	}
 	return nil
+}
+
+// ResolveExistingServiceID resolves a UUID or a canonical ID to a service that exists, without
+// decrypting its client secret. Otherwise the error wraps ports.ErrRequiredServiceNotFound.
+func (s *ThirdpartyOAuth2ProviderService) ResolveExistingServiceID(ctx context.Context, reference string) (id.ServiceID, error) {
+	serviceID, err := id.ParseServiceID(reference)
+	if err == nil {
+		_, err = s.repo.Get(ctx, serviceID)
+	} else {
+		serviceID, err = s.ResolveID(ctx, reference)
+	}
+	if ports.IsNotFoundErr(err) {
+		return id.ServiceID{}, requiredServiceNotFound("ResolveExistingServiceID")
+	}
+	if err != nil {
+		return id.ServiceID{}, err
+	}
+	return serviceID, nil
+}
+
+func requiredServiceNotFound(operation string) error {
+	return storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
 }
 
 // firstUndefinedScope returns the first required scope that the service does not define.

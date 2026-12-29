@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 
@@ -22,19 +23,16 @@ import (
 
 const maxServiceRequirementBody = 64 << 10
 
+// agentServiceRequirements resolves the references itself, the agent before a service.
 type agentServiceRequirements interface {
-	ResolveID(context.Context, string) (id.AgentID, error)
-	Get(context.Context, id.AgentID) (*storage.Agent, error)
-	ListServiceRequirements(context.Context, id.AgentID) ([]storage.ServiceRequirement, error)
-	GetServiceRequirement(context.Context, id.AgentID, id.ServiceID) (*storage.ServiceRequirement, error)
-	AddServiceRequirement(context.Context, id.AgentID, storage.ServiceRequirement) (*agents.ServiceRequirementChange, error)
-	SetServiceRequirement(context.Context, id.AgentID, storage.ServiceRequirement) (*agents.ServiceRequirementChange, error)
-	RemoveServiceRequirement(context.Context, id.AgentID, id.ServiceID) (*agents.ServiceRequirementChange, error)
+	ListServiceRequirements(ctx context.Context, agentRef string) ([]storage.ServiceRequirement, error)
+	GetServiceRequirement(ctx context.Context, agentRef, serviceRef string) (*storage.ServiceRequirement, error)
+	AddServiceRequirement(ctx context.Context, agentRef, serviceRef string, requirement storage.ServiceRequirement) (*agents.ServiceRequirementChange, error)
+	SetServiceRequirement(ctx context.Context, agentRef, serviceRef string, bodyServiceRef *string, requirement storage.ServiceRequirement) (*agents.ServiceRequirementChange, error)
+	RemoveServiceRequirement(ctx context.Context, agentRef, serviceRef string) (*agents.ServiceRequirementChange, error)
 }
 
 type requiredServices interface {
-	ResolveID(context.Context, string) (id.ServiceID, error)
-	GetWithoutSecret(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error)
 	GetByIDsWithoutSecrets(context.Context, []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error)
 }
 
@@ -82,17 +80,21 @@ type requirementRequestError struct {
 func (e *requirementRequestError) Error() string { return string(e.reason) }
 
 var (
+	errAgentReference   = &requirementRequestError{http.StatusBadRequest, requirementAgentNotFound, "agent ID is required", ""}
+	errServiceReference = &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "service ID is required", ""}
 	errRequirementAgent = &requirementRequestError{http.StatusNotFound, requirementAgentNotFound, "agent not found", "agent not found"}
 	errPathService      = &requirementRequestError{http.StatusNotFound, requirementServiceNotFound, "service not found", "service not found"}
 	errRequirementBody  = &requirementRequestError{http.StatusBadRequest, requirementInvalidBody, "invalid request body",
 		"request body must be one JSON object of at most 64 KiB with valid member types"}
-	errPathServiceMismatch = &requirementRequestError{http.StatusBadRequest, requirementServiceMismatch, "validation failed",
-		"service_id must name the service in the path"}
-	errBodyServiceRequired = &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "validation failed", "service_id is required"}
 )
 
-func bodyServiceNotFound(reference string) error {
-	return &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "validation failed", "service " + reference + " not found"}
+// bodyServiceNotFound is the rejection of a POST whose body names no existing service.
+func bodyServiceNotFound(reference string) *requirementRequestError {
+	message := "service_id is required"
+	if reference != "" {
+		message = "service " + reference + " not found"
+	}
+	return &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "validation failed", message}
 }
 
 // serviceRequirementBody accepts null for every member. A null service_id on PUT and a null scope
@@ -104,10 +106,10 @@ type serviceRequirementBody struct {
 	RequireAllScopes bool     `json:"require_all_scopes"`
 }
 
-func (b *serviceRequirementBody) requirement(serviceID id.ServiceID) storage.ServiceRequirement {
+// requirement has no service ID. The domain resolves the reference.
+func (b *serviceRequirementBody) requirement() storage.ServiceRequirement {
 	return storage.ServiceRequirement{
-		ServiceID: serviceID, RequirementType: storage.RequirementType(b.RequirementType),
-		RequiredScopes: b.RequiredScopes, RequireAllScopes: b.RequireAllScopes,
+		RequirementType: storage.RequirementType(b.RequirementType), RequiredScopes: b.RequiredScopes, RequireAllScopes: b.RequireAllScopes,
 	}
 }
 
@@ -122,19 +124,19 @@ type serviceRequirementChangeResponse struct {
 
 // List handles GET /api/agents/{agent-id}/service-requirements.
 func (h *AgentServiceRequirementsHandler) List(w http.ResponseWriter, r *http.Request) {
-	agentID, err := h.agent(r)
+	agentRef, _, err := references(r)
 	if err != nil {
-		h.fail(w, r, listRequirements, agentID, err)
+		h.fail(w, r, listRequirements, err)
 		return
 	}
-	requirements, err := h.agents.ListServiceRequirements(r.Context(), agentID)
+	requirements, err := h.agents.ListServiceRequirements(r.Context(), agentRef)
 	if err != nil {
-		h.fail(w, r, listRequirements, agentID, err)
+		h.fail(w, r, listRequirements, err)
 		return
 	}
 	responses, err := h.present(r, requirements)
 	if err != nil {
-		h.fail(w, r, listRequirements, agentID, err)
+		h.fail(w, r, listRequirements, err)
 		return
 	}
 	h.succeed(w, r, http.StatusOK, serviceRequirementSetResponse{responses})
@@ -142,19 +144,19 @@ func (h *AgentServiceRequirementsHandler) List(w http.ResponseWriter, r *http.Re
 
 // Get handles GET /api/agents/{agent-id}/service-requirements/{service-id}.
 func (h *AgentServiceRequirementsHandler) Get(w http.ResponseWriter, r *http.Request) {
-	agentID, serviceID, err := h.target(r)
+	agentRef, serviceRef, err := references(r)
 	if err != nil {
-		h.fail(w, r, getRequirement, agentID, err)
+		h.fail(w, r, getRequirement, err)
 		return
 	}
-	requirement, err := h.agents.GetServiceRequirement(r.Context(), agentID, serviceID)
+	requirement, err := h.agents.GetServiceRequirement(r.Context(), agentRef, serviceRef)
 	if err != nil {
-		h.fail(w, r, getRequirement, agentID, err)
+		h.fail(w, r, getRequirement, err)
 		return
 	}
 	responses, err := h.present(r, []storage.ServiceRequirement{*requirement})
 	if err != nil {
-		h.fail(w, r, getRequirement, agentID, err)
+		h.fail(w, r, getRequirement, err)
 		return
 	}
 	h.succeed(w, r, http.StatusOK, responses[0])
@@ -164,80 +166,84 @@ func (h *AgentServiceRequirementsHandler) Get(w http.ResponseWriter, r *http.Req
 func (h *AgentServiceRequirementsHandler) Add(w http.ResponseWriter, r *http.Request) {
 	body, err := decodeServiceRequirement(w, r)
 	if err != nil {
-		h.fail(w, r, addRequirement, id.AgentID{}, err)
+		h.fail(w, r, addRequirement, err)
 		return
 	}
-	agentID, err := h.agent(r)
+	agentRef, _, err := references(r)
 	if err != nil {
-		h.fail(w, r, addRequirement, agentID, err)
+		h.fail(w, r, addRequirement, err)
 		return
 	}
-	if body.ServiceID == nil || *body.ServiceID == "" {
-		h.fail(w, r, addRequirement, agentID, errBodyServiceRequired)
-		return
-	}
-	notFound := bodyServiceNotFound(*body.ServiceID)
-	serviceID, err := h.service(r.Context(), *body.ServiceID, notFound)
-	if err != nil {
-		h.fail(w, r, addRequirement, agentID, err)
-		return
+	var serviceRef string
+	if body.ServiceID != nil {
+		serviceRef = *body.ServiceID
 	}
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	change, err := h.agents.AddServiceRequirement(r.Context(), agentID, body.requirement(serviceID))
+	change, err := h.agents.AddServiceRequirement(r.Context(), agentRef, serviceRef, body.requirement())
 	if errors.Is(err, ports.ErrRequiredServiceNotFound) {
-		err = notFound
+		h.reject(w, r, addRequirement, bodyServiceNotFound(serviceRef), err)
+		return
 	}
-	h.changed(w, r, addRequirement, agentID, change, err)
+	h.changed(w, r, addRequirement, change, err)
 }
 
 // Set handles PUT /api/agents/{agent-id}/service-requirements/{service-id}.
 func (h *AgentServiceRequirementsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	body, err := decodeServiceRequirement(w, r)
 	if err != nil {
-		h.fail(w, r, setRequirement, id.AgentID{}, err)
+		h.fail(w, r, setRequirement, err)
 		return
 	}
-	agentID, serviceID, err := h.target(r)
-	if err == nil && body.ServiceID != nil {
-		err = h.matchesPath(r.Context(), *body.ServiceID, serviceID)
-	}
+	agentRef, serviceRef, err := references(r)
 	if err != nil {
-		h.fail(w, r, setRequirement, agentID, err)
+		h.fail(w, r, setRequirement, err)
 		return
 	}
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	change, err := h.agents.SetServiceRequirement(r.Context(), agentID, body.requirement(serviceID))
-	h.changed(w, r, setRequirement, agentID, change, err)
+	change, err := h.agents.SetServiceRequirement(r.Context(), agentRef, serviceRef, body.ServiceID, body.requirement())
+	h.changed(w, r, setRequirement, change, err)
 }
 
 // Remove handles DELETE /api/agents/{agent-id}/service-requirements/{service-id}.
 func (h *AgentServiceRequirementsHandler) Remove(w http.ResponseWriter, r *http.Request) {
-	agentID, serviceID, err := h.target(r)
+	agentRef, serviceRef, err := references(r)
 	if err != nil {
-		h.fail(w, r, removeRequirement, agentID, err)
+		h.fail(w, r, removeRequirement, err)
 		return
 	}
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
-	change, err := h.agents.RemoveServiceRequirement(r.Context(), agentID, serviceID)
-	h.changed(w, r, removeRequirement, agentID, change, err)
+	change, err := h.agents.RemoveServiceRequirement(r.Context(), agentRef, serviceRef)
+	h.changed(w, r, removeRequirement, change, err)
 }
 
-func (h *AgentServiceRequirementsHandler) changed(w http.ResponseWriter, r *http.Request, operation string, agentID id.AgentID, change *agents.ServiceRequirementChange, err error) {
+func (h *AgentServiceRequirementsHandler) changed(w http.ResponseWriter, r *http.Request, operation string, change *agents.ServiceRequirementChange, err error) {
 	if err != nil {
-		h.fail(w, r, operation, agentID, err)
+		h.fail(w, r, operation, err)
 		return
 	}
 	responses, err := h.present(r, append([]storage.ServiceRequirement{change.Requirement}, change.Requirements...))
 	if err != nil {
-		h.fail(w, r, operation, agentID, err)
+		h.fail(w, r, operation, err)
 		return
 	}
 	status := http.StatusOK
 	if change.Outcome == agents.ServiceRequirementAdded {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/agents/"+agentID.String()+"/service-requirements/"+change.Requirement.ServiceID.String())
+		w.Header().Set("Location", "/api/agents/"+change.AgentID.String()+"/service-requirements/"+change.Requirement.ServiceID.String())
 	}
 	h.succeed(w, r, status, serviceRequirementChangeResponse{responses[0], responses[1:]})
+}
+
+// references returns the agent and, for the paths that have one, the service that the address names.
+func references(r *http.Request) (agentRef, serviceRef string, err error) {
+	agentRef, serviceRef = chi.URLParam(r, "agent-id"), chi.URLParam(r, "service-id")
+	if agentRef == "" {
+		return "", "", errAgentReference
+	}
+	if serviceRef == "" && slices.Contains(chi.RouteContext(r.Context()).URLParams.Keys, "service-id") {
+		return "", "", errServiceReference
+	}
+	return agentRef, serviceRef, nil
 }
 
 func decodeServiceRequirement(w http.ResponseWriter, r *http.Request) (*serviceRequirementBody, error) {
@@ -251,63 +257,6 @@ func decodeServiceRequirement(w http.ResponseWriter, r *http.Request) (*serviceR
 		return nil, errRequirementBody
 	}
 	return &body, nil
-}
-
-// agent resolves the agent in the path and reads it, because ResolveID accepts any UUID. The ID is
-// zero unless the agent exists.
-func (h *AgentServiceRequirementsHandler) agent(r *http.Request) (id.AgentID, error) {
-	reference := chi.URLParam(r, "agent-id")
-	if reference == "" {
-		return id.AgentID{}, &requirementRequestError{http.StatusBadRequest, requirementAgentNotFound, "agent ID is required", ""}
-	}
-	agentID, err := h.agents.ResolveID(r.Context(), reference)
-	if err == nil {
-		_, err = h.agents.Get(r.Context(), agentID)
-	}
-	if ports.IsNotFoundErr(err) {
-		return id.AgentID{}, errRequirementAgent
-	}
-	if err != nil {
-		return id.AgentID{}, err
-	}
-	return agentID, nil
-}
-
-// target resolves the agent and then the service in the path, so that a missing agent is reported
-// first.
-func (h *AgentServiceRequirementsHandler) target(r *http.Request) (id.AgentID, id.ServiceID, error) {
-	agentID, err := h.agent(r)
-	if err != nil {
-		return agentID, id.ServiceID{}, err
-	}
-	reference := chi.URLParam(r, "service-id")
-	if reference == "" {
-		return agentID, id.ServiceID{}, &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "service ID is required", ""}
-	}
-	serviceID, err := h.service(r.Context(), reference, errPathService)
-	return agentID, serviceID, err
-}
-
-func (h *AgentServiceRequirementsHandler) service(ctx context.Context, reference string, notFound error) (id.ServiceID, error) {
-	serviceID, err := h.services.ResolveID(ctx, reference)
-	if err == nil {
-		_, err = h.services.GetWithoutSecret(ctx, serviceID)
-	}
-	if ports.IsNotFoundErr(err) {
-		return id.ServiceID{}, notFound
-	}
-	return serviceID, err
-}
-
-func (h *AgentServiceRequirementsHandler) matchesPath(ctx context.Context, reference string, serviceID id.ServiceID) error {
-	if reference == "" {
-		return errPathServiceMismatch
-	}
-	named, err := h.services.ResolveID(ctx, reference)
-	if ports.IsNotFoundErr(err) || err == nil && named != serviceID {
-		return errPathServiceMismatch
-	}
-	return err
 }
 
 // present converts requirements in order, with canonical references when the request prefers them.
@@ -346,17 +295,24 @@ func (h *AgentServiceRequirementsHandler) succeed(w http.ResponseWriter, r *http
 	writeServiceRequirementJSON(w, status, body)
 }
 
-// fail answers a request that did not succeed. agentID is zero until the agent is resolved.
-func (h *AgentServiceRequirementsHandler) fail(w http.ResponseWriter, r *http.Request, operation string, agentID id.AgentID, err error) {
-	if rejection := requirementRejectionOf(err); rejection != nil {
-		if operation != listRequirements && operation != getRequirement {
-			fields := []any{"operation", operation, "reason", rejection.reason}
-			if !agentID.IsZero() {
-				fields = append(fields, "agent_id", agentID)
-			}
-			h.logger.WarnContext(r.Context(), "service requirement change rejected", fields...)
+// reject answers a request that a check refused. The record names the agent only when cause says that
+// the domain resolved it.
+func (h *AgentServiceRequirementsHandler) reject(w http.ResponseWriter, r *http.Request, operation string, rejection *requirementRequestError, cause error) {
+	if operation != listRequirements && operation != getRequirement {
+		fields := []any{"operation", operation, "reason", rejection.reason}
+		var refused *agents.ServiceRequirementError
+		if errors.As(cause, &refused) {
+			fields = append(fields, "agent_id", refused.AgentID)
 		}
-		writeServiceRequirementJSON(w, rejection.status, ErrorResponse{Error: rejection.code, Message: rejection.message})
+		h.logger.WarnContext(r.Context(), "service requirement change rejected", fields...)
+	}
+	writeServiceRequirementJSON(w, rejection.status, ErrorResponse{Error: rejection.code, Message: rejection.message})
+}
+
+// fail answers a request that did not succeed.
+func (h *AgentServiceRequirementsHandler) fail(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	if rejection := requirementRejectionOf(err); rejection != nil {
+		h.reject(w, r, operation, rejection, err)
 		return
 	}
 	kind := storage.ErrorKindUnknown
@@ -385,6 +341,8 @@ func requirementRejectionOf(err error) *requirementRequestError {
 		return &requirementRequestError{http.StatusConflict, requirementExists, "conflict", agents.ErrServiceRequirementExists.Error()}
 	case errors.Is(err, agents.ErrServiceRequirementNotFound):
 		return &requirementRequestError{http.StatusNotFound, requirementNotFound, "service requirement not found", agents.ErrServiceRequirementNotFound.Error()}
+	case errors.Is(err, agents.ErrServiceReferenceMismatch):
+		return &requirementRequestError{http.StatusBadRequest, requirementServiceMismatch, "validation failed", agents.ErrServiceReferenceMismatch.Error()}
 	case errors.Is(err, ports.ErrRequiredServiceNotFound):
 		return errPathService
 	case ports.IsNotFoundErr(err):

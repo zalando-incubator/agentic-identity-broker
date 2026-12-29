@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,110 +34,77 @@ const requirementClientSecret = "PRIVATE_CLIENT_SECRET"
 
 // requirementAgents answers with prepared results and records what the handler passes on.
 type requirementAgents struct {
-	agent        id.AgentID
-	resolveErr   error
-	getErr       error
-	requirements []storage.ServiceRequirement
-	change       *agents.ServiceRequirementChange
-	err          error
-	received     *storage.ServiceRequirement
-	removed      id.ServiceID
+	agent                id.AgentID
+	requirements         []storage.ServiceRequirement
+	change               *agents.ServiceRequirementChange
+	err                  error
+	calls                int
+	agentRef, serviceRef string
+	bodyRef              *string
+	received             *storage.ServiceRequirement
 }
 
-func (a *requirementAgents) ResolveID(_ context.Context, reference string) (id.AgentID, error) {
-	if a.resolveErr != nil {
-		return id.AgentID{}, a.resolveErr
-	}
-	if reference == "release-bot" {
-		return a.agent, nil
-	}
-	if parsed, err := id.ParseAgentID(reference); err == nil {
-		return parsed, nil
-	}
-	return id.AgentID{}, storage.NewStorageError("ResolveID", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
+func (a *requirementAgents) record(agentRef, serviceRef string) error {
+	a.calls++
+	a.agentRef, a.serviceRef = agentRef, serviceRef
+	return a.err
 }
 
-func (a *requirementAgents) Get(_ context.Context, agentID id.AgentID) (*storage.Agent, error) {
-	if a.getErr != nil {
-		return nil, a.getErr
-	}
-	if agentID != a.agent {
-		return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
-	}
-	return &storage.Agent{ID: agentID}, nil
+// refuse prepares the error of a change that failed after the agent was resolved.
+func (a *requirementAgents) refuse(err error) {
+	a.err = &agents.ServiceRequirementError{AgentID: a.agent, Err: err}
 }
 
-func (a *requirementAgents) ListServiceRequirements(context.Context, id.AgentID) ([]storage.ServiceRequirement, error) {
-	return a.requirements, a.err
+func (a *requirementAgents) ListServiceRequirements(_ context.Context, agentRef string) ([]storage.ServiceRequirement, error) {
+	return a.requirements, a.record(agentRef, "")
 }
 
-func (a *requirementAgents) GetServiceRequirement(context.Context, id.AgentID, id.ServiceID) (*storage.ServiceRequirement, error) {
-	if a.err != nil {
-		return nil, a.err
+func (a *requirementAgents) GetServiceRequirement(_ context.Context, agentRef, serviceRef string) (*storage.ServiceRequirement, error) {
+	if err := a.record(agentRef, serviceRef); err != nil {
+		return nil, err
 	}
 	return &a.requirements[0], nil
 }
 
-func (a *requirementAgents) AddServiceRequirement(_ context.Context, _ id.AgentID, requirement storage.ServiceRequirement) (*agents.ServiceRequirementChange, error) {
+func (a *requirementAgents) AddServiceRequirement(_ context.Context, agentRef, serviceRef string, requirement storage.ServiceRequirement) (*agents.ServiceRequirementChange, error) {
 	a.received = &requirement
-	return a.change, a.err
+	return a.change, a.record(agentRef, serviceRef)
 }
 
-func (a *requirementAgents) SetServiceRequirement(_ context.Context, _ id.AgentID, requirement storage.ServiceRequirement) (*agents.ServiceRequirementChange, error) {
-	a.received = &requirement
-	return a.change, a.err
+func (a *requirementAgents) SetServiceRequirement(_ context.Context, agentRef, serviceRef string, bodyServiceRef *string, requirement storage.ServiceRequirement) (*agents.ServiceRequirementChange, error) {
+	a.received, a.bodyRef = &requirement, bodyServiceRef
+	return a.change, a.record(agentRef, serviceRef)
 }
 
-func (a *requirementAgents) RemoveServiceRequirement(_ context.Context, _ id.AgentID, serviceID id.ServiceID) (*agents.ServiceRequirementChange, error) {
-	a.removed = serviceID
-	return a.change, a.err
+func (a *requirementAgents) RemoveServiceRequirement(_ context.Context, agentRef, serviceRef string) (*agents.ServiceRequirementChange, error) {
+	return a.change, a.record(agentRef, serviceRef)
 }
 
 type requirementProviders struct {
 	entities []*model.ThirdpartyOAuth2ProviderEntity
 	err      error
-	namesErr error
-	lookups  int
-}
-
-func (p *requirementProviders) ResolveID(_ context.Context, reference string) (id.ServiceID, error) {
-	p.lookups++
-	if p.err != nil {
-		return id.ServiceID{}, p.err
-	}
-	for _, entity := range p.entities {
-		if entity.CanonicalID != nil && *entity.CanonicalID == reference {
-			return entity.ID, nil
-		}
-	}
-	if parsed, err := id.ParseServiceID(reference); err == nil {
-		return parsed, nil
-	}
-	return id.ServiceID{}, storage.NewStorageError("ResolveID", storage.ErrorKindNotFound, ports.ErrNotFound, "service not found")
-}
-
-func (p *requirementProviders) GetWithoutSecret(_ context.Context, serviceID id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-	p.lookups++
-	for _, entity := range p.entities {
-		if entity.ID == serviceID {
-			return entity, nil
-		}
-	}
-	return nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "service not found")
 }
 
 func (p *requirementProviders) GetByIDsWithoutSecrets(_ context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
-	if p.namesErr != nil {
-		return nil, p.namesErr
+	if p.err != nil {
+		return nil, p.err
 	}
 	found := []*model.ThirdpartyOAuth2ProviderEntity{}
-	for _, serviceID := range ids {
-		if entity, err := p.GetWithoutSecret(context.Background(), serviceID); err == nil {
+	for _, entity := range p.entities {
+		if slices.Contains(ids, entity.ID) {
 			found = append(found, entity)
 		}
 	}
 	return found, nil
 }
+
+var (
+	errMissingAgent   = storage.NewStorageError("Op", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
+	errMissingService = storage.NewStorageError("Op", storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
+	errOtherService   = storage.NewStorageError("Op", storage.ErrorKindValidation, agents.ErrServiceReferenceMismatch, agents.ErrServiceReferenceMismatch.Error())
+	errPresent        = storage.NewStorageError("Op", storage.ErrorKindConflict, agents.ErrServiceRequirementExists, agents.ErrServiceRequirementExists.Error())
+	errAbsent         = storage.NewStorageError("Op", storage.ErrorKindNotFound, agents.ErrServiceRequirementNotFound, agents.ErrServiceRequirementNotFound.Error())
+)
 
 // requirementHTTPFixture has the agent release-bot and the services github, with a canonical ID,
 // and slack, without one.
@@ -255,25 +223,25 @@ func TestServiceRequirementReads(t *testing.T) {
 func TestAddServiceRequirementRequest(t *testing.T) {
 	f := newRequirementHTTPFixture()
 	f.agents.change = &agents.ServiceRequirementChange{
-		Requirement: f.slackRequirement(), Requirements: []storage.ServiceRequirement{f.githubRequirement(), f.slackRequirement()},
+		AgentID: f.agents.agent, Requirement: f.slackRequirement(), Requirements: []storage.ServiceRequirement{f.githubRequirement(), f.slackRequirement()},
 		Outcome: agents.ServiceRequirementAdded,
 	}
 	for _, tt := range []struct {
-		name, body string
-		want       storage.ServiceRequirement
+		name, body, reference string
+		want                  storage.ServiceRequirement
 	}{
 		{
-			name: "all members and unknown ones",
+			name: "all members and unknown ones", reference: f.slack.String(),
 			body: `{"service_id":"` + f.slack.String() + `","service_name":"ignored","requirement_type":"optional","required_scopes":["chat"],"require_all_scopes":true}`,
-			want: storage.ServiceRequirement{ServiceID: f.slack, RequirementType: storage.RequirementTypeOptional, RequiredScopes: []string{"chat"}, RequireAllScopes: true},
+			want: storage.ServiceRequirement{RequirementType: storage.RequirementTypeOptional, RequiredScopes: []string{"chat"}, RequireAllScopes: true},
 		},
 		{
-			name: "canonical ID and omitted scopes", body: `{"service_id":"github","requirement_type":"mandatory"}`,
-			want: storage.ServiceRequirement{ServiceID: f.github, RequirementType: storage.RequirementTypeMandatory},
+			name: "canonical ID and omitted scopes", reference: "github", body: `{"service_id":"github","requirement_type":"mandatory"}`,
+			want: storage.ServiceRequirement{RequirementType: storage.RequirementTypeMandatory},
 		},
 		{
-			name: "null scopes", body: `{"service_id":"github","requirement_type":"mandatory","required_scopes":null}`,
-			want: storage.ServiceRequirement{ServiceID: f.github, RequirementType: storage.RequirementTypeMandatory},
+			name: "null scopes", reference: "github", body: `{"service_id":"github","requirement_type":"mandatory","required_scopes":null}`,
+			want: storage.ServiceRequirement{RequirementType: storage.RequirementTypeMandatory},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -285,7 +253,8 @@ func TestAddServiceRequirementRequest(t *testing.T) {
 			assert.Equal(t, "Prefer", w.Header().Get("Vary"))
 			assert.Equal(t, "reference-id=canonical", w.Header().Get("Preference-Applied"))
 			require.NotNil(t, f.agents.received)
-			assert.True(t, tt.want.Equal(*f.agents.received), "%+v", *f.agents.received)
+			assert.Equal(t, tt.want, *f.agents.received)
+			assert.Equal(t, [2]string{"release-bot", tt.reference}, [2]string{f.agents.agentRef, f.agents.serviceRef})
 		})
 	}
 	assert.Empty(t, f.logs.String())
@@ -302,13 +271,13 @@ func TestAddServiceRequirementBodyLimits(t *testing.T) {
 			// The body is checked first: neither reference is known.
 			w := f.send(http.MethodPost, "unknown", "", body)
 			requireRequirementError(t, w, http.StatusBadRequest, "invalid request body", requirementBodyMessage)
-			assert.Nil(t, f.agents.received)
+			assert.Zero(t, f.agents.calls)
 		})
 	}
 
 	t.Run("64 KiB is accepted", func(t *testing.T) {
 		f := newRequirementHTTPFixture()
-		f.agents.change = &agents.ServiceRequirementChange{Requirement: f.githubRequirement(), Outcome: agents.ServiceRequirementAdded}
+		f.agents.change = &agents.ServiceRequirementChange{AgentID: f.agents.agent, Requirement: f.githubRequirement(), Outcome: agents.ServiceRequirementAdded}
 		body := `{"service_id":"github","requirement_type":"mandatory","padding":""}`
 		body = strings.Replace(body, `"padding":""`, `"padding":"`+strings.Repeat("x", 64<<10-len(body))+`"`, 1)
 		require.Len(t, body, 64<<10)
@@ -316,59 +285,58 @@ func TestAddServiceRequirementBodyLimits(t *testing.T) {
 	})
 }
 
-func TestServiceRequirementReferenceErrors(t *testing.T) {
-	unknown := id.NewServiceID().String()
-	const valid = `{"service_id":"github","requirement_type":"mandatory"}`
+func TestServiceRequirementErrorResponses(t *testing.T) {
+	const (
+		body     = `{"service_id":"github","requirement_type":"mandatory"}`
+		mismatch = "service_id must name the service in the path"
+	)
+	rule := storage.NewStorageError("Op", storage.ErrorKindValidation, nil, "scope admin not found in service GitHub")
 	for _, tt := range []struct {
-		name, method, agent, path, body string
-		status                          int
-		code, message                   string
+		name, method, path, body string
+		err                      error
+		status                   int
+		code, message            string
 	}{
-		{name: "list, unknown agent", method: http.MethodGet, agent: "unknown", status: 404, code: "agent not found", message: "agent not found"},
-		{name: "get, unknown agent UUID and service", method: http.MethodGet, agent: id.NewAgentID().String(), path: "/" + unknown, status: 404, code: "agent not found", message: "agent not found"},
-		{name: "get, unknown service UUID", method: http.MethodGet, agent: "release-bot", path: "/" + unknown, status: 404, code: "service not found", message: "service not found"},
-		{name: "get, unknown service reference", method: http.MethodGet, agent: "release-bot", path: "/nowhere", status: 404, code: "service not found", message: "service not found"},
-		{name: "add, unknown agent UUID and service", method: http.MethodPost, agent: id.NewAgentID().String(), body: `{"service_id":"nowhere"}`, status: 404, code: "agent not found", message: "agent not found"},
-		{name: "add, unknown service", method: http.MethodPost, agent: "release-bot", body: `{"service_id":"nowhere"}`, status: 400, code: "validation failed", message: "service nowhere not found"},
-		{name: "add, unknown service UUID", method: http.MethodPost, agent: "release-bot", body: `{"service_id":"` + unknown + `"}`, status: 400, code: "validation failed", message: "service " + unknown + " not found"},
-		{name: "add, no service", method: http.MethodPost, agent: "release-bot", body: `{"requirement_type":"mandatory"}`, status: 400, code: "validation failed", message: "service_id is required"},
-		{name: "add, empty service", method: http.MethodPost, agent: "release-bot", body: `{"service_id":""}`, status: 400, code: "validation failed", message: "service_id is required"},
+		{name: "list, agent", method: http.MethodGet, err: errMissingAgent, status: 404, code: "agent not found", message: "agent not found"},
+		{name: "get, agent", method: http.MethodGet, path: "/github", err: errMissingAgent, status: 404, code: "agent not found", message: "agent not found"},
+		{name: "get, service", method: http.MethodGet, path: "/github", err: errMissingService, status: 404, code: "service not found", message: "service not found"},
+		{name: "get, requirement", method: http.MethodGet, path: "/github", err: errAbsent, status: 404, code: "service requirement not found", message: "the agent has no requirement for this service"},
+		{name: "add, agent", method: http.MethodPost, body: body, err: errMissingAgent, status: 404, code: "agent not found", message: "agent not found"},
+		{name: "add, service", method: http.MethodPost, body: body, err: errMissingService, status: 400, code: "validation failed", message: "service github not found"},
+		{name: "add, no service", method: http.MethodPost, body: "{}", err: errMissingService, status: 400, code: "validation failed", message: "service_id is required"},
+		{name: "add, null service", method: http.MethodPost, body: `{"service_id":null}`, err: errMissingService, status: 400, code: "validation failed", message: "service_id is required"},
+		{name: "add, empty service", method: http.MethodPost, body: `{"service_id":""}`, err: errMissingService, status: 400, code: "validation failed", message: "service_id is required"},
+		{name: "add, present", method: http.MethodPost, body: body, err: errPresent, status: 409, code: "conflict", message: "the agent already has a requirement for this service"},
+		{name: "add, rule", method: http.MethodPost, body: body, err: rule, status: 400, code: "validation failed", message: "scope admin not found in service GitHub"},
+		{name: "set, agent", method: http.MethodPut, path: "/github", body: body, err: errMissingAgent, status: 404, code: "agent not found", message: "agent not found"},
+		{name: "set, service", method: http.MethodPut, path: "/github", body: body, err: errMissingService, status: 404, code: "service not found", message: "service not found"},
+		{name: "set, another service", method: http.MethodPut, path: "/github", body: body, err: errOtherService, status: 400, code: "validation failed", message: mismatch},
+		{name: "remove, agent", method: http.MethodDelete, path: "/github", err: errMissingAgent, status: 404, code: "agent not found", message: "agent not found"},
+		{name: "remove, service", method: http.MethodDelete, path: "/github", err: errMissingService, status: 404, code: "service not found", message: "service not found"},
+		{name: "remove, requirement", method: http.MethodDelete, path: "/github", err: errAbsent, status: 404, code: "service requirement not found", message: "the agent has no requirement for this service"},
+		{name: "remove, rule", method: http.MethodDelete, path: "/github", err: rule, status: 400, code: "validation failed", message: "scope admin not found in service GitHub"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newRequirementHTTPFixture()
-			requireRequirementError(t, f.send(tt.method, tt.agent, tt.path, tt.body), tt.status, tt.code, tt.message)
-			assert.Nil(t, f.agents.received)
-			if tt.code == "agent not found" {
-				assert.Zero(t, f.services.lookups, "the agent is read before a service lookup")
-			}
+			f.agents.err = tt.err
+			requireRequirementError(t, f.send(tt.method, "release-bot", tt.path, tt.body), tt.status, tt.code, tt.message)
+			f.agents.refuse(tt.err)
+			requireRequirementError(t, f.send(tt.method, "release-bot", tt.path, tt.body), tt.status, tt.code, tt.message)
 		})
 	}
-
-	t.Run("the service is deleted during the request", func(t *testing.T) {
-		f := newRequirementHTTPFixture()
-		f.agents.err = storage.NewStorageError("Add", storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
-		requireRequirementError(t, f.send(http.MethodPost, "release-bot", "", valid), http.StatusBadRequest, "validation failed", "service github not found")
-	})
-	t.Run("the agent is deleted during the request", func(t *testing.T) {
-		f := newRequirementHTTPFixture()
-		f.agents.err = storage.NewStorageError("Add", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
-		requireRequirementError(t, f.send(http.MethodPost, "release-bot", "", valid), http.StatusNotFound, "agent not found", "agent not found")
-	})
 }
 
-func TestServiceRequirementRuleErrors(t *testing.T) {
-	const body = `{"service_id":"github","requirement_type":"mandatory"}`
-	exists := storage.NewStorageError("Add", storage.ErrorKindConflict, agents.ErrServiceRequirementExists, agents.ErrServiceRequirementExists.Error())
-	missing := storage.NewStorageError("Get", storage.ErrorKindNotFound, agents.ErrServiceRequirementNotFound, agents.ErrServiceRequirementNotFound.Error())
-	rule := storage.NewStorageError("Add", storage.ErrorKindValidation, nil, "scope admin not found in service GitHub")
-
-	f := newRequirementHTTPFixture()
-	f.agents.err = exists
-	requireRequirementError(t, f.send(http.MethodPost, "release-bot", "", body), http.StatusConflict, "conflict", "the agent already has a requirement for this service")
-	f.agents.err = rule
-	requireRequirementError(t, f.send(http.MethodPost, "release-bot", "", body), http.StatusBadRequest, "validation failed", "scope admin not found in service GitHub")
-	f.agents.err = missing
-	requireRequirementError(t, f.send(http.MethodGet, "release-bot", "/github", ""), http.StatusNotFound, "service requirement not found", "the agent has no requirement for this service")
+func TestServiceRequirementEmptyReferences(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		f := newRequirementHTTPFixture()
+		requireRequirementError(t, f.send(method, "", "", "{}"), http.StatusBadRequest, "agent ID is required", "")
+		assert.Zero(t, f.agents.calls)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		f := newRequirementHTTPFixture()
+		requireRequirementError(t, f.send(method, "", "/github", "{}"), http.StatusBadRequest, "agent ID is required", "")
+		assert.Zero(t, f.agents.calls)
+	}
 }
 
 func TestServiceRequirementServerFailures(t *testing.T) {
@@ -387,17 +355,15 @@ func TestServiceRequirementServerFailures(t *testing.T) {
 		{name: "other", err: errors.New(detail), status: http.StatusInternalServerError, code: "internal server error", kind: "unknown"},
 	} {
 		for step, inject := range map[string]func(*requirementHTTPFixture){
-			"resolve agent":   func(f *requirementHTTPFixture) { f.agents.resolveErr = tt.err },
-			"read agent":      func(f *requirementHTTPFixture) { f.agents.getErr = tt.err },
-			"resolve service": func(f *requirementHTTPFixture) { f.services.err = tt.err },
-			"operation":       func(f *requirementHTTPFixture) { f.agents.err = tt.err },
-			"service names":   func(f *requirementHTTPFixture) { f.services.namesErr = tt.err },
+			"agent":         func(f *requirementHTTPFixture) { f.agents.err = tt.err },
+			"change":        func(f *requirementHTTPFixture) { f.agents.refuse(tt.err) },
+			"service names": func(f *requirementHTTPFixture) { f.services.err = tt.err },
 		} {
 			t.Run(tt.name+"/"+step, func(t *testing.T) {
 				for method, operation := range map[string]string{http.MethodGet: "get", http.MethodPost: "add"} {
 					f := newRequirementHTTPFixture()
 					f.agents.requirements = []storage.ServiceRequirement{f.githubRequirement()}
-					f.agents.change = &agents.ServiceRequirementChange{Requirement: f.githubRequirement(), Outcome: agents.ServiceRequirementAdded}
+					f.agents.change = &agents.ServiceRequirementChange{AgentID: f.agents.agent, Requirement: f.githubRequirement(), Outcome: agents.ServiceRequirementAdded}
 					inject(f)
 					path, body := "/github", ""
 					if method == http.MethodPost {
@@ -432,30 +398,38 @@ func requirementLogRecords(t *testing.T, f *requirementHTTPFixture) []map[string
 func TestSetServiceRequirementRequest(t *testing.T) {
 	f := newRequirementHTTPFixture()
 	members := `"service_name":"GitHub","requirement_type":"mandatory","required_scopes":["repo"]`
+	sent := storage.ServiceRequirement{RequirementType: storage.RequirementTypeMandatory, RequiredScopes: []string{"repo"}}
 	for _, tt := range []struct {
 		name, path, body string
+		bodyRef          *string
 		outcome          agents.ServiceRequirementOutcome
 		want             storage.ServiceRequirement
 		status           int
 	}{
-		{name: "added, no service_id", path: "/github", body: "{" + members + "}", outcome: agents.ServiceRequirementAdded, want: f.githubRequirement(), status: http.StatusCreated},
-		{name: "replaced, null service_id", path: "/github", body: `{"service_id":null,` + members + "}", outcome: agents.ServiceRequirementReplaced, want: f.githubRequirement(), status: http.StatusOK},
-		{name: "unchanged, copied from a GET response", path: "/github", body: f.githubJSON(f.github.String()), outcome: agents.ServiceRequirementUnchanged, want: f.githubRequirement(), status: http.StatusOK},
-		{name: "copied with a canonical ID", path: "/" + f.github.String(), body: f.githubJSON("github"), outcome: agents.ServiceRequirementUnchanged, want: f.githubRequirement(), status: http.StatusOK},
+		{name: "added, no service_id", path: "github", body: "{" + members + "}", outcome: agents.ServiceRequirementAdded, want: sent, status: http.StatusCreated},
+		{name: "replaced, null service_id", path: "github", body: `{"service_id":null,` + members + "}", outcome: agents.ServiceRequirementReplaced, want: sent, status: http.StatusOK},
+		{name: "unchanged, copied from a GET response", path: "github", body: f.githubJSON(f.github.String()), bodyRef: ptr.To(f.github.String()), outcome: agents.ServiceRequirementUnchanged, want: sent, status: http.StatusOK},
+		{name: "copied with a canonical ID", path: f.github.String(), body: f.githubJSON("github"), bodyRef: ptr.To("github"), outcome: agents.ServiceRequirementUnchanged, want: sent, status: http.StatusOK},
+		{name: "empty service_id", path: "github", body: `{"service_id":"",` + members + "}", bodyRef: ptr.To(""), outcome: agents.ServiceRequirementUnchanged, want: sent, status: http.StatusOK},
 		{
-			name: "copied with null scopes", path: "/github", status: http.StatusOK, outcome: agents.ServiceRequirementUnchanged,
+			name: "copied with null scopes", path: "github", bodyRef: ptr.To("github"), status: http.StatusOK, outcome: agents.ServiceRequirementUnchanged,
 			body: `{"service_id":"github","service_name":"GitHub","requirement_type":"optional","required_scopes":null}`,
-			want: storage.ServiceRequirement{ServiceID: f.github, RequirementType: storage.RequirementTypeOptional},
+			want: storage.ServiceRequirement{RequirementType: storage.RequirementTypeOptional},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f.agents.change = &agents.ServiceRequirementChange{Requirement: tt.want, Requirements: []storage.ServiceRequirement{f.githubRequirement(), f.slackRequirement()}, Outcome: tt.outcome}
+			f.agents.change = &agents.ServiceRequirementChange{
+				AgentID: f.agents.agent, Requirement: f.githubRequirement(),
+				Requirements: []storage.ServiceRequirement{f.githubRequirement(), f.slackRequirement()}, Outcome: tt.outcome,
+			}
 
-			w := f.send(http.MethodPut, "release-bot", tt.path, tt.body)
+			w := f.send(http.MethodPut, "release-bot", "/"+tt.path, tt.body)
 
 			require.Equal(t, tt.status, w.Code, w.Body.String())
 			require.NotNil(t, f.agents.received)
 			assert.Equal(t, tt.want, *f.agents.received)
+			assert.Equal(t, [2]string{"release-bot", tt.path}, [2]string{f.agents.agentRef, f.agents.serviceRef})
+			assert.Equal(t, tt.bodyRef, f.agents.bodyRef)
 			location := ""
 			if tt.status == http.StatusCreated {
 				location = "/api/agents/" + f.agents.agent.String() + "/service-requirements/" + f.github.String()
@@ -469,53 +443,24 @@ func TestSetServiceRequirementRequest(t *testing.T) {
 		})
 	}
 	assert.Empty(t, f.logs.String())
-}
 
-func TestSetServiceRequirementRequestErrors(t *testing.T) {
-	const mismatch = "service_id must name the service in the path"
-	f := newRequirementHTTPFixture()
-	for _, tt := range []struct {
-		name, agent, path, body string
-		status                  int
-		code, message           string
-	}{
-		{name: "invalid body before unknown references", agent: "unknown", path: "/nowhere", body: "[]", status: 400, code: "invalid request body", message: requirementBodyMessage},
-		{name: "unknown agent before unknown service", agent: "unknown", path: "/nowhere", body: "{}", status: 404, code: "agent not found", message: "agent not found"},
-		{name: "unknown service before mismatch", agent: "release-bot", path: "/nowhere", body: `{"service_id":"github"}`, status: 404, code: "service not found", message: "service not found"},
-		{name: "another service", agent: "release-bot", path: "/github", body: `{"service_id":"` + f.slack.String() + `"}`, status: 400, code: "validation failed", message: mismatch},
-		{name: "another service by canonical ID", agent: "release-bot", path: "/" + f.slack.String(), body: `{"service_id":"github"}`, status: 400, code: "validation failed", message: mismatch},
-		{name: "an unknown service in the body", agent: "release-bot", path: "/github", body: `{"service_id":"nowhere"}`, status: 400, code: "validation failed", message: mismatch},
-		{name: "an empty service in the body", agent: "release-bot", path: "/github", body: `{"service_id":""}`, status: 400, code: "validation failed", message: mismatch},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			requireRequirementError(t, f.send(http.MethodPut, tt.agent, tt.path, tt.body), tt.status, tt.code, tt.message)
-			assert.Nil(t, f.agents.received)
-		})
-	}
-
-	f.agents.err = storage.NewStorageError("Set", storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
-	requireRequirementError(t, f.send(http.MethodPut, "release-bot", "/github", "{}"), http.StatusNotFound, "service not found", "service not found")
+	f = newRequirementHTTPFixture()
+	requireRequirementError(t, f.send(http.MethodPut, "unknown", "/nowhere", "[]"), http.StatusBadRequest, "invalid request body", requirementBodyMessage)
+	assert.Zero(t, f.agents.calls)
 }
 
 func TestRemoveServiceRequirementRequest(t *testing.T) {
 	f := newRequirementHTTPFixture()
-	f.agents.change = &agents.ServiceRequirementChange{Requirement: f.githubRequirement(), Requirements: []storage.ServiceRequirement{}, Outcome: agents.ServiceRequirementRemoved}
+	f.agents.change = &agents.ServiceRequirementChange{AgentID: f.agents.agent, Requirement: f.githubRequirement(), Requirements: []storage.ServiceRequirement{}, Outcome: agents.ServiceRequirementRemoved}
 
 	w := f.send(http.MethodDelete, "release-bot", "/github", "", "reference-id=canonical")
 
 	requireRequirementResponse(t, w, http.StatusOK, `{"service_requirement":`+f.githubJSON("github")+`,"service_requirements":[]}`)
-	assert.Equal(t, f.github, f.agents.removed)
+	assert.Equal(t, [2]string{"release-bot", "github"}, [2]string{f.agents.agentRef, f.agents.serviceRef})
 	assert.Empty(t, w.Header().Get("Location"))
 	assert.Equal(t, "Prefer", w.Header().Get("Vary"))
 	assert.Equal(t, "reference-id=canonical", w.Header().Get("Preference-Applied"))
 	assert.Empty(t, f.logs.String())
-
-	requireRequirementError(t, f.send(http.MethodDelete, id.NewAgentID().String(), "/nowhere", ""), http.StatusNotFound, "agent not found", "agent not found")
-	requireRequirementError(t, f.send(http.MethodDelete, "release-bot", "/nowhere", ""), http.StatusNotFound, "service not found", "service not found")
-	f.agents.err = storage.NewStorageError("Remove", storage.ErrorKindNotFound, agents.ErrServiceRequirementNotFound, agents.ErrServiceRequirementNotFound.Error())
-	requireRequirementError(t, f.send(http.MethodDelete, "release-bot", "/github", ""), http.StatusNotFound, "service requirement not found", "the agent has no requirement for this service")
-	f.agents.err = storage.NewStorageError("Remove", storage.ErrorKindValidation, nil, "the removal breaks the agent")
-	requireRequirementError(t, f.send(http.MethodDelete, "release-bot", "/github", ""), http.StatusBadRequest, "validation failed", "the removal breaks the agent")
 }
 
 func TestServiceRequirementRejectionRecords(t *testing.T) {
@@ -524,47 +469,43 @@ func TestServiceRequirementRejectionRecords(t *testing.T) {
 		reference = "rejected-reference"
 		kind      = "rejected-type"
 	)
-	exists := storage.NewStorageError("Op", storage.ErrorKindConflict, agents.ErrServiceRequirementExists, agents.ErrServiceRequirementExists.Error())
-	missing := storage.NewStorageError("Op", storage.ErrorKindNotFound, agents.ErrServiceRequirementNotFound, agents.ErrServiceRequirementNotFound.Error())
-	deletedService := storage.NewStorageError("Op", storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
-	deletedAgent := storage.NewStorageError("Op", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
 	rule := storage.NewStorageError("Op", storage.ErrorKindValidation, errors.New(kind), "scope "+scope+" not found in service GitHub")
-	valid := `{"service_id":"github","requirement_type":"` + kind + `","required_scopes":["` + scope + `"]}`
-	named := `{"service_id":"` + reference + `","requirement_type":"` + kind + `","required_scopes":["` + scope + `"]}`
+	body := `{"service_id":"` + reference + `","requirement_type":"` + kind + `","required_scopes":["` + scope + `"]}`
 
 	for _, tt := range []struct {
-		name, method, agent, path, body string
-		err                             error
-		operation, reason               string
-		withAgent                       bool
+		name, method, path, body string
+		err                      error
+		unresolved               bool
+		operation, reason        string
 	}{
-		{name: "add, invalid body", method: http.MethodPost, agent: "release-bot", body: `["` + scope + `"]`, operation: "add", reason: "invalid_body"},
-		{name: "add, unknown agent", method: http.MethodPost, agent: reference, body: valid, operation: "add", reason: "agent_not_found"},
-		{name: "add, unknown agent UUID", method: http.MethodPost, agent: id.NewAgentID().String(), body: valid, operation: "add", reason: "agent_not_found"},
-		{name: "add, unknown service", method: http.MethodPost, agent: "release-bot", body: named, operation: "add", reason: "service_not_found", withAgent: true},
-		{name: "add, no service", method: http.MethodPost, agent: "release-bot", body: "{}", operation: "add", reason: "service_not_found", withAgent: true},
-		{name: "add, deleted service", method: http.MethodPost, agent: "release-bot", body: valid, err: deletedService, operation: "add", reason: "service_not_found", withAgent: true},
-		{name: "add, deleted agent", method: http.MethodPost, agent: "release-bot", body: valid, err: deletedAgent, operation: "add", reason: "agent_not_found", withAgent: true},
-		{name: "add, present", method: http.MethodPost, agent: "release-bot", body: valid, err: exists, operation: "add", reason: "requirement_exists", withAgent: true},
-		{name: "add, rule", method: http.MethodPost, agent: "release-bot", body: valid, err: rule, operation: "add", reason: "rule_violation", withAgent: true},
-		{name: "set, invalid body", method: http.MethodPut, agent: "release-bot", path: "/github", body: scope, operation: "set", reason: "invalid_body"},
-		{name: "set, unknown service", method: http.MethodPut, agent: "release-bot", path: "/" + reference, body: valid, operation: "set", reason: "service_not_found", withAgent: true},
-		{name: "set, mismatch", method: http.MethodPut, agent: "release-bot", path: "/github", body: named, operation: "set", reason: "service_mismatch", withAgent: true},
-		{name: "set, rule", method: http.MethodPut, agent: "release-bot", path: "/github", body: valid, err: rule, operation: "set", reason: "rule_violation", withAgent: true},
-		{name: "remove, unknown agent", method: http.MethodDelete, agent: reference, path: "/github", operation: "remove", reason: "agent_not_found"},
-		{name: "remove, unknown service", method: http.MethodDelete, agent: "release-bot", path: "/" + reference, operation: "remove", reason: "service_not_found", withAgent: true},
-		{name: "remove, absent", method: http.MethodDelete, agent: "release-bot", path: "/github", err: missing, operation: "remove", reason: "requirement_not_found", withAgent: true},
+		{name: "add, invalid body", method: http.MethodPost, body: `["` + scope + `"]`, unresolved: true, operation: "add", reason: "invalid_body"},
+		{name: "add, unknown agent", method: http.MethodPost, body: body, err: errMissingAgent, unresolved: true, operation: "add", reason: "agent_not_found"},
+		{name: "add, deleted agent", method: http.MethodPost, body: body, err: errMissingAgent, operation: "add", reason: "agent_not_found"},
+		{name: "add, unknown service", method: http.MethodPost, body: body, err: errMissingService, operation: "add", reason: "service_not_found"},
+		{name: "add, no service", method: http.MethodPost, body: "{}", err: errMissingService, operation: "add", reason: "service_not_found"},
+		{name: "add, present", method: http.MethodPost, body: body, err: errPresent, operation: "add", reason: "requirement_exists"},
+		{name: "add, rule", method: http.MethodPost, body: body, err: rule, operation: "add", reason: "rule_violation"},
+		{name: "set, invalid body", method: http.MethodPut, path: "/" + reference, body: scope, unresolved: true, operation: "set", reason: "invalid_body"},
+		{name: "set, unknown service", method: http.MethodPut, path: "/" + reference, body: body, err: errMissingService, operation: "set", reason: "service_not_found"},
+		{name: "set, mismatch", method: http.MethodPut, path: "/github", body: body, err: errOtherService, operation: "set", reason: "service_mismatch"},
+		{name: "set, rule", method: http.MethodPut, path: "/github", body: body, err: rule, operation: "set", reason: "rule_violation"},
+		{name: "remove, unknown agent", method: http.MethodDelete, path: "/" + reference, err: errMissingAgent, unresolved: true, operation: "remove", reason: "agent_not_found"},
+		{name: "remove, unknown service", method: http.MethodDelete, path: "/" + reference, err: errMissingService, operation: "remove", reason: "service_not_found"},
+		{name: "remove, absent", method: http.MethodDelete, path: "/github", err: errAbsent, operation: "remove", reason: "requirement_not_found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newRequirementHTTPFixture()
-			f.agents.err = tt.err
+			f.agents.refuse(tt.err)
+			if tt.unresolved {
+				f.agents.err = tt.err
+			}
 
-			w := f.send(tt.method, tt.agent, tt.path, tt.body)
+			w := f.send(tt.method, "release-bot", tt.path, tt.body)
 
 			assert.GreaterOrEqual(t, w.Code, 400)
 			assert.Less(t, w.Code, 500)
 			want := map[string]any{"level": "WARN", "msg": "service requirement change rejected", "operation": tt.operation, "reason": tt.reason}
-			if tt.withAgent {
+			if !tt.unresolved {
 				want["agent_id"] = f.agents.agent.String()
 			}
 			assert.Equal(t, []map[string]any{want}, requirementLogRecords(t, f))
@@ -576,8 +517,9 @@ func TestServiceRequirementRejectionRecords(t *testing.T) {
 
 	t.Run("rejected reads write no record", func(t *testing.T) {
 		f := newRequirementHTTPFixture()
-		f.agents.err = missing
+		f.agents.err = errMissingAgent
 		assert.Equal(t, http.StatusNotFound, f.send(http.MethodGet, reference, "", "").Code)
+		f.agents.err = errAbsent
 		assert.Equal(t, http.StatusNotFound, f.send(http.MethodGet, "release-bot", "/github", "").Code)
 		assert.Empty(t, f.logs.String())
 	})

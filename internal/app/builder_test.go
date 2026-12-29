@@ -994,6 +994,10 @@ func (builderTestRequirementValidator) ValidateServiceRequirement(context.Contex
 	return nil
 }
 
+func (builderTestRequirementValidator) ResolveExistingServiceID(context.Context, string) (id.ServiceID, error) {
+	return id.ServiceID{}, errors.New("not used")
+}
+
 type builderTestAgentRepo struct {
 	ports.AgentRepository
 	byID                    map[id.AgentID]*domstorage.Agent

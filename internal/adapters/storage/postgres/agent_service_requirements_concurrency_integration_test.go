@@ -306,7 +306,7 @@ type replicaOperation = func(context.Context, *requirementReplica) error
 
 func (f *requirementServiceFixture) add(index int) replicaOperation {
 	return func(ctx context.Context, replica *requirementReplica) error {
-		_, err := replica.agents.AddServiceRequirement(ctx, f.agent.ID, f.requirement(index))
+		_, err := replica.agents.AddServiceRequirement(ctx, f.agent.ID.String(), f.services[index].String(), f.requirement(index))
 		return err
 	}
 }

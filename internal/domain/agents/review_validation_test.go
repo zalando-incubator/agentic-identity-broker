@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -186,6 +187,10 @@ func (v *countingRequirementValidator) ValidateServiceRequirements(context.Conte
 func (v *countingRequirementValidator) ValidateServiceRequirement(context.Context, storage.ServiceRequirement) error {
 	v.calls++
 	return nil
+}
+
+func (v *countingRequirementValidator) ResolveExistingServiceID(context.Context, string) (id.ServiceID, error) {
+	return id.ServiceID{}, errors.New("not used")
 }
 
 func TestUpdateCandidateValidationRunsOnce(t *testing.T) {

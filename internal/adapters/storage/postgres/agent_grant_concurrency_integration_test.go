@@ -153,6 +153,10 @@ func (emptyGrantServiceRequirements) ValidateServiceRequirement(context.Context,
 	return nil
 }
 
+func (emptyGrantServiceRequirements) ResolveExistingServiceID(context.Context, string) (id.ServiceID, error) {
+	return id.ServiceID{}, errors.New("not used")
+}
+
 func TestAgentGrantConcurrency_SharedDefinitionLock(t *testing.T) {
 	for _, mutation := range []string{"agent declaration", "account link", "capability scopes"} {
 		for _, grantFirst := range []bool{false, true} {

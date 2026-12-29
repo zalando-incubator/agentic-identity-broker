@@ -44,6 +44,9 @@ type ServiceRequirementValidator interface {
 	// ValidateServiceRequirement checks the one requirement that a targeted change writes. For an
 	// unknown service the error wraps ports.ErrRequiredServiceNotFound.
 	ValidateServiceRequirement(ctx context.Context, requirement storage.ServiceRequirement) error
+	// ResolveExistingServiceID resolves a UUID or a canonical ID. If no such service exists, the error
+	// wraps ports.ErrRequiredServiceNotFound.
+	ResolveExistingServiceID(ctx context.Context, reference string) (id.ServiceID, error)
 }
 
 // PermissionSetResolver loads the permission sets an agent declares. Agent writes check coverage
@@ -293,9 +296,14 @@ func (s *Service) Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, 
 	return s.repo.Get(ctx, agentID)
 }
 
-// GetWithServiceAccountLinks retrieves an agent by ID with its account links.
+// GetWithServiceAccountLinks retrieves an agent by ID with its account links. Its requirements are
+// those that the operations on single requirements return.
 func (s *Service) GetWithServiceAccountLinks(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
-	agent, err := s.repo.Get(ctx, agentID)
+	get := s.repo.Get
+	if s.serviceRequirements != nil {
+		get = s.serviceRequirements.GetWithStoredRequirements
+	}
+	agent, err := get(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}

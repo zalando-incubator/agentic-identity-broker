@@ -4015,7 +4015,7 @@ func TestThirdpartyOAuth2ProviderService_Update_CIMDStaleVersionAuditsTheRejecti
 }
 
 // =============================================================================
-// ValidateServiceRequirement and GetByIDsWithoutSecrets tests
+// ValidateServiceRequirement, ResolveExistingServiceID and GetByIDsWithoutSecrets tests
 // =============================================================================
 
 func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirement(t *testing.T) {
@@ -4079,6 +4079,44 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirement(t *testing.T
 			}
 		})
 	}
+}
+
+func TestThirdpartyOAuth2ProviderService_ResolveExistingServiceID(t *testing.T) {
+	ctx := context.Background()
+	service := &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), DisplayName: "GitHub", Secret: model.NewEncryptedSecret([]byte("ciphertext"))}
+	missing, failing := id.NewServiceID(), id.NewServiceID()
+	notFound := storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+	outage := storage.NewStorageError("Get", storage.ErrorKindConnection, nil, "query failed")
+	repo, encryption, logs := new(MockRepository), new(MockEncryption), new(bytes.Buffer)
+	repo.On("Get", ctx, service.ID).Return(service, nil)
+	repo.On("Get", ctx, missing).Return(nil, notFound)
+	repo.On("Get", ctx, failing).Return(nil, outage)
+	repo.On("GetByCanonicalID", ctx, "github").Return(service, nil)
+	repo.On("GetByCanonicalID", ctx, "nowhere").Return(nil, notFound)
+	repo.On("GetByCanonicalID", ctx, "").Return(nil, notFound)
+	repo.On("GetByCanonicalID", ctx, "failing").Return(nil, outage)
+	svc := NewThirdpartyOAuth2ProviderService(repo, encryption, newNoopBranchKeyManager(), nil, false,
+		slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+
+	for _, reference := range []string{service.ID.String(), "github"} {
+		got, err := svc.ResolveExistingServiceID(ctx, reference)
+		require.NoError(t, err)
+		assert.Equal(t, service.ID, got)
+	}
+	for _, reference := range []string{missing.String(), "nowhere", ""} {
+		_, err := svc.ResolveExistingServiceID(ctx, reference)
+		require.ErrorIs(t, err, ports.ErrRequiredServiceNotFound, reference)
+		var storageErr *storage.StorageError
+		require.ErrorAs(t, err, &storageErr)
+		assert.Equal(t, storage.ErrorKindNotFound, storageErr.Kind)
+	}
+	for _, reference := range []string{failing.String(), "failing"} {
+		_, err := svc.ResolveExistingServiceID(ctx, reference)
+		require.ErrorIs(t, err, outage)
+		require.NotErrorIs(t, err, ports.ErrRequiredServiceNotFound)
+	}
+	assert.Empty(t, logs.String())
+	encryption.AssertNotCalled(t, "Decrypt", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestThirdpartyOAuth2ProviderService_GetByIDsWithoutSecrets(t *testing.T) {

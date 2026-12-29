@@ -141,17 +141,17 @@ func TestAgentServiceRequirements_KeepsOtherScopeListsAsStored(t *testing.T) {
 		FROM agents WHERE id = $1`, f.agent.ID).Scan(&scopes))
 	assert.JSONEq(t, `[[], null, ["read"]]`, scopes)
 
-	repo := NewAgentRepository(f.first)
-	one, err := repo.Get(context.Background(), f.agent.ID)
+	agent, err := NewAgentRepository(f.first).GetWithStoredRequirements(context.Background(), f.agent.ID)
 	require.NoError(t, err)
-	all, err := repo.List(context.Background())
-	require.NoError(t, err)
-	require.Len(t, all, 1)
-	for name, agent := range map[string]*storage.Agent{"Get": one, "List": all[0]} {
-		require.Len(t, agent.ServiceRequirements, 3, name)
-		assert.Equal(t, []string{}, agent.ServiceRequirements[0].RequiredScopes, name)
-		assert.Nil(t, agent.ServiceRequirements[1].RequiredScopes, name)
-	}
+	require.Len(t, agent.ServiceRequirements, 3)
+	assert.Equal(t, []string{}, agent.ServiceRequirements[0].RequiredScopes)
+	assert.Nil(t, agent.ServiceRequirements[1].RequiredScopes)
+}
+
+func TestAgentServiceRequirements_GetOfMissingAgent(t *testing.T) {
+	f := newRequirementLockFixture(t)
+	_, err := NewAgentRepository(f.first).GetWithStoredRequirements(context.Background(), id.NewAgentID())
+	require.ErrorIs(t, err, ports.ErrNotFound)
 }
 
 func TestAgentServiceRequirements_StoresEmptySetAsNull(t *testing.T) {

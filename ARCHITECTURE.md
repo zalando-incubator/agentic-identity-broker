@@ -1518,7 +1518,7 @@ roll ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-
 | `AgentGrantRepository` | 3: Get, revision-checked Save and Delete; agent-kind only |
 | `AgentGrantAgentReader` | 2: Get/GetByCanonicalID; read-only Agent definitions |
 | `AgentDefinitionSnapshotReader` | 1: GetWithServiceAccountLinks; one Agent's definition and account links in one statement, no client URIs |
-| `AgentServiceRequirementRepository` | 1: WithLockedServiceRequirements; changes the service requirements of one Agent under its row lock and writes no other Agent column except `updated_at` |
+| `AgentServiceRequirementRepository` | 2: GetWithStoredRequirements, WithLockedServiceRequirements; reads an Agent with its requirements as stored, and changes the service requirements of one Agent under its row lock and writes no other Agent column except `updated_at` |
 | `ServiceAccountCeilingReader` | 1: common-snapshot GetCeilings; no credential columns |
 | `ServiceAccountLinkRepository` | 1: IsLinked; independent of grant existence/expiry |
 | `UserGrantRepository` / `UserGrantQueryRepository` | 6 lifecycle/ID / 5 principal-query methods; human-only |
