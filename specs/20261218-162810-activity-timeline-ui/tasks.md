@@ -293,17 +293,17 @@ shows the wrap rule in Storybook.
 
 **Constitution Reference**: PRECONDITIONS checklist
 
-- [ ] T070 Verify that every task of `specs/20261218-162810-activity-timeline-ui/tasks.md` traces to a requirement, an acceptance scenario, or a binding constraint, and that the diff has no change without such a task (Feature Scope & Deferred Findings)
-- [ ] T071 [P] Verify that the four terms are in the glossary of `ARCHITECTURE.md` and of `AGENTS.md` with the wording of spec.md (Principle V, FR-034)
-- [ ] T072 [P] Verify that the feature needs no configuration example: `git diff --merge-base origin/main -- examples/config/ docs/configuration.md configs/ charts/` prints nothing (Principle VII, FR-008)
-- [ ] T073 [P] Verify that `git diff --merge-base origin/main -- api/` prints nothing and that `just openapi-validate` passes. No API confirmation was necessary (Principles IV and X, API-001)
-- [ ] T074 [P] Verify that `git diff --merge-base origin/main -- migrations/` prints nothing (Principle IX, FR-008)
-- [ ] T075 [P] Verify that the design-system review of T010 and T011 is recorded in section R12 of `specs/20261218-162810-activity-timeline-ui/research.md` and that no universal component was necessary (Principle XI)
-- [ ] T076 [P] Verify that Journeys 1 to 5 of `specs/20261218-162810-activity-timeline-ui/spec.md` still agree with the implemented texts, requests, and wireframes (Principle XIV)
-- [ ] T077 Verify that `tests/e2e/frontend/activity_timeline_test.go` has one `It` for each of the 22 scenarios, each with its scenario comment, in the order `Describe` → `Context` → `It`, and that the scenario mapping of `plan.md` has the line of each `It` (Principle XIII)
-- [ ] T078 [P] Verify that the scenarios have realistic expectations and no placeholder assertion, no `XIt`, `PIt`, or `Skip()`, and no comment about a red phase (Principles VIII and XIII)
-- [ ] T079 Run `E2E_CAPTURE_SCREENSHOTS=true GINKGO_FRONTEND_PROCS=1 just test-e2e-frontend`. Verify one image for each name of the screenshot column of `plan.md` under `tests/e2e/frontend/coverage/screenshots/`. The screenshot workflow publishes them to `tests/e2e/screenshots/` (Principle XIII)
-- [ ] T080 [P] Verify that the feature adds no log record, span, or metric: `git diff --merge-base origin/main -- internal/ cmd/` prints nothing, so `docs/reference/telemetry.md` does not change (Principle XV)
+- [x] T070 Verify that every task of `specs/20261218-162810-activity-timeline-ui/tasks.md` traces to a requirement, an acceptance scenario, or a binding constraint, and that the diff has no change without such a task (Feature Scope & Deferred Findings)
+- [x] T071 [P] Verify that the four terms are in the glossary of `ARCHITECTURE.md` and of `AGENTS.md` with the wording of spec.md (Principle V, FR-034)
+- [x] T072 [P] Verify that the feature needs no configuration example: `git diff --merge-base origin/main -- examples/config/ docs/configuration.md configs/ charts/` prints nothing (Principle VII, FR-008)
+- [x] T073 [P] Verify that `git diff --merge-base origin/main -- api/` prints nothing and that `just openapi-validate` passes. No API confirmation was necessary (Principles IV and X, API-001)
+- [x] T074 [P] Verify that `git diff --merge-base origin/main -- migrations/` prints nothing (Principle IX, FR-008)
+- [x] T075 [P] Verify that the design-system review of T010 and T011 is recorded in section R12 of `specs/20261218-162810-activity-timeline-ui/research.md` and that no universal component was necessary (Principle XI)
+- [x] T076 [P] Verify that Journeys 1 to 5 of `specs/20261218-162810-activity-timeline-ui/spec.md` still agree with the implemented texts, requests, and wireframes (Principle XIV)
+- [x] T077 Verify that `tests/e2e/frontend/activity_timeline_test.go` has one `It` for each of the 22 scenarios, each with its scenario comment, in the order `Describe` → `Context` → `It`, and that the scenario mapping of `plan.md` has the line of each `It` (Principle XIII)
+- [x] T078 [P] Verify that the scenarios have realistic expectations and no placeholder assertion, no `XIt`, `PIt`, or `Skip()`, and no comment about a red phase (Principles VIII and XIII)
+- [x] T079 Run `E2E_CAPTURE_SCREENSHOTS=true GINKGO_FRONTEND_PROCS=1 just test-e2e-frontend`. Verify one image for each name of the screenshot column of `plan.md` under `tests/e2e/frontend/coverage/screenshots/`. The screenshot workflow publishes them to `tests/e2e/screenshots/` (Principle XIII)
+- [x] T080 [P] Verify that the feature adds no log record, span, or metric: `git diff --merge-base origin/main -- internal/ cmd/` prints nothing, so `docs/reference/telemetry.md` does not change (Principle XV)
 
 #### Implementation Phase Verification [MANDATORY]
 
@@ -311,62 +311,62 @@ shows the wrap rule in Storybook.
 
 **Feature Scope** (Development Requirements):
 
-- [ ] T081 Verify that the diff has no unrelated remediation and none of the seven findings of research R17. Findings 5, 6, and 7 have the approved issues #781, #782, and #815. Describe only findings 1 to 4 to the user and ask whether to file an issue. Record only approved issue URLs under the `Future Work` note in `specs/20261218-162810-activity-timeline-ui/plan.md` (Feature Scope & Deferred Findings)
-- [ ] T082 [P] Verify the exit condition of plan.md Phase N in `web/src/`: no wording for single events, no day grouping, no filter, no automatic refresh, and no page or control that lists or switches flags (spec.md Scope)
+- [x] T081 Verify that the diff has no unrelated remediation and none of the seven findings of research R17. Findings 5, 6, and 7 have the approved issues #781, #782, and #815. Describe only findings 1 to 4 to the user and ask whether to file an issue. Record only approved issue URLs under the `Future Work` note in `specs/20261218-162810-activity-timeline-ui/plan.md` (Feature Scope & Deferred Findings)
+- [x] T082 [P] Verify the exit condition of plan.md Phase N in `web/src/`: no wording for single events, no day grouping, no filter, no automatic refresh, and no page or control that lists or switches flags (spec.md Scope)
 
 **API & Documentation** (Principles IV, X):
 
-- [ ] T083 [P] Verify that the requests of the page match `api/enduser/openapi.yaml` exactly and that `docs/api/enduser-api.md` is still correct without a change (API-001, API-002, research R7)
-- [ ] T084 [P] Run `just docs-build` and `just docs-lint`. The page `docs/guides/view-your-activity.md` builds, is in the sidebar, and has the four statements of FR-033 (FR-033)
+- [x] T083 [P] Verify that the requests of the page match `api/enduser/openapi.yaml` exactly and that `docs/api/enduser-api.md` is still correct without a change (API-001, API-002, research R7)
+- [x] T084 [P] Run `just docs-build` and `just docs-lint`. The page `docs/guides/view-your-activity.md` builds, is in the sidebar, and has the four statements of FR-033 (FR-033)
 
 **Architecture & Documentation** (Principle II):
 
-- [ ] T085 Verify that the ADR `web-ui-preview-flags`, section 3.1.2 of `ARCHITECTURE.md`, `contracts/preview-flag.md`, and the code in `web/src/services/flags/` agree. Before the merge, correct the ADR in this pull request when they differ (Principle II, FR-034)
-- [ ] T086 [P] Update `web/AGENTS.md`: the source structure (`services/flags`, `components/flags`, `components/activity`), the route `/activity`, the activity endpoint, the rule that components ask for a flag with `usePreviewFlag` only, and the Storybook sentence that limits stories to the design system (research R16, FE-001, FE-012)
-- [ ] T087 [P] Add the page object `activity_page.go` (`ActivityPage`) to the page-object lists of `tests/e2e/AGENTS.md` and `tests/e2e/frontend/AGENTS.md` (research R16)
+- [x] T085 Verify that the ADR `web-ui-preview-flags`, section 3.1.2 of `ARCHITECTURE.md`, `contracts/preview-flag.md`, and the code in `web/src/services/flags/` agree. Before the merge, correct the ADR in this pull request when they differ (Principle II, FR-034)
+- [x] T086 [P] Update `web/AGENTS.md`: the source structure (`services/flags`, `components/flags`, `components/activity`), the route `/activity`, the activity endpoint, the rule that components ask for a flag with `usePreviewFlag` only, and the Storybook sentence that limits stories to the design system (research R16, FE-001, FE-012)
+- [x] T087 [P] Add the page object `activity_page.go` (`ActivityPage`) to the page-object lists of `tests/e2e/AGENTS.md` and `tests/e2e/frontend/AGENTS.md` (research R16)
 
 **Configuration** (Principle VII):
 
-- [ ] T088 [P] Verify that the flag uses no configuration system of the broker and no build-time variable: `git diff --merge-base origin/main -- internal/ports/config.go charts/` prints nothing, and `web/src/` has no new `import.meta.env` use (Principle VII, FR-008)
+- [x] T088 [P] Verify that the flag uses no configuration system of the broker and no build-time variable: `git diff --merge-base origin/main -- internal/ports/config.go charts/` prints nothing, and `web/src/` has no new `import.meta.env` use (Principle VII, FR-008)
 
 **Database & Persistence** (Principle IX):
 
-- [ ] T089 [P] Verify that the feature adds no migration, repository, or port, and that the only new stored record is the `localStorage` entry of data-model.md "Stored Choice" (Principle IX, FR-005, FR-008)
+- [x] T089 [P] Verify that the feature adds no migration, repository, or port, and that the only new stored record is the `localStorage` entry of data-model.md "Stored Choice" (Principle IX, FR-005, FR-008)
 
 **Security** (Principles I, III):
 
-- [ ] T090 Verify in `web/src/services/flags/` and its tests that the flag fails closed for an absent, unreadable, and unknown stored value, and that no code path treats the flag as an access control (SR-001, SR-002, Principle I)
-- [ ] T091 [P] Verify in `web/src/components/activity/` and `web/src/pages/ActivityPage.tsx`: no `dangerouslySetInnerHTML`, no link, style, or class name built from response text, no text of an error body, no resource from another origin (the profile picture of the shared header is outside SR-006), and no write of activity data to storage, the response cache, the address, or the console (SR-003 to SR-007)
-- [ ] T092 [P] Verify that the feature adds no cryptography and that the four packages of `web/package.json` are the only new runtime dependencies (Principle III, FE-011)
+- [x] T090 Verify in `web/src/services/flags/` and its tests that the flag fails closed for an absent, unreadable, and unknown stored value, and that no code path treats the flag as an access control (SR-001, SR-002, Principle I)
+- [x] T091 [P] Verify in `web/src/components/activity/` and `web/src/pages/ActivityPage.tsx`: no `dangerouslySetInnerHTML`, no link, style, or class name built from response text, no text of an error body, no resource from another origin (the profile picture of the shared header is outside SR-006), and no write of activity data to storage, the response cache, the address, or the console (SR-003 to SR-007)
+- [x] T092 [P] Verify that the feature adds no cryptography and that the four packages of `web/package.json` are the only new runtime dependencies (Principle III, FE-011)
 
 **Coding Standards** (Principle XV):
 
-- [ ] T093 Run `just check` and `cd web && npm run lint`. Both pass with no new suppression and no new exclusion. The new Go test code follows `tests/AGENTS.md`, including "Every Test Can Fail" (Principle XV)
+- [x] T093 Run `just check` and `cd web && npm run lint`. Both pass with no new suppression and no new exclusion. The new Go test code follows `tests/AGENTS.md`, including "Every Test Can Fail" (Principle XV)
 
 **Architecture Patterns** (Principle VI):
 
-- [ ] T094 [P] Verify that `ActivityPage` depends on `useActivityTimeline` and `activityApi` as the existing pages depend on their hooks and services, and that `ActivityTimeline` makes no request and reads no flag (Principle VI, research R13)
-- [ ] T095 [P] Verify the single way to ask for a flag: `git grep "@openfeature/" -- web/src` shows imports only in `web/src/services/flags/bootstrap.ts`, `web/src/components/flags/PreviewFlagsProvider.tsx`, `web/src/App.tsx` (the `OpenFeatureProvider` component only), and test files. Only `PreviewFlagsProvider` uses a hook of the React SDK, and `git grep useBooleanFlagValue -- web/src` prints nothing. No component reads `localStorage` or the query string for a flag (FE-012, contracts/preview-flag.md Rules for callers)
+- [x] T094 [P] Verify that `ActivityPage` depends on `useActivityTimeline` and `activityApi` as the existing pages depend on their hooks and services, and that `ActivityTimeline` makes no request and reads no flag (Principle VI, research R13)
+- [x] T095 [P] Verify the single way to ask for a flag: `git grep "@openfeature/" -- web/src` shows imports only in `web/src/services/flags/bootstrap.ts`, `web/src/components/flags/PreviewFlagsProvider.tsx`, `web/src/App.tsx` (the `OpenFeatureProvider` component only), and test files. Only `PreviewFlagsProvider` uses a hook of the React SDK, and `git grep useBooleanFlagValue -- web/src` prints nothing. No component reads `localStorage` or the query string for a flag (FE-012, contracts/preview-flag.md Rules for callers)
 
 **Testing** (Principle VIII):
 
-- [ ] T096 Verify that each test file of the feature preceded its implementation task, that the tests changed only by additions after they were written, and that no Bash script checks code correctness. Run `just web-test`; all tests pass (Principle VIII)
-- [ ] T097 [P] Verify that each requirement of the table "Requirements without an E2E scenario" of `plan.md` has its test (FR-004, FR-009, FR-012, FR-014, FR-016, FR-025, FR-026, FR-028, FR-031, FR-035, SR-002, SR-003, SR-005, FR-032, FE-012)
+- [x] T096 Verify that each test file of the feature preceded its implementation task, that the tests changed only by additions after they were written, and that no Bash script checks code correctness. Run `just web-test`; all tests pass (Principle VIII)
+- [x] T097 [P] Verify that each requirement of the table "Requirements without an E2E scenario" of `plan.md` has its test (FR-004, FR-009, FR-012, FR-014, FR-016, FR-025, FR-026, FR-028, FR-031, FR-035, SR-002, SR-003, SR-005, FR-032, FE-012)
 
 **E2E Acceptance Testing** (Principle XIII):
 
-- [ ] T098 Verify that `tests/e2e/frontend/activity_timeline_test.go` changed after T020 by fixture adjustments only (Principle XIII)
-- [ ] T099 Run `just test-e2e-frontend`. All 22 scenarios and the existing browser scenarios pass (Principle XIII)
+- [x] T098 Verify that `tests/e2e/frontend/activity_timeline_test.go` changed after T020 by fixture adjustments only (Principle XIII)
+- [x] T099 Run `just test-e2e-frontend`. All 22 scenarios and the existing browser scenarios pass (Principle XIII)
 
 **Frontend** (Principle XI):
 
-- [ ] T100 [P] Verify that the components in `web/src/components/activity/` and `web/src/pages/ActivityPage.tsx` use design-system primitives and semantic tokens only, with no raw palette class, and that `web/src/styles/index.css` has only the one new rule of T063 (FE-002, Principle XI)
-- [ ] T101 Run `cd web && npm run storybook` and check each story of `ActivityTimeline` one time in the accessibility panel, including color contrast (4.5:1 for text, 3:1 for UI components). Do the check of the story ManyReferences from section 4 of `quickstart.md`, and report its time. If no browser is available, report this check as not run (FE-009, SC-008, research R13)
+- [x] T100 [P] Verify that the components in `web/src/components/activity/` and `web/src/pages/ActivityPage.tsx` use design-system primitives and semantic tokens only, with no raw palette class, and that `web/src/styles/index.css` has only the one new rule of T063 (FE-002, Principle XI)
+- [x] T101 Run `cd web && npm run storybook` and check each story of `ActivityTimeline` one time in the accessibility panel, including color contrast (4.5:1 for text, 3:1 for UI components). Do the check of the story ManyReferences from section 4 of `quickstart.md`, and report its time. If no browser is available, report this check as not run (FE-009, SC-008, research R13)
 
 **Final gate**:
 
-- [ ] T102 Do the steps of `specs/20261218-162810-activity-timeline-ui/quickstart.md`, including section 5 (`git diff --merge-base --stat origin/main -- api/ charts/ migrations/ internal/ cmd/ configs/ examples/config/` prints nothing). Report each step that did not run. Report the two times of section 3. (FR-008, API-001, SC-001 to SC-004)
-- [ ] T103 Run the full gate of `CONTRIBUTING.md` (`just verify`). Report each recipe that did not run and its tests as unvalidated (Principles VIII and XIII)
+- [x] T102 Do the steps of `specs/20261218-162810-activity-timeline-ui/quickstart.md`, including section 5 (`git diff --merge-base --stat origin/main -- api/ charts/ migrations/ internal/ cmd/ configs/ examples/config/` prints nothing). Report each step that did not run. Report the two times of section 3. (FR-008, API-001, SC-001 to SC-004)
+- [x] T103 Run the full gate of `CONTRIBUTING.md` (`just verify`). Report each recipe that did not run and its tests as unvalidated (Principles VIII and XIII)
 
 ---
 
