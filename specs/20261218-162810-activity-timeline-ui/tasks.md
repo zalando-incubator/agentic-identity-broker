@@ -36,7 +36,7 @@ unvalidated.
 **Purpose**: Record the confirmations that implementation depends on, then add the flag library.
 
 - [x] T001 Record the maintainer's answer to each approval item (LIB, ADR, STORE, PARAM, A11Y, MOTION, HEADER, RED-US2.1) in the Status column of the Approval Items table of `specs/20261218-162810-activity-timeline-ui/plan.md`. Infer no approval. When an answer is not the recommended one, correct the affected design document and the affected tasks of this file before Phase 2 starts (FE-011, FR-034, plan.md Approval Items)
-- [ ] T002 Add the four OpenFeature packages with the version ranges of research R1 to `web/package.json`, and update `web/package-lock.json` with `npm install` in `web/`. Add no other dependency. Run `just web-test` and `just web-build`; both pass. Requires the answer to LIB in T001 (FE-011, SR-006, research R1)
+- [x] T002 Add the four OpenFeature packages with the version ranges of research R1 to `web/package.json`, and update `web/package-lock.json` with `npm install` in `web/`. Add no other dependency. Run `just web-test` and `just web-build`; both pass. Requires the answer to LIB in T001 (FE-011, SR-006, research R1)
 
 **Checkpoint**: Each approval item has an answer. No task of Phase 2 or later starts before T001.
 
@@ -380,22 +380,22 @@ shows the wrap rule in Storybook.
 - **Phase 3 (US2)**: needs group a.
 - **Phase 4 (US1)**: needs Phase 3 and group b.
 - **Phase 5 (US3)** and **Phase 6 (US4)**: need Phase 4. Both change `useActivityTimeline.ts` and `ActivityTimeline.tsx`, so they run in this order.
-- **Phase 7 (US5)**: needs Phase 5.
+- **Phase 7 (US5)**: needs Phase 6. T062 also changes the controls of Phase 6, and T064 expects all 22 scenarios.
 - **Phase 8**: needs Phase 6. T069 needs only Phase 2.
 - **Phase N**: last.
 
 ### User Story Dependencies
 
 ```text
-US2 (P1) ──> US1 (P1) ──> US3 (P2) ──> US4 (P2)
-                              │            │
-                              └──> US5 (P3)└──> Phase 8 (story)
+US2 (P1) ──> US1 (P1) ──> US3 (P2) ──> US4 (P2) ──> US5 (P3)
+                                           │
+                                           └──> Phase 8 (story)
 ```
 
 - **US2** needs no other story. Its scenarios US2.2 and US2.3 end with a timeline assertion, which US1 completes.
 - **US1** needs the route and the flag of US2. The spec requires the two together.
 - **US3** and **US4** extend the hook and the component of US1.
-- **US5** checks the entries and the footer area of US1 and US3.
+- **US5** checks the entries and the footer area of US1 and US3, and the controls of US4.
 
 ### Within Each User Story
 

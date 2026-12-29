@@ -361,7 +361,7 @@ wording for single events, no day grouping, no filter, and no broker change.
 
 Phase 1 and Phase 2 precede everything. The two groups of Phase 2.5 are independent. Phase 3 needs
 group a. Phase 4 needs Phase 3 and group b. Phases 5 and 6 need Phase 4 and change the same hook,
-so they run in this order. Phase 7 needs Phase 5. Phase 8 needs Phase 6. Phase N is last.
+so they run in this order. Phase 7 needs Phase 6. Phase 8 needs Phase 6. Phase N is last.
 
 ## Testing Strategy
 
