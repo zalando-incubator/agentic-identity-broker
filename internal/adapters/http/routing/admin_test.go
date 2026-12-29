@@ -371,6 +371,7 @@ func TestAgentServiceRequirementRoutes(t *testing.T) {
 		{method: http.MethodPost, path: collection, body: "{}"},
 		{method: http.MethodGet, path: collection + "/github"},
 		{method: http.MethodPut, path: collection + "/github", body: "{}"},
+		{method: http.MethodDelete, path: collection + "/github"},
 	} {
 		request := func(host, contentType, fetchSite string) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))

@@ -141,7 +141,7 @@ Skipped. There is no new entity.
 - [X] T032 [US1] Implement both reads and `AddServiceRequirement` in `internal/domain/agents/service_requirements.go`. One private function runs every change: write lock, row lock, and check order of `research.md` R4, with the audit function of T002. Apply the rules of `ServiceRequirement.ServiceID`, `ServiceRequirement.RequirementType`, `ServiceRequirement.RequiredScopes`, and `ServiceRequirement.RequireAllScopes`, each defined in `data-model.md` § ServiceRequirement, and store an absent scope list as an empty array. Fill `ServiceRequirementChange.Requirements` and `ServiceRequirementChange.Outcome` as defined in `data-model.md` § Operations (FR-001, FR-002, FR-005, FR-006, FR-012 to FR-019)
 - [X] T033 [US1] Implement list, read, and add of `AgentServiceRequirementsHandler` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`: references, with a read of the agent before any service lookup, body decoding, `FinalizeRequestSecurityContext` before the write, the response mapping of T004, names through `GetByIDsWithoutSecrets`, the error table, and the rejection and failure records (FR-008, FR-009, FR-011, FR-016, FR-020, SR-003, SR-004; research.md R7, R8; contracts/observability.md § 2)
 - [X] T034 [US1] Wire the repository and the handler in `internal/app/builder.go` and `internal/app/handlers.go`, and register the two `GET` routes and `POST` next to the self-grant routes in `internal/adapters/http/routing/admin.go`; extend `internal/adapters/http/routing/admin_test.go` (API-001, SR-001, Principle XII)
-- [ ] T035 [US1] Run scenarios 1.1–1.5 in `tests/e2e/agent_service_requirements_test.go` until they pass
+- [X] T035 [US1] Run scenarios 1.1–1.5 in `tests/e2e/agent_service_requirements_test.go` until they pass
 
 **Checkpoint**: An administrator can add and read requirements. The operation is as safe as a full replacement.
 
@@ -174,12 +174,12 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T039 [P] [US3] Extend `internal/domain/agents/service_requirements_test.go` for `RemoveServiceRequirement`: order of the others, missing requirement, last requirement, and removal of a requirement with outdated scopes (FR-004, FR-006, FR-015)
-- [ ] T040 [P] [US3] Extend `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `DELETE`: `200` with the removed requirement and `[]`, and the three different `404` responses (FR-004, FR-005, FR-011)
+- [X] T039 [P] [US3] Extend `internal/domain/agents/service_requirements_test.go` for `RemoveServiceRequirement`: order of the others, missing requirement, last requirement, and removal of a requirement with outdated scopes (FR-004, FR-006, FR-015)
+- [X] T040 [P] [US3] Extend `internal/adapters/http/handlers/admin/agent_service_requirements_handler_test.go` for `DELETE`: `200` with the removed requirement and `[]`, and the three different `404` responses (FR-004, FR-005, FR-011)
 
 ### Implementation for User Story 3
 
-- [ ] T041 [US3] Implement `RemoveServiceRequirement` in `internal/domain/agents/service_requirements.go` and `DELETE` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`, register the route in `internal/adapters/http/routing/admin.go`, run `just openapi-routes`, and run scenarios 3.1–3.3 until they pass (FR-004, FR-005, FR-015, API-001)
+- [X] T041 [US3] Implement `RemoveServiceRequirement` in `internal/domain/agents/service_requirements.go` and `DELETE` in `internal/adapters/http/handlers/admin/agent_service_requirements_handler.go`, register the route in `internal/adapters/http/routing/admin.go`, run `just openapi-routes`, and run scenarios 3.1–3.3 until they pass (FR-004, FR-005, FR-015, API-001)
 
 **Checkpoint**: All five operations exist, and `just check` passes.
 

@@ -51,10 +51,11 @@ func NewAgentServiceRequirementsHandler(agents agentServiceRequirements, service
 }
 
 const (
-	listRequirements = "list"
-	getRequirement   = "get"
-	addRequirement   = "add"
-	setRequirement   = "set"
+	listRequirements  = "list"
+	getRequirement    = "get"
+	addRequirement    = "add"
+	setRequirement    = "set"
+	removeRequirement = "remove"
 )
 
 type requirementRejection string
@@ -209,8 +210,16 @@ func (h *AgentServiceRequirementsHandler) Set(w http.ResponseWriter, r *http.Req
 	h.changed(w, r, setRequirement, agentID, change, err)
 }
 
-func (h *AgentServiceRequirementsHandler) Remove(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
+// Remove handles DELETE /api/agents/{agent-id}/service-requirements/{service-id}.
+func (h *AgentServiceRequirementsHandler) Remove(w http.ResponseWriter, r *http.Request) {
+	agentID, serviceID, err := h.target(r)
+	if err != nil {
+		h.fail(w, r, removeRequirement, agentID, err)
+		return
+	}
+	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
+	change, err := h.agents.RemoveServiceRequirement(r.Context(), agentID, serviceID)
+	h.changed(w, r, removeRequirement, agentID, change, err)
 }
 
 func (h *AgentServiceRequirementsHandler) changed(w http.ResponseWriter, r *http.Request, operation string, agentID id.AgentID, change *agents.ServiceRequirementChange, err error) {

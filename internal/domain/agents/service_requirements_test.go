@@ -451,3 +451,51 @@ func TestSetServiceRequirement_Rejections(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrNotFound)
 	f.assertUntouched(t)
 }
+
+func TestRemoveServiceRequirement(t *testing.T) {
+	f := newRequirementFixture(t)
+	// The scopes of the removed requirement are outdated.
+	slack, github, jira := f.requirement(f.slack, "chat"), f.requirement(f.github, "removed-scope"), f.requirement(f.jira, "read")
+	f.store(slack, github, jira)
+
+	change, err := f.svc.RemoveServiceRequirement(context.Background(), f.agent.ID, f.github)
+
+	require.NoError(t, err)
+	assert.Equal(t, &ServiceRequirementChange{Requirement: github, Requirements: []storage.ServiceRequirement{slack, jira}, Outcome: ServiceRequirementRemoved}, change)
+	got := f.repo.agents[f.agent.ID]
+	assert.Equal(t, []storage.ServiceRequirement{slack, jira}, got.ServiceRequirements)
+	assert.True(t, got.UpdatedAt.After(f.agent.UpdatedAt))
+	assert.Equal(t, auditedSteps, f.steps)
+}
+
+func TestRemoveServiceRequirement_Last(t *testing.T) {
+	f := newRequirementFixture(t)
+
+	change, err := f.svc.RemoveServiceRequirement(context.Background(), f.agent.ID, f.github)
+
+	require.NoError(t, err)
+	assert.Equal(t, []storage.ServiceRequirement{}, change.Requirements)
+	assert.Empty(t, f.repo.agents[f.agent.ID].ServiceRequirements)
+
+	_, err = f.svc.RemoveServiceRequirement(context.Background(), f.agent.ID, f.github)
+	require.ErrorIs(t, err, ErrServiceRequirementNotFound)
+	requireErrorKind(t, err, storage.ErrorKindNotFound)
+	assert.Len(t, f.audit.records, 1)
+}
+
+func TestRemoveServiceRequirement_Rejections(t *testing.T) {
+	f := newRequirementFixture(t)
+	f.agent.PermissionSets[0].RequirementType = storage.RequirementTypeMandatory
+	slackOnly := id.NewPermissionSetID()
+	f.sets.capabilitySets[slackOnly] = f.catalog.Set(slackOnly, "Slack", capabilitytest.ServiceScope{ServiceID: f.slack})
+	f.agent.PermissionSets = append(f.agent.PermissionSets, storage.AgentPermissionSetEntry{PermissionSetID: slackOnly, RequirementType: storage.RequirementTypeMandatory})
+	f.store(f.requirement(f.github, "repo"), f.requirement(f.slack, "chat"))
+
+	_, err := f.svc.RemoveServiceRequirement(context.Background(), f.agent.ID, f.slack)
+	requireValidationError(t, err, "permission_sets[1]: mandatory permission set "+slackOnly.String()+" has no capability")
+	_, err = f.svc.RemoveServiceRequirement(context.Background(), f.agent.ID, f.jira)
+	require.ErrorIs(t, err, ErrServiceRequirementNotFound)
+	_, err = f.svc.RemoveServiceRequirement(context.Background(), id.NewAgentID(), f.github)
+	require.ErrorIs(t, err, ports.ErrNotFound)
+	f.assertUntouched(t)
+}

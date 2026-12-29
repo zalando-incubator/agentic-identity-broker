@@ -496,3 +496,24 @@ func TestSetServiceRequirementRequestErrors(t *testing.T) {
 	f.agents.err = storage.NewStorageError("Set", storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
 	requireRequirementError(t, f.send(http.MethodPut, "release-bot", "/github", "{}"), http.StatusNotFound, "service not found", "service not found")
 }
+
+func TestRemoveServiceRequirementRequest(t *testing.T) {
+	f := newRequirementHTTPFixture()
+	f.agents.change = &agents.ServiceRequirementChange{Requirement: f.githubRequirement(), Requirements: []storage.ServiceRequirement{}, Outcome: agents.ServiceRequirementRemoved}
+
+	w := f.send(http.MethodDelete, "release-bot", "/github", "", "reference-id=canonical")
+
+	requireRequirementResponse(t, w, http.StatusOK, `{"service_requirement":`+f.githubJSON("github")+`,"service_requirements":[]}`)
+	assert.Equal(t, f.github, f.agents.removed)
+	assert.Empty(t, w.Header().Get("Location"))
+	assert.Equal(t, "Prefer", w.Header().Get("Vary"))
+	assert.Equal(t, "reference-id=canonical", w.Header().Get("Preference-Applied"))
+	assert.Empty(t, f.logs.String())
+
+	requireRequirementError(t, f.send(http.MethodDelete, id.NewAgentID().String(), "/nowhere", ""), http.StatusNotFound, "agent not found", "agent not found")
+	requireRequirementError(t, f.send(http.MethodDelete, "release-bot", "/nowhere", ""), http.StatusNotFound, "service not found", "service not found")
+	f.agents.err = storage.NewStorageError("Remove", storage.ErrorKindNotFound, agents.ErrServiceRequirementNotFound, agents.ErrServiceRequirementNotFound.Error())
+	requireRequirementError(t, f.send(http.MethodDelete, "release-bot", "/github", ""), http.StatusNotFound, "service requirement not found", "the agent has no requirement for this service")
+	f.agents.err = storage.NewStorageError("Remove", storage.ErrorKindValidation, nil, "the removal breaks the agent")
+	requireRequirementError(t, f.send(http.MethodDelete, "release-bot", "/github", ""), http.StatusBadRequest, "validation failed", "the removal breaks the agent")
+}

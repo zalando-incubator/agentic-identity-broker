@@ -85,8 +85,20 @@ func (s *Service) SetServiceRequirement(ctx context.Context, agentID id.AgentID,
 	})
 }
 
+// RemoveServiceRequirement removes the agent's requirement for one service. The scopes of the
+// removed requirement are not checked, so an outdated one can be removed.
 func (s *Service) RemoveServiceRequirement(ctx context.Context, agentID id.AgentID, serviceID id.ServiceID) (*ServiceRequirementChange, error) {
-	return nil, errors.New("not implemented")
+	return s.changeServiceRequirements(ctx, agentID, func(_ context.Context, current []storage.ServiceRequirement) (*ServiceRequirementChange, error) {
+		index := requirementIndex(current, serviceID)
+		if index < 0 {
+			return nil, serviceRequirementNotFound("RemoveServiceRequirement")
+		}
+		return &ServiceRequirementChange{
+			Requirement:  current[index],
+			Requirements: slices.Delete(slices.Clone(current), index, index+1),
+			Outcome:      ServiceRequirementRemoved,
+		}, nil
+	})
 }
 
 // changeServiceRequirements runs one targeted change under the capability-model write lock and

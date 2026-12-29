@@ -248,20 +248,17 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 		return err
 	}
 
-	s.auditUpdate(ctx, previous, agent)
+	s.auditUpdate(ctx, previous, agent.Copy())
 	return nil
 }
 
 // auditUpdate records one committed agent update. previous is the definition that the write
-// replaced. Every write path uses it, so all updates have the same keys.
-func (s *Service) auditUpdate(ctx context.Context, previous, agent *storage.Agent) {
-	definition := (&storage.Agent{
-		PermissionSets: agent.PermissionSets, ServiceRequirements: agent.ServiceRequirements,
-		ServiceAccountLinks: agent.ServiceAccountLinks,
-	}).Copy()
+// replaced. Every write path uses it, so all updates have the same keys. The record keeps the
+// values of definition, so the caller must not change them later.
+func (s *Service) auditUpdate(ctx context.Context, previous, definition *storage.Agent) {
 	s.logger.InfoContext(ctx, "agent updated",
 		"event", "agents.agent.updated",
-		"agent_id", agent.ID,
+		"agent_id", definition.ID,
 		"permission_sets", definition.PermissionSets,
 		"service_requirements", definition.ServiceRequirements,
 		"service_account_links", definition.ServiceAccountLinks,
