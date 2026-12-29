@@ -12,18 +12,20 @@ import { useConsent } from '@hooks/useConsent';
 import { usePreviewFlag } from '@hooks/usePreviewFlag';
 import { Avatar } from '@design-system/components/primitives/Avatar';
 import { AppLayout as DesignSystemAppLayout } from '@design-system/components/layout/AppLayout/AppLayout';
+import type { UserInfo } from '../../types/consent';
 
 interface AppLayoutProps {
   children: ReactNode;
   header?: React.ComponentType<Record<string, never>> | null;
+  /** When set, also to null, the header shows this user and sends no request. */
+  userInfo?: UserInfo | null;
 }
 
 /**
  * Header component with branding, navigation, and user info.
  * Premium design with gradient backdrop and refined typography.
  */
-function Header() {
-  const { userInfo } = useConsent();
+function HeaderContent({ userInfo }: { userInfo: UserInfo | null }) {
   const location = useLocation();
   const showActivity = usePreviewFlag('activity');
 
@@ -116,17 +118,30 @@ function Header() {
   );
 }
 
+/** Header that reads the user itself. */
+function Header() {
+  const { userInfo } = useConsent();
+  return <HeaderContent userInfo={userInfo} />;
+}
+
 /**
  * Main layout wrapper that extends the design system AppLayout with custom styling.
  * Provides consistent structure with premium gradient background and spacing.
  */
-export function AppLayout({ children, header }: AppLayoutProps) {
+export function AppLayout({ children, header, userInfo }: AppLayoutProps) {
   const HeaderComponent = header || Header;
+  const usesGivenUser = !header && userInfo !== undefined;
 
   return (
     <div className="bg-gradient-to-br from-cream via-sand to-taupe/20">
       <DesignSystemAppLayout
-        header={<HeaderComponent />}
+        header={
+          usesGivenUser ? (
+            <HeaderContent userInfo={userInfo} />
+          ) : (
+            <HeaderComponent />
+          )
+        }
         stickyHeader={true}
         className="bg-transparent"
       >

@@ -1,5 +1,6 @@
 import { OpenFeatureTestProvider } from '@openfeature/react-sdk';
 import { render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PreviewFlagsProvider } from '@components/flags/PreviewFlagsProvider';
@@ -12,12 +13,16 @@ vi.mock('@services/api/consent', () => ({
   consentApi: { getUserInfo: vi.fn(), getAgentDelegations: vi.fn() },
 }));
 
-const renderLayout = (path: string, activity: boolean) =>
+const renderLayout = (
+  path: string,
+  activity: boolean,
+  props: Pick<ComponentProps<typeof AppLayout>, 'userInfo'> = {},
+) =>
   render(
     <OpenFeatureTestProvider flagValueMap={{ activity }}>
       <PreviewFlagsProvider>
         <MemoryRouter initialEntries={[path]}>
-          <AppLayout>content</AppLayout>
+          <AppLayout {...props}>content</AppLayout>
         </MemoryRouter>
       </PreviewFlagsProvider>
     </OpenFeatureTestProvider>,
@@ -75,6 +80,35 @@ describe('AppLayout', () => {
 
       expect(links()).toEqual(existingLinks);
       expect(activityApi.list).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('user in the header', () => {
+    it('is the given user, without a request', async () => {
+      renderLayout('/activity', true, {
+        userInfo: { principal: 'bob@example.com', displayName: 'Bob Jones' },
+      });
+
+      expect(screen.getByText('Bob Jones')).toBeInTheDocument();
+      expect(screen.getByText('bob@example.com')).toBeInTheDocument();
+      expect(consentApi.getUserInfo).not.toHaveBeenCalled();
+      expect(consentApi.getAgentDelegations).not.toHaveBeenCalled();
+    });
+
+    it('is absent for null, without a request', () => {
+      renderLayout('/activity', true, { userInfo: null });
+
+      expect(links()).toHaveLength(4);
+      expect(screen.queryByText(/@example\.com/)).not.toBeInTheDocument();
+      expect(consentApi.getUserInfo).not.toHaveBeenCalled();
+      expect(consentApi.getAgentDelegations).not.toHaveBeenCalled();
+    });
+
+    it('is the user of useConsent without the property', async () => {
+      renderLayout('/delegations', false);
+
+      expect(await screen.findByText('Alice Smith')).toBeInTheDocument();
+      expect(consentApi.getUserInfo).toHaveBeenCalledOnce();
     });
   });
 });
