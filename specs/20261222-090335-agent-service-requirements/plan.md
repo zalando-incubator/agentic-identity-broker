@@ -42,7 +42,7 @@ There is no open clarification. [research.md](research.md) records the design ch
 - [x] **Helm Deployment Contract**: No chart change.
 - [x] **API Design First**: The contract and an OpenAPI fragment exist. They go into `api/admin/openapi.yaml` before any handler.
 - [x] **API Documentation**: `api/admin/openapi.yaml` only.
-- [x] **API Changes**: A1 was approved on 2026-12-24 (API-006). The revision of 2026-12-29 needs the maintainer's confirmation before implementation.
+- [x] **API Changes**: A1 was approved on 2026-12-24 (API-006). The maintainer confirmed its revision on 2026-12-29.
 - [x] **Database Design**: No schema change.
 - [x] **E2E Acceptance Tests**: All 24 scenarios are written before implementation.
 - [x] **E2E Test Mapping**: The table below maps each scenario to one `It()`.
@@ -73,7 +73,7 @@ There is no open clarification. [research.md](research.md) records the design ch
 
 ## Approval Items
 
-The user approved A1 and D1 in the planning session on 2026-12-24. A1 was revised on 2026-12-29 for the review of [zalando-incubator/agentic-identity-broker#787](https://github.com/zalando-incubator/agentic-identity-broker/pull/787), and the maintainer confirms the revision there. Another change to the contract needs a new approval.
+The user approved A1 and D1 in the planning session on 2026-12-24. A1 was revised on 2026-12-29 for the review of [zalando-incubator/agentic-identity-broker#787](https://github.com/zalando-incubator/agentic-identity-broker/pull/787), and the maintainer confirmed the revision on the same day. Another change to the contract needs a new approval.
 
 | ID | Type | Proposal | Details |
 |---|---|---|---|

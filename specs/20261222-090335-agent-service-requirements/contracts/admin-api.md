@@ -2,7 +2,7 @@
 
 **Version**: Admin API `4.4.0` → `4.5.0`, additive. The End-User API does not change.
 
-**Status**: Approved on 2026-12-24 (spec API-006, Constitution Principle X; approval item A1 in [plan.md](../plan.md)). Revised on 2026-12-29, as the maintainer requested in the review of [zalando-incubator/agentic-identity-broker#787](https://github.com/zalando-incubator/agentic-identity-broker/pull/787): response and add-request schemas, `null` scope lists, and retry guidance. The maintainer confirms the revision in that review before implementation begins. Another change needs a new approval.
+**Status**: Approved on 2026-12-24 (spec API-006, Constitution Principle X; approval item A1 in [plan.md](../plan.md)). Revised on 2026-12-29, as the maintainer requested in the review of [zalando-incubator/agentic-identity-broker#787](https://github.com/zalando-incubator/agentic-identity-broker/pull/787): response and add-request schemas, `null` scope lists, and retry guidance. The maintainer confirmed the revision on 2026-12-29. Another change needs a new approval.
 
 [openapi-fragment.yaml](openapi-fragment.yaml) holds the exact paths, schemas, headers, and responses that go into `api/admin/openapi.yaml`. This page holds the behavior that a schema cannot express. The journeys in [spec.md](../spec.md) show complete exchanges.
 
