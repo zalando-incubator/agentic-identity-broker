@@ -9,6 +9,7 @@
 import React, { ReactNode } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { useConsent } from '@hooks/useConsent';
+import { usePreviewFlag } from '@hooks/usePreviewFlag';
 import { Avatar } from '@design-system/components/primitives/Avatar';
 import { AppLayout as DesignSystemAppLayout } from '@design-system/components/layout/AppLayout/AppLayout';
 
@@ -24,13 +25,14 @@ interface AppLayoutProps {
 function Header() {
   const { userInfo } = useConsent();
   const location = useLocation();
+  const showActivity = usePreviewFlag('activity');
 
   const navLinks = [
     { label: 'Agent Delegations', href: '/delegations' },
     { label: 'Tool Authorizations', href: '/approvals' },
     { label: 'Third-Party Sessions', href: '/sessions' },
+    ...(showActivity ? [{ label: 'Activity', href: '/activity' }] : []),
   ];
-
 
   return (
     <div className="bg-white border-b border-neutral-200">

@@ -1,9 +1,14 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OpenFeature } from '@openfeature/web-sdk';
+import { activityApi } from '@services/api/activity';
 import { consentApi } from '@services/api/consent';
 import { sessionsApi } from '@services/api/sessions';
+import { startPreviewFlags } from '@services/flags/bootstrap';
 import App from './App';
+
+vi.mock('@services/api/activity', () => ({ activityApi: { list: vi.fn() } }));
 
 vi.mock('@services/api/consent', () => ({
   consentApi: {
@@ -101,5 +106,46 @@ describe('App routes', () => {
     expect(
       await screen.findByRole('heading', { name: 'Tool approvals' }),
     ).toBeInTheDocument();
+  });
+
+  describe('at /activity', () => {
+    beforeEach(() => {
+      localStorage.clear();
+      window.history.replaceState({}, '', '/activity');
+      vi.mocked(activityApi.list).mockResolvedValue({ data: [] });
+    });
+
+    afterEach(async () => {
+      localStorage.clear();
+      await OpenFeature.clearProviders();
+    });
+
+    it('renders the Activity page while the flag is on', async () => {
+      localStorage.setItem('feature.activity', 'true');
+      startPreviewFlags();
+
+      render(<App />);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Activity' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText('What happened on your account, newest first.'),
+      ).toBeInTheDocument();
+    });
+
+    it('renders the page for an unknown address while the flag is off', async () => {
+      startPreviewFlags();
+
+      render(<App />);
+
+      expect(
+        await screen.findByRole('heading', { name: 'Page Not Found' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: 'Activity' }),
+      ).not.toBeInTheDocument();
+      expect(activityApi.list).not.toHaveBeenCalled();
+    });
   });
 });

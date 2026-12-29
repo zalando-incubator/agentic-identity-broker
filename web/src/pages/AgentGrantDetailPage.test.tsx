@@ -8,8 +8,9 @@
  * - Navigation functionality
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { BrowserRouter, MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AgentGrantDetailPage } from './AgentGrantDetailPage';
 import { ToastProvider } from '../components/ui/Toast';
@@ -867,5 +868,78 @@ describe('AgentGrantDetailPage - CIMD session_token flow', () => {
     const cimdParagraph = screen.getByText(/wants to access/);
     expect(cimdParagraph).toBeInTheDocument();
     expect(cimdParagraph.textContent).toContain('Research Assistant');
+  });
+});
+
+describe('AgentGrantDetailPage - return address of a service login', () => {
+  const ignored = 'feature.activity=yes';
+
+  const login = async () => {
+    const address = window.location.href;
+    vi.spyOn(useAgentGrantsModule, 'useAgentGrants').mockReturnValue({
+      agent: mockAgent,
+      services: mockServices,
+      cimdMeta: null,
+      grants: null,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(
+      <RouterWrapper>
+        <AgentGrantDetailPage />
+      </RouterWrapper>,
+    );
+    const card = screen.getByRole('article', { name: 'Service: GitHub' });
+    const button = within(card).getByRole('button', { name: 'Login' });
+    expect(window.location.href).toBe(address);
+    await userEvent.setup().click(button);
+  };
+
+  const storedReturnURLs = () =>
+    Object.values({ ...sessionStorage }).map(
+      (record) => new URL(JSON.parse(record).returnURL),
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
+    // jsdom reports the navigation of a login as not implemented.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(useConsentModule, 'useConsent').mockReturnValue({
+      delegations: [],
+      userInfo: null,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('stores no feature parameter and keeps the rest of the address', async () => {
+    const path = `/agents/agent-123?${ignored}&session_token=sealed&ref=mail&feature.other=on#grants`;
+    window.history.replaceState(null, '', path);
+
+    await login();
+
+    expect(storedReturnURLs().map((url) => url.pathname + url.search + url.hash)).toEqual([
+      '/agents/agent-123?session_token=sealed&ref=mail#grants',
+    ]);
+    expect(HTMLFormElement.prototype.submit).toHaveBeenCalledOnce();
+  });
+
+  it('stores no record when the address has feature parameters only', async () => {
+    window.history.replaceState(null, '', `/agents/agent-123?${ignored}`);
+
+    await login();
+
+    expect(sessionStorage).toHaveLength(0);
+    expect(HTMLFormElement.prototype.submit).not.toHaveBeenCalled();
   });
 });
