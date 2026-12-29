@@ -63,7 +63,7 @@ func parseListing(contentType string, body []byte, requestID any, paged bool) (l
 		return parseListingMessage(body, requestID, paged)
 	case contentTypeEvents:
 		for _, data := range eventData(body) {
-			if hasIdentifier(data, requestID) {
+			if isResponse(data, requestID) {
 				return parseListingMessage(data, requestID, paged)
 			}
 		}
@@ -71,22 +71,21 @@ func parseListing(contentType string, body []byte, requestID any, paged bool) (l
 	return listing{}, errUnusableListing
 }
 
-// eventData returns the data of each event of a server-sent event stream.
+// eventData returns the data of each event of a server-sent event stream. A blank line ends an
+// event, thus an event that the end of the stream cuts off is not an event.
 func eventData(stream []byte) [][]byte {
 	stream = bytes.ReplaceAll(stream, []byte("\r\n"), []byte("\n"))
 	stream = bytes.ReplaceAll(stream, []byte("\r"), []byte("\n"))
 	var events [][]byte
 	var data []byte
 	started := false
-	flush := func() {
-		if started {
-			events = append(events, data)
-		}
-		data, started = nil, false
-	}
-	for line := range bytes.SplitSeq(stream, []byte("\n")) {
+	for line := range bytes.Lines(stream) {
+		line = bytes.TrimSuffix(line, []byte("\n"))
 		if len(line) == 0 {
-			flush()
+			if started {
+				events = append(events, data)
+			}
+			data, started = nil, false
 			continue
 		}
 		value, isData := bytes.CutPrefix(line, []byte("data:"))
@@ -99,13 +98,17 @@ func eventData(stream []byte) [][]byte {
 		data = append(data, bytes.TrimPrefix(value, []byte(" "))...)
 		started = true
 	}
-	flush()
 	return events
 }
 
-func hasIdentifier(document []byte, requestID any) bool {
+// isResponse reports whether document answers the request with requestID. A request of the server
+// can have the same identifier, because the client and the server each select their own.
+func isResponse(document []byte, requestID any) bool {
 	message, err := decodeObject(document)
 	if err != nil {
+		return false
+	}
+	if _, isRequest := message["method"]; isRequest {
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(message["id"]))
@@ -123,7 +126,7 @@ func hasIdentifier(document []byte, requestID any) bool {
 }
 
 func parseListingMessage(document []byte, requestID any, paged bool) (listing, error) {
-	if !hasIdentifier(document, requestID) {
+	if !isResponse(document, requestID) {
 		return listing{}, errUnusableListing
 	}
 	message, err := decodeObject(document)

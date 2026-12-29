@@ -215,7 +215,11 @@ func TestAssessment_OnlyStandaloneToolCallsAreAssessed(t *testing.T) {
 	batch := h.send("[" + call + "]")
 	assert.Equal(t, http.StatusForbidden, batch.status)
 	assert.Contains(t, batch.body, "standalone requests")
-	assert.Equal(t, http.StatusForbidden, h.send(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"share","arguments":[]}}`).status)
+	for _, tool := range []string{"share", "always"} {
+		for _, arguments := range []string{"[]", "true"} {
+			assert.Equal(t, http.StatusForbidden, h.call(tool, arguments).status)
+		}
+	}
 	assert.True(t, h.call("plain", `{}`).forwarded)
 	assert.Equal(t, http.StatusForbidden, h.call("unknown", `{}`).status)
 	reads, creates, _ := h.broker.counts()
@@ -225,7 +229,7 @@ func TestAssessment_OnlyStandaloneToolCallsAreAssessed(t *testing.T) {
 	assert.True(t, h.call("plain_review", `{}`).waits(), "a result that needs no assessment applies as before")
 	assert.Empty(t, h.modelRequests())
 	statuses := h.logs.records(t, "assessment_status", "not_applicable")
-	assert.Len(t, statuses, 2)
+	assert.Len(t, statuses, 1, "the policy does not get a call with invalid arguments")
 }
 
 // In the mode shadow, a request that is never assessed also gets the result of the mode disabled.

@@ -179,6 +179,10 @@ func TestClient_ResponseSizeLimit(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestClient_Deadline(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
@@ -206,6 +210,18 @@ func TestClient_Deadline(t *testing.T) {
 			assert.Len(t, double.recorded(), 1)
 		})
 	}
+
+	t.Run("answers after the deadline", func(t *testing.T) {
+		client := newTestClient(t, "http://decisions.example", func(c *config.AssessmentConfig) { c.RequestTimeout = 10 * time.Millisecond })
+		client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(journeyResponse)), Request: r}, nil
+		})
+		result := client.ask(context.Background(), []byte("{}"))
+		assert.Equal(t, newAssessment(StatusTimeout, client.settings.Questions), result.assessment)
+		assert.Empty(t, result.reason)
+		assert.True(t, result.sent)
+	})
 
 	t.Run("canceled call", func(t *testing.T) {
 		double := newDecisionDouble(t, beforeHeaders)

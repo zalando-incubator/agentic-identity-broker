@@ -100,13 +100,22 @@ func (c *modelClient) ask(ctx context.Context, document []byte) modelResult {
 
 	ctx, cancel := context.WithTimeout(ctx, c.settings.RequestTimeout)
 	defer cancel()
+	result := c.exchange(ctx, document)
+	// A response can arrive in time and its validation can end too late.
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return c.failed(StatusTimeout, "", result.sent)
+	}
+	return result
+}
+
+func (c *modelClient) exchange(ctx context.Context, document []byte) modelResult {
 	request, err := c.newRequest(ctx, document)
 	if err != nil {
 		return c.failed(StatusUnavailable, ReasonEndpoint, false)
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		return c.exchangeFailed(ctx, err)
+		return c.exchangeFailed(err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
@@ -114,7 +123,7 @@ func (c *modelClient) ask(ctx context.Context, document []byte) modelResult {
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return c.exchangeFailed(ctx, err)
+		return c.exchangeFailed(err)
 	}
 	if len(body) > maxResponseBytes {
 		return c.failed(StatusUnavailable, ReasonEndpoint, true)
@@ -150,8 +159,8 @@ func (c *modelClient) newRequest(ctx context.Context, document []byte) (*http.Re
 	return request, nil
 }
 
-func (c *modelClient) exchangeFailed(ctx context.Context, err error) modelResult {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+func (c *modelClient) exchangeFailed(err error) modelResult {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return c.failed(StatusTimeout, "", true)
 	}
 	return c.failed(StatusUnavailable, ReasonEndpoint, true)

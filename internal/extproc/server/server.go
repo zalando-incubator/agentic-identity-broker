@@ -928,8 +928,8 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 		}
 		var value any
 		switch {
-		case params && key == "arguments":
-			value, err = decodeMCPArguments(decoder)
+		case params && (key == "name" || key == "arguments"):
+			value, err = decodeExactMCPValue(decoder)
 		case !params && key == "params":
 			var opening json.Token
 			opening, err = decoder.Token()
@@ -960,20 +960,21 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 	return object, nil
 }
 
-// decodeMCPArguments rejects two members with one name at each depth. ExtProc forwards the original
-// body, thus an MCP server that uses the first value would use a value that the policy did not get.
-func decodeMCPArguments(decoder *json.Decoder) (any, error) {
+// decodeExactMCPValue rejects two members with one name at each depth, invalid UTF-8, and unpaired
+// surrogates. ExtProc forwards the original body, thus an MCP server could read a value that the
+// policy, the decision model, and the approver did not get.
+func decodeExactMCPValue(decoder *json.Decoder) (any, error) {
 	var raw json.RawMessage
 	if err := decoder.Decode(&raw); err != nil {
 		return nil, err
 	}
-	if !jsontext.Value(raw).IsValid(jsontext.AllowInvalidUTF8(true)) {
-		return nil, errors.New("duplicate MCP argument")
+	if !jsontext.Value(raw).IsValid() {
+		return nil, errors.New("ambiguous MCP tool name or argument")
 	}
-	arguments := json.NewDecoder(bytes.NewReader(raw))
-	arguments.UseNumber()
+	exact := json.NewDecoder(bytes.NewReader(raw))
+	exact.UseNumber()
 	var value any
-	err := arguments.Decode(&value)
+	err := exact.Decode(&value)
 	return value, err
 }
 

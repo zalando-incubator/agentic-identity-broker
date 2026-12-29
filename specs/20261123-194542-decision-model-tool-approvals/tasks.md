@@ -267,6 +267,12 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 - [X] T137 Write failing tests, then make sure that a stored approval covers no call with an argument that the person did not review (FR-063, `adrs/20261227-072128-approval-covers-reviewed-arguments.md`). Add `reviewed_argument_names` to `ToolApprovalSummary` in `api/enduser/openapi.yaml` (3.4.0) and to `internal/adapters/http/handlers/approval/sync_handler.go`. Compare the names in `internal/extproc/approval/cache.go`. Correct the text of specs 024 and 026.
 - [X] T138 Correct the sentence about `nd_builtin_cache` in `contracts/observability.md`. The stakeholder gave the approval on 2026-12-27.
 
+### Review of 2026-12-29
+
+- [X] T139 Write failing tests, then deny a `tools/call` request with arguments that are not an object, and a tool name or arguments with invalid UTF-8 or an unpaired surrogate, in each mode and before the policy evaluation (FR-016). Update `docs/guides/token-exchange-gateway.md`.
+- [X] T140 Write failing tests, then give the status `timeout` to answers whose validation ends after the deadline (D-04).
+- [X] T141 Write failing tests, then ignore an unfinished event and a server request with the same identifier in a `tools/list` response (FR-013).
+
 ### Implementation phase verification
 
 - [X] T106 Run the signal test of T056b and the telemetry tests of T056a on the complete feature. Make sure that no log record, span, or metric attribute contains an argument value, a definition text, a question text, or the credential of the fixtures (FR-061, SR-007).

@@ -722,6 +722,9 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			AddReportEntry(protocol+" single target: response chunk sizes", verifyChunkSizes(chunks))
 			AddReportEntry(protocol+" single target: client body", string(listed.body))
 			Expect(contentType).To(Or(HavePrefix("application/json"), HavePrefix("text/event-stream")))
+			if strings.HasPrefix(contentType, "text/event-stream") {
+				Expect(string(listed.body)).To(HaveSuffix("\n\n"), "ExtProc ignores an event that no blank line ends")
+			}
 
 			result := verifyJSONRPCResult(contentType, listed.body, id)
 			Expect(result).NotTo(BeNil(), "the response must contain the JSON-RPC result")

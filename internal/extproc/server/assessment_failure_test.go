@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -202,6 +204,44 @@ func TestAssessment_ARepeatedArgumentGetsNoAssessment(t *testing.T) {
 	assert.Empty(t, h.modelRequests())
 	_, creates, _ := h.broker.counts()
 	assert.Zero(t, creates)
+}
+
+// TestAssessment_AnInvalidToolCallIsDenied covers calls that the policy, the model, and the MCP
+// server do not read in the same way.
+func TestAssessment_AnInvalidToolCallIsDenied(t *testing.T) {
+	calls := map[string]string{
+		"list of arguments":              `{"name":"always","arguments":[]}`,
+		"text as arguments":              `{"name":"always","arguments":"to"}`,
+		"number as arguments":            `{"name":"always","arguments":1}`,
+		"boolean as arguments":           `{"name":"always","arguments":true}`,
+		"surrogate in an argument":       `{"name":"always","arguments":{"to":"a\ud800"}}`,
+		"surrogate in an argument name":  `{"name":"always","arguments":{"a\ud800":"to"}}`,
+		"invalid UTF-8 in an argument":   "{\"name\":\"always\",\"arguments\":{\"to\":[\"a\xff\"]}}",
+		"surrogate in the tool name":     `{"name":"always\ud800","arguments":{}}`,
+		"invalid UTF-8 in the tool name": "{\"name\":\"always\xff\",\"arguments\":{}}",
+	}
+	for _, mode := range []extprocconfig.AssessmentMode{modeDisabled, modeShadow, modeGuidance, modeAutoApprove} {
+		for name, params := range calls {
+			t.Run(string(mode)+"/"+name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "policy.rego")
+				require.NoError(t, os.WriteFile(path, []byte(`package aib.extproc.authz
+result := {"action": "allow"} if is_object(aib.assessment())
+`), 0o600))
+				h := newAssessmentHarness(t, mode, func(c *extprocconfig.Config) { c.Authorization.Policy.Path = path })
+				h.list("drive", toolsListing("Listed"))
+				message := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + params + `}`
+				for _, body := range []string{message, "[" + message + "]"} {
+					got := h.send(body)
+					assert.False(t, got.forwarded)
+					assert.Equal(t, http.StatusForbidden, got.status)
+				}
+				assert.Empty(t, h.modelRequests())
+				reads, creates, _ := h.broker.counts()
+				assert.Zero(t, reads)
+				assert.Zero(t, creates)
+			})
+		}
+	}
 }
 
 // TestAssessment_AddedDelay covers the bound of the delay and the rest of the time budget that a

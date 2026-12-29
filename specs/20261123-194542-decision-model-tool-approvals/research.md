@@ -146,8 +146,10 @@ time) with the same normalization: sorted and de-duplicated. It adds the resourc
 ID, and the sorted, de-duplicated granted capability IDs.
 
 The parser accepts `text/event-stream` and `application/json`. In an event stream, it uses the
-`data` line of the JSON-RPC response that has the identifier of the request. It ignores unknown
-result fields. A valid complete listing (no request cursor and no `nextCursor` in the response)
+`data` line of the JSON-RPC response that has the identifier of the request. A message with the
+member `method` is a request of the server and not a response, also with the same identifier. A
+blank line ends an event, thus ExtProc ignores an event that the end of the body cuts off. It
+ignores unknown result fields. A valid complete listing (no request cursor and no `nextCursor` in the response)
 replaces the stored definitions of that target server, removing any previously stored tool that
 the listing omits. A paginated listing (request cursor or `nextCursor` present) adds or replaces
 only the tools on that page. If a listing has two definitions of one tool, or a definition with an
@@ -175,7 +177,7 @@ result below is the same for `v1.5.0` and `v1.7.0`, and for the MCP protocol ver
 | Does ExtProc get the response body? | Yes. The gateway configuration sets no processing mode. |
 | One gRPC stream for request and response? | Yes. The message kinds on one stream are `request_headers`, `request_body`, `response_headers`, `response_body`, `response_body`. |
 | Content type at ExtProc | `text/event-stream`, also when the MCP server returns `application/json`. The gateway converts the response. |
-| Event framing | One event: `event: message`, then one `data:` line with the JSON-RPC response. |
+| Event framing | One event: `event: message`, then one `data:` line with the JSON-RPC response, then a blank line. |
 | Chunk sizes | One chunk with the full body, then one empty chunk with the end of the stream. A page of 100 tools gave one chunk of 70,298 bytes. |
 | `Accept-Encoding: gzip` | The gateway sends `Accept-Encoding: gzip` to the server. A compressed server response arrives at ExtProc and at the client without `Content-Encoding` and in plain text. |
 | Bytes at the client | Equal to the bytes that ExtProc returned, in each case. |
@@ -289,7 +291,7 @@ configuration key.
 | An approval, a permanent denial, or a pending approval of the same call applies (FR-002, D-07) | `not_required` |
 | No definition of the tool is known | `definition_missing` |
 | The definition or the context is larger than its limit | `context_too_large` |
-| The deadline passes | `timeout` |
+| The deadline passes before the validation of the answers ends | `timeout` |
 | A transport error, or an HTTP status that is not 200 | `unavailable` |
 | The body is not valid JSON, the `model` value is not valid, or an answer is refused, missing, or invalid | `incomplete` |
 | Each question has a valid answer | `complete` |

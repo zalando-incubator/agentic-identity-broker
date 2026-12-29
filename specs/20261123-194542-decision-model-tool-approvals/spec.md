@@ -170,6 +170,9 @@ that the call waits for a person.
 - **The agent sends many calls with different arguments.** Each call is a new assessment. Each call that does not satisfy a rule becomes a pending approval. The existing limits for pending approvals and for the creation rate apply.
 - **The arguments of a call are large.** If the full context is larger than the size limit, the system sends no model request, and the call waits for a person.
 - **The tool call has no arguments.** The system assesses the call with an empty `arguments` object.
+- **The arguments of a tool call are not a JSON object.** The system denies the call in each mode, before a policy evaluation.
+- **The tool name or the arguments have more than one reading.** Examples are two members with one name, invalid UTF-8, and an unpaired Unicode surrogate. The model and the MCP server could read different values (FR-016). The system denies the call in each mode, before a policy evaluation.
+- **The answers arrive in time, but their validation ends after the deadline.** The status is `timeout`, and the system does not use the answers.
 - **The answer set has an unknown or duplicate question name.** The assessment is incomplete.
 - **The probabilities of an ordered scale do not add up to 1, or the number of levels is wrong.** The answer is invalid.
 - **The policy puts an argument value or a number into the description.** The system sends the description to the broker, as before this feature, and the broker shows it as plain text. The authoring rules tell the policy author to use constant texts (FR-039, SR-008).
