@@ -193,11 +193,11 @@ Skipped. There is no new entity.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T042 [US4] Extend `internal/adapters/storage/postgres/agent_service_requirements_concurrency_integration_test.go` with `agents.Service` on two adapters: 50 parallel additions; two additions of one service; a targeted change with a full replacement, with an agent deletion, and with a permission-set update that together would break coverage; and a targeted change with a capability-group update, which are applied one after the other. Order the steps with channels and `pg_stat_activity`, not with sleeps (FR-017, FR-018, DB-003, SC-002; research.md R12)
+- [X] T042 [US4] Extend `internal/adapters/storage/postgres/agent_service_requirements_concurrency_integration_test.go` with `agents.Service` on two adapters: 50 parallel additions; two additions of one service; a targeted change with a full replacement, with an agent deletion, and with a permission-set update that together would break coverage; and a targeted change with a capability-group update, which are applied one after the other. Order the steps with channels and `pg_stat_activity`, not with sleeps (FR-017, FR-018, DB-003, SC-002; research.md R12)
 
 ### Implementation for User Story 4
 
-- [ ] T043 [US4] Run T042 and scenarios 4.1–4.3 until they pass; correct lock order or lock scope only in `internal/domain/agents/service_requirements.go` and `internal/adapters/storage/postgres/agent_service_requirements.go` (FR-017, FR-018)
+- [X] T043 [US4] Run T042 and scenarios 4.1–4.3 until they pass; correct lock order or lock scope only in `internal/domain/agents/service_requirements.go` and `internal/adapters/storage/postgres/agent_service_requirements.go` (FR-017, FR-018)
 
 **Checkpoint**: The concurrency promises hold across two replicas.
 
