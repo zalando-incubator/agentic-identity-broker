@@ -543,9 +543,10 @@ The broker completes active requests during graceful shutdown:
 
 1. On `SIGTERM` or `SIGINT`, both servers stop listening. New connections are refused.
 2. Active requests can complete until `server.shutdown.timeout`.
-3. Background token refreshes finish and telemetry is flushed. This cleanup has its own limit of
-   `server.shutdown.timeout`.
-4. The process exits. Requests still active at the timeout are dropped, and the exit code is 1.
+3. The broker tries to finish background token refreshes and flush telemetry. This cleanup has its
+   own limit of `server.shutdown.timeout`. Refreshes still running at that limit are cancelled.
+4. The process exits, which drops any requests still active. The exit code is 1 if the requests did
+   not finish within the timeout.
 
 A proxy in front of the broker must stop routing to it before the signal arrives, or requests fail.
 On Kubernetes, the Helm chart delays the signal with `preStopSleepSeconds`. If you raise
