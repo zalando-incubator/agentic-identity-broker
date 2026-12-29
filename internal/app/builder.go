@@ -1204,10 +1204,11 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		WithDefinitions(b.storage.PermissionSets(), b.storage.Capabilities(), b.storage.ServiceAccountCeilings(), b.storage.CapabilityModelWriteLock()).
 		WithClock(time.Now)
 	app.AdminHandlers = &AdminHandlers{
-		AgentSelfGrant:     admin.NewAgentSelfGrantHandler(agentGrantService, b.logger).WithReferences(app.PermissionSetService, app.CapabilityService),
-		Agents:             admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
-		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
-		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
+		AgentSelfGrant:           admin.NewAgentSelfGrantHandler(agentGrantService, b.logger).WithReferences(app.PermissionSetService, app.CapabilityService),
+		AgentServiceRequirements: admin.NewAgentServiceRequirementsHandler(agentService, app.ProviderService, b.logger),
+		Agents:                   admin.NewAgentsHandler(agentService, app.ProviderService, app.PermissionSetService, b.logger).WithCapabilities(app.CapabilityService),
+		Services:                 admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
+		ProtectedResources:       admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
 			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), b.storage.ServiceAccountLinks(), time.Now, b.logger),
 			app.ProviderService, b.logger),

@@ -28,6 +28,10 @@ type AdminRouteConfig struct {
 //	PUT    /api/agents/{agent-id}      - Update agent
 //	DELETE /api/agents/{agent-id}      - Delete agent
 //
+//	GET    /api/agents/{agent-id}/service-requirements              - List service requirements
+//	POST   /api/agents/{agent-id}/service-requirements              - Add service requirement
+//	GET    /api/agents/{agent-id}/service-requirements/{service-id} - Get service requirement
+//
 //	POST   /api/services               - Create service
 //	GET    /api/services               - List services
 //	GET    /api/services/{service-id}  - Get service details
@@ -61,6 +65,11 @@ func SetupAdminRoutes(r chi.Router, h *app.AdminHandlers, cfg AdminRouteConfig) 
 			r.Get("/{agent-id}/self-grant", h.AgentSelfGrant.Get)
 			r.Put("/{agent-id}/self-grant", h.AgentSelfGrant.Replace)
 			r.Delete("/{agent-id}/self-grant", h.AgentSelfGrant.Delete)
+			r.Route("/{agent-id}/service-requirements", func(r chi.Router) {
+				r.Get("/", h.AgentServiceRequirements.List)
+				r.Post("/", h.AgentServiceRequirements.Add)
+				r.Get("/{service-id}", h.AgentServiceRequirements.Get)
+			})
 		})
 
 		// Services management routes
