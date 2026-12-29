@@ -505,6 +505,8 @@ var _ = Describe("Activity timeline", Label("built-frontend"), func() {
 
 			Expect(activity.SelectNavigationLink(ctx, "Agent Delegations")).To(Succeed())
 			Eventually(activity.Address, activityWait, activityPolling).Should(Equal("/delegations"))
+			// The address changes first. The activity page stays until the code of the next page is there.
+			Eventually(func() (bool, error) { return activity.HasHeading(ctx, "My Agent Delegations") }, activityWait, activityPolling).Should(BeTrue())
 			Expect(requests.FailHeld(http.StatusInternalServerError)).To(Succeed())
 			Consistently(func() (string, error) { return activity.MainText(ctx) }, activityStaysOff, activityPolling).
 				ShouldNot(ContainSubstring("could not be loaded"))
