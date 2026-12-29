@@ -141,11 +141,11 @@ calls.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Listed: ListExpiringSessions(threshold, cursor, limit)
+    [*] --> Listed: ListExpiringSessions(selection, cursor, limit)
     Listed --> AlreadySeen: ID in visited set (no count)
     AlreadySeen --> [*]
     Listed --> Skipped: locked row missing (deleted mid-sweep)
-    Listed --> Skipped: !AccessTokenExpiresBy(threshold) (already refreshed)
+    Listed --> Skipped: !selection.Includes(session) (already refreshed)
     Listed --> Failed: !CanRefresh() (refresh token absent/expired)
     Listed --> DryRunRefreshed: dry_run ∧ CanRefresh()
     Listed --> Refreshing: ¬dry_run ∧ CanRefresh()
