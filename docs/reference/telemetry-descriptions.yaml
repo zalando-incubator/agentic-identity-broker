@@ -33,6 +33,7 @@ spans:
   storage.append.domain_event: Inserts a ledger row through the connection pool, outside the state-change transaction.
   storage.approve.tool_approval: Transitions a pending tool approval to approved in PostgreSQL.
   storage.commit_bootstrap.signing_key: Commits the signing key bootstrap transaction, which releases the advisory lock.
+  storage.commit_locked.agent_service_requirements: Stores the changed service requirements of a locked agent. A change that stores nothing has no such span.
   storage.commit_locked.user_session: Writes the tokens of a locked session when the refresh changed them, and commits the transaction, which releases the row lock.
   storage.commit_locked.service_account_session: Stores the replacement of a locked service-account session, keeping its ID, and commits the transaction, which releases the advisory lock.
   storage.consume.client_assertion_replay: Records the `jti` of a client assertion, or reports a conflict when it is already recorded.
@@ -151,6 +152,7 @@ spans:
   storage.list_permanent.tool_approval: Lists the permanent approvals and denials of a principal.
   storage.list_protected_resources.thirdparty_provider: Lists the protected resources of a third-party service, with the service version.
   storage.list_summaries_by_principal.user_session: Lists the sessions of a principal without their tokens.
+  storage.lock.agent_service_requirements: Locks one agent against other writers and reads its definition before a change to one service requirement.
   storage.lock.user_session: Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends.
   storage.lock.service_account_session: Waits for a locked-session slot and a connection, begins a transaction, takes the advisory lock over kind, agent and service, and reads the current service-account session. The token source runs after the span ends.
   storage.lock.capability_model: Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends.

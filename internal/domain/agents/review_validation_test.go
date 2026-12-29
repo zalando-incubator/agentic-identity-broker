@@ -183,6 +183,11 @@ func (v *countingRequirementValidator) ValidateServiceRequirements(context.Conte
 	return nil
 }
 
+func (v *countingRequirementValidator) ValidateServiceRequirement(context.Context, storage.ServiceRequirement) error {
+	v.calls++
+	return nil
+}
+
 func TestUpdateCandidateValidationRunsOnce(t *testing.T) {
 	for _, operation := range []string{"update", "reconcile update", "reconcile replay"} {
 		t.Run(operation, func(t *testing.T) {

@@ -57,6 +57,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.append.domain_event`](#storageappenddomain_event) | Client | `storage` | Yes | Inserts a ledger row through the connection pool, outside the state-change transaction. |
 | [`storage.approve.tool_approval`](#storageapprovetool_approval) | Client | `storage` | Yes | Transitions a pending tool approval to approved in PostgreSQL. |
 | [`storage.commit_bootstrap.signing_key`](#storagecommit_bootstrapsigning_key) | Client | `storage` | Yes | Commits the signing key bootstrap transaction, which releases the advisory lock. |
+| [`storage.commit_locked.agent_service_requirements`](#storagecommit_lockedagent_service_requirements) | Client | `storage` | Yes | Stores the changed service requirements of a locked agent. A change that stores nothing has no such span. |
 | [`storage.commit_locked.service_account_session`](#storagecommit_lockedservice_account_session) | Client | `storage` | Yes | Stores the replacement of a locked service-account session, keeping its ID, and commits the transaction, which releases the advisory lock. |
 | [`storage.commit_locked.user_session`](#storagecommit_lockeduser_session) | Client | `storage` | Yes | Writes the tokens of a locked session when the refresh changed them, and commits the transaction, which releases the row lock. |
 | [`storage.consume.client_assertion_replay`](#storageconsumeclient_assertion_replay) | Client | `storage` | Yes | Records the `jti` of a client assertion, or reports a conflict when it is already recorded. |
@@ -174,6 +175,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.list_protected_resources.thirdparty_provider`](#storagelist_protected_resourcesthirdparty_provider) | Client | `storage` | Yes | Lists the protected resources of a third-party service, with the service version. |
 | [`storage.list_summaries_by_principal.user_session`](#storagelist_summaries_by_principaluser_session) | Client | `storage` | Yes | Lists the sessions of a principal without their tokens. |
 | [`storage.load_links.agent`](#storageload_linksagent) | Client | `storage` | Yes | Loads the service account links of the given agents in one query. Admin agent reads, agent updates and reconciliation, and Agent Grant writes call it; OAuth2 client lookups and other agent reads do not. |
+| [`storage.lock.agent_service_requirements`](#storagelockagent_service_requirements) | Client | `storage` | Yes | Locks one agent against other writers and reads its definition before a change to one service requirement. |
 | [`storage.lock.capability_model`](#storagelockcapability_model) | Client | `storage` | Yes | Takes the advisory lock that serializes agent, permission-set, capability and grant writes across replicas. The guarded write runs after the span ends. |
 | [`storage.lock.service_account_session`](#storagelockservice_account_session) | Client | `storage` | Yes | Waits for a locked-session slot and a connection, begins a transaction, takes the advisory lock over kind, agent and service, and reads the current service-account session. The token source runs after the span ends. |
 | [`storage.lock.user_session`](#storagelockuser_session) | Client | `storage` | Yes | Waits for a locked-session slot and a connection, begins a transaction and reads the session of a principal and service with a row lock. The token refresh runs after the span ends. |
@@ -589,6 +591,19 @@ Started in `internal/adapters/storage/postgres/signing_key_repo.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `SigningKeyRepo.WithBootstrapLock` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.commit_locked.agent_service_requirements
+
+Stores the changed service requirements of a locked agent. A change that stores nothing has no such span.
+
+Started in `internal/adapters/storage/postgres/agent_service_requirements.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `WithLockedServiceRequirements` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
@@ -2110,6 +2125,19 @@ Started in `internal/adapters/storage/postgres/agent_repository.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `LoadAgentServiceAccountLinks` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.lock.agent_service_requirements
+
+Locks one agent against other writers and reads its definition before a change to one service requirement.
+
+Started in `internal/adapters/storage/postgres/agent_service_requirements.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `WithLockedServiceRequirements` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |

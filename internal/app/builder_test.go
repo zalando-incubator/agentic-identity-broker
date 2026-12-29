@@ -990,6 +990,10 @@ func (builderTestRequirementValidator) ValidateServiceRequirements(context.Conte
 	return nil
 }
 
+func (builderTestRequirementValidator) ValidateServiceRequirement(context.Context, domstorage.ServiceRequirement) error {
+	return nil
+}
+
 type builderTestAgentRepo struct {
 	ports.AgentRepository
 	byID                    map[id.AgentID]*domstorage.Agent

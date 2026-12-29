@@ -30,6 +30,8 @@ var (
 	ErrServiceAccountLinkInvalid = errors.New("service account link is invalid")
 	// ErrServiceAccountLinked identifies an account protected by an Agent link.
 	ErrServiceAccountLinked = errors.New("service account is linked by an agent")
+	// ErrRequiredServiceNotFound means that the service of a service requirement does not exist.
+	ErrRequiredServiceNotFound = errors.New("required service not found")
 )
 
 // IsNotFoundErr returns true if err represents a not-found condition from any
@@ -311,6 +313,20 @@ type AgentGrantReader interface {
 type AgentGrantAgentReader interface {
 	Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, error)
 	GetByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error)
+}
+
+// AgentServiceRequirementRepository changes the service requirements of one Agent. It writes no
+// other Agent column except updated_at.
+//
+//repolint:drivenport
+type AgentServiceRequirementRepository interface {
+	// WithLockedServiceRequirements locks the Agent row against other writers, reads the committed
+	// definition with its account links and without client URIs, and runs change with the caller's
+	// context. A nil write stores nothing. An error from change is returned and stores nothing.
+	// A missing Agent is a not_found StorageError. If the written service no longer exists, the
+	// error wraps ErrRequiredServiceNotFound.
+	WithLockedServiceRequirements(ctx context.Context, agentID id.AgentID,
+		change func(ctx context.Context, current *storage.Agent) (*storage.ServiceRequirementsWrite, error)) error
 }
 
 // AgentServiceAccountLinkLoader fills Agent account links in one query for readers that present,

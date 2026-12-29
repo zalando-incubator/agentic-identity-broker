@@ -4013,3 +4013,90 @@ func TestThirdpartyOAuth2ProviderService_Update_CIMDStaleVersionAuditsTheRejecti
 		})
 	}
 }
+
+// =============================================================================
+// ValidateServiceRequirement and GetByIDsWithoutSecrets tests
+// =============================================================================
+
+func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirement(t *testing.T) {
+	ctx := context.Background()
+	service := &model.ThirdpartyOAuth2ProviderEntity{
+		ID: id.NewServiceID(), DisplayName: "GitHub", Secret: model.NewEncryptedSecret([]byte("ciphertext")),
+		Scopes: []model.OAuthScope{{ScopeValue: "repo"}, {ScopeValue: "user:email"}},
+	}
+	missing := id.NewServiceID()
+	outage := storage.NewStorageError("Get", storage.ErrorKindConnection, nil, "query failed")
+	failing := id.NewServiceID()
+
+	tests := []struct {
+		name        string
+		serviceID   id.ServiceID
+		scopes      []string
+		wantKind    storage.ErrorKind
+		wantErr     error
+		wantMessage string
+	}{
+		{name: "defined scopes", serviceID: service.ID, scopes: []string{"user:email", "repo"}},
+		{name: "no scopes", serviceID: service.ID},
+		{
+			name: "first undefined scope", serviceID: service.ID, scopes: []string{"repo", "admin:org", "other"},
+			wantKind: storage.ErrorKindValidation, wantMessage: "scope admin:org not found in service GitHub",
+		},
+		{
+			name: "unknown service", serviceID: missing, scopes: []string{"repo"},
+			wantKind: storage.ErrorKindNotFound, wantErr: ports.ErrRequiredServiceNotFound, wantMessage: "service not found",
+		},
+		{name: "storage failure", serviceID: failing, wantKind: storage.ErrorKindConnection, wantErr: outage, wantMessage: "query failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, encryption, logs := new(MockRepository), new(MockEncryption), new(bytes.Buffer)
+			repo.On("Get", ctx, service.ID).Return(service, nil)
+			repo.On("Get", ctx, missing).Return(nil, storage.NewStorageError("Get", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found"))
+			repo.On("Get", ctx, failing).Return(nil, outage)
+			svc := NewThirdpartyOAuth2ProviderService(repo, encryption, newNoopBranchKeyManager(), nil, false,
+				slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			requirement := storage.ServiceRequirement{ServiceID: tt.serviceID, RequirementType: storage.RequirementTypeOptional, RequiredScopes: tt.scopes}
+
+			err := svc.ValidateServiceRequirement(ctx, requirement)
+
+			assert.Empty(t, logs.String())
+			encryption.AssertNotCalled(t, "Decrypt", mock.Anything, mock.Anything, mock.Anything)
+			if tt.wantKind == "" {
+				require.NoError(t, err)
+				return
+			}
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			assert.Equal(t, tt.wantKind, storageErr.Kind)
+			assert.Equal(t, tt.wantMessage, storageErr.Message)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+			if tt.wantKind == storage.ErrorKindValidation {
+				listErr := svc.ValidateServiceRequirements(ctx, []storage.ServiceRequirement{requirement})
+				require.ErrorContains(t, listErr, tt.wantMessage, "both validators must name the same scope")
+			}
+		})
+	}
+}
+
+func TestThirdpartyOAuth2ProviderService_GetByIDsWithoutSecrets(t *testing.T) {
+	ctx := context.Background()
+	repo, encryption := new(MockRepository), new(MockEncryption)
+	svc := NewThirdpartyOAuth2ProviderService(repo, encryption, newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler))
+	service := &model.ThirdpartyOAuth2ProviderEntity{ID: id.NewServiceID(), DisplayName: "GitHub", Secret: model.NewEncryptedSecret([]byte("ciphertext"))}
+	outage := storage.NewStorageError("GetByIDs", storage.ErrorKindTimeout, nil, "timed out")
+	repo.On("GetByIDs", ctx, []id.ServiceID{service.ID}).Return([]*model.ThirdpartyOAuth2ProviderEntity{service}, nil).Once()
+	repo.On("GetByIDs", ctx, []id.ServiceID{service.ID}).Return(nil, outage).Once()
+
+	entities, err := svc.GetByIDsWithoutSecrets(ctx, []id.ServiceID{service.ID})
+	require.NoError(t, err)
+	require.Len(t, entities, 1)
+	assert.Equal(t, "GitHub", entities[0].DisplayName)
+	assert.True(t, entities[0].Secret.IsEncrypted())
+
+	_, err = svc.GetByIDsWithoutSecrets(ctx, []id.ServiceID{service.ID})
+	require.ErrorIs(t, err, outage)
+	encryption.AssertNotCalled(t, "Decrypt", mock.Anything, mock.Anything, mock.Anything)
+}

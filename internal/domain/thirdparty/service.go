@@ -731,6 +731,11 @@ func (s *ThirdpartyOAuth2ProviderService) GetCIMDClientService(
 	}, nil
 }
 
+// GetByIDsWithoutSecrets returns the named services without decrypting a client secret.
+func (s *ThirdpartyOAuth2ProviderService) GetByIDsWithoutSecrets(ctx context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+	return s.repo.GetByIDs(ctx, ids)
+}
+
 // GetByIDs retrieves existing providers while preserving the Get secret-state contract.
 func (s *ThirdpartyOAuth2ProviderService) GetByIDs(ctx context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
 	entities, err := s.repo.GetByIDs(ctx, ids)
@@ -1252,6 +1257,26 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirements(
 		}
 	}
 
+	return nil
+}
+
+// ValidateServiceRequirement checks one requirement for a targeted change: the service exists and
+// defines each required scope. Its messages have no index, and it logs nothing, because a rejected
+// scope must not reach a log record. For an unknown service the error wraps
+// ports.ErrRequiredServiceNotFound.
+func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirement(ctx context.Context, requirement storage.ServiceRequirement) error {
+	const operation = "ValidateServiceRequirement"
+	entity, err := s.repo.Get(ctx, requirement.ServiceID)
+	if ports.IsNotFoundErr(err) {
+		return storage.NewStorageError(operation, storage.ErrorKindNotFound,
+			fmt.Errorf("service %s: %w", requirement.ServiceID, ports.ErrRequiredServiceNotFound), "service not found")
+	}
+	if err != nil {
+		return err
+	}
+	if scope, undefined := firstUndefinedScope(entity, requirement.RequiredScopes); undefined {
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "scope "+scope+" not found in service "+entity.DisplayName)
+	}
 	return nil
 }
 

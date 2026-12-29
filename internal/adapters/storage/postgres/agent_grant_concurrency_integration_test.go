@@ -149,6 +149,10 @@ func (emptyGrantServiceRequirements) ValidateServiceRequirements(_ context.Conte
 	return nil
 }
 
+func (emptyGrantServiceRequirements) ValidateServiceRequirement(context.Context, storage.ServiceRequirement) error {
+	return nil
+}
+
 func TestAgentGrantConcurrency_SharedDefinitionLock(t *testing.T) {
 	for _, mutation := range []string{"agent declaration", "account link", "capability scopes"} {
 		for _, grantFirst := range []bool{false, true} {

@@ -25,21 +25,25 @@ var ErrInvalidExternalID = errors.New("invalid external_id")
 // and unambiguous client ID resolution. It sits between the HTTP handler and the repository,
 // owning the policies that were previously scattered across the handler and builder.
 type Service struct {
-	repo              ports.AgentRepository
-	serviceAccounts   ServiceAccountReader
-	providerService   ServiceRequirementValidator
-	permissionSets    PermissionSetResolver
-	capabilities      capability.Resolver
-	writeLock         ports.CapabilityModelWriteLock
-	links             ports.AgentServiceAccountLinkLoader
-	logger            *slog.Logger
-	multiAgentEnabled bool
+	repo                ports.AgentRepository
+	serviceAccounts     ServiceAccountReader
+	providerService     ServiceRequirementValidator
+	permissionSets      PermissionSetResolver
+	capabilities        capability.Resolver
+	writeLock           ports.CapabilityModelWriteLock
+	links               ports.AgentServiceAccountLinkLoader
+	serviceRequirements ports.AgentServiceRequirementRepository
+	logger              *slog.Logger
+	multiAgentEnabled   bool
 }
 
 // ServiceRequirementValidator validates that service requirements reference existing services
 // with valid scopes. Satisfied by *thirdparty.ThirdpartyOAuth2ProviderService.
 type ServiceRequirementValidator interface {
 	ValidateServiceRequirements(ctx context.Context, reqs []storage.ServiceRequirement) error
+	// ValidateServiceRequirement checks the one requirement that a targeted change writes. For an
+	// unknown service the error wraps ports.ErrRequiredServiceNotFound.
+	ValidateServiceRequirement(ctx context.Context, requirement storage.ServiceRequirement) error
 }
 
 // PermissionSetResolver loads the permission sets an agent declares. Agent writes check coverage

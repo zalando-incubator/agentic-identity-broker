@@ -21,6 +21,10 @@ func (n *noopServiceReqValidator) ValidateServiceRequirements(_ context.Context,
 	return nil
 }
 
+func (n *noopServiceReqValidator) ValidateServiceRequirement(context.Context, storage.ServiceRequirement) error {
+	return nil
+}
+
 // TestResolveAgentIDByClientID_AmbiguousClientID verifies that the single-agent
 // resolver fails loudly when two agents share the same client_id (a state reachable
 // when multi_agent_client was previously enabled).

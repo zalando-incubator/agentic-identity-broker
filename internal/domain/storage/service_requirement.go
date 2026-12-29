@@ -3,6 +3,7 @@ package storage
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
@@ -81,4 +82,14 @@ func (sr *ServiceRequirement) IsMandatory() bool {
 // IsOptional returns true if this is an optional service requirement.
 func (sr *ServiceRequirement) IsOptional() bool {
 	return sr.RequirementType.IsOptional()
+}
+
+// ServiceRequirementsWrite is the stored effect of a change to one service requirement of an
+// agent.
+type ServiceRequirementsWrite struct {
+	// Requirements is the complete new set.
+	Requirements []ServiceRequirement
+	// Written is the service of the added or replaced requirement. It is nil for a removal.
+	Written   *id.ServiceID
+	UpdatedAt time.Time
 }

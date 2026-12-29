@@ -82,6 +82,7 @@ type Storage interface {
 	AgentGrantAgents() ports.AgentGrantAgentReader
 	AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader
 	AgentDefinitions() ports.AgentDefinitionSnapshotReader
+	AgentServiceRequirements() ports.AgentServiceRequirementRepository
 	AgentGrants() ports.AgentGrantRepository
 	ServiceAccountLinks() ports.ServiceAccountLinkRepository
 	Services() ports.ThirdpartyOAuth2ProviderRepository
@@ -986,6 +987,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	).WithCapabilities(b.storage.Capabilities()).
 		WithServiceAccounts(b.storage.ServiceAccounts()).
 		WithServiceAccountLinks(b.storage.AgentServiceAccountLinks()).
+		WithServiceRequirements(b.storage.AgentServiceRequirements()).
 		WithWriteLock(b.storage.CapabilityModelWriteLock())
 
 	// Shared upstream JWKS adapter is required when token exchange, approval authentication,
