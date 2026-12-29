@@ -134,3 +134,26 @@ func GrantRevokedAttributes(agentID id.AgentID) map[string]any {
 		"revoked_at":  "2026-12-02T10:15:00.123456789Z",
 	}
 }
+
+// EventReference is one stored reference of an occurrence to a related object.
+type EventReference struct {
+	Type        string
+	ID          string
+	DisplayName string
+}
+
+// GrantRevokedAttributesWithReferences returns GrantRevokedAttributes with a references list in the
+// given order.
+func GrantRevokedAttributesWithReferences(agentID id.AgentID, references ...EventReference) map[string]any {
+	stored := make([]any, len(references))
+	for i, reference := range references {
+		stored[i] = map[string]any{
+			"type":         reference.Type,
+			"id":           reference.ID,
+			"display_name": reference.DisplayName,
+		}
+	}
+	attributes := GrantRevokedAttributes(agentID)
+	attributes["references"] = stored
+	return attributes
+}

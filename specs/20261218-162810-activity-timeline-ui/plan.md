@@ -383,32 +383,32 @@ precondition (ledger on, ledger off) → one `It` for each scenario. The `Descri
 `Label("built-frontend")`, so the dev mode excludes the scenarios. Each `It` has the comment
 `// Scenario USx.y from specs/20261218-162810-activity-timeline-ui/spec.md (User Story x)`.
 
-**Scenario Mapping** (Phase 2 adds the line of each `It`):
+**Scenario Mapping** (the last column is the line of the `It` in the test file):
 
-| Spec Scenario | Test Description | Data and means | Screenshots |
-|---|---|---|---|
-| US1.1 | `It("should show the Activity link and the revocation entry")` | Seeded revocation at `2026-12-02T10:15:00.123456Z` with three references | `activity_nav_link`, `activity_timeline_one_entry` |
-| US1.2 | `It("should show the empty state when the user has no activity")` | None | `activity_timeline_empty` |
-| US1.3 | `It("should show the title and the time only for an entry without references")` | Seeded revocation without references; no UUID in the list text | `activity_entry_without_references` |
-| US1.4 | `It("should show a display name with markup characters as plain text")` | Seeded reference name `<img src=x onerror=alert(1)>Analyst`; no `img` element in the list; no dialog event | `activity_entry_name_as_text` |
-| US1.5 | `It("should show the loading state until the first response arrives")` | Held first request | `activity_timeline_loading` |
-| US1.6 | `It("should show the timeline when the address is entered in a new tab")` | Seeded revocation; a new page of the same context | `activity_timeline_direct_address` |
-| US2.1 | `It("should hide the link and the page by default and send no activity request")` | Seeded revocation; request counter | `activity_hidden_page_not_found` |
-| US2.2 | `It("should switch the page on with the parameter and clean the address")` | `/delegations?feature.activity=on&ref=mail`; one navigation entry of the document; Back does not reach an address with the parameter | `activity_switched_on` |
-| US2.3 | `It("should keep the choice in a new tab of the same browser")` | Close the page, open a new page in the same context | `activity_choice_kept` |
-| US2.4 | `It("should switch the page off with the parameter and keep it off after a reload")` | Request counter | `activity_switched_off` |
-| US2.5 | `It("should not change the browser of another user")` | A second context for `fixtures.AnotherPrincipal()` | `activity_other_user_hidden` |
-| US2.6 | `It("should ignore other values, repeated parameters, and unknown names")` | The four addresses, first with the flag off, then with the flag on | `activity_ignored_flag_off`, `activity_ignored_flag_on` |
-| US3.1 | `It("should add older entries below and show the end of the history")` | 30 seeded revocations, one for each minute | `activity_first_page`, `activity_end_of_history` |
-| US3.2 | `It("should send one request when the control is activated two times")` | 30 seeded; held request for older activity; request counter | `activity_loading_older` |
-| US3.3 | `It("should keep at most 200 entries and send 8 requests")` | 201 seeded; request counter | `activity_limit_reached` |
-| US3.4 | `It("should keep the entries in place, move focus to the first new entry, and announce the result")` | 30 seeded; Tab and Enter keys; DOM node identity and position of entry 25 | `activity_focus_first_new_entry` |
-| US4.1 | `It("should show an error with a retry control when the first request fails")` | First request answered with `500` in the browser, then continued | `activity_first_request_failed`, `activity_first_request_retried` |
-| US4.2 | `It("should keep the entries when a request for older activity fails")` | 30 seeded; request for older activity answered with `500`, then continued | `activity_older_request_failed`, `activity_older_request_retried` |
-| US4.3 | `It("should show that activity is not available when the ledger is off")` | Broker with `domain_events.enabled: false`; request counter | `activity_not_available` |
-| US4.4 | `It("should ignore a response that arrives after the user left the page")` | Held first request, then `500` after the user selected "Agent Delegations" | `activity_left_page_no_error` |
-| US5.1 | `It("should work at viewport widths of 320 and 1024 CSS pixels")` | 30 seeded; viewport 320 pixels; scroll widths of the document, `<main>`, the footer area, and each entry; visible, uncut title, time, and names on each entry; "Load older activity" visible and activated to load all 30 entries; then viewport 1024 pixels, the Activity link, and the scroll width of the document | `activity_narrow_viewport`, `activity_navigation_1024` |
-| US5.2 | `It("should run no animation with the reduced-motion preference")` | 30 seeded; `EmulateMedia`; `document.getAnimations()` empty and visible loading text ("Loading activity" while the held first request is pending, "Loading older activity" while the held request for older activity is pending), plus `document.getAnimations()` empty after each response | `activity_reduced_motion_loading`, `activity_reduced_motion_loading_older` |
+| Spec Scenario | Test Description | Data and means | Screenshots | Line |
+|---|---|---|---|---|
+| US1.1 | `It("should show the Activity link and the revocation entry")` | Seeded revocation at `2026-12-02T10:15:00.123456Z` with three references | `activity_nav_link`, `activity_timeline_one_entry` | 136 |
+| US1.2 | `It("should show the empty state when the user has no activity")` | None | `activity_timeline_empty` | 165 |
+| US1.3 | `It("should show the title and the time only for an entry without references")` | Seeded revocation without references; no UUID in the list text | `activity_entry_without_references` | 177 |
+| US1.4 | `It("should show a display name with markup characters as plain text")` | Seeded reference name `<img src=x onerror=alert(1)>Analyst`; no `img` element in the list; no dialog event | `activity_entry_name_as_text` | 192 |
+| US1.5 | `It("should show the loading state until the first response arrives")` | Held first request | `activity_timeline_loading` | 213 |
+| US1.6 | `It("should show the timeline when the address is entered in a new tab")` | Seeded revocation; a new page of the same context | `activity_timeline_direct_address` | 230 |
+| US2.1 | `It("should hide the link and the page by default and send no activity request")` | Seeded revocation; request counter | `activity_hidden_page_not_found` | 257 |
+| US2.2 | `It("should switch the page on with the parameter and clean the address")` | `/delegations?feature.activity=on&ref=mail`; one navigation entry of the document; Back does not reach an address with the parameter | `activity_switched_on` | 268 |
+| US2.3 | `It("should keep the choice in a new tab of the same browser")` | Close the page, open a new page in the same context | `activity_choice_kept` | 292 |
+| US2.4 | `It("should switch the page off with the parameter and keep it off after a reload")` | Request counter | `activity_switched_off` | 307 |
+| US2.5 | `It("should not change the browser of another user")` | A second context for `fixtures.AnotherPrincipal()` | `activity_other_user_hidden` | 321 |
+| US2.6 | `It("should ignore other values, repeated parameters, and unknown names")` | The four addresses, first with the flag off, then with the flag on | `activity_ignored_flag_off`, `activity_ignored_flag_on` | 344 |
+| US3.1 | `It("should add older entries below and show the end of the history")` | 30 seeded revocations, one for each minute | `activity_first_page`, `activity_end_of_history` | 377 |
+| US3.2 | `It("should send one request when the control is activated two times")` | 30 seeded; held request for older activity; request counter | `activity_loading_older` | 393 |
+| US3.3 | `It("should keep at most 200 entries and send 8 requests")` | 201 seeded; request counter | `activity_limit_reached` | 414 |
+| US3.4 | `It("should keep the entries in place, move focus to the first new entry, and announce the result")` | 30 seeded; Tab and Enter keys; DOM node identity and position of entry 25 | `activity_focus_first_new_entry` | 430 |
+| US4.1 | `It("should show an error with a retry control when the first request fails")` | First request answered with `500` in the browser, then continued | `activity_first_request_failed`, `activity_first_request_retried` | 458 |
+| US4.2 | `It("should keep the entries when a request for older activity fails")` | 30 seeded; request for older activity answered with `500`, then continued | `activity_older_request_failed`, `activity_older_request_retried` | 478 |
+| US4.3 | `It("should show that activity is not available when the ledger is off")` | Broker with `domain_events.enabled: false`; request counter | `activity_not_available` | 528 |
+| US4.4 | `It("should ignore a response that arrives after the user left the page")` | Held first request, then `500` after the user selected "Agent Delegations" | `activity_left_page_no_error` | 499 |
+| US5.1 | `It("should work at viewport widths of 320 and 1024 CSS pixels")` | 30 seeded; viewport 320 pixels; scroll widths of the document, `<main>`, the footer area, and each entry; visible, uncut title, time, and names on each entry; "Load older activity" visible and activated to load all 30 entries; then viewport 1024 pixels, the Activity link, and the scroll width of the document | `activity_narrow_viewport`, `activity_navigation_1024` | 564 |
+| US5.2 | `It("should run no animation with the reduced-motion preference")` | 30 seeded; `EmulateMedia`; `document.getAnimations()` empty and visible loading text ("Loading activity" while the held first request is pending, "Loading older activity" while the held request for older activity is pending), plus `document.getAnimations()` empty after each response | `activity_reduced_motion_loading`, `activity_reduced_motion_loading_older` | 586 |
 
 **Red Phase Requirements**: As in the plan template. No `XIt`, `PIt`, or `Skip()`. Assertions
 target the address, the navigation, visible text, roles, focus, the number of entries, and the

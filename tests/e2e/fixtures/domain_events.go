@@ -14,6 +14,13 @@ func DomainEventConfig(connectionURL string, enabled bool) *ports.Config {
 		Postgres: ports.PostgresConfig{ConnectionURL: connectionURL},
 		Timeouts: ports.StorageTimeouts{Read: 5 * time.Second, Write: 5 * time.Second},
 	}
+	SetDomainEventLedger(cfg, enabled)
+	SetTraceResponseEnabled(cfg, true)
+	return cfg
+}
+
+// SetDomainEventLedger sets explicit ledger settings on the configuration.
+func SetDomainEventLedger(cfg *ports.Config, enabled bool) {
 	cfg.DomainEvents = ports.DomainEventsConfig{
 		Enabled:      enabled,
 		WriteTimeout: time.Second,
@@ -23,6 +30,4 @@ func DomainEventConfig(connectionURL string, enabled bool) *ports.Config {
 			BatchSize: 1000,
 		},
 	}
-	SetTraceResponseEnabled(cfg, true)
-	return cfg
 }
