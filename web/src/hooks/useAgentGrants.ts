@@ -9,7 +9,6 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { isAxiosError } from 'axios';
 import type {
   AgentDetail,
   ThirdpartyService,
@@ -17,6 +16,7 @@ import type {
   UserGrant,
 } from '../types/consent';
 import { consentApi } from '../services/api/consent';
+import { isApiError } from '../services/api/client';
 import { extractApiError } from '../utils/api';
 
 interface UseAgentGrantsState {
@@ -104,7 +104,7 @@ export function useAgentGrants(
         sessionExpired: false,
       });
     } catch (err: unknown) {
-      if (isAxiosError(err) && err.response?.data?.error === 'session_expired') {
+      if (isApiError(err) && err.code === 'session_expired') {
         setState({
           agent: null,
           services: [],
@@ -118,7 +118,7 @@ export function useAgentGrants(
       }
 
       let errorMessage: string;
-      if (isAxiosError(err) && err.response?.status === 404) {
+      if (isApiError(err) && err.status === 404) {
         errorMessage = 'Agent not found';
       } else {
         errorMessage = extractApiError(err, 'Failed to load agent details');

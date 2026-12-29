@@ -13,6 +13,10 @@ import axios, {
 } from 'axios';
 import type { ApiError } from '../../types/consent';
 
+function firstText(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string' && value !== '');
+}
+
 /**
  * Create and configure the axios instance with interceptors.
  */
@@ -103,49 +107,28 @@ function createApiClient(): AxiosInstance {
           } as ApiError & { retryable: boolean });
         }
 
-        // Normalize structured backend error bodies while preserving HTTP status
-        if (data && typeof data === 'object' && !Array.isArray(data)) {
-          const body = data as unknown as Record<string, unknown>;
-          const code =
-            typeof body.code === 'string' && body.code
-              ? body.code
-              : typeof body.error === 'string' && body.error
-                ? body.error
-                : 'HTTP_ERROR';
-          const message =
-            typeof body.message === 'string' && body.message
-              ? body.message
-              : typeof body.error_description === 'string' && body.error_description
-                ? body.error_description
-                : error.message || 'An unexpected error occurred';
-          return Promise.reject({
-            ...body,
-            status,
-            code,
-            message,
-          } as ApiError);
-        }
+        const body: Record<string, unknown> =
+          data && typeof data === 'object' && !Array.isArray(data) ? { ...data } : {};
+        const apiError: ApiError = {
+          ...body,
+          status,
+          code: firstText(body.code, body.error) ?? 'UNKNOWN_ERROR',
+          message:
+            firstText(body.message, body.error, error.message) ??
+            'An unexpected error occurred',
+        };
+        return Promise.reject(apiError);
       }
 
       // Network error or no response (timeout, connection refused, etc.)
-      if (!error.response) {
-        const networkError: ApiError & { retryable: boolean } = {
-          status: 0,
-          code: 'NETWORK_ERROR',
-          message:
-            'Unable to connect to server. Please check your internet connection.',
-          retryable: true,
-        };
-        return Promise.reject(networkError);
-      }
-
-      // Generic error fallback
-      const genericError: ApiError = {
-        status: error.response?.status || 500,
-        code: 'UNKNOWN_ERROR',
-        message: error.message || 'An unexpected error occurred',
+      const networkError: ApiError & { retryable: boolean } = {
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message:
+          'Unable to connect to server. Please check your internet connection.',
+        retryable: true,
       };
-      return Promise.reject(genericError);
+      return Promise.reject(networkError);
     },
   );
 

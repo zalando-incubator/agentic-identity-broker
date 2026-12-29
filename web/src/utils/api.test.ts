@@ -1,17 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import axios from 'axios';
 import { extractApiError } from './api';
 
 describe('extractApiError', () => {
-  it('returns response.data.message from AxiosError', () => {
-    const err = new axios.AxiosError('request failed');
-    err.response = { data: { message: 'Not authorized' }, status: 403 } as never;
-    expect(extractApiError(err, 'fallback')).toBe('Not authorized');
+  it('returns the message of an ApiError', () => {
+    const err = { status: 400, code: 'bad_request', message: 'Not valid' };
+    expect(extractApiError(err, 'fallback')).toBe('Not valid');
   });
 
-  it('returns fallback when AxiosError has no message in response', () => {
-    const err = new axios.AxiosError('request failed');
-    err.response = { data: {}, status: 500 } as never;
+  it('returns fallback when the ApiError message is empty', () => {
+    const err = { status: 500, code: 'SERVER_ERROR', message: '' };
     expect(extractApiError(err, 'default error')).toBe('default error');
   });
 

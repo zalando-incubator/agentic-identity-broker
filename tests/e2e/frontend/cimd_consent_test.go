@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"context"
+	"net/url"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
@@ -135,6 +136,36 @@ var _ = Describe("CIMD Consent UI", func() {
 			err = consentPage.TakeScreenshot(ctx, "cimd_cs003_localhost_warning")
 			Expect(err).NotTo(HaveOccurred())
 		})
+	})
+
+	// Scenario 5.5 from specs/028-cimd-support/spec.md
+	It("should ask the user to restart the flow when the authorization session has expired", func() {
+		past := time.Now().Add(-time.Hour)
+		expiredToken, err := GetTestServer().App().SessionTokenService.Create(&sessiontoken.AuthorizationSessionClaims{
+			AgentID:     cimdAgent.ID,
+			Principal:   id.Principal(fixtures.DefaultPrincipal().String()),
+			OriginalURL: "/oauth2/authorize?client_id=https://cimd-example.com/client_metadata.json",
+			CIMDMetadata: &ports.SessionCIMDMetadata{
+				ClientID:     "https://cimd-example.com/client_metadata.json",
+				ClientName:   "CIMD Test Client",
+				RedirectURIs: []string{"https://cimd-example.com/callback"},
+			},
+			IssuedAt:  past,
+			ExpiresAt: past,
+		})
+		Expect(err).NotTo(HaveOccurred(), "Failed to create expired authorization session token")
+
+		Expect(consentPage.Navigate(ctx, "/agents/"+cimdAgent.ID.String()+"?session_token="+url.QueryEscape(expiredToken))).To(Succeed())
+
+		Eventually(func() (string, error) {
+			return consentPage.GetErrorMessage(ctx)
+		}).WithTimeout(10 * time.Second).Should(And(
+			ContainSubstring("Please go back and restart the authorization flow."),
+			ContainSubstring("Go back"),
+			Not(ContainSubstring("Try again")),
+		))
+
+		Expect(consentPage.TakeScreenshot(ctx, "cimd_authorization_session_expired")).To(Succeed())
 	})
 
 	// CS-004: CIMDAdvancedDetails component — expandable details panel

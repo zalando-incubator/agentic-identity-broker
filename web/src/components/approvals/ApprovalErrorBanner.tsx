@@ -8,6 +8,8 @@
  * - not_found: Approval doesn't exist
  * - network_error: Connection issues
  * - server_error: Backend failure
+ * - invalid_pattern: The approval scope was rejected
+ * - invalid_request: The server did not accept the request
  */
 
 import type { ApprovalErrorCode } from '../../types/approval';
@@ -69,6 +71,12 @@ const ERROR_CONFIG: Record<
       'This approval scope does not cover the request being reviewed. Adjust the scope and try again.',
     retryable: false,
     icon: '✎',
+  },
+  INVALID_REQUEST: {
+    title: 'Invalid Request',
+    description: 'The server could not accept this request.',
+    retryable: false,
+    icon: '⚠',
   },
 };
 

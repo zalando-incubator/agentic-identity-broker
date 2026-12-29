@@ -108,4 +108,5 @@ export type ApprovalErrorCode =
   | 'NOT_FOUND'
   | 'NETWORK_ERROR'
   | 'SERVER_ERROR'
-  | 'INVALID_PATTERN';
+  | 'INVALID_PATTERN'
+  | 'INVALID_REQUEST';

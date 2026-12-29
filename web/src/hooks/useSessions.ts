@@ -9,9 +9,9 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { isAxiosError } from 'axios';
 import type { SessionSummary } from '../services/api/sessions';
 import { sessionsApi } from '../services/api/sessions';
+import { isApiError } from '../services/api/client';
 import { extractApiError } from '../utils/api';
 
 interface UseSessionsState {
@@ -84,7 +84,7 @@ export function useSessions(): UseSessionsReturn {
       return sessions;
     } catch (err: unknown) {
       let errorMessage: string;
-      if (isAxiosError(err) && err.response?.status === 404) {
+      if (isApiError(err) && err.status === 404) {
         errorMessage = 'No sessions found';
       } else {
         errorMessage = extractApiError(err, 'Failed to load OAuth2 sessions');

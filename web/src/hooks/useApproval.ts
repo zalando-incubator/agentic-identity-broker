@@ -52,6 +52,7 @@ function mapHttpStatusToErrorCode(
   if (status === 404) return 'NOT_FOUND';
   if (!status || status === 0) return 'NETWORK_ERROR';
   if (code === 'invalid_pattern' || status === 422) return 'INVALID_PATTERN';
+  if (status === 400) return 'INVALID_REQUEST';
   return 'SERVER_ERROR';
 }
 

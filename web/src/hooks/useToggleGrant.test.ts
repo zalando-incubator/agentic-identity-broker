@@ -4,7 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import axios from 'axios';
 import { useToggleGrant } from './useToggleGrant';
 import { consentApi } from '../services/api/consent';
 import type { UserGrant, GrantResult } from '../types/consent';
@@ -83,10 +82,11 @@ describe('useToggleGrant', () => {
   });
 
   it('should handle submission error', async () => {
-    const errorResponse = new axios.AxiosError('Bad Request');
-    errorResponse.response = { status: 400, data: { message: 'Invalid request' } } as never;
-
-    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue(errorResponse);
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 400,
+      code: 'invalid request',
+      message: 'Invalid request',
+    });
 
     const { result } = renderHook(() => useToggleGrant(agentId));
 
@@ -112,18 +112,14 @@ describe('useToggleGrant', () => {
   });
 
   it('should handle validation errors', async () => {
-    const errorResponse = new axios.AxiosError('Unprocessable Entity');
-    errorResponse.response = {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
       status: 422,
-      data: {
-        message: 'Validation failed',
-        details: {
-          granted_permission_sets: ['At least one entry required'],
-        },
+      code: 'validation_failed',
+      message: 'Validation failed',
+      details: {
+        granted_permission_sets: ['At least one entry required'],
       },
-    } as never;
-
-    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue(errorResponse);
+    });
 
     const { result } = renderHook(() => useToggleGrant(agentId));
 

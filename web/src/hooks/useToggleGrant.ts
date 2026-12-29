@@ -9,12 +9,12 @@
  */
 
 import { useState, useCallback } from 'react';
-import { isAxiosError } from 'axios';
 import type {
   CreateOrUpdateGrantRequest,
   GrantResult,
 } from '../types/consent';
 import { consentApi } from '../services/api/consent';
+import { isApiError } from '../services/api/client';
 import { extractApiError } from '../utils/api';
 
 interface UseToggleGrantState {
@@ -113,10 +113,8 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
       } catch (err: unknown) {
         let errorMessage = extractApiError(err, 'Failed to update grant');
 
-        if (isAxiosError(err) && err.response?.data?.details) {
-          const details = Object.entries(
-            err.response.data.details as Record<string, string[]>,
-          )
+        if (isApiError(err) && err.details) {
+          const details = Object.entries(err.details)
             .map(([field, errors]) => `${field}: ${errors.join(', ')}`)
             .join('; ');
           errorMessage = `Validation error: ${details}`;

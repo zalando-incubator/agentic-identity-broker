@@ -5,8 +5,7 @@
  * Includes caching layer for GET requests to reduce network load.
  */
 
-import { isAxiosError } from 'axios';
-import { apiClient } from './client';
+import { apiClient, isApiError } from './client';
 import { apiCache } from './cache';
 import { isSafeRedirectUrl } from '../../utils/validation';
 import type {
@@ -247,7 +246,7 @@ export class ConsentApiService {
     try {
       await apiClient.delete(`/consent/agents/${agentId}/grants`);
     } catch (err) {
-      if (isAxiosError(err) && err.response?.status === 404) {
+      if (isApiError(err) && err.status === 404) {
         throw new Error('Grant not found — it may have already been revoked');
       }
       throw err;

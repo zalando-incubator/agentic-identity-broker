@@ -60,6 +60,28 @@ describe('ApprovalReviewPage', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it('keeps actions available and offers no retry after an invalid request', () => {
+    render(
+      <ApprovalReviewPage
+        approval={approval}
+        submitting={false}
+        errorCode="INVALID_REQUEST"
+        errorMessage="params_pattern must be an object"
+        approveResult={null}
+        denyResult={null}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid Request');
+    expect(screen.getByRole('alert')).toHaveTextContent('params_pattern must be an object');
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^approve$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^deny$/i })).toBeEnabled();
+  });
+
   it('keeps the scope editable after the server rejects the pattern', async () => {
     const user = userEvent.setup();
     const onApprove = vi.fn().mockResolvedValue(undefined);
