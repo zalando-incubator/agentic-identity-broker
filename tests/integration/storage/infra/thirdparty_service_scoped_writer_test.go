@@ -17,10 +17,6 @@ import (
 )
 
 var (
-	credentialColumns = []string{
-		"client_id", "client_secret_encrypted", "token_endpoint_auth_method", "credential_source",
-		"credential_source_transitioned", "client_registration", "credential_changed_at",
-	}
 	configurationColumns = []string{
 		"display_name", "canonical_id", "icon_svg", "oauth2_flavor", "issuer_uri", "enable_discovery", "metadata_url",
 		"token_endpoint", "authorize_endpoint", "scopes", "authorization_params", "labels", "annotations",
