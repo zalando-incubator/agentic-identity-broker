@@ -244,23 +244,23 @@ Skipped. There is no new entity.
 
 ### Documentation
 
-- [ ] T049 [P] Add one section to `docs/guides/manage-agents-and-services.md`: the five operations with one example, the effect of the first and the last requirement, the full replacement for requirements that depend on each other, a self-grant that becomes stale, and reading the current state before a request is repeated after `500` or `504`; keep it end-user documentation (API-005)
-- [ ] T050 [P] Compare `ARCHITECTURE.md`, `internal/ports/AGENTS.md`, and the new ADR with the final code and correct differences (Principle II)
+- [X] T049 [P] Add one section to `docs/guides/manage-agents-and-services.md`: the five operations with one example, the effect of the first and the last requirement, the full replacement for requirements that depend on each other, a self-grant that becomes stale, and reading the current state before a request is repeated after `500` or `504`; keep it end-user documentation (API-005)
+- [X] T050 [P] Compare `ARCHITECTURE.md`, `internal/ports/AGENTS.md`, and the new ADR with the final code and correct differences (Principle II)
 
 ### Design Phase Verification [MANDATORY]
 
-- [ ] T051 Verify that each task in `specs/20261222-090335-agent-service-requirements/tasks.md` traces to a requirement, scenario, or binding constraint, and that no unrelated correction is in the diff (Feature Scope)
-- [ ] T052 Verify the glossary in `ARCHITECTURE.md`, the unchanged `examples/config/` and `migrations/`, the approval in plan.md, and the journeys in spec.md (Principles V, VII, IX, X, XIV; API-006)
+- [X] T051 Verify that each task in `specs/20261222-090335-agent-service-requirements/tasks.md` traces to a requirement, scenario, or binding constraint, and that no unrelated correction is in the diff (Feature Scope)
+- [X] T052 Verify the glossary in `ARCHITECTURE.md`, the unchanged `examples/config/` and `migrations/`, the approval in plan.md, and the journeys in spec.md (Principles V, VII, IX, X, XIV; API-006)
 
 ### Implementation Phase Verification [MANDATORY]
 
-- [ ] T053 Verify that the responses match `api/admin/openapi.yaml` for all five operations, including headers, and that `docs/api/` needs no change because it covers only the End-User API (Principles IV, X)
-- [ ] T054 Verify in `internal/domain/agents/`, `internal/adapters/`, and `internal/app/` that the rules are in the domain, the handler calls no driven port, wiring is only in the builder, and unit tests use focused port fakes (Principles VI, IX, XII)
-- [ ] T055 Verify in `internal/adapters/http/routing/admin.go` that the new routes use the administrator boundary, and in the new code that no secret is decrypted, no failed check is ignored, and no cryptography is added (Principles I, III; SR-001 to SR-003)
-- [ ] T056 Apply the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; verify that the exception of T020 is the only amendment, that no lint check is suppressed, and that `docs/reference/telemetry.md` is current (Principle XV)
-- [ ] T057 Verify that the 24 `It()` blocks in `tests/e2e/agent_service_requirements*_test.go` each map to one scenario with a comment, without skips or pending markers, and changed only in fixtures during implementation (Principles VIII, XIII)
-- [ ] T058 Follow `specs/20261222-090335-agent-service-requirements/quickstart.md`, including the manual check, and correct the guide where it differs from the result
-- [ ] T059 Run `just verify` from the root `justfile` and report every failure or skipped step (CONTRIBUTING.md)
+- [X] T053 Verify that the responses match `api/admin/openapi.yaml` for all five operations, including headers, and that `docs/api/` needs no change because it covers only the End-User API (Principles IV, X)
+- [X] T054 Verify in `internal/domain/agents/`, `internal/adapters/`, and `internal/app/` that the rules are in the domain, the handler calls no driven port, wiring is only in the builder, and unit tests use focused port fakes (Principles VI, IX, XII)
+- [X] T055 Verify in `internal/adapters/http/routing/admin.go` that the new routes use the administrator boundary, and in the new code that no secret is decrypted, no failed check is ignored, and no cryptography is added (Principles I, III; SR-001 to SR-003)
+- [X] T056 Apply the review checklists of `coding-standards/LOGGING.md` and `coding-standards/OPENTELEMETRY.md`; verify that the exception of T020 is the only amendment, that no lint check is suppressed, and that `docs/reference/telemetry.md` is current (Principle XV)
+- [X] T057 Verify that the 24 `It()` blocks in `tests/e2e/agent_service_requirements*_test.go` each map to one scenario with a comment, without skips or pending markers, and changed only in fixtures during implementation (Principles VIII, XIII)
+- [X] T058 Follow `specs/20261222-090335-agent-service-requirements/quickstart.md`, including the manual check, and correct the guide where it differs from the result
+- [X] T059 Run `just verify` from the root `justfile` and report every failure or skipped step (CONTRIBUTING.md)
 
 ---
 

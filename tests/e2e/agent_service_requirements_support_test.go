@@ -177,21 +177,31 @@ func (e *requirementEnv) send(method, path string, body any, prefer ...string) c
 }
 
 // sendAs makes no assertion, so parallel requests can call it from their goroutines.
+// requirementClient waits longer than the shared test client. The broker applies parallel changes of
+// one agent one after the other, so the last of many waits for all others.
+var requirementClient = &http.Client{Timeout: time.Minute}
+
 func (e *requirementEnv) sendAs(principal, method, path string, body any, prefer ...string) (capabilityResponse, error) {
 	var reader io.Reader
-	headers := map[string]string{}
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return capabilityResponse{}, err
 		}
 		reader = bytes.NewReader(raw)
-		headers["Content-Type"] = "application/json"
+	}
+	req, err := http.NewRequest(method, e.admin.BaseURL()+path, reader)
+	if err != nil {
+		return capabilityResponse{}, err
+	}
+	req.Header.Set("X-Remote-User", principal)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if len(prefer) > 0 {
-		headers["Prefer"] = prefer[0]
+		req.Header.Set("Prefer", prefer[0])
 	}
-	resp, err := e.admin.DirectRequest(method, path, principal, headers, reader)
+	resp, err := requirementClient.Do(req)
 	if err != nil {
 		return capabilityResponse{}, err
 	}
