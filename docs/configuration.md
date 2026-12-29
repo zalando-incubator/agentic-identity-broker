@@ -541,11 +541,14 @@ Examples are in `examples/config/`:
 
 The broker completes active requests during graceful shutdown:
 
-1. On `SIGTERM` or `SIGINT`, health status becomes `shutting_down`.
-2. New requests return HTTP 503 Service Unavailable.
-3. Active requests can complete until `server.shutdown.timeout`.
-4. After the timeout, the broker closes remaining connections.
-5. The process exits.
+1. On `SIGTERM` or `SIGINT`, both servers stop listening. New connections are refused.
+2. Active requests can complete until `server.shutdown.timeout`.
+3. The process exits. Requests still active at the timeout are dropped, and the exit code is 1.
+
+A proxy in front of the broker must stop routing to it before the signal arrives, or requests fail.
+On Kubernetes, the Helm chart delays the signal with `preStopSleepSeconds`. If you raise
+`server.shutdown.timeout`, also raise the chart's `terminationGracePeriodSeconds`. It must cover
+both.
 
 **Example:**
 
