@@ -42,6 +42,7 @@ const sidebars = {
       label: 'Guides',
       items: [
         'guides/manage-agents-and-services',
+        'guides/view-your-activity',
         'guides/configure-authentication',
         'guides/operate-oauth2-server-modes',
         'guides/token-exchange-gateway',

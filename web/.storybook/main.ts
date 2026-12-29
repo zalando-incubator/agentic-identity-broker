@@ -9,6 +9,7 @@ const config: StorybookConfig = {
   stories: [
     '../src/design-system/**/*.mdx',
     '../src/design-system/**/*.stories.@(js|jsx|ts|tsx)',
+    '../src/components/activity/**/*.stories.@(ts|tsx)',
   ],
   addons: [
     '@storybook/addon-a11y',          // Accessibility testing
