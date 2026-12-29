@@ -276,7 +276,7 @@ Vary: Prefer
     "service_id": "880e8400-e29b-41d4-a716-446655440011",
     "service_name": "Jira",
     "requirement_type": "mandatory",
-    "required_scopes": [],
+    "required_scopes": null,
     "require_all_scopes": true
   },
   "service_requirements": [
@@ -290,7 +290,7 @@ Vary: Prefer
       "service_id": "880e8400-e29b-41d4-a716-446655440011",
       "service_name": "Jira",
       "requirement_type": "mandatory",
-      "required_scopes": [],
+      "required_scopes": null,
       "require_all_scopes": true
     }
   ]
@@ -317,7 +317,7 @@ Vary: Prefer
     "service_id": "880e8400-e29b-41d4-a716-446655440011",
     "service_name": "Jira",
     "requirement_type": "mandatory",
-    "required_scopes": [],
+    "required_scopes": null,
     "require_all_scopes": true
   },
   "service_requirements": [

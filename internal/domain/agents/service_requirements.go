@@ -58,15 +58,7 @@ func (s *Service) WithServiceRequirements(repository ports.AgentServiceRequireme
 
 // ListServiceRequirements returns the agent's requirements in their stored order.
 func (s *Service) ListServiceRequirements(ctx context.Context, agentRef string) ([]storage.ServiceRequirement, error) {
-	agentID, err := s.resolveExistingID(ctx, agentRef)
-	if err != nil {
-		return nil, err
-	}
-	return s.storedServiceRequirements(ctx, agentID)
-}
-
-func (s *Service) storedServiceRequirements(ctx context.Context, agentID id.AgentID) ([]storage.ServiceRequirement, error) {
-	agent, err := s.serviceRequirements.GetWithStoredRequirements(ctx, agentID)
+	agent, err := s.resolveExisting(ctx, agentRef)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +67,7 @@ func (s *Service) storedServiceRequirements(ctx context.Context, agentID id.Agen
 
 // GetServiceRequirement returns the agent's requirement for one service.
 func (s *Service) GetServiceRequirement(ctx context.Context, agentRef, serviceRef string) (*storage.ServiceRequirement, error) {
-	agentID, err := s.resolveExistingID(ctx, agentRef)
+	agent, err := s.resolveExisting(ctx, agentRef)
 	if err != nil {
 		return nil, err
 	}
@@ -83,15 +75,11 @@ func (s *Service) GetServiceRequirement(ctx context.Context, agentRef, serviceRe
 	if err != nil {
 		return nil, err
 	}
-	requirements, err := s.storedServiceRequirements(ctx, agentID)
-	if err != nil {
-		return nil, err
-	}
-	index := requirementIndex(requirements, serviceID)
+	index := requirementIndex(agent.ServiceRequirements, serviceID)
 	if index < 0 {
 		return nil, serviceRequirementNotFound("GetServiceRequirement")
 	}
-	return &requirements[index], nil
+	return &agent.ServiceRequirements[index], nil
 }
 
 // AddServiceRequirement adds a requirement for the referenced service in the last position. It
@@ -134,19 +122,16 @@ func (s *Service) RemoveServiceRequirement(ctx context.Context, agentRef, servic
 	})
 }
 
-// resolveExistingID resolves a reference to an agent that exists. ResolveID accepts any UUID.
-func (s *Service) resolveExistingID(ctx context.Context, reference string) (id.AgentID, error) {
+// resolveExisting loads the agent that a UUID or a canonical ID names.
+func (s *Service) resolveExisting(ctx context.Context, reference string) (*storage.Agent, error) {
 	agentID, err := id.ParseAgentID(reference)
 	if err != nil {
-		return s.ResolveID(ctx, reference)
+		return s.getByCanonicalID(ctx, reference)
 	}
 	if agentID.IsZero() {
-		return id.AgentID{}, storage.NewStorageError("ResolveExistingID", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
+		return nil, storage.NewStorageError("ResolveAgent", storage.ErrorKindNotFound, ports.ErrNotFound, "agent not found")
 	}
-	if _, err := s.repo.Get(ctx, agentID); err != nil {
-		return id.AgentID{}, err
-	}
-	return agentID, nil
+	return s.repo.Get(ctx, agentID)
 }
 
 // decideServiceRequirement applies the rules of the single requirement to the current set.
@@ -156,10 +141,11 @@ type decideServiceRequirement = func(ctx context.Context, serviceID id.ServiceID
 // reported first, and then runs the change. Once the agent is resolved, an error is a
 // ServiceRequirementError.
 func (s *Service) changeServiceRequirements(ctx context.Context, agentRef, serviceRef string, bodyServiceRef *string, decide decideServiceRequirement) (*ServiceRequirementChange, error) {
-	agentID, err := s.resolveExistingID(ctx, agentRef)
+	agent, err := s.resolveExisting(ctx, agentRef)
 	if err != nil {
 		return nil, err
 	}
+	agentID := agent.ID
 	serviceID, err := s.requirementTarget(ctx, serviceRef, bodyServiceRef)
 	if err != nil {
 		return nil, &ServiceRequirementError{AgentID: agentID, Err: err}

@@ -48,7 +48,7 @@ The lock and the read are two statements. Under `READ COMMITTED`, the second sta
 
 **Decision**: Keep `agents.service_requirements`. The write is `UPDATE agents SET service_requirements = $2, updated_at = $3 WHERE id = $1`. An empty resulting set is stored as SQL `NULL`, which is what a full replacement without the field stores. There is no migration.
 
-A written requirement always stores `required_scopes` as an array, never as JSON `null`. A full agent write without a scope list stores `null`, today and after this feature (FR-021). Such a requirement stays as it is until a targeted request changes it, and responses show it as `null`, as the full agent representation does. `null` equals an empty list (FR-007), so a client that sends the object back changes nothing.
+A written requirement always stores `required_scopes` as an array, never as JSON `null`. A full agent write without a scope list stores `null`, today and after this feature (FR-021). Such a requirement stays as it is until a targeted request changes it. Responses show each empty list as `null`, as `GET /api/agents/{agent-id}` does. `null` equals an empty list (FR-007), so a client that sends the object back changes nothing.
 
 **Rationale**: The set is small, it is always read with the agent, and service deletion already protects it through the GIN index. `030-normalize-protected-resources` normalized a child because it needed uniqueness across all services. A service requirement needs uniqueness only inside one agent, and the aggregate enforces that.
 

@@ -121,23 +121,15 @@ func (h requirementAudit) Handle(ctx context.Context, record slog.Record) error 
 	return h.agentAuditCapture.Handle(ctx, record)
 }
 
-func (f *requirementFixture) GetWithStoredRequirements(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
-	agent, err := f.repo.Get(ctx, agentID)
-	if err != nil {
-		return nil, err
-	}
-	// Storage keeps the difference between an empty and an absent scope list, a copy does not.
-	agent.ServiceRequirements = slices.Clone(f.repo.agents[agentID].ServiceRequirements)
-	return agent, nil
-}
-
 // WithLockedServiceRequirements stores the write in the agent repository of the fixture.
 func (f *requirementFixture) WithLockedServiceRequirements(ctx context.Context, agentID id.AgentID,
 	change func(context.Context, *storage.Agent) (*storage.ServiceRequirementsWrite, error)) error {
-	current, err := f.GetWithStoredRequirements(ctx, agentID)
+	current, err := f.repo.Get(ctx, agentID)
 	if err != nil {
 		return err
 	}
+	// The locked read keeps the difference between an empty and an absent scope list, a copy does not.
+	current.ServiceRequirements = slices.Clone(f.repo.agents[agentID].ServiceRequirements)
 	write, err := change(ctx, current)
 	if err != nil || write == nil {
 		return err
@@ -246,25 +238,25 @@ func TestReadServiceRequirements(t *testing.T) {
 	assert.Empty(t, f.steps, "reads take no lock")
 }
 
-func TestReadServiceRequirements_KeepsStoredScopeLists(t *testing.T) {
+func TestReadServiceRequirements_LoadsTheAgentOnce(t *testing.T) {
 	f, ctx := newRequirementFixture(t), context.Background()
-	empty := f.requirement(f.github)
-	absent := storage.ServiceRequirement{ServiceID: f.slack, RequirementType: storage.RequirementTypeOptional}
-	f.repo.agents[f.agent.ID].ServiceRequirements = []storage.ServiceRequirement{empty, absent}
+	loads := 0
+	f.repo.getFn = func(_ context.Context, agentID id.AgentID) (*storage.Agent, error) {
+		loads++
+		return f.repo.agents[agentID].Copy(), nil
+	}
 
-	requirements, err := f.svc.ListServiceRequirements(ctx, f.agent.ID.String())
+	_, err := f.svc.ListServiceRequirements(ctx, f.agent.ID.String())
 	require.NoError(t, err)
-	assert.Equal(t, []storage.ServiceRequirement{empty, absent}, requirements)
-	requirement, err := f.svc.GetServiceRequirement(ctx, f.agent.ID.String(), f.github.String())
+	assert.Equal(t, 1, loads)
+	_, err = f.svc.GetServiceRequirement(ctx, f.agent.ID.String(), f.github.String())
 	require.NoError(t, err)
-	assert.Equal(t, empty, *requirement)
+	assert.Equal(t, 2, loads)
 
-	// GetWithServiceAccountLinks keeps the existing Agent.Copy behavior on GET /api/agents/{agent-id}.
-	agent, err := f.svc.GetWithServiceAccountLinks(ctx, f.agent.ID)
+	// The lookup by canonical ID returns the agent, so there is no load by UUID.
+	_, err = f.svc.ListServiceRequirements(ctx, "release-bot")
 	require.NoError(t, err)
-	require.Len(t, agent.ServiceRequirements, 2)
-	assert.Nil(t, agent.ServiceRequirements[0].RequiredScopes)
-	assert.Nil(t, agent.ServiceRequirements[1].RequiredScopes)
+	assert.Equal(t, 2, loads)
 }
 
 func requireErrorKind(t *testing.T, err error, kind storage.ErrorKind) {

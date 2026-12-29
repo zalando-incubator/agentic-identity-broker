@@ -25,11 +25,12 @@ The paths use the existing administrator boundary, matching the existing `/api/a
 - Unknown members are ignored, so an object from a `GET` response can be sent back, including `service_name`.
 - An omitted or `null` `required_scopes` is an empty list. An omitted `require_all_scopes` is `false`.
 - On `PUT`, an omitted or `null` `service_id` is accepted. Any other value must resolve to the service in the path.
+- Any other explicit `null` is a wrong member type. This applies to `requirement_type`, `require_all_scopes`, each element of `required_scopes`, and `service_id` on `POST`.
 
 ## Responses
 
 - `service_requirements` is always an array, in stored order.
-- A requirement has the same members and values as in the full agent representation. This includes `required_scopes: null`, which a full agent write without a scope list stores. A client can send such an object back.
+- A requirement has the same members and values as in the full agent representation. An empty scope list is always returned as `required_scopes: null`, as `GET /api/agents/{agent-id}` returns it. A client can send such an object back.
 - The responses use the new schema `AgentServiceRequirement`. The existing `ServiceRequirement` schema permits only UUIDs and no `null` scope list, and it does not change.
 - With `Prefer: reference-id=canonical`, each `service_id` is the canonical ID, or the UUID if the service has none. The response then has `Preference-Applied: reference-id=canonical`. Successful responses always have `Vary: Prefer`.
 - `Location` always uses UUIDs.

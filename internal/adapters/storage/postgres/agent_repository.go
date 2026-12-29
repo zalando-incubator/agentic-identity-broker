@@ -405,17 +405,7 @@ func (r *AgentRepository) Create(ctx context.Context, agent *storage.Agent) (err
 
 // Get retrieves an agent entity by ID from PostgreSQL.
 // Returns StorageError with Kind=NotFound if agent not found.
-func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (*storage.Agent, error) {
-	agent, err := r.GetWithStoredRequirements(ctx, agentID)
-	if err != nil {
-		return nil, err
-	}
-	return agent.Copy(), nil
-}
-
-// GetWithStoredRequirements implements ports.AgentServiceRequirementRepository. A copy of the agent
-// does not keep the difference between an empty and a null scope list.
-func (r *AgentRepository) GetWithStoredRequirements(ctx context.Context, agentID id.AgentID) (_ *storage.Agent, err error) {
+func (r *AgentRepository) Get(ctx context.Context, agentID id.AgentID) (_ *storage.Agent, err error) {
 	ctx, endSpan := startStorageSpan(ctx, "storage.get.agent", "GetAgent")
 	defer func() { endSpan(err) }()
 
@@ -501,7 +491,7 @@ func (r *AgentRepository) GetWithStoredRequirements(ctx context.Context, agentID
 	}
 	agent.ClientURIs = uris
 
-	return agent, nil
+	return agent.Copy(), nil
 }
 
 // ListByPermissionSet returns the agents whose permission_sets declare permissionSetID.

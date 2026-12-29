@@ -119,15 +119,19 @@ func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, erro
 	if parsed, err := id.ParseAgentID(value); err == nil {
 		return parsed, nil
 	}
-	repo, ok := s.repo.(ports.AgentCanonicalIDRepository)
-	if !ok {
-		return id.AgentID{}, storage.NewStorageError("ResolveAgentID", storage.ErrorKindNotFound, nil, "agent not found")
-	}
-	agent, err := repo.GetByCanonicalID(ctx, value)
+	agent, err := s.getByCanonicalID(ctx, value)
 	if err != nil {
 		return id.AgentID{}, err
 	}
 	return agent.ID, nil
+}
+
+func (s *Service) getByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error) {
+	repo, ok := s.repo.(ports.AgentCanonicalIDRepository)
+	if !ok {
+		return nil, storage.NewStorageError("ResolveAgentID", storage.ErrorKindNotFound, nil, "agent not found")
+	}
+	return repo.GetByCanonicalID(ctx, canonicalID)
 }
 
 // Create validates and persists a new agent. When clientID is nil, the agent has no

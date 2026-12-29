@@ -99,6 +99,17 @@ var _ = Describe("Agent service requirements", func() {
 						"conflict", "the agent already has a requirement for this service")
 				})
 			}
+
+			By("checking the body before the conflict and before the agent")
+			for _, body := range []map[string]any{
+				{"service_id": "github-prod", "requirement_type": nil},
+				{"service_id": "github-prod", "requirement_type": "optional", "required_scopes": []any{nil}},
+			} {
+				for _, resp := range []capabilityResponse{env.add(env.triageBot, body), env.set("unknown-agent", "github-prod", body)} {
+					expectRequirementError(resp, http.StatusBadRequest, "invalid request body",
+						"request body must be one JSON object of at most 64 KiB with valid member types")
+				}
+			}
 		})
 
 		// Scenario 1.4 from specs/20261222-090335-agent-service-requirements/spec.md (User Story 1)

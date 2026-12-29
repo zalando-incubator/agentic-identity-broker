@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -268,6 +269,10 @@ func TestAddServiceRequirementBodyLimits(t *testing.T) {
 	for name, body := range map[string]string{
 		"empty": "", "not JSON": "{", "null": "null", "array": "[]", "string": `"x"`, "two values": "{}{}",
 		"wrong member type":         `{"service_id":"github","required_scopes":"repo"}`,
+		"null service_id":           `{"service_id":null,"requirement_type":"mandatory"}`,
+		"null requirement_type":     `{"service_id":"github","requirement_type":null}`,
+		"null scope":                `{"service_id":"github","requirement_type":"optional","required_scopes":[null]}`,
+		"null after a valid scope":  `{"service_id":"github","requirement_type":"optional","required_scopes":["repo",null]}`,
 		"null require_all_scopes":   `{"service_id":"github","requirement_type":"mandatory","require_all_scopes":null}`,
 		"string require_all_scopes": `{"service_id":"github","requirement_type":"mandatory","require_all_scopes":"true"}`,
 		"leading vertical tab":      "\v{\"service_id\":\"github\",\"requirement_type\":\"mandatory\"}",
@@ -314,7 +319,6 @@ func TestServiceRequirementErrorResponses(t *testing.T) {
 		{name: "add, agent", method: http.MethodPost, body: body, err: errMissingAgent, status: 404, code: "agent not found", message: "agent not found"},
 		{name: "add, service", method: http.MethodPost, body: body, err: errMissingService, status: 400, code: "validation failed", message: "service github not found"},
 		{name: "add, no service", method: http.MethodPost, body: "{}", err: errMissingService, status: 400, code: "validation failed", message: "service_id is required"},
-		{name: "add, null service", method: http.MethodPost, body: `{"service_id":null}`, err: errMissingService, status: 400, code: "validation failed", message: "service_id is required"},
 		{name: "add, empty service", method: http.MethodPost, body: `{"service_id":""}`, err: errMissingService, status: 400, code: "validation failed", message: "service_id is required"},
 		{name: "add, present", method: http.MethodPost, body: body, err: errPresent, status: 409, code: "conflict", message: "the agent already has a requirement for this service"},
 		{name: "add, rule", method: http.MethodPost, body: body, err: rule, status: 400, code: "validation failed", message: "scope admin not found in service GitHub"},
@@ -352,6 +356,8 @@ func TestServiceRequirementEmptyReferences(t *testing.T) {
 func TestServiceRequirementServerFailures(t *testing.T) {
 	const detail = "PRIVATE_STORAGE_DETAIL"
 	timeout := storage.NewStorageError("Op", storage.ErrorKindTimeout, context.DeadlineExceeded, detail)
+	// AgentRepository.GetByCanonicalID reports a timeout in this form.
+	wrappedDeadline := storage.NewStorageError("Op", storage.ErrorKindConnection, fmt.Errorf("query: %w", context.DeadlineExceeded), detail)
 	outage := storage.NewStorageError("Op", storage.ErrorKindConnection, errors.New(detail), detail)
 	for _, tt := range []struct {
 		name   string
@@ -361,6 +367,8 @@ func TestServiceRequirementServerFailures(t *testing.T) {
 		kind   string
 	}{
 		{name: "timeout", err: timeout, status: http.StatusGatewayTimeout, code: "operation timed out", kind: "timeout"},
+		{name: "timeout as connection failure", err: wrappedDeadline, status: http.StatusGatewayTimeout, code: "operation timed out", kind: "timeout"},
+		{name: "bare timeout", err: context.DeadlineExceeded, status: http.StatusGatewayTimeout, code: "operation timed out", kind: "timeout"},
 		{name: "connection", err: outage, status: http.StatusInternalServerError, code: "internal server error", kind: "connection"},
 		{name: "other", err: errors.New(detail), status: http.StatusInternalServerError, code: "internal server error", kind: "unknown"},
 	} {
@@ -456,6 +464,8 @@ func TestSetServiceRequirementRequest(t *testing.T) {
 
 	for _, bad := range []string{
 		"[]",
+		`{"requirement_type":null}`,
+		`{"requirement_type":"optional","required_scopes":[null]}`,
 		`{"requirement_type":"mandatory","require_all_scopes":null}`,
 		"\v{\"requirement_type\":\"mandatory\"}",
 	} {

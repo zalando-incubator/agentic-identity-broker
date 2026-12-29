@@ -97,21 +97,45 @@ func bodyServiceNotFound(reference string) *requirementRequestError {
 	return &requirementRequestError{http.StatusBadRequest, requirementServiceNotFound, "validation failed", message}
 }
 
-// serviceRequirementBody holds the JSON members of POST and PUT requests. A null service_id on PUT
-// and a null scope list are equal to omitted ones; require_all_scopes is a non-nullable boolean.
-type serviceRequirementBody struct {
-	ServiceID        *string        `json:"service_id"`
-	RequirementType  string         `json:"requirement_type"`
-	RequiredScopes   []string       `json:"required_scopes"`
-	RequireAllScopes jsontext.Value `json:"require_all_scopes"`
+// nonNull rejects an explicit null, which decodes into the zero value of a plain Go type.
+type nonNull[T any] struct{ value T }
+
+func (n *nonNull[T]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	if decoder.PeekKind() == 'n' {
+		return errRequirementBody
+	}
+	return jsonv2.UnmarshalDecode(decoder, &n.value)
+}
+
+// serviceRequirementMembers holds the JSON members that POST and PUT share. A null scope list is
+// equal to an omitted one.
+type serviceRequirementMembers struct {
+	RequirementType  nonNull[string]   `json:"requirement_type"`
+	RequiredScopes   []nonNull[string] `json:"required_scopes"`
+	RequireAllScopes nonNull[bool]     `json:"require_all_scopes"`
+}
+
+type serviceRequirementAddBody struct {
+	ServiceID nonNull[string] `json:"service_id"`
+	serviceRequirementMembers
+}
+
+// serviceRequirementSetBody accepts a null service_id, which is equal to an omitted one.
+type serviceRequirementSetBody struct {
+	ServiceID *string `json:"service_id"`
+	serviceRequirementMembers
 }
 
 // requirement has no service ID. The domain resolves the reference.
-func (b *serviceRequirementBody) requirement() storage.ServiceRequirement {
+func (b *serviceRequirementMembers) requirement() storage.ServiceRequirement {
+	var scopes []string
+	for _, scope := range b.RequiredScopes {
+		scopes = append(scopes, scope.value)
+	}
 	return storage.ServiceRequirement{
-		RequirementType:  storage.RequirementType(b.RequirementType),
-		RequiredScopes:   b.RequiredScopes,
-		RequireAllScopes: b.RequireAllScopes.Kind() == 't',
+		RequirementType:  storage.RequirementType(b.RequirementType.value),
+		RequiredScopes:   scopes,
+		RequireAllScopes: b.RequireAllScopes.value,
 	}
 }
 
@@ -166,8 +190,8 @@ func (h *AgentServiceRequirementsHandler) Get(w http.ResponseWriter, r *http.Req
 
 // Add handles POST /api/agents/{agent-id}/service-requirements.
 func (h *AgentServiceRequirementsHandler) Add(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeServiceRequirement(w, r)
-	if err != nil {
+	var body serviceRequirementAddBody
+	if err := decodeServiceRequirement(w, r, &body); err != nil {
 		h.fail(w, r, addRequirement, err)
 		return
 	}
@@ -176,10 +200,7 @@ func (h *AgentServiceRequirementsHandler) Add(w http.ResponseWriter, r *http.Req
 		h.fail(w, r, addRequirement, err)
 		return
 	}
-	var serviceRef string
-	if body.ServiceID != nil {
-		serviceRef = *body.ServiceID
-	}
+	serviceRef := body.ServiceID.value
 	httpmiddleware.FinalizeRequestSecurityContext(r.Context())
 	change, err := h.agents.AddServiceRequirement(r.Context(), agentRef, serviceRef, body.requirement())
 	if errors.Is(err, ports.ErrRequiredServiceNotFound) {
@@ -191,8 +212,8 @@ func (h *AgentServiceRequirementsHandler) Add(w http.ResponseWriter, r *http.Req
 
 // Set handles PUT /api/agents/{agent-id}/service-requirements/{service-id}.
 func (h *AgentServiceRequirementsHandler) Set(w http.ResponseWriter, r *http.Request) {
-	body, err := decodeServiceRequirement(w, r)
-	if err != nil {
+	var body serviceRequirementSetBody
+	if err := decodeServiceRequirement(w, r, &body); err != nil {
 		h.fail(w, r, setRequirement, err)
 		return
 	}
@@ -248,19 +269,16 @@ func references(r *http.Request) (agentRef, serviceRef string, err error) {
 	return agentRef, serviceRef, nil
 }
 
-func decodeServiceRequirement(w http.ResponseWriter, r *http.Request) (*serviceRequirementBody, error) {
+// decodeServiceRequirement decodes the request body into body, a pointer to one of the body types.
+func decodeServiceRequirement(w http.ResponseWriter, r *http.Request, body any) error {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxServiceRequirementBody))
 	if err != nil || jsontext.Value(raw).Kind() != '{' {
-		return nil, errRequirementBody
+		return errRequirementBody
 	}
-	var body serviceRequirementBody
-	if err := jsonv2.Unmarshal(raw, &body); err != nil {
-		return nil, errRequirementBody
+	if err := jsonv2.Unmarshal(raw, body); err != nil {
+		return errRequirementBody
 	}
-	if len(body.RequireAllScopes) > 0 && body.RequireAllScopes.Kind() != 't' && body.RequireAllScopes.Kind() != 'f' {
-		return nil, errRequirementBody
-	}
-	return &body, nil
+	return nil
 }
 
 // present converts requirements in order, with canonical references when the request prefers them.
@@ -326,10 +344,11 @@ func (h *AgentServiceRequirementsHandler) fail(w http.ResponseWriter, r *http.Re
 	}
 	kind := storage.ErrorKindUnknown
 	var storageErr *storage.StorageError
-	if errors.As(err, &storageErr) {
-		kind = storageErr.Kind
-	} else if errors.Is(err, context.DeadlineExceeded) {
+	// Some repositories report a deadline as a connection failure, so its cause decides first.
+	if errors.Is(err, context.DeadlineExceeded) {
 		kind = storage.ErrorKindTimeout
+	} else if errors.As(err, &storageErr) {
+		kind = storageErr.Kind
 	}
 	h.logger.ErrorContext(r.Context(), "service requirement request failed", "operation", operation, "error_kind", kind)
 	status, code := http.StatusInternalServerError, "internal server error"

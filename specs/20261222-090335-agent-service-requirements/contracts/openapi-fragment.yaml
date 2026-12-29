@@ -291,8 +291,8 @@ components:
           items:
             type: string
           description: |
-            OAuth2 scopes the agent requires from this service, in their stored order. `null` and an
-            empty list have the same meaning. `null` occurs if a full agent write omitted the list.
+            OAuth2 scopes the agent requires from this service, in their stored order. An empty
+            scope list is returned as `null`, matching `GET /api/agents/{agent-id}`.
           example: [repo]
         require_all_scopes:
           type: boolean
