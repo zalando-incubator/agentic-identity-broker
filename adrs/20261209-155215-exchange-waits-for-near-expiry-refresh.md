@@ -32,7 +32,7 @@ The broker cannot tell which providers invalidate the previous token.
   - A token that expires during the wait is never returned. The exchange then waits for the refresh or returns its error, as an exchange that finds an expired token does.
   - After a committed provider rejection, the exchange returns the re-authentication error ([046-observed-refresh-token-rejection](046-observed-refresh-token-rejection.md)).
 - **Report a shorter `expires_in`.** For a session with a usable refresh token, the exchange reports `expires_in` as the remaining lifetime minus `token_refresh.lookahead_duration`. It reports `0` when it returns a token that is already inside the window. A cache that honours `expires_in` then stops using a token before any exchange can refresh it, on every replica.
-- **The End-User API stays at `2.3.0`.** `expires_in` keeps its documented purpose: it tells the caller how long to use the token. The route, response shape, and status codes don't change. [044-service-specific-session-recovery-url](044-service-specific-session-recovery-url.md) kept the version for a change of this kind.
+- **The End-User API takes a patch bump, to `3.3.2`.** Only the description of `expires_in` changes. It keeps its documented purpose: it tells the caller how long to use the token. The route, response shape, and status codes don't change.
 - **Every service.** The broker applies this to every service. There is no per-service setting.
 - **Turning the wait off.** `token_refresh.exchange_wait: 0` restores the background refresh. `expires_in` follows the rule above either way.
 

@@ -32,9 +32,9 @@ ginkgo -v --label-filter="!performance" --focus="Proactive Token Refresh" ./test
 
 | Scenario | What the test observes | Pass condition |
 |---|---|---|
-| US1-S1 | Two due sessions, one healthy session, one background slot, and a gated provider | Each exchange returns its stored valid token. The second due refresh is dropped with one WARN `session.oauth2.proactive_refresh_dropped` event. The healthy exchange causes no upstream call. |
-| US1-S2 | Session expires in +2 min; token endpoint gated with `WithTokenResponseGate` | `200` with the **old** token **while** the gate is closed and exactly one refresh request has been recorded. After `release()`, the stored `AccessTokenExpiresAt` moves forward (`Eventually`), and a second exchange returns the new token with no second upstream request. |
-| US1-S3 | Gate closed with a refresh in flight; second exchange | Second `200` with the old token while the gate is closed; the upstream request count stays at 1 before and after `release()` |
+| US1-S1 | Two due sessions, one healthy session, one background slot, and a gated provider | The exchange that holds the slot waits. The other two return their stored valid tokens without waiting, the due one with `expires_in` `0`. The second due refresh is dropped with one WARN `session.oauth2.proactive_refresh_dropped` event. The healthy exchange causes no upstream call. |
+| US1-S2 | Session expires in +2 min | `200` with the **new** token after exactly one refresh request. `expires_in` is the new lifetime minus the lookahead, and the stored `AccessTokenExpiresAt` has moved forward. |
+| US1-S3 | Gate closed with a refresh in flight; second exchange | Neither exchange answers while the gate is closed. After `release()`, both return `200` with the new token; the upstream request count stays at 1 |
 | US2-S1 | Access token expired, refresh token valid | `200` with the refreshed token; exactly one upstream call and one INFO `session.oauth2.token_refreshed` event after commit with `session_id` and `triggered_by=on-demand` |
 | US2-S2 | Both tokens expired | `400 invalid_grant` with recovery `error_uri`, zero upstream calls, and one ERROR `session.oauth2.refresh_failed` event with `session_id` and `triggered_by=on-demand` |
 | US2-S3 | Provider answers `invalid_grant` | `400` re-auth error, stored ciphertext and expiry unchanged, and one ERROR `session.oauth2.refresh_failed` event with `session_id` and `triggered_by=on-demand` |

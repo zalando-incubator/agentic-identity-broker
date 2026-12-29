@@ -201,7 +201,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.update.user_grant`](#storageupdateuser_grant) | Client | `storage` | Yes | Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist. |
 | [`tokenexchange.access_evaluation`](#tokenexchangeaccess_evaluation) | Internal | `tokenexchange` | Yes | Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token. |
 | [`tokenexchange.exchange`](#tokenexchangeexchange) | Internal | `tokenexchange` | Yes | RFC 8693 token exchange request in the broker. |
-| [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead. |
+| [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it when it has expired. When it expires within the refresh lookahead, starts a background refresh and waits for it for at most `token_refresh.exchange_wait`. |
 | [`tokenexchange.impersonation`](#tokenexchangeimpersonation) | Internal | `tokenexchange` | Yes | RFC 8693 impersonation request in the broker. |
 | [`tokenexchange.impersonation.opa_evaluate`](#tokenexchangeimpersonationopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request. |
 | [`tokenexchange.resolve_agent_grant`](#tokenexchangeresolve_agent_grant) | Internal | `tokenexchange` | Yes | Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential. |
@@ -2497,7 +2497,7 @@ Started in `internal/adapters/http/enduser/oauth2_token.go`.
 
 ### tokenexchange.get_valid_access_token
 
-Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.
+Returns the access token of the session. Refreshes it when it has expired. When it expires within the refresh lookahead, starts a background refresh and waits for it for at most `token_refresh.exchange_wait`.
 
 Started in `internal/domain/tokenexchange/service.go`.
 

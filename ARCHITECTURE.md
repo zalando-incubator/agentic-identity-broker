@@ -1615,6 +1615,8 @@ Non-functional requirements remain in the [success criteria](specs/20261118-1259
 
 **End-User API 3.3.1** changes descriptions only. The text by policy type covers the type `cel+opa`, whose CEL stage answers as `cel` and whose OPA stage answers as `opa`. Paths, schemas, statuses and examples are unchanged. The user confirmed it on 2026-12-23; [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) records the decision.
 
+**End-User API 3.3.2** changes one description only. `expires_in` in a token exchange response is how long the caller may use the token: for a session that can refresh, the remaining lifetime minus the refresh lookahead. Paths, schemas, statuses and examples are unchanged ([20261209-155215-exchange-waits-for-near-expiry-refresh](adrs/20261209-155215-exchange-waits-for-near-expiry-refresh.md)).
+
 **End-User API 2.1.0 (Feature 055)** adds the approved Feature 055 contract on top of `2.0.0`: virtual scopes, protected consent continuation, requested-service coverage and the additive service-session detail read. Changing the recovery `error_uri` target to the service page stays within its documented recovery purpose. [20261106-141214-service-session-recovery-return](adrs/20261106-141214-service-session-recovery-return.md) and [20261106-141214-virtual-service-scopes](adrs/20261106-141214-virtual-service-scopes.md) record those decisions.
 
 The broker's external integrations have distinct owners:
