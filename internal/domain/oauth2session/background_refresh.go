@@ -141,10 +141,6 @@ func (p *backgroundRefresher) refresh(key string, principal id.Principal, servic
 	}
 	span.SetAttributes(attribute.String("oauth2.refresh.outcome", "failed"))
 	p.failed.Add(refreshCtx, 1, metric.WithAttributes(p.trigger, serviceAttr, attribute.String("failure_detail", string(metadata.Detail()))))
-	if errors.Is(err, errClientIDInvalidationAudited) {
-		// The credential_source_failed record reports this failure.
-		return
-	}
 	level := slog.LevelError
 	switch metadata.Kind() {
 	case KindProvider, KindSession, KindConfiguration, KindCanceled:
