@@ -206,6 +206,10 @@ func TestSessionSweepRequestBoundsAndConfiguredDefaults(t *testing.T) {
 	}{
 		{"built-in defaults", oauth2session.DefaultConfig(), 5 * time.Minute, 100, 24 * time.Hour},
 		{"configured defaults", oauth2session.Config{RefreshLookahead: 17 * time.Minute, SweepDefaultPageSize: 7, SweepKeepAliveInterval: 6 * time.Hour}, 17 * time.Minute, 7, 6 * time.Hour},
+		{"application configuration", oauth2session.NewConfigFromPorts(ports.ThirdPartyOAuth2Config{}, ports.TokenRefreshConfig{
+			LookaheadDuration: 17 * time.Minute,
+			Sweep:             ports.TokenRefreshSweepConfig{DefaultPageSize: 7, KeepAliveInterval: 6 * time.Hour},
+		}, ""), 17 * time.Minute, 7, 6 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSweepFixture(t)
