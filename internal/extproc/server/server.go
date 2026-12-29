@@ -462,7 +462,7 @@ func (s *Server) Process(stream extprocv3.ExternalProcessor_ProcessServer) error
 		case *extprocv3.ProcessingRequest_ResponseBody:
 			if listing != nil {
 				listing.recorder.Write(msg.ResponseBody.GetBody())
-				if msg.ResponseBody.GetEndOfStream() {
+				if msg.ResponseBody.GetEndOfStream() || listing.recorder.Ready() {
 					finishListing(true)
 				}
 			}

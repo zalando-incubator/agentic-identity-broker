@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -103,8 +104,10 @@ func (c *modelClient) ask(ctx context.Context, document []byte) modelResult {
 	ctx, cancel := context.WithTimeout(ctx, c.settings.RequestTimeout)
 	defer cancel()
 	result := c.exchange(ctx, document)
-	// A response can arrive in time and its validation can end too late.
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	// A response can arrive in time and its validation can end too late, before the context timer
+	// cancels ctx.
+	deadline, hasDeadline := ctx.Deadline()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || (ctx.Err() == nil && hasDeadline && !time.Now().Before(deadline)) {
 		return c.failed(StatusTimeout, "", result.sent)
 	}
 	return result

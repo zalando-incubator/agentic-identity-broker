@@ -124,7 +124,7 @@ func validateAssessmentEndpoint(endpoint string, allowHTTP bool) []string {
 	}
 	parsed, err := url.ParseRequestURI(endpoint)
 	// ParseRequestURI reads a fragment as a part of the path.
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || strings.Contains(endpoint, "#") {
+	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || strings.Contains(endpoint, "#") {
 		return []string{field + " must be an absolute HTTP(S) URL with a host and no user information or fragment"}
 	}
 	if parsed.Scheme == "http" && !allowHTTP {

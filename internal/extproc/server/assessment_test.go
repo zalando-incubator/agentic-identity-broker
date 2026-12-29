@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -61,16 +62,17 @@ func TestAssessment_ListingLifecycle(t *testing.T) {
 		responses []*extprocv3.ProcessingRequest
 		want      string
 	}{
-		"complete":             {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "New"},
-		"end in trailers":      {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, false), trailers}, "New"},
-		"interrupted":          {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, false)}, ""},
-		"no body":              {list, []*extprocv3.ProcessingRequest{emptyHeaders}, ""},
-		"error status":         {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(map[string]string{":status": "500", "content-type": "text/event-stream"}), responseBodyMessage(event, true)}, ""},
-		"other version":        {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.Replace(event, `"2.0"`, `"1.0"`, 1), true)}, ""},
-		"error with a result":  {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.Replace(event, `"result":`, `"error":{"code":-32603,"message":"failed"},"result":`, 1), true)}, ""},
-		"no response":          {list, nil, "Old"},
-		"other method":         {`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plain"}}`, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "Old"},
-		"batch with a listing": {"[" + list + "]", []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "Old"},
+		"complete":                      {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "New"},
+		"complete event on open stream": {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, false)}, "New"},
+		"end in trailers":               {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(map[string]string{":status": "200", "content-type": "application/json"}), responseBodyMessage(toolsListing("New"), false), trailers}, "New"},
+		"interrupted":                   {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.TrimSuffix(event, "\n"), false)}, ""},
+		"no body":                       {list, []*extprocv3.ProcessingRequest{emptyHeaders}, ""},
+		"error status":                  {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(map[string]string{":status": "500", "content-type": "text/event-stream"}), responseBodyMessage(event, true)}, ""},
+		"other version":                 {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.Replace(event, `"2.0"`, `"1.0"`, 1), true)}, ""},
+		"error with a result":           {list, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(strings.Replace(event, `"result":`, `"error":{"code":-32603,"message":"failed"},"result":`, 1), true)}, ""},
+		"no response":                   {list, nil, "Old"},
+		"other method":                  {`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plain"}}`, []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "Old"},
+		"batch with a listing":          {"[" + list + "]", []*extprocv3.ProcessingRequest{responseHeadersMessage(eventStreamHeaders), responseBodyMessage(event, true)}, "Old"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -95,6 +97,66 @@ func TestAssessment_ListingLifecycle(t *testing.T) {
 			assert.Contains(t, h.modelRequests()[0], tt.want)
 		})
 	}
+}
+
+type channelProcessStream struct {
+	extprocv3.ExternalProcessor_ProcessServer
+	ctx context.Context
+	in  chan *extprocv3.ProcessingRequest
+	out chan *extprocv3.ProcessingResponse
+}
+
+func (s *channelProcessStream) Context() context.Context { return s.ctx }
+
+func (s *channelProcessStream) Recv() (*extprocv3.ProcessingRequest, error) {
+	message, ok := <-s.in
+	if !ok {
+		return nil, io.EOF
+	}
+	return message, nil
+}
+
+func (s *channelProcessStream) Send(response *extprocv3.ProcessingResponse) error {
+	s.out <- response
+	return nil
+}
+
+func TestAssessment_OpenEventStreamInstallsListingBeforeClose(t *testing.T) {
+	h := newAssessmentHarness(t, modeGuidance, nil)
+	stream := &channelProcessStream{
+		ctx: context.Background(),
+		in:  make(chan *extprocv3.ProcessingRequest),
+		out: make(chan *extprocv3.ProcessingResponse),
+	}
+	done := make(chan error, 1)
+	go func() { done <- h.server.Process(stream) }()
+
+	send := func(message *extprocv3.ProcessingRequest) *extprocv3.ProcessingResponse {
+		stream.in <- message
+		return <-stream.out
+	}
+
+	send(h.headersMessage("drive"))
+	send(requestBodyMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	send(responseHeadersMessage(eventStreamHeaders))
+	event := "event: message\ndata: " + toolsListing("Streamed") + "\n\n"
+	chunkResp := send(responseBodyMessage(event, false))
+	assert.Equal(t, event, string(chunkResp.GetResponseBody().GetResponse().GetBodyMutation().GetStreamedResponse().GetBody()))
+
+	// While the SSE stream is still open without EndOfStream, a subsequent call sees the definition.
+	assert.True(t, h.call("share", `{"to":"a"}`).waits())
+	require.Len(t, h.modelRequests(), 1)
+	assert.Contains(t, h.modelRequests()[0], "Streamed")
+
+	// Trailing keepalive chunks pass through unchanged and do not clear the installed definition.
+	keepalive := send(responseBodyMessage(": keepalive\n\n", false))
+	assert.Equal(t, ": keepalive\n\n", string(keepalive.GetResponseBody().GetResponse().GetBodyMutation().GetStreamedResponse().GetBody()))
+	close(stream.in)
+	require.NoError(t, <-done)
+
+	assert.True(t, h.call("share", `{"to":"b"}`).waits())
+	require.Len(t, h.modelRequests(), 2)
+	assert.Contains(t, h.modelRequests()[1], "Streamed")
 }
 
 func TestAssessment_APageRemovesAnUnusableDefinition(t *testing.T) {

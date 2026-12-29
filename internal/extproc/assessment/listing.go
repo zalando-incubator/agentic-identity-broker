@@ -21,6 +21,8 @@ const (
 
 var errUnusableListing = errors.New("tools/list response is not usable")
 
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 // toolDefinition is a tool as its server listed it. The server controls each field.
 type toolDefinition struct {
 	name        string
@@ -74,18 +76,37 @@ func parseListing(contentType string, body []byte, requestID any, paged bool) (l
 // eventData returns the data of each event of a server-sent event stream. A blank line ends an
 // event, thus an event that the end of the stream cuts off is not an event.
 func eventData(stream []byte) [][]byte {
-	stream = bytes.ReplaceAll(stream, []byte("\r\n"), []byte("\n"))
-	stream = bytes.ReplaceAll(stream, []byte("\r"), []byte("\n"))
+	stream = bytes.TrimPrefix(stream, utf8BOM)
 	var events [][]byte
+	for {
+		data, consumed, ok := nextEvent(stream)
+		if !ok {
+			return events
+		}
+		events = append(events, data)
+		stream = stream[consumed:]
+	}
+}
+
+func nextEvent(stream []byte) ([]byte, int, bool) {
 	var data []byte
 	started := false
-	for line := range bytes.Lines(stream) {
-		line = bytes.TrimSuffix(line, []byte("\n"))
+	offset := 0
+	for offset < len(stream) {
+		end := bytes.IndexAny(stream[offset:], "\r\n")
+		if end < 0 {
+			return nil, 0, false
+		}
+		line := stream[offset : offset+end]
+		next := offset + end + 1
+		if stream[offset+end] == '\r' && next < len(stream) && stream[next] == '\n' {
+			next++
+		}
+		offset = next
 		if len(line) == 0 {
 			if started {
-				events = append(events, data)
+				return data, offset, true
 			}
-			data, started = nil, false
 			continue
 		}
 		value, isData := bytes.CutPrefix(line, []byte("data:"))
@@ -98,7 +119,7 @@ func eventData(stream []byte) [][]byte {
 		data = append(data, bytes.TrimPrefix(value, []byte(" "))...)
 		started = true
 	}
-	return events
+	return nil, 0, false
 }
 
 // isResponse reports whether document answers the request with requestID. A request of the server
@@ -223,6 +244,9 @@ type ListingRecorder struct {
 	body        []byte
 	contentType string
 	usable      bool
+	eventStream bool
+	scanned     int
+	ready       bool
 	tooLarge    bool
 }
 
@@ -234,11 +258,13 @@ func newListingRecorder(store *Store, request ListingRequest, limit int) *Listin
 func (r *ListingRecorder) Headers(status, contentType, contentEncoding string) {
 	r.contentType = contentType
 	r.usable = status == statusOK && (contentEncoding == "" || strings.EqualFold(contentEncoding, "identity"))
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	r.eventStream = err == nil && mediaType == contentTypeEvents
 }
 
 // Write copies one chunk of the response body.
 func (r *ListingRecorder) Write(chunk []byte) {
-	if r.tooLarge || !r.usable {
+	if r.tooLarge || !r.usable || r.ready {
 		return
 	}
 	if len(chunk) > r.limit-len(r.body) {
@@ -246,7 +272,26 @@ func (r *ListingRecorder) Write(chunk []byte) {
 		return
 	}
 	r.body = append(r.body, chunk...)
+	if !r.eventStream || !bytes.ContainsAny(chunk, "\r\n") {
+		return
+	}
+	if r.scanned == 0 && bytes.HasPrefix(r.body, utf8BOM) {
+		r.scanned = len(utf8BOM)
+	}
+	for !r.ready {
+		data, consumed, ok := nextEvent(r.body[r.scanned:])
+		if !ok {
+			return
+		}
+		r.scanned += consumed
+		if isResponse(data, r.request.RequestID) {
+			r.ready = true
+		}
+	}
 }
+
+// Ready reports whether an event-stream listing already has the complete response event.
+func (r *ListingRecorder) Ready() bool { return r.ready }
 
 // finish applies the listing to the store. complete is false if the response ended early.
 func (r *ListingRecorder) finish(complete bool) ListingResult {

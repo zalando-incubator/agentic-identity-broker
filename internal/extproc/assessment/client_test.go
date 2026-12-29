@@ -223,6 +223,22 @@ func TestClient_Deadline(t *testing.T) {
 		assert.True(t, result.sent)
 	})
 
+	t.Run("answers validated past the deadline", func(t *testing.T) {
+		client := newTestClient(t, "http://decisions.example", func(c *config.AssessmentConfig) { c.RequestTimeout = 2 * time.Millisecond })
+		client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			deadline, ok := r.Context().Deadline()
+			require.True(t, ok)
+			for time.Now().Before(deadline) {
+				time.Sleep(100 * time.Microsecond)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(journeyResponse)), Request: r}, nil
+		})
+		result := client.ask(context.Background(), []byte("{}"))
+		assert.Equal(t, newAssessment(StatusTimeout, client.settings.Questions), result.assessment)
+		assert.Empty(t, result.reason)
+		assert.True(t, result.sent)
+	})
+
 	t.Run("canceled call", func(t *testing.T) {
 		double := newDecisionDouble(t, beforeHeaders)
 		ctx, cancel := context.WithCancel(context.Background())

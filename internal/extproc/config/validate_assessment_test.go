@@ -74,6 +74,9 @@ func TestValidateAssessment_AcceptsValidValues(t *testing.T) {
 		"endpoint with an escaped number sign": func(_ *testing.T, c *config.Config) {
 			c.Authorization.Assessment.Endpoint = "https://gateway.example.com/v1/decisions%23test"
 		},
+		"IPv6 endpoint": func(_ *testing.T, c *config.Config) {
+			c.Authorization.Assessment.Endpoint = "https://[::1]:8443/v1/decisions"
+		},
 		"credential with a trailing newline": func(t *testing.T, c *config.Config) {
 			c.Authorization.Assessment.CredentialFile = writeCredential(t, "synthetic-token\n")
 		},
@@ -117,6 +120,8 @@ func TestValidateAssessment_RejectsInvalidValues(t *testing.T) {
 		{"tool approvals disabled", func(_ *testing.T, c *config.Config) { c.ToolApprovals.Enabled = false }, "requires tool_approvals.enabled"},
 		{"missing endpoint", set(func(a *config.AssessmentConfig) { a.Endpoint = "" }), prefix + "endpoint must not be empty"},
 		{"relative endpoint", set(func(a *config.AssessmentConfig) { a.Endpoint = "/v1/decisions" }), prefix + "endpoint must be an absolute"},
+		{"endpoint with port and no host", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://:8443/v1/decisions" }), prefix + "endpoint must be an absolute"},
+		{"endpoint with empty IPv6 host", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://[]/v1/decisions" }), prefix + "endpoint must be an absolute"},
 		{"endpoint with user information", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://user:synthetic@gateway.example.com/" }), prefix + "endpoint must be an absolute"},
 		{"endpoint with a fragment", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://gateway.example.com/v1/decisions#test" }), prefix + "endpoint must be an absolute"},
 		{"endpoint with an empty fragment", set(func(a *config.AssessmentConfig) { a.Endpoint = "https://gateway.example.com/v1/decisions#" }), prefix + "endpoint must be an absolute"},

@@ -37,6 +37,9 @@ func TestParseListing_Framing(t *testing.T) {
 		"one event":                    {"text/event-stream", "event: message\ndata: " + body + "\n\n", json.Number("7"), true},
 		"CRLF":                         {"text/event-stream; charset=utf-8", "event: message\r\ndata: " + body + "\r\n\r\n", json.Number("7"), true},
 		"CR":                           {"text/event-stream", "event: message\rdata: " + body + "\r\r", json.Number("7"), true},
+		"UTF-8 BOM":                    {"text/event-stream", "\xef\xbb\xbfdata: " + body + "\n\n", json.Number("7"), true},
+		"UTF-8 BOM before event line":  {"text/event-stream", "\xef\xbb\xbf\r\nevent: message\r\ndata: " + body + "\r\n\r\n", json.Number("7"), true},
+		"two UTF-8 BOMs":               {"text/event-stream", "\xef\xbb\xbf\xef\xbb\xbfdata: " + body + "\n\n", json.Number("7"), false},
 		"CRLF and no final blank line": {"text/event-stream", "event: message\r\ndata: " + body + "\r\n", json.Number("7"), false},
 		"event without a line ending":  {"text/event-stream", "data: " + body, json.Number("7"), false},
 		"event without a blank line":   {"text/event-stream", "data: " + body + "\n", json.Number("7"), false},
@@ -179,6 +182,39 @@ func TestListingRecorder_UnusableResponses(t *testing.T) {
 			assert.Zero(t, store.Len())
 		})
 	}
+}
+
+func TestListingRecorder_EventStreamReady(t *testing.T) {
+	body := string(listingBody(tool("a", "A")))
+	partition := testPartition("alice@example.com")
+
+	t.Run("split BOM and CRLF across chunks", func(t *testing.T) {
+		store := NewStore()
+		recorder := newListingRecorder(store, ListingRequest{Partition: partition, TargetServer: "drive", RequestID: json.Number("7")}, 1<<20)
+		recorder.Headers("200", "text/event-stream; charset=utf-8", "")
+
+		for _, chunk := range []string{
+			"\xef\xbb",
+			"\xbfdata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\r\n\r",
+			"\ndata: " + body[:15],
+			body[15:] + "\r",
+		} {
+			recorder.Write([]byte(chunk))
+			assert.False(t, recorder.Ready())
+		}
+		recorder.Write([]byte("\n\r\n"))
+		assert.True(t, recorder.Ready())
+		assert.Equal(t, ListingStored, recorder.finish(true))
+		assert.Equal(t, 1, store.Len())
+	})
+
+	t.Run("json waits for end of stream", func(t *testing.T) {
+		store := NewStore()
+		recorder := newListingRecorder(store, ListingRequest{Partition: partition, TargetServer: "drive", RequestID: json.Number("7")}, 1<<20)
+		recorder.Headers("200", "application/json", "")
+		recorder.Write([]byte(body + "\n\n"))
+		assert.False(t, recorder.Ready())
+	})
 }
 
 func TestListingRecorder_InvalidProtocolMessages(t *testing.T) {
