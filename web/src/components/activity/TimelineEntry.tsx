@@ -33,7 +33,7 @@ export const TimelineEntry = memo(function TimelineEntry({
               className="flex flex-col sm:flex-row sm:gap-2"
             >
               <dt className="shrink-0 text-text-secondary">{label}</dt>
-              <dd className="min-w-0 text-neutral-700">{names.join(', ')}</dd>
+              <dd className="min-w-0 text-text-primary">{names.join(', ')}</dd>
             </div>
           ))}
         </dl>

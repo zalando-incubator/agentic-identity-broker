@@ -92,6 +92,22 @@ describe('startPreviewFlags', () => {
     expect(address()).toBe('/agents/42?session_token=a%2Bb#grants');
   });
 
+  it('keeps an empty fragment when it removes the parameter', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/delegations?feature.activity=on&ref=mail#',
+    );
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+
+    startPreviewFlags();
+
+    expect(replaceState.mock.calls).toEqual([
+      [null, '', '/delegations?ref=mail#'],
+    ]);
+    expect(window.location.href).toMatch(/\/delegations\?ref=mail#$/);
+  });
+
   it.each([
     [null, false],
     ['true', true],
@@ -136,5 +152,17 @@ describe('startPreviewFlags', () => {
     expect(startPreviewFlags).not.toThrow();
     expect(flagValue()).toBe(false);
     expect(address()).toBe('/delegations');
+  });
+
+  it('is off and cleans the address when removing a stored choice fails', () => {
+    localStorage.setItem(KEY, 'true');
+    window.history.replaceState(null, '', '/activity?feature.activity=off');
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+
+    expect(startPreviewFlags).not.toThrow();
+    expect(flagValue()).toBe(false);
+    expect(address()).toBe('/activity');
   });
 });

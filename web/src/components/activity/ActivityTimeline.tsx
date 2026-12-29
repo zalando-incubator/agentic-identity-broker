@@ -159,11 +159,14 @@ export function ActivityTimeline({
     if (status === previousStatus) return;
 
     if (previousStatus === 'loadingOlder') {
-      if (firstNewRef.current) firstNewRef.current.focus();
+      if (firstNewRef.current) firstNewRef.current.focus({ preventScroll: true });
       else if (status === 'olderFailed') controlRef.current?.focus();
       else if (finalTextRef.current) finalTextRef.current.focus();
       else if (status !== 'ready') regionRef.current?.focus();
-    } else if (focusedRef.current && !focusedRef.current.isConnected) {
+    } else if (
+      (previousStatus === 'failed' && status === 'loading') ||
+      (focusedRef.current && !focusedRef.current.isConnected)
+    ) {
       regionRef.current?.focus();
     }
   }, [status]);

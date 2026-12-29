@@ -1,9 +1,44 @@
 import { LocalStorageProvider } from '@openfeature/localstorage-provider';
-import { OpenFeature } from '@openfeature/web-sdk';
+import {
+  OpenFeature,
+  StandardResolutionReasons,
+  type JsonValue,
+  type Provider,
+} from '@openfeature/web-sdk';
 import { readFeatureParameters } from './featureParameter';
 import { PREVIEW_FLAGS } from './previewFlags';
 
 const STORED_KEY_PREFIX = 'feature.';
+
+function fragmentOf(href: string): string {
+  const index = href.indexOf('#');
+  return index === -1 ? '' : href.slice(index);
+}
+
+function failClosedFor(
+  provider: LocalStorageProvider,
+  failedFlags: ReadonlySet<string>,
+): Provider {
+  if (failedFlags.size === 0) return provider;
+  return {
+    metadata: provider.metadata,
+    runsOn: provider.runsOn,
+    events: provider.events,
+    hooks: provider.hooks,
+    resolveBooleanEvaluation(flagKey: string) {
+      if (failedFlags.has(flagKey)) {
+        return { value: false, reason: StandardResolutionReasons.ERROR };
+      }
+      return provider.resolveBooleanEvaluation(flagKey);
+    },
+    resolveStringEvaluation: (flagKey: string) =>
+      provider.resolveStringEvaluation(flagKey),
+    resolveNumberEvaluation: (flagKey: string) =>
+      provider.resolveNumberEvaluation(flagKey),
+    resolveObjectEvaluation: <U extends JsonValue>(flagKey: string) =>
+      provider.resolveObjectEvaluation<U>(flagKey),
+  };
+}
 
 /**
  * Applies the feature parameter of the address to the stored choice, removes it from the address,
@@ -11,8 +46,9 @@ const STORED_KEY_PREFIX = 'feature.';
  */
 export function startPreviewFlags(): void {
   const provider = new LocalStorageProvider({ prefix: STORED_KEY_PREFIX });
-  const { pathname, search, hash } = window.location;
+  const { pathname, search, href } = window.location;
   const parameters = readFeatureParameters(search);
+  const failedFlags = new Set<string>();
 
   for (const flag of PREVIEW_FLAGS) {
     const value = parameters.switches[flag];
@@ -20,7 +56,7 @@ export function startPreviewFlags(): void {
     try {
       provider.setFlags({ [flag]: value || undefined });
     } catch {
-      // The browser refuses storage access. The flag stays off (FR-009).
+      failedFlags.add(flag);
     }
   }
 
@@ -28,9 +64,9 @@ export function startPreviewFlags(): void {
     window.history.replaceState(
       window.history.state,
       '',
-      pathname + parameters.search + hash,
+      pathname + parameters.search + fragmentOf(href),
     );
   }
 
-  OpenFeature.setProvider(provider);
+  OpenFeature.setProvider(failClosedFor(provider, failedFlags));
 }

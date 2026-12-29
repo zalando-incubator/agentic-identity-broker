@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimelineState, TimelineStatus } from '@hooks/useActivityTimeline';
@@ -165,22 +165,28 @@ describe('ActivityTimeline', () => {
       const before = screen.getAllByTestId('activity-entry');
       button('Load older activity').focus();
       rerender(timeline(loadingOlder));
-      rerender(
-        timeline(
-          stateOf('end', {
-            entries: [...ready.entries, ...entries(count, 25)],
-            firstNewId: 'entry-25',
-            addedCount: count,
-          }),
-        ),
-      );
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      try {
+        rerender(
+          timeline(
+            stateOf('end', {
+              entries: [...ready.entries, ...entries(count, 25)],
+              firstNewId: 'entry-25',
+              addedCount: count,
+            }),
+          ),
+        );
 
-      const after = screen.getAllByTestId('activity-entry');
-      expect(after).toHaveLength(25 + count);
-      before.forEach((item, index) => expect(after[index]).toBe(item));
-      expect(after[25]).toHaveFocus();
-      expect(statusRegion().textContent).toBe(text);
-      expect(within(statusRegion()).getByText(text)).toHaveClass('sr-only');
+        const after = screen.getAllByTestId('activity-entry');
+        expect(after).toHaveLength(25 + count);
+        before.forEach((item, index) => expect(after[index]).toBe(item));
+        expect(after[25]).toHaveFocus();
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+        expect(statusRegion().textContent).toBe(text);
+        expect(within(statusRegion()).getByText(text)).toHaveClass('sr-only');
+      } finally {
+        focus.mockRestore();
+      }
     });
 
     it('announces nothing and keeps focus when nothing was added', () => {
@@ -225,6 +231,16 @@ describe('ActivityTimeline', () => {
       rerender(timeline(stateOf('loading')));
       expect(region()).toHaveFocus();
       expect(region()).toHaveAttribute('tabindex', '-1');
+    });
+
+    it('moves focus to the timeline when first-request retry starts without button focus', () => {
+      const { rerender } = render(timeline(stateOf('failed')));
+      fireEvent.click(button('Try again'));
+      expect(onRetry).toHaveBeenCalledOnce();
+      expect(button('Try again')).not.toHaveFocus();
+
+      rerender(timeline(stateOf('loading')));
+      expect(region()).toHaveFocus();
     });
 
     it('of a deployment without activity show no control', () => {
