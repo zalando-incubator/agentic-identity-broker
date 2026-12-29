@@ -7,7 +7,7 @@ version: "2"
 # (tools/lintrules, with the fixtures in tools/lintrules/testdata).
 #
 # It also enables code-quality linters that are not part of a coding standard (issue #653),
-# enforces the hexagonal import boundaries of internal/AGENTS.md with depguard (issue #654), and
+# enforces the hexagonal import boundaries of internal/AGENTS.md with depguard (issues #654, #785), and
 # checks repository rules with the repolint module plugin (tools/repolint, issue #652).
 
 # Files with the integration build tag have the same rules as the default build (issue #784).
@@ -126,6 +126,55 @@ linters:
           allow:
             - github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/credentialfile$
           deny: *domain-test-exception-deny
+
+        # Domain code and domain tests have no infrastructure client. Add a new database client or
+        # HTTP framework here when go.mod gets one, also as an indirect requirement. An allow entry with $ matches that package only.
+        domain-infrastructure:
+          list-mode: lax
+          files:
+            - "**/internal/domain/**"
+          allow:
+            # SQL serialization of domain values. It gives no database access.
+            - database/sql/driver$
+          deny:
+            - pkg: database/sql
+              desc: &domain-database-desc Domain code must not import a database client. Depend on a repository port (internal/domain/AGENTS.md, Infrastructure Boundaries).
+            - pkg: github.com/gobuffalo/pop
+              desc: *domain-database-desc
+            - pkg: github.com/golang-migrate/migrate
+              desc: *domain-database-desc
+            - pkg: github.com/jackc/
+              desc: *domain-database-desc
+            - pkg: github.com/jmoiron/sqlx
+              desc: *domain-database-desc
+            - pkg: github.com/lib/pq
+              desc: *domain-database-desc
+            - pkg: github.com/go-chi/
+              desc: &domain-http-framework-desc Domain code must not import an HTTP framework. Handle HTTP in internal/adapters/http (internal/domain/AGENTS.md, Infrastructure Boundaries).
+            - pkg: github.com/riandyrn/otelchi
+              desc: *domain-http-framework-desc
+            - pkg: github.com/aws/
+              desc: Domain code must not import an AWS SDK. Depend on a port (internal/domain/AGENTS.md, Infrastructure Boundaries).
+        # Three domain packages call upstream servers, read metadata, or classify protocol errors.
+        # The exception is for these packages only, not for a package below them.
+        domain-net-http:
+          files:
+            - "**/internal/domain/**"
+            - "!$test"
+            - "!**/internal/domain/oauth2server/*.go"
+            - "!**/internal/domain/oauth2session/*.go"
+            - "!**/internal/domain/storage/*.go"
+          deny:
+            - pkg: net/http
+              desc: Only the domain packages oauth2server, oauth2session and storage import net/http. Depend on a port (internal/domain/AGENTS.md, Infrastructure Boundaries).
+        # 014-oauth2-server-mode: no other package, its tests included, uses fosite types.
+        fosite-containment:
+          files:
+            - $all
+            - "!**/internal/domain/oauth2server/*.go"
+          deny:
+            - pkg: github.com/ory/fosite
+              desc: Only internal/domain/oauth2server imports fosite. Use its interfaces or a port (adrs/014-oauth2-server-mode.md, Type Containment Rules).
 
         # Ports hold contracts only.
         ports-boundary:
