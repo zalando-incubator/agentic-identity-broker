@@ -87,7 +87,8 @@ AWS TLS verification bypass (`encryption.aws_kms.disable_ssl`) requires explicit
 #### 3.1.2. Single Page Application (Consent Frontend)
 
 The frontend manages delegations, third-party sessions, and tool approvals.
-It uses React, TypeScript, React Router, Axios, and Tailwind CSS.
+A preview of it also shows the activity of the signed-in user.
+It uses React, TypeScript, React Router, Axios, Tailwind CSS, and OpenFeature.
 Exact dependencies and scripts belong to [web/package.json](web/package.json) and [its lockfile](web/package-lock.json).
 
 **Source map**:
@@ -95,11 +96,14 @@ Exact dependencies and scripts belong to [web/package.json](web/package.json) an
 | Source | Responsibility |
 |---|---|
 | [App.tsx](web/src/App.tsx) | Root router, lazy page imports, error boundary, and toast provider |
-| [pages/](web/src/pages/) | Delegation, session, and approval views |
+| [pages/](web/src/pages/) | Delegation, session, approval, and activity views |
 | [components/](web/src/components/) | Application components |
+| [components/activity/](web/src/components/activity/) | Activity Timeline and its generic entries |
+| [components/flags/](web/src/components/flags/) | One evaluation of the Preview Flags for each page load |
 | [design-system/](web/src/design-system/) | Shared components, semantic tokens, and design guidance |
 | [hooks/](web/src/hooks/) | Page data and interaction hooks |
 | [services/api/](web/src/services/api/) | Typed API calls and response handling |
+| [services/flags/](web/src/services/flags/) | Preview Flag registry, query parameter, and stored choice |
 | [vite.config.ts](web/vite.config.ts) | Development proxy, aliases, and production build |
 | [vitest.config.ts](web/vitest.config.ts) | Frontend unit-test configuration |
 | [tests/e2e/frontend/](tests/e2e/frontend/) | Ginkgo browser journeys through Playwright |
@@ -113,7 +117,18 @@ It mounts the SPA for browser `GET` and `HEAD` requests.
 
 The [React router](web/src/App.tsx) redirects `/` to `/delegations` with history replacement.
 It also serves `/agents/:agentId`, `/sessions`, `/sessions/:service`, `/approvals`, and `/approvals/:id`.
+It serves `/activity` only while the Activity Page Flag is on. Otherwise that address shows the "Page Not Found" page.
 The [API client](web/src/services/api/client.ts) uses the relative base URL `/api` and normalizes error responses.
+
+**Preview Flags**:
+
+A Preview Flag hides a feature of the web UI that is not complete ([20261229-103603-web-ui-preview-flags](adrs/20261229-103603-web-ui-preview-flags.md)).
+A user switches it for one browser with the query parameter `feature.<name>=on` or `feature.<name>=off`.
+Before the first render, the web UI applies the parameter, removes it from the address, and keeps the choice in `localStorage` under `feature.<name>`.
+The application root evaluates each flag one time for each page load, through OpenFeature, and gives an immutable snapshot to the components.
+Components ask with [usePreviewFlag](web/src/hooks/usePreviewFlag.ts) only.
+An absent, unreadable, or unknown stored value means off.
+A Preview Flag is never an access control. The broker does not know it, and each API operation protects its data with its own rules.
 
 **Development and build**:
 
@@ -1815,6 +1830,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md) | Accepted, partly superseded | Agent-subject branch of token exchange and the delegation check: request-time agent grant, staleness, coverage, Account Link and ceiling checks; denials without consent link; Token Source and stored-JWT hand-out through agent-kind Service Account Sessions (migration `064`); sweep pass; `subject_category`; gateway agent binding to the Grant Revision; End-User API `3.1.0`, Admin API `4.3.0`. Partly supersedes `045-agent-subject-impersonation` decision 6, `048-authzen-delegation-pip` §§ 1, 4–6 and `033-request-security-context-propagation` § 3 for agent subjects only. Decision 10 is superseded for a denial by the OPA stage of type `cel+opa` by [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) |
 | [20261211-131810-opa-token-exchange-authorization](adrs/20261211-131810-opa-token-exchange-authorization.md) | Accepted, partly superseded | Independent token-exchange OPA consumer, service-first held failures, Service/Agent labels, AuthZEN caller-policy denial/fault and terminal ExtProc denial; approval caller authorization follows the selected engine. Partly supersedes `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261204-153127-agent-label-token-claims`, `20261208-173703-agent-label-opa-impersonation` and `20261218-132438-agent-subject-token-exchange` decision 10 within its stated scope. Decisions 1, 4 and 7 (one engine and one policy decision) are superseded for type `cel+opa` by [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) |
 | [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) | Accepted | Type `cel+opa` for the token-exchange caller policy and for impersonation rules: CEL first, then OPA, both must allow; each stage keeps its position and responses; CEL binding controls apply. For this type only, partly supersedes `20261121-061324-opa-impersonation-authorization`, `20261211-131810-opa-token-exchange-authorization`, `048-authzen-delegation-pip` §§ 1–2 and `20261218-132438-agent-subject-token-exchange` decision 10. |
+| [20261229-103603-web-ui-preview-flags](adrs/20261229-103603-web-ui-preview-flags.md) | Accepted | Preview Flags of the web UI: a browser-local switch `feature.<name>=on\|off`, off by default, evaluated through OpenFeature one time for each page load. Never an access control, unknown to the broker, and temporary. Extends `006-frontend-stack` |
 
 ## 11. Project Identification
 
@@ -2211,6 +2227,14 @@ As [LOGGING.md section 8](coding-standards/LOGGING.md#8-audit-records) requires,
 **Activity Cursor**: An opaque position in a user's activity, made from the event time and the ID of the last entry on a page. It holds no identity and no authorization.
 
 **Owner-Matchable Principal Policy**: A principal policy that is declared deterministic and one-to-one, so that a stored principal identifies exactly one principal. The broker serves activity only under such a policy. The identity policy is the only one with this declaration. See the [ledger design](#43-domain-event-ledger) for the rule that applies to a policy change.
+
+**Preview Flag**: A switch of the web UI for a feature that is not complete. It belongs to one browser, is off by default, and is switched with the query parameter `feature.<name>=on` or `feature.<name>=off`. It is a presentation switch. It is not an access control, and the broker does not know it.
+
+**Activity Page Flag**: The Preview Flag with the name `activity`. It shows the Activity link and the Activity Timeline.
+
+**Activity Timeline**: The page at `/activity` that lists the signed-in user's Activity Entries, newest first.
+
+**Generic Timeline Entry**: The presentation of an Activity Entry that needs no knowledge of its event: a title from the event identifier, the event time, and the names from its Event References. It is the fallback for every event that has no wording of its own.
 
 **Diagnostic**: Immutable token-exchange classification: outcome, failure stage/detail, recovery recommendation/target, and exchange kind. It contains no credentials or free-form errors.
 

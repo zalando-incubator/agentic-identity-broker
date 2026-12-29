@@ -342,14 +342,42 @@ activity API (Constitution XI, spec "Component Classification").
 | Loading placeholders | `feedback/Skeleton`, one element for each placeholder, with `aria-hidden="true"` and without its own `role`, `aria-label`, and `aria-live`; the status region has the text |
 | "No activity yet", "Activity is not available." | `feedback/EmptyState` |
 | "Activity could not be loaded.", "Older activity could not be loaded." | `feedback/InlineError` with a `Button` beside it |
-| Entry container | `data-display/Card` or a bordered list item with semantic tokens |
-| Spacing and width | `layout/Stack` and semantic spacing tokens |
+| Entry container | A bordered list item with semantic tokens (see the review below) |
+| Spacing and width | `layout/Stack` outside the list, and spacing utilities inside it |
 
 - The application wrapper `web/src/components/ui/InlineError.tsx` is not used: the user can
   dismiss it, and the retry control would then be lost.
 - The components use semantic tokens only (FE-002). They copy no raw palette class from existing
   pages.
 - Long names wrap with `break-words` and `min-w-0`. No entry text uses `truncate` (FE-007).
+
+**Review of the design-system documents** (Phase 2): `INDEX.md`, `DECISION_TREES.md`,
+`COMPONENT_PAIRING_GUIDE.md`, `COMMON_MISTAKES.md`, and `ACCESSIBILITY_GUIDE.md` were read against
+the table above.
+
+| Part | Result |
+|---|---|
+| `Button` | Used. Variant `outline`: "Load older activity" and "Try again" are supporting actions, and the page has no primary action. The part styles only the native `disabled` state, so the timeline adds `aria-disabled:` variants |
+| `Skeleton` | Used as planned. Each placeholder has `data-testid="activity-placeholder"` |
+| `EmptyState` | Used as planned, with the size `default` |
+| `InlineError` | Used as planned. It has its own `role="alert"` |
+| `Card` | Not used. It renders only `div`, `section`, or `article`, and the entry must be the `li` itself, which gets the focus. A `Card` inside the `li` would put the focus ring on another element than the border. The replacement is a bordered `li` with the same tokens as the variant `bordered` |
+| `Stack` | Used for the vertical spacing of the timeline region. It renders a `div`, so it does not replace the `ol`. The list uses `space-y-4` |
+
+The feature adds no universal component to the design system.
+
+**Tokens**, from `web/src/design-system/docs/TOKEN_GUIDE.md`. The utility has the prefix of the
+property, because Tailwind builds it from the full token name:
+
+| Need | Token | Utility |
+|---|---|---|
+| Entry border | `border-primary` | `border-border-primary` |
+| Entry background | `bg-elevated` | `bg-bg-elevated` |
+| Entry title | `trust-deep` | `text-trust-deep` |
+| Entry time, group labels, introduction, end and limit texts | `text-secondary` | `text-text-secondary` |
+| Group names | `neutral-700` (body text) | `text-neutral-700` |
+| Error text | `error-dark`, and `error-primary` for its icon | Both come from `InlineError` |
+| Focus indicator | `trust`, the value of `border-focus` | `focus:ring-2 focus:ring-trust focus:ring-offset-2`, as `Button` has it |
 
 **Reduced motion** (FE-008, US5.2):
 

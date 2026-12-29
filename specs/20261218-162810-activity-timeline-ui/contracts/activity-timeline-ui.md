@@ -23,7 +23,7 @@ main
 ├── p  "What happened on your account, newest first."
 ├── status region (role="status", data-testid="activity-status", always in the page):
 │   "Loading activity" | empty state | not-available state | "N older events loaded" | no text
-├── one of: loading placeholders | error state | list | nothing
+├── one of: loading placeholders (data-testid="activity-placeholder") | error state | list | nothing
 │   └── ol (role="list", data-testid="activity-timeline")
 │       └── li (data-testid="activity-entry", tabindex="-1"), one for each entry
 │           ├── title (text)
@@ -33,7 +33,8 @@ main
 ```
 
 `EmptyState` is inside the status region and gets `role={undefined}` and `aria-live={undefined}`, so
-the page has one status region. Its title stays an `h3`, as on the other pages. `Skeleton` also has
+the page has one status region. "Loading activity" is visible text. "N older events loaded" is
+visually hidden, so it moves no entry (FR-029). The title of `EmptyState` stays an `h3`, as on the other pages. `Skeleton` also has
 `role="status"` by default. Each placeholder gets `aria-hidden="true"`, `role={undefined}`,
 `aria-label={undefined}`, and `aria-live={undefined}`.
 
