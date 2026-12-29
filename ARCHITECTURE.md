@@ -288,7 +288,7 @@ internal/adapters/storage/postgres/
 
 - **[api/admin/openapi.yaml](api/admin/openapi.yaml)** - Admin server (Port 14000)
   - Canonical OpenAPI documentation for all administrative APIs
-  - Admin API 4.4.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service-account CRUD/status, and operator-triggered session sweep
+  - Admin API 4.4.1 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service-account CRUD/status, and operator-triggered session sweep
   - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT); admin access controlled upstream
   - Security emphasis: Client secrets always redacted in responses (SR-003); service-account credentials never returned, only a credential summary
   - Referential integrity: 409 Conflict responses when deleting services with active grants or with service accounts
@@ -1668,6 +1668,8 @@ full, a capability's rejection message starts with `capabilities[<index>]: `, an
 capability-group body is limited to 512 KiB. Capability metadata
 has no runtime effect and never appears in permission-set entries or the End-User API. Migration `058` adds the columns
 ([20261211-142229-capability-object-metadata](adrs/20261211-142229-capability-object-metadata.md)).
+
+**Admin API 4.4.1** changes descriptions only. The session sweep's description gains the keep-alive rule for sessions whose access token lived shorter than the lookahead. Paths, schemas, statuses and examples are unchanged ([20261207-224043-session-sweep-keep-alive](adrs/20261207-224043-session-sweep-keep-alive.md)).
 
 **Admin API 4.3.0 (issue #473)** is additive: the session sweep result gains `service_account_sessions_removed`, the service-account sessions removed because the agent grant is missing or expired or the account link changed.
 
