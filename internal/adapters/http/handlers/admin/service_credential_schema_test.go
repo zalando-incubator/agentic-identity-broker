@@ -72,4 +72,28 @@ func TestServiceCredentialSchemasAgreeWithTheBroker(t *testing.T) {
 			verify("ServiceCredentialWriteRequest", replacement, h.send(http.MethodPut, path+"/credential", `"1"`, replacement).Code)
 		})
 	}
+
+	for name, tc := range map[string]struct {
+		body     string
+		accepted bool
+	}{
+		"endpoints accepted":               {`{"credential_source":"stored","client_id":"client","client_secret":"secret","endpoints":{"token_endpoint":"https://atlas.example/token","authorize_endpoint":"https://atlas.example/authorize"}}`, true},
+		"endpoints with an unknown member": {`{"credential_source":"stored","client_id":"client","client_secret":"secret","endpoints":{"token_endpoint":"https://atlas.example/token","authorize_endpoint":"https://atlas.example/authorize","extra":"value"}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newMetadataHarness(t)
+			path, _ := h.storedService()
+			var value any
+			require.NoError(t, json.Unmarshal([]byte(tc.body), &value))
+			schemaErr := document.Components.Schemas["ServiceCredentialWriteRequest"].Value.VisitJSON(value)
+			status := h.send(http.MethodPut, path+"/credential", `"1"`, tc.body).Code
+			if tc.accepted {
+				require.NoError(t, schemaErr)
+				assert.Less(t, status, http.StatusBadRequest)
+			} else {
+				require.Error(t, schemaErr)
+				assert.Equal(t, http.StatusBadRequest, status)
+			}
+		})
+	}
 }

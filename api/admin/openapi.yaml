@@ -5261,9 +5261,7 @@ components:
             with a Google key keeps an omitted issuer, and the scheme and host of the issuer must
             equal those of `token_uri` in the key.
         endpoints:
-          allOf:
-            - $ref: '#/components/schemas/OAuth2EndpointsRequest'
-          description: New endpoints, under the rule of `issuer_uri`.
+          $ref: '#/components/schemas/ServiceCredentialEndpointsRequest'
         oauth2_flavor:
           type: string
           enum: [standard, github, google]
@@ -5276,6 +5274,16 @@ components:
           description: |
             The binding key of a filesystem service. Accepted only with source `filesystem`.
             The service's `canonical_id` becomes this value in the same write.
+
+    ServiceCredentialEndpointsRequest:
+      type: object
+      additionalProperties: false
+      description: New endpoints, under the rule of `issuer_uri`.
+      properties:
+        token_endpoint:
+          $ref: '#/components/schemas/OAuth2EndpointsRequest/properties/token_endpoint'
+        authorize_endpoint:
+          $ref: '#/components/schemas/OAuth2EndpointsRequest/properties/authorize_endpoint'
 
     ServiceCredentialEcho:
       type: object

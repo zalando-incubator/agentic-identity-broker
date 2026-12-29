@@ -476,10 +476,6 @@ func (h *ServicesHandler) UpdateService(w http.ResponseWriter, r *http.Request) 
 		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", member+refusedOnUpdate)
 		return
 	}
-	if echoErr != nil {
-		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", echoErr.Error())
-		return
-	}
 	expectedVersion, err := parseIfMatch(r)
 	if err != nil {
 		h.writeError(ctx, w, http.StatusBadRequest, "invalid If-Match", err.Error())
@@ -487,6 +483,10 @@ func (h *ServicesHandler) UpdateService(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.protectedResourcesProvided && expectedVersion == nil {
 		h.writeError(ctx, w, http.StatusPreconditionRequired, "precondition required", "If-Match with a strong ETag is required when replacing protected_resources")
+		return
+	}
+	if echoErr != nil {
+		h.writeError(ctx, w, http.StatusBadRequest, "validation failed", echoErr.Error())
 		return
 	}
 	metadata, metadataProvided, ok := h.requestMetadata(w, r, body)
