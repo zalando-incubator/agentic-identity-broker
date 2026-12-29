@@ -321,7 +321,7 @@ shows the wrap rule in Storybook.
 
 **Architecture & Documentation** (Principle II):
 
-- [x] T085 Verify that the ADR `web-ui-preview-flags`, section 3.1.2 of `ARCHITECTURE.md`, `contracts/preview-flag.md`, and the code in `web/src/services/flags/` agree. Before the merge, correct the ADR in this pull request when they differ (Principle II, FR-034)
+- [x] T085 Verify that the ADR `20261229-103603-web-ui-preview-flags`, section 3.1.2 of `ARCHITECTURE.md`, `contracts/preview-flag.md`, and the code in `web/src/services/flags/` agree. Before the merge, correct the ADR in this pull request when they differ (Principle II, FR-034)
 - [x] T086 [P] Update `web/AGENTS.md`: the source structure (`services/flags`, `components/flags`, `components/activity`), the route `/activity`, the activity endpoint, the rule that components ask for a flag with `usePreviewFlag` only, and the Storybook sentence that limits stories to the design system (research R16, FE-001, FE-012)
 - [x] T087 [P] Add the page object `activity_page.go` (`ActivityPage`) to the page-object lists of `tests/e2e/AGENTS.md` and `tests/e2e/frontend/AGENTS.md` (research R16)
 

@@ -34,10 +34,13 @@ https://broker.example.com/delegations?feature.activity=off
 
 ## Your choice belongs to one browser
 
-The choice applies only to the browser in which you made it. In another browser or on another
-device, switch the page on again. If you delete the site data of the browser, the page is off again.
+The choice applies only to the browser profile in which you made it. In another browser or on
+another device, switch the page on again. If you delete the site data of the browser, the page is
+off again.
 
-Your choice does not change what other users see. It also does not change which activity is recorded.
+Your choice does not change what other users see in other browser profiles. If two users share one
+browser profile, they share the preview setting, and each user still sees only their own activity.
+Your choice also does not change which activity is recorded.
 
 ## Read older activity
 
