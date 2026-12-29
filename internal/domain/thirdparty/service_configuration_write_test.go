@@ -116,6 +116,59 @@ func TestConfigurationWriteKeepsTheCredentialOfEveryOperatorMode(t *testing.T) {
 	}
 }
 
+func TestConfigurationWriteAuditsCIMDRejections(t *testing.T) {
+	for _, client := range []struct {
+		mode          string
+		updatedEvent  string
+		rejectedEvent string
+	}{
+		{"cimd", "service.thirdparty.cimd_confidential_service_updated", "service.thirdparty.cimd_confidential_service_update_rejected"},
+		{"cimd public", "service.thirdparty.cimd_public_service_updated", "service.thirdparty.cimd_public_service_update_rejected"},
+	} {
+		for _, tc := range []struct {
+			name     string
+			wantKind storage.ErrorKind
+			prepare  func(before, update *model.ThirdpartyOAuth2ProviderEntity) *int64
+		}{
+			{
+				name:     "stale version",
+				wantKind: storage.ErrorKindConflict,
+				prepare: func(before, update *model.ThirdpartyOAuth2ProviderEntity) *int64 {
+					update.ProtectedResources = []string{"https://api.example/replaced"}
+					stale := before.Version - 1
+					return &stale
+				},
+			},
+			{
+				name:     "validation error",
+				wantKind: storage.ErrorKindValidation,
+				prepare: func(_, update *model.ThirdpartyOAuth2ProviderEntity) *int64 {
+					update.DisplayName = ""
+					return nil
+				},
+			},
+		} {
+			t.Run(client.mode+"/"+tc.name, func(t *testing.T) {
+				fixture := newCredentialSourceFixture(t)
+				before := createInMode(t, fixture, client.mode)
+				update := configurationOf(before)
+				expectedVersion := tc.prepare(before, update)
+
+				err := fixture.service.UpdateConfiguration(t.Context(), update, model.ServiceCredentialEcho{}, expectedVersion)
+
+				var storageErr *storage.StorageError
+				require.ErrorAs(t, err, &storageErr)
+				assert.Equal(t, tc.wantKind, storageErr.Kind)
+				assert.Zero(t, fixture.repo.configurations)
+				assert.Zero(t, fixture.repo.updates)
+				assert.Equal(t, before, persistedCredentialSource(t, fixture, before.ID))
+				assert.Len(t, fixture.events(t, client.rejectedEvent), 1)
+				assert.Empty(t, fixture.events(t, client.updatedEvent))
+			})
+		}
+	}
+}
+
 func TestConfigurationWriteKeepsOmittedMembers(t *testing.T) {
 	ctx := context.Background()
 	fixture := newCredentialSourceFixture(t)

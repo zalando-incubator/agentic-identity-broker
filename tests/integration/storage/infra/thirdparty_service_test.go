@@ -1004,6 +1004,7 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 	entity := testDCRPersistenceEntity("dcr-status-restart", "https://login.example.test", model.TokenEndpointAuthMethodClientSecretPost, model.NewAbsentSecret())
 	initialSuccess := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	entity.DiscoveryStatus = model.DiscoveryStatus{LastAttemptAt: &initialSuccess, LastSuccessAt: &initialSuccess}
+	entity.CredentialChangedAt = &initialSuccess
 	entity.CreatedAt = initialSuccess
 	entity.UpdatedAt = initialSuccess
 	entity.ResourceExplicit = true
@@ -1092,6 +1093,9 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, before.Version, stored.Version)
 	assert.True(t, before.UpdatedAt.Equal(stored.UpdatedAt))
+	require.NotNil(t, before.CredentialChangedAt)
+	require.NotNil(t, stored.CredentialChangedAt)
+	assert.True(t, before.CredentialChangedAt.Equal(*stored.CredentialChangedAt))
 	assert.Equal(t, before.IssuerURI, stored.IssuerURI)
 	assert.Equal(t, before.ClientID, stored.ClientID)
 	assert.Equal(t, before.Discovery, stored.Discovery)
@@ -1169,6 +1173,8 @@ func TestDiscoveryFailureAndRecoveryPersistAcrossNewPostgresAdapter(t *testing.T
 	assert.Equal(t, before.Version+1, active.Version)
 	assert.Equal(t, stored.Endpoints.TokenEndpoint, active.Endpoints.TokenEndpoint)
 	assert.Equal(t, before.ClientID, active.ClientID)
+	require.NotNil(t, active.CredentialChangedAt)
+	assert.True(t, before.CredentialChangedAt.Equal(*active.CredentialChangedAt))
 	assert.Equal(t, before.TokenEndpointAuthMethod, active.TokenEndpointAuthMethod)
 	activeCiphertext, err := active.Secret.GetCiphertext()
 	require.NoError(t, err)

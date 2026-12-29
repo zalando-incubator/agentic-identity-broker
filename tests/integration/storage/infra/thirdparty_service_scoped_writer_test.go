@@ -360,4 +360,7 @@ func TestFullRowUpdateOfADiscoveryBackedService(t *testing.T) {
 	require.NotNil(t, read.CredentialChangedAt)
 	assert.Equal(t, registered, *read.CredentialChangedAt)
 	assert.Equal(t, id.ClientID("dcr-second"), read.ClientID)
+	ciphertext, err := read.Secret.GetCiphertext()
+	require.NoError(t, err)
+	assert.Equal(t, []byte("second registration"), ciphertext)
 }
