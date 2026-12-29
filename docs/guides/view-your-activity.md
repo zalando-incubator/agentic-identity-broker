@@ -38,9 +38,16 @@ The choice applies only to the browser profile in which you made it. In another 
 another device, switch the page on again. If you delete the site data of the browser, the page is
 off again.
 
-Your choice does not change what other users see in other browser profiles. If two users share one
-browser profile, they share the preview setting, and each user still sees only their own activity.
-Your choice also does not change which activity is recorded.
+Your choice does not change what other users see in other browser profiles. It also does not change
+which activity is recorded.
+
+## If you share a browser
+
+Users of one browser profile share the preview setting. An open Activity page also keeps the entries
+that it shows, even if another user signs in on a different tab.
+
+- Before you give the browser to another person, close all tabs that show the Activity page.
+- After you change the account, open the Activity page again.
 
 ## Read older activity
 

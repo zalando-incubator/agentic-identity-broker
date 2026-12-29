@@ -290,7 +290,9 @@ the reduced-motion preference set.
 - The user clears the browser data, or uses a private window or another browser profile: the
   flag is off there.
 - Several people use one browser profile: the flag applies to all of them. It holds no personal
-  data, and each person still sees only their own activity.
+  data. The broker gives each person only their own activity, but an open page keeps the entries
+  that it shows until the next action or page load. The end-user documentation tells people who
+  share a browser to close the page.
 - Somebody sends Alice a link with `feature.activity=on` or `feature.activity=off`: her browser
   applies it. The flag gives access to nothing that she could not read before (SR-001).
 - Two tabs are open, and the user switches the flag in one tab: the other tab uses the new value
