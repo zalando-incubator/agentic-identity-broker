@@ -230,6 +230,7 @@ func TestConfigurationWritePreconditions(t *testing.T) {
 		{"428 before validation", path, "", withMember(invalid, "protected_resources", resources), http.StatusPreconditionRequired, "precondition required", ""},
 		{"428 before malformed credential echo", path, "", withMember(withMember(serviceConfigurationBody(""), "protected_resources", resources), "credential", "false"), http.StatusPreconditionRequired, "precondition required", ""},
 		{"malformed credential echo after If-Match", path, `"2"`, withMember(withMember(serviceConfigurationBody(""), "protected_resources", resources), "credential", "false"), http.StatusBadRequest, "validation failed", invalidCredentialMember},
+		{"refused credential.client_secret after malformed echo field before 428", path, "", withMember(withMember(serviceConfigurationBody(""), "protected_resources", resources), "credential", `{"client_id":false,"client_secret":null}`), http.StatusBadRequest, "validation failed", "credential.client_secret" + refusedOnUpdate},
 		{"weak with resources", path, `W/"2"`, withMember(serviceConfigurationBody(""), "protected_resources", resources), http.StatusBadRequest, "invalid If-Match", invalidIfMatchMessage},
 		{"weak before 404", missing, `W/"2"`, serviceConfigurationBody(""), http.StatusBadRequest, "invalid If-Match", invalidIfMatchMessage},
 		{"malformed on a rename", path, `2`, renamed, http.StatusBadRequest, "invalid If-Match", invalidIfMatchMessage},

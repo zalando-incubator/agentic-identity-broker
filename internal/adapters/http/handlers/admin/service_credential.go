@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -218,11 +220,47 @@ func decodeFirstCredential(body []byte) (serviceCredentialMembers, error) {
 
 // decodeCredentialEcho decodes the credential block that a configuration write repeats. It ignores
 // members of a later version, and it matches names loosely so that no spelling of client_secret
-// passes as such a member.
+// passes as such a member even when an earlier echo member has the wrong type.
 func decodeCredentialEcho(body []byte) (serviceCredentialEchoRequest, error) {
 	var echo serviceCredentialEchoRequest
-	err := decodeCredentialMember(body, &echo, jsonv2.MatchCaseInsensitiveNames(true))
-	return echo, err
+	raw, present, err := readUniqueMember(body, "credential")
+	if err != nil {
+		return echo, errors.New(repeatedCredential)
+	}
+	if !present {
+		return echo, nil
+	}
+	if raw.Kind() != jsontext.KindBeginObject {
+		return echo, errors.New(invalidCredentialMember)
+	}
+	if hasMemberFold(raw, "client_secret") {
+		echo.ClientSecret = true
+	}
+	if jsonv2.Unmarshal(raw, &echo, jsonv2.MatchCaseInsensitiveNames(true)) != nil {
+		return echo, errors.New(invalidCredentialMember)
+	}
+	return echo, nil
+}
+
+func hasMemberFold(object jsontext.Value, member string) bool {
+	decoder := jsontext.NewDecoder(bytes.NewReader(object), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+	token, err := decoder.ReadToken()
+	if err != nil || token.Kind() != '{' {
+		return false
+	}
+	for decoder.PeekKind() != '}' {
+		name, err := decoder.ReadToken()
+		if err != nil {
+			return false
+		}
+		if strings.EqualFold(name.String(), member) {
+			return true
+		}
+		if err := decoder.SkipValue(); err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // decodeCredentialMember decodes the credential member of a service body, when it is present. Its
