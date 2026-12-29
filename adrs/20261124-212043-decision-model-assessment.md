@@ -64,7 +64,7 @@ With the grant context of `048-authzen-delegation-pip` enabled, ExtProc checks t
 
 ## Consequences
 
-- The broker, its API, its database, and the approval page do not change. The approver sees the existing description and risk level, which the policy can now derive from the answers.
+- Decision model assessment itself does not change the broker, its API, its database, or the approval page. The approver sees the existing description and risk level, which the policy can now derive from the answers. Separately on the same branch, `adrs/20261227-072128-approval-covers-reviewed-arguments.md` adds `reviewed_argument_names` to the broker approval sync response (End-User API 3.4.0).
 - While assessment is enabled, the tool name and the full arguments of each assessed call go to the decision endpoint. The operator must use an endpoint that can receive these values.
 - A model can be wrong with high confidence, and a server can describe a tool falsely. The product measures no model, question, or policy. The operator selects the thresholds of each automatic approval rule and writes such rules only for tools of trusted servers.
 - A person who denied one call gets the identical call again, not a call that the system approved. A changed argument makes a new call, which the system can approve.
