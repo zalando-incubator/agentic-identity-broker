@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -120,9 +121,14 @@ func (p *backgroundRefresher) submit(ctx context.Context, session *storage.UserS
 	return pending
 }
 
-// countWaitExpired records an exchange that stopped waiting for an admitted refresh.
-func (p *backgroundRefresher) countWaitExpired(ctx context.Context) {
-	p.waitExpired.Add(ctx, 1, metric.WithAttributes(p.trigger))
+// countWaitExpired records an exchange that stopped waiting for an admitted refresh. The exchange has
+// already read the service, so its canonical ID needs no lookup.
+func (p *backgroundRefresher) countWaitExpired(ctx context.Context, service *model.ThirdpartyOAuth2ProviderEntity) {
+	canonicalID := ""
+	if service.CanonicalID != nil {
+		canonicalID = *service.CanonicalID
+	}
+	p.waitExpired.Add(ctx, 1, metric.WithAttributes(p.trigger, serviceIDAttribute(service.ID, canonicalID)))
 }
 
 func (p *backgroundRefresher) refresh(key string, pending *pendingRefresh, principal id.Principal, serviceID id.ServiceID, sessionID id.SessionID, generation sessionGeneration, due backgroundDue, origin trace.SpanContext) {

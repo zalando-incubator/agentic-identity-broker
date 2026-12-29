@@ -172,8 +172,9 @@ If metrics are enabled, use the exported OpenTelemetry instruments. The broker d
 | `oauth2session.proactive_refresh.triggered{service_id}` | Counter | Background refresh attempts accepted during token exchange. |
 | `oauth2session.proactive_refresh.dropped` | Counter | Background refresh attempts dropped under load. |
 | `oauth2session.proactive_refresh.failed{service_id, failure_detail}` | Counter | Accepted background refresh attempts that failed, with the same `failure_detail` codes. |
+| `oauth2session.proactive_refresh.wait_expired{service_id}` | Counter | Token exchanges that returned the current token because `token_refresh.exchange_wait` ran out before the refresh finished. |
 
-Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. A broker exports one name or the other, never both.
+Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. `oauth2session.proactive_refresh.wait_expired` has no earlier name. A broker exports one name or the other, never both.
 
 `service_id` is the service's canonical ID when one is set, otherwise its UUID. Canonical IDs are unique and never look like UUIDs, so each value names one service. Earlier releases reported the UUID for every service. Setting or changing a canonical ID starts new series for that service, so a query whose window spans the change sees both values. The counters look the canonical ID up when they record, and the gauge once per export; both use the UUID if that read fails. Logs keep the UUID in `service_id`.
 

@@ -1079,9 +1079,9 @@ func TestTokenRefreshConfigurationPrecedence(t *testing.T) {
 		keepAlive time.Duration
 		wait      time.Duration
 	}{
-		{name: "defaults", lookahead: 5 * time.Minute, workers: 10, pageSize: 100, keepAlive: 24 * time.Hour, wait: 3 * time.Second},
+		{name: "defaults", lookahead: 5 * time.Minute, workers: 10, pageSize: 100, keepAlive: 24 * time.Hour, wait: 4 * time.Second},
 		{name: "file overrides defaults", file: tokenRefreshFile, lookahead: 7 * time.Minute, workers: 3, pageSize: 125, keepAlive: 12 * time.Hour, wait: 2 * time.Second},
-		{name: "environment overrides file", file: tokenRefreshFile, env: true, lookahead: 8 * time.Minute, workers: 4, pageSize: 250, keepAlive: 36 * time.Hour, wait: 4 * time.Second},
+		{name: "environment overrides file", file: tokenRefreshFile, env: true, lookahead: 8 * time.Minute, workers: 4, pageSize: 250, keepAlive: 36 * time.Hour, wait: 3 * time.Second},
 		{name: "CLI overrides environment and file", file: tokenRefreshFile, env: true, cli: true, lookahead: 9 * time.Minute, workers: 5, pageSize: 375, keepAlive: 48 * time.Hour, wait: time.Second},
 	}
 
@@ -1101,7 +1101,7 @@ func TestTokenRefreshConfigurationPrecedence(t *testing.T) {
 				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS", "4")
 				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE", "250")
 				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL", "36h")
-				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_EXCHANGE_WAIT", "4s")
+				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_EXCHANGE_WAIT", "3s")
 			}
 
 			loader := NewLoader()

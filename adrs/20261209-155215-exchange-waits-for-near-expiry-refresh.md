@@ -21,7 +21,7 @@ The broker cannot tell which providers invalidate the previous token.
 
 ## Decision
 
-- **Wait for the refresh.** A token exchange that finds a refreshable access token inside the Refresh Lookahead Window refreshes it and returns the new token. It waits for the refresh for at most `token_refresh.exchange_wait` (default `3s`).
+- **Wait for the refresh.** A token exchange that finds a refreshable access token inside the Refresh Lookahead Window refreshes it and returns the new token. It waits for the refresh for at most `token_refresh.exchange_wait` (default `4s`). A refresh makes up to three attempts, 1 and 2 seconds apart, so the default leaves time for the last one and stays below ExtProc's 5-second timeout.
 - **Only token exchange waits.** A service-scope check during authorization, consent, or impersonation only needs to know whether the session is usable. It submits the refresh without waiting.
 - **Concurrency is unchanged.** The refresh is admitted through the existing per-replica slot pool. It shares the session's per-process `singleflight` flight with on-demand refreshes, so a second exchange for the same session waits for the same flight. The locked re-check across replicas is unchanged.
 - **Fallbacks.**
@@ -47,12 +47,12 @@ The broker cannot tell which providers invalidate the previous token.
   - One exchange per session and token lifetime waits for a provider call.
   - The wait is bounded, so it stays below a caller's timeout as long as `exchange_wait` is set below that timeout. ExtProc waits 5 seconds by default (`oauth2.exchange_timeout`). The exception is a token that expires during the wait: that exchange waits for the refresh, as one that finds an expired token does.
   - When a provider is slower than the wait, that exchange behaves as before, except that the caller doesn't cache the token.
-  - While a provider fails transiently inside the window, every exchange for the session returns the current token with `expires_in` `0`, so callers don't cache it. Each exchange starts or joins a refresh and can wait up to `exchange_wait`, and the provider gets one refresh after another instead of a few per window.
+  - While a provider fails transiently inside the window, every exchange for the session returns the current token with `expires_in` `0`, so callers don't cache it. Each exchange starts or joins a refresh. It takes about 3 seconds when the provider answers each attempt with an error, and the whole `exchange_wait` when the provider doesn't answer. The provider also gets one refresh after another instead of a few per window.
 - **Shorter outage fallback:** ExtProc serves a cached token while it can't reach the broker for up to `expires_in` plus 5 seconds. That now ends a lookahead earlier, and a token returned inside the window has no fallback. In those last 5 seconds, an exchange through another replica can refresh the session and invalidate the token, so the fallback reduces stale-token use but doesn't rule it out.
 - **Shorter caching:**
   - Callers cache tokens for the remaining lifetime minus the lookahead, about 10% less for one-hour tokens.
   - Callers also exchange a few more times just before the window starts: ExtProc's cache time halves with each of those exchanges.
-- **Signals:** the refresh counters keep `triggered_by=background`. A new counter, `oauth2session.proactive_refresh.wait_expired`, counts exchanges that returned the current token because the wait ran out.
+- **Signals:** the refresh counters keep `triggered_by=background`. A new counter, `oauth2session.proactive_refresh.wait_expired`, counts exchanges that returned the current token because the wait ran out. It carries `service_id`, so an operator can see which providers are slower than the wait.
 - **Not covered:** a forced refresh (`POST /api/third-party/{serviceId}/session/refresh`), and a sweep refresh of a token that lived longer than the sweep lookahead, can still invalidate a token that a cache holds. Covering them needs a way to tell every cache, which this decision doesn't add.
 - **ExtProc is unchanged:** the cache in [012-extproc-in-memory-token-cache](012-extproc-in-memory-token-cache.md) stays as it is. Its entries now end before the broker's lookahead, because the broker reports a shorter `expires_in`.
 

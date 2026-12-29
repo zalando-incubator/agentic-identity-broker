@@ -23,7 +23,7 @@
 
 ### Session 2026-12-09
 
-- Q: Should an exchange that finds the access token within the lookahead return it and refresh in the background? → A: No ([#681](https://github.com/zalando-incubator/agentic-identity-broker/issues/681)). Some providers invalidate the previous access token when they issue a new one. A caller such as ExtProc caches the token it received, so the background refresh broke the token the exchange had just returned. The exchange now waits for the refresh, for at most `token_refresh.exchange_wait` (default `3s`), and returns the new token. It returns the current token when the wait runs out, when no refresh slot is free, or after a transient failure. See [20261209-155215-exchange-waits-for-near-expiry-refresh](../../adrs/20261209-155215-exchange-waits-for-near-expiry-refresh.md).
+- Q: Should an exchange that finds the access token within the lookahead return it and refresh in the background? → A: No ([#681](https://github.com/zalando-incubator/agentic-identity-broker/issues/681)). Some providers invalidate the previous access token when they issue a new one. A caller such as ExtProc caches the token it received, so the background refresh broke the token the exchange had just returned. The exchange now waits for the refresh, for at most `token_refresh.exchange_wait` (default `4s`), and returns the new token. It returns the current token when the wait runs out, when no refresh slot is free, or after a transient failure. See [20261209-155215-exchange-waits-for-near-expiry-refresh](../../adrs/20261209-155215-exchange-waits-for-near-expiry-refresh.md).
 - Q: Should the broker learn which providers invalidate the previous access token? → A: No. The broker cannot detect it, and a per-service setting needs an Admin API change. It waits for every provider, and `exchange_wait` bounds the cost.
 - Q: How does a caller with several caches, such as ExtProc with several replicas, avoid holding a token when an exchange refreshes it? → A: For a session with a usable refresh token, `expires_in` is the remaining lifetime minus the lookahead, and `0` for a token already within it (FR-016). A cache that honours `expires_in` then stops using a token before any exchange can refresh it.
 - Q: Does this cover the forced refresh and the sweep? → A: No. A forced refresh, and a sweep refresh of a token that lived longer than the sweep lookahead, can still invalidate a token that a cache holds. Covering them needs a way to tell each cache, which this feature does not add.
@@ -163,7 +163,7 @@ Content-Type: application/json
 ```yaml
 token_refresh:
   lookahead_duration: 5m   # refresh tokens that expire within 5 minutes
-  exchange_wait: 3s        # wait at most 3 seconds for that refresh
+  exchange_wait: 4s        # wait at most 4 seconds for that refresh
 ```
 
 **Initial state on 2026-12-09 at 10:00Z**: Session `u-51c2` for `svc-tickets` holds access token `tk_1`, which expires at 11:00:00Z, and a refresh token. Neither replica has cached it.
@@ -228,7 +228,7 @@ Cache-Control: no-store
 
 **Step 4 — the same exchange when `svc-tickets` takes 5 seconds**
 
-The broker stops waiting at 10:56:03Z and returns `tk_1` with `"expires_in":0`. `extproc-a` forwards `tk_1` with that one request and doesn't cache it. The `oauth2session.proactive_refresh.wait_expired` counter grows by one. The refresh commits at 10:56:05Z. The next exchange, at 10:56:10Z, returns `tk_2` with `"expires_in":3295`.
+The broker stops waiting at 10:56:04Z and returns `tk_1` with `"expires_in":0`. `extproc-a` forwards `tk_1` with that one request and doesn't cache it. The `oauth2session.proactive_refresh.wait_expired` counter grows by one. The refresh commits at 10:56:05Z. The next exchange, at 10:56:10Z, returns `tk_2` with `"expires_in":3295`.
 
 ## Requirements *(mandatory)*
 
@@ -334,7 +334,7 @@ sequenceDiagram
 
 **Configuration Parameters**:
 - **`token_refresh.lookahead_duration`**: Duration, the time before access token expiry at which an exchange refreshes the token. Exchange responses report `expires_in` minus this value (FR-016). Default: `5m`.
-- **`token_refresh.exchange_wait`**: Duration, the longest an exchange waits for the refresh of an access token within the lookahead window before it returns the current token (FR-002). `0` returns the current token at once and refreshes in the background. Must not be negative, and should stay below the timeout of every exchange client. Default: `3s`.
+- **`token_refresh.exchange_wait`**: Duration, the longest an exchange waits for the refresh of an access token within the lookahead window before it returns the current token (FR-002). `0` returns the current token at once and refreshes in the background. Must not be negative, and should stay below the timeout of every exchange client. The default is longer than the back-off between the three attempts of one refresh (3 seconds). Default: `4s`.
 - **`token_refresh.background_workers`**: Integer, maximum number of concurrent refreshes per broker replica that exchanges start within the lookahead window. When every slot is busy, the exchange returns the current token without a refresh. Default: `10`.
 - **`token_refresh.sweep.default_page_size`**: Integer, number of sessions processed per page during an admin sweep. Default: `100`.
 - **`token_refresh.sweep.keep_alive_interval`**: Duration, the keep-alive interval for sessions whose access token lived shorter than the lookahead (FR-015). Such a session comes due half to the full interval after its last token write, and the next run refreshes it. Must be positive. Default: `24h`.
@@ -343,7 +343,7 @@ sequenceDiagram
 ```yaml
 token_refresh:
   lookahead_duration: 5m
-  exchange_wait: 3s
+  exchange_wait: 4s
   background_workers: 10
   sweep:
     default_page_size: 100

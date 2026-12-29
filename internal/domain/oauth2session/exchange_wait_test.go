@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/servicescope"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -54,6 +55,13 @@ func exchangeInBackground(service *OAuth2SessionService, ctx context.Context, se
 		done <- exchangeWaitResult{current, token, err}
 	}()
 	return done
+}
+
+// finishedRefresh is an admitted refresh whose result is ready.
+func finishedRefresh(flight refreshFlightResult) *pendingRefresh {
+	pending := &pendingRefresh{done: make(chan struct{}), flight: flight}
+	close(pending.done)
+	return pending
 }
 
 // US1-S2: the exchange waits for the refresh and returns the renewed token.
@@ -138,6 +146,102 @@ func TestExchangeWait_ReturnsCurrentTokenWhenWaitRunsOut(t *testing.T) {
 			"oauth2session.proactive_refresh.wait_expired": 1,
 		})
 	})
+}
+
+// FR-002: the default wait outlasts the back-off between the attempts of one refresh, so the exchange
+// returns the renewed token when only the last attempt succeeds.
+func TestExchangeWait_DefaultWaitCoversEveryRefreshAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		defaults := DefaultConfig()
+		session := backgroundSession(id.NewServiceID(), "last-attempt-user")
+		service, _, _, pool := newExchangeWaitFixture(t, defaults.RefreshExchangeWait, 1, session)
+		service.config.MaxRetries, service.config.RetryBaseDelay = defaults.MaxRetries, defaults.RetryBaseDelay
+		var requests atomic.Int64
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			time.Sleep(100 * time.Millisecond)
+			if requests.Add(1) < int64(defaults.MaxRetries) {
+				return operationTokenResponse(http.StatusServiceUnavailable, `{"error":"temporarily_unavailable"}`), nil
+			}
+			return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+		})
+
+		_, token, err := service.GetValidAccessToken(context.Background(), session.Principal, session.ServiceID)
+		require.NoError(t, err)
+		assert.Equal(t, "renewed-access", token)
+		require.NoError(t, pool.Close(context.Background()))
+		assert.EqualValues(t, defaults.MaxRetries, requests.Load())
+	})
+}
+
+// wait_expired names the service by its canonical ID when it has one, otherwise by its UUID (spec 053 FR-030).
+func TestExchangeWait_WaitExpiredNamesTheService(t *testing.T) {
+	serviceID, canonicalID := id.NewServiceID(), "calendar"
+	for _, tc := range []struct {
+		name        string
+		canonicalID *string
+		want        string
+	}{
+		{"canonical ID", &canonicalID, "calendar"},
+		{"no canonical ID", nil, serviceID.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := backgroundMetrics(t)
+			_, _, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, backgroundSession(serviceID, "metric-user"))
+			pool.countWaitExpired(context.Background(), &model.ThirdpartyOAuth2ProviderEntity{ID: serviceID, CanonicalID: tc.canonicalID})
+			points := backgroundCounterPoints(t, reader)["oauth2session.proactive_refresh.wait_expired"]
+			require.Len(t, points, 1)
+			service, _ := points[0].Attributes.Value("service_id")
+			assert.Equal(t, tc.want, service.AsString())
+		})
+	}
+}
+
+// FR-002: a refresh result that is ready when the wait runs out wins over the current token. A select
+// picks either ready case at random, so one attempt could pass by chance.
+func TestExchangeWait_ReadyResultWinsWhenTheWaitRunsOut(t *testing.T) {
+	session := backgroundSession(id.NewServiceID(), "ready-user")
+	service, _, _, pool := newExchangeWaitFixture(t, time.Nanosecond, 1, session)
+	provider, err := service.providerService.GetWithoutSecret(context.Background(), session.ServiceID)
+	require.NoError(t, err)
+	renewed := *session
+	renewed.EncryptedAccessToken = []byte("sealed:renewed-access")
+	pending := finishedRefresh(refreshFlightResult{initiator: generationOf(session), session: &renewed, refreshed: true})
+	for range 100 {
+		_, token, err := service.awaitExchangeRefresh(context.Background(), session.Principal, provider, session, "old", pending, true)
+		require.NoError(t, err)
+		require.Equal(t, "renewed-access", token)
+	}
+	require.NoError(t, pool.Close(context.Background()))
+}
+
+// FR-002: when the session's token has expired and the finished refresh has no usable token for it, the
+// exchange evaluates the session again, which renews it.
+func TestExchangeWait_FinishedRefreshWithoutAUsableTokenRenewsTheSession(t *testing.T) {
+	expired := time.Now().Add(-time.Second)
+	session := backgroundSession(id.NewServiceID(), "expired-user")
+	session.AccessTokenExpiresAt = &expired
+	other := generationOf(session)
+	other.callbackID = "another-callback"
+	for _, tc := range []struct {
+		name   string
+		flight refreshFlightResult
+	}{
+		{"the refresh belongs to another generation", refreshFlightResult{initiator: other}},
+		{"the returned token has expired too", refreshFlightResult{initiator: generationOf(session), session: session}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, _, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+			service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+				return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+			})
+			provider, err := service.providerService.GetWithoutSecret(context.Background(), session.ServiceID)
+			require.NoError(t, err)
+			_, token, err := service.awaitExchangeRefresh(context.Background(), session.Principal, provider, session, "old", finishedRefresh(tc.flight), true)
+			require.NoError(t, err)
+			assert.Equal(t, "renewed-access", token)
+			require.NoError(t, pool.Close(context.Background()))
+		})
+	}
 }
 
 // US1-S1: with every slot busy, the exchange returns the current token without waiting.
@@ -531,6 +635,31 @@ func TestExchangeWait_CallerCancellationStopsWaiting(t *testing.T) {
 		close(gate)
 		require.NoError(t, pool.Close(context.Background()))
 		assert.Equal(t, []byte("sealed:renewed-access"), storedSessionFor(t, store, session).EncryptedAccessToken)
+	})
+}
+
+// A caller that gives up also stops waiting when the token expired and the exchange wait has run out.
+func TestExchangeWait_CallerCancellationAfterTheTokenExpiredStopsWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := backgroundSession(id.NewServiceID(), "canceled-expired-user")
+		expiry := time.Now().Add(time.Second)
+		session.AccessTokenExpiresAt = &expiry
+		service, _, _, pool := newExchangeWaitFixture(t, 3*time.Second, 1, session)
+		gate := make(chan struct{})
+		service.httpClient.Transport = operationTransport(func(*http.Request) (*http.Response, error) {
+			<-gate
+			return operationTokenResponse(http.StatusOK, renewedTokenResponse), nil
+		})
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		started := time.Now()
+		_, token, err := service.GetValidAccessToken(ctx, session.Principal, session.ServiceID)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Empty(t, token)
+		assert.Equal(t, 5*time.Second, time.Since(started))
+		close(gate)
+		require.NoError(t, pool.Close(context.Background()))
 	})
 }
 

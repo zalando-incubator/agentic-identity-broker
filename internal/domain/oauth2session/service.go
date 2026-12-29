@@ -229,7 +229,7 @@ func DefaultConfig() Config {
 		MaxRetries:               3,
 		RetryBaseDelay:           time.Second,
 		RefreshLookahead:         5 * time.Minute,
-		RefreshExchangeWait:      3 * time.Second,
+		RefreshExchangeWait:      4 * time.Second, // above the 3s back-off of three refresh attempts
 		BackgroundRefreshWorkers: 10,
 		SweepDefaultPageSize:     100,
 		SweepKeepAliveInterval:   24 * time.Hour,
@@ -1952,7 +1952,7 @@ func (s *OAuth2SessionService) awaitExchangeRefresh(ctx context.Context, princip
 		case <-pending.done:
 		default:
 			if session.HasValidAccessToken() {
-				s.background.countWaitExpired(ctx)
+				s.background.countWaitExpired(ctx, service)
 				return session, accessToken, nil
 			}
 			select {

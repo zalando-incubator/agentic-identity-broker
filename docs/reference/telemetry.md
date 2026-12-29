@@ -2682,6 +2682,7 @@ Created in `internal/domain/oauth2session/background_refresh.go`.
 
 | Attribute | Values |
 |---|---|
+| `service_id` | any `string` |
 | `triggered_by` | `background` |
 
 ### oauth2session.sessions

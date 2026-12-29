@@ -10,7 +10,7 @@ to `ports.Config`, after `Approvals`. The structs are in [data-model.md](../data
 | YAML key | Go field | Type | Default | Env var | CLI flag | Validation (`internal/config/validator.go`) |
 |---|---|---|---|---|---|---|
 | `token_refresh.lookahead_duration` | `LookaheadDuration` | Go duration string | `5m` | `IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION` | `--token_refresh.lookahead_duration` | `> 0` |
-| `token_refresh.exchange_wait` | `ExchangeWait` | Go duration string | `3s` | `IDENTITY_BROKER_TOKEN_REFRESH_EXCHANGE_WAIT` | `--token_refresh.exchange_wait` | `≥ 0` |
+| `token_refresh.exchange_wait` | `ExchangeWait` | Go duration string | `4s` | `IDENTITY_BROKER_TOKEN_REFRESH_EXCHANGE_WAIT` | `--token_refresh.exchange_wait` | `≥ 0` |
 | `token_refresh.background_workers` | `BackgroundWorkers` | int | `10` | `IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS` | `--token_refresh.background_workers` | `1 ≤ n ≤ 20` |
 | `token_refresh.sweep.default_page_size` | `Sweep.DefaultPageSize` | int | `100` | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE` | `--token_refresh.sweep.default_page_size` | `1 ≤ n ≤ 1000` |
 | `token_refresh.sweep.keep_alive_interval` | `Sweep.KeepAliveInterval` | Go duration string | `24h` | `IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL` | `--token_refresh.sweep.keep_alive_interval` | `> 0` |
@@ -55,7 +55,7 @@ token_refresh:
   # Longest wait for that refresh before the exchange returns the current token.
   # 0 returns it at once and refreshes in the background. Keep it below the timeout
   # of every exchange client (ExtProc: oauth2.exchange_timeout, default 5s).
-  exchange_wait: 3s
+  exchange_wait: 4s
   # Concurrent refreshes started by exchanges per broker replica (1-20). Beyond this,
   # the exchange returns the current token without a refresh.
   background_workers: 10
@@ -88,7 +88,7 @@ chart artifacts MUST change:
 | `templates/configmap.yaml` | Render a `token_refresh:` block after `third_party_oauth2` (`:77-79`) from `.Values.broker.tokenRefresh.*`. Always rendered, because the values have defaults. |
 | `README.md` | Three rows in the parameter table (`:112-177`). |
 
-Amendment 2026-12-09: all four artifacts also gain `broker.tokenRefresh.exchangeWait` (default `"3s"`, same duration pattern as `lookaheadDuration`), rendered as `token_refresh.exchange_wait`.
+Amendment 2026-12-09: all four artifacts also gain `broker.tokenRefresh.exchangeWait` (default `"4s"`, same duration pattern as `lookaheadDuration`), rendered as `token_refresh.exchange_wait`.
 
 ```yaml
 # values.yaml
@@ -98,7 +98,7 @@ broker:
     # -- Refresh third-party access tokens this long before expiry (Go duration).
     lookaheadDuration: "5m"
     # -- Longest wait for that refresh before an exchange returns the current token (Go duration; "0s" disables the wait).
-    exchangeWait: "3s"
+    exchangeWait: "4s"
     # -- Maximum concurrent background refreshes per replica (1-20).
     backgroundWorkers: 10
     sweep:

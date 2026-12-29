@@ -273,7 +273,7 @@ func (l *Loader) setDefaults() {
 
 	// Token refresh configuration defaults
 	l.v.SetDefault(configutil.Key("token_refresh", "lookahead_duration"), "5m")
-	l.v.SetDefault(configutil.Key("token_refresh", "exchange_wait"), "3s")
+	l.v.SetDefault(configutil.Key("token_refresh", "exchange_wait"), "4s")
 	l.v.SetDefault(configutil.Key("token_refresh", "background_workers"), 10)
 	l.v.SetDefault(configutil.Key("token_refresh", "sweep", "default_page_size"), 100)
 	l.v.SetDefault(configutil.Key("token_refresh", "sweep", "keep_alive_interval"), "24h")
