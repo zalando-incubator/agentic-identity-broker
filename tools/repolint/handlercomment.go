@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	handlerCommentSource = "internal/AGENTS.md, tools/repolint/handlercomment.go"
+	handlerCommentSource = "tools/repolint/handlercomment.go"
 	routingPackage       = "adapters/http/routing"
 	httpMethods          = `(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE)`
 )

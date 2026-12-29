@@ -4,7 +4,6 @@ package migrations
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -135,7 +134,7 @@ func TestMigration044RejectsIncompatibleRegistrationRows(t *testing.T) {
 			}
 			require.Error(t, err)
 			var sqlError *pgconn.PgError
-			require.True(t, errors.As(err, &sqlError))
+			require.ErrorAs(t, err, &sqlError)
 			assert.Equal(t, "23514", sqlError.Code)
 			assert.Equal(t, "chk_thirdparty_oauth2_services_client_registration", sqlError.ConstraintName)
 		})
@@ -148,7 +147,7 @@ func TestMigration044RejectsIncompatibleRegistrationRows(t *testing.T) {
 		VALUES ($1, 'Null registration', 'operator', NULL, 'none', 'stored', NULL, 'standard', 'https://provider.example.test', '[]')`, serviceID)
 	require.Error(t, err)
 	var sqlError *pgconn.PgError
-	require.True(t, errors.As(err, &sqlError))
+	require.ErrorAs(t, err, &sqlError)
 	assert.Equal(t, "23502", sqlError.Code)
 }
 

@@ -75,7 +75,7 @@ func TestServiceAccountSessionRepository_FindByAgentAndService(t *testing.T) {
 	ctx := context.Background()
 	_, err := f.repo.FindByAgentAndService(ctx, f.agent.ID, f.account.ServiceID)
 	requireServiceAccountSessionErrorKind(t, err, storage.ErrorKindNotFound)
-	assert.ErrorIs(t, err, ports.ErrNotFound)
+	require.ErrorIs(t, err, ports.ErrNotFound)
 
 	human := &storage.UserSession{ID: id.NewSessionID(), PrincipalKind: id.PrincipalKindHuman, Principal: id.NewPrincipal(f.agent.ID.String()),
 		ServiceID: f.account.ServiceID, EncryptedAccessToken: []byte("human-token"), TokenType: "Bearer", Scope: []string{"read"},

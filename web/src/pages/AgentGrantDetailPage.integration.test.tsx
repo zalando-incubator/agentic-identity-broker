@@ -305,7 +305,7 @@ describe('AgentGrantDetailPage - Integration', () => {
     vi.mocked(consentApi.getAgentDetail).mockReturnValueOnce(pending.promise);
     fireEvent.click(save);
     await waitFor(() => expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument());
     expect(screen.queryByRole('switch', { name: 'Exclude Birch Files' })).not.toBeInTheDocument();
     expect(consentApi.createOrUpdateGrant).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -385,8 +385,8 @@ describe('AgentGrantDetailPage - Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(consentApi.getAgentDetail).toHaveBeenCalledTimes(2));
 
-    expect(screen.queryByAltText('')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('R')).toBeVisible());
+    expect(screen.queryByAltText('')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Research Assistant', level: 1 })).toBeVisible();
   });
 

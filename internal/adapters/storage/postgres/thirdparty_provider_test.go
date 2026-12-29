@@ -6,7 +6,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +22,7 @@ import (
 
 const (
 	cimdPrivateKeyJWTAuthMethod model.TokenEndpointAuthMethod = "private_key_jwt"
-	cimdClientIDPrefix                                        = "https://broker.example.test/.well-known/oauth-client/"
+	cimdClientIDPrefix          string                        = "https://broker.example.test/.well-known/oauth-client/"
 )
 
 func testCIMDProvider(providerID id.ServiceID) *model.ThirdpartyOAuth2ProviderEntity {
@@ -107,7 +106,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_ProtectedResources(t *testin
 	_, err = repo.AddProtectedResource(ctx, other.ID, "https://api.example.com/renamed")
 	require.Error(t, err)
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 
 	removed, err := repo.RemoveProtectedResource(ctx, provider.ID, "https://api.example.com/renamed")
@@ -164,7 +163,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_OwnershipConflictsAreTypedAn
 	err = repo.Create(ctx, duplicateID)
 	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
-	assert.False(t, errors.Is(err, storage.ErrProtectedResourceOwned))
+	assert.NotErrorIs(t, err, storage.ErrProtectedResourceOwned)
 }
 
 func TestPostgresThirdpartyOAuth2ProviderRepository_UpdateCAS(t *testing.T) {
@@ -194,7 +193,7 @@ func TestPostgresThirdpartyOAuth2ProviderRepository_UpdateCAS(t *testing.T) {
 	err = repo.Update(ctx, provider, &staleVersion)
 	require.Error(t, err)
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr))
+	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 
 	provider.ProtectedResources = []string{"https://api.example.com/ignored"}

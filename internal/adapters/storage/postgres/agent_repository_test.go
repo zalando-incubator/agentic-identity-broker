@@ -1362,7 +1362,7 @@ func TestAgentRepository_ServiceRequirements_RoundTrip(t *testing.T) {
 		retrieved, err := repo.Get(ctx, agent.ID)
 		require.NoError(t, err)
 		require.NotNil(t, retrieved.ServiceRequirements)
-		assert.Len(t, retrieved.ServiceRequirements, 0)
+		assert.Empty(t, retrieved.ServiceRequirements)
 	})
 }
 
@@ -1683,7 +1683,7 @@ func TestAgentRepository_ServiceAccountLinks_InvalidWriteRollback(t *testing.T) 
 				} else {
 					err = repo.Create(ctx, agent)
 				}
-				assert.ErrorIs(t, err, ports.ErrServiceAccountLinkInvalid)
+				require.ErrorIs(t, err, ports.ErrServiceAccountLinkInvalid)
 				var storageErr *storage.StorageError
 				if assert.ErrorAs(t, err, &storageErr) {
 					assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)

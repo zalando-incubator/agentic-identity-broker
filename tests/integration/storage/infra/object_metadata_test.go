@@ -4,7 +4,6 @@ package storage_test
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -87,7 +86,7 @@ func (h *objectMetadataHarness) permissionSet(t *testing.T, metadata model.Objec
 func assertMetadataStorageFailure(t *testing.T, entity any, err error) {
 	t.Helper()
 	var storageErr *storage.StorageError
-	require.True(t, errors.As(err, &storageErr), "expected storage error, got %v", err)
+	require.ErrorAs(t, err, &storageErr, "expected storage error, got %v", err)
 	assert.Equal(t, storage.ErrorKindUnknown, storageErr.Kind)
 	assert.Nil(t, entity)
 }
@@ -205,7 +204,7 @@ func TestPostgresAgentObjectMetadata(t *testing.T) {
 		agent, err = h.agents.GetByExternalID(h.ctx, *proxy.ExternalID)
 		assertMetadataStorageFailure(t, agent, err)
 		agents, err := h.agents.List(h.ctx)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, agents)
 	})
 }
@@ -267,10 +266,10 @@ func TestPostgresPermissionSetObjectMetadata(t *testing.T) {
 		stored, err := h.sets.Get(h.ctx, ps.ID)
 		assertMetadataStorageFailure(t, stored, err)
 		batch, err := h.sets.GetByIDs(h.ctx, []id.PermissionSetID{ps.ID})
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, batch)
 		listed, err := h.sets.List(h.ctx, id.ServiceID{})
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, listed)
 	})
 }
@@ -359,7 +358,7 @@ func TestPostgresServiceObjectMetadata(t *testing.T) {
 		h.restoreMetadataColumns(t, "thirdparty_oauth2_services", service.ID.String())
 		h.exec(`UPDATE thirdparty_oauth2_services SET labels = '{"k":null}' WHERE id = '` + service.ID.String() + `'`)
 		entity, err := h.services.Get(h.ctx, service.ID)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, entity)
 		listed, err := h.services.List(h.ctx)
 		if err == nil {
