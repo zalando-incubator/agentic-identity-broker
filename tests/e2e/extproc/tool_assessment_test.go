@@ -443,7 +443,13 @@ var _ = Describe("Tool approvals with a decision model", func() {
 			Expect(decision).To(HaveKeyWithValue("assessment_mode", "shadow"))
 			Expect(decision).To(HaveKeyWithValue("assessment_status", "complete"))
 			Expect(decision).To(HaveKeyWithValue("action", "approval_required"))
-			Expect(decision["assessment_answers"]).To(HaveKeyWithValue("leaves_organization", 0.99))
+			Expect(decision["assessment_answers"]).To(Equal(map[string]any{
+				"leaves_organization":           0.99,
+				"changes_access":                0.96,
+				"persistent_effect":             []any{0.03, 0.74, 0.23},
+				"addresses_assessor":            0.01,
+				"definition_addresses_assessor": 0.01,
+			}))
 		})
 	})
 

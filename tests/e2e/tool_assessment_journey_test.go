@@ -36,9 +36,13 @@ var _ = Describe("Tool Assessment Journey", func() {
 		agentID         string
 		toolURL         string
 		toolCalls       *atomic.Int64
+		assessmentMode  extprocconfig.AssessmentMode
+		initialAnswers  []map[string]any
 	)
 
 	BeforeEach(func() {
+		assessmentMode = extprocconfig.AssessmentModeGuidance
+		initialAnswers = extprocfixtures.ExternalShareAnswers()
 		logger := bootstrap.TestLogger(0)
 		upstream := helpers.NewMockUpstreamOAuth2Server()
 		DeferCleanup(upstream.Close)
@@ -81,11 +85,15 @@ var _ = Describe("Tool Assessment Journey", func() {
 		DeferCleanup(tool.Close)
 		toolURL = tool.URL
 
-		endpoint = extprocbootstrap.NewMockDecisionEndpoint(extprocfixtures.DecisionResponse(extprocfixtures.ExternalShareAnswers()))
+	})
+
+	JustBeforeEach(func() {
+		logger := bootstrap.TestLogger(0)
+		endpoint = extprocbootstrap.NewMockDecisionEndpoint(extprocfixtures.DecisionResponse(initialAnswers))
 		DeferCleanup(endpoint.Stop)
 		policyPath, err := filepath.Abs("../../examples/config/assessment-policy.rego")
 		Expect(err).NotTo(HaveOccurred())
-		assessment := extprocfixtures.AssessmentConfig(policyPath, endpoint.URL(), extprocconfig.AssessmentModeGuidance).Authorization.Assessment
+		assessment := extprocfixtures.AssessmentConfig(policyPath, endpoint.URL(), assessmentMode).Authorization.Assessment
 		environment, err := bootstrap.NewExtProcEnvironmentWithOptions(broker.BaseURL(), clientAssertion, policyPath, logger, bootstrap.ExtProcOptions{Assessment: assessment})
 		Expect(err).NotTo(HaveOccurred())
 		DeferCleanup(environment.Close)
@@ -105,12 +113,12 @@ var _ = Describe("Tool Assessment Journey", func() {
 			WithAgentgatewayMCPServer(extprocfixtures.AssessmentServer).
 			BuildWithMetadata()
 	}
-	// share sends the external editor share as the gateway does: the tool gets only a call that
+	// shareWith sends a drive.share_file call as the gateway does: the tool gets only a call that
 	// ExtProc forwards.
-	share := func() *extprocv3.ProcessingResponse {
+	shareWith := func(arguments map[string]any) *extprocv3.ProcessingResponse {
 		GinkgoHelper()
 		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": map[string]any{
-			"name": "drive.share_file", "arguments": extprocfixtures.ShareArguments("editor", "thirdparty.example.net"),
+			"name": "drive.share_file", "arguments": arguments,
 		}})
 		Expect(err).NotTo(HaveOccurred())
 		_, response := extprochelpers.SendHeadersAndBody(context.Background(), client, request(), body)
@@ -120,6 +128,17 @@ var _ = Describe("Tool Assessment Journey", func() {
 			Expect(forwarded.Body.Close()).To(Succeed())
 		}
 		return response
+	}
+	share := func() *extprocv3.ProcessingResponse {
+		GinkgoHelper()
+		return shareWith(extprocfixtures.ShareArguments("editor", "thirdparty.example.net"))
+	}
+	listTools := func() {
+		GinkgoHelper()
+		extprochelpers.SendToolListing(context.Background(), client, request(),
+			[]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), bytes.TrimSpace(extprocfixtures.AssessmentListingPage1))
+		extprochelpers.SendToolListing(context.Background(), client, request(),
+			[]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"cursor":"page-2"}}`), bytes.TrimSpace(extprocfixtures.AssessmentListingPage2))
 	}
 	approvals := func() []helpers.ApprovalSummary {
 		GinkgoHelper()
@@ -131,10 +150,7 @@ var _ = Describe("Tool Assessment Journey", func() {
 	// requestApproval follows the steps 4 to 9 and returns the approval that Alice opens.
 	requestApproval := func() helpers.ApprovalRecord {
 		GinkgoHelper()
-		extprochelpers.SendToolListing(context.Background(), client, request(),
-			[]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), bytes.TrimSpace(extprocfixtures.AssessmentListingPage1))
-		extprochelpers.SendToolListing(context.Background(), client, request(),
-			[]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"cursor":"page-2"}}`), bytes.TrimSpace(extprocfixtures.AssessmentListingPage2))
+		listTools()
 		approvalURL := approvalJourneyElicitationURL(share())
 		Expect(endpoint.Requests()).To(HaveLen(1))
 		Expect(toolCalls.Load()).To(BeZero())
@@ -191,5 +207,68 @@ var _ = Describe("Tool Assessment Journey", func() {
 			}
 		}
 		Expect(pending).To(Equal(1))
+	})
+
+	Context("in auto_approve mode", func() {
+		BeforeEach(func() {
+			assessmentMode = extprocconfig.AssessmentModeAutoApprove
+			initialAnswers = extprocfixtures.InternalShareAnswers()
+		})
+
+		// US4.1, US4.4, FR-064, Journey 2 from specs/20261123-194542-decision-model-tool-approvals/spec.md.
+		It("auto-approves an internal share and keeps a non-permanently denied identical call for a person", func() {
+			listTools()
+
+			By("automatically forwarding an internal reader share without creating a broker approval")
+			internal := extprocfixtures.ShareArguments("reader", "example.com")
+			Expect(shareWith(internal)).To(extprochelpers.BeForwardedRequestBody())
+			Expect(endpoint.Requests()).To(HaveLen(1))
+			Expect(toolCalls.Load()).To(Equal(int64(1)))
+			Expect(approvalJourneySync(broker, clientAssertion).Data.Pairs).To(BeEmpty())
+
+			By("recording a non-permanent denial of an internal reader share in the real broker")
+			deniedArgs := extprocfixtures.ShareArguments("reader", "example.com")
+			deniedArgs["file_id"] = "denied-file"
+			endpoint.Respond(http.StatusServiceUnavailable, "")
+			firstURL := approvalJourneyElicitationURL(shareWith(deniedArgs))
+			Expect(toolCalls.Load()).To(Equal(int64(1)))
+			stored := approvals()
+			Expect(stored).To(HaveLen(1))
+			firstID := stored[0].ID
+			Expect(approvalJourneyDetail(broker, firstID, principal).Data.ApprovalURL).To(Equal(firstURL))
+
+			denyResponse, err := postJSON(broker, "/api/approvals/"+firstID+"/deny", principal, helpers.DenyRequest{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(denyResponse.StatusCode).To(Equal(http.StatusOK))
+			denied := decodeJSON[helpers.DenyResponse](denyResponse)
+			Expect(denied.Data.ID).To(Equal(firstID))
+			Expect(denied.Data.Persistence).To(BeNil())
+
+			By("waiting for Alice when the identical denied call is resent")
+			endpoint.Respond(http.StatusOK, extprocfixtures.DecisionResponse(extprocfixtures.InternalShareAnswers()))
+			retryURL := approvalJourneyElicitationURL(shareWith(deniedArgs))
+			Expect(retryURL).NotTo(Equal(firstURL))
+			Expect(toolCalls.Load()).To(Equal(int64(1)))
+
+			var retryID string
+			for _, summary := range approvals() {
+				if summary.ID != firstID {
+					retryID = summary.ID
+				}
+			}
+			Expect(retryID).NotTo(BeEmpty())
+			retryDetail := approvalJourneyDetail(broker, retryID, principal).Data
+			Expect(retryDetail.Status).To(Equal("pending"))
+			Expect(retryDetail.ApprovalURL).To(Equal(retryURL))
+			Expect(retryDetail.RiskLevel).To(Equal("low"))
+			Expect(retryDetail.Description).To(Equal("Share a Drive file inside the organization"))
+			Expect(retryDetail.Arguments).To(Equal(deniedArgs))
+
+			By("automatically forwarding the same share for a different file")
+			otherArgs := extprocfixtures.ShareArguments("reader", "example.com")
+			otherArgs["file_id"] = "other-file"
+			Expect(shareWith(otherArgs)).To(extprochelpers.BeForwardedRequestBody())
+			Expect(toolCalls.Load()).To(Equal(int64(2)))
+		})
 	})
 })
