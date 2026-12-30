@@ -551,18 +551,21 @@ so `docs/reference/telemetry.md` does not change.
 ## R17 — Findings outside the feature
 
 These findings are not tasks of this feature (Constitution, Feature Scope & Deferred Findings).
-The maintainer decides whether to file an issue for each. Findings 5, 6, and 7 have an approved
-issue.
+The maintainer decides whether to file an issue for each. Each finding has an issue.
 
 1. `web/src/components/layout/Header.tsx` is not used by the application. The navigation is the
-   `Header` function in `AppLayout.tsx`. The unused file has an old list of links and its own test.
+   `Header` function in `AppLayout.tsx`. The unused file has an old list of links and its own test
+   ([#826](https://github.com/zalando-incubator/agentic-identity-broker/issues/826)).
 2. `LoadingFallback` in `web/src/App.tsx`, `ErrorPage.tsx`, and the header in `AppLayout.tsx` use
    raw palette classes (`blue-500`, `blue-600`, `slate-700`), which Constitution XI forbids for
-   new code. This feature does not copy them.
-3. No design-system rule covers the reduced-motion preference for all animations. R12 corrects the
-   page entry animation only, because the timeline needs it.
+   new code ([#796](https://github.com/zalando-incubator/agentic-identity-broker/issues/796)). This feature does
+   not copy them.
+3. The design-system documents require that all animations respect the reduced-motion preference,
+   but the shared components and styles do not do this
+   ([#827](https://github.com/zalando-incubator/agentic-identity-broker/issues/827)). R12 corrects the page entry
+   animation only, because the timeline needs it.
 4. The repository builds and checks Storybook in no CI job. R13 adds a check for the stories of
-   this feature only.
+   this feature only ([#828](https://github.com/zalando-incubator/agentic-identity-broker/issues/828)).
 5. The header is too wide at viewport widths from 768 to about 990 pixels. R12 reduces the range
    but does not remove it
    ([#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781)).
@@ -574,6 +577,8 @@ issue.
    back/forward cache keeps the whole page
    ([#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815)). R18 corrects
    `/activity` only.
+8. A toast message at the top right covers links of the main navigation for about four seconds,
+   also the Activity link ([#825](https://github.com/zalando-incubator/agentic-identity-broker/issues/825)).
 
 ## R18 — One user for each visit
 
@@ -624,7 +629,9 @@ header no longer requests the delegations on this page.
 
 **Limits**: A change to another user and back between two reads is not found. The response of the
 other user can then be on the page under the name of the first user. An open page without an action
-keeps its entries, because the page does not refresh by itself.
+keeps its entries, because the page does not refresh by itself. These limits are not specific to
+this page: the other pages do not compare the user at all. A solution for all pages belongs to
+[#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815).
 
 **Tests**: hook tests with a principal that changes between the requests, and
 `web/src/pages/ActivityPage.test.tsx`, which renders the whole page with the real header.

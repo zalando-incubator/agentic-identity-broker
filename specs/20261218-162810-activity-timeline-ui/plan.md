@@ -107,11 +107,16 @@ Go file under `internal/` or `cmd/`, so `docs/reference/telemetry.md` does not c
 the feature are in [research R17](./research.md#r17--findings-outside-the-feature). They are not
 tasks.
 
-**Future Work**: The maintainer approved an issue for three of these findings:
+**Future Work**: The maintainer approved an issue for each of these findings:
 
 - [#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781): the header is too wide at viewport widths from 768 to about 990 pixels. With this feature, the range is 768 to about 854 pixels.
 - [#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782): the API client drops the status of `400`, `422`, and `429` responses.
-- [#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815): the other pages can show cached data of the earlier user after a change of the signed-in user. This feature corrects `/activity` only.
+- [#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815): the other pages can show cached data of the earlier user after a change of the signed-in user. This feature corrects `/activity` only. The limits of R18 also belong to this issue.
+- [#825](https://github.com/zalando-incubator/agentic-identity-broker/issues/825): a toast message covers links of the main navigation.
+- [#826](https://github.com/zalando-incubator/agentic-identity-broker/issues/826): `web/src/components/layout/Header.tsx` is not used.
+- [#827](https://github.com/zalando-incubator/agentic-identity-broker/issues/827): the animations of the web UI ignore the reduced-motion preference. This feature corrects the page entry animation and the timeline only.
+- [#828](https://github.com/zalando-incubator/agentic-identity-broker/issues/828): no CI job builds Storybook.
+- [#796](https://github.com/zalando-incubator/agentic-identity-broker/issues/796), an earlier issue: a lint rule for raw palette classes and the correction of the existing ones.
 
 **Result before Phase 0**: Pass. One recorded exception (US2.1 red phase).
 
