@@ -76,36 +76,53 @@ func parseListing(contentType string, body []byte, requestID any, paged bool) (l
 // eventData returns the data of each event of a server-sent event stream. A blank line ends an
 // event, thus an event that the end of the stream cuts off is not an event.
 func eventData(stream []byte) [][]byte {
-	stream = bytes.TrimPrefix(stream, utf8BOM)
 	var events [][]byte
+	var scanner eventScanner
 	for {
-		data, consumed, ok := nextEvent(stream)
+		data, ok := scanner.next(stream)
 		if !ok {
 			return events
 		}
 		events = append(events, data)
-		stream = stream[consumed:]
 	}
 }
 
-func nextEvent(stream []byte) ([]byte, int, bool) {
-	var data []byte
-	started := false
-	offset := 0
-	for offset < len(stream) {
-		end := bytes.IndexAny(stream[offset:], "\r\n")
-		if end < 0 {
-			return nil, 0, false
+// eventScanner reads the events of a stream that can grow between two calls. It keeps its position
+// in an incomplete event, thus it reads each complete line only one time.
+type eventScanner struct {
+	offset  int
+	data    []byte
+	started bool
+	// afterCR is true if a CR ended the last line. An LF that follows is a part of that line ending.
+	afterCR bool
+}
+
+// next returns the data of the next complete event. stream must start with the bytes of the
+// previous call.
+func (s *eventScanner) next(stream []byte) ([]byte, bool) {
+	if s.offset == 0 && bytes.HasPrefix(stream, utf8BOM) {
+		s.offset = len(utf8BOM)
+	}
+	for s.offset < len(stream) {
+		if s.afterCR {
+			s.afterCR = false
+			if stream[s.offset] == '\n' {
+				s.offset++
+				continue
+			}
 		}
-		line := stream[offset : offset+end]
-		next := offset + end + 1
-		if stream[offset+end] == '\r' && next < len(stream) && stream[next] == '\n' {
-			next++
+		length := bytes.IndexAny(stream[s.offset:], "\r\n")
+		if length < 0 {
+			return nil, false
 		}
-		offset = next
+		end := s.offset + length
+		line := stream[s.offset:end]
+		s.offset, s.afterCR = end+1, stream[end] == '\r'
 		if len(line) == 0 {
-			if started {
-				return data, offset, true
+			if s.started {
+				data := s.data
+				s.data, s.started = nil, false
+				return data, true
 			}
 			continue
 		}
@@ -113,13 +130,13 @@ func nextEvent(stream []byte) ([]byte, int, bool) {
 		if !isData {
 			continue
 		}
-		if started {
-			data = append(data, '\n')
+		if s.started {
+			s.data = append(s.data, '\n')
 		}
-		data = append(data, bytes.TrimPrefix(value, []byte(" "))...)
-		started = true
+		s.data = append(s.data, bytes.TrimPrefix(value, []byte(" "))...)
+		s.started = true
 	}
-	return nil, 0, false
+	return nil, false
 }
 
 // isResponse reports whether document answers the request with requestID. A request of the server
@@ -245,7 +262,7 @@ type ListingRecorder struct {
 	contentType string
 	usable      bool
 	eventStream bool
-	scanned     int
+	scanner     eventScanner
 	ready       bool
 	tooLarge    bool
 }
@@ -275,18 +292,12 @@ func (r *ListingRecorder) Write(chunk []byte) {
 	if !r.eventStream || !bytes.ContainsAny(chunk, "\r\n") {
 		return
 	}
-	if r.scanned == 0 && bytes.HasPrefix(r.body, utf8BOM) {
-		r.scanned = len(utf8BOM)
-	}
 	for !r.ready {
-		data, consumed, ok := nextEvent(r.body[r.scanned:])
+		data, ok := r.scanner.next(r.body)
 		if !ok {
 			return
 		}
-		r.scanned += consumed
-		if isResponse(data, r.request.RequestID) {
-			r.ready = true
-		}
+		r.ready = isResponse(data, r.request.RequestID)
 	}
 }
 

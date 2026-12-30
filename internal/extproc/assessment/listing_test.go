@@ -2,8 +2,10 @@ package assessment
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -215,6 +217,55 @@ func TestListingRecorder_EventStreamReady(t *testing.T) {
 		recorder.Write([]byte(body + "\n\n"))
 		assert.False(t, recorder.Ready())
 	})
+}
+
+func TestListingRecorder_EventStreamChunks(t *testing.T) {
+	body := string(listingBody(tool("a", "A")))
+	split := strings.Index(body, ",") + 1
+	partition := testPartition("alice@example.com")
+	for name, format := range map[string]string{
+		"LF":   "\n",
+		"CRLF": "\r\n",
+		"CR":   "\r",
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream := "\xef\xbb\xbf" + strings.ReplaceAll(": keepalive\n\n"+
+				"data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"+
+				"event: message\ndata: "+body[:split]+"\ndata: "+body[split:]+"\n\n", "\n", format)
+			for size := 1; size <= len(stream); size++ {
+				store := NewStore()
+				recorder := newListingRecorder(store, ListingRequest{Partition: partition, TargetServer: "drive", RequestID: json.Number("7")}, 1<<20)
+				recorder.Headers("200", "text/event-stream", "")
+				for chunk := range slices.Chunk([]byte(stream), size) {
+					recorder.Write(chunk)
+				}
+				require.True(t, recorder.Ready(), "chunk size %d", size)
+				require.Equal(t, ListingStored, recorder.finish(true), "chunk size %d", size)
+				require.Equal(t, 1, store.Len(), "chunk size %d", size)
+			}
+		})
+	}
+}
+
+// A scan that starts again for each chunk needs many seconds for these streams.
+func TestListingRecorder_ScansALongEventStreamOnce(t *testing.T) {
+	const limit = 1 << 20
+	for name, line := range map[string]string{
+		"one event with many lines": "data: " + strings.Repeat("x", 57) + "\n",
+		"many events without data":  ": " + strings.Repeat("x", 60) + "\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := newListingRecorder(NewStore(), ListingRequest{Partition: testPartition("alice@example.com"), TargetServer: "drive", RequestID: json.Number("7")}, limit)
+			recorder.Headers("200", "text/event-stream", "")
+			started := time.Now()
+			for range limit / len(line) {
+				recorder.Write([]byte(line))
+			}
+			assert.Less(t, time.Since(started), 5*time.Second)
+			assert.False(t, recorder.Ready())
+			assert.Greater(t, len(recorder.body), limit-len(line))
+		})
+	}
 }
 
 func TestListingRecorder_InvalidProtocolMessages(t *testing.T) {
