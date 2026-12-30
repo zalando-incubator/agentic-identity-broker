@@ -8,7 +8,7 @@
  * - Cleans up on unmount
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentDetail,
   ThirdpartyService,
@@ -67,7 +67,18 @@ export function useAgentGrants(
 
   const sessionToken = options?.sessionToken;
 
+  // A request may change the state only while its target is current and no newer request has started.
+  const target = useMemo(() => ({ agentId, sessionToken }), [agentId, sessionToken]);
+  const currentTarget = useRef(target);
+  const latestRequest = useRef(0);
+
   const fetchData = useCallback(async () => {
+    if (currentTarget.current !== target) {
+      return;
+    }
+    latestRequest.current += 1;
+    const request = latestRequest.current;
+
     if (!agentId) {
       setState({
         agent: null,
@@ -93,6 +104,9 @@ export function useAgentGrants(
         consentApi.getAgentDetail(agentId, sessionToken ? { sessionToken } : undefined),
         consentApi.getAgentGrants(agentId),
       ]);
+      if (request !== latestRequest.current) {
+        return;
+      }
 
       setState({
         agent: agentDetailData.agent,
@@ -104,6 +118,10 @@ export function useAgentGrants(
         sessionExpired: false,
       });
     } catch (err: unknown) {
+      if (request !== latestRequest.current) {
+        return;
+      }
+
       if (isApiError(err) && err.code === 'session_expired') {
         setState({
           agent: null,
@@ -134,7 +152,7 @@ export function useAgentGrants(
         sessionExpired: false,
       });
     }
-  }, [agentId, sessionToken]);
+  }, [agentId, sessionToken, target]);
 
   /**
    * Refetch function that can be called manually.
@@ -146,12 +164,13 @@ export function useAgentGrants(
 
   // Fetch data on mount or when agentId changes
   useEffect(() => {
+    currentTarget.current = target;
     // Execute fetch
     fetchData().catch(() => {
       // Error handling is done in fetchData
       // This catch is to prevent unhandled promise rejection
     });
-  }, [fetchData]);
+  }, [fetchData, target]);
 
   return {
     ...state,
