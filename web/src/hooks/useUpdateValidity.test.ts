@@ -83,6 +83,29 @@ describe('useUpdateValidity', () => {
     expect(result.current.getValidUntil()).toBeNull();
   });
 
+  it('resets to no expiration when switching to a different grant without validity', () => {
+    const { result, rerender } = renderHook(
+      ({ currentGrant }: { currentGrant: UserGrant }) =>
+        useUpdateValidity(currentGrant),
+      { initialProps: { currentGrant: { ...grant, id: 'grant-1', valid_until: null } } },
+    );
+
+    act(() => {
+      result.current.setValidityState({
+        noExpiration: false,
+        expiresAt: new Date('2031-02-16T00:00:00Z'),
+      });
+    });
+
+    rerender({ currentGrant: { ...grant, id: 'grant-2', valid_until: null } });
+
+    expect(result.current.validityState).toEqual({
+      noExpiration: true,
+      expiresAt: undefined,
+    });
+    expect(result.current.getValidUntil()).toBeNull();
+  });
+
   it('explains how to correct a missing selected end date', () => {
     const { result } = renderHook(() => useUpdateValidity());
 

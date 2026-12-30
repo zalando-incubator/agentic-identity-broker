@@ -44,10 +44,16 @@ export function useUpdateValidity(
           noExpiration: true,
           expiresAt: undefined,
         };
-  }, [grantID, validUntil]);
+  }, [validUntil]);
 
   const [validityState, setValidityStateInternal] =
     useState<GrantValidityState>(initialState);
+  const [lastGrantID, setLastGrantID] = useState(grantID);
+
+  if (grantID !== lastGrantID) {
+    setLastGrantID(grantID);
+    setValidityStateInternal(initialState);
+  }
 
   useEffect(() => {
     setValidityStateInternal(initialState);

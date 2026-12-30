@@ -653,7 +653,7 @@ fmt-check:
         exit 1
     fi
 
-check: fmt-check vet lint
+check: fmt-check vet lint web-lint
     @echo "Static quality checks passed!"
 
 # Run focused security scans across all dependency manifests
@@ -690,6 +690,17 @@ web-ci:
 web-dev:
     @echo "Starting web development server..."
     cd web && npm run dev
+
+# Lint web frontend with ESLint (zero warnings allowed)
+web-lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -d web/node_modules ]; then
+        echo "Error: web/node_modules is missing. Install dependencies with: just web-ci" >&2
+        exit 1
+    fi
+    echo "Linting web frontend..."
+    cd web && npm run lint
 
 # Build web frontend
 web-build: web-ensure-deps

@@ -237,7 +237,7 @@ just web-dev              # Start Vite on :3000
 just web-build            # Build the production frontend
 just web-test             # Run frontend tests
 just web-test-coverage    # Run frontend tests with coverage
-npm run lint --prefix web # Run ESLint; no just recipe or CI job runs it
+just web-lint             # Run ESLint (CI runs it via just check)
 ```
 
 Vite defaults to port 3000. It proxies `/api`, `/access`, `/oauth2`, `/.well-known`, and `/health` to Go.

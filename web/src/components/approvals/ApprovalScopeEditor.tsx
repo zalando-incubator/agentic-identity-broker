@@ -36,6 +36,7 @@ const PARAMETER_MODE_OPTIONS: SelectOption[] = [
 ];
 
 const VALUE_PREVIEW_LIMIT = 120;
+const EMPTY_CONSTRAINTS: Record<string, string> = {};
 
 function isParameterMode(value: string | number | (string | number)[] | null): value is ParameterMode {
   return value === 'exact' || value === 'any' || value === 'custom';
@@ -79,7 +80,7 @@ export function ApprovalScopeEditor({
 
 
   const keys = parameterKeys(approval);
-  const constraints = paramsPattern ?? {};
+  const constraints = paramsPattern ?? EMPTY_CONSTRAINTS;
 
   useEffect(() => {
     if (persistence === 'once') return;
