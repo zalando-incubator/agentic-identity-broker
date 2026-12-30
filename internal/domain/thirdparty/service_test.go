@@ -267,6 +267,7 @@ func minimalValidEntity(svcID id.ServiceID, secret model.Secret) *model.Thirdpar
 		ClientID:    id.ClientID("test-client-id"),
 		Secret:      secret,
 		IssuerURI:   "https://issuer.example.com",
+		Endpoints:   model.OAuth2Endpoints{TokenEndpoint: "https://issuer.example.com/token", AuthorizeEndpoint: "https://issuer.example.com/authorize"},
 		Discovery:   model.DiscoveryConfig{EnableDiscovery: true},
 		Scopes:      []model.OAuthScope{{ScopeValue: "read", Description: "Read access"}},
 	}

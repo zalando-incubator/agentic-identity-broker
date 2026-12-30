@@ -180,20 +180,27 @@ string and the stored token-endpoint string with the effective token-endpoint st
 resolution (exact string comparison; the model does not rewrite trailing slashes).
 
 On a credential write that supplies `issuer_uri` and/or `endpoints`, omitting `issuer_uri` keeps
-the stored `issuer_uri`. For a non-Google service not leaving Google flavor or discovery
-management, endpoint resolution applies the service's stored `discovery.enable_discovery` and
-`discovery.metadata_url` settings against the effective `issuer_uri`: when `enable_discovery` is
-true and discovery succeeds, discovered endpoints take precedence over explicit `endpoints`
-(falling back to explicit `endpoints` on discovery failure); when `enable_discovery` is false, or
-when leaving Google flavor or discovery management, explicit `endpoints` are used. Supplying
-`issuer_uri` without explicit `endpoints` when discovery is disabled or fails answers `400`
-(`destination_invalid`) rather than pairing a new issuer with stale stored endpoints.
+the stored `issuer_uri`. Stated `endpoints` need both members and take effect as stated, without
+discovery. `issuer_uri` without `endpoints` uses the service's stored discovery settings when
+`discovery.enable_discovery` is true. A stored `discovery.metadata_url` never resolves an issuer
+other than the stored one: that request answers `400` (`destination_invalid`), as does `issuer_uri`
+without `endpoints` when discovery is disabled or fails, or when the write leaves Google flavor or
+discovery management.
 
-**Rationale**: SR-003. Reusing the stored discovery settings makes the destination resolution of a
-credential write unambiguous even though the closed credential body carries no `discovery` block.
+A credential write that names no destination runs the same discovery for the stored issuer when no
+token endpoint is stored. The service was then created while its issuer was unavailable, and a
+configuration write cannot fill the endpoints because it would bind the stored secret to them. A
+failed discovery leaves the endpoints empty and does not refuse the write.
+
+**Rationale**: SR-003. The operator supplies the secret for the destination that the request states.
+A stored metadata document describes the previous provider, so a lookup there would send a new
+secret to it (review of pull request #737).
 
 **Alternatives considered**: *Compare only the request body with the stored row.* Rejected: a
-discovery re-run can move the token endpoint without a change in the body (spec, Edge Cases).
+discovery re-run can move the token endpoint without a change in the body (spec, Edge Cases). *Let
+discovered endpoints win over stated ones.* Rejected: a stored `metadata_url` then sends the new
+secret to the previous provider. *Accept `metadata_url` in the credential write.* Rejected: it adds a
+second owner of a configuration member, and stated endpoints already complete the move in one request.
 
 ## R7 — Conversions on the configuration write, and a difference between the spec and the code
 

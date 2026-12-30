@@ -98,25 +98,33 @@ func (s *ThirdpartyOAuth2ProviderService) replaceCredential(ctx context.Context,
 	return proposed, nil
 }
 
-// resolveCredentialDestination resolves a stated destination with the stored discovery settings.
-// The end of a Google configuration or of discovery management uses the stated endpoints, because
-// the stored settings belong to the previous destination.
+// resolveCredentialDestination sets the endpoints of the result. Stated endpoints always apply. A
+// stated issuer without endpoints, and a service that has no token endpoint yet, use endpoint
+// discovery. A stored metadata document describes the stored issuer only, so it never resolves the
+// destination of another one.
 func (s *ThirdpartyOAuth2ProviderService) resolveCredentialDestination(ctx context.Context, stored, proposed *model.ThirdpartyOAuth2ProviderEntity, write model.ServiceCredentialWrite) error {
-	if !write.StatesDestination() || proposed.Flavor == model.OAuth2FlavorGoogle {
+	if write.Endpoints != nil || proposed.Flavor == model.OAuth2FlavorGoogle {
 		return nil
 	}
-	if write.Endpoints == nil {
+	if write.IssuerURI == nil && stored.Endpoints.TokenEndpoint != "" {
+		return nil
+	}
+	if write.IssuerURI != nil {
 		proposed.Endpoints = model.OAuth2Endpoints{}
 	}
-	if write.LeavesGoogle(stored) || stored.Discovery.ResourceURL != nil || !stored.Discovery.EnableDiscovery {
+	if stored.Discovery.ResourceURL != nil || !stored.Discovery.EnableDiscovery {
 		return nil
 	}
-	discovered, err := storage.DiscoverOAuth2Endpoints(ctx, proposed.IssuerURI, stored.Discovery.MetadataURL, s.skipHTTPSValidation)
+	metadataURL := stored.Discovery.MetadataURL
+	if metadataURL != nil && *metadataURL != "" && proposed.IssuerURI != stored.IssuerURI {
+		return model.NewServiceCredentialRejection(model.ServiceCredentialDestinationInvalid, "a new issuer_uri requires endpoints when the service has a discovery.metadata_url")
+	}
+	discovered, err := storage.DiscoverOAuth2Endpoints(ctx, proposed.IssuerURI, metadataURL, s.skipHTTPSValidation)
 	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("discover endpoints for a credential write: %w", ctx.Err())
 		}
-		s.logger.WarnContext(ctx, "oauth2 endpoint discovery failed, falling back to the stated endpoints", "service_id", stored.ID, "operation", operationCredentialWrite)
+		s.logger.WarnContext(ctx, "oauth2 endpoint discovery failed for a credential write", "service_id", stored.ID, "operation", operationCredentialWrite)
 		return nil
 	}
 	proposed.Endpoints = *discovered

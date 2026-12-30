@@ -78,6 +78,7 @@ func TestServiceCredentialSchemasAgreeWithTheBroker(t *testing.T) {
 		accepted bool
 	}{
 		"endpoints accepted":               {`{"credential_source":"stored","client_id":"client","client_secret":"secret","endpoints":{"token_endpoint":"https://atlas.example/token","authorize_endpoint":"https://atlas.example/authorize"}}`, true},
+		"endpoints without authorize":      {`{"credential_source":"stored","client_id":"client","client_secret":"secret","endpoints":{"token_endpoint":"https://atlas.example/token"}}`, false},
 		"endpoints with an unknown member": {`{"credential_source":"stored","client_id":"client","client_secret":"secret","endpoints":{"token_endpoint":"https://atlas.example/token","authorize_endpoint":"https://atlas.example/authorize","extra":"value"}}`, false},
 	} {
 		t.Run(name, func(t *testing.T) {

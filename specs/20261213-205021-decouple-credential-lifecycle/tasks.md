@@ -513,6 +513,16 @@ passes.
 
 ---
 
+## Phase R: Review follow-up of 2026-12-30
+
+The review of pull request #737 changed FR-013 and FR-017 and added User Story 3 Scenarios 16 and 17, so the feature has 60 scenarios. Where they differ, these tasks replace the destination rules of T022, T059 and T063.
+
+- [X] T145 [US3] Write the `It()` blocks of Scenarios 16 and 17 in `tests/e2e/service_credential_write_test.go`, and the unit cases for stated endpoints, a stored metadata document and missing endpoints in `internal/domain/thirdparty/service_credential_write_test.go`. Make each fail before T146.
+- [X] T146 [US3] In `internal/domain/thirdparty/service_credential_write.go`, make stated endpoints win over discovery, refuse a new issuer without endpoints when a `discovery.metadata_url` is stored, and fill missing endpoints by discovery.
+- [X] T147 [US3] Align `api/admin/openapi.yaml`, `docs/guides/manage-agents-and-services.md`, `adrs/20261223-153900-separate-credential-writes.md` and the design documents of this feature.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

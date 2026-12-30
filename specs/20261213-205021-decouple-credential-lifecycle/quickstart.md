@@ -47,7 +47,7 @@ ginkgo -v --label-filter="!performance && !docker" \
   ./tests/e2e/
 ```
 
-Expected: one passing `It()` for each of the 58 acceptance scenarios. The mapping is in
+Expected: one passing `It()` for each of the 60 acceptance scenarios. The mapping is in
 [plan.md](./plan.md#scenario-mapping).
 
 Then the whole backend suite, to show that every reworked suite follows the new contract:

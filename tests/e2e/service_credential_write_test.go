@@ -1,9 +1,12 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -112,7 +115,7 @@ var _ = Describe("Service credential write", Label("credential-lifecycle"), func
 
 		// Scenario 7 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 3)
 		It("binds a supplied secret to a new issuer and token endpoint in one write", func() {
-			moved := newMovedProvider("", "/discovered/token")
+			moved := newMovedProvider("", "/unused")
 			after := broker.replaceCredential(serviceID, with(confidential(fixtures.CredentialClientID, newSecret), map[string]any{
 				"issuer_uri": moved.URL(),
 				"endpoints":  providerEndpoints(moved.URL()),
@@ -123,20 +126,63 @@ var _ = Describe("Service credential write", Label("credential-lifecycle"), func
 			Expect(withoutCredentialState(after, "issuer_uri", "endpoints")).To(Equal(withoutCredentialState(before, "issuer_uri", "endpoints")))
 			broker.connect(serviceID)
 			Expect(moved.requests()).To(Equal([]movedProviderRequest{{"/oauth/token", fixtures.CredentialClientID, newSecret}}))
-
-			By("resolving the endpoints of a service with a stored metadata_url")
-			discovered := fixtures.CredentialServiceRequest("discovered-endpoints", broker.Upstream.URL(), "stored")
-			delete(discovered, "protected_resources")
-			discovered["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": moved.URL() + "/custom-metadata"}
-			discoveredID := broker.create(discovered)
-			resolved := broker.replaceCredential(discoveredID, with(confidential(fixtures.CredentialClientID, newSecret), map[string]any{
-				"issuer_uri": moved.URL(),
-				"endpoints":  map[string]any{"authorize_endpoint": moved.URL() + "/stated/authorize", "token_endpoint": moved.URL() + "/stated/token"},
-			}))
-			Expect(resolved.Body["endpoints"]).To(HaveKeyWithValue("token_endpoint", moved.URL()+"/discovered/token"))
-			broker.connect(discoveredID)
-			Expect(moved.requests()[1:]).To(Equal([]movedProviderRequest{{"/discovered/token", fixtures.CredentialClientID, newSecret}}))
 			Expect(broker.Upstream.GetTokenRequests()).To(BeEmpty())
+		})
+
+		// Scenario 16 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 3)
+		It("sends a new secret to the stated endpoints of a service with a stored metadata document", func() {
+			moved := newMovedProvider("", "/oauth/token")
+			request := fixtures.CredentialServiceRequest("discovered-endpoints", broker.Upstream.URL(), "stored")
+			delete(request, "protected_resources")
+			request["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": broker.Upstream.URL() + "/.well-known/openid-configuration"}
+			serviceID = broker.create(request)
+			move := with(confidential(fixtures.CredentialClientID, newSecret), map[string]any{"issuer_uri": moved.URL()})
+
+			expectRefusedWrite(move)
+
+			after := broker.replaceCredential(serviceID, with(move, map[string]any{"endpoints": providerEndpoints(moved.URL())}))
+			Expect(after.Body).To(HaveKeyWithValue("issuer_uri", moved.URL()))
+			Expect(after.Body).To(HaveKeyWithValue("endpoints", providerEndpoints(moved.URL())))
+			broker.connect(serviceID)
+			Expect(moved.requests()).To(Equal([]movedProviderRequest{{"/oauth/token", fixtures.CredentialClientID, newSecret}}))
+			Expect(broker.Upstream.GetTokenRequests()).To(BeEmpty())
+
+			By("correcting the metadata document with a configuration write")
+			discovery := map[string]any{"enable_discovery": true, "metadata_url": moved.URL() + "/metadata"}
+			corrected := broker.configured(serviceID, after.ETag, after.configuration(map[string]any{"discovery": discovery}))
+			Expect(corrected.Body).To(HaveKeyWithValue("endpoints", providerEndpoints(moved.URL())))
+			Expect(corrected.credential()).To(Equal(after.credential()))
+		})
+
+		// Scenario 17 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 3)
+		It("fills the endpoints of a service that was created while its issuer was unavailable", func() {
+			var available atomic.Bool
+			metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if !available.Load() {
+					http.Error(w, "unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{
+					"issuer":                 broker.Upstream.URL(),
+					"authorization_endpoint": broker.Upstream.URL() + "/oauth/authorize",
+					"token_endpoint":         broker.Upstream.URL() + "/oauth/token",
+				})
+			}))
+			DeferCleanup(metadata.Close)
+			request := fixtures.CredentialServiceRequest("late-issuer", broker.Upstream.URL(), "stored")
+			delete(request, "protected_resources")
+			delete(request, "endpoints")
+			request["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": metadata.URL}
+			serviceID = broker.create(request)
+			before = broker.read(serviceID.String())
+			Expect(before.Body["endpoints"]).NotTo(Equal(providerEndpoints(broker.Upstream.URL())))
+
+			available.Store(true)
+			after := broker.replaceCredential(serviceID, confidential(fixtures.CredentialClientID, newSecret))
+
+			Expect(after.Body).To(HaveKeyWithValue("endpoints", providerEndpoints(broker.Upstream.URL())))
+			Expect(withoutCredentialState(after, "endpoints")).To(Equal(withoutCredentialState(before, "endpoints")))
+			broker.expectProviderReceives(serviceID, fixtures.CredentialClientID, newSecret)
 		})
 
 		// Scenario 9 from specs/20261213-205021-decouple-credential-lifecycle/spec.md (User Story 3)

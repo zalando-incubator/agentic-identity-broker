@@ -246,6 +246,8 @@ jq -n '{credential_source: "stored", client_id: env.PROVIDER_CLIENT_ID, client_s
 
 The response is the new credential object and a new `ETag`. A request without `If-Match` returns `428`. A request with an old `ETag` returns `412`; read the service again before you retry. Existing user sessions continue while the client ID stays the same.
 
+If you registered a service with endpoint discovery while its issuer was unavailable, the service has no endpoints. The next credential write discovers and stores them.
+
 ### Move a service to another issuer or token endpoint
 
 The issuer and the token endpoint decide where the broker sends the secret. To change either one, state the secret again and add the new destination:
@@ -263,7 +265,11 @@ The issuer and the token endpoint decide where the broker sends the secret. To c
 }
 ```
 
-If the service uses endpoint discovery, `endpoints` is used only when discovery fails. A static public service or a CIMD service has no operator secret. Change its issuer and endpoints with a configuration write.
+The broker uses the `endpoints` that you state, also when the service uses endpoint discovery. If you omit `endpoints`, the broker discovers them from the issuer. This fails with `400` when the issuer changes and the service has a `discovery.metadata_url`, because that document describes the previous issuer.
+
+If the service has a `discovery.metadata_url`, correct it with a [configuration write](#change-the-configuration) after the move. Until then, a configuration write that keeps the old URL returns `409`.
+
+A static public service or a CIMD service has no operator secret. Change its issuer and endpoints with a configuration write.
 
 ### Convert a service to or from Google
 

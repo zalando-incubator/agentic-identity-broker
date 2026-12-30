@@ -85,7 +85,7 @@ SR-007). A stored operator secret never reaches a destination for which it was n
 (SR-003). Existing credentials stay usable without operator action (FR-032). The migration is
 atomic and reads no row (DB-002, DB-003).
 
-**Scale/Scope**: An administrative registry of tens to hundreds of services. 58 acceptance
+**Scale/Scope**: An administrative registry of tens to hundreds of services. 60 acceptance
 scenarios. The contract change reaches about 30 E2E suites, 4 integration tests, 3 scripts and 11
 documentation pages in the repository ([R20](./research.md#r20--admin-api-500-and-the-consumers-in-the-repository)).
 
@@ -121,7 +121,7 @@ Verified against [.specify/memory/constitution.md](../../.specify/memory/constit
   implementation, not before planning; the new ADR records the confirmation.
 - [x] **Database Design**: `066_add_service_credential_changed_at.{up,down}.sql`, go-migrate
   naming, atomic ([schema](./data-model.md#postgresql-schema--migration-066_add_service_credential_changed_at)).
-- [x] **E2E Acceptance Tests**: Planned for all 58 scenarios before implementation
+- [x] **E2E Acceptance Tests**: Planned for all 60 scenarios before implementation
   ([Testing Strategy](#testing-strategy)).
 - [x] **E2E Test Mapping**: One `It()` per scenario ([Scenario Mapping](#scenario-mapping)).
 - [x] **E2E Red Phase**: Tests assert concrete status codes, headers, bodies and the credentials
@@ -302,7 +302,7 @@ one test file changes; no production code there changes.
 |-------|---------|------------------|
 | **Phase 0** | Pre-implementation refactoring | Split configuration validation from credential validation; no behaviour change |
 | **Phase 1** | Setup | None beyond the branch; no dependency |
-| **Phase 2** | Design Preconditions | Stakeholder confirmation; new ADR and supersession notes; glossary; `api/admin/openapi.yaml` `5.0.0`; migration `066` with its tests; the 58 E2E tests in the red phase |
+| **Phase 2** | Design Preconditions | Stakeholder confirmation; new ADR and supersession notes; glossary; `api/admin/openapi.yaml` `5.0.0`; migration `066` with its tests; the 60 E2E tests in the red phase |
 | **Phase 2.5** | Foundational infrastructure | `CredentialChangedAt` and `ServiceCredentialMetadata`; the scoped-writer port and its two statements; non-decrypting reads; the new response shape and create with nested `credential`; fixtures and scripts on the new contract |
 | **Phase 3** | User Story 1 (P1) | Configuration write keeps the credential for every mode and refuses a credential member with `400`, so that no phase accepts and ignores one |
 | **Phase 4** | User Story 2 (P1) | Echo rule, destination rule and conversion rules (`409`); the refused members are complete from Phase 3 |
@@ -369,21 +369,23 @@ through the mock provider and reading the client ID and secret that the provider
 | US2.10 | `tests/e2e/service_configuration_write_refusal_test.go:111` | `It("refuses an echoed credential block that differs from the stored credential")` |
 | US2.11 | `tests/e2e/service_configuration_write_refusal_test.go:219` | `It("refuses to leave discovery management without a credential write")` |
 | US2.12 | `tests/e2e/service_configuration_write_refusal_test.go:251` | `It("refuses a rename or destination change of a filesystem service")` |
-| US3.1 | `tests/e2e/service_credential_write_test.go:66` | `It("rotates the client secret, leaves the configuration unchanged and refreshes with the new secret")` |
-| US3.2 | `tests/e2e/service_credential_write_test.go:189` | `It("replaces the JSON key of a Google-flavor service and stores its token endpoint")` |
-| US3.3 | `tests/e2e/service_credential_write_test.go:85` | `It("moves a stored service to filesystem credentials and removes the stored secret")` |
-| US3.4 | `tests/e2e/service_credential_write_test.go:255` | `It("moves a filesystem service to a stored credential and requires both members")` |
-| US3.5 | `tests/e2e/service_credential_write_test.go:100` | `It("makes a confidential client public and erases the stored secret")` |
-| US3.6 | `tests/e2e/service_credential_write_test.go:286` | `It("changes a static service to CIMD registration and back")` |
-| US3.7 | `tests/e2e/service_credential_write_test.go:114` | `It("binds a supplied secret to a new issuer and token endpoint in one write")` |
-| US3.8 | `tests/e2e/service_credential_write_test.go:318` | `It("replaces a discovery-backed client with an operator client")` |
-| US3.9 | `tests/e2e/service_credential_write_test.go:143` | `It("converts a standard-flavor service to Google flavor with a JSON key")` |
-| US3.10 | `tests/e2e/service_credential_write_test.go:154` | `It("refuses the placeholder, a missing secret and a secret-only body")` |
-| US3.11 | `tests/e2e/service_credential_write_test.go:165` | `It("refuses a combination that the registration and source rules do not allow")` |
-| US3.12 | `tests/e2e/service_credential_write_test.go:177` | `It("answers 404 for the credential resource of an unknown service")` |
-| US3.13 | `tests/e2e/service_credential_write_test.go:343` | `It("creates a service with a nested credential and uses it at the provider")` |
-| US3.14 | `tests/e2e/service_credential_write_test.go:215` | `It("converts a Google-flavor service to a standard client with a new destination")` |
-| US3.15 | `tests/e2e/service_credential_write_test.go:270` | `It("rebinds a filesystem service to another canonical ID")` |
+| US3.1 | `tests/e2e/service_credential_write_test.go:69` | `It("rotates the client secret, leaves the configuration unchanged and refreshes with the new secret")` |
+| US3.2 | `tests/e2e/service_credential_write_test.go:248` | `It("replaces the JSON key of a Google-flavor service and stores its token endpoint")` |
+| US3.3 | `tests/e2e/service_credential_write_test.go:88` | `It("moves a stored service to filesystem credentials and removes the stored secret")` |
+| US3.4 | `tests/e2e/service_credential_write_test.go:314` | `It("moves a filesystem service to a stored credential and requires both members")` |
+| US3.5 | `tests/e2e/service_credential_write_test.go:103` | `It("makes a confidential client public and erases the stored secret")` |
+| US3.6 | `tests/e2e/service_credential_write_test.go:345` | `It("changes a static service to CIMD registration and back")` |
+| US3.7 | `tests/e2e/service_credential_write_test.go:117` | `It("binds a supplied secret to a new issuer and token endpoint in one write")` |
+| US3.8 | `tests/e2e/service_credential_write_test.go:377` | `It("replaces a discovery-backed client with an operator client")` |
+| US3.9 | `tests/e2e/service_credential_write_test.go:189` | `It("converts a standard-flavor service to Google flavor with a JSON key")` |
+| US3.10 | `tests/e2e/service_credential_write_test.go:213` | `It("refuses the placeholder, a missing secret and a secret-only body")` |
+| US3.11 | `tests/e2e/service_credential_write_test.go:224` | `It("refuses a combination that the registration and source rules do not allow")` |
+| US3.12 | `tests/e2e/service_credential_write_test.go:236` | `It("answers 404 for the credential resource of an unknown service")` |
+| US3.13 | `tests/e2e/service_credential_write_test.go:402` | `It("creates a service with a nested credential and uses it at the provider")` |
+| US3.14 | `tests/e2e/service_credential_write_test.go:274` | `It("converts a Google-flavor service to a standard client with a new destination")` |
+| US3.15 | `tests/e2e/service_credential_write_test.go:329` | `It("rebinds a filesystem service to another canonical ID")` |
+| US3.16 | `tests/e2e/service_credential_write_test.go:133` | `It("sends a new secret to the stated endpoints of a service with a stored metadata document")` |
+| US3.17 | `tests/e2e/service_credential_write_test.go:158` | `It("fills the endpoints of a service that was created while its issuer was unavailable")` |
 | US4.1 | `tests/e2e/service_credential_read_test.go:30` | `It("reads a stored confidential service without client_secret or a placeholder")` |
 | US4.2 | `tests/e2e/service_credential_read_test.go:85` | `It("lists services of every credential mode with the credential block of the single read")` |
 | US4.3 | `tests/e2e/service_credential_read_test.go:46` | `It("shows no client ID, path or value for a filesystem service")` |
@@ -508,7 +510,7 @@ client, discovery to manual) send the transition to the credential resource.
   the rejection record; every credential-absence assertion of
   [contracts/observability.md](./contracts/observability.md#7-required-tests).
 - Integration: both new statements, the migration in both directions, and DB-004.
-- E2E: 100% of the 58 acceptance scenarios (Principle XIII).
+- E2E: 100% of the 60 acceptance scenarios (Principle XIII).
 - Frontend E2E: not applicable.
 
 ## Complexity Tracking

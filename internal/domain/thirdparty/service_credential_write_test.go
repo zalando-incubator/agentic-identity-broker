@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -281,22 +283,39 @@ func TestCredentialWriteChangesTheFlavorToAndFromGoogle(t *testing.T) {
 func TestCredentialWriteResolvesAStatedDestination(t *testing.T) {
 	stated := model.OAuth2Endpoints{AuthorizeEndpoint: "https://stated.example/authorize", TokenEndpoint: "https://stated.example/token"}
 	discovered := model.OAuth2Endpoints{AuthorizeEndpoint: "https://discovered.example/authorize", TokenEndpoint: "https://discovered.example/token"}
+	const (
+		storedIssuer = "stored"
+		newIssuer    = "https://stated.example"
+		liveIssuer   = "live"
+	)
 	for _, test := range []struct {
-		name          string
-		discovery     bool
-		metadataPath  string
-		withEndpoints bool
-		want          *model.OAuth2Endpoints
+		name         string
+		discovery    bool
+		metadataPath string
+		issuer       string
+		endpoints    *model.OAuth2Endpoints
+		want         *model.OAuth2Endpoints
 	}{
-		{"stated endpoints without discovery", false, "", true, &stated},
-		{"discovered endpoints win over stated ones", true, "/custom-metadata", true, &discovered},
-		{"discovered endpoints without stated ones", true, "/custom-metadata", false, &discovered},
-		{"stated endpoints when discovery fails", true, "/missing", true, &stated},
-		{"issuer only without discovery", false, "", false, nil},
-		{"issuer only when discovery fails", true, "/missing", false, nil},
+		{"stated endpoints without discovery", false, "", newIssuer, &stated, &stated},
+		{"stated endpoints win over the stored metadata document", true, "/custom-metadata", newIssuer, &stated, &stated},
+		{"stated endpoints win over the metadata of the new issuer", true, "", liveIssuer, &stated, &stated},
+		{"stated endpoints win for the stored issuer", true, "/custom-metadata", storedIssuer, &stated, &stated},
+		{"stored issuer resolves through the stored metadata document", true, "/custom-metadata", storedIssuer, nil, &discovered},
+		{"new issuer resolves through its own metadata", true, "", liveIssuer, nil, &discovered},
+		{"new issuer with a stored metadata document", true, "/custom-metadata", newIssuer, nil, nil},
+		{"incomplete endpoints with discovery", true, "/custom-metadata", storedIssuer, &model.OAuth2Endpoints{TokenEndpoint: stated.TokenEndpoint}, nil},
+		{"issuer only without discovery", false, "", newIssuer, nil, nil},
+		{"issuer only when discovery fails", true, "/missing", storedIssuer, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server := metadataServer(t, "/custom-metadata", "https://discovered.example")
+			path := test.metadataPath
+			if path == "" {
+				path = "/.well-known/oauth-authorization-server"
+			}
+			if path == "/missing" {
+				path = "/custom-metadata"
+			}
+			server := metadataServer(t, path, "https://discovered.example")
 			fixture := newCredentialSourceFixtureWith(t, true)
 			before := createInMode(t, fixture, "confidential")
 			before.Discovery.EnableDiscovery = test.discovery
@@ -305,12 +324,9 @@ func TestCredentialWriteResolvesAStatedDestination(t *testing.T) {
 				before.Discovery.MetadataURL = &metadataURL
 			}
 			fixture.repo.rows[before.ID] = before.Copy()
+			issuer := map[string]string{storedIssuer: before.IssuerURI, liveIssuer: server.URL, newIssuer: newIssuer}[test.issuer]
 			write := credentialFor("confidential")
-			issuer := "https://stated.example"
-			write.IssuerURI = &issuer
-			if test.withEndpoints {
-				write.Endpoints = &stated
-			}
+			write.IssuerURI, write.Endpoints = &issuer, test.endpoints
 
 			_, err := fixture.service.ReplaceCredential(t.Context(), testOperator, before.ID, write, before.Version)
 
@@ -339,6 +355,69 @@ func TestCredentialWriteResolvesAStatedDestination(t *testing.T) {
 		assert.Equal(t, before.IssuerURI, after.IssuerURI)
 		assert.Equal(t, stated, after.Endpoints)
 	})
+}
+
+func TestConfigurationWriteCorrectsTheMetadataURLAfterAMove(t *testing.T) {
+	fixture := newCredentialSourceFixtureWith(t, true)
+	before := createInMode(t, fixture, "confidential")
+	previous := metadataServer(t, "/metadata", "https://provider.example").URL + "/metadata"
+	before.Discovery = model.DiscoveryConfig{EnableDiscovery: true, MetadataURL: &previous}
+	fixture.repo.rows[before.ID] = before.Copy()
+	write := credentialFor("confidential")
+	issuer := "https://moved.example"
+	write.IssuerURI, write.Endpoints = &issuer, &model.OAuth2Endpoints{AuthorizeEndpoint: issuer + "/authorize", TokenEndpoint: issuer + "/token"}
+	_, err := fixture.service.ReplaceCredential(t.Context(), testOperator, before.ID, write, before.Version)
+	require.NoError(t, err)
+	moved := persistedCredentialSource(t, fixture, before.ID)
+
+	require.ErrorIs(t, fixture.service.UpdateConfiguration(t.Context(), configurationOf(moved), model.ServiceCredentialEcho{}, nil), thirdparty.ErrTokenDestinationChange)
+
+	corrected := configurationOf(moved)
+	current := metadataServer(t, "/metadata", issuer).URL + "/metadata"
+	corrected.Discovery.MetadataURL = &current
+	require.NoError(t, fixture.service.UpdateConfiguration(t.Context(), corrected, model.ServiceCredentialEcho{}, nil))
+	after := persistedCredentialSource(t, fixture, before.ID)
+	assert.Equal(t, moved.Endpoints, after.Endpoints)
+	assert.Equal(t, &current, after.Discovery.MetadataURL)
+	assertCredentialKept(t, moved, after)
+}
+
+func TestCredentialWriteFillsMissingEndpoints(t *testing.T) {
+	provider := model.OAuth2Endpoints{AuthorizeEndpoint: "https://provider.example/authorize", TokenEndpoint: "https://provider.example/token"}
+	for _, test := range []struct {
+		name         string
+		target       string
+		metadataPath string
+		discovery    bool
+		stored       model.OAuth2Endpoints
+		want         model.OAuth2Endpoints
+	}{
+		{"rotation", "confidential", "/metadata", true, model.OAuth2Endpoints{}, provider},
+		{"filesystem credential", "filesystem", "/metadata", true, model.OAuth2Endpoints{}, provider},
+		{"public client", "public", "/metadata", true, model.OAuth2Endpoints{}, provider},
+		{"discovery fails", "confidential", "/missing", true, model.OAuth2Endpoints{}, model.OAuth2Endpoints{}},
+		{"discovery disabled", "confidential", "/metadata", false, model.OAuth2Endpoints{}, model.OAuth2Endpoints{}},
+		{"stored endpoints stay", "confidential", "/metadata", true, model.OAuth2Endpoints{AuthorizeEndpoint: "https://stored.example/authorize", TokenEndpoint: "https://stored.example/token"}, model.OAuth2Endpoints{AuthorizeEndpoint: "https://stored.example/authorize", TokenEndpoint: "https://stored.example/token"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newCredentialSourceFixtureWith(t, true)
+			before := createInMode(t, fixture, "confidential")
+			metadataURL := metadataServer(t, "/metadata", "https://provider.example").URL + test.metadataPath
+			before.Discovery = model.DiscoveryConfig{EnableDiscovery: test.discovery, MetadataURL: &metadataURL}
+			before.Endpoints = test.stored
+			fixture.repo.rows[before.ID] = before.Copy()
+
+			_, err := fixture.service.ReplaceCredential(t.Context(), testOperator, before.ID, credentialFor(test.target), before.Version)
+
+			require.NoError(t, err)
+			after := persistedCredentialSource(t, fixture, before.ID)
+			assert.Equal(t, test.want.TokenEndpoint, after.Endpoints.TokenEndpoint)
+			assert.Equal(t, test.want.AuthorizeEndpoint, after.Endpoints.AuthorizeEndpoint)
+			assert.Equal(t, before.IssuerURI, after.IssuerURI)
+			assert.Equal(t, before.Discovery, after.Discovery)
+			assert.Equal(t, test.want != test.stored, strings.Contains(fixture.logs.String(), "token_destination"))
+		})
+	}
 }
 
 func TestCredentialWriteEndsDiscoveryManagement(t *testing.T) {
