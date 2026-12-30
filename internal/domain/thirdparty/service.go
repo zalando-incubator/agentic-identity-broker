@@ -731,6 +731,11 @@ func (s *ThirdpartyOAuth2ProviderService) GetCIMDClientService(
 	}, nil
 }
 
+// GetByIDsWithoutSecrets returns the named services without decrypting a client secret.
+func (s *ThirdpartyOAuth2ProviderService) GetByIDsWithoutSecrets(ctx context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
+	return s.repo.GetByIDs(ctx, ids)
+}
+
 // GetByIDs retrieves existing providers while preserving the Get secret-state contract.
 func (s *ThirdpartyOAuth2ProviderService) GetByIDs(ctx context.Context, ids []id.ServiceID) ([]*model.ThirdpartyOAuth2ProviderEntity, error) {
 	entities, err := s.repo.GetByIDs(ctx, ids)
@@ -1237,29 +1242,80 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirements(
 			return err
 		}
 
-		serviceScopes := make(map[string]bool)
-		for _, scope := range entity.Scopes {
-			serviceScopes[scope.ScopeValue] = true
-		}
-
-		for _, requiredScope := range sr.RequiredScopes {
-			if !serviceScopes[requiredScope] {
-				s.logger.WarnContext(ctx, "invalid scope for service",
-					"service_id", sr.ServiceID,
-					"service_name", entity.DisplayName,
-					"scope", requiredScope,
-					"index", i)
-				return storage.NewStorageError(
-					"ValidateServiceRequirements",
-					storage.ErrorKindValidation,
-					nil,
-					"scope "+requiredScope+" not found in service "+entity.DisplayName+" (index "+strconv.Itoa(i)+")",
-				)
-			}
+		if requiredScope, undefined := firstUndefinedScope(entity, sr.RequiredScopes); undefined {
+			s.logger.WarnContext(ctx, "invalid scope for service",
+				"service_id", sr.ServiceID,
+				"service_name", entity.DisplayName,
+				"scope", requiredScope,
+				"index", i)
+			return storage.NewStorageError(
+				"ValidateServiceRequirements",
+				storage.ErrorKindValidation,
+				nil,
+				"scope "+requiredScope+" not found in service "+entity.DisplayName+" (index "+strconv.Itoa(i)+")",
+			)
 		}
 	}
 
 	return nil
+}
+
+// ValidateServiceRequirement checks one requirement for a targeted change: the service exists and
+// defines each required scope. Its messages have no index, and it logs nothing, because a rejected
+// scope must not reach a log record. For an unknown service the error wraps
+// ports.ErrRequiredServiceNotFound.
+func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirement(ctx context.Context, requirement storage.ServiceRequirement) error {
+	const operation = "ValidateServiceRequirement"
+	entity, err := s.repo.Get(ctx, requirement.ServiceID)
+	if ports.IsNotFoundErr(err) {
+		return requiredServiceNotFound(operation)
+	}
+	if err != nil {
+		return err
+	}
+	if scope, undefined := firstUndefinedScope(entity, requirement.RequiredScopes); undefined {
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "scope "+scope+" not found in service "+entity.DisplayName)
+	}
+	return nil
+}
+
+// ResolveExistingServiceID resolves a UUID or a canonical ID to a service that exists, without
+// decrypting its client secret. Otherwise the error wraps ports.ErrRequiredServiceNotFound.
+func (s *ThirdpartyOAuth2ProviderService) ResolveExistingServiceID(ctx context.Context, reference string) (id.ServiceID, error) {
+	serviceID, err := id.ParseServiceID(reference)
+	if err == nil {
+		if serviceID.IsZero() {
+			return id.ServiceID{}, requiredServiceNotFound("ResolveExistingServiceID")
+		}
+		_, err = s.repo.Get(ctx, serviceID)
+	} else {
+		serviceID, err = s.ResolveID(ctx, reference)
+	}
+	if ports.IsNotFoundErr(err) {
+		return id.ServiceID{}, requiredServiceNotFound("ResolveExistingServiceID")
+	}
+	if err != nil {
+		return id.ServiceID{}, err
+	}
+	return serviceID, nil
+}
+
+func requiredServiceNotFound(operation string) error {
+	return storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrRequiredServiceNotFound, "service not found")
+}
+
+// firstUndefinedScope returns the first required scope that the service does not define.
+func firstUndefinedScope(entity *model.ThirdpartyOAuth2ProviderEntity, required []string) (string, bool) {
+	defined := make(map[string]bool, len(entity.Scopes))
+	for _, scope := range entity.Scopes {
+		defined[scope.ScopeValue] = true
+	}
+	for _, scope := range required {
+		if !defined[scope] {
+			return scope, true
+		}
+	}
+	return "", false
 }
 
 // decryptSecret decrypts the entity's Secret field and returns a copy with the

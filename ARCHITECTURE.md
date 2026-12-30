@@ -288,7 +288,7 @@ internal/adapters/storage/postgres/
 
 - **[api/admin/openapi.yaml](api/admin/openapi.yaml)** - Admin server (Port 14000)
   - Canonical OpenAPI documentation for all administrative APIs
-  - Admin API 4.4.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), service CRUD, service-account CRUD/status, and operator-triggered session sweep
+  - Admin API 4.5.0 endpoints: Health check, agent CRUD/reconciliation (including account links), agent self-grant (PUT/GET/DELETE), per-agent service requirements (list, add, read, set, remove), service CRUD, service-account CRUD/status, and operator-triggered session sweep
   - Authentication: Reverse-proxy pre-authentication (plain principal header or configured JWT); admin access controlled upstream
   - Security emphasis: Client secrets always redacted in responses (SR-003); service-account credentials never returned, only a credential summary
   - Referential integrity: 409 Conflict responses when deleting services with active grants or with service accounts
@@ -322,7 +322,9 @@ Admin Server (Port 14000):
   │   ├── GET /{id}
   │   ├── PUT /{id}
   │   ├── DELETE /{id}
-  │   └── PUT/GET/DELETE /{id}/self-grant (admin-only Agent Grant)
+  │   ├── PUT/GET/DELETE /{id}/self-grant (admin-only Agent Grant)
+  │   ├── GET/POST /{id}/service-requirements (list, add one)
+  │   └── GET/PUT/DELETE /{id}/service-requirements/{service-id} (read, set, remove one)
   ├── /api/services/*
   │   ├── POST / (create)
   │   ├── GET / (list)
@@ -1516,6 +1518,7 @@ roll ([20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-
 | `AgentGrantRepository` | 3: Get, revision-checked Save and Delete; agent-kind only |
 | `AgentGrantAgentReader` | 2: Get/GetByCanonicalID; read-only Agent definitions |
 | `AgentDefinitionSnapshotReader` | 1: GetWithServiceAccountLinks; one Agent's definition and account links in one statement, no client URIs |
+| `AgentServiceRequirementRepository` | 1: WithLockedServiceRequirements; changes the service requirements of one Agent under its row lock and writes no other Agent column except `updated_at` |
 | `ServiceAccountCeilingReader` | 1: common-snapshot GetCeilings; no credential columns |
 | `ServiceAccountLinkRepository` | 1: IsLinked; independent of grant existence/expiry |
 | `UserGrantRepository` / `UserGrantQueryRepository` | 6 lifecycle/ID / 5 principal-query methods; human-only |
@@ -1668,6 +1671,13 @@ capability-group body is limited to 512 KiB. Capability metadata
 has no runtime effect and never appears in permission-set entries or the End-User API. Migration `058` adds the columns
 ([20261211-142229-capability-object-metadata](adrs/20261211-142229-capability-object-metadata.md)).
 
+**Admin API 4.5.0 (issue #771)** is additive. `/api/agents/{agent-id}/service-requirements` lists
+(`GET`) and adds (`POST`), and `/{service-id}` below it reads (`GET`), sets (`PUT`) and removes
+(`DELETE`) one service requirement of an agent, without the rest of the agent definition.
+Concurrent targeted changes of one agent are applied one after the other under the capability-model
+write lock and the row lock of the agent. The full replacement keeps its behavior. There is no
+migration ([20261229-094902-agent-service-requirement-subresource](adrs/20261229-094902-agent-service-requirement-subresource.md)).
+
 **Admin API 4.3.0 (issue #473)** is additive: the session sweep result gains `service_account_sessions_removed`, the service-account sessions removed because the agent grant is missing or expired or the account link changed.
 
 **Admin API 4.2.0 (issue #472)** is additive: admin-only
@@ -1815,6 +1825,7 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261218-132438-agent-subject-token-exchange](adrs/20261218-132438-agent-subject-token-exchange.md) | Accepted, partly superseded | Agent-subject branch of token exchange and the delegation check: request-time agent grant, staleness, coverage, Account Link and ceiling checks; denials without consent link; Token Source and stored-JWT hand-out through agent-kind Service Account Sessions (migration `064`); sweep pass; `subject_category`; gateway agent binding to the Grant Revision; End-User API `3.1.0`, Admin API `4.3.0`. Partly supersedes `045-agent-subject-impersonation` decision 6, `048-authzen-delegation-pip` §§ 1, 4–6 and `033-request-security-context-propagation` § 3 for agent subjects only. Decision 10 is superseded for a denial by the OPA stage of type `cel+opa` by [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) |
 | [20261211-131810-opa-token-exchange-authorization](adrs/20261211-131810-opa-token-exchange-authorization.md) | Accepted, partly superseded | Independent token-exchange OPA consumer, service-first held failures, Service/Agent labels, AuthZEN caller-policy denial/fault and terminal ExtProc denial; approval caller authorization follows the selected engine. Partly supersedes `009-cel-for-authorization-policies`, `20261121-061324-opa-impersonation-authorization`, `048-authzen-delegation-pip`, `20261127-130441-object-labels-annotations`, `20261204-153127-agent-label-token-claims`, `20261208-173703-agent-label-opa-impersonation` and `20261218-132438-agent-subject-token-exchange` decision 10 within its stated scope. Decisions 1, 4 and 7 (one engine and one policy decision) are superseded for type `cel+opa` by [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) |
 | [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) | Accepted | Type `cel+opa` for the token-exchange caller policy and for impersonation rules: CEL first, then OPA, both must allow; each stage keeps its position and responses; CEL binding controls apply. For this type only, partly supersedes `20261121-061324-opa-impersonation-authorization`, `20261211-131810-opa-token-exchange-authorization`, `048-authzen-delegation-pip` §§ 1–2 and `20261218-132438-agent-subject-token-exchange` decision 10. |
+| [20261229-094902-agent-service-requirement-subresource](adrs/20261229-094902-agent-service-requirement-subresource.md) | Accepted | Per-agent service requirements as a sub-resource of the Agent aggregate in the existing JSONB column; service and scope checks only for the written requirement, coverage and grantability for the resulting set; capability-model write lock, then `FOR NO KEY UPDATE` on the agent row; existing `agents.agent.updated` audit record; Admin API `4.5.0`. |
 
 ## 11. Project Identification
 
@@ -1924,7 +1935,7 @@ The terms that follow describe domain models and their relationships.
 
 **CIMD Client URI Pattern**: A pre-registered `client_uri` that contains `*` as a complete path segment. It identifies a controlled set of concrete CIMD URLs for one Agent. The pattern has a literal scheme, host, and port. `*` matches one non-empty path segment. It never matches an encoded or literal path separator. This grammar differs from the Agent Redirect URI Host Pattern, where `*` matches characters within a hostname label.
 
-**ServiceRequirement**: A value object representing a single third-party OAuth2 service that an agent requires or can optionally use. Each requirement specifies: (1) service_id - which third-party service (UUID reference), (2) requirement_type - whether "mandatory" or "optional", and (3) either required_scopes - the per-agent OAuth2 scope ceiling (string array), or require_all_scopes - a boolean that consumes the full scope union from granted Permission Sets for that service. When require_all_scopes is true, required_scopes must be empty; when false, required_scopes defines the ceiling. Stored as JSONB in the agent's service_requirements column. Validates structure at domain layer and referential integrity at application layer.
+**ServiceRequirement**: A value object representing a single third-party OAuth2 service that an agent requires or can optionally use. Each requirement specifies: (1) service_id - which third-party service (UUID reference), (2) requirement_type - whether "mandatory" or "optional", and (3) either required_scopes - the per-agent OAuth2 scope ceiling (string array), or require_all_scopes - a boolean that consumes the full scope union from granted Permission Sets for that service. When require_all_scopes is true, required_scopes must be empty; when false, required_scopes defines the ceiling. Stored as JSONB in the agent's service_requirements column. Validates structure at domain layer and referential integrity at application layer. A full agent write replaces the complete set. The targeted operations of the Agent aggregate change one requirement, which the service identifies inside the agent: add (last position), set (add, replace in position, or leave an equal requirement unchanged), and remove. Each one checks in this order: the presence of the requirement, then the written requirement with its service and scopes, then coverage and grantability of the complete resulting set. An outdated scope in another requirement does not block a targeted change.
 
 **RequirementType**: Enum with two values: "mandatory" (agent cannot function without this service, authorization blocked until requirement satisfied) and "optional" (agent can use if available, authorization proceeds regardless). Case-sensitive, lowercase only. Controls authorization flow behavior - only mandatory requirements block authorization.
 

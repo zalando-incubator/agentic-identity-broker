@@ -20,6 +20,9 @@ type AdminHandlers struct {
 
 	AgentSelfGrant *admin.AgentSelfGrantHandler
 
+	// AgentServiceRequirements handles the service requirements of one agent.
+	AgentServiceRequirements *admin.AgentServiceRequirementsHandler
+
 	// Services handler for admin API - manages OAuth2 service CRUD operations
 	Services *admin.ServicesHandler
 

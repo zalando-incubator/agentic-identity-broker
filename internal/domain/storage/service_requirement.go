@@ -2,6 +2,8 @@ package storage
 
 import (
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
 )
@@ -54,6 +56,13 @@ func (sr *ServiceRequirement) Validate() error {
 	return nil
 }
 
+// Equal reports whether both requirements have the same service, type, "require all scopes" value
+// and ordered scope list. A nil scope list equals an empty one.
+func (sr ServiceRequirement) Equal(other ServiceRequirement) bool {
+	return sr.ServiceID == other.ServiceID && sr.RequirementType == other.RequirementType &&
+		sr.RequireAllScopes == other.RequireAllScopes && slices.Equal(sr.RequiredScopes, other.RequiredScopes)
+}
+
 // HasScope returns true if the service requirement includes the specified scope.
 // Scope comparison is case-sensitive.
 func (sr *ServiceRequirement) HasScope(scope string) bool {
@@ -73,4 +82,14 @@ func (sr *ServiceRequirement) IsMandatory() bool {
 // IsOptional returns true if this is an optional service requirement.
 func (sr *ServiceRequirement) IsOptional() bool {
 	return sr.RequirementType.IsOptional()
+}
+
+// ServiceRequirementsWrite is the stored effect of a change to one service requirement of an
+// agent.
+type ServiceRequirementsWrite struct {
+	// Requirements is the complete new set.
+	Requirements []ServiceRequirement
+	// Written is the service of the added or replaced requirement. It is nil for a removal.
+	Written   *id.ServiceID
+	UpdatedAt time.Time
 }

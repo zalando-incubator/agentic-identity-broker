@@ -25,21 +25,28 @@ var ErrInvalidExternalID = errors.New("invalid external_id")
 // and unambiguous client ID resolution. It sits between the HTTP handler and the repository,
 // owning the policies that were previously scattered across the handler and builder.
 type Service struct {
-	repo              ports.AgentRepository
-	serviceAccounts   ServiceAccountReader
-	providerService   ServiceRequirementValidator
-	permissionSets    PermissionSetResolver
-	capabilities      capability.Resolver
-	writeLock         ports.CapabilityModelWriteLock
-	links             ports.AgentServiceAccountLinkLoader
-	logger            *slog.Logger
-	multiAgentEnabled bool
+	repo                ports.AgentRepository
+	serviceAccounts     ServiceAccountReader
+	providerService     ServiceRequirementValidator
+	permissionSets      PermissionSetResolver
+	capabilities        capability.Resolver
+	writeLock           ports.CapabilityModelWriteLock
+	links               ports.AgentServiceAccountLinkLoader
+	serviceRequirements ports.AgentServiceRequirementRepository
+	logger              *slog.Logger
+	multiAgentEnabled   bool
 }
 
 // ServiceRequirementValidator validates that service requirements reference existing services
 // with valid scopes. Satisfied by *thirdparty.ThirdpartyOAuth2ProviderService.
 type ServiceRequirementValidator interface {
 	ValidateServiceRequirements(ctx context.Context, reqs []storage.ServiceRequirement) error
+	// ValidateServiceRequirement checks the one requirement that a targeted change writes. For an
+	// unknown service the error wraps ports.ErrRequiredServiceNotFound.
+	ValidateServiceRequirement(ctx context.Context, requirement storage.ServiceRequirement) error
+	// ResolveExistingServiceID resolves a UUID or a canonical ID. If no such service exists, the error
+	// wraps ports.ErrRequiredServiceNotFound.
+	ResolveExistingServiceID(ctx context.Context, reference string) (id.ServiceID, error)
 }
 
 // PermissionSetResolver loads the permission sets an agent declares. Agent writes check coverage
@@ -112,15 +119,19 @@ func (s *Service) ResolveID(ctx context.Context, value string) (id.AgentID, erro
 	if parsed, err := id.ParseAgentID(value); err == nil {
 		return parsed, nil
 	}
-	repo, ok := s.repo.(ports.AgentCanonicalIDRepository)
-	if !ok {
-		return id.AgentID{}, storage.NewStorageError("ResolveAgentID", storage.ErrorKindNotFound, nil, "agent not found")
-	}
-	agent, err := repo.GetByCanonicalID(ctx, value)
+	agent, err := s.getByCanonicalID(ctx, value)
 	if err != nil {
 		return id.AgentID{}, err
 	}
 	return agent.ID, nil
+}
+
+func (s *Service) getByCanonicalID(ctx context.Context, canonicalID string) (*storage.Agent, error) {
+	repo, ok := s.repo.(ports.AgentCanonicalIDRepository)
+	if !ok {
+		return nil, storage.NewStorageError("ResolveAgentID", storage.ErrorKindNotFound, nil, "agent not found")
+	}
+	return repo.GetByCanonicalID(ctx, canonicalID)
 }
 
 // Create validates and persists a new agent. When clientID is nil, the agent has no
@@ -244,13 +255,17 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 		return err
 	}
 
-	definition := (&storage.Agent{
-		PermissionSets: agent.PermissionSets, ServiceRequirements: agent.ServiceRequirements,
-		ServiceAccountLinks: agent.ServiceAccountLinks,
-	}).Copy()
+	s.auditUpdate(ctx, previous, agent.Copy())
+	return nil
+}
+
+// auditUpdate records one committed agent update. previous is the definition that the write
+// replaced. Every write path uses it, so all updates have the same keys. The record keeps the
+// values of definition, so the caller must not change them later.
+func (s *Service) auditUpdate(ctx context.Context, previous, definition *storage.Agent) {
 	s.logger.InfoContext(ctx, "agent updated",
 		"event", "agents.agent.updated",
-		"agent_id", agent.ID,
+		"agent_id", definition.ID,
 		"permission_sets", definition.PermissionSets,
 		"service_requirements", definition.ServiceRequirements,
 		"service_account_links", definition.ServiceAccountLinks,
@@ -258,7 +273,6 @@ func (s *Service) persistUpdate(ctx context.Context, existing, agent *storage.Ag
 		"previous_observed_permission_sets", previous.PermissionSets,
 		"previous_observed_service_requirements", previous.ServiceRequirements,
 		"previous_observed_updated_at", previous.UpdatedAt.UTC().Format(time.RFC3339Nano))
-	return nil
 }
 
 // ResolveUniqueByClientID looks up an agent by client_id and verifies that the resolution

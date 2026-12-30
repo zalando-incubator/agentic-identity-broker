@@ -1224,6 +1224,56 @@ Agents and relationships unchanged. Actual updates never reassign grants. Identi
 first calls yield one creation and the remaining existing-Agent responses. Different concurrent
 definitions remain last-writer-wins; no bulk sync, delete-by-external-ID, or `If-Match` is added.
 
+### Change one service requirement
+
+Admin API **4.5.0** can change one service requirement of an agent without the rest of the agent
+definition. Other fields and other requirements stay as they are, and parallel changes to
+different services do not overwrite each other.
+
+| Request | Effect |
+|---|---|
+| `GET /api/agents/{agent-id}/service-requirements` | Lists the requirements of the agent |
+| `POST /api/agents/{agent-id}/service-requirements` | Adds a requirement; `409` if the agent has one for the service |
+| `GET /api/agents/{agent-id}/service-requirements/{service-id}` | Reads one requirement |
+| `PUT /api/agents/{agent-id}/service-requirements/{service-id}` | Adds the requirement or replaces it completely |
+| `DELETE /api/agents/{agent-id}/service-requirements/{service-id}` | Removes the requirement |
+
+`{agent-id}` and `{service-id}` accept a UUID or a canonical ID. For example, add Jira to an agent
+whose permission sets cover it:
+
+```bash
+curl -X POST http://localhost:14000/api/agents/triage-bot/service-requirements \
+  -H "X-Remote-User: admin@example.com" \
+  -H "Content-Type: application/json" \
+  -H "Prefer: reference-id=canonical" \
+  -d '{
+    "service_id": "jira-prod",
+    "requirement_type": "optional",
+    "required_scopes": ["read:jira-work"]
+  }'
+```
+
+The response has the added requirement in `service_requirement` and the complete resulting list in
+`service_requirements`. `PUT` replaces the whole requirement: if you omit `required_scopes`, the
+earlier scopes are gone.
+
+Consider these effects before you change a requirement:
+
+- **The first requirement restricts the agent.** An agent without requirements can receive any
+  capability of its permission sets. From the first requirement on, users can grant it only
+  capabilities whose services are all required.
+- **Removing the last requirement lifts this restriction.** To withdraw a service from an agent,
+  also change its permission sets.
+- **Requirements that depend on each other need a full replacement.** Each change must leave a valid
+  agent. If two mandatory permission sets need different services, you cannot add the first of the two
+  requirements alone. Send both with `PUT /api/agents/{agent-id}`.
+- **A self-grant can become stale.** If the [self-grant](#grant-an-agent-capabilities-for-its-own-use)
+  no longer fits the changed agent, the broker refuses to use it. Save an updated self-grant, or
+  restore a compatible agent definition.
+- **After `500` or `504`, read before you repeat.** The change can be stored nevertheless. Read the
+  current requirement and compare it with your intent. Another administrator can have changed it in
+  the meantime.
+
 ### Migrate agent consumers to Admin API 3.0.0
 
 This approved breaking contract replaces released Admin API 2.1.0 on the existing routes, without

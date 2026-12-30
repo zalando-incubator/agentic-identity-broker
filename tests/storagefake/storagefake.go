@@ -31,6 +31,7 @@ type Repositories struct {
 	AgentGrantAgents               ports.AgentGrantAgentReader
 	AgentServiceAccountLinks       ports.AgentServiceAccountLinkLoader
 	AgentDefinitions               ports.AgentDefinitionSnapshotReader
+	AgentServiceRequirements       ports.AgentServiceRequirementRepository
 	ServiceAccountLinks            ports.ServiceAccountLinkRepository
 	UserGrants                     ports.UserGrantRepository
 	UserSessions                   ports.UserSessionRepository
@@ -142,6 +143,12 @@ func (s *Storage) AgentGrantAgents() ports.AgentGrantAgentReader        { return
 func (s *Storage) AgentGrants() ports.AgentGrantRepository              { return s.Repos.AgentGrants }
 func (s *Storage) AgentServiceAccountLinks() ports.AgentServiceAccountLinkLoader {
 	return s.Repos.AgentServiceAccountLinks
+}
+
+// AgentServiceRequirements returns the configured repository. There is no default fake: a test of
+// the targeted change sets its own.
+func (s *Storage) AgentServiceRequirements() ports.AgentServiceRequirementRepository {
+	return s.Repos.AgentServiceRequirements
 }
 
 // AgentDefinitions reads the agent and its links through the configured repositories, unless a

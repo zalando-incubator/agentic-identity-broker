@@ -361,6 +361,44 @@ func TestAdminSweepJWTRejectsUnsignedPrincipalHeader(t *testing.T) {
 	require.NotContains(t, logs.String(), `"operator_principal":"forged-operator"`)
 }
 
+func TestAgentServiceRequirementRoutes(t *testing.T) {
+	const collection = "/api/agents/unknown/service-requirements"
+	router := newAdminRouter(t, "https://admin.example.com:14000")
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{method: http.MethodGet, path: collection},
+		{method: http.MethodPost, path: collection, body: "{}"},
+		{method: http.MethodGet, path: collection + "/github"},
+		{method: http.MethodPut, path: collection + "/github", body: "{}"},
+		{method: http.MethodDelete, path: collection + "/github"},
+	} {
+		request := func(host, contentType, fetchSite string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Host = host
+			req.Header.Set("Content-Type", contentType)
+			req.Header.Set("Sec-Fetch-Site", fetchSite)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			return rec
+		}
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			rec := request("admin.example.com:14000", "application/json", "same-origin")
+			require.Equal(t, http.StatusNotFound, rec.Code)
+			require.JSONEq(t, `{"error":"agent not found","message":"agent not found"}`, rec.Body.String())
+
+			require.Equal(t, http.StatusForbidden, request("attacker.example", "application/json", "same-origin").Code)
+			if tc.method == http.MethodGet {
+				return
+			}
+			require.Equal(t, http.StatusForbidden, request("admin.example.com:14000", "application/json", "cross-site").Code)
+			if tc.body != "" {
+				require.Equal(t, http.StatusUnsupportedMediaType, request("admin.example.com:14000", "text/plain", "same-origin").Code)
+			}
+		})
+	}
+}
+
 func newAdminRouter(t *testing.T, publicURL string) http.Handler {
 	t.Helper()
 	cfg := routingTestConfig()

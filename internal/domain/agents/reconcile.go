@@ -129,9 +129,7 @@ func sameDefinition(a, b *storage.Agent) bool {
 		!maps.Equal(a.ServiceAccountLinks, b.ServiceAccountLinks) || !a.ObjectMetadata.Equal(b.ObjectMetadata) || !samePointer(a.IconSVG, b.IconSVG) {
 		return false
 	}
-	if !slices.EqualFunc(a.ServiceRequirements, b.ServiceRequirements, func(x, y storage.ServiceRequirement) bool {
-		return x.ServiceID == y.ServiceID && x.RequirementType == y.RequirementType && x.RequireAllScopes == y.RequireAllScopes && slices.Equal(x.RequiredScopes, y.RequiredScopes)
-	}) {
+	if !slices.EqualFunc(a.ServiceRequirements, b.ServiceRequirements, storage.ServiceRequirement.Equal) {
 		return false
 	}
 	left, right := slices.Clone(a.ClientURIs), slices.Clone(b.ClientURIs)
