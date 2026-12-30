@@ -413,6 +413,27 @@ func TestClientIdentityAtRefresh_ChangedFilePersistsBeforeTheSecretRead(t *testi
 	}
 }
 
+func TestClientIdentityAtRefresh_MissingEstablishedIdentityPersistsInvalidation(t *testing.T) {
+	f := newFileIdentityFixture(t)
+	f.replace(t, func(s *storage.UserSession) { s.UpstreamClientID = nil })
+	requests := len(f.endpoint.captured(t))
+	_, pairs := f.reader.counts()
+	f.logs.Reset()
+
+	_, err := f.service.ForceRefreshSession(context.Background(), f.principal, f.provider.ID)
+
+	assertClientIDInvalidated(t, err)
+	assertOperationMetadata(t, err, oauth2session.OperationRefresh, oauth2session.DetailClientIDInvalidated)
+	require.ErrorIs(t, err, oauth2session.ErrRefreshNotAvailable, "forced refresh maps to 409 refresh_unavailable")
+	assert.NotNil(t, f.stored(t).ClientIDInvalidatedAt)
+	_, gotPairs := f.reader.counts()
+	assert.Equal(t, pairs, gotPairs, "steps 3 and 4 run before the pair read")
+	assert.Len(t, f.endpoint.captured(t), requests)
+	assert.Equal(t, []credentialSourceRecord{{operation: "refresh", reason: "identity_missing", sessionID: f.stored(t).ID.String(), principal: f.principal.String()}}, credentialSourceRecords(t, f.logs.String()))
+	assert.Empty(t, eventRecords(t, f.logs.String(), "session.oauth2.refresh_failed"), "the committed invalidation is logged once")
+	assertNoFileIdentityLeak(t, f, err)
+}
+
 func TestClientIdentityAtRefresh_UnreadableClientIDFileWritesNothing(t *testing.T) {
 	f := newFileIdentityFixture(t)
 	f.expire(t, f.principal, f.provider.ID)
@@ -486,6 +507,7 @@ func TestClientIdentitySweep_FirstDetectionPersistsAndCountsFailed(t *testing.T)
 			assert.Len(t, f.endpoint.captured(t), requests)
 			_, gotPairs = f.reader.counts()
 			assert.Equal(t, pairs, gotPairs)
+			assertNoFileIdentityLeak(t, f, nil)
 
 			next, err := sweeper.Sweep(context.Background(), oauth2session.SweepRequest{Lookahead: 5 * time.Minute})
 			require.NoError(t, err)

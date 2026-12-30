@@ -200,3 +200,34 @@ func TestSessionSweepNeverEvaluatesAnInvalidatedSession(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionSweepSkipsCandidateInvalidatedAfterSelection(t *testing.T) {
+	for _, hasRefresh := range []bool{true, false} {
+		name := "without refresh token"
+		if hasRefresh {
+			name = "with refresh token"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSweepFixture(t)
+			var upstreamCalls atomic.Int32
+			f.provider(func(w http.ResponseWriter, _ *http.Request) {
+				upstreamCalls.Add(1)
+				sweepSuccess(w)
+			})
+			expired := time.Now().Add(-time.Minute)
+			seeded := f.seed(1, &expired, nil, hasRefresh)
+			f.expiry.afterList = func(_ int, _ []*storage.UserSession) {
+				invalidatedAt := time.Now()
+				updated := *seeded
+				updated.ClientIDInvalidatedAt = &invalidatedAt
+				require.NoError(t, f.repo.Create(context.Background(), &updated))
+			}
+
+			result, err := f.sweeper().Sweep(context.Background(), oauth2session.SweepRequest{})
+
+			require.NoError(t, err)
+			assertSweepCounts(t, result, 0, 1, 0, false)
+			assert.Zero(t, upstreamCalls.Load(), "a candidate invalidated after selection must not reach the provider")
+		})
+	}
+}
