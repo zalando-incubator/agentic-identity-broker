@@ -348,7 +348,7 @@ var _ = Describe("Approval UI", func() {
 		GetLogger().Info("Test passed: Not found error shown")
 	})
 
-	// Regression for issue #782, not a scenario of specs/024-approval-api-ui/spec.md
+	// Edge Case from specs/024-approval-api-ui/spec.md (regression for issue #782)
 	// State 11: Invalid Request
 	It("should show an invalid request error without a retry for a malformed approval ID", func() {
 		Expect(approvalPage.NavigateToApproval(ctx, "not-a-uuid")).To(Succeed())
