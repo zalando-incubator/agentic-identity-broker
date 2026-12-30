@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"go/format"
 	"os"
 	"text/template"
 )
@@ -65,12 +67,15 @@ func (id *{{.Type}}) UnmarshalText(b []byte) error   { return (*uuid.UUID)(id).U
 {{end}}`))
 
 func main() {
-	f, err := os.Create("uuid_ids_gen.go")
+	var src bytes.Buffer
+	if err := tmpl.Execute(&src, uuidTypes); err != nil {
+		panic(err)
+	}
+	formatted, err := format.Source(src.Bytes())
 	if err != nil {
 		panic(err)
 	}
-	defer f.Close()
-	if err := tmpl.Execute(f, uuidTypes); err != nil {
+	if err := os.WriteFile("uuid_ids_gen.go", formatted, 0o644); err != nil {
 		panic(err)
 	}
 }
