@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AgentGrantDetailPage } from './AgentGrantDetailPage';
 import { consentApi } from '@services/api/consent';
+import { saveConsentSelections } from '@services/storage/session';
 import { ToastProvider } from '../components/ui/Toast';
 import type {
   AgentDetail,
@@ -543,5 +544,67 @@ describe('AgentGrantDetailPage - Integration', () => {
 
     expect(await screen.findByText('Previous Page')).toBeInTheDocument();
     expect(screen.queryByText('Delegations Home')).not.toBeInTheDocument();
+  });
+
+  it('navigates to / when Go back is clicked after a consent callback replaced the first entry', async () => {
+    const returnURL = `${window.location.origin}/agents/test-agent?session_token=expired`;
+    const stateID = saveConsentSelections(undefined, 'github', returnURL);
+    vi.mocked(consentApi.getAgentDetail).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter
+          initialEntries={[`/agents/test-agent?success=true&consent_state_id=${stateID}&service_id=github`]}
+        >
+          <Routes>
+            <Route path="/" element={<div>Delegations Home</div>} />
+            <Route path="/agents/:agentId" element={<AgentGrantDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Go back' }));
+
+    expect(await screen.findByText('Delegations Home')).toBeInTheDocument();
+  });
+
+  it('offers only Go back when the authorization session expires during submission', async () => {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/agents/previous-agent']}>
+          <Link to="/agents/test-agent?session_token=token-1">Authorize</Link>
+          <Routes>
+            <Route path="/agents/:agentId" element={<AgentGrantDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+    await screen.findByRole('button', { name: 'Save' });
+    fireEvent.click(screen.getByRole('link', { name: 'Authorize' }));
+    await waitFor(() =>
+      expect(consentApi.getAgentDetail).toHaveBeenLastCalledWith('test-agent', { sessionToken: 'token-1' }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+
+    const goBack = await screen.findByRole('button', { name: 'Go back' });
+    expect(consentApi.createOrUpdateGrant).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+
+    // The same page component shows the previous agent, so the expired state must not follow.
+    fireEvent.click(goBack);
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go back' })).not.toBeInTheDocument();
   });
 });

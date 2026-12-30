@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import { useParams, useLocation, useNavigate } from 'react-router-dom';
+import { useParams, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { AppLayout } from '@components/layout/AppLayout';
 import { AgentIcon } from '@components/icons/AgentIcon';
 import { PageTransition } from '@components/ui/PageTransition';
@@ -47,6 +47,7 @@ export function AgentGrantDetailPage() {
   const { showToast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
 
   const [callbackState] = useState(() => {
     const params = new URLSearchParams(location.search);
@@ -129,6 +130,7 @@ export function AgentGrantDetailPage() {
     error: submitError,
     submit,
     clearError,
+    expiredSessionToken,
   } = useToggleGrant(resolvedAgentId);
 
   const hasExistingGrant = grants !== null;
@@ -594,7 +596,7 @@ export function AgentGrantDetailPage() {
   }
 
   // Session expired — token cannot be retried; user must restart the authorization flow
-  if (sessionExpired) {
+  if (sessionExpired || (sessionToken && sessionToken === expiredSessionToken)) {
     return (
       <AppLayout>
         <div className="space-y-6">
@@ -607,8 +609,10 @@ export function AgentGrantDetailPage() {
           <InlineError
             error="Your authorization session has expired. Please go back and restart the authorization flow."
             onRetry={() => {
+              // Only a push proves that an in-app entry precedes this one. The consent
+              // callback replaces its own entry, which can be the first one.
               if (
-                location.key !== 'default' ||
+                navigationType === 'PUSH' ||
                 (window.history.length > 1 && document.referrer !== '')
               ) {
                 navigate(-1);

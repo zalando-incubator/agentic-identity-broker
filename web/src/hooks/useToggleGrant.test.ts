@@ -141,6 +141,47 @@ describe('useToggleGrant', () => {
     expect(result.current.error).toContain('granted_permission_sets');
   });
 
+  it.each([
+    ['a field value that is not an array', { field: 'required' }],
+    ['a field array with other values', { field: [1] }],
+    ['an empty field array', { field: [] }],
+    ['an empty map', {}],
+    ['a list', [['required']]],
+    ['a string', 'required'],
+  ])('keeps the broker message when details is %s', async (_, details) => {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 422,
+      code: 'validation_failed',
+      message: 'Validation failed',
+      details,
+    });
+
+    const { result } = renderHook(() => useToggleGrant(agentId));
+    await act(async () => {
+      await expect(result.current.submit()).rejects.toThrow('Validation failed');
+    });
+
+    expect(result.current.error).toBe('Validation failed');
+    expect(result.current.isSubmitting).toBe(false);
+  });
+
+  it('records the session token that the broker rejected as expired', async () => {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    const { result } = renderHook(() => useToggleGrant(agentId));
+    expect(result.current.expiredSessionToken).toBeNull();
+    await act(async () => {
+      await expect(result.current.submit(null, { sessionToken: 'token-1' })).rejects.toThrow();
+    });
+
+    expect(result.current.expiredSessionToken).toBe('token-1');
+    expect(result.current.isSubmitting).toBe(false);
+  });
+
   it('uses caller-supplied grantedPermissionSets without prior state update', async () => {
     const mockGrant: UserGrant = {
       id: 'grant-123',

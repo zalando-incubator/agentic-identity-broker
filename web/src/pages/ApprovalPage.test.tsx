@@ -5,6 +5,7 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { approvalApi } from '@services/api/approvals';
 import { consentApi } from '@services/api/consent';
 import { ApprovalPage } from './ApprovalPage';
+import type { ToolApprovalSingleDetail } from '../types/approval';
 
 vi.mock('@services/api/approvals', () => ({
   approvalApi: {
@@ -31,11 +32,12 @@ const pendingApproval = {
   arguments: { path: '/tmp/example' },
   tool_pattern: 'read_file',
   params_pattern: { path: '/tmp/example' },
-  status: 'pending' as const,
+  pattern_preview: 'read_file(path=/tmp/example)',
+  status: 'pending',
   approval_url: 'https://broker.example.com/approvals/approval-1',
   created_at: '2026-03-29T00:00:00Z',
   expires_at: '2026-03-29T00:10:00Z',
-};
+} satisfies ToolApprovalSingleDetail;
 
 describe('ApprovalPage', () => {
   beforeEach(() => {

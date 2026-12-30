@@ -26,6 +26,8 @@ interface UseToggleGrantState {
   error: string | null;
   /** Success state after submission */
   isSuccess: boolean;
+  /** Session token that the broker rejected as expired. It cannot be submitted again. */
+  expiredSessionToken: string | null;
 }
 
 interface UseToggleGrantReturn extends UseToggleGrantState {
@@ -43,6 +45,25 @@ interface UseToggleGrantReturn extends UseToggleGrantState {
   clearError: () => void;
 }
 
+/** Formats field errors, or returns null when details is not a map of field names to messages. */
+function formatFieldErrors(details: unknown): string | null {
+  if (typeof details !== 'object' || details === null || Array.isArray(details)) {
+    return null;
+  }
+  const fields = Object.entries(details);
+  const valid =
+    fields.length > 0 &&
+    fields.every(
+      ([, errors]) =>
+        Array.isArray(errors) &&
+        errors.length > 0 &&
+        errors.every((error) => typeof error === 'string'),
+    );
+  return valid
+    ? fields.map(([field, errors]) => `${field}: ${errors.join(', ')}`).join('; ')
+    : null;
+}
+
 /**
  * Custom hook for managing grant toggle operations.
  * Handles form state, submission, and error handling.
@@ -56,6 +77,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
     isSubmitting: false,
     error: null,
     isSuccess: false,
+    expiredSessionToken: null,
   });
 
   /**
@@ -111,14 +133,11 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
 
         return result;
       } catch (err: unknown) {
-        let errorMessage = extractApiError(err, 'Failed to update grant');
-
-        if (isApiError(err) && err.details) {
-          const details = Object.entries(err.details)
-            .map(([field, errors]) => `${field}: ${errors.join(', ')}`)
-            .join('; ');
-          errorMessage = `Validation error: ${details}`;
-        }
+        const fieldErrors = isApiError(err) ? formatFieldErrors(err.details) : null;
+        const errorMessage = fieldErrors
+          ? `Validation error: ${fieldErrors}`
+          : extractApiError(err, 'Failed to update grant');
+        const sessionExpired = isApiError(err) && err.code === 'session_expired';
 
         // Update state with error and throw so the caller can react without
         // reading stale closed-over hook state.
@@ -127,6 +146,9 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
           isSubmitting: false,
           error: errorMessage,
           isSuccess: false,
+          expiredSessionToken: sessionExpired
+            ? (submitOptions?.sessionToken ?? null)
+            : prev.expiredSessionToken,
         }));
 
         throw new Error(errorMessage);
@@ -144,6 +166,7 @@ export function useToggleGrant(agentId: string): UseToggleGrantReturn {
       isSubmitting: false,
       error: null,
       isSuccess: false,
+      expiredSessionToken: null,
     });
   }, []);
 
