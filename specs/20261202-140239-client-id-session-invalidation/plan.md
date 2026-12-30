@@ -149,7 +149,7 @@ internal/adapters/storage/postgres/
 migrations/062_client_identity_epoch.{up,down}.sql
 migrations/063_mark_mismatched_stored_sessions.{up,down}.sql
 api/enduser/openapi.yaml, api/admin/openapi.yaml # End-User 3.0.0 and Admin 4.2.1 after confirmation
-tests/e2e/client_id_session_invalidation_test.go # new: 17 backend It() blocks
+tests/e2e/client_id_session_invalidation_test.go # new: 17 backend scenario It() blocks and 1 edge-case sweep It()
 tests/e2e/frontend/client_id_invalidation_test.go  # new: US3.3
 tests/e2e/bootstrap/test_server.go               # observing repository forwards the new method
 tests/integration/migrations/client_identity_epoch_migration_test.go  # new

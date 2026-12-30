@@ -270,6 +270,36 @@ func TestClientIdentityCallback_VerifiesDigestForEveryDigestSealedKind(t *testin
 	}
 }
 
+func TestClientIdentityCallback_RejectsAForeignDigestWhileCIMDStaysRegistered(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		register func(*credentialSessionHarness, *testing.T) *model.ThirdpartyOAuth2ProviderEntity
+	}{
+		{name: "public", register: (*credentialSessionHarness).registerCIMDPublic},
+		{name: "confidential", register: (*credentialSessionHarness).registerCIMDConfidential},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCredentialSessionHarness(t, nil)
+			provider := tc.register(h, t)
+			principal := id.Principal("cimd-digest-mismatch@example.com")
+			claims, err := h.service.ValidateStateToken(t.Context(), h.initiate(t, principal, provider.ID).StateToken, principal, provider.ID)
+			require.NoError(t, err)
+			claims.UpstreamClientIDHash = clientIDDigest("https://broker.example.com/another-client")
+			state, err := h.service.CreateStateToken(claims)
+			require.NoError(t, err)
+
+			_, err = h.service.HandleCallback(t.Context(), principal, &oauth2session.HandleCallbackRequest{ServiceID: provider.ID, Code: "code", State: state})
+
+			assertCredentialSourceReason(t, err, model.CredentialSourceReasonIdentityMismatch)
+			assert.Empty(t, h.endpoint.captured(t))
+			current, err := h.providers.Get(t.Context(), provider.ID)
+			require.NoError(t, err)
+			assert.Equal(t, model.ClientRegistrationCIMD, current.ClientRegistration)
+			assert.Equal(t, provider.ClientID, current.ClientID)
+		})
+	}
+}
+
 func TestClientIdentityCallback_StateWithoutSealedIdentityCreatesALegacySession(t *testing.T) {
 	h := newCredentialSessionHarness(t, nil)
 	provider := h.registerPublic(t, "public-client-A")

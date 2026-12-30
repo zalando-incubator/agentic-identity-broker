@@ -215,7 +215,7 @@ attributes:
   error.type: Class of the error. Set when the operation fails.
   error_kind: Storage error category for a failed ledger write, such as `timeout` or `conflict`.
   expiry: Access-token expiry class of the stored session.
-  failure_detail: Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code.
+  failure_detail: Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code. When the refresh is the first to find a different client ID in the credential file, or no recorded client ID for the session, the detail is `client_id_invalidated` and the only log is `session.oauth2.credential_source_failed` with `operation=refresh`.
   grant_context.cache: Whether the permit came from ExtProc's permit cache (`hit`) or from a broker evaluation (`miss`). A request that waits for the evaluation of another request is a `miss`.
   http.request.method: 'HTTP method: an allowlisted method, `_OTHER` otherwise.'
   http.response.status_code: HTTP status code of the response. On `extproc.client_assertion.refresh`, it is set only from an error response of the token endpoint, and is `0` otherwise. On `tokenexchange.access_evaluation`, it is set only on an `error` decision.
