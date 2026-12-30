@@ -164,8 +164,10 @@ func (g *Gate) Denial(ctx context.Context, invocation Invocation, budget time.Du
 		return DenialUnknown
 	}
 	denial = g.cache.Denial(invocation.Identity, invocation.ToolName, invocation.Arguments)
-	// A read can succeed after its deadline. A denial that it returned still applies.
-	if denial == DenialAbsent && ctx.Err() != nil {
+	// A read can succeed after its deadline, also before the context timer cancels ctx. A denial that
+	// it returned still applies.
+	deadline, hasDeadline := ctx.Deadline()
+	if denial == DenialAbsent && (ctx.Err() != nil || (hasDeadline && !time.Now().Before(deadline))) {
 		return DenialUnknown
 	}
 	return denial

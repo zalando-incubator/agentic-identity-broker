@@ -343,3 +343,37 @@ func TestGateDenial_AReadThatEndsAfterItsDeadline(t *testing.T) {
 		})
 	}
 }
+
+// lateTimerContext has a deadline that never cancels it, as in the time before the timer runs.
+type lateTimerContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c lateTimerContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func TestGateDenial_AReadThatEndsBeforeTheDeadlineTimerRuns(t *testing.T) {
+	invocation := testInvocation()
+	denied := []Pair{{Identity: invocation.Identity, Approvals: []Record{denialRecord(invocation.ToolName)}}}
+	for name, tt := range map[string]struct {
+		read     []Pair
+		deadline time.Duration
+		want     Denial
+	}{
+		"elapsed deadline without a denial": {nil, 0, DenialUnknown},
+		"elapsed deadline with a denial":    {denied, 0, DenialPermanent},
+		"open deadline without a denial":    {nil, time.Minute, DenialAbsent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cache, clock := clockedCache(time.Hour)
+			cache.Replace(nil, `"v1"`)
+			clock.advance(testStaleness + time.Second)
+			broker := &brokerStub{pairs: tt.read, etag: `"v2"`}
+			gate := NewGate(cache, broker, slog.New(slog.DiscardHandler))
+			ctx := lateTimerContext{Context: context.Background(), deadline: time.Now().Add(tt.deadline)}
+			assert.Equal(t, tt.want, gate.Denial(ctx, invocation, time.Hour))
+			reads, _, _, _ := broker.calls()
+			assert.Len(t, reads, 1)
+		})
+	}
+}
