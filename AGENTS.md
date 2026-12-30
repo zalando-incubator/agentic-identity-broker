@@ -348,6 +348,7 @@ Use `just` as the command runner. Run `just --list` for the full listing.
 | `just test-integration-all` | All integration layers |
 | `just openapi-validate` | Validate both OpenAPI 3.0.3 documents, including resolved references and examples |
 | `just openapi-routes` | Compare the routes in `internal/adapters/http/routing/` with the operations of both OpenAPI documents (method and path) |
+| `just migration-rules` | Check the names, the pairs, and the SQL rules of the files in `migrations/` |
 | `just postgres-prefetch` | Download embedded PostgreSQL for the tests; the PostgreSQL-backed recipes run it first |
 | `just cdk-test` | CDK unit tests |
 | `just render-wireframes <spec.md>` | Render Wireloom wireframes in a spec to SVG (after `just install-tools`) |
@@ -362,7 +363,7 @@ Do not rely only on editor diagnostics. Before a pull request, run the full gate
 `just check` enforces the rules in `.golangci.yml`, `tools/telemetrylint/`, and `tools/repolint/`. Each finding gives the correction.
 `AGENTS.md` files do not repeat these rules. They hold what lint cannot decide.
 
-- Lint checks the root Go module only. It does not check the nested Go modules or `.sql` files.
+- Lint checks the root Go module only. It does not check the nested Go modules.
 
 ## Code Style
 
@@ -382,12 +383,10 @@ Use these rules for all monorepo code (Go, TypeScript, CDK):
 
 ## Database Migrations
 
-Use `NNN_description.{up,down}.sql` in `migrations/`. Test both directions against PostgreSQL with the production migrations.
-List the result columns in migration queries. Do not use a wildcard projection. Lint does not read `.sql` files.
+Test both directions against PostgreSQL with the production migrations.
 Each migration must be atomic, as required by Constitution Principle IX. Non-atomic migrations require an accepted ADR exception.
-`adrs/039-concurrent-session-expiry-index.md` permits concurrent index creation and removal only for migration `037`.
-Keep its first-line `-- migrate:no-transaction` comment in both directions. The comment is informational, not enforced by the migration runners.
-Migration `030` is historical, not an approved template for new non-atomic migrations.
+Lint finds only `CONCURRENTLY`. Review other statements that prevent a rollback, such as an explicit `COMMIT`.
+List the result columns in SQL that a migration builds in a string, such as the argument of `EXECUTE`. Lint does not check it.
 Read `tests/integration/AGENTS.md` for migration tests.
 
 ## Active Technologies

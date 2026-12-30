@@ -214,7 +214,7 @@ deps:
     go mod verify
 
 # Validate the OpenAPI documents, compare them with the registered routes, run golangci-lint with the module plugins in .custom-gcl.yml, then check that each rule rejects its fixture
-lint: openapi-validate openapi-routes
+lint: openapi-validate openapi-routes migration-rules
     #!/usr/bin/env bash
     set -euo pipefail
     echo "Running linter..."
@@ -284,6 +284,10 @@ openapi-validate:
 # Compare the routes in internal/adapters/http/routing with the operations of both OpenAPI documents
 openapi-routes:
     cd tools/repolint && go run ./cmd/openapiroutes -root ../..
+
+# Check the names, the pairs, and the SQL rules of the files in migrations/
+migration-rules:
+    cd tools/repolint && go run ./cmd/migrationrules -root ../..
 
 # Run the integration tests that need only embedded PostgreSQL, without Docker
 test-integration-postgres: postgres-prefetch

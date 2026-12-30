@@ -122,6 +122,8 @@ The configuration also enables code-quality linters: `bodyclose`, `errorlint`, `
 It then runs `just openapi-routes`, which fails when a route in `internal/adapters/http/routing/` is not an operation of the
 OpenAPI document of its server, or when an operation has no route. It compares the method and the path only.
 The exception list in `tools/repolint/cmd/openapiroutes` permits only the probe routes and the SPA routes.
+`just lint` also runs `just migration-rules`, which checks the files in `migrations/`: the names, both directions, unique numbers,
+wildcard projections, and `CONCURRENTLY`. A new exception in `tools/repolint/migrations.go` needs an accepted ADR.
 Security scanner versions are pinned in `scripts/security-scan.sh`.
 
 The frontend and documentation-site manifests use npm overrides for transitive security fixes.
