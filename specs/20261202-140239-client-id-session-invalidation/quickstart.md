@@ -47,7 +47,8 @@ just postgres-prefetch
 ginkgo -v --label-filter="client-id-session-invalidation && !docker" ./tests/e2e/
 ```
 
-Expected: 17 specs pass. US1.1 and US2.1 assert `400 invalid_grant` with the service-specific
+Expected: 18 specs pass: the 17 backend story scenarios (8 US1, 5 US2, 4 US3) and one session-sweep
+spec with the label `edge-cases`. US1.1 and US2.1 assert `400 invalid_grant` with the service-specific
 `error_uri`, `credential_identity_changed`, and the absence of the stored token, secrets, and file
 paths in the response, logs, spans, and metrics. US1.2 asserts zero refresh requests at the mock
 provider. US2.3 asserts `500 server_error` without `error_uri` and an unchanged session.

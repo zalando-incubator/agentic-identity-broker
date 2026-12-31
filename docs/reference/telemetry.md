@@ -2828,7 +2828,7 @@ Created in `internal/adapters/policy/opa/telemetry.go`.
 | `error.type` | Class of the error. Set when the operation fails. |
 | `error_kind` | Storage error category for a failed ledger write, such as `timeout` or `conflict`. |
 | `expiry` | Access-token expiry class of the stored session. |
-| `failure_detail` | Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code. |
+| `failure_detail` | Detail code of the failed refresh, such as `refresh_rejected`. The `session.oauth2.refresh_failed` log has the same code. When a refresh is the first to find that the client ID in a credential file did not establish the session, the code is `client_id_invalidated` and the broker writes `session.oauth2.credential_source_failed` with `operation=refresh` instead. |
 | `grant_context.cache` | Whether the permit came from ExtProc's permit cache (`hit`) or from a broker evaluation (`miss`). A request that waits for the evaluation of another request is a `miss`. |
 | `http.request.method` | HTTP method: an allowlisted method, `_OTHER` otherwise. |
 | `http.response.status_code` | HTTP status code of the response. On `extproc.client_assertion.refresh`, it is set only from an error response of the token endpoint, and is `0` otherwise. On `tokenexchange.access_evaluation`, it is set only on an `error` decision. |

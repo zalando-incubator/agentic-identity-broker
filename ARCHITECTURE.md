@@ -1817,7 +1817,6 @@ Partial supersessions and amendments apply only to the subjects named in those d
 | [20261223-081718-cel-opa-policy-type](adrs/20261223-081718-cel-opa-policy-type.md) | Accepted | Type `cel+opa` for the token-exchange caller policy and for impersonation rules: CEL first, then OPA, both must allow; each stage keeps its position and responses; CEL binding controls apply. For this type only, partly supersedes `20261121-061324-opa-impersonation-authorization`, `20261211-131810-opa-token-exchange-authorization`, `048-authzen-delegation-pip` §§ 1–2 and `20261218-132438-agent-subject-token-exchange` decision 10. |
 | [20261229-103613-migration-062-recovery-force-version](adrs/20261229-103613-migration-062-recovery-force-version.md) | Accepted | Corrects migration `062` `golang-migrate` recovery command from `force 58` to `force 61` (matching `061_agent_service_account_links`). Partly supersedes `20261212-221836-client-id-session-invalidation` Consequences → Deployment only |
 
-
 ## 11. Project Identification
 
 Project Name: Agentic Identity Broker
