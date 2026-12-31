@@ -151,7 +151,7 @@ For longer scenarios, use `By` to separate actions and assertions.
 - Repeated setup instead of a shared `BeforeEach` within `Describe` or `Context`
 - Direct service wiring instead of suite bootstrap
 - Mutable state or outcome dependencies across `It()` blocks
-- Missing cleanup or unchecked request errors
+- Missing cleanup, or a request error assigned to `_`, which lint accepts
 - Multiple unrelated behaviors in one test.
 
 Treat an `It()` longer than 15 lines as a review signal, not a limit on necessary assertions.

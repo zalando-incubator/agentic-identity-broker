@@ -721,7 +721,7 @@ func TestUserGrantRepositoryConcurrentSnapshotDelete(t *testing.T) {
 					deletedCount++
 					assert.Equal(t, stored, outcome.grant)
 				} else {
-					assert.ErrorIs(t, outcome.err, ports.ErrNotFound)
+					require.ErrorIs(t, outcome.err, ports.ErrNotFound)
 					assert.Nil(t, outcome.grant)
 				}
 			}

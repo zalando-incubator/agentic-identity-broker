@@ -103,9 +103,27 @@ function createApiClient(): AxiosInstance {
           } as ApiError & { retryable: boolean });
         }
 
-        // Return structured error from backend
-        if (data && typeof data === 'object') {
-          return Promise.reject(data as ApiError);
+        // Normalize structured backend error bodies while preserving HTTP status
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const body = data as unknown as Record<string, unknown>;
+          const code =
+            typeof body.code === 'string' && body.code
+              ? body.code
+              : typeof body.error === 'string' && body.error
+                ? body.error
+                : 'HTTP_ERROR';
+          const message =
+            typeof body.message === 'string' && body.message
+              ? body.message
+              : typeof body.error_description === 'string' && body.error_description
+                ? body.error_description
+                : error.message || 'An unexpected error occurred';
+          return Promise.reject({
+            ...body,
+            status,
+            code,
+            message,
+          } as ApiError);
         }
       }
 

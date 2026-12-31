@@ -5,7 +5,6 @@ package storage_test
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -58,7 +57,7 @@ func requireCredentialSourcePostgresKind(t *testing.T, err error, kind storage.E
 	t.Helper()
 	require.Error(t, err)
 	var storageError *storage.StorageError
-	require.True(t, errors.As(err, &storageError))
+	require.ErrorAs(t, err, &storageError)
 	assert.Equal(t, kind, storageError.Kind)
 }
 

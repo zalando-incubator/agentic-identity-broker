@@ -5,7 +5,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"testing"
 	"time"
 
@@ -127,7 +126,7 @@ func waitAccountLinkBlock(t *testing.T, adapter *Adapter, ctx context.Context, b
 		if err == nil {
 			return
 		}
-		require.True(t, errors.Is(err, sql.ErrNoRows), "expected database lock wait, got %v", err)
+		require.ErrorIs(t, err, sql.ErrNoRows, "expected database lock wait, got %v", err)
 		select {
 		case err := <-completed:
 			t.Fatalf("operation completed before waiting for the competing transaction: %v", err)
@@ -181,13 +180,13 @@ func TestServiceAccountLinkRepository_ConcurrentInsertDelete(t *testing.T) {
 			var storageErr *storage.StorageError
 			require.ErrorAs(t, err, &storageErr)
 			if linkFirst {
-				assert.ErrorIs(t, err, ports.ErrServiceAccountLinked)
+				require.ErrorIs(t, err, ports.ErrServiceAccountLinked)
 				assert.Equal(t, storage.ErrorKindConflict, storageErr.Kind)
 				_, err = accounts.Get(ctx, account.ServiceID, account.ID)
 				require.NoError(t, err)
 				assert.Equal(t, map[id.ServiceID]id.ServiceAccountID{account.ServiceID: account.ID}, storedAgentAccountLinks(t, adapter, agent.ID))
 			} else {
-				assert.ErrorIs(t, err, ports.ErrServiceAccountLinkInvalid)
+				require.ErrorIs(t, err, ports.ErrServiceAccountLinkInvalid)
 				assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
 				_, err = accounts.Get(ctx, account.ServiceID, account.ID)
 				assert.True(t, ports.IsNotFoundErr(err))

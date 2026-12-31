@@ -44,7 +44,7 @@ func TestCapabilityModelLock_SerializesAcrossReplicas(t *testing.T) {
 	defer cancel()
 	err := second.WithLock(waitCtx, func(context.Context) error { return errCallbackRan })
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, errCallbackRan, "the second replica must not run while the first holds the lock")
+	require.NotErrorIs(t, err, errCallbackRan, "the second replica must not run while the first holds the lock")
 	var storageErr *storage.StorageError
 	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)
@@ -97,7 +97,7 @@ func TestCapabilityModelLock_PoolWaitIsCancelable(t *testing.T) {
 		t.Fatal("the caller kept waiting for a pool connection after its context ended")
 	}
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, errCallbackRan)
+	require.NotErrorIs(t, err, errCallbackRan)
 	var storageErr *storage.StorageError
 	require.ErrorAs(t, err, &storageErr)
 	assert.Equal(t, storage.ErrorKindTimeout, storageErr.Kind)

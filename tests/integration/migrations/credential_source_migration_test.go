@@ -4,7 +4,6 @@ package migrations
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -202,7 +201,7 @@ func TestMigration040CredentialSourceConstraints(t *testing.T) {
 			} else {
 				require.Error(t, err)
 				var sqlError *pgconn.PgError
-				require.True(t, errors.As(err, &sqlError))
+				require.ErrorAs(t, err, &sqlError)
 				assert.Contains(t, []string{"23514", "23502"}, sqlError.Code, "CHECK/NOT NULL must reject invalid states, including UNKNOWN combinations")
 				rows, err := f.CountRows(t, "thirdparty_oauth2_services", fmt.Sprintf("id = '%s'", serviceID))
 				require.NoError(t, err)
@@ -245,7 +244,7 @@ func TestMigration040CredentialSourceConstraints(t *testing.T) {
 			if !tc.valid {
 				require.Error(t, err)
 				var sqlError *pgconn.PgError
-				require.True(t, errors.As(err, &sqlError))
+				require.ErrorAs(t, err, &sqlError)
 				assert.Equal(t, "23514", sqlError.Code)
 				return
 			}
@@ -259,7 +258,7 @@ func TestMigration040CredentialSourceConstraints(t *testing.T) {
 					FROM thirdparty_oauth2_services WHERE id = $2`, uuid.NewString(), serviceID)
 				require.Error(t, err, "discovery's issuer/client uniqueness must survive credential expansion")
 				var sqlError *pgconn.PgError
-				require.True(t, errors.As(err, &sqlError))
+				require.ErrorAs(t, err, &sqlError)
 				assert.Equal(t, "23505", sqlError.Code)
 				assert.Equal(t, "ux_thirdparty_oauth2_services_dcr_issuer_client_id", sqlError.ConstraintName)
 			}

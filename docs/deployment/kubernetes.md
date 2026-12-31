@@ -17,7 +17,7 @@ The Helm chart supports these deployment patterns:
 
 Before deployment, make sure that you have:
 
-- A Kubernetes cluster version 1.25 or later
+- A Kubernetes cluster version 1.30 or later, or 1.25 or later with `preStopSleepSeconds: 0`
 - `kubectl` configured for the cluster
 - Helm 3.x
 - The Zalando PostgreSQL Operator for managed databases, if you use it
