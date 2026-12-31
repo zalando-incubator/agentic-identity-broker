@@ -248,6 +248,34 @@ result := {"action": "allow"} if is_object(aib.assessment())
 	}
 }
 
+// TestMCPMemberCase_AppliesToToolCallsOnly covers a message whose method can define a member such as
+// "Name" with its own meaning.
+func TestMCPMemberCase_AppliesToToolCallsOnly(t *testing.T) {
+	for name, tt := range map[string]struct {
+		message   string
+		forwarded bool
+	}{
+		"notification":              {`{"jsonrpc":"2.0","method":"notifications/acme/status","params":{"Name":"done"}}`, true},
+		"notification params first": {`{"jsonrpc":"2.0","params":{"Name":"done","Arguments":{}},"method":"notifications/acme/status"}`, true},
+		"duplicate members":         {`{"jsonrpc":"2.0","method":"notifications/acme/status","params":{"Name":"done","name":"open"}}`, false},
+		"tool call":                 {`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"plain"}}`, false},
+		"tool call params first":    {`{"jsonrpc":"2.0","id":1,"params":{"name":"plain","Arguments":{}},"method":"tools/call"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "policy.rego")
+			require.NoError(t, os.WriteFile(path, []byte("package aib.extproc.authz\nresult := {\"action\": \"allow\"}\n"), 0o600))
+			h := newAssessmentHarness(t, modeDisabled, func(c *extprocconfig.Config) { c.Authorization.Policy.Path = path })
+			for _, body := range []string{tt.message, "[" + tt.message + "]"} {
+				got := h.send(body)
+				assert.Equal(t, tt.forwarded, got.forwarded, body)
+				if !tt.forwarded {
+					assert.Equal(t, http.StatusForbidden, got.status, body)
+				}
+			}
+		})
+	}
+}
+
 // TestAssessment_AddedDelay covers the bound of the delay and the rest of the time budget that a
 // broker read before an automatic approval gets.
 func TestAssessment_AddedDelay(t *testing.T) {

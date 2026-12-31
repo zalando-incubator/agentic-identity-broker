@@ -908,22 +908,34 @@ func decodeMCPMessage(decoder *json.Decoder) (map[string]any, error) {
 	if opening != json.Delim('{') {
 		return nil, errors.New("MCP message must be a JSON object")
 	}
-	return decodeMCPObject(decoder, false)
+	message, exactParams, err := decodeMCPObject(decoder, false)
+	if err != nil {
+		return nil, err
+	}
+	// An MCP server can ignore a member name with a different case, and run the tool without it.
+	if message["method"] == "tools/call" && !exactParams {
+		return nil, errors.New("MCP tool call member has a different case")
+	}
+	return message, nil
 }
 
-func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error) {
-	object := make(map[string]any)
+// decodeMCPObject reads a message or its params. exactParams is false if the name of a "name" or
+// "arguments" member of the params has a different case.
+func decodeMCPObject(decoder *json.Decoder, params bool) (object map[string]any, exactParams bool, err error) {
+	object = make(map[string]any)
+	exactParams = true
 	for decoder.More() {
 		token, err := decoder.Token()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		key := token.(string) //nolint:forcetypeassert // the decoder is at a member name of an object, and a name is a string
 		if params {
-			// An MCP server can ignore a member name with a different case, and run the tool without it.
 			for _, field := range [...]string{"name", "arguments"} {
-				if key != field && strings.EqualFold(key, field) {
-					return nil, errors.New("MCP params member has a different case")
+				if strings.EqualFold(key, field) {
+					exactParams = exactParams && key == field
+					key = field
+					break
 				}
 			}
 		} else {
@@ -935,7 +947,7 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 			}
 		}
 		if _, exists := object[key]; exists {
-			return nil, errors.New("duplicate MCP object member")
+			return nil, false, errors.New("duplicate MCP object member")
 		}
 		var value any
 		switch {
@@ -945,30 +957,30 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 			var opening json.Token
 			opening, err = decoder.Token()
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if opening != nil {
 				if opening != json.Delim('{') {
-					return nil, errors.New("MCP params must be an object")
+					return nil, false, errors.New("MCP params must be an object")
 				}
-				value, err = decodeMCPObject(decoder, true)
+				value, exactParams, err = decodeMCPObject(decoder, true)
 			}
 		default:
 			err = decoder.Decode(&value)
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		object[key] = value
 	}
 	closing, err := decoder.Token()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if closing != json.Delim('}') {
-		return nil, errors.New("invalid MCP object")
+		return nil, false, errors.New("invalid MCP object")
 	}
-	return object, nil
+	return object, exactParams, nil
 }
 
 // decodeExactMCPValue rejects two members with one name at each depth, invalid UTF-8, and unpaired

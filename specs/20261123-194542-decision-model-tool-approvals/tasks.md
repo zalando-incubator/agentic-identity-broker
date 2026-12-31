@@ -284,6 +284,7 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 - [X] T148 Write failing tests, then ask the gateway for the response body of an observed listing, and verify each `responseBodyMode` of agentgateway in `tests/e2e/extproc/assessment_gateway_verification_test.go` (D-02).
 - [X] T149 Write failing tests, then deny a tool call whose `name` or `arguments` member has a different case (FR-016).
 - [X] T150 Correct the text about a server whose data must not go to the decision endpoint in `spec.md`.
+- [X] T151 Write failing tests, then apply the case check of T149 to `tools/call` messages only, in each order of the members.
 
 ### Implementation phase verification
 
