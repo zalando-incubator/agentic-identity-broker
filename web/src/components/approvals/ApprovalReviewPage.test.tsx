@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApprovalReviewPage } from './ApprovalReviewPage';
+import type { ToolApprovalSingleDetail } from '../../types/approval';
 
 vi.mock('@services/api/approvals', () => ({
   approvalApi: {
@@ -22,11 +23,12 @@ const approval = {
   arguments: { path: '/tmp/example' },
   tool_pattern: 'read_file',
   params_pattern: { path: '/tmp/example' },
-  status: 'pending' as const,
+  pattern_preview: 'read_file(path=/tmp/example)',
+  status: 'pending',
   approval_url: 'https://broker.example.com/approvals/approval-1',
   created_at: '2026-03-29T00:00:00Z',
   expires_at: '2026-03-29T00:10:00Z',
-};
+} satisfies ToolApprovalSingleDetail;
 
 describe('ApprovalReviewPage', () => {
   it('keeps actions available after a network error', async () => {
@@ -58,6 +60,28 @@ describe('ApprovalReviewPage', () => {
 
     await user.click(screen.getByRole('button', { name: /try again/i }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('keeps actions available and offers no retry after an invalid request', () => {
+    render(
+      <ApprovalReviewPage
+        approval={approval}
+        submitting={false}
+        errorCode="INVALID_REQUEST"
+        errorMessage="params_pattern must be an object"
+        approveResult={null}
+        denyResult={null}
+        onApprove={vi.fn()}
+        onDeny={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid Request');
+    expect(screen.getByRole('alert')).toHaveTextContent('params_pattern must be an object');
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^approve$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^deny$/i })).toBeEnabled();
   });
 
   it('keeps the scope editable after the server rejects the pattern', async () => {

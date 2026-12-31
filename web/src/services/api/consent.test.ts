@@ -3,7 +3,8 @@ import { ConsentApiService } from './consent';
 import type { CreateOrUpdateGrantRequest, UserGrant } from '../../types/consent';
 import { apiCache } from './cache';
 
-vi.mock('./client', () => ({
+vi.mock('./client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./client')>()),
   apiClient: {
     get: vi.fn(),
     post: vi.fn(),
@@ -105,6 +106,29 @@ describe('ConsentApiService.createOrUpdateGrant', () => {
       'Redirect URL validation failed',
     );
     expect(window.location.href).toBe('');
+  });
+});
+
+describe('ConsentApiService.deleteGrant', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('explains a 404 response', async () => {
+    vi.mocked(apiClient.delete).mockRejectedValueOnce({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'The requested resource was not found.',
+    });
+
+    await expect(new ConsentApiService().deleteGrant('agent-1')).rejects.toThrow(
+      'Grant not found — it may have already been revoked',
+    );
+  });
+
+  it('passes other errors to the caller', async () => {
+    const error = { status: 500, code: 'SERVER_ERROR', message: 'unavailable' };
+    vi.mocked(apiClient.delete).mockRejectedValueOnce(error);
+
+    await expect(new ConsentApiService().deleteGrant('agent-1')).rejects.toBe(error);
   });
 });
 

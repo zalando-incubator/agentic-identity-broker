@@ -27,7 +27,7 @@ export function ApprovalPage() {
     );
   }
 
-  return <ApprovalPageContent approvalId={id} />;
+  return <ApprovalPageContent key={id} approvalId={id} />;
 }
 
 function ApprovalPageContent({ approvalId }: { approvalId: string }) {

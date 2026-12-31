@@ -1,7 +1,7 @@
 // Package e2e_test provides end-to-end tests for the frontend UI using Playwright.
 // This file contains tests for the tool approval review UI (feature 024-approval-api-ui).
 //
-// 10 UI states tested:
+// 11 UI states tested:
 //  1. Pending review (US1-S1)
 //  2. Permanent warning (FR-016)
 //  3. Confirmed once (US1-S2)
@@ -12,6 +12,7 @@
 //  8. Not found (Edge Case)
 //  9. Loading skeleton (Edge Case)
 //  10. Network error (Edge Case)
+//  11. Invalid request (regression for issue #782)
 package e2e_test
 
 import (
@@ -56,7 +57,7 @@ func stringPtr(value string) *string {
 }
 
 // Approval UI tests verify the tool approval review page renders correctly
-// for all 10 distinct UI states specified in the feature spec.
+// for all 11 distinct UI states: 10 from the feature spec and one regression.
 var _ = Describe("Approval UI", func() {
 	var (
 		ctx          context.Context
@@ -345,6 +346,30 @@ var _ = Describe("Approval UI", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		GetLogger().Info("Test passed: Not found error shown")
+	})
+
+	// Edge Case from specs/024-approval-api-ui/spec.md (regression for issue #782)
+	// State 11: Invalid Request
+	It("should show an invalid request error without a retry for a malformed approval ID", func() {
+		Expect(approvalPage.NavigateToApproval(ctx, "not-a-uuid")).To(Succeed())
+
+		hasError, err := approvalPage.HasErrorAlert(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(hasError).To(BeTrue())
+
+		title, err := approvalPage.GetErrorTitle(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(title).To(Equal("Invalid Request"))
+
+		hasMessage, err := approvalPage.HasVisibleText(ctx, "approval ID must be a valid UUID")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(hasMessage).To(BeTrue(), "the broker message should be visible")
+
+		hasRetry, err := approvalPage.HasRetryButton(ctx)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(hasRetry).To(BeFalse(), "a retry cannot correct a malformed approval ID")
+
+		Expect(approvalPage.TakeScreenshot(ctx, "approval_invalid_request_error")).To(Succeed())
 	})
 
 	// Edge Case from specs/024-approval-api-ui/spec.md

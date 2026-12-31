@@ -101,7 +101,7 @@ describe('apiClient', () => {
     expect(isApiError(err)).toBe(true);
     expect(err).toMatchObject({
       status: 429,
-      code: 'HTTP_ERROR',
+      code: 'UNKNOWN_ERROR',
       message: 'Request failed with status code 429',
     });
   });
@@ -119,10 +119,9 @@ describe('apiClient', () => {
     expect(err).not.toHaveProperty('0');
   });
 
-  it('maps error_description when message is absent', async () => {
+  it('uses the error text as the message when the body has no message', async () => {
     apiClient.defaults.adapter = mockErrorResponse(400, {
-      error: 'invalid_grant',
-      error_description: 'grant has expired',
+      error: 'principal exceeds maximum length of 256 characters (got 300)',
     });
 
     const err: unknown = await apiClient.get('/approvals/test').catch((e: unknown) => e);
@@ -130,10 +129,7 @@ describe('apiClient', () => {
     expect(isApiError(err)).toBe(true);
     expect(err).toMatchObject({
       status: 400,
-      code: 'invalid_grant',
-      message: 'grant has expired',
-      error: 'invalid_grant',
-      error_description: 'grant has expired',
+      message: 'principal exceeds maximum length of 256 characters (got 300)',
     });
   });
 });

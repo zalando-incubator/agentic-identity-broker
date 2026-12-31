@@ -4,7 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import axios from 'axios';
 import { useToggleGrant } from './useToggleGrant';
 import { consentApi } from '../services/api/consent';
 import type { UserGrant, GrantResult } from '../types/consent';
@@ -83,10 +82,11 @@ describe('useToggleGrant', () => {
   });
 
   it('should handle submission error', async () => {
-    const errorResponse = new axios.AxiosError('Bad Request');
-    errorResponse.response = { status: 400, data: { message: 'Invalid request' } } as never;
-
-    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue(errorResponse);
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 400,
+      code: 'invalid request',
+      message: 'Invalid request',
+    });
 
     const { result } = renderHook(() => useToggleGrant(agentId));
 
@@ -112,18 +112,14 @@ describe('useToggleGrant', () => {
   });
 
   it('should handle validation errors', async () => {
-    const errorResponse = new axios.AxiosError('Unprocessable Entity');
-    errorResponse.response = {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
       status: 422,
-      data: {
-        message: 'Validation failed',
-        details: {
-          granted_permission_sets: ['At least one entry required'],
-        },
+      code: 'validation_failed',
+      message: 'Validation failed',
+      details: {
+        granted_permission_sets: ['At least one entry required'],
       },
-    } as never;
-
-    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue(errorResponse);
+    });
 
     const { result } = renderHook(() => useToggleGrant(agentId));
 
@@ -143,6 +139,47 @@ describe('useToggleGrant', () => {
     expect(thrownError).not.toBeNull();
     expect(result.current.error).toContain('Validation error');
     expect(result.current.error).toContain('granted_permission_sets');
+  });
+
+  it.each([
+    ['a field value that is not an array', { field: 'required' }],
+    ['a field array with other values', { field: [1] }],
+    ['an empty field array', { field: [] }],
+    ['an empty map', {}],
+    ['a list', [['required']]],
+    ['a string', 'required'],
+  ])('keeps the broker message when details is %s', async (_, details) => {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 422,
+      code: 'validation_failed',
+      message: 'Validation failed',
+      details,
+    });
+
+    const { result } = renderHook(() => useToggleGrant(agentId));
+    await act(async () => {
+      await expect(result.current.submit()).rejects.toThrow('Validation failed');
+    });
+
+    expect(result.current.error).toBe('Validation failed');
+    expect(result.current.isSubmitting).toBe(false);
+  });
+
+  it('records the session token that the broker rejected as expired', async () => {
+    vi.mocked(consentApi.createOrUpdateGrant).mockRejectedValue({
+      status: 400,
+      code: 'session_expired',
+      message: 'authorization session has expired',
+    });
+
+    const { result } = renderHook(() => useToggleGrant(agentId));
+    expect(result.current.expiredSessionToken).toBeNull();
+    await act(async () => {
+      await expect(result.current.submit(null, { sessionToken: 'token-1' })).rejects.toThrow();
+    });
+
+    expect(result.current.expiredSessionToken).toBe('token-1');
+    expect(result.current.isSubmitting).toBe(false);
   });
 
   it('uses caller-supplied grantedPermissionSets without prior state update', async () => {

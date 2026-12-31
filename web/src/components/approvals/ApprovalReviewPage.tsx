@@ -24,6 +24,7 @@ import type {
 const INLINE_ERROR_CODES = new Set<ApprovalErrorCode>([
   'NETWORK_ERROR',
   'INVALID_PATTERN',
+  'INVALID_REQUEST',
 ]);
 
 interface ApprovalReviewPageProps {

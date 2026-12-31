@@ -224,6 +224,7 @@ flowchart TD
 
 - What happens when a user opens an expired approval URL? The page shows an expiration message; no approve/deny actions are available. The agent should retry the tool call to generate a fresh approval.
 - What if the approval record does not exist (unknown ID in the URL)? The broker returns `404 Not Found` and the UI shows an appropriate error page.
+- What if the approval ID in the URL is not a valid UUID? The broker returns `400 Bad Request`. The UI shows an "Invalid Request" error with the broker message and no retry action, because a retry cannot correct the ID.
 - What if `POST /api/approvals` is called concurrently from two ExtProc instances for the same tool+params? The uniqueness constraint at the database level ensures only one record is created; the second call returns the existing record.
 - What happens to session-scoped approvals when the session ends? Session-scoped approvals are scoped to the `agent_session_id` stored at creation time (not `mcp_session_id`, which is unstable across reconnects). ExtProc evicts session-scoped approvals from its local cache when the agent session with that `agent_session_id` ends. The broker retains them in the database for audit purposes but they are not re-delivered via long-poll for future sessions.
 - What if the long-poll connection is dropped mid-poll? ExtProc reconnects immediately, sending the last known ETag. The broker responds with all changes since that ETag.
