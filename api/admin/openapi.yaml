@@ -51,6 +51,10 @@ info:
     `issuer_uri` then requires `endpoints`. After such a move, correct `metadata_url` with a
     configuration write; until then, a configuration write that keeps it answers `409`.
 
+    If the metadata of the issuer names another token endpoint than the stated one, set
+    `discovery.enable_discovery` to `false` with a configuration write; until then, other
+    configuration writes answer `409`.
+
     A service with `discovery.enable_discovery` that was registered while its issuer was
     unavailable has no endpoints. The next credential write runs discovery and stores them, also
     when it names no destination. If discovery fails, the write still succeeds.

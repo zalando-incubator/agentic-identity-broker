@@ -382,6 +382,31 @@ func TestConfigurationWriteCorrectsTheMetadataURLAfterAMove(t *testing.T) {
 	assertCredentialKept(t, moved, after)
 }
 
+func TestConfigurationWriteAfterStatedEndpointsThatTheIssuerDoesNotPublish(t *testing.T) {
+	fixture := newCredentialSourceFixtureWith(t, true)
+	before := createInMode(t, fixture, "confidential")
+	before.Discovery = model.DiscoveryConfig{EnableDiscovery: true}
+	fixture.repo.rows[before.ID] = before.Copy()
+	issuer := metadataServer(t, "/.well-known/oauth-authorization-server", "https://published.example").URL
+	write := credentialFor("confidential")
+	write.IssuerURI, write.Endpoints = &issuer, &model.OAuth2Endpoints{AuthorizeEndpoint: "https://stated.example/authorize", TokenEndpoint: "https://stated.example/token"}
+	_, err := fixture.service.ReplaceCredential(t.Context(), testOperator, before.ID, write, before.Version)
+	require.NoError(t, err)
+	stated := persistedCredentialSource(t, fixture, before.ID)
+
+	renamed := configurationOf(stated)
+	renamed.DisplayName = "Renamed"
+	require.ErrorIs(t, fixture.service.UpdateConfiguration(t.Context(), renamed, model.ServiceCredentialEcho{}, nil), thirdparty.ErrTokenDestinationChange)
+
+	manual := configurationOf(stated)
+	manual.DisplayName, manual.Discovery = "Renamed", model.DiscoveryConfig{}
+	require.NoError(t, fixture.service.UpdateConfiguration(t.Context(), manual, model.ServiceCredentialEcho{}, nil))
+	after := persistedCredentialSource(t, fixture, before.ID)
+	assert.Equal(t, "Renamed", after.DisplayName)
+	assert.Equal(t, stated.Endpoints, after.Endpoints)
+	assertCredentialKept(t, stated, after)
+}
+
 func TestCredentialWriteFillsMissingEndpoints(t *testing.T) {
 	provider := model.OAuth2Endpoints{AuthorizeEndpoint: "https://provider.example/authorize", TokenEndpoint: "https://provider.example/token"}
 	for _, test := range []struct {

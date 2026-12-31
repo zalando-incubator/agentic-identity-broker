@@ -269,6 +269,8 @@ The broker uses the `endpoints` that you state, also when the service uses endpo
 
 If the service has a `discovery.metadata_url`, correct it with a [configuration write](#change-the-configuration) after the move. Until then, a configuration write that keeps the old URL returns `409`.
 
+If the metadata of the issuer names another token endpoint than the one that you state, set `discovery.enable_discovery` to `false` with a configuration write. Until then, other configuration writes return `409`.
+
 A static public service or a CIMD service has no operator secret. Change its issuer and endpoints with a configuration write.
 
 ### Convert a service to or from Google
