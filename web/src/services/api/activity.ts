@@ -9,7 +9,7 @@ export const activityApi = {
    * Reads one page of the signed-in user's activity, newest first. The result is for one user and
    * one moment, so it never enters the response cache.
    *
-   * @throws {ApiError} if the request fails; a `400` rejects without a status
+   * @throws {ApiError} if the request fails
    */
   async list(options?: {
     cursor?: string;

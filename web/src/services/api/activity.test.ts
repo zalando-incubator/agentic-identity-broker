@@ -90,7 +90,7 @@ describe('activityApi.list', () => {
     expect(set).not.toHaveBeenCalled();
   });
 
-  it.each([401, 404, 500])('rejects with the status %i', async (status) => {
+  it.each([400, 401, 404, 500])('rejects with the status %i', async (status) => {
     answer(status, { error: 'code', message: 'detail' });
     await expect(activityApi.list()).rejects.toMatchObject({ status });
   });
@@ -100,10 +100,5 @@ describe('activityApi.list', () => {
       throw new AxiosError('Network Error', 'ERR_NETWORK', config);
     });
     await expect(activityApi.list()).rejects.toMatchObject({ status: 0 });
-  });
-
-  it('rejects for a 400', async () => {
-    answer(400, { error: 'invalid_request', message: 'detail' });
-    await expect(activityApi.list()).rejects.toBeDefined();
   });
 });

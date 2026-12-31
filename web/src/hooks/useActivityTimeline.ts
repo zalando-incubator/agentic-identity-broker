@@ -119,7 +119,7 @@ interface Run {
   apply(action: VisitAction): void;
 }
 
-/** A rejection can have no status: the API client passes the body of a `400` through. */
+/** The API client rejects with a status. An error from another source can have none. */
 const statusOf = (error: unknown) =>
   (error as Partial<ApiError> | undefined)?.status;
 

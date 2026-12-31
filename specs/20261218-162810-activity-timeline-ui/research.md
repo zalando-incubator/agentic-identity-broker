@@ -215,11 +215,10 @@ schemas `ActivityPage`, `ActivityEntry`, and `EventReference` of `api/enduser/op
 - The service does not use `apiCache` (SR-005, FR-031).
 - The service sends no parameter other than `limit` and `cursor` (FR-012). The broker rejects
   every other query parameter with `400`.
-- The existing response interceptor turns `401`, `403`, `404`, `409`, `410`, `5xx`, and a missing
-  response into an `ApiError` with a status (`0` without a response). For `400` it rejects with the
-  response body, which has no `status`. The page needs only the status `404`. It handles every
-  other value, and an absent one, as a failed request. It never shows the message of a response
-  (FR-021, SR-007).
+- The existing response interceptor turns each error response, also a `400`, and a missing response
+  into an `ApiError` with a status (`0` without a response). The page makes a difference only for
+  `404` and `401` (R18). It handles every other value, and an absent one, as a failed request. It
+  never shows the message of a response (FR-021, SR-007).
 
 **Rationale**: This is the pattern of `sessions.ts` and `approvals.ts`. The interceptor already
 gives the status `404` that FR-022 needs.
@@ -569,9 +568,8 @@ The maintainer decides whether to file an issue for each. Each finding has an is
 5. The header is too wide at viewport widths from 768 to about 990 pixels. R12 reduces the range
    but does not remove it
    ([#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781)).
-6. The API client drops the status of `400`, `422`, and `429` responses
-   ([#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782)). R8 handles an
-   absent status.
+6. The API client dropped the status of `400`, `422`, and `429` responses. This is corrected on
+   `main` ([#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782)).
 7. After a change of the signed-in user, the other pages of the web UI can show data of the earlier
    user: `apiCache` keeps `/me` and the delegations for five minutes, and a restore from the
    back/forward cache keeps the whole page

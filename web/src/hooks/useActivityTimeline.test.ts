@@ -164,8 +164,6 @@ const serve = (stored: ActivityEntry[], size = 25) =>
   });
 
 const failure = (status: number) => ({ status, code: 'CODE', message: 'detail' });
-/** The interceptor of the API client rejects a 400 with the raw body, which has no status. */
-const badRequest = { error: 'invalid_request', message: 'detail' };
 
 /** Opens the page with the given first response. */
 async function open(first: ActivityPage) {
@@ -327,7 +325,7 @@ describe('useActivityTimeline: failures', () => {
 
   it.each([
     ['404', failure(404), 'notAvailable', alice],
-    ['400', badRequest, 'failed', alice],
+    ['400', failure(400), 'failed', alice],
     ['401', failure(401), 'failed', null],
     ['500', failure(500), 'failed', alice],
     ['no response', failure(0), 'failed', alice],
@@ -342,7 +340,7 @@ describe('useActivityTimeline: failures', () => {
 
   it.each([
     ['404', failure(404)],
-    ['400', badRequest],
+    ['400', failure(400)],
     ['401', failure(401)],
     ['500', failure(500)],
     ['no response', failure(0)],
@@ -366,7 +364,7 @@ describe('useActivityTimeline: failures', () => {
   });
 
   const olderFailures: [string, () => void][] = [
-    ['400', () => void list.mockRejectedValueOnce(badRequest)],
+    ['400', () => void list.mockRejectedValueOnce(failure(400))],
     ['404', () => void list.mockRejectedValueOnce(failure(404))],
     ['500', () => void list.mockRejectedValueOnce(failure(500))],
     ['no response', () => void list.mockRejectedValueOnce(failure(0))],

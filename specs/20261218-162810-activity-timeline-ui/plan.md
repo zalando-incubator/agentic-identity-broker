@@ -110,7 +110,7 @@ tasks.
 **Future Work**: The maintainer approved an issue for each of these findings:
 
 - [#781](https://github.com/zalando-incubator/agentic-identity-broker/issues/781): the header is too wide at viewport widths from 768 to about 990 pixels. With this feature, the range is 768 to about 854 pixels.
-- [#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782): the API client drops the status of `400`, `422`, and `429` responses.
+- [#782](https://github.com/zalando-incubator/agentic-identity-broker/issues/782): the API client dropped the status of `400`, `422`, and `429` responses. This is corrected on `main`.
 - [#815](https://github.com/zalando-incubator/agentic-identity-broker/issues/815): the other pages can show cached data of the earlier user after a change of the signed-in user. This feature corrects `/activity` only. The limits of R18 also belong to this issue.
 - [#825](https://github.com/zalando-incubator/agentic-identity-broker/issues/825): a toast message covers links of the main navigation.
 - [#826](https://github.com/zalando-incubator/agentic-identity-broker/issues/826): `web/src/components/layout/Header.tsx` is not used.
