@@ -77,7 +77,9 @@ func TestClientIdentitySessionProjections(t *testing.T) {
 	})
 
 	t.Run("ListExpiringSessions", func(t *testing.T) {
-		sessions, err := store.sessions.ListExpiringSessions(store.ctx, time.Now(), storage.SessionExpiryCursor{}, 1000)
+		// A zero lookahead selects by access-token expiry alone.
+		now := time.Now()
+		sessions, err := store.sessions.ListExpiringSessions(store.ctx, storage.SessionSweepSelection{Now: now, Threshold: now}, storage.SessionExpiryCursor{}, 1000)
 		require.NoError(t, err)
 		listed := map[id.ServiceID]bool{}
 		for _, session := range sessions {

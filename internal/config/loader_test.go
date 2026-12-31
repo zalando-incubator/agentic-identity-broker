@@ -1051,7 +1051,7 @@ func setConfigYAML(t *testing.T, contents string) {
 	t.Setenv("IDENTITY_BROKER_CONFIG_PATH", configPath)
 }
 
-const tokenRefreshFile = "token_refresh:\n  lookahead_duration: 7m\n  background_workers: 3\n  sweep:\n    default_page_size: 125\n"
+const tokenRefreshFile = "token_refresh:\n  lookahead_duration: 7m\n  background_workers: 3\n  sweep:\n    default_page_size: 125\n    keep_alive_interval: 12h\n"
 
 func tokenRefreshCommand(t *testing.T, args ...string) *cobra.Command {
 	t.Helper()
@@ -1059,6 +1059,7 @@ func tokenRefreshCommand(t *testing.T, args ...string) *cobra.Command {
 	cmd.Flags().Duration("token_refresh.lookahead_duration", 0, "")
 	cmd.Flags().Int("token_refresh.background_workers", 0, "")
 	cmd.Flags().Int("token_refresh.sweep.default_page_size", 0, "")
+	cmd.Flags().Duration("token_refresh.sweep.keep_alive_interval", 0, "")
 	cmd.Flags().Bool("token_refresh.health_metrics.enabled", false, "")
 	cmd.Flags().Duration("token_refresh.health_metrics.query_timeout", 0, "")
 	require.NoError(t, cmd.ParseFlags(args))
@@ -1074,11 +1075,12 @@ func TestTokenRefreshConfigurationPrecedence(t *testing.T) {
 		lookahead time.Duration
 		workers   int
 		pageSize  int
+		keepAlive time.Duration
 	}{
-		{name: "defaults", lookahead: 5 * time.Minute, workers: 10, pageSize: 100},
-		{name: "file overrides defaults", file: tokenRefreshFile, lookahead: 7 * time.Minute, workers: 3, pageSize: 125},
-		{name: "environment overrides file", file: tokenRefreshFile, env: true, lookahead: 8 * time.Minute, workers: 4, pageSize: 250},
-		{name: "CLI overrides environment and file", file: tokenRefreshFile, env: true, cli: true, lookahead: 9 * time.Minute, workers: 5, pageSize: 375},
+		{name: "defaults", lookahead: 5 * time.Minute, workers: 10, pageSize: 100, keepAlive: 24 * time.Hour},
+		{name: "file overrides defaults", file: tokenRefreshFile, lookahead: 7 * time.Minute, workers: 3, pageSize: 125, keepAlive: 12 * time.Hour},
+		{name: "environment overrides file", file: tokenRefreshFile, env: true, lookahead: 8 * time.Minute, workers: 4, pageSize: 250, keepAlive: 36 * time.Hour},
+		{name: "CLI overrides environment and file", file: tokenRefreshFile, env: true, cli: true, lookahead: 9 * time.Minute, workers: 5, pageSize: 375, keepAlive: 48 * time.Hour},
 	}
 
 	for _, tt := range tests {
@@ -1096,6 +1098,7 @@ func TestTokenRefreshConfigurationPrecedence(t *testing.T) {
 				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION", "8m")
 				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS", "4")
 				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE", "250")
+				t.Setenv("IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL", "36h")
 			}
 
 			loader := NewLoader()
@@ -1104,6 +1107,7 @@ func TestTokenRefreshConfigurationPrecedence(t *testing.T) {
 					"--token_refresh.lookahead_duration=9m",
 					"--token_refresh.background_workers=5",
 					"--token_refresh.sweep.default_page_size=375",
+					"--token_refresh.sweep.keep_alive_interval=48h",
 				))
 			}
 
@@ -1112,6 +1116,7 @@ func TestTokenRefreshConfigurationPrecedence(t *testing.T) {
 			assert.Equal(t, tt.lookahead, cfg.TokenRefresh.LookaheadDuration)
 			assert.Equal(t, tt.workers, cfg.TokenRefresh.BackgroundWorkers)
 			assert.Equal(t, tt.pageSize, cfg.TokenRefresh.Sweep.DefaultPageSize)
+			assert.Equal(t, tt.keepAlive, cfg.TokenRefresh.Sweep.KeepAliveInterval)
 		})
 	}
 }
@@ -1174,6 +1179,7 @@ func TestTokenRefreshConfigurationRejectsInvalidSettings(t *testing.T) {
 		{"zero lookahead", "IDENTITY_BROKER_TOKEN_REFRESH_LOOKAHEAD_DURATION", "0s", "token_refresh.lookahead_duration"},
 		{"workers above pool cap", "IDENTITY_BROKER_TOKEN_REFRESH_BACKGROUND_WORKERS", "21", "token_refresh.background_workers"},
 		{"page size above maximum", "IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_DEFAULT_PAGE_SIZE", "1001", "token_refresh.sweep.default_page_size"},
+		{"zero keep-alive interval", "IDENTITY_BROKER_TOKEN_REFRESH_SWEEP_KEEP_ALIVE_INTERVAL", "0s", "token_refresh.sweep.keep_alive_interval"},
 		{"zero health query timeout", "IDENTITY_BROKER_TOKEN_REFRESH_HEALTH_METRICS_QUERY_TIMEOUT", "0s", "token_refresh.health_metrics.query_timeout"},
 	}
 
@@ -1206,6 +1212,7 @@ func TestTokenRefreshConfigurationRejectsExplicitZeroCLIOverrides(t *testing.T) 
 		{"--token_refresh.lookahead_duration=0s", "token_refresh.lookahead_duration"},
 		{"--token_refresh.background_workers=0", "token_refresh.background_workers"},
 		{"--token_refresh.sweep.default_page_size=0", "token_refresh.sweep.default_page_size"},
+		{"--token_refresh.sweep.keep_alive_interval=0s", "token_refresh.sweep.keep_alive_interval"},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			setMinimalConfigEnv(t)

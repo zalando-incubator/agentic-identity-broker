@@ -47,7 +47,7 @@ func TestReconnectWithoutRefreshTokenReplacesConcurrentRotationUnderLock(t *test
 		})
 		refreshed := make(chan error, 1)
 		go func() {
-			_, _, _, err := service.refreshDueSession(ctx, generationOf(stored), stored.Principal, provider.ID, dueNow, RefreshTriggerOnDemand)
+			_, _, _, err := service.refreshDueSession(ctx, generationOf(stored), stored.Principal, provider.ID, dueBy(dueNow), RefreshTriggerOnDemand)
 			refreshed <- err
 		}()
 		<-refreshStarted

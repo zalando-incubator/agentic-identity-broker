@@ -320,18 +320,18 @@ func TestSessionPrincipalKindMethodInventory(t *testing.T) {
 			require.NoError(t, f.repo.Create(ctx, second))
 			cursor := storage.SessionExpiryCursor{}
 			for _, expected := range []*storage.UserSession{f.human, second} {
-				page, err := f.repo.ListExpiringSessions(ctx, time.Now(), cursor, 1)
+				page, err := f.repo.ListExpiringSessions(ctx, expiryOnly(time.Now()), cursor, 1)
 				require.NoError(t, err)
 				require.Len(t, page, 1)
 				assert.Equal(t, expected, page[0])
 				cursor = expiryCursor(page[0])
 			}
-			page, err := f.repo.ListExpiringSessions(ctx, time.Now(), cursor, 1)
+			page, err := f.repo.ListExpiringSessions(ctx, expiryOnly(time.Now()), cursor, 1)
 			require.NoError(t, err)
 			assert.Empty(t, page)
 			f.removeHuman(t)
 			require.NoError(t, f.repo.Delete(ctx, second.ID))
-			page, err = f.repo.ListExpiringSessions(ctx, time.Now(), storage.SessionExpiryCursor{}, 10)
+			page, err = f.repo.ListExpiringSessions(ctx, expiryOnly(time.Now()), storage.SessionExpiryCursor{}, 10)
 			require.NoError(t, err)
 			assert.Empty(t, page)
 		},

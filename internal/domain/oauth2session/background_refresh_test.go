@@ -556,7 +556,7 @@ func TestBackgroundRefresh_OnDemandNoOpStillRefreshesInsideLookahead(t *testing.
 		requests.Add(1)
 		return operationTokenResponse(http.StatusOK, `{"access_token":"renewed-access","refresh_token":"renewed-refresh","expires_in":3600}`), nil
 	})
-	current, changed, _, err := service.refreshDueSession(context.Background(), generationOf(session), session.Principal, session.ServiceID, dueNow, RefreshTriggerOnDemand)
+	current, changed, _, err := service.refreshDueSession(context.Background(), generationOf(session), session.Principal, session.ServiceID, dueBy(dueNow), RefreshTriggerOnDemand)
 	require.NoError(t, err)
 	require.False(t, changed)
 	require.EqualValues(t, 0, requests.Load())

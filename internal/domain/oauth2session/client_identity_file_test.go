@@ -458,6 +458,8 @@ func TestClientIdentitySweep_FirstDetectionPersistsAndCountsFailed(t *testing.T)
 			soon := time.Now().Add(time.Minute)
 			f.replace(t, func(s *storage.UserSession) {
 				s.AccessTokenExpiresAt = &soon
+				// A one-hour token, so the sweep's keep-alive interval doesn't hold it back.
+				s.UpdatedAt = soon.Add(-time.Hour)
 				if !hasRefresh {
 					s.EncryptedRefreshToken = nil
 				}

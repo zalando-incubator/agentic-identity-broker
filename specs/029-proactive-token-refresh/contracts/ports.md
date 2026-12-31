@@ -18,13 +18,13 @@ type SessionExpiryCursor struct {
     ID                   id.SessionID
 }
 
-// UserSessionExpiryRepository lists sessions whose access tokens expire at or before a threshold.
+// UserSessionExpiryRepository lists sessions that a sweep selection includes (FR-015).
 // Sessions without an access-token expiry are never returned.
 type UserSessionExpiryRepository interface {
     // ListExpiringSessions returns at most limit full encrypted sessions in ascending
     // (access_token_expires_at, id) order, strictly after a nonzero cursor.
     // It returns an empty slice when no rows match and rejects an expiry without an ID or a limit outside 1..1000.
-    ListExpiringSessions(ctx context.Context, threshold time.Time, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
+    ListExpiringSessions(ctx context.Context, selection storage.SessionSweepSelection, cursor storage.SessionExpiryCursor, limit int) ([]*storage.UserSession, error)
 }
 ```
 
@@ -40,8 +40,9 @@ type UserSessionExpiryRepository interface {
 | E6 | returned sessions | full access and refresh token ciphertext snapshots remain encrypted (storage contract unchanged) |
 | E7 | differing expiry values and equal-expiry UUIDs | the memory adapter's order matches PostgreSQL `ORDER BY access_token_expires_at, id`; ties compare the 16 UUID bytes |
 | E8 | a due row with zero expiry followed by a later expiry, `limit=1` | the second page continues after the zero-expiry tuple. The following page is empty. |
+| E9 | due rows whose tokens lived longer than, exactly, and shorter than the lookahead, written at, just inside, and outside keep-alive intervals of 24h, 18h, and about 12h | exactly the rows `SessionSweepSelection.Includes` selects, on one page and across `limit=1` pages (FR-015) |
 
-**PostgreSQL specifics**: The first page uses `access_token_expires_at IS NOT NULL AND access_token_expires_at <= $1 ORDER BY access_token_expires_at, id LIMIT $2`. Later pages add `(access_token_expires_at, id) > ($2, $3)` with `LIMIT $4`. Both queries use the adapter read timeout (`r.adapter.timeouts.Read`) and wrap errors with the existing `wrapError`. Use sqlx `SelectContext` into `[]userSessionRecord`, then `recordToSession`. The SC-006 `EXPLAIN` checks these production queries against the valid B-tree `idx_user_sessions_access_token_expires_at` on `user_sessions (access_token_expires_at, id)` without disabling sequential scans.
+**PostgreSQL specifics**: The first page uses `access_token_expires_at IS NOT NULL AND access_token_expires_at <= $1` and the FR-015 predicate `access_token_expires_at - updated_at >= $2 µs OR updated_at <= $3 - ($4 - $4 * get_byte(uuid_send(id), 15) / 512) µs`, then `ORDER BY access_token_expires_at, id LIMIT $5`. `$2` and `$4` are the lookahead and keep-alive interval in microseconds, and `$3` is the selection's `Now`. Later pages add `(access_token_expires_at, id) > ($5, $6)` with `LIMIT $7`. Both queries use the adapter read timeout (`r.adapter.timeouts.Read`) and wrap errors with the existing `wrapError`. Use sqlx `SelectContext` into `[]userSessionRecord`, then `recordToSession`. The SC-006 `EXPLAIN` checks these production queries against the valid B-tree `idx_user_sessions_access_token_expires_at` on `user_sessions (access_token_expires_at, id)` without disabling sequential scans.
 
 **Factory**: `internal/adapters/storage/factory.go` gains `SessionExpiry() ports.UserSessionExpiryRepository`.
 It returns the same instance as `UserSessions()` and `SessionRefresh()`. A compile-time assertion

@@ -103,6 +103,7 @@ data:
       background_workers: {{ .Values.broker.tokenRefresh.backgroundWorkers }}
       sweep:
         default_page_size: {{ .Values.broker.tokenRefresh.sweep.defaultPageSize }}
+        keep_alive_interval: {{ .Values.broker.tokenRefresh.sweep.keepAliveInterval | quote }}
       health_metrics:
         enabled: {{ .Values.broker.tokenRefresh.healthMetrics.enabled }}
         query_timeout: {{ .Values.broker.tokenRefresh.healthMetrics.queryTimeout | quote }}
