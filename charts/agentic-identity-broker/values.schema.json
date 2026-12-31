@@ -93,6 +93,16 @@
       },
       "description": "Pod annotations"
     },
+    "preStopSleepSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds a stopping pod keeps serving before SIGTERM; 0 disables the preStop hook"
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Seconds before a stopping pod is killed; must cover preStopSleepSeconds plus broker.server.shutdown.timeout"
+    },
     "commonLabels": {
       "type": "object",
       "additionalProperties": {
